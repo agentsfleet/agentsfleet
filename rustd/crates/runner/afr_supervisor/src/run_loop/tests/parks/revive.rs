@@ -202,7 +202,7 @@ async fn test_a_reused_sandbox_is_marked_on_the_run_span_and_logged() {
     );
 }
 
-/// Cancels the fleet's next run on its first host heartbeat heartbeat, and no other.
+/// Cancels the fleet's next run on its first host heartbeat, and no other.
 fn next_run_cut(call: &Call) -> Option<Answer> {
     (call.verb == Verb::Heartbeat).then(|| {
         let policy = crate::test_support::healthy().to(Some(Verb::Heartbeat));

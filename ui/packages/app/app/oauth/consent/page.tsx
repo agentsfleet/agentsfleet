@@ -23,6 +23,16 @@ import {
   OAuthShell,
 } from "../OAuthShell";
 
+interface ConsentFormProps {
+  readonly actionUrl: string;
+  readonly applicationName: string;
+  readonly userEmail: string | undefined;
+  readonly redirectTarget: string;
+  readonly scopes: readonly { readonly scope: string; readonly description: string | null }[];
+  readonly grantedScope: string;
+  readonly forwardedParams: readonly (readonly [string, string])[];
+}
+
 const ALLOWED_FORWARDED_PARAMS = new Set([
   "client_id",
   "redirect_uri",
@@ -38,86 +48,12 @@ const ALLOWED_FORWARDED_PARAMS = new Set([
 const DEFAULT_SCOPE = "openid";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function isSafeActionUrl(raw: string): boolean {
-  try {
-    const parsed = new URL(raw);
-    return parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname));
-  } catch {
-    return false;
-  }
-}
-
-interface ConsentFormProps {
-  readonly actionUrl: string;
-  readonly applicationName: string;
-  readonly userEmail: string | undefined;
-  readonly redirectTarget: string;
-  readonly scopes: readonly { readonly scope: string; readonly description: string | null }[];
-  readonly grantedScope: string;
-  readonly forwardedParams: readonly (readonly [string, string])[];
-}
-
-function ConsentErrorView({ message }: { readonly message: string }) {
+export default function OAuthConsentPage() {
   return (
-    <OAuthShell>
-      <Card>
-        <CardHeader className="gap-md">
-          <OAuthBrandHeader />
-          <PageTitle>Could not load authorization</PageTitle>
-        </CardHeader>
-        <CardContent>
-          <Alert variant="destructive">
-            <AlertTitle>Authorization unavailable</AlertTitle>
-            <AlertDescription>{message}</AlertDescription>
-          </Alert>
-        </CardContent>
-      </Card>
-    </OAuthShell>
+    <Suspense fallback={<RouteLoading fullScreen />}>
+      <OAuthConsentContent />
+    </Suspense>
   );
-}
-
-function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget, scopes, grantedScope, forwardedParams }: ConsentFormProps) {
-  return (
-    <OAuthShell>
-      <form method="POST" action={actionUrl}>
-        {forwardedParams.map(([key, value]) => (
-          <input key={key} type="hidden" name={key} value={value} />
-        ))}
-        <input type="hidden" name="scope" value={grantedScope} />
-        <Card className="mx-auto max-w-auth-card">
-          <CardHeader className="gap-md">
-            <OAuthBrandHeader />
-            <PageTitle>Authorize {applicationName}</PageTitle>
-            <CardDescription>
-              {userEmail ? `Signed in as ${userEmail}. Continue only if you started this sign-in.` : "Continue only if you started this sign-in."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-md">
-            <OAuthScopeList scopes={scopes} />
-            <p className="text-body-sm text-muted-foreground">
-              Authorizing redirects back to <span className="font-mono text-foreground">{redirectTarget}</span>.
-            </p>
-          </CardContent>
-          <CardFooter className="grid grid-cols-2 gap-sm">
-            <Button type="submit" name="consented" value="false" variant="outline">Deny</Button>
-            <Button type="submit" name="consented" value="true">Allow</Button>
-          </CardFooter>
-        </Card>
-      </form>
-    </OAuthShell>
-  );
-}
-
-function buildForwardedParams(searchParams: URLSearchParams): [string, string][] {
-  const seen = new Set<string>();
-  const pairs: [string, string][] = [];
-  for (const [key, value] of searchParams.entries()) {
-    if (ALLOWED_FORWARDED_PARAMS.has(key) && !seen.has(key)) {
-      seen.add(key);
-      pairs.push([key, value]);
-    }
-  }
-  return pairs;
 }
 
 function OAuthConsentContent() {
@@ -164,10 +100,74 @@ function OAuthConsentContent() {
   );
 }
 
-export default function OAuthConsentPage() {
+function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget, scopes, grantedScope, forwardedParams }: ConsentFormProps) {
   return (
-    <Suspense fallback={<RouteLoading fullScreen />}>
-      <OAuthConsentContent />
-    </Suspense>
+    <OAuthShell>
+      <form method="POST" action={actionUrl}>
+        {forwardedParams.map(([key, value]) => (
+          <input key={key} type="hidden" name={key} value={value} />
+        ))}
+        <input type="hidden" name="scope" value={grantedScope} />
+        <Card className="mx-auto max-w-auth-card">
+          <CardHeader className="gap-md">
+            <OAuthBrandHeader />
+            <PageTitle>Authorize {applicationName}</PageTitle>
+            <CardDescription>
+              {userEmail ? `Signed in as ${userEmail}. Continue only if you started this sign-in.` : "Continue only if you started this sign-in."}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-md">
+            <OAuthScopeList scopes={scopes} />
+            <p className="text-body-sm text-muted-foreground">
+              Authorizing redirects back to <span className="font-mono text-foreground">{redirectTarget}</span>.
+            </p>
+          </CardContent>
+          <CardFooter className="grid grid-cols-2 gap-sm">
+            <Button type="submit" name="consented" value="false" variant="outline">Deny</Button>
+            <Button type="submit" name="consented" value="true">Allow</Button>
+          </CardFooter>
+        </Card>
+      </form>
+    </OAuthShell>
   );
+}
+
+function ConsentErrorView({ message }: { readonly message: string }) {
+  return (
+    <OAuthShell>
+      <Card>
+        <CardHeader className="gap-md">
+          <OAuthBrandHeader />
+          <PageTitle>Could not load authorization</PageTitle>
+        </CardHeader>
+        <CardContent>
+          <Alert variant="destructive">
+            <AlertTitle>Authorization unavailable</AlertTitle>
+            <AlertDescription>{message}</AlertDescription>
+          </Alert>
+        </CardContent>
+      </Card>
+    </OAuthShell>
+  );
+}
+
+function isSafeActionUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname));
+  } catch {
+    return false;
+  }
+}
+
+function buildForwardedParams(searchParams: URLSearchParams): [string, string][] {
+  const seen = new Set<string>();
+  const pairs: [string, string][] = [];
+  for (const [key, value] of searchParams.entries()) {
+    if (ALLOWED_FORWARDED_PARAMS.has(key) && !seen.has(key)) {
+      seen.add(key);
+      pairs.push([key, value]);
+    }
+  }
+  return pairs;
 }

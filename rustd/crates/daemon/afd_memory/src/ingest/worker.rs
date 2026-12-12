@@ -43,7 +43,7 @@ struct ClaimedJob {
 ///
 /// Mirrors `afd_outbound::worker`: zero timed polling when idle — sleeps indefinitely
 /// until a local `Notify`, a cross-replica `af.memory.ingest.wake` (or bus gap), or
-/// the single earliest `next_attempt_at` / heartbeat-expiry instant read from Postgres.
+/// the single earliest `next_attempt_at` / claim-hold expiry instant read from Postgres.
 #[derive(Debug)]
 pub struct IngestWorker {
     database: Db,
@@ -103,7 +103,7 @@ impl IngestWorker {
         }
     }
 
-    /// Reads the exact duration until the earliest pending backoff or heartbeat-expiry deadline,
+    /// Reads the exact duration until the earliest pending backoff or claim-hold expiry deadline,
     /// or `None` when no unfinished jobs exist.
     async fn next_due_delay(&self, now: Timestamp) -> Result<Option<Duration>> {
         let mut connection = self.database.acquire().await?;
@@ -134,8 +134,8 @@ impl IngestWorker {
     }
 
     /// Claims up to one batch of due jobs one at a time so each job runs under
-    /// a fresh heartbeat with NO database connection held, and fences completion
-    /// against the exact `claimed_at` heartbeat timestamp.
+    /// a fresh claim hold with NO database connection held, and fences completion
+    /// against the exact `claimed_at` timestamp.
     ///
     /// # Errors
     /// Reports a datastore failure while claiming or recording job status.

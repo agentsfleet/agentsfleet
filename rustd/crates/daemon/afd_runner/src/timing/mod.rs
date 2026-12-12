@@ -44,11 +44,11 @@ const _: () = assert!(
         < RUN_TTL
             .saturating_sub(HEARTBEAT_SELF_FENCE_MARGIN)
             .as_nanos(),
-    "a host heartbeat heartbeat cadence must stay strictly below the runner self-fence deadline"
+    "a host heartbeat cadence must stay strictly below the runner self-fence deadline"
 );
 const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos() < RUN_TTL.as_nanos(),
-    "a host heartbeat heartbeat must find a silent stream before the host heartbeat lapses"
+    "a host heartbeat must find a silent stream before the host heartbeat lapses"
 );
 const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()

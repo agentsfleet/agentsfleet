@@ -11,7 +11,7 @@ import type { NetworkError, ServerError } from "../../errors/index.ts";
 import { createHash, randomBytes } from "node:crypto";
 import { Effect } from "effect";
 import { HTTP_METHOD } from "../../constants/http-method.ts";
-import { AuthError } from "../../errors/index.ts";
+import { AuthError, InterruptedError } from "../../errors/index.ts";
 import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
 import { HttpClient } from "../../services/http-client.ts";
@@ -150,7 +150,7 @@ export const exchangeAuthCode = (
     readonly redirectUri: string;
     readonly signal?: AbortSignal;
   },
-): Effect.Effect<string, AuthError> =>
+): Effect.Effect<string, AuthError | InterruptedError> =>
   Effect.tryPromise({
     try: () =>
       postOAuthForm(
@@ -165,10 +165,14 @@ export const exchangeAuthCode = (
         },
         params.signal,
       ),
-    catch: (err) =>
-      oauthAuthError(
+    catch: (err) => {
+      if (params.signal?.aborted) {
+        return new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
+      }
+      return oauthAuthError(
         `OAuth token exchange failed: ${err instanceof Error ? err.message : String(err)}`,
-      ),
+      );
+    },
   }).pipe(
     Effect.flatMap(({ status, body }) => {
       const idToken = body["id_token"];
@@ -201,6 +205,7 @@ const isSafeEndpointUrl = (raw: string): boolean => {
 const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
   const declared = Number(response.headers?.get("content-length"));
   if (Number.isFinite(declared) && declared > maxBytes) {
+    await response.body?.cancel();
     throw new Error(`OAuth response exceeded ${maxBytes} bytes`);
   }
   if (!response.body) {

@@ -77,7 +77,7 @@ async fn conditional_edit_rejects_missing_or_stale_tag_and_empty_patch() {
 }
 
 #[tokio::test]
-async fn conditional_edit_rearms_one_off_timer_in_thread_timers() {
+async fn conditional_edit_rearms_one_off_timer_in_loops_timers() {
     let lane = CronLane::open().await;
     let fleet = lane.fleet_id();
     let created = lane

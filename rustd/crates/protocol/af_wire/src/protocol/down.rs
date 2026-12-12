@@ -78,7 +78,7 @@ pub enum Down<'a> {
         /// Authoritative connection owner for secondary-kind binding.
         #[serde(borrow)]
         connection_id: Cow<'a, str>,
-        /// Interval the runner must use for host heartbeat heartbeats.
+        /// Interval the runner must use for host heartbeats.
         heartbeat_interval_ms: u32,
         /// Authoritative initial host-connection heartbeat deadline.
         #[serde(with = "crate::instant")]

@@ -156,21 +156,7 @@ impl Runs {
     ) -> Result<KillOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_KILL))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_KILL))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        // Acquire root lane lock first so any concurrent depth-2 spawn serializes cleanly.
-        let _locked: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
-            .bind(&lineage.root_thread_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?;
+        lock_tree_and_check_fence(&mut tx, standing, guard).await?;
         let killed: Vec<KilledRow> = sqlx::query_as(sql::KILL_SUBTREE)
             .bind(target_ids)
             .bind(&standing.lane_id)
@@ -185,8 +171,7 @@ impl Runs {
         if killed.is_empty() {
             return Err(SubagentRefusal::LaneNotFound.into());
         }
-        let outcome = finalize_kill(self, standing, tx, killed).await?;
-        Ok(outcome)
+        finalize_kill(self, standing, tx, killed).await
     }
 
     /// Recursively cancels every descendant subagent lane beneath the caller.
@@ -200,20 +185,7 @@ impl Runs {
     ) -> Result<KillOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_KILL))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_KILL))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        let _locked: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
-            .bind(&lineage.root_thread_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?;
+        lock_tree_and_check_fence(&mut tx, standing, guard).await?;
         let killed: Vec<KilledRow> = sqlx::query_as(sql::KILL_ALL_DESCENDANTS)
             .bind(&standing.lane_id)
             .bind(&standing.fleet_id)
@@ -226,6 +198,43 @@ impl Runs {
             .map_err(query(CONTEXT_KILL))?;
         finalize_kill(self, standing, tx, killed).await
     }
+}
+
+/// Locks the caller's root thread and all its current descendants in ascending
+/// `id` order BEFORE checking `WriteFence` (`loops.runs FOR SHARE`), preserving
+/// the global `loops.threads -> loops.runs` lock DAG.
+async fn lock_tree_and_check_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    standing: &Standing,
+    guard: &WriteFence,
+) -> Result<()> {
+    let Some(lineage): Option<LaneLineage> = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        .bind(&standing.lane_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_KILL))?
+    else {
+        if !guard.holds(tx).await.map_err(query(CONTEXT_KILL))? {
+            return Err(stale_fence());
+        }
+        return Err(SubagentRefusal::LaneNotFound.into());
+    };
+    let _root: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
+        .bind(&lineage.root_thread_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_KILL))?;
+    let _descendants: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_TREE_DESCENDANTS)
+        .bind(&lineage.root_thread_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_KILL))?;
+    if !guard.holds(tx).await.map_err(query(CONTEXT_KILL))? {
+        return Err(stale_fence());
+    }
+    Ok(())
 }
 
 async fn finalize_kill(

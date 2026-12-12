@@ -11,7 +11,7 @@ use afd_cron::{
     TurnTimerHandler,
 };
 use afd_db::Db;
-use afd_fleet::durable_task::DurableTasks;
+use afd_fleet::durable_task::{DurableTasks, HEAD_REFRESH_MAX_RETRIES, head_refresh_retry_delay};
 use afd_fleet::run::Runs;
 use afd_gateway::Gateway;
 use afd_runner::Runners;
@@ -85,8 +85,10 @@ impl DaemonTimerHandler {
         }
         let now = af_core::clock::now();
         match earliest_connection_expiry(&self.runners, &self.runs).await {
-            Ok(next_expiry) => next_system_outcome(now, next_expiry, had_error),
-            Err(()) => TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF)),
+            ExpiryProbe::Next(next_expiry) => next_system_outcome(now, next_expiry, had_error),
+            ExpiryProbe::Failed => {
+                TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
+            }
         }
     }
 
@@ -144,19 +146,31 @@ fn min_optional_timestamp(
     }
 }
 
-async fn earliest_connection_expiry(
-    runners: &Runners,
-    runs: &Runs,
-) -> Result<Option<jiff::Timestamp>, ()> {
-    let conn = runners
-        .next_connection_expiry()
-        .await
-        .map_err(|error| warn_timer_err("timer_connection_next_expiry_failed", &error))?;
-    let run = runs
-        .next_reap_expiry()
-        .await
-        .map_err(|error| warn_timer_err("timer_run_next_expiry_failed", &error))?;
-    Ok(min_optional_timestamp(conn, run))
+/// Outcome of reading the earliest pending heartbeat/run expiry across runner and run tables.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExpiryProbe {
+    /// Successfully probed both tables; holds the earliest expiry if any exists.
+    Next(Option<jiff::Timestamp>),
+    /// One of the probe queries failed (already logged with its error code).
+    Failed,
+}
+
+async fn earliest_connection_expiry(runners: &Runners, runs: &Runs) -> ExpiryProbe {
+    let conn = match runners.next_connection_expiry().await {
+        Ok(expiry) => expiry,
+        Err(error) => {
+            warn_timer_err("timer_connection_next_expiry_failed", &error);
+            return ExpiryProbe::Failed;
+        }
+    };
+    let run = match runs.next_reap_expiry().await {
+        Ok(expiry) => expiry,
+        Err(error) => {
+            warn_timer_err("timer_run_next_expiry_failed", &error);
+            return ExpiryProbe::Failed;
+        }
+    };
+    ExpiryProbe::Next(min_optional_timestamp(conn, run))
 }
 
 #[async_trait]
@@ -191,10 +205,16 @@ impl TimerHandler for DaemonTimerHandler {
                             error_code,
                             reason
                         );
-                        Ok(TimerOutcome::RescheduleAt(af_core::clock::after(
-                            af_core::clock::now(),
-                            SYSTEM_RETRY_BACKOFF,
-                        )))
+                        if timer.fired_count < HEAD_REFRESH_MAX_RETRIES {
+                            let delay =
+                                head_refresh_retry_delay(timer.fired_count.saturating_sub(1));
+                            Ok(TimerOutcome::RescheduleAt(af_core::clock::after(
+                                af_core::clock::now(),
+                                delay,
+                            )))
+                        } else {
+                            Ok(TimerOutcome::Fired)
+                        }
                     }
                 }
             }
@@ -216,7 +236,7 @@ pub(crate) async fn spawn(
 ) -> afd_bus::Result<()> {
     let wake = bus.subscribe(&afd_bus::Subject::TimersWake).await?;
     let store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());
-    if let Ok(Some(next_expiry)) =
+    if let ExpiryProbe::Next(Some(next_expiry)) =
         earliest_connection_expiry(plane.runners(), &plane.runs().runs).await
     {
         store

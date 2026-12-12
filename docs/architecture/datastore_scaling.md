@@ -114,7 +114,7 @@ Each subject has a Postgres backstop, or none is needed.
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.deliveries` |
 | `af.timers.wake` | A newly inserted timer waits until the next wake, gap, or earlier timer deadline | Every writer publishes `af.timers.wake`; NATS reconnect delivers `Received::Gap` |
-| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s heartbeats wake at exact `MIN(next_due)` |
+| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s claim holds wake at exact `MIN(next_due)` |
 | `af.checkpoint.maintenance.wake` | An orphan checkpoint purge waits until the next wake, gap, or due deadline | Row stays in `runner.checkpoint_purges`; wakes at exact `MIN(next_due)` |
 | `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | An open stream keeps a stale viewer or fleet set | A gap makes every stream re-read; each booting daemon publishes one |
 

@@ -37,6 +37,6 @@ pub use self::store::{
 };
 pub use self::timer::{
     CancelCondition, ClaimedTimer, NewTimer, Timer, TimerDispatcher, TimerHandler, TimerOutcome,
-    TimerStore, TimerType, TurnTimerHandler,
+    TimerStore, TimerType, TurnTimerHandler, mark_fired_before_wake,
 };
 pub use self::validate::Invalid;

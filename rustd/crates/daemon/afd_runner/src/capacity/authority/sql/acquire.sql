@@ -1,14 +1,16 @@
 -- Atomically opens or reuses a `runner.connections` host heartbeat under `runner.runners` lock.
 -- $1 runner · $2 token digest · $3 connection id · $4 active status · $5 expected prior conn ·
 -- $6 reuse existing open connection · $7 heartbeat TTL · $8 worker credits
-WITH instant AS MATERIALIZED (
-    SELECT clock_timestamp() AS checked_at
-), locked AS MATERIALIZED (
+WITH locked AS MATERIALIZED (
     SELECT id, token_hash = $2 AS credential_matches, status = $4 AS active, status,
            connection_id
     FROM runner.runners
     WHERE id = $1
     FOR UPDATE
+), instant AS MATERIALIZED (
+    SELECT clock_timestamp() AS checked_at
+    FROM locked
+    LIMIT 1
 ), eligible AS MATERIALIZED (
     SELECT l.id, i.checked_at, i.checked_at + $7::interval AS next_expiry
     FROM locked l

@@ -58,7 +58,7 @@ Each row answers one question, and no two rows share a section.
 | Who may call a route? | [api_resources.md#authorization](./api_resources.md#authorization) |
 | How does a runner register? | [runner_fleet.md#registering-a-runner](./runner_fleet.md#registering-a-runner) |
 | What happens when a runner dies mid-turn? | [runner_fleet.md#failure-recovery-model](./runner_fleet.md#failure-recovery-model) |
-| How does a long run keep its heartbeat? | [runner_protocol.md#run-heartbeat-and-renewal](./runner_protocol.md#run-heartbeat-and-renewal) |
+| How does a long run keep its heartbeat? | [runner_protocol.md#host-connection-heartbeat-and-streaming-usage](./runner_protocol.md#host-connection-heartbeat-and-streaming-usage) |
 | What crosses the runner stream? | [runner_protocol.md#four-streams-on-one-connection](./runner_protocol.md#four-streams-on-one-connection) |
 | How does a run resume on a replacement runner? | [checkpoints.md#restore-on-a-replacement-runner](./checkpoints.md#restore-on-a-replacement-runner) |
 | What does each thread table hold? | [thread_model.md#how-it-behaves](./thread_model.md#how-it-behaves) |

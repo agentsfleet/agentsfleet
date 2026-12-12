@@ -197,6 +197,22 @@ impl Runs {
     ) -> Result<RollupOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_ROLLUP))?;
+        // Pre-lock parent and child in ascending `id` order before mutating child then parent.
+        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+            .bind(failure.child_lane_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_ROLLUP))?
+            .ok_or(SubagentRefusal::LaneNotFound)?;
+        let mut lock_ids = vec![failure.child_lane_id.clone()];
+        if let Some(parent_id) = lineage.parent_thread_id {
+            lock_ids.push(parent_id);
+        }
+        sqlx::query(sql::LOCK_LANES)
+            .bind(&lock_ids)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_ROLLUP))?;
         let updated = sqlx::query(sql::MARK_LANE_FAILED)
             .bind(failure.child_lane_id)
             .bind(af_core::lane::status::FAILED)

@@ -22,7 +22,7 @@ SELECT l.thread_id, COALESCE(s.thread_type, '') AS thread_type,
                   c.heartbeat_expires_at,
                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
               )
-            END > clock_timestamp()) AS heartbeat_live,
+            END > statement_timestamp()) AS heartbeat_live,
        (SELECT rev.number FROM model.revision rev WHERE rev.id = 1) AS catalogue_version
 FROM loops.runs l
 JOIN runner.runners r ON r.id = l.runner_id

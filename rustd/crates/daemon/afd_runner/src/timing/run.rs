@@ -39,7 +39,7 @@ pub struct RunSettings {
     #[garde(range(min = MIN_RUN_SECONDS, max = MAX_RUN_SECONDS))]
     pub ttl_seconds: u64,
     /// The daemon advertises this cadence and uses it for connection silence. The
-    /// host heartbeat heartbeat rides it, so it stays strictly below the self-fence window,
+    /// host heartbeat rides it, so it stays strictly below the self-fence window,
     /// the expiry margin, and the transport idle timeout.
     #[garde(range(min = MIN_HEARTBEAT_SECONDS, max = self.heartbeat_ceiling()))]
     pub heartbeat_interval_seconds: u64,

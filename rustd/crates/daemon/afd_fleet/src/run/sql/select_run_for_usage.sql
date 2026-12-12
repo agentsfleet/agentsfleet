@@ -1,3 +1,16 @@
+WITH locked AS MATERIALIZED (
+    SELECT l.id, l.runner_id, l.thread_id, l.active_connection_id,
+           l.tenant_id, l.fleet_id, l.workspace_id, l.posture, l.provider, l.model, l.status,
+           l.fencing_token, l.cancel_requested_at, l.durable_task_id,
+           l.run_expires_at, l.durable_task_execution_deadline_at
+    FROM loops.runs l
+    WHERE l.id = $1 AND l.runner_id = $2
+    FOR SHARE OF l
+), instant AS MATERIALIZED (
+    SELECT clock_timestamp() AS checked_at
+    FROM locked
+    LIMIT 1
+)
 SELECT l.thread_id, COALESCE(s.thread_type, '') AS thread_type,
        l.tenant_id, l.fleet_id,
        l.workspace_id, l.posture, l.provider, l.model, l.status,
@@ -22,11 +35,10 @@ SELECT l.thread_id, COALESCE(s.thread_type, '') AS thread_type,
                   c.heartbeat_expires_at,
                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
               )
-            END > clock_timestamp()) AS heartbeat_live,
+            END > i.checked_at) AS heartbeat_live,
        (SELECT rev.number FROM model.revision rev WHERE rev.id = 1) AS catalogue_version
-FROM loops.runs l
+FROM locked l
+CROSS JOIN instant i
 JOIN runner.runners r ON r.id = l.runner_id
 LEFT JOIN loops.threads s ON s.id = l.thread_id
 LEFT JOIN runner.connections c ON c.id = l.active_connection_id
-WHERE l.id = $1 AND l.runner_id = $2
-FOR SHARE OF l

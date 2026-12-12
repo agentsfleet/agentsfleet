@@ -1,4 +1,4 @@
-//! Connected host-connection heartbeat heartbeats and ownership rechecks.
+//! Connected host-connection heartbeats and ownership rechecks.
 
 use af_core::id::Uuid7;
 use af_wire::runner::{HeartbeatRequest, ParkedFleets};

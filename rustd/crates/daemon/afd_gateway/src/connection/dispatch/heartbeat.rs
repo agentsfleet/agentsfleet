@@ -1,4 +1,4 @@
-//! A host-connection heartbeat heartbeat extends the single `runner.connections`
+//! A host-connection heartbeat extends the single `runner.connections`
 //! deadline, reconciles parked sandboxes, and returns any cancelled attempts.
 
 use std::borrow::Cow;

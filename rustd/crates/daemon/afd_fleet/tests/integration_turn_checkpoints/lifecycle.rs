@@ -285,14 +285,7 @@ async fn commit_read_and_adopt_refuse_foreign_fences_and_expired_runs() -> Check
         for action in &actions {
             foreign(&files, action.clone()).await?;
         }
-        let mut connection = files.case.fixtures.database.acquire().await?;
-        sqlx::query(
-            "UPDATE loops.runs SET run_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
-        )
-        .bind(&files.case.issued.run_id)
-        .execute(&mut *connection)
-        .await?;
-        drop(connection);
+        expire_run(&files).await?;
         for action in actions {
             refused(files.execute(action).await, error_code::RUN_LOST)?;
         }
@@ -302,6 +295,17 @@ async fn commit_read_and_adopt_refuse_foreign_fences_and_expired_runs() -> Check
         );
         files.finish().await;
     }
+    Ok(())
+}
+
+async fn expire_run(files: &Files) -> Checked {
+    let mut connection = files.case.fixtures.database.acquire().await?;
+    sqlx::query(
+        "UPDATE loops.runs SET run_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",
+    )
+    .bind(&files.case.issued.run_id)
+    .execute(&mut *connection)
+    .await?;
     Ok(())
 }
 

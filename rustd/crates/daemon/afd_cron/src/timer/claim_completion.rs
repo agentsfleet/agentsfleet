@@ -98,6 +98,27 @@ pub(super) async fn release_failed_claim(database: &Db, pending: &PendingClaim) 
     Ok(false)
 }
 
+/// Stamps `fired_at = now()` on a one-shot timer before post-read wake
+/// publication so woken callers immediately observe `active = 0`.
+///
+/// # Errors
+/// Propagates datastore failures.
+pub async fn mark_fired_before_wake(
+    database: &Db,
+    timer_id: &Uuid7,
+    fired_count: u32,
+) -> Result<()> {
+    let next_count = i32::try_from(fired_count).unwrap_or(i32::MAX);
+    let mut conn = database.acquire().await?;
+    sqlx::query(queries::MARK_FIRED_NOW)
+        .bind(timer_id)
+        .bind(next_count)
+        .execute(&mut *conn)
+        .await
+        .map_err(query(CONTEXT_COMPLETE))?;
+    Ok(())
+}
+
 /// Stamps `cancelled_at` after a post-claim race found the owning fleet archived or deleted.
 ///
 /// # Errors

@@ -152,7 +152,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | Key | Default | Change it when… |
 |---|---|---|
 | `run.ttl_seconds` | 45 | A host connection's heartbeat lapses on a slow link; shorter finds a dead runner sooner (`15 s < 45 s - 9 s`) |
-| `health.heartbeat_interval_seconds` | 15 | Host-heartbeat heartbeats (`Up::Heartbeat`) should fire more or less often |
+| `health.heartbeat_interval_seconds` | 15 | Host heartbeats (`Up::Heartbeat`) should fire more or less often |
 | `health.offline_after_seconds` | unset: 3 × `ttl_seconds` (135) | Runners are marked offline too fast or too slow |
 | `health.healthy_before_uncordon_seconds` | 45 | A recovered runner should get work sooner or later |
 | `sandboxes.max_idle_park_seconds` | 600 | Frozen sandboxes hold host resources too long, or follow-ups miss a warm sandbox |
@@ -464,7 +464,7 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 | daemon | `max_in_flight_requests` or `max_sse_streams` over 65,536; `max_concurrent_recovery_assignments` over 64 | bounds on one process |
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |
 | daemon | `max_message_mib` over 32; `max_control_message_mib` over 2 | the runner frame sizes |
-| daemon | `ttl_seconds` outside 29 to 3,600, or an uncordon time outside the heartbeat and offline times | a heartbeat must outlive several heartbeats |
+| daemon | `ttl_seconds` outside 29 to 3,600, or an uncordon time outside the heartbeat and offline times | a heartbeat TTL must outlive several heartbeats |
 | daemon | a heartbeat above the least of 24 seconds, `ttl_seconds` − 28, `ttl_seconds` − 10 (self-fence margin) and half the offline time − 1 | each `Up::Heartbeat` renews the host connection heartbeat ahead of self-fence |
 | daemon | `max_udp_payload_bytes` outside 1,200 to 65,507; a control buffer under 12 MiB; a data buffer under 64 MiB | the network path and the largest frame |
 | daemon | `lock_max_attempts` over 1,000, or attempts × `lock_retry_interval_ms` over 300,000 | a migration wait must end |

@@ -57,7 +57,34 @@ export interface LoginFlagsRaw {
   readonly tokenName: string | undefined;
 }
 
+type MainLayerCarry =
+  | Analytics
+  | Browser
+  | CliConfig
+  | Credentials
+  | HttpClient
+  | Input
+  | Output
+  | Stdin
+  | TelemetryRuntime
+  | Workspaces;
+
 const LOGIN_COMPLETE = "login complete" as const;
+
+export const loginEffect = (
+  flags: LoginFlags,
+): Effect.Effect<void, CliError, MainLayerCarry> =>
+  loginCore(flags).pipe(Effect.mapError(remapTransportErrors));
+
+export const loginEffectFromFlags = (
+  raw: LoginFlagsRaw,
+): ReturnType<typeof loginEffect> =>
+  loginEffect({
+    noOpen: raw.noOpen ?? false,
+    noInput: raw.noInput ?? false,
+    force: raw.force ?? false,
+    tokenName: raw.tokenName,
+  });
 
 const renderSuccess = Effect.fnUntraced(function* (identity: CallerIdentity) {
   const config = yield* CliConfig;
@@ -106,7 +133,7 @@ const deviceGrantLogin = Effect.fnUntraced(function* (
   const config = yield* CliConfig;
   const output = yield* Output;
   const fetchFn = config.fetchImpl ?? fetch;
-  return yield* withSigintAbort((signal) =>
+  const idToken = yield* withSigintAbort((signal) =>
     Effect.gen(function* () {
       const auth = yield* startDeviceAuthorization(fetchFn, oauthConfig, signal);
       const verifyUrl = deviceVerificationUrl(oauthConfig, auth.user_code);
@@ -120,10 +147,10 @@ const deviceGrantLogin = Effect.fnUntraced(function* (
       } else {
         yield* output.warn(`Open ${verifyUrl} and approve code ${auth.user_code}`);
       }
-      const idToken = yield* pollDeviceToken(fetchFn, oauthConfig, auth, signal);
-      return yield* completeLogin(idToken, tokenName);
+      return yield* pollDeviceToken(fetchFn, oauthConfig, auth, signal);
     }),
   );
+  return yield* completeLogin(idToken, tokenName);
 });
 
 const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
@@ -167,30 +194,3 @@ const remapTransportErrors = (err: CliError): CliError => {
   }
   return err;
 };
-
-type MainLayerCarry =
-  | Analytics
-  | Browser
-  | CliConfig
-  | Credentials
-  | HttpClient
-  | Input
-  | Output
-  | Stdin
-  | TelemetryRuntime
-  | Workspaces;
-
-export const loginEffect = (
-  flags: LoginFlags,
-): Effect.Effect<void, CliError, MainLayerCarry> =>
-  loginCore(flags).pipe(Effect.mapError(remapTransportErrors));
-
-export const loginEffectFromFlags = (
-  raw: LoginFlagsRaw,
-): ReturnType<typeof loginEffect> =>
-  loginEffect({
-    noOpen: raw.noOpen ?? false,
-    noInput: raw.noInput ?? false,
-    force: raw.force ?? false,
-    tokenName: raw.tokenName,
-  });

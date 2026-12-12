@@ -114,7 +114,11 @@ fn system_timer(timer_type: TimerType) -> ClaimedTimer {
 async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_timers() {
     let _capture = Capture::install();
     let handler = offline_handler();
-    for kind in [TimerType::ExpiryReaper, TimerType::ApprovalSweep] {
+    for kind in [
+        TimerType::ExpiryReaper,
+        TimerType::ApprovalSweep,
+        TimerType::HeadRefreshRetry,
+    ] {
         let outcome = handler
             .handle_system(&system_timer(kind))
             .await
@@ -124,12 +128,16 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
             "expected RescheduleAt for {kind:?}, got {outcome:?}"
         );
     }
-    for kind in [
-        TimerType::WaitRecheck,
-        TimerType::HeadRefreshRetry,
-        TimerType::OneShot,
-        TimerType::Cron,
-    ] {
+    let mut exhausted_retry = system_timer(TimerType::HeadRefreshRetry);
+    exhausted_retry.fired_count = afd_fleet::durable_task::HEAD_REFRESH_MAX_RETRIES;
+    assert_eq!(
+        handler
+            .handle_system(&exhausted_retry)
+            .await
+            .expect("exhausted head_refresh_retry stops rescheduling"),
+        TimerOutcome::Fired
+    );
+    for kind in [TimerType::WaitRecheck, TimerType::OneShot, TimerType::Cron] {
         let outcome = handler
             .handle_system(&system_timer(kind))
             .await

@@ -224,5 +224,23 @@ describe("login-oauth validation and error branches", () => {
         ),
       ),
     ).toBeInstanceOf(InterruptedError);
+
+    const exchangeAbort = new AbortController();
+    const abortingExchange: FetchImpl = (async () => {
+      exchangeAbort.abort();
+      throw new DOMException("aborted", "AbortError");
+    }) as FetchImpl;
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          exchangeAuthCode(abortingExchange, CFG, {
+            code: "c",
+            verifier: "v",
+            redirectUri: "http://127.0.0.1/cb",
+            signal: exchangeAbort.signal,
+          }),
+        ),
+      ),
+    ).toBeInstanceOf(InterruptedError);
   });
 });

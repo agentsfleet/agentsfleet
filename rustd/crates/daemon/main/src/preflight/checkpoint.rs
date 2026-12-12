@@ -28,7 +28,8 @@ pub(super) fn read<E: EnvSource + ?Sized>(
     if admin.is_none() {
         let event = "checkpoint_storage_degraded_without_admin_workspace";
         let knob = PLATFORM_ADMIN_WORKSPACE_KNOB;
-        tracing::warn!(event, knob);
+        let error_code = af_core::error_code::STARTUP_ENV_CHECK.as_str();
+        tracing::warn!(event, knob, error_code);
         return None;
     }
     parsed

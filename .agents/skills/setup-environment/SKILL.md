@@ -43,7 +43,7 @@ Stop and confirm with the owner before:
      agentsfleet login --force
      ```
      ```text
-     Logged in as <varies>
+     signed in as <varies> — <varies>
      ```
 2. Verify `agentsfleet whoami` lists the platform scopes and resolve the admin workspace UUIDv7 via `agentsfleet workspace list --json` (`agentsfleet workspace use "$WS_ID"`).
 3. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin`: export `op item get agentsfleet-admin --vault "$VAULT" --format json` to a `0600` temp file `<TEMPLATE_FILE>` (from `mktemp`), update the field, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.

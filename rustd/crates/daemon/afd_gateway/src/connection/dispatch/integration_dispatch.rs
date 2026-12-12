@@ -123,8 +123,7 @@ async fn an_opening_frame_on_an_open_connection_is_a_protocol_error() -> TestRes
 }
 
 #[tokio::test]
-async fn a_usage_report_validates_id_and_run_ownership_and_heartbeat_extends_connection()
--> TestResult {
+async fn usage_report_validates_ownership_and_heartbeat_extends_connection() -> TestResult {
     let mut live = Live::connect().await?;
     let unknown = mint_id();
     let malformed = live

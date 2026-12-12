@@ -79,7 +79,7 @@ With healthy shared services, repeating it rebuilds and restarts only this daemo
 The default `FOLLOW_LOGS=1` follows the daemon log after startup.
 
 The launcher reuses existing `DATABASE_URL_API`, `DATABASE_URL_MIGRATOR`, `NATS_URL` and `API_URL` settings with local addresses.
-Schedules run natively inside PostgreSQL (`thread.timers`) with zero external scheduler container.
+Schedules run natively inside PostgreSQL (`loops.timers`) with zero external scheduler container.
 
 `API_URL` uses the default network interface's IPv4 address and this worktree's port so native clients reach the same origin.
 

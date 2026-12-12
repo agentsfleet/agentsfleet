@@ -24,7 +24,7 @@ use std::time::Duration;
 /// Kept: without it a live runner's host heartbeat lapses and its work is reaped.
 pub const RENEWAL_WINDOW: Duration = Duration::from_secs(15);
 
-/// Steady-state cadence of a runner's host-connection heartbeat heartbeat.
+/// Steady-state cadence of a runner's host-connection heartbeat.
 pub const HOST_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
 /// Lifetime granted to an active host connection on opening and on each heartbeat.
@@ -87,12 +87,12 @@ const _: () = assert!(
         < HOST_HEARTBEAT_TTL
             .saturating_sub(HEARTBEAT_SELF_FENCE_MARGIN)
             .as_nanos(),
-    "the host heartbeat heartbeat cadence must stay strictly below the runner self-fence window"
+    "the host heartbeat cadence must stay strictly below the runner self-fence window"
 );
 const _: () = assert!(
     HOST_HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
         < STREAM_IDLE_TIMEOUT.as_nanos(),
-    "a host heartbeat heartbeat and its acknowledgement must land before the transport idles out"
+    "a host heartbeat and its acknowledgement must land before the transport idles out"
 );
 const _: () = assert!(
     HEARTBEAT_SELF_FENCE_MARGIN.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()

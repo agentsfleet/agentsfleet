@@ -74,7 +74,7 @@ The connection authenticates once on the control stream. Three more streams then
 
 | Stream | Carries |
 |---|---|
-| `control` | Hello, credits, host-heartbeat heartbeats (`Up::Heartbeat` / `Down::HeartbeatAck`), mid-run usage (`Up::UsageReport` / `Down::UsageAck`), inbox nudges (`Down::InboxReady`), saved-base nudges (`Down::BaseReady`), cancellation and drain |
+| `control` | Hello, credits, host heartbeats (`Up::Heartbeat` / `Down::HeartbeatAck`), mid-run usage (`Up::UsageReport` / `Down::UsageAck`), inbox nudges (`Down::InboxReady`), saved-base nudges (`Down::BaseReady`), cancellation and drain |
 | `work` | Runs (`Down::Run`), folded input, and a chat run's context load and save |
 | `reports` | Run completion and its acknowledgement |
 | `activity` | Live progress frames, with no acknowledgement |
@@ -94,7 +94,7 @@ The daemon answers with `Welcome`, the active `connection_id`, initial host `hea
 
 The protocol has one version, `af_wire::protocol::VERSION`, today `agentsfleet.runner.v11`. A runner naming any other version is refused at hello with `UZ-RUN-023` and gets no run.
 
-### host-connection heartbeat and streaming usage
+### Host-connection heartbeat and streaming usage
 
 Liveness is tracked at the host-connection level (`runner.connections`), never per attempt.
 One periodic `Up::Heartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.heartbeat_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `loops.runs` or `loops.threads`.
@@ -107,10 +107,10 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to each
 | Timing | Value | Meaning |
 |---|---|---|
 | Host heartbeat cadence | 15 seconds by default (`[runner.health] heartbeat_interval_seconds`) | Sends `Up::Heartbeat` renewing the single `runner.connections` heartbeat; each answer has a 5-second deadline |
-| host heartbeat Time-to-Live (TTL) | 45 seconds by default (`[runner.run] ttl_seconds`) | Covers heartbeat cadence (15 s), answer (5 s), reconnect budget (7 s), and renewal slack (`15 s < 45 s - 9 s`) |
+| Host heartbeat Time-to-Live (TTL) | 45 seconds by default (`[runner.run] ttl_seconds`) | Covers heartbeat cadence (15 s), answer (5 s), reconnect budget (7 s), and renewal slack (`15 s < 45 s - 9 s`) |
 | Self-fence margin | 9 seconds (`HEARTBEAT_SELF_FENCE_MARGIN`) | The runner stops all local sandboxes before `heartbeat_expires_at - 9 s`, ahead of daemon reap |
 | Silence | Two heartbeat intervals (30 s) | Closes the connection |
-| Offline | 135 seconds (3 × `ttl_seconds`) | Three host heartbeats of silence; the host reads `offline` |
+| Offline | 135 seconds (3 × `ttl_seconds`) | Three host-heartbeat TTL windows of silence; the host reads `offline` |
 | Reconnect budget | 7 seconds (`STREAM_RECOVERY_BUDGET`) | HTTP/3 setup 2 seconds, HTTP/2 setup 2 seconds, opening and rebuild 3 seconds |
 | Reconnect delay | Jittered exponential backoff, capped at 30 seconds | The first answered request resets it |
 

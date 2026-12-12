@@ -24,11 +24,11 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
 | What happens when it dies | Its heartbeat expires and another runner takes the turn |
 
 ```text
-+- PLATFORM ------------------+          +- HOST: bare metal or a VM ------------+
-| agentsfleetd                |  native  | agentsfleet-runner                    |
-|  owns Postgres, NATS, vault |<-------->|  supervisor: stream, agent loop       |
++- PLATFORM ----------------------+          +- HOST: bare metal or a VM ------------+
+| agentsfleetd                    |  native  | agentsfleet-runner                    |
+|  owns Postgres, NATS, vault     |<-------->|  supervisor: stream, agent loop       |
 |  assignment, fences, heartbeats |  stream  |  one sandbox per run for tool calls   |
-+-------------+---------------+   agt_r  +---------------------------------------+
++-------------+-------------------+   agt_r  +---------------------------------------+
               |
    Postgres . NATS . vault  (never reachable from a host)
 ```
@@ -196,7 +196,7 @@ A recovery pass ignores locality and takes the oldest eligible head first ([reco
 
 A fleet's `required_tags` must be a subset of the runner's labels. Tenant ownership, cordon state and capacity are checked again under the host lock.
 
-The `thread.turns` ledger owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-turns-ledger-is-the-queue)).
+The `loops.inbox` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-turns-ledger-is-the-queue)).
 
 ### Failure recovery model
 
@@ -204,7 +204,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 
 | Failure | Recovery | Guard |
 |---|---|---|
-| Runner dies mid-run | A later assignment takes the unsettled turn after the 38-second heartbeat expires | The turn's fence rises; the old runner cannot write |
+| Runner dies mid-run | A later assignment takes the unsettled turn after the 45-second heartbeat TTL expires | The turn's fence rises; the old runner cannot write |
 | A turn's runs keep lapsing | After `[fleet.turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
 | Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
 | The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
@@ -215,7 +215,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 
 The three-run cap counts every run a turn was issued, whatever ended it. A durable task's turn is exempt, because the payer's balance bounds it.
 
-The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#run-heartbeat-and-renewal) owns the heartbeat timing.
+The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#host-connection-heartbeat-and-streaming-usage) owns the heartbeat timing.
 
 ### Recovery after a lost wake
 

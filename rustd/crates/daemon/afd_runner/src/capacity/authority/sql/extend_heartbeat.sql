@@ -3,7 +3,7 @@
 UPDATE runner.connections
 SET heartbeat_expires_at = clock_timestamp() + $3::interval,
     worker_credits = COALESCE($4::integer, worker_credits),
-    updated_at = clock_timestamp()
+    updated_at = now()
 WHERE id = $1
   AND runner_id = $2
   AND closed_at IS NULL

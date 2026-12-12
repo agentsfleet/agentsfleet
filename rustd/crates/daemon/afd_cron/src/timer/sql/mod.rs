@@ -12,6 +12,7 @@ pub(super) const COUNT_TASK_TIMERS_BY_TYPE_PROMPT: &str =
 pub(super) const CANCEL_TIMER_BY_ID: &str = include_str!("cancel_timer_by_id.sql");
 pub(super) const CLAIM_DUE_TIMERS: &str = include_str!("claim_due_timers.sql");
 pub(super) const STAMP_FIRED: &str = include_str!("stamp_fired.sql");
+pub(super) const MARK_FIRED_NOW: &str = include_str!("mark_fired_now.sql");
 pub(super) const RESCHEDULE_CLAIMED: &str = include_str!("reschedule_claimed.sql");
 pub(super) const RESCHEDULE_SYSTEM_CLAIM: &str = include_str!("reschedule_system_claim.sql");
 pub(super) const RELEASE_CLAIMED: &str = include_str!("release_claimed.sql");

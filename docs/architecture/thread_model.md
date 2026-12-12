@@ -12,11 +12,11 @@ Read this when you need the thread vocabulary, or the reason a thread table keep
 
 ## What it is
 
-A conversation or task executes on an **execution lane** (`loops.threads`), and each input on it is a **turn** staged in the hot queue (`loops.inbox`) and archived on settlement into the append-only transcript (`loops.messages`).
+A conversation or task runs on a **lane** (`loops.threads`), and each input on it is a **turn** staged in the hot queue (`loops.inbox`) and archived on settlement into the append-only transcript (`loops.messages`).
 Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
 Each answer owed to a chat destination is a **delivery** (`loops.deliveries`).
 
-Execution tables and conversation records (`threads`, `runs`, `inbox`, `messages`, `items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) all live in the `loops` Postgres schema, while runner liveness (`connections`, `parks`) lives in the `runner` schema.
+Runtime loop tables and conversation records (`threads`, `runs`, `inbox`, `messages`, `items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) all live in the `loops` Postgres schema, while runner liveness (`connections`, `parks`) lives in the `runner` schema.
 This page holds their vocabulary and their key design.
 Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
 

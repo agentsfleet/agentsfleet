@@ -100,11 +100,11 @@ af_core = { workspace = true, features = ["sqlx"] }
 # The pool every statement in `sql/` runs against.
 afd_db.workspace = true
 scopeguard.workspace = true
-# `thread.turns`. The event statements moved out of this crate's
+# `loops.inbox` and `loops.messages`. The event statements moved out of this crate's
 # `sql::event` and into the crate named for it, so `afd_approval` could reach
 # them without depending on runs, money, policy and four sweepers.
 afd_turns.workspace = true
-# Owns `thread.deliveries`: the report path commits an delivery through
+# Owns `loops.deliveries`: the report path commits a delivery through
 # it. The edge runs fleet -> outbound and never back.
 afd_outbound.workspace = true
 # The one masker the product carries: an interim message is scrubbed of the

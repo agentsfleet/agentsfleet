@@ -67,7 +67,7 @@ impl TimerType {
         }
     }
 
-    /// Periodic heartbeat interval for recurring task timers; `None` for one-shot and on-demand types.
+    /// Periodic recheck interval for recurring task timers; `None` for one-shot and on-demand types.
     #[must_use]
     pub const fn system_recheck_interval(self) -> Option<Duration> {
         match self {

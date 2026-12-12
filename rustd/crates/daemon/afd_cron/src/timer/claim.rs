@@ -17,11 +17,10 @@ use crate::model::DEFAULT_TIMEZONE;
 /// Maximum due timers claimed in one short PostgreSQL transaction.
 pub const CLAIM_BATCH_LIMIT: i64 = 64;
 
-/// claim window held on `loops.timers.fire_at` while a claimed turn-admitting
-/// timer (`one_shot` or `cron`) executes its handler before committing
-/// `fired_at` or its next cron fire instant. If the replica crashes mid-dispatch,
-/// another replica reclaims the row after this heartbeat expires and turn admission
-/// deduplicates on `timer:{id}:{fired_count}`.
+/// Claim hold window placed on `loops.timers.fire_at` while a claimed timer
+/// executes its handler before committing `fired_at` or its next fire instant.
+/// If the replica crashes mid-dispatch, another replica reclaims the row after
+/// this claim hold expires and turn admission deduplicates on `timer:{id}:{fired_count}`.
 const DISPATCH_CLAIM_HOLD: Duration = Duration::from_secs(30);
 
 const CONTEXT_CLAIM: &str = "claim due timers";
@@ -29,18 +28,18 @@ const CONTEXT_CLAIM: &str = "claim due timers";
 pub(super) use super::claim_completion::{
     complete_claim, release_failed_claim, reschedule_system_claim,
 };
-pub use super::claim_completion::{mark_cancelled_race, next_due_delay};
+pub use super::claim_completion::{mark_cancelled_race, mark_fired_before_wake, next_due_delay};
 
-/// Post-handler persistence action for a claimed timer claim, carrying the exact
-/// `fire_at` stored when the heartbeat was acquired so stale replicas cannot
-/// overwrite newer progress or rewind `fired_count` after heartbeat expiry.
+/// Post-handler persistence action for a claimed timer, carrying the exact
+/// `fire_at` stored when the claim hold was acquired so stale replicas cannot
+/// overwrite newer progress or rewind `fired_count` after hold expiry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClaimCompletion {
     /// Already finalized during the claim transaction (periodic system timers).
     AlreadyFinalized,
-    /// Mark terminally fired once handler admission succeeds if the heartbeat still matches.
+    /// Mark terminally fired once handler admission succeeds if the claim hold still matches.
     StampFired { claimed_fire_at: jiff::Timestamp },
-    /// Advance `fire_at` and `fired_count` once handler admission succeeds if the heartbeat still matches.
+    /// Advance `fire_at` and `fired_count` once handler admission succeeds if the claim hold still matches.
     Reschedule {
         claimed_fire_at: jiff::Timestamp,
         next_at: jiff::Timestamp,
@@ -87,19 +86,22 @@ struct ClaimRow {
     claimed_at: jiff_sqlx::Timestamp,
 }
 
-/// Claims up to [`CLAIM_BATCH_LIMIT`] due rows in one short `FOR UPDATE SKIP LOCKED`
-/// transaction, advancing recurring/system `fire_at` or stamping `fired_at` before commit.
+/// Claims up to [`CLAIM_BATCH_LIMIT`] due rows and finalizes each claimed row
+/// immediately (stamping `fired_at` or advancing `fire_at`).
 ///
 /// # Errors
 /// Propagates datastore errors or unreadable rows without partial commits.
 pub async fn claim_batch(database: &Db) -> Result<Vec<ClaimedTimer>> {
     let pending = claim_pending_batch(database).await?;
+    for entry in &pending {
+        complete_claim(database, entry).await?;
+    }
     Ok(pending.into_iter().map(|entry| entry.timer).collect())
 }
 
 /// Claims up to [`CLAIM_BATCH_LIMIT`] due rows for [`super::TimerDispatcher`],
-/// holding a recoverable heartbeat on `one_shot` and `cron` rows so `fired_at` /
-/// next-schedule persistence happens only after turn admission succeeds.
+/// holding a recoverable claim hold on `one_shot`, `cron`, and on-demand system
+/// rows so `fired_at` / next-schedule persistence happens only after handler delivery.
 pub(super) async fn claim_pending_batch(database: &Db) -> Result<Vec<PendingClaim>> {
     let mut conn = database.acquire().await?;
     let mut tx = conn.begin().await.map_err(query(CONTEXT_CLAIM))?;

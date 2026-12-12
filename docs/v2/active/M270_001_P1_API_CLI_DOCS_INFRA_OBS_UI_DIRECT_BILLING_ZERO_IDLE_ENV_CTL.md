@@ -97,7 +97,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/daemon/afd_api_tenant/src/handler/` | EDIT | Fix Model Context Protocol (`MCP`) `mod.rs`/`write.rs` coverage (§1); delete `session/` handlers and add `cli_config` handler (§4) |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/` | EDIT | Cover unconfigured Direct Message (`DM`), `workspace_active_fleets` error, `IssueComment::reply_number`, and `Ingest::Ignore` (§1) |
 | `rustd/crates/daemon/afd_api/tests/app_ingress_route_dropped.rs` | EDIT | Cover `Ingest::Ignore` non-self-loop branch on App ingress (§1) |
-| `rustd/crates/runner/afr_tools/src/backed/` | EDIT | Cover `HttpMcpConnector` discovery and egress-error withholding (§1) |
+| `rustd/crates/runner/afr_tools/src/` | EDIT | Cover `HttpMcpConnector` discovery and egress-error withholding (`backed/`, `error/`) (§1) |
 | `rustd/crates/daemon/afd_db/schema/20261108124602_billing_usage_settlement_queue.sql` | DELETE | Remove `billing.usage_settlement_queue` table and enqueue trigger (§2) |
 | `rustd/crates/daemon/afd_db/schema/20261108124604_billing_credit_tranches.sql` | DELETE | Remove `billing.credit_tranches` table (§2) |
 | `rustd/crates/daemon/afd_db/schema/20261108124606_billing_credit_holds.sql` | DELETE | Remove `billing.credit_holds` table (§2) |
@@ -123,6 +123,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/daemon/afd_fleet_ops/` | EDIT | Update operator SQL statements to `loops.runs` (§6) |
 | `rustd/crates/daemon/afd_outbound/` | EDIT | Update outbound delivery SQL statements to `loops.deliveries` (§6) |
 | `rustd/crates/daemon/afd_turns/` | EDIT | Update turn/compaction/item SQL statements to `loops.*` (§6) |
+| `rustd/crates/daemon/afd_ingress/Cargo.toml` | EDIT | Update comment from `thread.deliveries` to `loops.deliveries` (§6) |
 | `rustd/crates/daemon/afd_connector/` | EDIT | Update connector references to `loops.*` (§6) |
 | `rustd/crates/daemon/afd_api_runner/` | EDIT | Update runner handler SQL/doc references to `loops.*` (§6) |
 | `rustd/crates/foundation/af_core/` | EDIT | Update lane/timer doc references to `loops.*` (§6) |
@@ -130,7 +131,9 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/runner/afr_agent/` | EDIT | Update agent loop doc references to `loops.*` (§6) |
 | `rustd/crates/runner/afr_engine_firecracker/src/test_util.rs` | EDIT | Rename Firecracker test host guard (`Lease` → `HostGuard`, `.lease` → `.guard`) per owner's Dec 12 `lease` removal ruling (§6) |
 | `rustd/crates/runner/afr_supervisor/` | EDIT | Rename host-connection heartbeat wire/client types (`Up::Heartbeat`, `Down::HeartbeatAck`, `heartbeat_expires_at`, `HOST_HEARTBEAT_*`) per owner's Dec 12 `lease` removal ruling (§6) |
+| `rustd/crates/runner/main/src/config/tuning/mod.rs` | EDIT | Rename host-heartbeat timing references per owner's Dec 12 `lease` removal ruling (§6) |
 | `rustd/crates/runner/main/tests/recovery_process/main.rs` | EDIT | Update `afr_engine_firecracker::test_util::HostGuard` import and `.guard` access (§6) |
+| `rustd/guffbolt/src/tools/subagents/invoke.rs` | EDIT | Update example prompt from `exec.lanes` to `loops.threads` (§6) |
 | `rustd/crates/e2e/af_e2e/` | EDIT | Remove `usage_settlement_queue` waits and `TrancheConfig` references (§2); update `loops.*` schema/column names (§6) |
 | `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, and `tests/integration_device_flow*.rs` (§4) |
 | `rustd/crates/daemon/afd_identity/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`) and resolve live user scopes on `oidc_subject` for `POST /v1/cli-credentials` (§4) |
@@ -153,6 +156,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `deploy/local/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from `machine-env.sh` and local bootstrap (§4) |
 | `deploy/self-host/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` and add `OIDC_CLIENT_ID` in `compose.yaml` and `deployment.env.example` (§4) |
 | `.agents/skills/setup-environment/SKILL.md` | CREATE | Concise user-facing environment setup skill replacing stateful bootstrap/env-ctl indirection per Indy's simplification ruling (§5) |
+| `scripts/bench-sql.sh` | EDIT | Update SQL micro-benchmark queries to `loops.*`, `runner.connections`, `billing.usage_events`, and drop obsolete pre-M265 branch (§6) |
 | `scripts/local-dev.sh` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from local dev env setup (§4) |
 | `scripts/local-dev-test.sh` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` test assertions (§4) |
 | `.github/workflows/` | EDIT | Remove `OIDC_ISSUER`, `POSTHOG_API_KEY`, `AUTH_SESSION_CODE_PEPPER` pushes on official `1password/load-secrets-action`, sync `posthog-analytics` bag, deduplicate and cache `coverage-kernel` CI (§4, §5) |
@@ -227,7 +231,7 @@ Delete `billing.credit_tranches`, `billing.credit_holds`, `billing.usage_settlem
 Mirror `afd_outbound/src/worker/mod.rs` across `memory:ingest` (`Subject::MemoryIngestWake` + `Notify` + `next_due.sql` + `sleep_until_some`), `cron:timers` (remove 30s `DEFAULT_MAX_POLL`, convert `LeaseReaper` and `ApprovalSweep` to on-demand exact-deadline timers, fix `waits::arm` wake gap, publish wake on `release_failed_claim`), and `checkpoint_maintenance` (`Subject::CheckpointMaintenanceWake` + lazy `storage.session()` only after claiming non-empty purges + `MIN(next_due)` + `sleep_until_some`). Delete `main/src/serve/observations.rs`, remove `&Db` from `open_telemetry`/`sample_until_stopped`, delete the 5 database-polled gauges and 5 Grafana panels (`dashboard-models.json`, `dashboard-scheduler.json`) so `otlp_export` has zero database and zero NATS dependency, and emit normal in-process `tracing` spans on model catalogue and schedule mutations.
 
 - **Dimension 3.1 (DONE)** — Idle daemon runs 0 background SQL queries over 10 seconds across EVERY task in `BACKGROUND_TASKS` (even with OTLP enabled) → Test `integration_idle_daemon_zero_background_queries` (integration): boot `agentsfleetd` against Compose Postgres with empty queues, wait 10s, assert 0 SQL executions from `memory:ingest`, `cron:timers`, `checkpoint_maintenance`, and `otlp_export`.
-- **Dimension 3.2 (DONE)** — `memory:ingest` wakes cross-replica via NATS in < 200 ms, fires backoff retry at `next_attempt_at` without a 2s poll, and reclaims a crashed replica's 60s lease once → Test `integration_memory_ingest_nats_wake_backoff_and_lease_reclaim` (integration): proves < 200 ms pickup, exact backoff, and single lease reclaim.
+- **Dimension 3.2 (DONE)** — `memory:ingest` wakes cross-replica via NATS in < 200 ms, fires backoff retry at `next_attempt_at` without a 2s poll, and reclaims a crashed replica's 60s claim hold once → Test `integration_memory_ingest_nats_wake_backoff_and_claim_reclaim` (integration): proves < 200 ms pickup, exact backoff, and single claim reclaim.
 - **Dimension 3.3 (DONE)** — `memory:ingest` recovers from a dropped NATS wake via `Received::Gap` → Test `integration_memory_ingest_recovers_on_nats_gap` (integration): direct row insert + `Subject::Gap` drains without polling.
 - **Dimension 3.4 (DONE)** — Every `loops.timers` writer (including `WaitRecheck`, `LeaseReaper` on runner connect, and `ApprovalSweep` on gate ask/question) wakes a sleeping `cron:timers` dispatcher immediately without a 30s cap → Test `integration_cron_timers_every_writer_wakes_immediately` (integration): every writer triggers < 200 ms pickup then returns to 0 queries.
 - **Dimension 3.5 (DONE)** — `checkpoint_maintenance` runs 0 vault reads when idle and wakes on delete/abandon/rotate; `otlp_export` compiles with zero `&Db` and model/schedule mutations emit tracing spans → Test `integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle` + `catalogue_list_preserves_order_and_mutations_emit_tracing_events` + `integration_schedule_mutations_emit_tracing_events` (integration/unit): 0 idle queries/vault reads; spans captured in-process without DB polling.

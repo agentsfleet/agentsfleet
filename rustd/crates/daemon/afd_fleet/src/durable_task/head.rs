@@ -378,6 +378,7 @@ pub(super) async fn handle_retry_timer(
     if !still_ready {
         return Ok(TimerOutcome::CancelledRace);
     }
+    afd_cron::mark_fired_before_wake(tasks.runs.pool(), &timer.id, timer.fired_count).await?;
     afd_bus::wake::publish(&tasks.runs.streams(), fleet_id.clone()).await;
     Ok(TimerOutcome::Fired)
 }

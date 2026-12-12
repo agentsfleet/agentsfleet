@@ -21,10 +21,7 @@ import {
   LoginCallback,
   type CallbackDecision,
 } from "./login-callback.ts";
-
-const RETRY_LOGIN = "retry `agentsfleet login`";
-const INPUT_EVENT = "data";
-const CANCEL_KEY = { escape: "\u001b", interrupt: "\u0003" } as const;
+import { withSigintAbort } from "./login-helpers.ts";
 
 interface TerminalInput {
   readonly isTTY?: boolean;
@@ -40,6 +37,10 @@ interface SignalSource {
   on(event: string, listener: () => void): unknown;
   removeListener(event: string, listener: () => void): unknown;
 }
+
+const RETRY_LOGIN = "retry `agentsfleet login`";
+const INPUT_EVENT = "data";
+const CANCEL_KEY = { escape: "\u001b", interrupt: "\u0003" } as const;
 
 export class TerminalLoginControls {
   readonly #input: TerminalInput;
@@ -96,25 +97,6 @@ export class TerminalLoginControls {
   }
 }
 
-function decisionFailure(decision: CallbackDecision): CliError {
-  if (decision.status === CALLBACK_STATUS.canceled) {
-    return new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
-  }
-  return new SessionAbortedError({
-    detail: "login was denied in your browser",
-    suggestion: RETRY_LOGIN,
-  });
-}
-
-const announceBrowserLogin = Effect.fnUntraced(function* (url: string) {
-  const output = yield* Output;
-  if (output.format !== OUTPUT_FORMAT.text) return;
-  yield* output.printSection("Sign in to the agentsfleet CLI");
-  yield* output.info("Open this link in a browser on this computer.");
-  yield* output.printKeyValue({ login_url: url });
-  yield* output.info("Waiting for authorization… (Esc to cancel)");
-});
-
 export const browserLogin = <A, E, R>(
   oauthConfig: CliOAuthConfig,
   complete: (idToken: string) => Effect.Effect<A, E, R>,
@@ -136,6 +118,25 @@ export const browserLogin = <A, E, R>(
     (callback) => Effect.promise(() => callback.close()),
   );
 };
+
+function decisionFailure(decision: CallbackDecision): CliError {
+  if (decision.status === CALLBACK_STATUS.canceled) {
+    return new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
+  }
+  return new SessionAbortedError({
+    detail: "login was denied in your browser",
+    suggestion: RETRY_LOGIN,
+  });
+}
+
+const announceBrowserLogin = Effect.fnUntraced(function* (url: string) {
+  const output = yield* Output;
+  if (output.format !== OUTPUT_FORMAT.text) return;
+  yield* output.printSection("Sign in to the agentsfleet CLI");
+  yield* output.info("Open this link in a browser on this computer.");
+  yield* output.printKeyValue({ login_url: url });
+  yield* output.info("Waiting for authorization… (Esc to cancel)");
+});
 
 const runBrowserCallback = <A, E, R>(
   oauthConfig: CliOAuthConfig,
@@ -169,17 +170,20 @@ const runBrowserCallback = <A, E, R>(
           );
         }
         const decision = yield* Effect.promise(() => callback.waitForDecision());
-        controls.stopReading();
+        controls.close();
         if (decision.status !== CALLBACK_STATUS.approved) {
           return yield* Effect.fail(decisionFailure(decision));
         }
         if (output.format === OUTPUT_FORMAT.text) yield* output.info("Finalizing sign-in…");
         const fetchFn = config.fetchImpl ?? fetch;
-        const idToken = yield* exchangeAuthCode(fetchFn, oauthConfig, {
-          code: decision.code,
-          verifier: pkce.verifier,
-          redirectUri: callback.callbackUrl,
-        });
+        const idToken = yield* withSigintAbort((signal) =>
+          exchangeAuthCode(fetchFn, oauthConfig, {
+            code: decision.code,
+            verifier: pkce.verifier,
+            redirectUri: callback.callbackUrl,
+            signal,
+          }),
+        );
         const result = yield* complete(idToken);
         callback.finish(true);
         return result;

@@ -34,8 +34,8 @@ WITH origin AS MATERIALIZED (
                 WHERE assigned_run.id = a.input_run_id
                   AND assigned_run.fencing_token = a.input_fence
                   AND assigned_run.status = $11
-                  AND ((assigned_run.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > clock_timestamp())
-                       OR (assigned_run.active_connection_id IS NULL AND assigned_run.run_expires_at > clock_timestamp()))
+                  AND ((assigned_run.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
+                       OR (assigned_run.active_connection_id IS NULL AND assigned_run.run_expires_at > statement_timestamp()))
                   AND s.last_runner_id = assigned_run.runner_id AND s.fencing_token = assigned_run.fencing_token
             )) AS assignable
     FROM conversation a

@@ -118,7 +118,7 @@ impl Runs {
         let mut repriced: Option<Pricing> = None;
         loop {
             let pricing = repriced.as_ref().unwrap_or(report.pricing);
-            let mut heartbeat = if autocommit {
+            let mut conn = if autocommit {
                 steps::Conn::Autocommit(self.pool().acquire().await?)
             } else {
                 steps::Conn::Tx(
@@ -128,11 +128,11 @@ impl Runs {
                 )
             };
             let answer = self
-                .run_report_statement(heartbeat.as_conn(), &report, pricing)
+                .run_report_statement(conn.as_conn(), &report, pricing)
                 .await?;
             match next_step(answer, repriced.is_some()) {
                 Step::Settle(settled) => {
-                    return match heartbeat {
+                    return match conn {
                         steps::Conn::Tx(tx) => {
                             Box::pin(self.settled(
                                 tx,
@@ -148,7 +148,7 @@ impl Runs {
                 Step::AlreadySettled => return Ok(Committed::AlreadySettled),
                 Step::Reprice(held) => {
                     let posture = Pricing::posture_of(&held.posture)?;
-                    heartbeat.release().await?;
+                    conn.release().await?;
                     repriced = Some(
                         Pricing::load(
                             self.pool(),
@@ -161,7 +161,7 @@ impl Runs {
                     );
                 }
                 Step::KnownRequestsOnly => {
-                    heartbeat.release().await?;
+                    conn.release().await?;
                     let settlement = self
                         .record_known_requests(
                             report.runner_id,

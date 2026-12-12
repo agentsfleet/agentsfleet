@@ -37,7 +37,7 @@ async fn integration_host_connection_heartbeat_renews_in_one_update_and_streams_
     let after_attempts = snapshot_attempts(&fixture, &attempt_ids).await;
     assert_eq!(
         before_attempts, after_attempts,
-        "host heartbeat heartbeats must issue zero updates on active attempt rows"
+        "host heartbeats must issue zero updates on active attempt rows"
     );
 
     let (fleet_0, run_0) = attempts.first().expect("16 attempts").clone();

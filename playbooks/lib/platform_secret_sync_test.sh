@@ -313,51 +313,22 @@ test_ignores_ambient_api_endpoint_override() {
 
 test_all_target_syncs_every_bag_and_fails_closed() {
   local name="all target syncs every declared bag and fails closed on error"
-  local synced_log="$work_dir/synced_all"
-  local output status=0
+  local synced_log="$work_dir/synced_all" output status=0 bag
   : >"$synced_log"
-  output="$(
-    env \
-      PATH="$stub_dir:$PATH" \
-      ENV=dev \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_PLATFORM_SECRET_WRITES=1 \
-      CALLS_FILE="$work_dir/calls" \
-      SYNCED_LOG="$synced_log" \
-      bash "$script_under_test" all 2>&1
-  )" || status=$?
+  output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log")" || status=$?
   local expected_bags=(
     github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app
     smtp-relay memory-openai posthog-analytics approval-signing typesafe
     cloudflare-r2 parallel exa blazeinfer openrouter
   )
-  if [ "$status" -ne 0 ]; then
-    bad "$name" "all target failed unexpectedly: $output"
-    return
-  fi
-  local bag
+  if [ "$status" -ne 0 ]; then bad "$name" "all target failed unexpectedly: $output"; return; fi
   for bag in "${expected_bags[@]}"; do
-    if ! grep -qx "$bag" "$synced_log"; then
-      bad "$name" "all target skipped bag $bag"
-      return
-    fi
+    if ! grep -qx "$bag" "$synced_log"; then bad "$name" "all target skipped bag $bag"; return; fi
   done
   status=0
-  output="$(
-    env \
-      PATH="$stub_dir:$PATH" \
-      ENV=dev \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_PLATFORM_SECRET_WRITES=1 \
-      CALLS_FILE="$work_dir/calls" \
-      FAIL_BAG="posthog-analytics" \
-      bash "$script_under_test" all 2>&1
-  )" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "all target did not fail closed when a bag write failed"
-  else
-    ok "$name"
-  fi
+  output="$(run_sync all 0 EXPECTED_NAME="" FAIL_BAG="posthog-analytics")" || status=$?
+  if [ "$status" -eq 0 ]; then bad "$name" "all target did not fail closed when a bag write failed"
+  else ok "$name"; fi
 }
 
 echo "platform-secret sync regression tests"

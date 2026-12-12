@@ -11,15 +11,18 @@
 
 mod concurrency;
 
+mod helpers;
+
+use helpers::{log_batch, read_daily_totals, top_up_wallet};
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_crypto::entropy::Entropy;
 use af_wire::usage::{LineKind, UsageLine};
 use afd_billing::biller::{Account, Ask, Attribution, Biller as _, Funds, Settlement, WorkKey};
-use afd_billing::ledger::{LedgerBiller, log_lines};
+use afd_billing::ledger::LedgerBiller;
 use afd_billing::price::RatedLine;
 use afd_billing::{Nanos, Posture};
 use afd_db::Db;
@@ -325,39 +328,4 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
         Funds::Covered
     );
     fixture.close().await;
-}
-
-async fn log_batch(fixture: &Fixture, now: Timestamp, batch: &Settlement) -> i64 {
-    log_lines(
-        &mut *fixture.pool.acquire().await.expect("pool conn"),
-        &Entropy::new(),
-        now,
-        batch,
-    )
-    .await
-    .expect("log usage batch")
-    .as_i64()
-}
-
-async fn read_daily_totals(fixture: &Fixture) -> (i64, i64) {
-    sqlx::query_as(
-        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint, COALESCE(SUM(line_count), 0)::bigint \
-           FROM billing.usage_daily WHERE tenant_id = $1",
-    )
-    .bind(&fixture.tenant)
-    .fetch_one(&mut *fixture.pool.acquire().await.expect("daily"))
-    .await
-    .expect("read usage_daily")
-}
-
-async fn top_up_wallet(fixture: &Fixture, nanos: i64) {
-    sqlx::query(
-        "UPDATE billing.wallets SET balance_nanos = balance_nanos + $2, exhausted_at = NULL \
-          WHERE tenant_id = $1",
-    )
-    .bind(&fixture.tenant)
-    .bind(nanos)
-    .execute(&mut *fixture.pool.acquire().await.expect("topup"))
-    .await
-    .expect("top up");
 }

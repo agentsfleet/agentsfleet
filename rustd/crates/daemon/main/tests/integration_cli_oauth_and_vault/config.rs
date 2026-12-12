@@ -58,6 +58,38 @@ async fn assert_cli_config_served_zero_db(
     drop(booted);
 }
 
+async fn assert_missing_client_id_returns_503(
+    dir: &tempfile::TempDir,
+    api_url: &str,
+    nats: &str,
+    client: &reqwest::Client,
+) {
+    let no_client = write_identity_toml(
+        dir,
+        "no-client.toml",
+        &format!(
+            "[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\napi = \"https://api.clerk.toml-fixture.test/v1\"\n"
+        ),
+    );
+    let mut supervisor = Supervisor::new();
+    let booted = boot(&toml_env(&no_client, api_url, nats), 0, &mut supervisor)
+        .await
+        .expect("daemon boots without client_id");
+    let resp = client
+        .get(format!("http://{}/v1/auth/cli-config", booted.address))
+        .send()
+        .await
+        .expect("GET /v1/auth/cli-config unconfigured");
+    assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body: Value = resp.json().await.expect("503 json body");
+    assert_eq!(
+        body.get("error_code").and_then(Value::as_str),
+        Some(error_code::AUTH_UNAVAILABLE.as_str())
+    );
+    assert!(supervisor.shutdown().await.is_clean());
+    drop(booted);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_cli_config_serves_toml_identity_without_env() {
     install_subscriber();
@@ -67,29 +99,7 @@ async fn integration_cli_config_serves_toml_identity_without_env() {
     let dir = tempfile::tempdir().expect("tempdir");
     let client = direct_client();
     assert_cli_config_served_zero_db(&dir, &owner, &api_url, &nats, &client).await;
-
-    let no_client = write_identity_toml(
-        &dir,
-        "no-client.toml",
-        &format!(
-            "[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\napi = \"https://api.clerk.toml-fixture.test/v1\"\n"
-        ),
-    );
-    let mut supervisor2 = Supervisor::new();
-    let booted2 = boot(&toml_env(&no_client, &api_url, &nats), 0, &mut supervisor2)
-        .await
-        .expect("daemon boots without client_id");
-    let resp2 = client
-        .get(format!("http://{}/v1/auth/cli-config", booted2.address))
-        .send()
-        .await
-        .expect("GET /v1/auth/cli-config unconfigured");
-    assert_eq!(resp2.status(), StatusCode::SERVICE_UNAVAILABLE);
-    let body2: Value = resp2.json().await.expect("503 json body");
-    assert_eq!(
-        body2.get("error_code").and_then(Value::as_str),
-        Some(error_code::AUTH_UNAVAILABLE.as_str())
-    );
+    assert_missing_client_id_returns_503(&dir, &api_url, &nats, &client).await;
 
     let same_aud = write_identity_toml(
         &dir,
@@ -98,8 +108,8 @@ async fn integration_cli_config_serves_toml_identity_without_env() {
             "[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\nclient_id = \"{AUDIENCE}\"\napi = \"https://api.clerk.toml-fixture.test/v1\"\n"
         ),
     );
-    let mut supervisor3 = Supervisor::new();
-    let err = boot(&toml_env(&same_aud, &api_url, &nats), 0, &mut supervisor3)
+    let mut supervisor = Supervisor::new();
+    let err = boot(&toml_env(&same_aud, &api_url, &nats), 0, &mut supervisor)
         .await
         .expect_err("boot must reject client_id == audience");
     assert!(
@@ -112,8 +122,6 @@ async fn integration_cli_config_serves_toml_identity_without_env() {
         "boot failure must name OIDC_CLIENT_ID, got: {rendered}"
     );
 
-    assert!(supervisor2.shutdown().await.is_clean());
-    drop(booted2);
     owner.close().await;
     database.cleanup().await;
 }

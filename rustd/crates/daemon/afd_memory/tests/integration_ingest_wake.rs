@@ -1,5 +1,5 @@
 //! Zero-idle-poll `memory:ingest` cross-replica NATS wake (< 200ms), exact
-//! backoff retry, 60s heartbeat expiry reclaim, and `Received::Gap` recovery.
+//! backoff retry, 60s claim-hold expiry reclaim, and `Received::Gap` recovery.
 #![expect(
     clippy::expect_used,
     reason = "integration suite fails loudly on unmet preconditions"
@@ -135,10 +135,10 @@ fn scrubbed_turn(turn_id: Uuid7, text: &str) -> ScrubbedTurn {
 
 async fn seed_crashed_claim(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, turn: &Uuid7) {
     let payload = format!(
-        r#"{{"turn_id":"{}","user_message":"reclaim crashed heartbeat","assistant_message":"ok","shared":false}}"#,
+        r#"{{"turn_id":"{}","user_message":"reclaim crashed claim","assistant_message":"ok","shared":false}}"#,
         turn.as_str()
     );
-    let mut conn = db.acquire().await.expect("heartbeat conn");
+    let mut conn = db.acquire().await.expect("claim conn");
     sqlx::query("SET ROLE memory_runtime")
         .execute(&mut *conn)
         .await
@@ -157,7 +157,7 @@ async fn seed_crashed_claim(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, t
     .bind(&payload)
     .execute(&mut *conn)
     .await
-    .expect("seed crashed heartbeat");
+    .expect("seed crashed claim");
     sqlx::query("RESET ROLE")
         .execute(&mut *conn)
         .await
@@ -255,7 +255,7 @@ async fn assert_claim_reclaim(
         backend,
         &turn_reclaim,
         Duration::from_secs(3),
-        "heartbeat not reclaimed",
+        "claim not reclaimed",
     )
     .await;
     tokio::time::sleep(Duration::from_millis(150)).await;

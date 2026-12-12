@@ -194,21 +194,7 @@ async fn run_transition_tx(
     bool,
 )> {
     let (scope, versioned) = authorize_scope(tx, auth).await?;
-    if matches!(
-        control,
-        DurableTaskControl::Pause | DurableTaskControl::Cancel
-    ) {
-        // Pre-lock active task runs before `LOCK_DURABLE_TASK` so control
-        // transactions follow the same `loops.runs -> fleet.durable_tasks`
-        // order as mid-run usage accounting and terminal report commits.
-        sqlx::query_scalar::<_, Uuid7>(sql::LOCK_ACTIVE_TASK_RUNS)
-            .bind(durable_task_id)
-            .bind(&scope.fleet_id)
-            .bind(crate::run::sql::RUN_STATUS_ACTIVE)
-            .fetch_all(&mut **tx)
-            .await
-            .map_err(query(CONTEXT))?;
-    }
+    lock_active_task_runs_if_stopping(tx, durable_task_id, &scope, control).await?;
     let (changed, previous, reply) =
         transition(tx, &scope, durable_task_id, versioned, next_gen, control).await?;
     let cancelled_runs = if changed {
@@ -237,6 +223,29 @@ async fn run_transition_tx(
 }
 
 type ReplyTarget = Option<(Option<String>, Option<String>)>;
+
+/// Pre-locks active task runs before `LOCK_DURABLE_TASK` on Pause/Cancel so
+/// control transactions follow the global `loops.runs -> fleet.durable_tasks` order.
+async fn lock_active_task_runs_if_stopping(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    durable_task_id: &Uuid7,
+    scope: &DurableTaskScope,
+    control: DurableTaskControl,
+) -> Result<()> {
+    if matches!(
+        control,
+        DurableTaskControl::Pause | DurableTaskControl::Cancel
+    ) {
+        sqlx::query_scalar::<_, Uuid7>(sql::LOCK_ACTIVE_TASK_RUNS)
+            .bind(durable_task_id)
+            .bind(&scope.fleet_id)
+            .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query(CONTEXT))?;
+    }
+    Ok(())
+}
 
 async fn stage_stop(
     tasks: &DurableTasks,

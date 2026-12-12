@@ -84,21 +84,25 @@ impl Runs {
     ) -> Result<SpawnedSubagent> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_SPAWN))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_SPAWN))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        let Some(lineage): Option<LaneLineage> = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
             .bind(&standing.lane_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(query(CONTEXT_SPAWN))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
+        else {
+            if !guard.holds(&mut tx).await.map_err(query(CONTEXT_SPAWN))? {
+                return Err(stale_fence());
+            }
+            return Err(SubagentRefusal::LaneNotFound.into());
+        };
         let ws_label = workspace_label(request.workspace);
         let next_depth = lineage.depth_u8().saturating_add(1);
         let depth_label = SubagentDepth::from_depth(next_depth);
 
+        // Lock `loops.threads` in ascending `id` order BEFORE `guard.holds` (`loops.runs FOR SHARE`)
+        // to preserve the global `loops.threads -> loops.runs` lock DAG.
         let parent_locked =
-            lock_parent_and_check_caps(&mut tx, &lineage, ws_label, depth_label).await?;
+            lock_parent_and_check_caps(&mut tx, &lineage, guard, ws_label, depth_label).await?;
         let profile = resolve_profile(&mut tx, &lineage.root_thread_id, request.type_name).await?;
         validate_privileges(
             &mut tx,
@@ -152,6 +156,7 @@ impl Runs {
 async fn lock_parent_and_check_caps(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     lineage: &LaneLineage,
+    guard: &WriteFence,
     ws_label: SubagentWorkspaceMode,
     depth_label: SubagentDepth,
 ) -> Result<LockedLaneRow> {
@@ -165,6 +170,9 @@ async fn lock_parent_and_check_caps(
         .fetch_all(&mut **tx)
         .await
         .map_err(query(CONTEXT_SPAWN))?;
+    if !guard.holds(tx).await.map_err(query(CONTEXT_SPAWN))? {
+        return Err(stale_fence());
+    }
     let parent_locked = locked
         .into_iter()
         .find(|row| row.id == lineage.id)

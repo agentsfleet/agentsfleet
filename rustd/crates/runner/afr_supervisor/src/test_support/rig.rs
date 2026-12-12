@@ -46,7 +46,7 @@ pub(crate) struct Rig {
     /// What each fake run's sandbox source lent it, read by [`Rig::lent`];
     /// empty for an engine that is not the fake agent.
     lent: mpsc::UnboundedReceiver<Option<Unavailable>>,
-    /// Drives host heartbeat heartbeats for active runs inside the test rig.
+    /// Drives host heartbeats for active runs inside the test rig.
     #[expect(dead_code, reason = "aborts rig heartbeat loop on drop")]
     heartbeat: tokio_util::task::AbortOnDropHandle<()>,
 }

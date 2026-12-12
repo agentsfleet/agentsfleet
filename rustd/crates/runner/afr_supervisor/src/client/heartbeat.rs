@@ -1,4 +1,4 @@
-//! host-connection heartbeat heartbeat and mid-run usage report stream commands.
+//! Host-connection heartbeat and mid-run usage report stream commands.
 
 use std::num::NonZeroU64;
 

@@ -157,7 +157,7 @@ impl Renewals {
         self.runs.iter().map(|entry| entry.key().clone()).collect()
     }
 
-    /// Drives the host-connection heartbeat heartbeat cadence advertised by `Down::Welcome`.
+    /// Drives the host-connection heartbeat cadence advertised by `Down::Welcome`.
     /// A new or reconnected session triggers an immediate beat and then wakes the
     /// heartbeat loop every `session.interval` (default 15 seconds).
     pub(crate) async fn run(&self, handle: &StreamHandle, stop: CancellationToken) -> Result<()> {

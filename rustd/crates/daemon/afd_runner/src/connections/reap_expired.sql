@@ -4,13 +4,12 @@
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
 -- $5 runtime line kind · $6 max runtime ms
 WITH instant AS MATERIALIZED (
-    SELECT clock_timestamp() AS checked_at
+    SELECT statement_timestamp() AS checked_at
 ), expired_conns AS MATERIALIZED (
     SELECT c.id, c.runner_id, c.heartbeat_expires_at
     FROM runner.connections c
-    CROSS JOIN instant i
     WHERE c.closed_at IS NULL
-      AND c.heartbeat_expires_at <= i.checked_at
+      AND c.heartbeat_expires_at <= statement_timestamp()
     ORDER BY c.heartbeat_expires_at ASC, c.id ASC
     LIMIT 64
     FOR UPDATE OF c SKIP LOCKED

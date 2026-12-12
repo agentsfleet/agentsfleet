@@ -77,30 +77,9 @@ impl Runs {
     ) -> Result<DeliveredMessage> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_MESSAGE))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_MESSAGE))? {
-            return Err(stale_fence());
-        }
-        let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_MESSAGE))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        let recipient: ResolvedRecipient = sqlx::query_as(sql::RESOLVE_RECIPIENT)
-            .bind(request.recipient_lane_id)
-            .bind(&standing.fleet_id)
-            .bind(&standing.workspace_id)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_MESSAGE))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        if recipient.root_thread_id != sender_lineage.root_thread_id {
-            return Err(SubagentRefusal::LaneNotFound.into());
-        }
-        if recipient.status == af_core::lane::status::CANCELLED {
-            return Err(SubagentRefusal::LaneCancelled.into());
-        }
+        let (sender_lineage, recipient) =
+            resolve_and_lock_message_lanes(&mut tx, standing, request.recipient_lane_id, guard)
+                .await?;
         let direction = if recipient.sender_is_ancestor {
             SubagentMessageDirection::ParentToChild
         } else if recipient.recipient_is_ancestor {
@@ -198,4 +177,50 @@ impl Runs {
         )
         .await;
     }
+}
+
+/// Locks the recipient (and sender) `loops.threads` rows in ascending `id` order
+/// BEFORE checking `WriteFence` (`loops.runs FOR SHARE`) to preserve the global
+/// `loops.threads -> loops.runs` lock DAG.
+async fn resolve_and_lock_message_lanes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    standing: &Standing,
+    recipient_lane_id: &Uuid7,
+    guard: &WriteFence,
+) -> Result<(LaneLineage, ResolvedRecipient)> {
+    let lock_ids = if recipient_lane_id == &standing.lane_id {
+        vec![standing.lane_id.clone()]
+    } else {
+        vec![standing.lane_id.clone(), recipient_lane_id.clone()]
+    };
+    sqlx::query(sql::LOCK_LANES)
+        .bind(&lock_ids)
+        .execute(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?;
+    if !guard.holds(tx).await.map_err(query(CONTEXT_MESSAGE))? {
+        return Err(stale_fence());
+    }
+    let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        .bind(&standing.lane_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?
+        .ok_or(SubagentRefusal::LaneNotFound)?;
+    let recipient: ResolvedRecipient = sqlx::query_as(sql::RESOLVE_RECIPIENT)
+        .bind(recipient_lane_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .bind(&standing.lane_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?
+        .ok_or(SubagentRefusal::LaneNotFound)?;
+    if recipient.root_thread_id != sender_lineage.root_thread_id {
+        return Err(SubagentRefusal::LaneNotFound.into());
+    }
+    if recipient.status == af_core::lane::status::CANCELLED {
+        return Err(SubagentRefusal::LaneCancelled.into());
+    }
+    Ok((sender_lineage, recipient))
 }

@@ -1,6 +1,6 @@
 //! A departed connection requests a pass at the earliest lapse of the runs it
 //! held, keeps heartbeat reaping active across runner reconnect supersedes, and
-//! hands off a durable `expiry_reaper` timer on replica drain (`M266_001` §4).
+//! hands off a durable `expiry_reaper` timer on replica drain.
 
 use std::{sync::Arc, time::Duration};
 
