@@ -169,9 +169,12 @@ describe("withClientSessionSweepOnFailure", () => {
 
   it("reports both errors when the operation and the sweep fail", async () => {
     installFetch(sessionsApi([[], HTTP_UNAVAILABLE]));
-    const caught = await rejectionOf(
-      withClientSessionSweepOnFailure(CLERK_SECRET, CLIENT_ID, () => Promise.reject(new Error("sign-in failed"))));
-    expect(aggregateOf(caught).message).toBe(SWEEP_FAILED);
+    const failure = new Error("sign-in failed");
+    const caught = await rejectionOf(withClientSessionSweepOnFailure(CLERK_SECRET, CLIENT_ID, () => Promise.reject(failure)));
+    const both = aggregateOf(caught);
+    expect(both.message).toBe(SWEEP_FAILED);
+    expect(both.errors[0]).toBe(failure);
+    expect(clerkErrorOf(both.errors[1]).status).toBe(HTTP_UNAVAILABLE);
   });
 });
 

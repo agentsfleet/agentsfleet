@@ -62,6 +62,25 @@ export interface PortalPage {
   waitForFunction(pageFunction: () => unknown): Promise<{ jsonValue(): Promise<unknown> }>;
 }
 
+/** The part of a Playwright locator the approval drives. */
+export interface ApprovalLocator {
+  waitFor(options: { state: "visible"; timeout: number }): Promise<void>;
+  click(): Promise<void>;
+  first(): ApprovalLocator;
+}
+
+/** A routed request the approval lets through unchanged. */
+export interface ApprovalRoute {
+  continue(): Promise<void>;
+}
+
+/** The part of a Playwright page the approval drives. */
+export interface ApprovalPage {
+  getByRole(role: "button" | "heading", options: { name: RegExp }): ApprovalLocator;
+  locator(selector: string): { textContent(): Promise<string | null> };
+  route(url: (url: URL) => boolean, handler: (route: ApprovalRoute) => Promise<void>): Promise<unknown>;
+}
+
 interface BrowserClerk {
   readonly client?: {
     readonly signIn: {
@@ -151,7 +170,11 @@ export async function signInOnPortal<T>(page: PortalPage, portal: PortalSignIn, 
       return await operation();
     } catch (error: unknown) {
       // A page still loading the ticket could sign in after the sweep lists the client's sessions.
-      await page.goto(BLANK_PAGE).catch(() => {});
+      try {
+        await page.goto(BLANK_PAGE);
+      } catch (leaveError: unknown) {
+        throw new AggregateError([error, leaveError], "the portal sign-in failed and its page could not be left");
+      }
       throw error;
     }
   });
@@ -171,6 +194,37 @@ export async function gotoWithSecret(
     if (error.stack !== undefined) error.stack = redactValues(error.stack, forms);
     throw error;
   });
+}
+
+/** Clicks Allow on the consent or device page and waits for the granted heading. */
+export async function approveOnPage(page: ApprovalPage, opts: CliAuthHandoffOptions, portal: PortalSignIn): Promise<null> {
+  const { frontendApi, timeoutMs } = portal;
+  const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
+  await approve.waitFor({ state: "visible", timeout: timeoutMs });
+  if (opts.userCode !== undefined) {
+    const bodyText = (await page.locator("body").textContent()) ?? "";
+    if (!bodyText.includes(opts.userCode)) {
+      throw new Error("The browser device verification page does not display the terminal user_code");
+    }
+  }
+  // The testing token's context route replays each Frontend API request from Node
+  // and follows redirects, so the consent submit would reach the CLI's loopback from
+  // Node, once per retry; this page route lets the browser send it once itself.
+  let consentSubmitted = false;
+  await page.route((url) => url.host === frontendApi && url.pathname.startsWith(CONSENT_SUBMIT_PATH), (route) => {
+    consentSubmitted = true;
+    return route.continue();
+  });
+  await approve.click();
+  const completed = page.getByRole("heading", { name: /Authorization granted|Signed in/i });
+  await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
+    // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
+    if (opts.userCode === undefined && !consentSubmitted) {
+      throw new Error(`no consent submit reached ${frontendApi}${CONSENT_SUBMIT_PATH}; Clerk's consent path may have moved`, { cause: error });
+    }
+    throw error;
+  });
+  return null;
 }
 
 async function signInFixture(
@@ -222,36 +276,6 @@ async function settledClientId(page: Pick<PortalPage, "waitForFunction">): Promi
   const clientId: unknown = await loaded.jsonValue();
   if (typeof clientId !== "string") throw new Error("Clerk client id unavailable on the sign-in page");
   return clientId;
-}
-
-async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, portal: PortalSignIn): Promise<null> {
-  const { frontendApi, timeoutMs } = portal;
-  const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
-  await approve.waitFor({ state: "visible", timeout: timeoutMs });
-  if (opts.userCode !== undefined) {
-    const bodyText = (await page.locator("body").textContent()) ?? "";
-    if (!bodyText.includes(opts.userCode)) {
-      throw new Error("The browser device verification page does not display the terminal user_code");
-    }
-  }
-  // The testing token's context route replays each Frontend API request from Node
-  // and follows redirects, so the consent submit would reach the CLI's loopback from
-  // Node, once per retry; this page route lets the browser send it once itself.
-  let consentSubmitted = false;
-  await page.route((url) => url.host === frontendApi && url.pathname.startsWith(CONSENT_SUBMIT_PATH), (route) => {
-    consentSubmitted = true;
-    return route.continue();
-  });
-  await approve.click();
-  const completed = page.getByRole("heading", { name: /Authorization granted|Signed in/i });
-  await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
-    // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
-    if (opts.userCode === undefined && !consentSubmitted) {
-      throw new Error(`no consent submit reached ${frontendApi}${CONSENT_SUBMIT_PATH}; Clerk's consent path may have moved`, { cause: error });
-    }
-    throw error;
-  });
-  return null;
 }
 
 function outsidePortal(url: URL): Error {

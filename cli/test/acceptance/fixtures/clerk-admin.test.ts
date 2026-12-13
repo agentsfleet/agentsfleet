@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { dropScopes, provisionUser } from "./clerk-admin.ts";
+import { accountsPortalOrigin, createSignInTicket, dropScopes, provisionUser } from "./clerk-admin.ts";
 import { IS_TEST_FIXTURE_METADATA_KEY } from "./constants.ts";
 
 // The harness checks that guard something outside the harness: a real
@@ -127,5 +127,25 @@ describe("CLI fixture Clerk identity safety", () => {
 
     await expect(dropScopes(CLERK_SECRET, EXISTING_USER_ID, ["runner:write"]))
       .rejects.toThrow(`Clerk PATCH /users/${EXISTING_USER_ID}/metadata → ${HTTP_UNAVAILABLE}`);
+  });
+});
+
+// A reply that fails to decode can still carry a live ticket elsewhere in its
+// body, so the failure names the reply in a fixed sentence and never quotes it.
+describe("Clerk replies that do not decode", () => {
+  const TICKET_ELSEWHERE = "ticket-in-another-field";
+
+  it("names a sign-in token without its ticket and keeps the body out of the message", async () => {
+    installFetch(() => jsonResponse({ url: `https://portal.example.test/sign-in?__clerk_ticket=${TICKET_ELSEWHERE}` }));
+    const caught = await createSignInTicket(CLERK_SECRET, EXISTING_USER_ID).then(() => null, (error: unknown) => error);
+    expect(String(caught)).toContain("Clerk returned a sign-in token without its ticket");
+    expect(String(caught)).not.toContain(TICKET_ELSEWHERE);
+  });
+
+  it("names a domain list without its data", async () => {
+    installFetch(() => jsonResponse({ domains: [{ accounts_portal_url: TICKET_ELSEWHERE }] }));
+    const caught = await accountsPortalOrigin(CLERK_SECRET, "fapi.example.test").then(() => null, (error: unknown) => error);
+    expect(String(caught)).toContain("Clerk's domain list did not decode");
+    expect(String(caught)).not.toContain(TICKET_ELSEWHERE);
   });
 });
