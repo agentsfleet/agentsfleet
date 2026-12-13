@@ -183,10 +183,20 @@ async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs:
   // The testing token's context route replays each Frontend API request from Node
   // and follows redirects, so the consent submit would reach the CLI's loopback from
   // Node, once per retry; this page route lets the browser send it once itself.
-  await page.route(CONSENT_SUBMIT, (route) => route.continue());
+  let consentSubmitted = false;
+  await page.route(CONSENT_SUBMIT, (route) => {
+    consentSubmitted = true;
+    return route.continue();
+  });
   await approve.click();
   const completed = page.getByRole("heading", { name: /Authorization granted|Signed in/i });
-  await completed.first().waitFor({ state: "visible", timeout: timeoutMs });
+  await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
+    // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
+    if (opts.userCode === undefined && !consentSubmitted) {
+      throw new Error(`no consent submit matched ${CONSENT_SUBMIT}; Clerk's consent path may have moved`, { cause: error });
+    }
+    throw error;
+  });
   return null;
 }
 
