@@ -39,7 +39,7 @@ describe("the prime set", () => {
       const objective = entry(scout, paragraphs, 1, "task objective");
       expect(handoff).toContain("task_start");
       expect(handoff).toContain("api_only");
-      expect(handoff).toContain(`source_start ${Buffer.byteLength(`${handoff}\n\n`)}.`);
+      expect(handoff).not.toMatch(/source_start/u);
       expect(objective).toMatch(expectedObjective);
       expect(objective).not.toMatch(/task_start|api_only|completion (check|statement)|start a task/iu);
     }

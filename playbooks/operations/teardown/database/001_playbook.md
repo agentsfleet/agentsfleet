@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-18
-product_version: 0.77.0
+verified: 2026-12-13
+product_version: 0.110.0
 executable: false
 ---
 
@@ -19,7 +19,8 @@ The teardown runs SQL only, so it leaves the checkpoint bucket alone.
 Files stay there that no database row or key can open again, and an operator removes them by hand.
 Each run targets `ENV=dev` or `ENV=prod`; the gate refuses `all`.
 
-🤠 Indy authorizes the target and runs the gate; 🦉 the agent runs the other steps and verifies.
+On `dev`, 🦉 the agent runs the gate once 🤠 Indy approves the target.
+On `prod`, 🤠 Indy runs the gate and types the confirmation; 🦉 the agent runs the other steps and verifies.
 Never use a production teardown in a routine deployment.
 
 ## Before you begin
@@ -40,9 +41,12 @@ Never use a production teardown in a routine deployment.
      ./playbooks/operations/teardown/database/00_gate.sh
    ```
 
-   The gate checks the credential, asks you to type `DEVELOPMENT` or `PRODUCTION`, runs `teardown.sql`, and verifies.
-   🤠 Indy runs it in a terminal and types the word; the gate reads standard input, so never pipe the word in.
+   The gate checks the credential, runs `teardown.sql`, and verifies.
    It runs `psql` in `pgvector/pgvector:1.0.0-pg19` with `PGSSLROOTCERT=system` (mounting the host root CA bundle) and passes the URL by environment name, never in process arguments.
+
+   On `dev`, `ALLOW_DATABASE_TEARDOWN=1` is the confirmation, so there is no prompt and an agent can run it.
+   On `prod`, 🤠 Indy types `PRODUCTION` at the gate's prompt in a terminal.
+   The gate reads standard input, so never pipe the word in.
 
    ```text
    ✅ DEVELOPMENT teardown completed successfully

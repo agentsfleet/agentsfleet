@@ -245,6 +245,50 @@ test_apply_aborts_on_confirmation_mismatch() {
   fi
 }
 
+# Dev takes ALLOW_MODEL_CATALOGUE_WRITES=1 as its confirmation, so an agent can
+# apply with nothing piped in. Standard input is closed: a prompt left on the
+# dev path reads nothing, mismatches, and leaves no --apply behind.
+test_apply_on_dev_writes_with_no_prompt() {
+  local name="apply_on_dev_writes_with_no_prompt"
+  local dir
+  dir="$(make_sandbox "$name")"
+  run_step "$dir" 02_apply.sh ENV=dev ALLOW_VAULT_READS=1 \
+    ALLOW_MODEL_CATALOGUE_WRITES=1 </dev/null >/dev/null 2>&1
+  if [ ! -f "$dir/bun.log" ] || ! grep -q -- "--apply" "$dir/bun.log"; then
+    bad "$name" "the dev apply did not write with standard input closed"
+  else
+    ok "$name"
+  fi
+}
+
+# A caller that still pipes a word in must not change a dev apply; the line stays unread.
+test_apply_on_dev_ignores_a_waiting_line() {
+  local name="apply_on_dev_ignores_a_waiting_line"
+  local dir
+  dir="$(make_sandbox "$name")"
+  run_step "$dir" 02_apply.sh ENV=dev ALLOW_VAULT_READS=1 \
+    ALLOW_MODEL_CATALOGUE_WRITES=1 <<<"something else" >/dev/null 2>&1
+  if [ ! -f "$dir/bun.log" ] || ! grep -q -- "--apply" "$dir/bun.log"; then
+    bad "$name" "the dev apply did not write with a stray line on standard input"
+  else
+    ok "$name"
+  fi
+}
+
+# Prod with nothing typed writes nothing: a run with no terminal fails closed.
+test_apply_on_prod_refuses_closed_standard_input() {
+  local name="apply_on_prod_refuses_closed_standard_input"
+  local dir
+  dir="$(make_sandbox "$name")"
+  run_step "$dir" 02_apply.sh ENV=prod ALLOW_VAULT_READS=1 \
+    ALLOW_MODEL_CATALOGUE_WRITES=1 </dev/null >/dev/null 2>&1
+  if [ -f "$dir/bun.log" ] && grep -q -- "--apply" "$dir/bun.log"; then
+    bad "$name" "the prod apply wrote with no confirmation typed"
+  else
+    ok "$name"
+  fi
+}
+
 test_verify_keeps_database_url_out_of_process_arguments() {
   local name="verify_keeps_database_url_out_of_process_arguments"
   local dir
@@ -268,6 +312,9 @@ test_diff_arm_writes_nothing
 test_scripts_print_no_credentials
 test_verify_fails_on_empty_catalogue
 test_apply_aborts_on_confirmation_mismatch
+test_apply_on_dev_writes_with_no_prompt
+test_apply_on_dev_ignores_a_waiting_line
+test_apply_on_prod_refuses_closed_standard_input
 test_verify_keeps_database_url_out_of_process_arguments
 
 printf '\n%d passed, %d failed\n' "$passed" "$failed"

@@ -34,7 +34,6 @@ const proof = proofs(fixture, 7);
 const schedule = wake(fixture, "schedule");
 const webhook = wake(fixture, "webhook");
 const taskRequest = entry(fixture, fixture.follow_ups, 3, "durable task follow-up");
-const taskObjective = entry(fixture, taskRequest.split("\n\n"), 1, "durable task objective");
 const STEP_TIMEOUT_MS = 900_000;
 const RENDER_TIMEOUT_MS = 15_000;
 const SYNC_TIMEOUT_MS = 60_000;
@@ -56,6 +55,7 @@ const TaskSchema = z.object({context: z.object({
 })});
 const StartedSchema = z.object({
   source_turn_id: z.uuidv7().nullish(),
+  objective: z.string().min(1),
   statements: z.array(z.object({id: z.string().min(1), question: z.string().min(1), yes: z.string().min(1), no: z.string().min(1)})).length(1),
 });
 
@@ -218,7 +218,9 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     startedTaskId = entry(fixture, listed, 0, "task").id;
 
     const initial = await taskDetail(startedTaskId);
-    expect(initial.objective).toBe(taskObjective);
+    // The model writes the objective; the task stores exactly what it wrote.
+    expect(initial.objective).toBe(parsedStart.objective);
+    expect(parsedStart.objective).toMatch(/memory_store.*count-to-three.*memory_recall/su);
     expect(initial.questions).toEqual(parsedStart.statements.map((stmt) => ({
       name: `goal.${stmt.id}`, question: {instructions: stmt.question, criteria: {true: stmt.yes, false: stmt.no}},
     })));

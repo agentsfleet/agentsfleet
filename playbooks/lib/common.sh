@@ -30,6 +30,33 @@ playbooks_read_ref_or_empty() {
   op read "$ref" 2>/dev/null || true
 }
 
+# The last guard before a destructive or billing write.
+#
+# Production asks the operator to type a word naming the target: an operator
+# who means dev and is pointed at prod types the wrong word and is refused.
+# Development takes the ALLOW_* approval its caller has already checked as the
+# confirmation, so an agent can run a dev step end to end with nothing piped
+# in (Indy, Dec 13, 2026). Only the exact value `dev` skips the prompt; any
+# other value is asked, so a mistyped ENV fails closed.
+#
+# Usage: playbooks_confirm_target <env> <word the operator types on prod>
+# Returns 0 to proceed and 1 when the typed word does not match.
+playbooks_confirm_target() {
+  local env_mode="$1"
+  local expected="$2"
+  local confirmation=""
+  if [ "$env_mode" = "dev" ]; then
+    echo "dev: the ALLOW_* approval is the confirmation; no prompt."
+    return 0
+  fi
+  echo "To proceed, type: $expected"
+  read -r confirmation || true
+  if [ "$confirmation" != "$expected" ]; then
+    echo "❌ Confirmation failed. Expected '$expected', got '$confirmation'" >&2
+    return 1
+  fi
+}
+
 playbooks_is_ipv4_cidr_json_array() {
   local payload="$1"
   printf '%s' "$payload" | jq -e '

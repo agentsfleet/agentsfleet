@@ -71,7 +71,7 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 
 1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled (`DEV_RUNNER_READY=false`).
    Proof: `/readyz` succeeds.
-2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, set up the admin account (or resend `user.created`), and grant platform scopes. Run `agentsfleet login --force`, save `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
+2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, and open the admin account with `playbooks/lib/admin_identity_replay.sh`, which also grants the platform scopes. Run `agentsfleet login --force`, save `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
    Proof: `agentsfleet whoami` lists the platform scopes.
 3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
 4. Sync all 17 admin workspace vault bags in one command:
@@ -97,7 +97,9 @@ Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08
 Step 9 runs in founding step 05, after the redeploy.
 Steps 10 and 11 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
 
-After a database wipe, an existing Clerk user needs its signed `user.created` event resent; signing in creates no rows.
+After a database wipe, signing in creates no rows; `playbooks/lib/admin_identity_replay.sh` replays the existing Clerk user's signed `user.created` event.
+Never resend it from the Clerk dashboard: the daemon replaces the scopes on every delivery.
+
 A green health check proves neither credentials nor inference.
 A provider registered earlier keeps its 1Password item, so a wipe needs only step 3; a new provider starts at its registration page.
 

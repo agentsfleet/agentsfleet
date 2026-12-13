@@ -59,12 +59,8 @@ teardown_database() {
 	echo "⚠️  WARNING: This will PERMANENTLY DELETE all data!"
 	echo ""
 
-	# Interactive confirmation with typed response
-	echo "To proceed with $env_label teardown, type the environment name: $env_label"
-	read -r confirmation
-
-	if [ "$confirmation" != "$env_label" ]; then
-		echo "❌ Confirmation failed. Expected '$env_label', got '$confirmation'"
+	# Prod asks for the typed word; dev takes ALLOW_DATABASE_TEARDOWN=1.
+	if ! playbooks_confirm_target "$env_mode" "$env_label"; then
 		echo "Skipping $env_label teardown."
 		return 1
 	fi
