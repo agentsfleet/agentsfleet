@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { cn, Nav, TooltipProvider } from "@agentsfleet/design-system";
 import type { TenantWorkspace } from "@/lib/api/workspaces";
@@ -16,8 +17,9 @@ import type { TenantBilling } from "@/lib/types";
 import { BalanceLink } from "./BalanceLink";
 import { ShellControls, SidebarExpandControl } from "./ShellControls";
 import { useCurrentUser } from "@/lib/auth/client";
-import { WorkspaceSearch } from "./WorkspaceSearch";
 import { MobileNavigation } from "./MobileNavigation";
+
+const WorkspaceSearch = dynamic(() => import("./WorkspaceSearch").then(module => module.WorkspaceSearch));
 
 export { resolveActiveHref } from "./sidebar-navigation-data";
 
@@ -75,7 +77,9 @@ export function SidebarNavigation({ pathname, workspaceId, collapsed, onNavigate
   return <TooltipProvider><Nav aria-label="Primary" className="flex h-full min-h-0 flex-col gap-sm overflow-y-auto py-lg">
     <ShellControls workspaceId={workspaceId} collapsed={collapsed} />
     <div className="min-h-0 shrink overflow-y-auto"><NavSection items={entries.slice(0,1)} {...shared} /></div>
-    {workspaceId && userId && account && <WorkspaceSearch key={`${account}:${workspaceId}:${userId}`} workspace={workspaceId} collapsed={collapsed} />}
+    {workspaceId && userId && account && <Suspense fallback={<div aria-hidden="true" className="min-h-11" />}>
+      <WorkspaceSearch key={`${account}:${workspaceId}:${userId}`} workspace={workspaceId} collapsed={collapsed} />
+    </Suspense>}
     {!collapsed && desktop ? <div className="hidden min-h-0 flex-1 overflow-y-auto md:block">
       <Suspense><SidebarFleets account={account} workspace={workspaceId} onNavigate={onNavigate} /></Suspense>
     </div> : <div className="flex flex-1 flex-col">{collapsed && desktop && workspaceId ? <CollapsedFleetListTrigger /> : null}</div>}
