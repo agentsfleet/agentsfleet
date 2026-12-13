@@ -3,7 +3,7 @@
 #
 # model.platform_models and model.platform_model_prices start empty.
 # Review the curated identity/price diff before approving one environment.
-# The write requires both an approval variable and a typed target name.
+# The write requires an approval variable and, on prod, a typed target name.
 #
 # Required environment variables:
 #   ACTION=diff|apply                Which arm to run

@@ -28,7 +28,18 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 ## Steps
 
 1. **Open the account.** Sign up at the dashboard with the identity in `agentsfleet-admin`, and verify the email.
-   After a database wipe, Indy resends that Clerk user's signed `user.created` event instead; signing in creates no rows.
+   After a database wipe, signing in creates no rows; the agent replays that Clerk user's signed `user.created` event instead, which also does step 2:
+
+   ```bash
+   ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/admin_identity_replay.sh
+   ```
+
+   ```text
+   ✓ dev administrator account opened (new account: true)
+   ✓ platform scopes present in Clerk metadata
+   workspace_id=<varies>
+   ```
+
 2. **Add platform scopes.** In the Clerk user's public metadata, keep `tenant_id` and append these to `scopes`:
 
    ```text

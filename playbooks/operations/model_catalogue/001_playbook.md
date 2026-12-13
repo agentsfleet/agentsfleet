@@ -55,7 +55,7 @@ It uses Bun's native Postgres client.
    A `NOT SEEDED` line appears only for an identity whose exact context limit is unproved.
 
 2. After approval, apply the reviewed snapshot, which deletes unlisted identities and price rows.
-   Type `dev` at the confirmation prompt.
+   On `dev`, `ALLOW_MODEL_CATALOGUE_WRITES=1` is the confirmation, so there is no prompt and an agent can run it.
 
    ```bash
    ACTION=apply ENV=dev ALLOW_VAULT_READS=1 ALLOW_MODEL_CATALOGUE_WRITES=1 ./playbooks/operations/model_catalogue/00_gate.sh
@@ -66,9 +66,9 @@ It uses Bun's native Postgres client.
    ✅ model-catalogue apply complete (env: dev)
    ```
 
-   A mismatched confirmation writes nothing.
-
 3. For production, get separate approval, run both commands with `ENV=prod`, and type `prod` at the prompt.
+   🤠 Indy runs it in a terminal and types the word; the gate reads standard input, so never pipe the word in.
+   A mismatched confirmation writes nothing.
 
 ## Activate a primed model
 

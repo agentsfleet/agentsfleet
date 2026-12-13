@@ -20,7 +20,29 @@ Stop and confirm with the owner before:
 - reading 1Password (`ALLOW_VAULT_READS=1`),
 - writing admin workspace secrets (`ALLOW_PLATFORM_SECRET_WRITES=1`),
 - writing model catalogue prices (`ALLOW_MODEL_CATALOGUE_WRITES=1`),
-- wiping a database (`ALLOW_DATABASE_TEARDOWN=1` + typed confirmation — skip step 1 if the database is already rebuilt/empty).
+- wiping a database (`ALLOW_DATABASE_TEARDOWN=1` — skip step 1 if the database is already rebuilt/empty).
+
+On `dev` the approval variable is the confirmation: the teardown and the catalogue apply ask nothing, so the agent runs them once the owner approves.
+On `prod` both ask the owner to type the target (`PRODUCTION`, `prod`) in their own terminal; never pipe the word in.
+
+## Before you begin: rebuild the CLI from the pulled `main`
+
+The daemon and the CLI ship from one commit, and an older CLI build calls endpoints the daemon no longer serves.
+A stale build passes the browser step and then fails with `credential exchange failed: Not Found` (`HTTP_404`); `--version` cannot show it, because both builds report the same version.
+
+```bash
+git pull --ff-only origin main
+(cd cli && bun install && bun run build && chmod +x dist/bin/agentsfleet.js)
+readlink "$(command -v agentsfleet)"
+agentsfleet --version
+```
+
+```text
+<repository>/cli/dist/bin/agentsfleet.js
+● agentsfleet v<varies>
+```
+
+`readlink` must name this checkout's `cli/dist/bin/agentsfleet.js`. The build sets no executable bit, so `chmod` restores it after `dist/` is cleared.
 
 ## Steps (skip any step whose proof already holds)
 
@@ -34,19 +56,27 @@ Stop and confirm with the owner before:
 2. Wait until `curl -fsS "$API_URL/readyz"` returns HTTP 200.
 
 ### 3. Admin identity, `platform_admin_workspace_id`, and `platform-priming` API key
-1. Pause once for the owner:
-   - Ensure Clerk Dashboard **Configure → API Keys** is enabled on this Clerk instance. Also allow `offline_access` on the CLI OAuth application for rotating refresh tokens.
-   - If the database was wiped and the Clerk admin account exists, resend the signed `user.created` webhook in Clerk Dashboard (or sign up at `"$APP_URL"`).
-   - Ensure Clerk `public_metadata.scopes` includes `runner:register runner:write stream:read model:admin platform-key:admin workspace:any`.
-   - Run in an interactive terminal (stores the Clerk OpenID Connect (OIDC) `id_token` and rotating `refresh_token` in `credentials.json`):
-     ```bash
-     export AGENTSFLEET_API_URL="$API_URL" AGENTSFLEET_DASHBOARD_URL="$APP_URL"
-     agentsfleet login --force
-     ```
-     ```text
-     signed in as <varies> — <varies>
-     ```
-2. Verify `agentsfleet whoami` lists the platform scopes and resolve the admin workspace UUIDv7 via `agentsfleet workspace list --json` (`agentsfleet workspace use "$WS_ID"`).
+1. Open the administrator's account and merge the platform scopes. The agent runs this; it replays the Clerk user's signed `user.created` event to the daemon and never deletes or recreates the Clerk user, so a Google sign-in keeps working:
+   ```bash
+   ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
+     ./playbooks/lib/admin_identity_replay.sh
+   ```
+   ```text
+   ✓ <ENV> administrator account opened (new account: true)
+   ✓ platform scopes present in Clerk metadata
+   workspace_id=<varies>
+   ```
+   Save `workspace_id` as `WS_ID`. With no Clerk user for the `agentsfleet-admin` email, the script stops; the owner signs up once at `"$APP_URL"` instead.
+   Two Clerk instance settings survive a wipe and are set once per instance, not per run: **Configure → API Keys** enabled, and `offline_access` among the CLI OAuth application's scopes.
+2. Pause once for the owner to sign the CLI in from an interactive terminal (stores the Clerk OpenID Connect (OIDC) `id_token` and rotating `refresh_token` in `credentials.json`):
+   ```bash
+   export AGENTSFLEET_API_URL="$API_URL" AGENTSFLEET_DASHBOARD_URL="$APP_URL"
+   agentsfleet login --force
+   ```
+   ```text
+   signed in as <varies> — <varies>
+   ```
+   Verify `agentsfleet whoami` lists the platform scopes and `agentsfleet workspace list --json` shows `WS_ID`; select it with `agentsfleet workspace use "$WS_ID"`.
 3. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin`: export `op item get agentsfleet-admin --vault "$VAULT" --format json` to a `0600` temp file `<TEMPLATE_FILE>` (from `mktemp`), update the field, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
 4. Set `PLATFORM_ADMIN_WORKSPACE_ID` on Fly via stdin pipe (never argv) and wait for `/readyz` HTTP 200:
    ```bash
@@ -64,7 +94,8 @@ Stop and confirm with the owner before:
      ./playbooks/operations/model_catalogue/00_gate.sh
    ```
    ```text
-   ✓ model catalogue applied (<varies>)
+   ✅ model.platform_models has <n> currently priced row(s) in env: <env>
+   ✅ model-catalogue apply complete (env: <env>)
    ```
 2. Sync all 17 admin workspace vault bags in one command (connector apps, `smtp-relay`, `memory-openai`, `posthog-analytics`, `approval-signing`, `typesafe`, `cloudflare-r2`, `parallel`, `exa`, `blazeinfer`, `openrouter`):
    ```bash

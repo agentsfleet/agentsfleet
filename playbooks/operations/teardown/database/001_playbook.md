@@ -40,8 +40,9 @@ Never use a production teardown in a routine deployment.
      ./playbooks/operations/teardown/database/00_gate.sh
    ```
 
-   The gate checks the credential, asks you to type `DEVELOPMENT` or `PRODUCTION`, runs `teardown.sql`, and verifies.
-   🤠 Indy runs it in a terminal and types the word; the gate reads standard input, so never pipe the word in.
+   The gate checks the credential, runs `teardown.sql`, and verifies.
+   On `dev`, `ALLOW_DATABASE_TEARDOWN=1` is the confirmation, so there is no prompt and an agent can run it.
+   On `prod` it asks for `PRODUCTION`: 🤠 Indy runs it in a terminal and types the word; the gate reads standard input, so never pipe the word in.
    It runs `psql` in `pgvector/pgvector:1.0.0-pg19` with `PGSSLROOTCERT=system` (mounting the host root CA bundle) and passes the URL by environment name, never in process arguments.
 
    ```text
