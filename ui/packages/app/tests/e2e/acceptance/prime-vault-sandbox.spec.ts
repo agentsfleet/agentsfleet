@@ -5,7 +5,7 @@
  * workspace secret access auto-approves on first use by connection consent
  * (`connection:<secret>`), explicit revocation moves the grant to `revoked` so
  * a repeat request pauses on human consent (and Deny resumes without it),
- * disposable sandbox `file_write`/`file_read`/`shell` receipts render inline,
+ * disposable sandbox `file_write`/`file_read`/`run_command` receipts render inline,
  * and the complete tool catalog replays against Fleet chat.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -140,7 +140,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(turn.tool_calls?.calls ?? []).toEqual(expect.arrayContaining([
       expect.objectContaining({name: "file_write", status: "succeeded", changes: expect.arrayContaining([expect.objectContaining({path: restoreProofFile})])}),
       expect.objectContaining({name: "file_read", status: "succeeded", output_head: expect.stringContaining(restoreProofLine)}),
-      expect.objectContaining({name: "shell", status: "succeeded", exit_code: 0, output_head: expect.stringContaining(restoreProofLine)}),
+      expect.objectContaining({name: "run_command", status: "succeeded", exit_code: 0, output_head: expect.stringContaining(restoreProofLine)}),
     ]));
     await page.emulateMedia({reducedMotion: "reduce"});
     for (const width of [1280, 390]) {
@@ -148,11 +148,11 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
       await page.goto(workspaceHref(workspaceId, `fleets/${primed().id}`));
       const reply = page.getByRole("log", {name: "Chat"}).locator(`[data-message-id="${turn.turn_id}${REPLY_ID_SUFFIX}"]`);
       for (const group of await reply.getByRole("button", {name: /^Tool activity:/}).all()) await group.click();
-      const shell = reply.locator('li[data-tool="shell"]').filter({hasText: `cat ${restoreProofFile}`}).first();
-      await shell.getByRole("button", {expanded: false}).first().click();
-      await expect(shell.getByLabel("Command result")).toContainText(restoreProofLine);
-      await expect(shell.locator("[data-command-outcome]")).toHaveText("exit 0");
-      await captureFleetReceipt(shell, info, `live-restore-command-${width}`);
+      const command = reply.locator('li[data-tool="run_command"]').filter({hasText: `cat ${restoreProofFile}`}).first();
+      await command.getByRole("button", {expanded: false}).first().click();
+      await expect(command.getByLabel("Command result")).toContainText(restoreProofLine);
+      await expect(command.locator("[data-command-outcome]")).toHaveText("exit 0");
+      await captureFleetReceipt(command, info, `live-restore-command-${width}`);
     }
   });
 });

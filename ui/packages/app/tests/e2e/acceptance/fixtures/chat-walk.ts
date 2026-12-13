@@ -43,7 +43,8 @@ const EXECUTION_TIMEOUT_MS = 150_000;
 // How long the walk waits for the daemon to acknowledge a send before it trusts
 // the page enough to navigate away from it.
 const SEND_ACK_TIMEOUT_MS = 30_000;
-const Accepted = z.object({status: z.literal("accepted"), turn_id: z.string().min(1), folded_into_turn_id: z.string().nullish()});
+/** The daemon's 202 acknowledgement of a steer message. */
+export const Accepted = z.object({status: z.literal("accepted"), turn_id: z.string().min(1), folded_into_turn_id: z.string().nullish()});
 
 const CHAT_LABEL = "Fleet chat";
 const COMPOSER_LABEL = "Chat composer";
