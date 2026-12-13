@@ -1,0 +1,85 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { FLEET_DETAIL, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { WorkspaceSearch } from "./WorkspaceSearch";
+
+const destinations = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({serviceDestinations: destinations}));
+destinations.mockResolvedValue([]);
+
+afterEach(() => {cleanup(); vi.restoreAllMocks();});
+
+it("finds workspace fleets by keyboard, follows more results and remembers the old apps label", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(response({items: [FLEET_DETAIL], total: null, next_cursor: "next"}))
+    .mockResolvedValueOnce(response({items: [{...FLEET_DETAIL, id: "more", name: "release-watch"}], total: null, next_cursor: null}));
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed={false} />);
+  fireEvent.keyDown(window, {key: "k"});
+  fireEvent.keyDown(window, {key: "x", ctrlKey: true});
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.keyDown(window, {key: "K", metaKey: true});
+  const field = await screen.findByRole("searchbox");
+  fireEvent.keyDown(window, {key: "k", ctrlKey: true});
+  fireEvent.click(await screen.findByRole("button", {name: "Load more fleets"}));
+  const link = await screen.findByRole("link", {name: "release-watch"});
+  expect(link.getAttribute("href")).toBe(`/w/${WORKSPACE}/fleets/more`);
+  fireEvent.change(field, {target: {value: "@release"}});
+  fireEvent.keyDown(field, {key: "ArrowDown"});
+  expect(document.activeElement).toBe(link);
+  fireEvent.keyDown(link, {key: "ArrowUp"});
+  expect(document.activeElement).toBe(field);
+  fireEvent.change(field, {target: {value: "missing"}});
+  fireEvent.keyDown(field, {key:"Enter"});
+  expect(screen.getByRole("status").textContent).toContain("No matches");
+  fireEvent.change(field, {target: {value: "connected apps"}});
+  expect(screen.getByRole("link", {name:"Apps & tools"}).getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations`);
+  fireEvent.keyDown(field, {key: "Enter", isComposing: true});
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  fireEvent.keyDown(field, {key: "Enter"});
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("keeps page shortcuts usable when a fleet read fails", async () => {
+  vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("unavailable"));
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.click(screen.getByRole("button", {name: "Search fleets and pages"}));
+  expect((await screen.findByRole("alert")).textContent).toContain("Couldn’t load fleets");
+  fireEvent.click(screen.getByRole("link", {name:"Secrets"}));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("opens the matching app or server in this workspace, with access status", async () => {
+  destinations.mockResolvedValueOnce([
+    {name: "Slack", id: "app-slack", detail: "App"},
+    {name: "Datadog", id: "server-a", detail: "Disabled server"},
+    {name: "Build", id: "server-b", detail: "MCP server"},
+  ]);
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(response({items: [], total: null, next_cursor: null}));
+  render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.keyDown(window, {key:"k", ctrlKey:true});
+  const field = await screen.findByRole("searchbox");
+  for (const [query, name, id] of [["slack","Slack App","app-slack"], ["build","Build MCP server","server-b"], ["dog","Datadog Disabled server","server-a"]] as const) {
+    fireEvent.change(field, {target: {value: query}});
+    const link = await screen.findByRole("link", {name});
+    expect(link.getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations#${id}`);
+    expect(screen.queryByText(/No matches/)).toBeNull();
+  }
+  fireEvent.keyDown(field, {key: "Enter"});
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  destinations.mockRejectedValueOnce(new Error("offline"));
+  fireEvent.keyDown(window, {key:"k", ctrlKey:true});
+  expect(await screen.findByRole("link", {name:"Apps & tools"})).toBeTruthy();
+});
+
+it("ignores destinations from a workspace that is no longer open", async () => {
+  const pending = Promise.withResolvers<[]>();
+  destinations.mockReturnValueOnce(pending.promise);
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(response({items: [], total: null, next_cursor: null}));
+  const view = render(<WorkspaceSearch workspace={WORKSPACE} collapsed />);
+  fireEvent.keyDown(window, {key:"k", ctrlKey:true});
+  await screen.findByRole("searchbox");
+  view.unmount();
+  pending.resolve([]);
+  await pending.promise;
+  expect(screen.queryByRole("dialog")).toBeNull();
+});

@@ -7,7 +7,7 @@ const tabs = [
   ["App loading", "Workspace"],
   ["New fleet", "New fleet"],
   ["Conversation", "Restore and verify"],
-  ["Connected apps", "Connected apps"],
+  ["Apps & tools", "Apps & tools"],
   ["Terminal", "Terminal"],
   ["Usage", "Usage"],
   ["Models", "Models"],
@@ -41,9 +41,9 @@ for (const theme of ["dark", "light"] as const) {
         )).toBe(true);
       });
     }
-    const connected = navigation.getByRole("button", { name: "Connected apps" });
+    const connected = navigation.getByRole("button", { name: "Apps & tools" });
     await connected.click();
-    const railItem = page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Connected apps" });
+    const railItem = page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Apps & tools" });
     for (const selected of [connected, railItem]) {
       await expect(selected).toHaveAttribute("aria-current", "page");
       await expect(selected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -62,6 +62,36 @@ for (const theme of ["dark", "light"] as const) {
     expect(errors).toEqual([]);
   });
 }
+
+test("search keeps the former page name and jumps directly to apps and servers", async ({ page }) => {
+  await page.goto(review("empty"));
+  const query = page.getByRole("searchbox", { name: "Search fleets and pages" });
+  for (const name of ["Connected apps", "Slack", "Datadog"]) {
+    await page.keyboard.press("Control+k");
+    await query.fill(name);
+    await query.press("Enter");
+    await expect(page).toHaveURL(review("connections"));
+    await expect(page.locator("#page-title")).toHaveText("Apps & tools");
+    if (name === "Connected apps") continue;
+    const target = page.getByRole(name === "Slack" ? "group" : "listitem", { name, exact: true });
+    await expect(target).toBeFocused();
+    await expect(target).toBeInViewport();
+  }
+  await expect(page.getByRole("listitem", { name: "Datadog" })).toContainText("Disabled for fleets");
+  await expect(page.getByRole("listitem", { name: "Linear" })).toContainText("All fleets");
+});
+
+test("a deployment recovery can be reopened from Apps & tools", async ({ page }) => {
+  await page.goto(review("connections"));
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
+  await expect(page).toHaveURL(review("failure"));
+  await expect(page.locator("#header-state")).toHaveText("Connection restored");
+  await page.goBack();
+  await expect(page).toHaveURL(review("connections"));
+  await page.getByRole("button", { name: "View recovery" }).click();
+  await expect(page).toHaveURL(review("failure"));
+  await expect(page.locator("#header-state")).toHaveText("Connection restored");
+});
 
 test("the MCP prototype adds, tests, edits, toggles and deletes a workspace server", async ({ page }) => {
   await page.goto(review("connections", "empty"));
@@ -246,7 +276,7 @@ test("the MCP prototype explains workspace access and shows recorded tools in ch
   const access = page.getByRole("region", { name: "Can access", exact: true });
   await expect(access).toContainText("Linear");
   await expect(access).not.toContainText("Datadog");
-  await expect(access.getByRole("link", { name: "Manage in Connected apps" })).toHaveAttribute("href", "#connections");
+  await expect(access.getByRole("link", { name: "Manage in Apps & tools" })).toHaveAttribute("href", "#connections");
   await expect(access.getByRole("switch")).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Allow all public internet access" })).not.toBeChecked();
   const search = page.locator('details[data-tool="tool_search"]');

@@ -51,7 +51,7 @@ test("Appearance applies the selected palette and persists across reload", async
   await trigger.click();
   await page.getByRole("menuitem", { name: "Appearance: switch to light" }).click();
   await expect(root).toHaveAttribute("data-theme", "light");
-  await expect(surface).toHaveCSS("background-color", "rgb(250, 251, 252)");
+  await expect(surface).toHaveCSS("background-color", "rgb(245, 250, 252)");
   await expect(page.getByRole("menu")).toHaveCount(0);
   await expect(trigger).toBeFocused();
 
@@ -71,10 +71,10 @@ test("Appearance switches to light on the first click with a saved System prefer
   await page.evaluate(() => localStorage.setItem("theme", "system"));
   await page.reload();
   const surface = page.getByRole("main", {name: "Dashboard"});
-  await expect(surface).toHaveCSS("background-color", "rgb(24, 26, 30)");
+  await expect(surface).toHaveCSS("background-color", "rgb(14, 28, 45)");
 
   await page.getByRole("button", {name: "Workspace and account menu"}).click();
   await page.getByRole("menuitem", {name: /^Appearance/}).click();
-  await expect(surface).toHaveCSS("background-color", "rgb(250, 251, 252)");
+  await expect(surface).toHaveCSS("background-color", "rgb(245, 250, 252)");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });

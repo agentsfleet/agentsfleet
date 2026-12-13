@@ -15,7 +15,7 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
   const {plan, agents} = progress;
   return <>
     {plan && (!indices || indices.includes(progress.planIndex)) ? <section aria-label="Plan" className={AREA}>
-      <details className="group"><summary className={PROGRESS_DISCLOSURE}>
+      <details data-run-plan className="group"><summary className={PROGRESS_DISCLOSURE}>
         <ListBulletsIcon aria-hidden="true" size={16} /><span>Plan</span>
         <span aria-live="polite" className="ml-auto text-eyebrow tabular-nums">
           {plan.steps.filter(step => step.status === "completed").length}/{plan.steps.length} complete

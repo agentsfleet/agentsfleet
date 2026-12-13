@@ -35,12 +35,13 @@ export function McpServerRow({server, workspace, edit, provider, remove, actionI
       router.refresh();
     });
   }
-  return <li aria-label={server.display_name} className="p-xl">
+  return <li id={`server-${server.id}`} tabIndex={-1} aria-label={server.display_name} className="target:ring-2 target:ring-pulse p-xl">
     <div className="flex flex-wrap items-center gap-lg">
       <div className="flex min-w-0 grow basis-48 items-center gap-md">
         <PlugsConnectedIcon size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
         <div className="min-w-0"><strong className="wrap-anywhere text-label">{server.display_name}</strong>
-          <p aria-live="polite" className="mt-xs text-label text-muted-foreground">{status}</p></div>
+          <p aria-live="polite" className="mt-xs text-label text-muted-foreground">{status}</p>
+          <span className="text-eyebrow text-text-dim">{server.enabled ? "All fleets" : "Disabled for fleets"}</span></div>
       </div>
       <div className="flex flex-wrap items-center gap-xs">
         <Button id={actionId + "-edit"} variant="ghost" size="icon" aria-label={`Edit ${server.display_name}`} title={`Edit ${server.display_name}`}

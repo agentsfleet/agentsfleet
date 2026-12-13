@@ -16,7 +16,7 @@ test("the launch review Summary shows the recorded output, people, processes and
   await expect(server).toContainText("Was running");
   for (const theme of ["dark","light"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    await expect(summary).toHaveCSS("background-color", theme === "dark" ? "rgb(32, 35, 40)" : "rgb(240, 242, 245)");
+    await expect(summary).toHaveCSS("background-color", theme === "dark" ? "rgb(23, 41, 61)" : "rgb(255, 255, 255)");
     await summary.scrollIntoViewIfNeeded();
     const path=info.outputPath("launch-summary-" + theme + ".png");
     await summary.screenshot({path, animations:"disabled"});
@@ -54,7 +54,7 @@ test("a current preview process has a running status and both repositories agree
   await expect(flap).toContainText("−3");
   for (const theme of ["dark","light"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    await expect(summary).toHaveCSS("background-color", theme === "dark" ? "rgb(32, 35, 40)" : "rgb(240, 242, 245)");
+    await expect(summary).toHaveCSS("background-color", theme === "dark" ? "rgb(23, 41, 61)" : "rgb(255, 255, 255)");
     await summary.scrollIntoViewIfNeeded();
     await summary.screenshot({path:info.outputPath("open-session-summary-" + theme + ".png"), animations:"disabled"});
   }

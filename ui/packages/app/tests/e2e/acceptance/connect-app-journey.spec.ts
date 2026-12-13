@@ -72,13 +72,13 @@ test.describe("connect an app", () => {
     expect(callback.origin, "consent must return to this dashboard").toBe(new URL(baseURL ?? "").origin);
     expect(callback.pathname).toMatch(/\/connectors\/linear\/callback$/);
 
-    // A failed callback explains itself, echoes nothing, and leads back to Connected apps.
+    // A failed callback explains itself, echoes nothing, and leads back to Apps & tools.
     const integrations = `/w/${workspaceId}/integrations`;
     await page.goto(`/connectors/complete?reason=denied&return_to=${encodeURIComponent(integrations)}&code=provider-echo`);
     await expect(page.getByRole("heading", { name: "Connection could not finish" })).toBeVisible();
     await expect(page.getByText("Authorization was cancelled.", { exact: false })).toBeVisible();
     await expect(page.getByText("provider-echo")).toHaveCount(0);
-    await page.getByRole("link", { name: "Back to Connect apps" }).click();
+    await page.getByRole("link", { name: "Back to Apps & tools" }).click();
     await expect(page).toHaveURL(new RegExp(`${integrations}$`));
     await page.goto(`/connectors/complete?return_to=${encodeURIComponent("https://evil.example/w/x/integrations")}`);
     await expect(page.getByRole("link", { name: "Back to dashboard" })).toHaveAttribute("href", "/");

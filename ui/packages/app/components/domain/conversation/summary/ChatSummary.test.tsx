@@ -19,8 +19,15 @@ it("keeps Summary inline and preserves the composer while recorded work changes"
   expect(screen.getByRole("complementary", {name: "Summary"}).textContent).toContain("Running checks");
   expect(screen.queryByRole("heading", {name: "Summary"})).toBeNull();
   expect(screen.queryByRole("dialog")).toBeNull();
-  // The thread's own Jump to latest is the only control; Summary adds none.
-  expect(screen.getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(["Jump to latest"]);
+  expect(screen.getByRole("button", {name: "Jump to latest"})).toBeTruthy();
+  const [toggle, jump] = screen.getAllByRole("button", {name: "Summary"});
+  if (!toggle || !jump) throw new Error("Missing Summary controls");
+  fireEvent.click(toggle);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  fireEvent.click(toggle);
+  fireEvent.click(jump);
+  expect(document.activeElement).toBe(screen.getByRole("complementary"));
+  draft.focus();
   view.rerender(workspace("Checks passed"));
   expect(screen.getAllByRole("complementary")).toHaveLength(1);
   expect(screen.getByRole("textbox")).toBe(draft);
@@ -34,9 +41,26 @@ it("omits an absent work reader without hiding the conversation", () => {
   expect(screen.getByRole("textbox")).toBeTruthy();
 });
 
-function Conversation({work}: {work?: ReactNode}) {
-  const runtime = useExternalStoreRuntime({messages: NO_MESSAGES, isRunning: false, convertMessage: (message: ThreadMessageLike) => message, onNew: async () => {}});
+it("focuses the current plan or question without submitting a message", () => {
+  const messages: ThreadMessageLike[] = [{role:"assistant", content:[{
+    type:"tool-call", toolName:"update_plan", toolCallId:"plan", args:{plan:[
+      {step:"Review", status:"completed"}, {step:"Verify", status:"pending"},
+    ]}, result:{status:"succeeded", outputHead:"Updated"},
+  }]}];
+  render(<Conversation work={<p>Task</p>} messages={messages} question />);
+  const plan = screen.getByRole("button", {name: /Show plan/});
+  expect(plan.textContent).toContain("1 of 2 steps");
+  fireEvent.click(plan);
+  expect(document.activeElement?.textContent).toBe("Steps");
+  screen.getByText("Steps").parentElement?.remove();
+  fireEvent.click(plan);
+  fireEvent.click(screen.getByRole("button", {name:"Review question"}));
+  expect(document.activeElement).toBe(screen.getByRole("textbox"));
+});
+
+function Conversation({work, messages = NO_MESSAGES, question}: {work?: ReactNode; messages?: ThreadMessageLike[]; question?: boolean}) {
+  const runtime = useExternalStoreRuntime({messages, isRunning: false, convertMessage: (message: ThreadMessageLike) => message, onNew: async () => {}});
   return <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={work}>
-    <ChatThread label="Conversation" footer={<textarea aria-label="Draft" defaultValue="Keep my draft" />}><p>Conversation history</p></ChatThread>
+    <ChatThread question={question} label="Conversation" footer={<textarea aria-label="Draft" defaultValue="Keep my draft" />}><p>Conversation history</p><details data-run-plan><summary>Steps</summary></details><div id="fleet-approvals" /></ChatThread>
   </FleetConversationLayout></AssistantRuntimeProvider>;
 }

@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import { execFile } from "node:child_process";
 import http from "node:http";
 import path from "node:path";
@@ -31,7 +32,10 @@ export const test = base.extend<object, {chatProbe: string}>({
       const source = new URL(request.headers.referer ?? "http://localhost");
       const json = (body: unknown, status = 200) => {response.writeHead(status, {"content-type": "application/json"}); response.end(JSON.stringify(body));};
       const child = FLEET_CHILD.exec(url.pathname);
-      if (url.pathname === FLEET_LIST && request.method === "POST") {
+      if (url.pathname === "/guffy.webp" || url.pathname === "/guffy-flight.webp") {
+        response.writeHead(200, {"content-type": "image/webp"});
+        createReadStream(path.join(appRoot, "public", url.pathname)).pipe(response);
+      } else if (url.pathname === FLEET_LIST && request.method === "POST") {
         // A first message makes the scenario's fleet; a repeat of one operation answers the same fleet.
         let body = "";
         request.on("data", chunk => {body += String(chunk);});

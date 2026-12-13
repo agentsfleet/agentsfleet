@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, EmptyState, DashboardPanel, Section } from "@agentsfleet/design-system";
+import { Button, EmptyState, Section } from "@agentsfleet/design-system";
 import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useWorkspaceNotice, WorkspaceNotice } from "@/components/layout/WorkspaceNotice";
@@ -53,7 +53,7 @@ export default function IntegrationsConnectors({
           action={<Button variant="secondary" disabled={refreshing} onClick={() => startRefresh(() => router.refresh())}>{refreshing ? "Retrying…" : "Retry"}</Button>}
         />
       ) : (
-        <DashboardPanel padding="none" className="divide-y divide-border">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17rem),1fr))] gap-lg">
           {catalog.map((entry) => (
             <OAuthConnectorRow
               key={entry.id}
@@ -62,7 +62,7 @@ export default function IntegrationsConnectors({
               onRequest={() => showNotice("success", CONNECTOR_REQUESTED_MESSAGE)}
             />
           ))}
-        </DashboardPanel>
+        </div>
       )}
       <WorkspaceNotice notice={notice} />
     </Section>

@@ -66,7 +66,7 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
     for (const property of ["justify-content", "column-gap", "margin-top"]) {
       await expect(actualRow).toHaveCSS(property, await referenceRow.evaluate((el, prop) => getComputedStyle(el).getPropertyValue(prop), property));
     }
-    await expect(form).toHaveCSS("background-color",theme==="dark" ? "rgb(32, 35, 40)" : "rgb(240, 242, 245)");
+    await expect(form).toHaveCSS("background-color",theme==="dark" ? "rgb(23, 41, 61)" : "rgb(255, 255, 255)");
     const actualMention = await geometry(form.getByRole("button",{name:"Mention a fleet"}).locator("svg"));
     const expectedMention = await geometry(design.locator('.composer [data-action="mention"] i'));
     expect([actualMention.width,actualMention.height]).toEqual([expectedMention.width,expectedMention.height]);

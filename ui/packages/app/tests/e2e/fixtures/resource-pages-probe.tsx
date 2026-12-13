@@ -27,7 +27,7 @@ const router = {bfcacheId: "resource-pages-review", back() {}, forward() {}, ref
 const PAGES = [
   {key: "usage", path: "/settings/billing", label: "Usage"},
   {key: "secrets", path: `/w/${WORKSPACE}/secrets`, label: "Secrets"},
-  {key: "integrations", path: `/w/${WORKSPACE}/integrations`, label: "Connected apps"},
+  {key: "integrations", path: `/w/${WORKSPACE}/integrations`, label: "Apps & tools"},
   {key: "new", path: `/w/${WORKSPACE}/fleets/new`, label: "New fleet"},
 ] as const;
 const CONNECTORS: ConnectorCatalogEntry[] = [

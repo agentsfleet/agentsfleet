@@ -6,7 +6,7 @@ import { FleetAddressInput } from "./FleetAddressInput";
 import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
+import { ComposerPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { Alert, Button, List, ListItem, cn } from "@agentsfleet/design-system";
 import { ArrowUpIcon, ClockClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react/ssr";
 import { PENDING_SEND_STATE, type PendingSend } from "../delivery/useFleetPendingSends";
@@ -86,6 +86,7 @@ export function SteerComposer({ pending, onResend, canResendImage, onDismiss, on
       actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
           retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} canResendImage={canResendImage} />
+        {answeringQuestion && <DraftStarters />}
         <DraftReporter onDraft={onDraft} />
         <ComposerUploadAttachments />
 
@@ -288,4 +289,21 @@ function sentenceFor(entry: PendingSend): string {
 function recipientLabel(text: string): string {
   const address = parseChatAddress(text);
   return address ? `Fleet @${address.name}` : "This fleet";
+}
+
+// The question supplies free text. Offer editable starts without guessing the answer.
+const PREFERENCE = "My preference is ";
+const DETAILS = "Could you explain the options and trade-offs?";
+
+function DraftStarters() {
+  const replaceable = useAuiState(({composer}) => composer.isEmpty || composer.text === PREFERENCE || composer.text === DETAILS);
+  if (!replaceable) return null;
+  return <div className="flex flex-wrap gap-sm pb-sm">
+    <ThreadPrimitive.Suggestion prompt={PREFERENCE} send={false} asChild>
+      <Button variant="outline" size="sm">My preference…</Button>
+    </ThreadPrimitive.Suggestion>
+    <ThreadPrimitive.Suggestion prompt={DETAILS} send={false} asChild>
+      <Button variant="outline" size="sm">Ask for details</Button>
+    </ThreadPrimitive.Suggestion>
+  </div>;
 }

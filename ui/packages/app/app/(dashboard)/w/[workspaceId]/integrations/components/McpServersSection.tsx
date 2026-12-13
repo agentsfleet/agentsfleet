@@ -5,6 +5,7 @@ import { lazy, Suspense, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PlusIcon } from "@phosphor-icons/react/ssr";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
+import { serverRows } from "../server-rows";
 import { HostedMcpConnection } from "./HostedMcpConnection";
 import { McpServerRow } from "./McpServerRow";
 import type { McpServer } from "@/lib/api/mcp-servers";
@@ -44,11 +45,9 @@ export function McpServersSection({workspace, servers, secrets, hosted = []}: Pr
       : <DashboardPanel padding="none" className="bg-transparent">
         {rows.length === 0 && hosted.length === 0 ? <div className="p-xl"><strong className="text-label">No MCP servers yet.</strong>
           <p className="mt-xs text-label text-muted-foreground">Add a remote HTTPS server to make its tools available to your fleets.</p></div>
-          : <ul className="divide-y divide-border">{hosted.map(entry => {
-            const server = rows.find(item => item.slug === entry.id && item.secret_name === entry.id);
-            return entry.connected && server ? row(server, entry.id) : <HostedMcpConnection key={entry.id} workspace={workspace} entry={entry} />;
-          })}
-          {rows.filter(item => !hosted.some(entry => item.slug === entry.id && item.secret_name === entry.id)).map(server => row(server))}</ul>}
+          : <ul className="divide-y divide-border">{serverRows(hosted, rows).map(item =>
+            "server" in item ? row(item.server, item.provider) :
+              <HostedMcpConnection key={item.entry.id} workspace={workspace} entry={item.entry} />)}</ul>}
       </DashboardPanel>}
     {editor && <Suspense fallback={<output>Opening server settings…</output>}><ServerEditor managed={editor !== "new" && hosted.some(entry => entry.id === editor.slug && entry.id === editor.secret_name)} server={editor === "new" ? null : editor} servers={rows ?? []} secrets={secrets} workspace={workspace}
       close={() => setEditor(null)} restoreFocus={event => {

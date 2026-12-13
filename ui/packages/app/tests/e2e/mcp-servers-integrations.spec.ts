@@ -19,7 +19,7 @@ async function fits(locator: Locator) {
 }
 
 for (const theme of ["dark", "light"] as const) {
-  test(`Connected apps and its MCP editor fit the viewport in ${theme}`, async ({page, chatProbe}, info) => {
+  test(`Apps & tools and its MCP editor fit the viewport in ${theme}`, async ({page, chatProbe}, info) => {
     await page.setViewportSize(info.project.name === "chromium" ? {width: 1440, height: 960} : {width: 390, height: 844});
     await page.emulateMedia({reducedMotion: "reduce"});
     await page.goto(chatProbe + path + "&hosted=available");
@@ -29,7 +29,7 @@ for (const theme of ["dark", "light"] as const) {
     const section = main.getByRole("region", {name: "MCP servers"});
     const row = section.getByRole("listitem", {name: "Support tools"});
     const nav = page.getByRole("navigation", {name: "Primary", exact: true});
-    const current = nav.getByRole("link", {name: "Connected apps", exact: true});
+    const current = nav.getByRole("link", {name: "Apps & tools", exact: true});
     await expect(nav.getByRole("link", {name: "agentsfleet home"}).locator("svg")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(current).toHaveAttribute("aria-current", "page");
     await expect(current).toHaveAttribute("href", `/w/${WORKSPACE}/integrations`);

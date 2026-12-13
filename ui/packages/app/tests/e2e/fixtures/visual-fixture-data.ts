@@ -41,6 +41,7 @@ export function visualCatalogueModel() {
 export function visualModels(sample: TenantModelEntryPageResult): TenantModelEntryPageResult {
   const model = sample.models[0];
   return !visualParity() || !model ? sample : {...sample,
-    models: [{...model, model_id: "gpt-4.1", display_name: "GPT-4.1", provider: "openai", secret_ref: "OpenAI workspace", active: false}],
+    models: [{...model, model_id: "gpt-4.1", display_name: "GPT-4.1", provider: "openai", secret_ref: "OpenAI workspace", active: false},
+      {...model, id: "0199a801-1000-7000-8000-000000000022", model_id: "claude-sonnet", display_name: "Claude Sonnet", provider: "anthropic", secret_ref: "Anthropic releases", active: false}],
   };
 }

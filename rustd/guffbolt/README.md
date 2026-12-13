@@ -2,7 +2,7 @@
 
 <img src="assets/guffy.webp" width="156" height="156" alt="Guffy, the ivory bird with mint wings and a headset." />
 
-A release check just failed. Your teammate asks, “Can we ship?”
+Meet Guffy, your fleet coordinator. A release check just failed, and you ask Guffy, “Can we ship?”
 
 With Guffbolt, you can build a Rust agent that checks the evidence before it answers.
 Give it one tool that reads the build log. The model can ask for the log, see which test failed and explain what to try next.

@@ -1,0 +1,100 @@
+"use client";
+
+import type { RecentCollection } from "@/lib/api/recent-collection";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import Link from "next/link";
+import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from "@agentsfleet/design-system";
+import { MagnifyingGlassIcon, ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
+import { fleetsPath } from "@/lib/api/fleet-paths";
+import { useRecentPage } from "@/lib/api/use-recent-page";
+import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
+import { workspacePath } from "@/lib/workspace-routes";
+import { serviceDestinations } from "@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions";
+import { AppsIcon } from "./AppsIcon";
+import { ACCOUNT_NAV } from "./account-menu-data";
+import { PRIMARY_NAV, resolveHref } from "./sidebar-navigation-data";
+
+const PAGES = [...PRIMARY_NAV, ...ACCOUNT_NAV];
+const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label hover:bg-muted focus-visible:bg-muted";
+
+export function WorkspaceSearch({workspace, collapsed}: {workspace: string; collapsed: boolean}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() !== "k" || document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      setOpen(true);
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild>
+      <Button variant="ghost" aria-label="Search fleets and pages" title="Search fleets and pages" aria-keyshortcuts="Control+k Meta+k"
+        className="mx-sm min-h-11 px-0 md:mx-lg md:justify-start md:px-lg [&_svg]:size-5">
+        <MagnifyingGlassIcon aria-hidden="true" />
+        {!collapsed && <><span className="hidden md:block">Search</span><kbd className="ml-auto hidden text-eyebrow text-text-dim md:block">⌘ / Ctrl K</kbd></>}
+      </Button>
+    </DialogTrigger>
+    <DialogContent onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input, a"));
+        if (event.key === "Enter" && event.target === rows[0]) rows[1]?.click();
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          const index = rows.findIndex(row => row === event.target);
+          rows[(index + (event.key === "ArrowUp" ? -1 : 1) + rows.length) % rows.length]?.focus();
+        }
+      }} aria-describedby={undefined} className="ph-no-capture ph-no-record gap-md">
+      <DialogTitle>Go to</DialogTitle>
+      <Results workspace={workspace} close={() => setOpen(false)} />
+    </DialogContent>
+  </Dialog>;
+}
+
+function Results({workspace, close}: {workspace: string; close: () => void}) {
+  const [term, setTerm] = useState("");
+  const query = term.trim().toLowerCase();
+  const fleets = useRecentPage(`/live${fleetsPath(workspace)}`, FleetListSchema);
+  const [services, setServices] = useState<Awaited<ReturnType<typeof serviceDestinations>>>([]);
+  useEffect(() => {
+    let current = true;
+    void serviceDestinations(workspace).then(items => {
+      if (current) setServices(items);
+    }).catch(() => setServices([]));
+    return () => {current = false;};
+  }, [workspace]);
+  const destinations = services.filter(service => query && service.name.toLowerCase().includes(query));
+  const pages = PAGES.filter(page => (page.label + (page.path === "integrations" ? " connected apps integrations mcp" : "")).toLowerCase().includes(query));
+  return <>
+    <Input type="search" placeholder="Find a fleet, page or app" aria-label="Search fleets and pages" value={term} onChange={event => setTerm(event.target.value)} />
+    <div className="mt-md max-h-[50dvh] overflow-auto p-xs">
+      {fleets && <Matches collection={fleets} workspace={workspace} query={query} close={close} hasPages={pages.length + destinations.length > 0} />}
+      {destinations.map(service => <Link key={service.id} className={ROW} prefetch={false}
+        href={workspacePath(workspace, "integrations") + "#" + encodeURIComponent(service.id)} onClick={close}>
+        <AppsIcon size={18} aria-hidden="true" /><span className="truncate">{service.name}</span>
+        <span className="ml-auto shrink-0 text-eyebrow text-text-dim">{service.detail}</span>
+      </Link>)}
+      {pages.map(page => <Link key={page.path} className={ROW} href={resolveHref(page, workspace)} onClick={close}>
+        <page.icon aria-hidden="true" size={18} />{page.label}
+      </Link>)}
+    </div>
+  </>;
+}
+
+function Matches({collection, workspace, query, close, hasPages}: {
+  collection: RecentCollection<NativeFleetSummary>; workspace: string; query: string; close: () => void; hasPages: boolean;
+}) {
+  const page = useSyncExternalStore(collection.subscribe, collection.getSnapshot, collection.getSnapshot);
+  const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query));
+  return <>
+    {matches.map(item => <Link key={item.id} className={ROW} href={workspacePath(workspace, "fleets/" + item.id)} prefetch={false} onClick={close}>
+      <ChatCircleTextIcon className="shrink-0 text-pulse" size={18} aria-hidden="true" />
+      <span className="truncate">{item.name}</span>
+    </Link>)}
+    {page.error ? <p role="alert">Couldn’t load fleets. Reopen search to retry.</p> :
+      page.loading ? <output>Loading fleets…</output> :
+      !hasPages && !matches.length ? <output>No matches in the loaded results.</output> : null}
+    {page.more && <Button variant="ghost" disabled={page.loading} onClick={() => void collection.load(true)}>Load more fleets</Button>}
+  </>;
+}

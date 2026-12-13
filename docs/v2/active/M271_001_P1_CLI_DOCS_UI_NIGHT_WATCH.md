@@ -32,6 +32,8 @@
 
 **Design flow:** The sidebar opens the selected workspace destination. The thread owns replies. The existing catalog supplies app actions. The command-line interface (CLI) renders one of its three existing results.
 
+Use a shared provider symbol for Models and Apps & tools. Play Orbit opens a local game from the account menu.
+
 ## PR Intent & comprehension handshake
 
 - **PR title (eventual):** Bring Night Watch to fleet chat, apps and CLI sign-in
@@ -60,8 +62,13 @@
 | `cli/test/login-callback-page.unit.test.ts` | EDIT | Check static failure states and privacy |
 | `ui/packages/app/app/` | EDIT | Account, conversation, navigation and connection screens |
 | `ui/packages/app/components/` | EDIT | Shared flight, sidebar, thread and summary |
+| `ui/packages/app/lib/connectors/completion.ts` | EDIT | Keep recovery links consistent |
+| `ui/packages/app/public/orbit-court.js` | CREATE | Draw the game and its launch animation |
+| `ui/packages/app/public/orbit.{css,js,html}` | CREATE | Share the local game with the review tab |
 | `ui/packages/app/public/guffy-flight.webp` | CREATE | Serve the approved wing frames locally |
-| `ui/packages/design-system/src/app-tokens.css` | EDIT | Dashboard palette |
+| `ui/packages/design-system/src/` | EDIT | Shared flight, app artwork and isolated color profile |
+| `ui/packages/design-system/package.json` | EDIT | Export the opt-in app stylesheet |
+| `docs/DESIGN_SYSTEM.md` | EDIT | Record interaction and styling rules |
 | `ui/packages/app/tests/` | EDIT | Browser and component coverage |
 
 ## Applicable Rules
@@ -151,7 +158,7 @@ No change to server providers, grants or stored credentials is planned.
 6. **What we do NOT build** — A running shell would imply execution authority.
 7. **Fit with existing features** — The connector catalog still owns provider availability.
 8. **Surface order** — Update both browser surfaces together.
-9. **Dashboard restraint** — Show the game only on request in the preview.
+9. **Dashboard restraint** — Start the game only on request in the preview or account menu.
 10. **Confused-user next step** — Search for the previous page name.
 
 ## Decomposition & alternatives (patch vs refactor)
@@ -163,6 +170,7 @@ No change to server providers, grants or stored credentials is planned.
 ## Discovery (consult log)
 
 - **Consults** — Indy, Dec 13, 2026, approved the visual refresh and requested one pull request. Browser sign-in at `828eb22678` already has a local completion page.
-- **Model reviews** — Pending code review.
-- **Open blockers** — None at plan time.
+- **Model reviews** — The adversarial review found search isolation, focus and layout issues. The standards review found missing app search targets, a draft replacement gap and shared SVG IDs. The implementation and tests address those findings.
+- **Open blockers** — Repository checks run on the final pushed revision.
 - **Deferrals and transfers** — None.
+- > Owner (Indy, Dec 13, 2026: 11:37 PM IST (06:07 PM UTC)): "Approve the README scope exception" — context: M271 only. After closure the scope check compares README.md with five unrelated active specs. M271 includes that path. No exception for tests, security or lint.

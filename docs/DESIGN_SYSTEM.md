@@ -1,20 +1,35 @@
 # agentsfleet design system
 
-**Direction:** Clear Signal · **Updated:** 2026-11-18
+**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-13
 
 This document governs the app, website, and shared component library.
 Clear Signal names the visual direction; agentsfleet remains the product name.
 The website gallery demonstrates the components.
 
 Indy approved the refreshed app layout and Manrope scale on November 11, 2026, with compact icons required.
-The current code uses the refreshed tokens and components. Deployment and final acceptance remain pending.
+Indy approved Night Watch for the app on December 13, 2026. The website keeps its existing design.
 
 The app approval does not change website display sizing or approve new public API behavior.
 
 ## App visual reference
 
 [human_app.html](human_app.html) is the canonical app visual reference, stored beside this document.
-It includes the owner's approved layout and the Linkwarden restore conversation for reviewing the fleet and terminal designs.
+Use the top tabs to compare the same task across screens. The **Terminal** tab opens Orbit only when selected.
+
+In the app, **Account → Play Orbit** opens the same game in a new tab. Place it below Appearance.
+
+The moon circles once on open and repeats on hover or keyboard focus. Respect reduced motion.
+
+### Night Watch
+
+- **Sign in and sign up** share the account panel. Guffy, your fleet coordinator, lands above the greeting.
+- **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
+- **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
+- **Apps & tools** lists direct connections first. GitHub, Slack, Linear, Jira and Zoho Desk come from the workspace catalog. Show Model Context Protocol (MCP) servers separately.
+- **Models** uses `ProviderMark` beside each provider name. The **Active** label marks the default for new work. Keep the credential name and workspace visible on phones.
+- **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
+
+Use the shared `WatchSky` component for the account, fleet and summary variants. Guffy lands once and can replay the flight when motion is enabled. Use a still frame for reduced motion and forced colors.
 
 Render this file when comparing layouts, typography, controls and themes.
 Its sample records do not establish product facts or grant permission to activate paused features.
@@ -40,12 +55,9 @@ The repeated Signed in as card is removed.
 
 ## Intent
 
-Make work, evidence, and next actions easy to recognize.
-Keep the approved charcoal, warm-white, and mint identity. Use compact controls, confident type, layered surfaces, and precise alignment.
-The interface should feel bold, simple, and colorful enough to distinguish actions and outcomes at a glance.
-Brightness comes from foreground contrast, mint action surfaces, and visible semantic accents.
-Make the experience visually rich through composition, purposeful motion, and clear surface depth within the existing palette.
-Reduce padding and repetition before reducing readable text. Avoid oversized controls and empty panels.
+Show what the fleet did, what it found and what the reader can do next.
+Use deep blue for depth and mint for actions.
+Reduce repeated controls and padding before reducing text size.
 
 The memorable impression is an active fleet whose work you can follow.
 Marketing explains outcomes with product examples.
@@ -152,21 +164,21 @@ Do not enlarge glyphs to fill their click targets.
 
 ## Color
 
-Dark is the primary brand presentation. Use charcoal surfaces, warm off-white text, and restrained mint. Light has equal usability requirements.
+Dark is the primary brand presentation. Use deep blue surfaces, warm off-white text and mint for actions in the app. Light has equal usability requirements.
 
-The token file owns shipped values. Migrate the app to the approved values below through shared roles, without page-local colors.
+Use the shared color roles below. Keep color values out of individual pages.
 
 | App role | Dark target | Light target |
 |---|---|---|
-| Canvas | `#101114` | `#E9EBEE` |
-| Working surface | `#181A1E` | `#FAFBFC` |
-| Panel / input | `#202328` | `#F0F2F5` |
-| Raised / selected surface | `#2B2E35` | `#E3E7EC` |
+| Canvas | `#08121F` | `#E3EEF3` |
+| Working surface | `#0E1C2D` | `#F5FAFC` |
+| Panel / input | `#17293D` | `#FFFFFF` |
+| Raised / selected surface | `#203750` | `#E4F0F4` |
 | Primary text | `#F5F6F8` | `#20242B` |
 | Secondary text | `#C2C7D0` | `#495361` |
 | Metadata | `#A3ABB7` | `#5E6876` |
-| Control border | `#3D424B` | `#BDC5CE` |
-| Quiet divider | `#30343C` | `#D7DCE2` |
+| Control border | `#334B64` | `#B7CBD7` |
+| Quiet divider | `#273E57` | `#D4E4EB` |
 | Primary action / text | `#C1F0D6` / `#153D29` | `#24593D` / `#FFFFFF` |
 | Success | `#B6E4C8` | `#286644` |
 | Warning | `#F3CB87` | `#765017` |
@@ -239,7 +251,8 @@ Keep narrow-screen reading order meaningful without relying on visual placement.
 
 ### Fleet shell and Summary
 
-Start with a collapsed rail: 72px desktop and 56px on phones. Keep New fleet visible through the square-and-pencil action.
+Start with a collapsed rail: 72px desktop and 56px on phones. Keep the New fleet arrow visible.
+
 The empty conversation also offers New fleet and a composer.
 
 Do not require opening a menu to begin.
@@ -276,9 +289,13 @@ Phone shell edges are 4px and Summary outer insets 12px; transcript insets stay 
 
 Align its top with the conversation's working area.
 
-Summary remains inline and visible without clicking. Show the current decision, relevant changes, outputs, and next scheduled wake-up. Keep Changes, Outputs and Sources headings with one quiet line when confirmed empty.
+Summary starts open. On desktop the reader can hide it. On phones the Summary control jumps to its contents.
 
-In the conversation prototype, the rail opens directly on its sections. Its accessible landmark is “Fleet summary”. Pull requests, access, wake-ups, output and sources appear under their own headings.
+Keep the draft intact in both layouts. Show the current decision, relevant changes, outputs, and next scheduled wake-up. Keep Changes, Outputs and Sources headings with one quiet line when confirmed empty.
+
+When a plan or question needs attention, show a skyline above the next action. Keep other records compact. Open a confirmed plan in the transcript.
+
+Reply suggestions fill the composer and wait for the user to send. Pull requests, access, wake-ups, output and sources appear under their own headings.
 
 Show up to five changed paths across repositories on every screen. When more files changed, place **View all N files** below the fifth path. Expand the list inside Changes and keep the collapse action below the list. Group paths by repository and wrap full paths.
 
@@ -442,7 +459,7 @@ Secrets use Name, Type, hidden Value, Available to and Manage. Available to name
 
 When the caller lacks fleet-read access, say "Access details unavailable". Never infer access from references or show an unbacked access checkbox.
 
-Preserve named-field replacement for credentials that require several values. Connected apps use grouped resource rows and shared dialogs.
+Preserve named-field replacement for credentials that require several values. Apps & tools uses a card per direct connection and shared dialogs.
 
 Compact phone tables keep action targets inside their visible scrolling surface. Session and key rows let identity text occupy the full width before the action. Server pagination and error recovery remain available where the API requires them.
 
@@ -508,7 +525,7 @@ Use `RouteLoading` for page navigation and initial page data. Its default access
 
 For page and full-screen waits, place the 48-pixel Guffy above the `agentsfleet` wordmark. Pass a label only when the page needs to show a message. Keep that text still.
 
-The mascot and wordmark are decorative. Screen readers announce the loading status once.
+Guffy and the wordmark are decorative in the loader. Screen readers announce the loading status once.
 
 Guffy stays still when someone requests reduced motion or uses forced colors.
 
@@ -743,10 +760,13 @@ Check narrow screens, keyboard focus, reduced motion, and repeated reply complet
 ### Ownership and enforcement
 
 `ui/packages/design-system/src/tokens.css` owns shared default values, including the website's typography and palette.
-`ui/packages/design-system/src/app-tokens.css` owns the approved dashboard overrides: compact typography sizes, app colors, radii, and responsive reading sizes. Font families and imports belong in shared `tokens.css`.
+`ui/packages/design-system/src/app-tokens.css` sets the base type scale, colors and radii for both consumers.
 
-The app imports its overrides after the defaults; the website does not import them.
-Keep both files limited to values and font imports. Define every Tailwind utility mapping once, in `theme.css`; app overrides must not redeclare those mappings.
+Font families and imports belong in shared `tokens.css`.
+
+Only the app imports `@agentsfleet/design-system/night-watch.css` after the base tokens. This stylesheet owns the app surface colors and the motion for `WatchSky`.
+
+Define each Tailwind utility once in `theme.css`. Compose shared components with variants and slots. Keep page layout in the app.
 
 Keep shared selectors, animations, and reduced-motion behavior in `interactions.css`.
 
@@ -818,7 +838,8 @@ The website leads with an incident-investigation request composer and one inspec
 Explain a fleet once, after the job is clear. Keep docs, source, and sign-in accessible.
 
 Use the shared charcoal, warm off-white, and mint identity.
-`ui/packages/design-system/src/tokens.css` owns the shared palette defaults. The dashboard's approved theme overrides live in `app-tokens.css`; website pages retain the shared defaults.
+
+`ui/packages/design-system/src/tokens.css` owns the shared palette defaults. The website imports `app-tokens.css` and keeps its own display scale. Only the app imports `night-watch.css`.
 
 The user authorized website motion and gradients on 2026-10-13, then extended the design freedom across the app on 2026-10-18.
 An original, low-contrast dithered signal field may use an SVG gradient mask and a
@@ -929,7 +950,7 @@ Destructive actions retain their existing confirmation behavior.
 
 ## Implementation and verification
 
-1. Define shared default values in `ui/packages/design-system/src/tokens.css`. Put dashboard-only overrides in `app-tokens.css`.
+1. Define shared default values in `ui/packages/design-system/src/tokens.css`. Put the Night Watch palette in `night-watch.css`.
 2. Forward named utilities in `ui/packages/design-system/src/theme.css`.
 3. Apply roles inside shared primitives.
 4. Migrate explicit consumer styles.
