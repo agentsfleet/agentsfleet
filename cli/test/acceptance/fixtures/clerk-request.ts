@@ -5,11 +5,14 @@
  * fixture failure never prints a password or ticket in CI logs.
  */
 
+import { Option, Schema } from "effect";
+
 import { CLERK_API_BASE } from "./constants.ts";
 
 type ClerkMethod = "GET" | "POST" | "PATCH";
 
 const REDACTED_VALUE = "[REDACTED]";
+const ClerkErrorBodySchema = Schema.Struct({ errors: Schema.Array(Schema.Struct({ code: Schema.String })) });
 
 export class ClerkRequestError extends Error {
   readonly status: number;
@@ -64,7 +67,6 @@ function readErrorCodes(detail: string): ReadonlyArray<string> {
   } catch {
     return [];
   }
-  if (typeof parsed !== "object" || parsed === null || !("errors" in parsed) || !Array.isArray(parsed.errors)) return [];
-  return parsed.errors.flatMap((error: unknown) =>
-    typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? [error.code] : []);
+  const body = Schema.decodeUnknownOption(ClerkErrorBodySchema)(parsed);
+  return Option.isSome(body) ? body.value.errors.map((error) => error.code) : [];
 }

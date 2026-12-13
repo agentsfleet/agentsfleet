@@ -4,6 +4,8 @@
  * when the handoff ends, so no fixture session outlives its run on the tenant.
  */
 
+import { Option, Schema } from "effect";
+
 import { ClerkRequestError, clerkRequest } from "./clerk-request.ts";
 
 type OperationResult<T> =
@@ -14,6 +16,8 @@ const CLERK_NOT_FOUND_STATUS = 404;
 const CLERK_RESOURCE_NOT_FOUND = "resource_not_found";
 const ACTIVE_SESSION_STATUS = "active";
 const SESSION_LIST_LIMIT = "10";
+const SessionSchema = Schema.Struct({ id: Schema.String });
+const SessionListSchema = Schema.Array(SessionSchema);
 
 /** The sessions a run opens for itself, each revoked at teardown by `revokeAll`. */
 export class MintedSessions {
@@ -108,17 +112,17 @@ async function revokeSession(clerkSecret: string, sessionId: string): Promise<vo
 }
 
 function sessionIdOf(session: unknown): string {
-  if (typeof session === "object" && session !== null && "id" in session && typeof session.id === "string") {
-    return session.id;
-  }
-  throw new Error("Clerk returned a session without an id");
+  const decoded = Schema.decodeUnknownOption(SessionSchema)(session);
+  if (Option.isNone(decoded)) throw new Error("Clerk returned a session without an id");
+  return decoded.value.id;
 }
 
 async function listClientSessionIds(clerkSecret: string, clientId: string): Promise<Set<string>> {
   const query = new URLSearchParams({ client_id: clientId, status: ACTIVE_SESSION_STATUS, limit: SESSION_LIST_LIMIT });
-  const sessions = await clerkRequest(clerkSecret, "GET", `/sessions?${query.toString()}`);
-  if (!Array.isArray(sessions)) throw new Error("Clerk session list returned a non-array");
-  return new Set(sessions.map(sessionIdOf));
+  const sessions = Schema.decodeUnknownOption(SessionListSchema)(
+    await clerkRequest(clerkSecret, "GET", `/sessions?${query.toString()}`));
+  if (Option.isNone(sessions)) throw new Error("Clerk's session list is not an array of sessions");
+  return new Set(sessions.value.map((session) => session.id));
 }
 
 /** Revokes the client's sessions that `previousIds` lacks and answers how many there were. */

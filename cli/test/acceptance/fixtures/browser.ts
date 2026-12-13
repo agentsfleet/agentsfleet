@@ -64,7 +64,6 @@ export interface PortalPage {
 
 interface BrowserClerk {
   readonly client?: {
-    readonly id: string;
     readonly signIn: {
       create(input: { strategy: string; ticket: string }): Promise<{
         readonly status: string;
@@ -83,8 +82,8 @@ const SIGN_IN_PATH = "/sign-in";
 const BLANK_PAGE = "about:blank";
 /** The query parameter Clerk's sign-in page reads a one-time sign-in ticket from. */
 const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
-/** The consent page's submit, which Clerk answers with a redirect to the CLI's loopback. */
-const CONSENT_SUBMIT = /\/v1\/me\/oauth\/consent\//;
+/** The Frontend API path of the consent page's submit, which Clerk answers with a redirect to the CLI's loopback. */
+const CONSENT_SUBMIT_PATH = "/v1/me/oauth/consent/";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promise<string | null> {
@@ -207,7 +206,7 @@ async function approveLogin(
     Boolean((globalThis as unknown as { Clerk?: { user?: unknown } }).Clerk?.user)
   );
   await page.goto(opts.loginUrl, { waitUntil: "load", timeout: portal.timeoutMs });
-  return await signInOnPortal(page, portal, () => approveOnPage(page, opts, portal.timeoutMs));
+  return await signInOnPortal(page, portal, () => approveOnPage(page, opts, portal));
 }
 
 // A sign-in page navigates again while Clerk loads, so the client id is read in the
@@ -225,7 +224,8 @@ async function settledClientId(page: Pick<PortalPage, "waitForFunction">): Promi
   return clientId;
 }
 
-async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs: number): Promise<null> {
+async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, portal: PortalSignIn): Promise<null> {
+  const { frontendApi, timeoutMs } = portal;
   const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
   await approve.waitFor({ state: "visible", timeout: timeoutMs });
   if (opts.userCode !== undefined) {
@@ -238,7 +238,7 @@ async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs:
   // and follows redirects, so the consent submit would reach the CLI's loopback from
   // Node, once per retry; this page route lets the browser send it once itself.
   let consentSubmitted = false;
-  await page.route(CONSENT_SUBMIT, (route) => {
+  await page.route((url) => url.host === frontendApi && url.pathname.startsWith(CONSENT_SUBMIT_PATH), (route) => {
     consentSubmitted = true;
     return route.continue();
   });
@@ -247,7 +247,7 @@ async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs:
   await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
     // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
     if (opts.userCode === undefined && !consentSubmitted) {
-      throw new Error(`no consent submit matched ${CONSENT_SUBMIT}; Clerk's consent path may have moved`, { cause: error });
+      throw new Error(`no consent submit reached ${frontendApi}${CONSENT_SUBMIT_PATH}; Clerk's consent path may have moved`, { cause: error });
     }
     throw error;
   });

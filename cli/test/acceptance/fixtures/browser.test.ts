@@ -2,6 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { type PortalPage, type PortalSignIn, gotoWithSecret, signInOnPortal } from "./browser.ts";
 
+interface ClerkReplies {
+  /** The domains `/domains` lists; by default a foreign instance's, then this run's. */
+  readonly domains?: ReadonlyArray<Record<string, string>>;
+  /** The status `/sign_in_tokens` fails with; by default it mints `TICKET`. */
+  readonly signInTokenStatus?: number;
+}
+
 class NavigationTimeout extends Error {}
 
 // A one-time sign-in ticket in a public CI log signs in as the fixture user
@@ -20,6 +27,8 @@ const PORTAL_ORIGIN = "https://portal.example.test";
 const PORTAL_SIGN_IN = `${PORTAL_ORIGIN}/sign-in?redirect_url=%2Foauth%2Fconsent`;
 const BLANK_PAGE = "about:blank";
 const SETTLE_CLERK = "settle Clerk";
+const HTTP_UNAVAILABLE = 503;
+const OTHER_DOMAIN = { frontend_api_url: "https://other-fapi.example.test", accounts_portal_url: "https://other-portal.example.test" };
 const PORTAL: PortalSignIn = {
   clerkSecret: "fixture-clerk-secret",
   clerkUserId: "user_fixture",
@@ -37,18 +46,21 @@ function jsonResponse(value: unknown): Response {
 }
 
 /** Answers Clerk's Backend API for one portal sign-in; the second session list holds the portal session. */
-function installClerk(): void {
+function installClerk(replies: ClerkReplies = {}): void {
+  const domains = replies.domains
+    ?? [OTHER_DOMAIN, { frontend_api_url: `https://${PORTAL.frontendApi}`, accounts_portal_url: PORTAL_ORIGIN }];
   let listed = 0;
   globalThis.fetch = Object.assign(
     async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
       const url = new URL(String(input));
       const path = url.pathname.replace(/^\/v1/, "");
       events.push(`${init?.method ?? "GET"} ${path}`);
-      if (path === "/domains") {
-        return jsonResponse({ data: [{ frontend_api_url: `https://${PORTAL.frontendApi}`, accounts_portal_url: PORTAL_ORIGIN }] });
-      }
+      if (path === "/domains") return jsonResponse({ data: domains });
       if (path === "/sessions") return jsonResponse(listed++ === 0 ? [] : [{ id: PORTAL_SESSION }]);
-      if (path === "/sign_in_tokens") return jsonResponse({ token: TICKET });
+      if (path === "/sign_in_tokens") {
+        return replies.signInTokenStatus === undefined ? jsonResponse({ token: TICKET })
+          : new Response("unavailable", { status: replies.signInTokenStatus });
+      }
       return jsonResponse({});
     },
     { preconnect: originalFetch.preconnect },
@@ -57,11 +69,21 @@ function installClerk(): void {
 
 /** A page whose `url()` answers `urls` in turn, keeping the last, and that records each navigation and Clerk wait. */
 function pageAt(...urls: string[]): PortalPage {
+  return portalPage(urls, false);
+}
+
+/** `pageAt`, except a navigation that carries the ticket fails quoting its URL, as Playwright's call log does. */
+function ticketFailingPageAt(...urls: string[]): PortalPage {
+  return portalPage(urls, true);
+}
+
+function portalPage(urls: ReadonlyArray<string>, ticketNavigationFails: boolean): PortalPage {
   let read = 0;
   return {
     url: () => urls[Math.min(read++, urls.length - 1)] ?? "",
     goto: async (url: string): Promise<null> => {
       events.push(`goto ${url}`);
+      if (ticketNavigationFails && url.includes(TICKET)) throw new Error(`page.goto: net::ERR_ABORTED at ${url}`);
       return null;
     },
     waitForFunction: async () => {
@@ -71,7 +93,7 @@ function pageAt(...urls: string[]): PortalPage {
   };
 }
 
-async function failureOf(navigation: (url: string) => Error, url = SIGN_IN_URL, secret = TICKET): Promise<Error> {
+async function failureOf(navigation: (url: string) => unknown, url = SIGN_IN_URL, secret = TICKET): Promise<Error> {
   const page = {
     goto: async (target: string): Promise<null> => {
       throw navigation(target);
@@ -129,6 +151,11 @@ describe("gotoWithSecret", () => {
     expect(failure.message).toBe(`page.goto: net::ERR_FAILED at ${PORTAL_ORIGIN}/sign-in?__clerk_ticket=[REDACTED]`);
   });
 
+  it("keeps the ticket out of a navigation that rejects with a bare string", async () => {
+    const failure = await failureOf((url) => `navigating to "${url}" failed`);
+    expect(failure.message).toBe(`navigating to "https://portal.example.test/sign-in?__clerk_ticket=[REDACTED]" failed`);
+  });
+
   it("navigates to the URL with the caller's timeout when nothing fails", async () => {
     const calls: { url: string; timeout: number | undefined }[] = [];
     const page = {
@@ -164,6 +191,20 @@ describe("signInOnPortal", () => {
     expect(events).toEqual(["GET /domains"]);
   });
 
+  it("refuses when Clerk names no Account Portal for this run's Frontend API", async () => {
+    installClerk({ domains: [OTHER_DOMAIN] });
+    expect(await rejectionOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, async () => "approved")))
+      .toContain(`names no Account Portal for the Frontend API ${PORTAL.frontendApi}`);
+    expect(events).toEqual(["GET /domains"]);
+  });
+
+  it("refuses when the settled page stays on the portal but leaves its sign-in page", async () => {
+    installClerk();
+    expect(await rejectionOf(signInOnPortal(pageAt(PORTAL_SIGN_IN, `${PORTAL_ORIGIN}/sign-up`), PORTAL, async () => "approved")))
+      .toContain(`(${PORTAL_ORIGIN}/sign-up)`);
+    expect(events).toEqual(["GET /domains", SETTLE_CLERK]);
+  });
+
   it("refuses when the settled page has left the portal's sign-in page", async () => {
     installClerk();
     const moved = pageAt(PORTAL_SIGN_IN, "https://elsewhere.example.test/sign-in");
@@ -196,6 +237,33 @@ describe("signInOnPortal", () => {
     expect(await rejectionOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, () => Promise.reject(failure))))
       .toBe(String(failure));
     expect(events.slice(events.indexOf("POST /sign_in_tokens") + 2)).toEqual([
+      `goto ${BLANK_PAGE}`,
+      "GET /sessions",
+      `POST /sessions/${PORTAL_SESSION}/revoke`,
+    ]);
+  });
+
+  it("leaves a failed ticket page before the sweep and keeps the ticket out of the error", async () => {
+    installClerk();
+    const failure = await rejectionOf(signInOnPortal(ticketFailingPageAt(PORTAL_SIGN_IN), PORTAL, async () => "approved"));
+    expect(failure).toContain("net::ERR_ABORTED");
+    expect(failure).not.toContain(TICKET);
+    expect(events.slice(events.indexOf("POST /sign_in_tokens") + 2)).toEqual([
+      `goto ${BLANK_PAGE}`,
+      "GET /sessions",
+      `POST /sessions/${PORTAL_SESSION}/revoke`,
+    ]);
+  });
+
+  it("leaves the page and sweeps when Clerk will not mint the ticket", async () => {
+    installClerk({ signInTokenStatus: HTTP_UNAVAILABLE });
+    expect(await rejectionOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, async () => "approved")))
+      .toContain(`${HTTP_UNAVAILABLE}`);
+    expect(events).toEqual([
+      "GET /domains",
+      SETTLE_CLERK,
+      "GET /sessions",
+      "POST /sign_in_tokens",
       `goto ${BLANK_PAGE}`,
       "GET /sessions",
       `POST /sessions/${PORTAL_SESSION}/revoke`,

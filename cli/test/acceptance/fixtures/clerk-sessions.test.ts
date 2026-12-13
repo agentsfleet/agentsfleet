@@ -25,6 +25,7 @@ const CLIENT_ID = "client_portal";
 const OLD_SESSION = "sess_old";
 const NEW_SESSION = "sess_new";
 const HTTP_OK = 200;
+const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_UNAVAILABLE = 503;
 const SWEEP_FAILED = "browser handoff and session sweep both failed";
@@ -147,7 +148,7 @@ describe("withClientSessionSweep", () => {
   it("refuses a session list that is not an array", async () => {
     installFetch(() => jsonResponse({ data: [] }));
     expect(String(await rejectionOf(withClientSessionSweep(CLERK_SECRET, CLIENT_ID, async () => "approved"))))
-      .toContain("non-array");
+      .toContain("not an array of sessions");
   });
 });
 
@@ -191,6 +192,13 @@ describe("withSessionRevocation", () => {
       : jsonResponse({}));
     const caught = await rejectionOf(withSessionRevocation(CLERK_SECRET, NEW_SESSION, async () => null));
     expect(clerkErrorOf(caught).status).toBe(HTTP_NOT_FOUND);
+  });
+
+  it("fails Clerk's missing-session code when it comes with a status other than 404", async () => {
+    installFetch(({ method }) => method === "POST" ? jsonResponse(SESSION_NOT_FOUND_BODY, HTTP_BAD_REQUEST)
+      : jsonResponse({}));
+    const caught = await rejectionOf(withSessionRevocation(CLERK_SECRET, NEW_SESSION, async () => null));
+    expect(clerkErrorOf(caught).status).toBe(HTTP_BAD_REQUEST);
   });
 
   it("reports both errors when the operation and the revocation fail", async () => {

@@ -19,6 +19,8 @@ import {
   JWT_TEMPLATE,
   SESSION_TOKEN_TTL_SECONDS,
 } from "./constants.ts";
+import { Option, Schema } from "effect";
+
 import { ensureFixtureTenantBootstrapped } from "./bootstrap.ts";
 import { clerkRequest } from "./clerk-request.ts";
 import { mintedSessions } from "./clerk-sessions.ts";
@@ -61,6 +63,13 @@ const FIXTURE_OWNER = "acceptance-e2e-suite";
 const FIXTURE_OWNER_METADATA_KEY = "owner";
 const FIXTURE_ROLE_METADATA_KEY = "role";
 const FIXTURE_ROLE_REGULAR = "regular";
+// Replies carry live tickets and tokens, so a reply that fails to decode is
+// named in a fixed sentence, never quoted.
+const SignInTokenSchema = Schema.Struct({ token: Schema.String });
+const SessionTokenSchema = Schema.Struct({ jwt: Schema.String });
+const DomainListSchema = Schema.Struct({
+  data: Schema.Array(Schema.Struct({ frontend_api_url: Schema.String, accounts_portal_url: Schema.String })),
+});
 
 async function findUserByEmail(clerkSecret: string, email: string): Promise<ClerkUser | null> {
   const params = new URLSearchParams({ email_address: email });
@@ -156,31 +165,9 @@ export async function createSignInTicket(
     user_id: clerkUserId,
     expires_in_seconds: 300,
   });
-  if (typeof reply === "object" && reply !== null && "token" in reply && typeof reply.token === "string") {
-    return reply.token;
-  }
-  throw new Error("Clerk returned a sign-in token without its ticket");
-}
-
-/** The Account Portal origin Clerk serves for the instance whose Frontend API host is `frontendApi`. */
-export async function accountsPortalOrigin(clerkSecret: string, frontendApi: string): Promise<string> {
-  const reply = await clerkRequest(clerkSecret, "GET", "/domains");
-  const domains: unknown = typeof reply === "object" && reply !== null && "data" in reply ? reply.data : undefined;
-  if (!Array.isArray(domains)) throw new Error("Clerk domain list returned no data array");
-  for (const domain of domains) {
-    if (typeof domain !== "object" || domain === null) continue;
-    const api: unknown = "frontend_api_url" in domain ? domain.frontend_api_url : undefined;
-    const portal: unknown = "accounts_portal_url" in domain ? domain.accounts_portal_url : undefined;
-    if (typeof api === "string" && typeof portal === "string" && new URL(api).host === frontendApi) {
-      return new URL(portal).origin;
-    }
-  }
-  throw new Error(`Clerk names no Account Portal for the Frontend API ${frontendApi}`);
-}
-
-function jwtOf(reply: unknown): string {
-  if (typeof reply === "object" && reply !== null && "jwt" in reply && typeof reply.jwt === "string") return reply.jwt;
-  throw new Error("Clerk returned a session token without its jwt");
+  const signInToken = Schema.decodeUnknownOption(SignInTokenSchema)(reply);
+  if (Option.isNone(signInToken)) throw new Error("Clerk returned a sign-in token without its ticket");
+  return signInToken.value.token;
 }
 
 // Clerk propagates publicMetadata (tenant_id/role) ASYNCHRONOUSLY after the
@@ -282,4 +269,19 @@ export async function dropScopes(
 ): Promise<void> {
   const current = await getUser(clerkSecret, clerkUserId);
   await writeScopes(clerkSecret, clerkUserId, readScopes(current).filter((scope) => !scopes.includes(scope)));
+}
+
+/** The Account Portal origin Clerk serves for the instance whose Frontend API host is `frontendApi`. */
+export async function accountsPortalOrigin(clerkSecret: string, frontendApi: string): Promise<string> {
+  const domains = Schema.decodeUnknownOption(DomainListSchema)(await clerkRequest(clerkSecret, "GET", "/domains"));
+  if (Option.isNone(domains)) throw new Error("Clerk's domain list did not decode");
+  const domain = domains.value.data.find((entry) => new URL(entry.frontend_api_url).host === frontendApi);
+  if (domain === undefined) throw new Error(`Clerk names no Account Portal for the Frontend API ${frontendApi}`);
+  return new URL(domain.accounts_portal_url).origin;
+}
+
+function jwtOf(reply: unknown): string {
+  const sessionToken = Schema.decodeUnknownOption(SessionTokenSchema)(reply);
+  if (Option.isNone(sessionToken)) throw new Error("Clerk returned a session token without its jwt");
+  return sessionToken.value.jwt;
 }
