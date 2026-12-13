@@ -233,10 +233,19 @@ function secretForms(secret: string): ReadonlyArray<string> {
   return [secret, encodeURIComponent(secret), new URLSearchParams([["", secret]]).toString().slice(1)];
 }
 
-/** `error` with each of `forms` replaced in its message and stack; an Error keeps its class. */
-function redactSecret(error: unknown, forms: ReadonlyArray<string>): Error {
+/**
+ * `error` with each of `forms` replaced in its message and stack, its causes' and an
+ * aggregate's members'; an Error keeps its class.
+ */
+function redactSecret(error: unknown, forms: ReadonlyArray<string>, seen = new Set<Error>()): Error {
   if (!(error instanceof Error)) return new Error(redactValues(String(error), forms));
+  if (seen.has(error)) return error;
+  seen.add(error);
   error.message = redactValues(error.message, forms);
   if (error.stack !== undefined) error.stack = redactValues(error.stack, forms);
+  if (error.cause !== undefined) error.cause = redactSecret(error.cause, forms, seen);
+  if (error instanceof AggregateError) {
+    error.errors = error.errors.map((member: unknown) => redactSecret(member, forms, seen));
+  }
   return error;
 }

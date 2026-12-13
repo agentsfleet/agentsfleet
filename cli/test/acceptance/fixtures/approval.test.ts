@@ -19,6 +19,8 @@ interface ScenePage {
   readonly page: ApprovalPage;
   /** How many requests a route let through to the network. */
   continued(): number;
+  /** How many routes the page still holds. */
+  routed(): number;
 }
 
 class HeadingTimeout extends Error {}
@@ -64,8 +66,13 @@ function scenePage(scene: ApprovalScene): ScenePage {
       route: async (matches, handle) => {
         routes.push({ matches, handle });
       },
+      unroute: async (matches, handle) => {
+        const at = routes.findIndex((route) => route.matches === matches && route.handle === handle);
+        if (at >= 0) routes.splice(at, 1);
+      },
     },
     continued: () => continued,
+    routed: () => routes.length,
   };
 }
 
@@ -83,6 +90,7 @@ describe("approveOnPage", () => {
     const scene = scenePage({ submits: CONSENT_SUBMIT_URL, headingAppears: true });
     expect(await approveOnPage(scene.page, CONSENT)).toBeNull();
     expect(scene.continued()).toBe(1);
+    expect(scene.routed()).toBe(0);
   });
 
   it("names a consent submit that never crossed its route", async () => {
@@ -90,6 +98,12 @@ describe("approveOnPage", () => {
     if (!(caught instanceof Error)) throw new Error(`expected an Error, got ${String(caught)}`);
     expect(caught.message).toContain(`no consent submit reached ${FRONTEND_API}/v1/me/oauth/consent/`);
     expect(caught.cause).toBeInstanceOf(HeadingTimeout);
+  });
+
+  it("releases its route when the approval fails", async () => {
+    const scene = scenePage({ submits: CONSENT_SUBMIT_URL, headingAppears: false });
+    await errorOf(approveOnPage(scene.page, CONSENT));
+    expect(scene.routed()).toBe(0);
   });
 
   it.each([

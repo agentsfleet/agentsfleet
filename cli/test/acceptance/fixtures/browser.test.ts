@@ -300,6 +300,24 @@ describe("signInOnPortal", () => {
     expect(failure.stack ?? "").not.toContain(TICKET);
   });
 
+  it("keeps the ticket out of the cause an approval failure wraps", async () => {
+    installClerk();
+    const timeout = new Error(`locator.waitFor: Timeout exceeded\n  - navigated to "${TICKETED_PORTAL_SIGN_IN}"`);
+    const failure = new Error("no consent submit reached the route", { cause: timeout });
+    await errorOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, () => Promise.reject(failure)));
+    expect(failure.cause).toBe(timeout);
+    expect(timeout.message).not.toContain(TICKET);
+    expect(timeout.stack ?? "").not.toContain(TICKET);
+  });
+
+  it("keeps the ticket out of each member of an aggregate the approval rejects with", async () => {
+    installClerk();
+    const member = new Error(`page.goto: net::ERR_ABORTED at ${TICKETED_PORTAL_SIGN_IN}`);
+    await errorOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, () => Promise.reject(new AggregateError([member], "both failed"))));
+    expect(member.message).toContain("net::ERR_ABORTED");
+    expect(member.message).not.toContain(TICKET);
+  });
+
   it("reports both failures, ticket redacted, when the page cannot be left after the approval fails", async () => {
     installClerk();
     const failure = new Error(`locator.waitFor: Timeout exceeded\n  - navigated to "${TICKETED_PORTAL_SIGN_IN}"`);

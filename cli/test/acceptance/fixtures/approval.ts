@@ -22,6 +22,7 @@ export interface ApprovalPage {
   getByRole(role: "button" | "heading", options: { name: RegExp }): ApprovalLocator;
   locator(selector: string): { textContent(): Promise<string | null> };
   route(url: (url: URL) => boolean, handler: (route: ApprovalRoute) => Promise<void>): Promise<unknown>;
+  unroute(url: (url: URL) => boolean, handler: (route: ApprovalRoute) => Promise<void>): Promise<unknown>;
 }
 
 /** What the approval needs from the handoff. */
@@ -53,18 +54,24 @@ export async function approveOnPage(page: ApprovalPage, opts: ApprovalOptions): 
   // and follows redirects, so the consent submit would reach the CLI's loopback from
   // Node, once per retry; this page route lets the browser send it once itself.
   let consentSubmitted = false;
-  await page.route((url) => url.host === frontendApi && url.pathname.startsWith(CONSENT_SUBMIT_PATH), (route) => {
+  const consentSubmit = (url: URL): boolean => url.host === frontendApi && url.pathname.startsWith(CONSENT_SUBMIT_PATH);
+  const letThrough = (route: ApprovalRoute): Promise<void> => {
     consentSubmitted = true;
     return route.continue();
-  });
-  await approve.click();
-  const completed = page.getByRole("heading", { name: GRANTED_HEADING });
-  await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
-    // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
-    if (userCode === undefined && !consentSubmitted) {
-      throw new Error(`no consent submit reached ${frontendApi}${CONSENT_SUBMIT_PATH}; Clerk's consent path may have moved`, { cause: error });
-    }
-    throw error;
-  });
+  };
+  await page.route(consentSubmit, letThrough);
+  try {
+    await approve.click();
+    const completed = page.getByRole("heading", { name: GRANTED_HEADING });
+    await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
+      // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
+      if (userCode === undefined && !consentSubmitted) {
+        throw new Error(`no consent submit reached ${frontendApi}${CONSENT_SUBMIT_PATH}; Clerk's consent path may have moved`, { cause: error });
+      }
+      throw error;
+    });
+  } finally {
+    await page.unroute(consentSubmit, letThrough);
+  }
   return null;
 }
