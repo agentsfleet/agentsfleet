@@ -149,6 +149,8 @@ If the runner finished but chat shows no result, look for `report_settled`, `com
 
 See `census.tsv` for metrics and [Traces](#traces) for timing. The `delivery_stage` family exports `agentsfleet_fleet_delivery_stage_seconds`. Find its stage labels in `af_observability`'s `metrics::label::fleet`.
 
+Semantic memory and remote Model Context Protocol (`MCP`) latency export in milliseconds under closed labels. The daemon exports `agentsfleet.memory.search_ms`, `agentsfleet.memory.ingest_ms` and `agentsfleet.mcp.probe_ms`.
+
 Adding or removing a trigger logs `trigger_changed` with `fleet_id`, `kind` and `by`. Only the request span covers that change, and it has no dedicated metric.
 
 For a slow model reply, compare `model_turn_started` and `model_turn_first_text`. Look for `model_turn_completed` or `model_turn_failed` to see how the call ended. The observer in `af_providers/src/turn/observer/` logs no content.
@@ -173,7 +175,7 @@ If runner measurements disappear, check the host log for `telemetry_export_start
 
 The runner rejects header settings and credentials in the endpoint URL. The log names the setting and keeps the endpoint private.
 
-Runner metrics cover provider calls and retries, sandbox startup and release, tool calls and decision evaluations. They also count dropped live activity and failed memory updates. They omit tenant, fleet, run and event identifiers.
+Runner metrics cover provider calls and retries, sandbox startup and release, tool calls and decision evaluations. They also cover remote `MCP` connect and call latency (`agentsfleet.mcp.connect_ms` and `agentsfleet.mcp.call_ms`). They count dropped live activity and failed memory updates, and omit tenant, fleet, run and event identifiers.
 
 To investigate a collector outage, check `agentsfleet_runner_otlp_entries_discarded_total{signal,reason}` for lost measurements.
 

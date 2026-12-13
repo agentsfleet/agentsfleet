@@ -25,6 +25,8 @@ test-util = ["af_core/test-util", "afd_db/test-util", "afd_vault/test-util", "de
 afd_identity.workspace = true
 # Identifiers, the instant a row is stamped with, and the registry codes.
 af_core = { workspace = true, features = ["sqlx"] }
+# Remote MCP probe latency histogram producer.
+af_observability.workspace = true
 # The Postgres pool the install rows are written on.
 afd_db.workspace = true
 # The HMAC a state is signed with, the entropy its nonce is drawn from, and
@@ -79,6 +81,8 @@ hex.workspace = true
 axum = { workspace = true, features = ["json"] }
 # The caller-driven entropy a nonce's rendering is pinned against.
 af_crypto = { workspace = true, features = ["test-util"] }
+# In-memory OTLP histogram capture for MCP probe latency assertions.
+af_observability = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

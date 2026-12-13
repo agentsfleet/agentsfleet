@@ -266,6 +266,7 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_WORKSPACE_MODE,
     LABEL_DEPTH,
     LABEL_DIRECTION,
+    LABEL_BACKEND,
 ];
 
 /// Role of a database connection pool.
@@ -286,3 +287,5 @@ pub const LABEL_WORKSPACE_MODE: &str = "workspace_mode";
 pub const LABEL_DEPTH: &str = "depth";
 /// Routing direction of an inter-lane subagent message (`parent_to_child`, `child_to_parent`, `peer`).
 pub const LABEL_DIRECTION: &str = "direction";
+/// Closed semantic memory backend identifier (`pg_hybrid`, `pg_text`, `_other`).
+pub const LABEL_BACKEND: &str = "backend";

@@ -18,9 +18,11 @@ import type { TenantBilling, TenantBillingChargesResponse } from "@/lib/types";
  */
 const KIND_INTEGRATION_GRANT = "integration_grant";
 
-const CONNECTOR_SERVICE_LINEAR = "linear";
+export const CONNECTOR_SERVICE_LINEAR = "linear";
 /** Mirrors `afd_credential::secrets::connector::SLACK_INTEGRATION`. */
 export const CONNECTOR_SERVICE_SLACK = "slack";
+export const CONNECTOR_SERVICE_JIRA = "jira";
+export const CONNECTOR_SERVICE_ZOHO = "zoho";
 
 /** The vault-handle field that names the connector. Mirrors
  * `afd_credential::secrets::connector::FIELD_INTEGRATION`. */

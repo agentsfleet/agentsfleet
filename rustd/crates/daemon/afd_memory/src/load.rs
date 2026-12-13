@@ -6,8 +6,11 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
+use std::time::Instant;
 
 use af_core::id::Uuid7;
+use af_observability::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
+use af_observability::producers::memory as memory_metrics;
 use af_wire::memory::{
     LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryDelta, MemoryLoadResponse, MemoryRecallResponse,
     SharedMemory, Visibility,
@@ -15,7 +18,7 @@ use af_wire::memory::{
 use afd_api_wire::fleet::MemoryAccess;
 
 use crate::access::Access;
-use crate::backend::{MemoryHit, MemoryScope, log_degraded};
+use crate::backend::{MemoryBackend, MemoryHit, MemoryScope, log_degraded};
 use crate::error::Result;
 use crate::memories::Memories;
 use crate::record::{Owner, Record};
@@ -142,29 +145,18 @@ impl Memories {
         let mut seen: HashSet<String> = HashSet::new();
 
         if let Some(backend) = self.backend() {
-            let scope = MemoryScope {
-                workspace_id: workspace.clone(),
-                fleet_id: fleet.clone(),
-                include_shared: grants.read,
-            };
-            match backend
-                .search(&scope, query, limit, self.recall_timeout())
-                .await
-            {
-                Ok(hits) => {
-                    self.collect_recall_hits(
-                        &workspace,
-                        fleet,
-                        hits,
-                        limit,
-                        &mut seen,
-                        &mut memory,
-                        &mut shared,
-                    )
-                    .await;
-                }
-                Err(err) => log_degraded("recall", &err),
-            }
+            self.recall_backend(
+                backend.as_ref(),
+                &workspace,
+                fleet,
+                grants.read,
+                query,
+                limit,
+                &mut seen,
+                &mut memory,
+                &mut shared,
+            )
+            .await;
         }
         append_pg_own(own_pg, limit, &mut seen, &mut memory);
         append_pg_shared(
@@ -174,6 +166,53 @@ impl Memories {
             &mut shared,
         );
         Ok(MemoryRecallResponse { memory, shared })
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal helper recording search latency and merging semantic hits"
+    )]
+    async fn recall_backend(
+        &self,
+        backend: &dyn MemoryBackend,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        include_shared: bool,
+        query: &str,
+        limit: usize,
+        seen: &mut HashSet<String>,
+        memory: &mut Vec<MemoryDelta<'static>>,
+        shared: &mut Vec<SharedMemory<'static>>,
+    ) {
+        let scope = MemoryScope {
+            workspace_id: workspace.clone(),
+            fleet_id: fleet.clone(),
+            include_shared,
+        };
+        let backend_kind = MemoryBackendKind::of(backend.name());
+        let search_started = Instant::now();
+        match backend
+            .search(&scope, query, limit, self.recall_timeout())
+            .await
+        {
+            Ok(hits) => {
+                memory_metrics::search_observed(
+                    backend_kind,
+                    MemoryOpOutcome::Ok,
+                    search_started.elapsed(),
+                );
+                self.collect_recall_hits(workspace, fleet, hits, limit, seen, memory, shared)
+                    .await;
+            }
+            Err(err) => {
+                memory_metrics::search_observed(
+                    backend_kind,
+                    err.metric_outcome(),
+                    search_started.elapsed(),
+                );
+                log_degraded("recall", &err);
+            }
+        }
     }
 
     #[expect(

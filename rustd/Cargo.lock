@@ -760,6 +760,7 @@ version = "0.110.0"
 dependencies = [
  "af_core",
  "af_crypto",
+ "af_observability",
  "af_validate",
  "afd_db",
  "afd_identity",
@@ -1668,6 +1669,7 @@ dependencies = [
  "af_core",
  "af_egress",
  "af_guest_wire",
+ "af_observability",
  "af_validate",
  "af_wire",
  "afg_agent",

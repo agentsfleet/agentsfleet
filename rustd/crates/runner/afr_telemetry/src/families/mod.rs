@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use af_observability::metrics::instrument::Instruments;
 use af_observability::metrics::label::http::{DiscardReason, Signal};
+use af_observability::metrics::label::mcp::McpOutcome;
 use af_observability::metrics::registry::Registry;
 use af_observability::semconv::{LABEL_OUTCOME, LABEL_REASON, LABEL_SIGNAL};
 use opentelemetry::KeyValue;
@@ -78,6 +79,8 @@ pub struct Families {
     checkpoint_bundles: Counter<u64>,
     checkpoint_bundle_files: Histogram<f64>,
     checkpoint_cache_trimmed: Counter<u64>,
+    mcp_connect_ms: Histogram<f64>,
+    mcp_call_ms: Histogram<f64>,
 }
 
 impl Families {
@@ -114,6 +117,8 @@ impl Families {
             checkpoint_bundles: instruments.counter_u64(&CHECKPOINT_BUNDLES)?,
             checkpoint_bundle_files: instruments.histogram_f64(&CHECKPOINT_BUNDLE_FILES)?,
             checkpoint_cache_trimmed: instruments.counter_u64(&CHECKPOINT_CACHE_TRIMMED)?,
+            mcp_connect_ms: instruments.histogram_f64(&MCP_CONNECT_MS)?,
+            mcp_call_ms: instruments.histogram_f64(&MCP_CALL_MS)?,
         })
     }
 }
@@ -305,5 +310,19 @@ impl Recorder for Families {
     fn checkpoint_cache_trimmed(&self, reason: CacheTrimReason, entries: u64) {
         self.checkpoint_cache_trimmed
             .add(entries, &[KeyValue::new(LABEL_REASON, reason.as_str())]);
+    }
+
+    fn mcp_connect(&self, outcome: McpOutcome, elapsed: Duration) {
+        self.mcp_connect_ms.record(
+            elapsed.as_secs_f64() * 1_000.0,
+            &[KeyValue::new(LABEL_OUTCOME, outcome.as_str())],
+        );
+    }
+
+    fn mcp_call(&self, outcome: McpOutcome, elapsed: Duration) {
+        self.mcp_call_ms.record(
+            elapsed.as_secs_f64() * 1_000.0,
+            &[KeyValue::new(LABEL_OUTCOME, outcome.as_str())],
+        );
     }
 }

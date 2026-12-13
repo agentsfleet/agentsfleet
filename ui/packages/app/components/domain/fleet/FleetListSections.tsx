@@ -22,6 +22,11 @@ const DIALOG: Record<Removal["kind"], {title: string; description: string; confi
   memory: {title: "Remove this pinned memory?", description: "Future work will continue without this note.", confirm: "Remove"},
 };
 const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, grant: LockKeyIcon, memory: XIcon};
+const APP_EVENT_PROVIDERS = new Map<string, string>([
+  ["linear", "Linear"],
+  ["jira", "Jira"],
+  ["zoho", "Zoho Desk"],
+]);
 
 /** "Wakes on", "Can access" and "Remembers": what the fleet set up or was given, each row removable by a person. */
 export function FleetListSections({mcpAccess}: {mcpAccess?: ReactNode}) {
@@ -102,13 +107,21 @@ function GithubGrantLabel({scope}: {scope: GithubScope}) {
   </span>;
 }
 
+function appEventLabel(trigger: FleetTrigger, events?: string): string {
+  if (trigger.source === "github") {
+    return `GitHub · ${(trigger.repositories ?? []).join(", ") || "every repository"}`;
+  }
+  return `${APP_EVENT_PROVIDERS.get(trigger.source) ?? trigger.source} · ${events ?? "every event"}`;
+}
+
 function triggerRow(trigger: FleetTrigger): Row {
   const icon = <LightningIcon className={SUMMARY_ICON} aria-hidden="true" />;
-  const label = trigger.kind === TRIGGER_KIND.webhook ? `Webhook · ${trigger.source}`
-    : trigger.kind === TRIGGER_KIND.appEvent ? `GitHub · ${(trigger.repositories ?? []).join(", ") || "every repository"}`
-    : trigger.kind === TRIGGER_KIND.mention ? `Slack · ${trigger.channel ?? "any channel"}` : `${trigger.kind} · ${trigger.source}`;
   const events = trigger.events?.length ? trigger.events.join(", ") : undefined;
-  return {key: trigger.id, icon, label, detail: [trigger.url, events].filter(Boolean).join("\n"), removal: {kind: "trigger", trigger}, removeLabel: `Delete trigger: ${label}`};
+  const label = trigger.kind === TRIGGER_KIND.webhook ? `Webhook · ${trigger.source}`
+    : trigger.kind === TRIGGER_KIND.appEvent ? appEventLabel(trigger, events)
+    : trigger.kind === TRIGGER_KIND.mention ? `Slack · ${trigger.channel ?? "any channel"}` : `${trigger.kind} · ${trigger.source}`;
+  const detailEvents = trigger.kind === TRIGGER_KIND.appEvent && trigger.source !== "github" ? undefined : events;
+  return {key: trigger.id, icon, label, detail: [trigger.url, detailEvents].filter(Boolean).join("\n"), removal: {kind: "trigger", trigger}, removeLabel: `Delete trigger: ${label}`};
 }
 
 function grantRow(grant: FleetGrant): Row {

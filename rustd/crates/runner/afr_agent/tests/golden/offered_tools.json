@@ -553,7 +553,7 @@
   },
   {
     "name": "trigger_add",
-    "description": "Call this tool only when the person's newest message asks for this fleet to wake on something outside it. Do not call it for a question, a greeting or an approval; answer those in plain text. Adds a webhook, a GitHub App event or a Slack mention the workspace has connected; a webhook's URL is in the answer. A webhook's signing secret stays in the workspace vault, named by secret_name: agentsfleetd checks deliveries with it, so this fleet needs no access to it.",
+    "description": "Call this tool only when the person's newest message asks for this fleet to wake on something outside it. Do not call it for a question, a greeting or an approval; answer those in plain text. Adds a webhook, a connected app event (`github`, `linear`, `jira`, or `zoho`), or a Slack mention the workspace has connected; a webhook's URL is in the answer. A webhook's signing secret stays in the workspace vault, named by secret_name: agentsfleetd checks deliveries with it, so this fleet needs no access to it.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -568,7 +568,7 @@
             {
               "type": "string",
               "const": "app_event",
-              "description": "An event the workspace's GitHub App delivers."
+              "description": "An event a connected workspace app (`github`, `linear`, `jira`, or `zoho`) delivers."
             },
             {
               "type": "string",
@@ -583,7 +583,7 @@
             "string",
             "null"
           ],
-          "description": "For `webhook`: the source, the last segment of its URL, such as\n`sentry`."
+          "description": "For `webhook`: the source, the last segment of its URL, such as `sentry`.\nFor `app_event`: `github` (default), `linear`, `jira`, or `zoho`."
         },
         "events": {
           "type": [

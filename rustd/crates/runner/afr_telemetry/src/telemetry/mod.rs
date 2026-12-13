@@ -104,6 +104,7 @@ impl Telemetry {
             .install()?;
         let recording = record::install(Arc::new(Families::claim(&instruments)?));
         let _routed = record::route_export_losses();
+        let _mcp_routed = record::route_mcp_observations();
         Ok(Self {
             exports,
             protocol: config.encoding().as_str(),

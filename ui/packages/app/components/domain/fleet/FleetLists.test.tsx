@@ -7,6 +7,11 @@ import { useFleetLists } from "./FleetListsProvider";
 
 const APP_EVENT = {id: "0199a801-1000-7000-8000-0000000000c1", kind: "app_event", source: "github", repositories: ["org/app"], events: ["check_suite"], created_at: "2026-11-24T10:00:00Z"};
 const APP_EVENT_ANY = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c2", repositories: null, events: null};
+const LINEAR_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c6", source: "linear", repositories: null, events: ["Issue", "Comment"]};
+const JIRA_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c7", source: "jira", repositories: null, events: null};
+const ZOHO_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c8", source: "zoho", repositories: null, events: ["Ticket_Add"]};
+const PROTO_KEY_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000c9", source: "constructor", repositories: null, events: null};
+const PROTO_TOSTRING_EVENT = {...APP_EVENT, id: "0199a801-1000-7000-8000-0000000000ca", source: "toString", repositories: null, events: null};
 const MENTION = {id: "0199a801-1000-7000-8000-0000000000c3", kind: "mention", source: "slack", channel: "C42", created_at: "2026-11-24T10:00:00Z"};
 const MENTION_ANY = {...MENTION, id: "0199a801-1000-7000-8000-0000000000c4", channel: null};
 const FUTURE = {id: "0199a801-1000-7000-8000-0000000000c5", kind: "email", source: "inbox", created_at: "2026-11-24T10:00:00Z"};
@@ -32,7 +37,7 @@ describe("the fleet page's lists", () => {
   });
 
   it("lists what wakes the fleet, what it can access and what it remembers, each with Remove", async () => {
-    lists({triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, MENTION, MENTION_ANY, FUTURE], grants: [GITHUB, READ_ONLY, SENTRY, PENDING],
+    lists({triggers: [WEBHOOK, APP_EVENT, APP_EVENT_ANY, LINEAR_EVENT, JIRA_EVENT, ZOHO_EVENT, PROTO_KEY_EVENT, PROTO_TOSTRING_EVENT, MENTION, MENTION_ANY, FUTURE], grants: [GITHUB, READ_ONLY, SENTRY, PENDING],
       schedules: [SCHEDULE, {...SCHEDULE, schedule_id: "0199a801-1000-7000-8000-0000000000e1", description: "Every hour at :07", status: "paused"}]});
     page();
     const wakes = await screen.findByRole("list", {name: "Wakes on"});
@@ -40,9 +45,14 @@ describe("the fleet page's lists", () => {
       row.querySelector("summary")?.textContent);
     expect(labels(wakes)).toEqual([
       SCHEDULE.description, "Every hour at :07Paused",
-      "Webhook · sentry", "GitHub · org/app", "GitHub · every repository", "Slack · C42", "Slack · any channel", "email · inbox"]);
+      "Webhook · sentry", "GitHub · org/app", "GitHub · every repository",
+      "Linear · Issue, Comment", "Jira · every event", "Zoho Desk · Ticket_Add", "constructor · every event", "toString · every event",
+      "Slack · C42", "Slack · any channel", "email · inbox"]);
+    expect(screen.getByRole("button", {name: "Delete trigger: Linear · Issue, Comment"})).toBeTruthy();
     expect(within(wakes).getByText(WEBHOOK.url).closest("details")?.open).toBe(false);
     expect(within(wakes).getByText("check_suite").closest("details")?.open).toBe(false);
+    expect(within(wakes).queryByText("Issue, Comment")).toBeNull();
+    expect(within(wakes).queryByText("Ticket_Add")).toBeNull();
     const access = await screen.findByRole("list", {name: "Can access"});
     expect(within(access).getAllByRole("listitem")).toHaveLength(3);
     for (const scope of ["org/app, org/web · Read and write", "org/docs · Read only"]) {

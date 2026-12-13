@@ -38,6 +38,7 @@ pub mod durable_task;
 pub mod fleet;
 pub mod http;
 pub mod library;
+pub mod mcp;
 pub mod memory;
 pub mod models;
 pub mod outbound;
@@ -60,6 +61,7 @@ pub struct Producers {
     pub(crate) http: http::Handles,
     pub(crate) fleet: fleet::Handles,
     pub(crate) library: library::Handles,
+    pub(crate) mcp: mcp::Handles,
     pub(crate) memory: memory::Handles,
     pub(crate) cost: cost::Handles,
     pub(crate) billing: billing::Handles,
@@ -99,6 +101,7 @@ impl Producers {
             http: http::Handles::claim(instruments, sources)?,
             fleet: fleet::Handles::claim(instruments, limits.max_runner_series)?,
             library: library::Handles::claim(instruments)?,
+            mcp: mcp::Handles::claim(instruments)?,
             memory: memory::Handles::claim(instruments)?,
             cost: cost::Handles::claim(instruments)?,
             billing: billing::Handles::claim(instruments)?,
