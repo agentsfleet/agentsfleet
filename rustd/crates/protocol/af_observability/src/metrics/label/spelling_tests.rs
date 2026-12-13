@@ -5,59 +5,74 @@
 /// Named one by one on purpose: a set added to the module and not to this list
 /// is a set nothing grades, and deriving the list would only compare the
 /// module with itself.
-fn every_closed_set() -> Vec<(&'static str, Vec<&'static str>)> {
-    macro_rules! set {
-        ($path:path) => {{
-            use $path as Set;
-            (
-                stringify!($path),
-                Set::ALL.iter().map(|member| member.as_str()).collect(),
-            )
-        }};
-    }
+macro_rules! closed_set {
+    ($path:path) => {{
+        use $path as Set;
+        (
+            stringify!($path),
+            Set::ALL.iter().map(|member| member.as_str()).collect(),
+        )
+    }};
+}
+
+fn core_closed_sets() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![
-        set!(crate::metrics::label::bus::GapCause),
-        set!(crate::metrics::label::outbound::ClaimVia),
-        set!(crate::metrics::label::fleet::StreamPacket),
-        set!(crate::metrics::label::fleet::StreamTransport),
-        set!(crate::metrics::label::fleet::StreamOutcome),
-        set!(crate::metrics::label::fleet::StreamStage),
-        set!(crate::metrics::label::fleet::StreamFallback),
-        set!(crate::metrics::label::fleet::WakeQueueOutcome),
-        set!(crate::metrics::label::durable_task::DurableTaskOperation),
-        set!(crate::metrics::label::durable_task::DurableTaskOutcome),
-        set!(crate::metrics::label::database::PoolRole),
-        set!(crate::metrics::label::database::PoolState),
-        set!(crate::metrics::label::database::AcquireOutcome),
-        set!(crate::metrics::label::models::CallOutcome),
-        set!(crate::metrics::label::scheduler::FireOutcome),
-        set!(crate::metrics::label::scheduler::SyncOutcome),
-        set!(crate::metrics::label::scheduler::TimerType),
-        set!(crate::metrics::label::scheduler::TimerOutcome),
-        set!(crate::metrics::label::scheduler::TimerExactTiming),
-        set!(crate::metrics::label::http::RequestMethod),
-        set!(crate::metrics::label::http::ResponseClass),
-        set!(crate::metrics::label::cost::TokenType),
-        set!(crate::metrics::label::cost::ErrorType),
-        set!(crate::metrics::label::fleet::SignupFailure),
-        set!(crate::metrics::label::fleet::HistoryCut),
-        set!(crate::metrics::label::fleet::ParkedAssignment),
-        set!(crate::metrics::label::fleet::RunCache),
-        set!(crate::metrics::label::fleet::CacheOutcome),
-        set!(crate::metrics::label::fleet::IncomingTurnOutcome),
-        set!(crate::metrics::label::fleet::RunnerRun),
-        set!(crate::metrics::label::http::Signal),
-        set!(crate::metrics::label::http::DiscardReason),
-        set!(crate::metrics::label::http::OmittedAttribute),
-        set!(crate::metrics::label::http::OmissionReason),
-        set!(crate::metrics::label::library::Surface),
-        set!(crate::metrics::label::library::Stage),
-        set!(crate::metrics::label::library::ReadOutcome),
-        set!(crate::metrics::label::subagent::SubagentWorkspaceMode),
-        set!(crate::metrics::label::subagent::SubagentDepth),
-        set!(crate::metrics::label::subagent::SubagentInvokeOutcome),
-        set!(crate::metrics::label::subagent::SubagentMessageDirection),
+        closed_set!(crate::metrics::label::bus::GapCause),
+        closed_set!(crate::metrics::label::outbound::ClaimVia),
+        closed_set!(crate::metrics::label::fleet::StreamPacket),
+        closed_set!(crate::metrics::label::fleet::StreamTransport),
+        closed_set!(crate::metrics::label::fleet::StreamOutcome),
+        closed_set!(crate::metrics::label::fleet::StreamStage),
+        closed_set!(crate::metrics::label::fleet::StreamFallback),
+        closed_set!(crate::metrics::label::fleet::WakeQueueOutcome),
+        closed_set!(crate::metrics::label::durable_task::DurableTaskOperation),
+        closed_set!(crate::metrics::label::durable_task::DurableTaskOutcome),
+        closed_set!(crate::metrics::label::database::PoolRole),
+        closed_set!(crate::metrics::label::database::PoolState),
+        closed_set!(crate::metrics::label::database::AcquireOutcome),
+        closed_set!(crate::metrics::label::models::CallOutcome),
+        closed_set!(crate::metrics::label::scheduler::FireOutcome),
+        closed_set!(crate::metrics::label::scheduler::SyncOutcome),
+        closed_set!(crate::metrics::label::scheduler::TimerType),
+        closed_set!(crate::metrics::label::scheduler::TimerOutcome),
+        closed_set!(crate::metrics::label::scheduler::TimerExactTiming),
+        closed_set!(crate::metrics::label::http::RequestMethod),
+        closed_set!(crate::metrics::label::http::ResponseClass),
+        closed_set!(crate::metrics::label::cost::TokenType),
+        closed_set!(crate::metrics::label::cost::ErrorType),
     ]
+}
+
+fn runtime_closed_sets() -> Vec<(&'static str, Vec<&'static str>)> {
+    vec![
+        closed_set!(crate::metrics::label::fleet::SignupFailure),
+        closed_set!(crate::metrics::label::fleet::HistoryCut),
+        closed_set!(crate::metrics::label::fleet::ParkedAssignment),
+        closed_set!(crate::metrics::label::fleet::RunCache),
+        closed_set!(crate::metrics::label::fleet::CacheOutcome),
+        closed_set!(crate::metrics::label::fleet::IncomingTurnOutcome),
+        closed_set!(crate::metrics::label::fleet::RunnerRun),
+        closed_set!(crate::metrics::label::http::Signal),
+        closed_set!(crate::metrics::label::http::DiscardReason),
+        closed_set!(crate::metrics::label::http::OmittedAttribute),
+        closed_set!(crate::metrics::label::http::OmissionReason),
+        closed_set!(crate::metrics::label::library::Surface),
+        closed_set!(crate::metrics::label::library::Stage),
+        closed_set!(crate::metrics::label::library::ReadOutcome),
+        closed_set!(crate::metrics::label::mcp::McpOutcome),
+        closed_set!(crate::metrics::label::memory::MemoryBackendKind),
+        closed_set!(crate::metrics::label::memory::MemoryOpOutcome),
+        closed_set!(crate::metrics::label::subagent::SubagentWorkspaceMode),
+        closed_set!(crate::metrics::label::subagent::SubagentDepth),
+        closed_set!(crate::metrics::label::subagent::SubagentInvokeOutcome),
+        closed_set!(crate::metrics::label::subagent::SubagentMessageDirection),
+    ]
+}
+
+fn every_closed_set() -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut sets = core_closed_sets();
+    sets.extend(runtime_closed_sets());
+    sets
 }
 
 /// No closed set spells two of its members alike.

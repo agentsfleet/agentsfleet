@@ -15,6 +15,9 @@ mod billing_capture;
 #[path = "durable_task_capture.rs"]
 mod durable_task_capture;
 
+#[path = "memory_mcp_capture.rs"]
+mod memory_mcp_capture;
+
 #[test]
 fn web_dispatches_are_counted_by_vendor_operation_and_outcome() {
     use af_observability::{

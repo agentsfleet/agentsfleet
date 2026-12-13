@@ -23,6 +23,8 @@ pub mod durable_task;
 pub mod fleet;
 pub mod http;
 pub mod library;
+pub mod mcp;
+pub mod memory;
 pub mod models;
 pub mod outbound;
 mod run_cache;

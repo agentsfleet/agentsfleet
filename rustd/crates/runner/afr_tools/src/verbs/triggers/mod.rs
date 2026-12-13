@@ -41,7 +41,7 @@ const DETAIL_TRIGGER_ID: &str = "trigger_id must be a trigger's id, as trigger_l
 enum Kind {
     /// A signed delivery to the fleet's own webhook URL.
     Webhook,
-    /// An event the workspace's GitHub App delivers.
+    /// An event a connected workspace app (`github`, `linear`, `jira`, or `zoho`) delivers.
     AppEvent,
     /// A mention of the bot in one Slack channel.
     Mention,
@@ -74,8 +74,8 @@ struct Verifier {
 pub(crate) struct Add {
     /// What wakes the fleet.
     kind: Kind,
-    /// For `webhook`: the source, the last segment of its URL, such as
-    /// `sentry`.
+    /// For `webhook`: the source, the last segment of its URL, such as `sentry`.
+    /// For `app_event`: `github` (default), `linear`, `jira`, or `zoho`.
     source: Option<String>,
     /// The event names that wake the fleet; every event when absent.
     events: Option<Vec<String>>,
@@ -105,14 +105,15 @@ pub(crate) struct TriggerAdd;
 
 #[async_trait::async_trait]
 impl Handler for TriggerAdd {
-    const GUIDANCE: &'static str = "Use trigger_add when the person's newest message asks to start this fleet from a webhook, GitHub or Slack event.";
+    const GUIDANCE: &'static str = "Use trigger_add when the person's newest message asks to start this fleet from a webhook, connected app (GitHub, Linear, Jira, Zoho) or Slack event.";
     const ENTRY: &'static Entry = &TRIGGER_ADD;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
         asks for this fleet to wake on something outside it. Do not call it for a question, a \
-        greeting or an approval; answer those in plain text. Adds a webhook, a GitHub App event \
-        or a Slack mention the workspace has connected; a webhook's URL is in the answer. A \
-        webhook's signing secret stays in the workspace vault, named by secret_name: \
-        agentsfleetd checks deliveries with it, so this fleet needs no access to it.";
+        greeting or an approval; answer those in plain text. Adds a webhook, a connected app \
+        event (`github`, `linear`, `jira`, or `zoho`), or a Slack mention the workspace has \
+        connected; a webhook's URL is in the answer. A webhook's signing secret stays in the \
+        workspace vault, named by secret_name: agentsfleetd checks deliveries with it, so this \
+        fleet needs no access to it.";
     type Arguments = Add;
 
     async fn run(&self, arguments: Add, context: ToolContext<'_, '_>) -> ToolOutput {

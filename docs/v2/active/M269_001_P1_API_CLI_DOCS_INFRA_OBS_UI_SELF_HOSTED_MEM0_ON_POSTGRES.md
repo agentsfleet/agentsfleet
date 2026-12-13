@@ -87,7 +87,9 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 | `./VERSION` | EDIT | Bump repository version to `0.110.0` |
 | `rustd/Cargo.toml` | EDIT | Fold `afd_gate` into `afd_fleet` and update compatible workspace crates |
 | `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for updated crates and crate fold |
-| `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + local GIN fallback without key + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, delete `DAILY_RETENTION` |
+| `rustd/crates/protocol/af_observability/` | EDIT | Declare and emit `agentsfleet.memory.search_ms`, `agentsfleet.memory.ingest_ms`, and `agentsfleet.mcp.*_ms` OTLP latency histograms |
+| `rustd/crates/runner/afr_telemetry/` | EDIT | Route and export runner `agentsfleet.mcp.connect_ms` and `agentsfleet.mcp.call_ms` histograms |
+| `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + local GIN fallback without key + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, emit memory search/ingest latency histograms, delete `DAILY_RETENTION` |
 | `rustd/crates/daemon/afd_fleet/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, fold `afd_gate` policy/gate modules, enforce strict 3-posture egress, simplify `reap_expired_runs.sql` with Postgres `uuidv7()`, and Turn-1 workspace-default minting |
 | `rustd/crates/daemon/afd_gate/` | DELETE | Folded into `afd_fleet` (`policy/` + `gate/`) and `af_core::repair` |
 | `rustd/crates/foundation/af_core/` | EDIT | Host `repair` branch helpers moved from `afd_gate` |
@@ -99,6 +101,7 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 | `docker-compose.yml` | EDIT | Upgrade local Postgres to `pgvector/pgvector:1.0.0-pg19` and Mailpit to `v1.34.1` |
 | `deploy/self-host/compose.yaml` | EDIT | Upgrade Postgres to `pgvector/pgvector:1.0.0-pg19` and remove retired memory env vars |
 | `deploy/mem0/` | DELETE | Replaced by native Rust `PgHybridBackend` in `afd_memory` |
+| `deploy/fly/agentsfleetd-dev/fly.toml` | EDIT | Upgrade `agentsfleetd-dev` VM sizing to `performance-2x` / `4gb` and document PgBouncer `:6432` vs direct `:5432` pool split |
 | `deploy/fly/` | DELETE | Remove obsolete external Mem0 Fly configs |
 | `tests/fixtures/fleets/` | EDIT | Consolidate 15 prime fixtures into 4 composite fleets (`research-chat`, `vault-sandbox`, `autonomy-tasks`, `live-connectors`) |
 | `make/acceptance.mk` | EDIT | Point `acceptance-execution` to `research-chat` |
@@ -176,9 +179,12 @@ Enqueue settled human chat, Slack, and durable-task summaries into `memory.inges
 
 | Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
 |----------------|----------|------------|--------------------|---------------|------|
-| `agentsfleet.memory.search_ms` | operator | Seed or `memory_recall` queries backend | `backend`, `duration_ms`, `hit_count` | no query text or memory content | `integration_mem0_semantic_recall_beats_substring` |
-| `agentsfleet.memory.ingest_ms` | operator | Async ingest job posts settled turn | `backend`, `duration_ms`, `outcome` | no turn text or extracted facts | `integration_mem0_extracts_on_turn_settle_supersedes_stale_fact_and_recalls_semantically` |
-| `memory_backend_degraded` | operator | Mem0 timeout or 5xx triggers fallback | `operation`, `error_code` | no credentials or payload | `integration_mem0_timeout_degrades_gracefully` |
+| `agentsfleet.memory.search_ms` | operator | `memory_recall` queries semantic backend (daemon cumulative `f64` `ms` histogram) | `backend`, `outcome` | no query text, hit count, or memory content | `memory_search_and_ingest_latency_reach_the_exporter`, `integration_recall_and_ingest_emit_latency_histograms` |
+| `agentsfleet.memory.ingest_ms` | operator | Async ingest job reconciles settled turn (daemon cumulative `f64` `ms` histogram) | `backend`, `outcome` | no turn text or extracted facts | `memory_search_and_ingest_latency_reach_the_exporter`, `integration_recall_and_ingest_emit_latency_histograms` |
+| `agentsfleet.mcp.probe_ms` | operator | Daemon probes remote MCP server (daemon cumulative `f64` `ms` histogram) | `outcome` | no endpoint URL, server slug, or credentials | `mcp_probe_latency_reaches_the_exporter`, `integration_mcp_probe_emits_latency_histogram` |
+| `agentsfleet.mcp.connect_ms` | operator | Runner connects and lists remote MCP server tools (runner delta `f64` `ms` histogram) | `outcome` | no endpoint URL, server slug, or credentials | `shared_mcp_observations_reach_the_runner_recorder`, `mcp_connect_and_call_emit_latency_observations` |
+| `agentsfleet.mcp.call_ms` | operator | Runner executes a remote MCP tool call (runner delta `f64` `ms` histogram) | `outcome` | no tool arguments, output, or credentials | `shared_mcp_observations_reach_the_runner_recorder`, `mcp_connect_and_call_emit_latency_observations` |
+| `memory_backend_degraded` | operator | Semantic backend timeout or error triggers fallback | `operation`, `error_code` | no credentials or payload | `integration_mem0_timeout_degrades_gracefully` |
 
 ## Acceptance Rubric (single scoring surface)
 
