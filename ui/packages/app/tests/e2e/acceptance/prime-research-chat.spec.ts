@@ -14,12 +14,13 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
+import { steerMessagesUrl } from "@/lib/api/fleets-types";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { awaitTerminalTurn } from "./fixtures/chat-walk";
 import { cliEnv, deleteCliKey, makeCliStateDir, mintCliKey, spawnAgentsfleet, writeCliState } from "./fixtures/cli-runner";
 import { JWT_CACHE_PATH, POST_DEPLOY_TAG } from "./fixtures/constants";
-import { assertPassed, chatTurnIds, classifyTerminalTurn, JOURNEY_LEG, TURN_KIND_CHAT } from "./fixtures/execution";
+import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, TURN_KIND_CHAT } from "./fixtures/execution";
 import { createFixtureFleet, runtimeModelRef } from "./fixtures/fleet-create";
 import { expectSidebarFleetState } from "./fixtures/lifecycle";
 import { workspaceHref } from "./fixtures/nav";
@@ -216,7 +217,6 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     const image = fixture.image_png;
     if (!image) throw new Error("research-chat has no image fixture");
     await signInAs(page, PRIME_PERSON);
-    const seen = await chatTurnIds(PRIME_PERSON, workspaceId, named.id);
     await page.goto(workspaceHref(workspaceId, `fleets/${named.id}`));
     const composer = page.getByRole("form", {name: "Chat composer"});
     const chooser = page.waitForEvent("filechooser");
@@ -224,8 +224,16 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await (await chooser).setFiles({name: "picture.png", mimeType: "image/png", buffer: Buffer.from(image, "base64")});
     const question = entry(fixture, fixture.follow_ups, 2, "image question");
     await composer.getByRole("textbox").fill(question);
-    await composer.getByRole("button", {name: "Send", exact: true}).click();
-    const turn = await awaitTerminalTurn(workspaceId, named.id, seen);
+    // The fleet's model may refuse images at admission (409); the reply says so,
+    // where waiting for a run that never starts would blame the runner.
+    const steerPath = steerMessagesUrl(workspaceId, named.id);
+    const [sent] = await Promise.all([
+      page.waitForResponse((reply) => reply.request().method() === "POST" && new URL(reply.url()).pathname === steerPath),
+      composer.getByRole("button", {name: "Send", exact: true}).click(),
+    ]);
+    expect(sent.status(), `the fleet accepted the image message: ${await sent.text()}`).toBe(202);
+    const receipt = z.object({turn_id: z.string().min(1), folded_into_turn_id: z.string().nullish()}).parse(await sent.json());
+    const turn = await awaitTerminalTurn(workspaceId, named.id, receipt);
     assertPassed(classifyTerminalTurn(turn));
     expect(JSON.parse(turn.request_json)).toMatchObject({message: question, images: [{media_type: "image/png", data: image}]});
     expect(turn.response_text).toMatch(/\bred\b/i);

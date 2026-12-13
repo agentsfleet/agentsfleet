@@ -94,8 +94,8 @@ if (!isLive) {
         "missing recorded change to CAUSE.md");
       assert.ok(receipts.some((block) => block.startsWith("[tool] file_read succeeded") && block.includes(restoreProofLine)),
         "missing restored line in the file read");
-      assert.ok(receipts.some((block) => block.startsWith("[tool] shell succeeded") && block.includes(restoreProofLine) && block.includes("Exit 0")),
-        "missing restored line and exit code in the shell receipt");
+      assert.ok(receipts.some((block) => block.startsWith("[tool] run_command succeeded") && block.includes(restoreProofLine) && block.includes("Exit 0")),
+        "missing restored line and exit code in the run_command receipt");
     }, 420_000);
   });
 }

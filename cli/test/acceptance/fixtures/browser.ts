@@ -58,6 +58,7 @@ interface BrowserClerk {
     session: string;
     navigate: () => Promise<void>;
   }): Promise<void>;
+  buildUrlWithAuth(to: string): string;
 }
 
 async function signInFixture(
@@ -98,7 +99,15 @@ async function approveLogin(page: Page, opts: CliAuthHandoffOptions, sessionId: 
     Boolean((globalThis as unknown as { Clerk?: { user?: unknown } }).Clerk?.user)
   );
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  await page.goto(opts.loginUrl, { waitUntil: "load", timeout: timeoutMs });
+  // A Clerk development instance keeps this session in the app origin's dev
+  // browser, and a top-level visit to the issuer carries it only on the URL;
+  // a production instance returns the URL unchanged.
+  const target = await page.evaluate((url) => {
+    const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
+    if (!clerk) throw new Error("Clerk client unavailable during fixture handoff");
+    return clerk.buildUrlWithAuth(url);
+  }, opts.loginUrl);
+  await page.goto(target, { waitUntil: "load", timeout: timeoutMs });
   const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
   await approve.waitFor({ state: "visible", timeout: timeoutMs });
   if (opts.userCode !== undefined) {

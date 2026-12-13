@@ -3,10 +3,11 @@
  * against api-dev with a Playwright Chromium browser leg and a real pty.
  *
  *   - handshake: drive default login and `login --no-open` in a pseudo-terminal (the
- *     device flow refuses a non-TTY stdin), parse login_url, complete the
- *     dashboard's CLI-auth approve action via browser.ts, scrape the 6-digit
- *     callback, or enter the manual code, then assert credentials.json
- *     mode 0600 + durable CLI credential shape (WS-E #C3).
+ *     device flow refuses a non-TTY stdin). Default login prints login_url, the
+ *     Clerk OAuth authorize address; `--no-open` prints verification_url and
+ *     user_code for the device grant. browser.ts approves either in the
+ *     signed-in browser, then the test asserts credentials.json mode 0600 +
+ *     durable CLI credential shape (WS-E #C3).
  *   - immediate auth-status proof with no env API key
  *     (AGENTSFLEET_API_KEY), so credentials.json is the load-bearing source.
  *
@@ -42,7 +43,8 @@ import { OIDC_TOKEN_PATTERN } from "../../src/constants/cli-credential.ts";
 const target = process.env.AGENTSFLEET_ACCEPTANCE_TARGET ?? "";
 const isLive = target.startsWith("https://");
 
-const USER_CODE_RE = /Enter code:\s*([A-Z0-9-]+)/;
+const VERIFICATION_URL_RE = /verification_url(?:\s*[:·])?\s+(https:\/\/\S+)/i;
+const USER_CODE_RE = /user_code(?:\s*[:·])?\s+([A-Z0-9-]+)/;
 const CREDENTIALS_MODE = 0o600;
 const HANDSHAKE_TIMEOUT_MS = 60_000;
 const AUTH_SOURCE_FILE = "file" as const;
@@ -114,12 +116,16 @@ if (!isLive) {
         const manual = mode === "manual";
         const cli = PtyProcess.spawnFleetctl(["login", ...(manual ? ["--no-open"] : [])], { env: baseEnv });
         try {
-          const announced = await cli.waitForLine((line) => extractLoginUrl(line) !== null, HANDSHAKE_TIMEOUT_MS);
-          const handoffUrl = parseLoginUrl(announced);
-          const userCode = manual
-            ? (await cli.waitForLine((line) => USER_CODE_RE.test(line), HANDSHAKE_TIMEOUT_MS)).match(USER_CODE_RE)?.[1]
-            : undefined;
-          if (manual) assert.ok(userCode, "device flow must display a user code");
+          // The device grant prints verification_url before user_code, so the
+          // output that holds the code holds both.
+          const announced = await cli.waitForLine((line) =>
+            manual ? USER_CODE_RE.test(line) : extractLoginUrl(line) !== null, HANDSHAKE_TIMEOUT_MS);
+          const handoffUrl = manual ? announced.match(VERIFICATION_URL_RE)?.[1] ?? "" : parseLoginUrl(announced);
+          const userCode = manual ? announced.match(USER_CODE_RE)?.[1] : undefined;
+          if (manual) {
+            assert.ok(handoffUrl, `device flow must print verification_url: ${announced.slice(0, 400)}`);
+            assert.ok(userCode, "device flow must display a user code");
+          }
           const videoPath = manual ? undefined : process.env.AGENTSFLEET_ACCEPTANCE_VIDEO_PATH;
 
           await completeCliAuthHandoff({
