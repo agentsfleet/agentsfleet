@@ -590,7 +590,9 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary .summary-row > :is(i, .row-state, .diff-stat) { flex: none; margin: 0; }
 .summary .summary-row > .row-state { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
 .summary .summary-row > .attention, .summary .attention { color: var(--warning); }
-.summary .row-state[data-activity="Running"] { color: var(--info); }
+@media (prefers-reduced-motion:reduce) {
+  .summary .row-state[data-chat-loading="true"] { color: var(--secondary); }
+}
 .summary .row-state[data-activity="Done"] { color: var(--success); }
 .summary details > summary { cursor: pointer; list-style: none; }
 .summary details > summary::-webkit-details-marker { display: none; }
@@ -2944,7 +2946,7 @@ function recordedWorkSections({subagents = [], processes = []}) {
   function section(title, glyph, records) {
     if (!records.length) return '';
     const rows = records.map(([label, state, detail]) =>
-      `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${esc(state)}">${esc(state)}</small></summary>
+      `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${esc(state)}" data-chat-loading="${state === 'Running'}">${esc(state)}</small></summary>
         <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
     return summarySection(title, rows, '', records.length);
   }

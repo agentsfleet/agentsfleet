@@ -14,6 +14,7 @@ test("the launch review Summary shows the recorded output, people, processes and
   await expect(subagents.locator("summary")).toHaveText(["UI reviewerDone"]);
   const server = processes.locator("summary").filter({hasText:"Preview server"});
   await expect(server).toContainText("Was running");
+  await expect(server.locator('[data-chat-loading="true"]')).toHaveCount(0);
   for (const theme of ["dark","light"]) {
     await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
     await expect(summary).toHaveCSS("background-color", theme === "dark" ? "rgb(23, 41, 61)" : "rgb(255, 255, 255)");
@@ -79,9 +80,13 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
     await expect.poll(() => insets(design)).toEqual([24, 8]);
     await expect.poll(() => insets(summary)).toEqual([24, 8]);
   }
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await reference.emulateMedia({reducedMotion: "no-preference"});
   const labels = ["Changes", "Output", "Sources"];
   for (const panel of [summary, design]) {
     await expectSummaryFonts(panel);
+    const processes = panel.getByRole("region", {name: "Background processes", exact: true});
+    await expect(processes.getByText("Running", {exact: true})).toHaveCSS("animation-name", "chat-status-sweep");
     await expectSummaryColumns(panel, labels.map(label => panel.getByRole("heading", {name: label})), [
       changes(panel).getByRole("listitem").first(),
       panel.getByRole("region", {name: "Output"}).locator("a,button").first(),
