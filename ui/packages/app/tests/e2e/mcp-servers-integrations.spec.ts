@@ -98,7 +98,7 @@ test("a workspace member can add, test, edit, toggle and delete an MCP server", 
   await dialog.getByLabel("Authentication").selectOption("header_secret");
   await dialog.getByLabel("Header name").fill("X-API-Key");
   await dialog.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
-  await dialog.getByRole("button", {name: "Add server", exact: true}).click();
+  await dialog.getByRole("button", {name: "Add MCP server", exact: true}).click();
   const row = section.getByRole("listitem");
   const probe = row.getByRole("button", {name: "Test connection"});
   await expect(probe).toBeFocused();
@@ -209,7 +209,7 @@ test("an empty vault keeps the draft accessible at 320px and links to workspace 
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await dialog.getByLabel("Authentication").selectOption("bearer_secret");
   await expect(dialog.getByRole("link", {name: /workspace secret/i})).toHaveAttribute("href", `/w/${WORKSPACE}/secrets`);
-  await expect(dialog.getByRole("button", {name: "Add server", exact: true})).toBeDisabled();
+  await expect(dialog.getByRole("button", {name: "Add MCP server", exact: true})).toBeDisabled();
   await fits(dialog);
   await expect(dialog.getByRole("textbox", {name: "Header name"})).toHaveCount(0);
 });
@@ -260,7 +260,7 @@ test("unsafe URLs stay local and a duplicate slug opens the field without losing
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await dialog.getByLabel("Display name").fill("Example");
   const url = dialog.getByLabel("Endpoint URL");
-  const submit = dialog.getByRole("button", {name: "Add server", exact: true});
+  const submit = dialog.getByRole("button", {name: "Add MCP server", exact: true});
   await url.fill("http://mcp.example.test/support");
   await submit.click();
   await expect(url).toBeFocused();

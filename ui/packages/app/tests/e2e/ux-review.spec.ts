@@ -179,8 +179,15 @@ test("the task disclosure keeps keyboard focus when the fleet needs a decision",
   const task = page.locator("#restore-task-details > summary");
   await expect(task).toBeFocused();
   await expect(task).toContainText("Waiting for CI");
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  const wait = task.getByText("Waiting for CI", {exact: true});
+  await expect(wait).toHaveCSS("animation-name", "chat-status-sweep");
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await expect(wait).toHaveCSS("animation-name", "none");
+  await page.emulateMedia({reducedMotion: "no-preference"});
   await page.clock.fastForward(6501);
   await expect(task).toContainText("Waiting for you");
+  await expect(task.locator('[data-chat-loading="true"]')).toHaveCount(0);
   await expect(task).toBeFocused();
 });
 

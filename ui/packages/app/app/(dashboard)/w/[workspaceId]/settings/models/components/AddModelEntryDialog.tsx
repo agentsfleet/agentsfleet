@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Button, Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@agentsfleet/design-system";
-import { PlusIcon } from "@phosphor-icons/react/ssr";
+import { Button, Dialog, DialogContent, CreationHeader, DialogTrigger } from "@agentsfleet/design-system";
+import { CpuIcon, PlusIcon } from "@phosphor-icons/react/ssr";
 import type { Secret } from "@/lib/api/secrets";
 import type { SecretsLoad } from "./secrets-load";
 import { useCurrentUser } from "@/lib/auth/client";
@@ -48,10 +48,9 @@ export function AddModelEntryDialog({workspaceId, secrets, secretsLoad, onCreate
         </Button>
       </DialogTrigger>
       <DialogContent size="wide" className="[&_[data-dialog-close]]:text-foreground max-summary:[&_[data-dialog-close]]:right-lg" onEscapeKeyDown={event => { if (pending.current) event.preventDefault(); }} onInteractOutside={event => { if (pending.current) event.preventDefault(); }}>
-        <DialogHeader className="gap-lg pb-3xl max-summary:pb-7">
-          <DialogTitle>Create model</DialogTitle>
-          <DialogDescription>Choose a model and connect its provider. You can add the key without leaving this form.</DialogDescription>
-        </DialogHeader>
+        <CreationHeader title="Create model" icon={<CpuIcon size={18} />}>
+          Choose a provider and model. Use a saved key or enter one here.
+        </CreationHeader>
         {ownerReady ? <CreateModelForm key={scope} workspaceId={workspaceId} secrets={secrets}
             secretsLoad={secretsLoad} onSecretsNeeded={onSecretsNeeded}
             onCreated={onCreated} onSecretsChanged={onSecretsChanged} onCancel={() => changeOpen(false)} onComplete={complete} onPendingChange={onPendingChange} /> : null}

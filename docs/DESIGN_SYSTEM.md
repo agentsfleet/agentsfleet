@@ -22,11 +22,17 @@ The moon circles once on open and repeats on hover or keyboard focus. Respect re
 
 ### Night Watch
 
+Use **Create** for a model, workspace or API key. Use **Add** for an existing secret or MCP server. Repeat the action and object on the trigger, dialog title and submit button.
+
+Use `CreationHeader` for model, API key and secret dialogs. Use the default `Button` and its shared CTA colors for each primary action. Use `ServiceMark` to decorate registered services by ID or server slug. An unknown service keeps its name and a plug icon.
+
+
 - **Sign in and sign up** share the account panel. Guffy, your fleet coordinator, lands above the greeting.
 - **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
 - **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
 - **Apps & tools** lists direct connections first. GitHub, Slack, Linear, Jira and Zoho Desk come from the workspace catalog. Show Model Context Protocol (MCP) servers separately.
-- **Models** uses `ProviderMark` beside each provider name. The **Active** label marks the default for new work. Keep the credential name and workspace visible on phones.
+- **Models** uses `ProviderMark` beside each provider name and in the picker. A small badge identifies a model family served by a different provider.
+- **Active** marks the default for new work. Keep the credential name and workspace visible on phones.
 - **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
 
 Use the shared `WatchSky` component for the account, fleet and summary variants. Guffy lands once and can replay the flight when motion is enabled. Use a still frame for reduced motion and forced colors.
@@ -1083,9 +1089,9 @@ The approved Orbit court has a pixel-art planet behind the ball, a short mint tr
 
 ### Active chat status motion
 
-Active status text begins muted. A darker shade sweeps left to right across the text over 2.8 seconds, without changing its position, size or opacity. Both shades remain readable against the surface.
+Set `data-chat-loading="true"` on the text that describes work in progress. Use it for sends, uploads, replies, tools, plans, active check waits and saves in the conversation and Summary. A highlight crosses the label every 2.8 seconds. Its size and position stay fixed. Leave the message itself still.
 
-Completed and failed messages stay static. Reduced-motion and forced-color preferences use a solid label. This replaces the earlier bright highlight for working-status text (Indy, November 11, 2026).
+Stop the sweep when work finishes, fails, pauses or needs a decision. A saved check result or a last-known state stays still. Keep the timestamp visible. Reduced motion and forced colors use a solid label.
 
 ### Error notices and inline retry
 

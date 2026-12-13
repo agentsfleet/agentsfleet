@@ -1,5 +1,6 @@
 import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
+import { ServiceMark } from "./ServiceMark";
 import { ProviderMark } from "./ProviderMark";
 
 it("distinguishes the platform and provider, supports app artwork and accepts unknown catalog ids", () => {
@@ -21,4 +22,24 @@ it("shows a distinct host glyph for every curated provider and a single Qwen fam
   const paths = Array.from(container.querySelectorAll("span > svg:first-child path"), node => node.getAttribute("d"));
   expect(new Set(paths).size).toBe(providers.length);
   expect(container.querySelectorAll('[data-model-family="qwen"]')).toHaveLength(providers.length - 1);
+});
+
+it("uses stable service IDs for native and hosted artwork, with a plug for new services", () => {
+  const services = ["grafana-mcp", "Elasticsearch", "datadog", "sentry-mcp", "notion-mcp", "jira", "constructor"];
+  const {container} = render(<>{services.map(service => <ServiceMark key={service} service={service} />)}</>);
+  const icons = Array.from(container.querySelectorAll("svg"), svg => svg.innerHTML);
+  expect(new Set(icons).size).toBe(services.length);
+  expect(container.querySelector('[data-provider="grafana"]')).toBeTruthy();
+  expect(container.querySelector('[data-provider="elastic"]')).toBeTruthy();
+});
+
+it("distinguishes hosted families without repeating the provider on a first-party model", () => {
+  const {container} = render(<>
+    <ProviderMark provider="openrouter" model="meta/muse-ember" />
+    <ProviderMark provider="groq" model="openai/gpt-oss-120b" />
+    <ProviderMark provider="fireworks" model="accounts/fireworks/models/kimi-k3p1-pro" />
+    <ProviderMark provider="gemini" model="gemini-4-carbon" />
+  </>);
+  expect(Array.from(container.querySelectorAll("[data-model-family]"), mark => mark.getAttribute("data-model-family")))
+    .toEqual(["meta", "openai", "kimi"]);
 });

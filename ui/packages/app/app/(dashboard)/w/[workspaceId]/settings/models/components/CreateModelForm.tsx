@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
-import { Alert, Button, DialogFooter, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Spinner, Checkbox } from "@agentsfleet/design-system";
+import { Alert, Button, ProviderMark, DialogFooter, Input, Label, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Spinner, Checkbox } from "@agentsfleet/design-system";
 import type { Secret } from "@/lib/api/secrets";
 import { providerLabel, uniqueProviders } from "@/lib/api/model-library-types";
 import { OPENAI_COMPATIBLE_PROVIDER, SECRET_FIELD } from "@/lib/types";
@@ -73,7 +73,12 @@ export function CreateModelForm({workspaceId, secrets, secretsLoad, onSecretsNee
             <Label htmlFor={`${id}-provider`}>Provider</Label>
             {catalogueLoading || providers.length ? <Select value={values.provider} disabled={providersPending} onValueChange={provider => change({provider, model: "", savedRef: "", apiKey: ""})}>
               <SelectTrigger id={`${id}-provider`} aria-label="Provider" className={MODEL_FORM_TRIGGER_CLASS}><SelectValue placeholder={providersPending ? "Loading providers…" : "Select a provider"} /></SelectTrigger>
-              <SelectContent>{providers.map(provider => <SelectItem key={provider} value={provider}>{providerLabel(provider)}</SelectItem>)}<SelectItem value={OPENAI_COMPATIBLE_PROVIDER}>{providerLabel(OPENAI_COMPATIBLE_PROVIDER)}</SelectItem></SelectContent>
+              <SelectContent>
+                {[...providers, OPENAI_COMPATIBLE_PROVIDER].map(provider =>
+                  <SelectItem key={provider} value={provider}>
+                    <span data-slot="catalogue-option"><ProviderMark provider={provider} /><span className="truncate">{providerLabel(provider)}</span></span>
+                  </SelectItem>)}
+              </SelectContent>
             </Select> : <Input id={`${id}-provider`} className="font-control" value={values.provider} onChange={event => change({provider: event.target.value, model: "", savedRef: "", apiKey: ""})} placeholder="Provider ID" autoComplete="off" spellCheck={false} />}
           </div>
           <ProviderModelSelect id={`${id}-model`} provider={values.provider || undefined} model={values.model} onModelChange={model => change({model})} details="popover"

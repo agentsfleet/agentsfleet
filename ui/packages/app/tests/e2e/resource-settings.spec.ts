@@ -181,7 +181,7 @@ test("the Secrets prototype lists sample secrets and adds a new entry", async ({
   const add = page.getByRole("dialog", {name: "Add secret", exact: true});
   await add.getByLabel(/^Name/).fill("SAMPLE_METRICS_KEY");
   await add.getByLabel("Value", {exact: true}).fill("preview-only");
-  await add.getByRole("button", {name: "Add", exact: true}).click();
+  await add.getByRole("button", {name: "Add secret", exact: true}).click();
   await expect(add).toBeHidden();
   await expect(secrets.getByText("SAMPLE_METRICS_KEY", {exact: true})).toBeVisible();
   expect(errors).toEqual([]);

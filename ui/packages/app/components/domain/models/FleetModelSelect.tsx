@@ -19,10 +19,10 @@ export function FleetModelSelect({label}: {label: string}) {
       <ChatComposerModel select aria-label={MODEL_LABEL} aria-description={choice.label} title={choice.label}><SelectValue placeholder={choice.label}>{choice.label}</SelectValue></ChatComposerModel>
       <SelectContent align="start" className="max-w-[var(--radix-select-content-available-width)] min-w-[var(--radix-select-trigger-width)] motion-reduce:animate-none">
         {models.map(model => <SelectItem key={model.ref} value={model.ref} className="min-h-9 wrap-anywhere text-label leading-label pointer-coarse:min-h-11">{model.label}</SelectItem>)}
-        {!models.length ? <SelectItem value="unavailable" disabled>{choice.loading ? LOADING : EMPTY}</SelectItem> : null}
+        {!models.length ? <SelectItem value="unavailable" disabled><span data-chat-loading={choice.loading}>{choice.loading ? LOADING : EMPTY}</span></SelectItem> : null}
       </SelectContent>
     </Select>
-    {choice.changing ? <output className="text-eyebrow leading-eyebrow text-muted-foreground">{SAVING}</output> : null}
+    {choice.changing ? <output data-chat-loading="true" className="text-eyebrow leading-eyebrow text-muted-foreground">{SAVING}</output> : null}
     {choice.error ? <Alert variant="destructive" className="w-full wrap-anywhere px-lg py-md">{choice.error}</Alert> : null}
   </div>;
 }

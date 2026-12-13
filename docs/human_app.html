@@ -36,6 +36,22 @@ dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);bo
 [data-theme=light] .agent-trace>summary>i:first-child{color:#6a4e8b}
 
 .review-caption{margin-left:12px;padding-left:12px;border-left:1px solid var(--line)}
+#modal-title:has(.creation-icon) { display:flex; align-items:center; gap:12px; }
+.creation-icon { width:32px; height:32px; display:grid; place-items:center; color:var(--accent); border-radius:10px; background:var(--glow); }
+.creation-icon i { width:18px; height:18px; }
+#key-form .field, #secret-form .field { margin-block:20px; }
+#secret-form .secret-field {display:flex;gap:var(--s2);align-items:center;margin-block:var(--s2)}
+#secret-form .secret-field .field {flex:1;min-width:0;margin:0}
+#secret-form .secret-field input {width:100%;min-width:0}
+#secret-form .secret-mode {color:var(--aurora);display:inline-flex;gap:var(--s1);align-items:center;min-height:36px}
+@media (max-width:540px) {
+  #secret-form .secret-field {display:grid;grid-template-columns:minmax(0,1fr) auto}
+  #secret-form .secret-field .field:last-of-type {grid-column:1/-1;grid-row:2}
+}
+.provider-choice { display:block; position:relative; min-width:0; }
+.provider-choice-icon { position:absolute; left:12px; top:50%; transform:translateY(-50%); pointer-events:none; display:grid; place-items:center; color:var(--info); background:var(--sky-tint); border-radius:7px; width:24px; height:24px; }
+.provider-choice-icon i { width:16px; height:16px; }
+#new-model-provider { padding-left:44px; width:100%; }
 .model-modal{width:min(620px,calc(100% - 32px))}.model-modal .modal-heading{margin-bottom:12px}.model-description{font-size:14px}.model-form .field{font-size:14px;margin:16px 0}.model-form input,.model-form select{font-size:14px;min-height:44px}.model-form small{font-size:12px}.model-field-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.credential-options{border:0;padding:0;margin:8px 0 16px;min-width:0}.credential-options legend{font-size:14px;font-weight:700;margin-bottom:10px}.credential-tabs{display:flex;gap:8px;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:12px}.credential-tabs label{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px;font-size:14px;font-weight:650;border-radius:8px;cursor:pointer;padding:8px}.credential-tabs label:has(input:checked){background:var(--raised);color:var(--text)}.credential-tabs input[type=radio]{appearance:auto;min-height:0;margin:0;width:16px;height:16px;accent-color:var(--accent)}.credential-tabs label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}.model-default-choice{margin-top:20px;font-size:14px}.model-default-choice input{min-height:0}.model-form .modal-actions button{font-size:14px;min-height:44px}.model-form .preview-note{margin-bottom:0}.model-feedback{padding:12px;border:1px solid var(--line);background:var(--surface);border-radius:10px;font-size:13px;color:var(--secondary)}#model-form-error{color:var(--error);background:var(--error-bg);border-color:var(--error);margin-top:16px}.models-default{display:flex;align-items:center;gap:16px;border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:24px}.models-default>div{flex:1}.models-default p{color:var(--secondary);font-size:14px;margin:4px 0 0}.models-default .resource-icon{color:var(--secondary)}.model-active{color:var(--success);font-size:13px;font-weight:650;display:flex;align-items:center;gap:8px}.model-active::before{content:'';width:6px;height:6px;border-radius:50%;background:currentColor}.model-row small{display:flex;align-items:center;gap:6px;margin-top:8px}.model-row small i{width:14px;height:14px}.model-notice{display:flex;align-items:center;gap:8px;color:var(--success);font-size:14px;margin-bottom:16px}.trace{font-size:14px;font-weight:550}
 @media(max-width:680px){.model-field-grid{grid-template-columns:1fr;gap:0}.model-form .field{margin:12px 0}.model-modal{padding:20px;scroll-padding-block-end:calc(44px + var(--s4) + var(--s4) + 1px)}.credential-tabs{gap:4px}.credential-tabs label{font-size:13px;padding:8px 4px}.models-default{flex-wrap:wrap;padding:16px}.models-default>div{min-width:100%}.model-modal .modal-actions{position:sticky;bottom:-20px;margin:20px -20px -20px;padding:16px 20px;background:var(--panel);border-top:1px solid var(--line)}.trace>summary{min-height:44px}}
 
@@ -130,6 +146,20 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .composer-actions{display:flex;flex:none;align-items:center;margin-inline-start:auto}
 .composer-footer,.composer-actions{gap:var(--composer-control-gap,var(--s1))}
 .stopped-turn{color:var(--secondary)}
+@keyframes chat-status-sweep {
+  0%,12% {background-position:100% 0}
+  88%,100% {background-position:0% 0}
+}
+@media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
+  [data-chat-loading=true] {
+    background-image:linear-gradient(100deg,var(--muted) 30%,var(--text) 50%,var(--muted) 70%);
+    background-size:250% 100%;
+    background-clip:text;
+    -webkit-text-fill-color:transparent;
+    animation:chat-status-sweep 2.8s cubic-bezier(.4,0,.2,1) infinite;
+  }
+}
+.reply-progress [data-chat-loading] {margin-inline-start:var(--s1);font-weight:600}
 .reply-progress{display:flex;align-items:center;gap:var(--s1);min-height:1lh;color:var(--secondary)}
 .reply-progress span[aria-hidden]{width:4px;height:4px;border-radius:50%;background:currentColor}
 @media(prefers-reduced-motion:no-preference){
@@ -1645,10 +1675,13 @@ i svg[fill="none"] { fill: none; }
 .page .provider-emblem:has([data-icon=custom-model]) { --ink: var(--orchid); }
 .page .provider-emblem i { width: 22px; height: 22px; }
 .page .model-row .provider-emblem { position: relative; }
-.page .provider-emblem i[data-icon=qwen-model] {
+.page .provider-emblem i + i {
   position: absolute; right: -5px; bottom: -4px; color: var(--orchid); width: 18px; height: 18px;
   border-radius: 50%; background: var(--surface); box-shadow: 0 0 0 1px currentColor;
 }
+.mcp-server .resource-icon:has([data-icon=grafana]) { color: var(--warning); }
+.mcp-server .resource-icon:has([data-icon=elastic]) { color: var(--accent); }
+.mcp-server .resource-icon:has([data-icon=datadog]) { color: var(--orchid); }
 .page .model-active { padding: 6px 12px; border-radius: 999px; background: var(--glow); }
 .page .models-default[data-live=true], .page .model-row[data-live=true] {
   background-image: linear-gradient(105deg,var(--glow),transparent 66%);
@@ -1838,8 +1871,12 @@ const modelPreview = {
     openai: { label: 'OpenAI', models: ['GPT-4.1', 'GPT-4.1 mini'] },
     anthropic: { label: 'Anthropic', models: ['Claude Sonnet', 'Claude Haiku'] },
     blazeinfer: { label: 'BlazeInfer', models: ['Qwen4 35B A3B'] },
-    openrouter: { label: 'OpenRouter', models: ['DeepSeek V3', 'Qwen4 35B A3B'] },
-    fireworks: { label: 'Fireworks', models: ['MiniMax M3.1 Flash'] },
+    openrouter: { label: 'OpenRouter', models: ['DeepSeek V3', 'Qwen4 Max', 'Gemini 4 Argon', 'Muse Ember'] },
+    fireworks: { label: 'Fireworks', models: ['MiniMax M3.1 Flash', 'Kimi K3', 'Kimi K3.1 Pro', 'GLM 5.3 Flash', 'DeepSeek'] },
+    meta: { label: 'Meta', models: ['Muse Ember 1.1'] },
+    groq: { label: 'Groq', models: ['GPT OSS 120B'] },
+    mistral: { label: 'Mistral', models: ['Mistral Large 4', 'Mistral Small 2603'] },
+    gemini: { label: 'Google', models: ['Gemini 4 Argon', 'Gemini 4 Carbon'] },
     custom: { label: 'OpenAI-compatible endpoint', models: [] },
   },
   credentials: [
@@ -1861,13 +1898,19 @@ const modelPreview = {
   notice: '',
 };
 
+function modelFamilyIcon({provider,model}) {
+  const family = /^(qwen|kimi|deepseek|minimax|glm|gemini|muse|gpt)/i.exec(model)?.[1].toLowerCase();
+  const name = family === 'muse' ? 'meta' : family === 'gpt' ? 'openai' : family;
+  return name && name!==provider ? icon(name+'-model') : '';
+}
+
 function modelsView() {
   const active = modelPreview.active;
   return `<div class="page">${pageHeading('Models','Choose a default for new work or add your own model.',`<button class="primary" data-action="create-model">${icon('plus')}Create model</button>`)}
     <div class="models-default" data-live="${active==='platform'}"><span class="resource-icon provider-emblem">${icon('platform-model')}</span><div><strong>Platform default</strong><p>GLM 5.2</p></div>${active==='platform'?'<span class="model-active" tabindex="-1">Active</span>':'<button class="secondary" data-activate-model="platform">Make active</button>'}</div>
     <div class="section-title"><h3 class="count-heading">Your models <span class="label-chip section-count">${modelPreview.entries.length}</span></h3><span class="subtle">Provider keys stay hidden</span></div>
     ${modelPreview.notice?`<p class="model-notice" role="status">${icon('check-circle')}${esc(modelPreview.notice)}</p>`:''}
-    <div class="panel">${modelPreview.entries.map(entry=>`<div class="resource-row model-row" data-live="${active===entry.id}"><span class="resource-icon provider-emblem">${icon(entry.provider+'-model')}${/^qwen/i.test(entry.model)?icon('qwen-model'):''}</span><div class="resource-copy"><strong>${esc(entry.model)}</strong><p>${esc(modelPreview.providers[entry.provider].label)}</p><small>${icon('key')}${esc(entry.keyName || 'No API key required')} · Release workspace</small></div>${active===entry.id?'<span class="model-active" tabindex="-1">Active</span>':`<button class="secondary" data-activate-model="${entry.id}">Make active</button>`}</div>`).join('')}</div>
+    <div class="panel">${modelPreview.entries.map(entry=>`<div class="resource-row model-row" data-live="${active===entry.id}"><span class="resource-icon provider-emblem">${icon(entry.provider+'-model')}${modelFamilyIcon(entry)}</span><div class="resource-copy"><strong>${esc(entry.model)}</strong><p>${esc(modelPreview.providers[entry.provider].label)}</p><small>${icon('key')}${esc(entry.keyName || 'No API key required')} · Release workspace</small></div>${active===entry.id?'<span class="model-active" tabindex="-1">Active</span>':`<button class="secondary" data-activate-model="${entry.id}">Make active</button>`}</div>`).join('')}</div>
     <p class="page-note">New work uses the active model. Manage account keys in Security.</p>
     <p class="preview-note">Sample catalogue and saved-key names. This preview makes no provider requests.</p></div>`;
 }
@@ -1958,14 +2001,14 @@ function checkSavedKeys(hold = false) {
 function renderModelForm() {
   clearTimeout(modelKeysTimer);
   modelKeysPending = false;
-  const body = `<p class="model-description">Choose a model and connect its provider. You can add the key without leaving this form.</p>
+  const body = `<p class="model-description">Choose a provider and model. Use a saved key or enter one here.</p>
     <form id="create-model-form" class="model-form">
-      <div class="model-field-grid"><label class="field">Provider<select id="new-model-provider" aria-label="Provider">${Object.entries(modelPreview.providers).map(([value,p])=>`<option value="${value}">${p.label}</option>`).join('')}</select></label>
+      <div class="model-field-grid"><label class="field">Provider<span class="provider-choice"><span aria-hidden="true" class="provider-choice-icon"></span><select id="new-model-provider" aria-label="Provider">${Object.entries(modelPreview.providers).map(([value,p])=>`<option value="${value}">${p.label}</option>`).join('')}</select></span></label>
       <div id="model-choice-field"></div></div>
       <label class="field" id="model-base-url-field" hidden>Base URL<input id="model-base-url" type="url" placeholder="https://models.example.com/v1" autocomplete="off"><small>Use the HTTPS endpoint supplied by your provider.</small></label>
       <fieldset class="credential-options"><legend>Provider API key</legend><div class="credential-tabs"><label><input type="radio" name="credential-mode" value="new" checked>Add new key</label><label><input type="radio" name="credential-mode" value="saved">Use saved key</label></div></fieldset>
-      <div id="new-key-fields"><label class="field">Key name<input id="model-key-name" placeholder="e.g. OpenAI work" maxlength="64" autocomplete="off" required><small>A name to recognize and reuse this key.</small></label>
-      <label class="field"><span id="provider-key-label">API key</span><input id="model-api-key" type="password" placeholder="Paste a sample provider API key" autocomplete="off" spellcheck="false" required><small>Stored as a secret. The value will not be shown again.</small></label></div>
+      <div id="new-key-fields"><label class="field">Key name<input id="model-key-name" placeholder="e.g. OpenAI work" maxlength="64" autocomplete="off" required><small>Choose a name you’ll recognize when you reuse this key.</small></label>
+      <label class="field"><span id="provider-key-label">API key</span><input id="model-api-key" type="password" placeholder="Paste a sample provider API key" autocomplete="off" spellcheck="false" required><small>You won’t see the key again after saving.</small></label></div>
       <div id="saved-key-fields" hidden><p class="saved-key-progress" id="saved-key-progress" role="status" hidden>${modelReviewSpinner()}Checking saved keys…</p><label class="field" id="saved-key-picker">Saved key<select id="saved-provider-key"></select><small>Only keys for this provider are listed. The saved value stays hidden.</small></label><p id="no-saved-keys" class="model-feedback" hidden>No saved keys for this provider. Choose Add new key.</p></div>
       <label class="checkbox model-default-choice"><input type="checkbox" id="make-model-active"><span><strong>Make active</strong><small>Use this as your default model for new work.</small></span></label>
       <p class="model-feedback" id="model-form-error" role="alert" hidden></p>
@@ -1980,6 +2023,9 @@ function renderModelForm() {
 function updateModelProvider() {
   const provider = $('#new-model-provider').value;
   const custom = provider==='custom';
+  const emblem = $('.provider-choice-icon');
+  emblem.innerHTML = icon(provider+'-model');
+  icons(emblem);
   const models = modelPreview.providers[provider].models;
   const choices = provider === 'anthropic' ? [reviewModelName, ...models] : models;
   const choiceField = $('#model-choice-field');
@@ -2243,6 +2289,19 @@ Object.assign(window.FLEET_ICONS, {
   'blazeinfer-model': lineIcon('<path d="M13 2c2 6-3 6 1 10l4-5c1 3 3 5 2 9s-5 6-8 6a8 8 0 0 1-7-12l2 3C7 9 9 5 13 2ZM10 21q-2-4 2-6 4 3 2 6"/>'),
   'openrouter-model': lineIcon('<path d="M2 12h4c6 0 6-7 11-7h4m-4-4 4 4-4 4M6 12c6 0 6 7 11 7h4m-4-4 4 4-4 4"/>'),
   'fireworks-model': lineIcon('<path d="m4 10 4-2m8 0 4 2M12 3v3m-7 9 3-2m8 0 3 2m-7-5v11"/>'),
+  'grafana': lineIcon('<path d="M12 2v3m-7 1 2 2m-5 5h3m1 7 2-3m11-12-2 3m5 5h-2M15 14a3 3 0 1 1-5-3c5-5 13 4 6 9C9 25 1 15 7 8c5-6 14-2 13 6"/>'),
+  'elastic': lineIcon('<path d="M4 9a8 8 0 0 1 14-3l-4 3ZM3 12h12m-7 3h12a8 8 0 0 1-14 3l4-3M19 10l2 2-2 2"/>'),
+  'datadog': lineIcon('<path d="M7 8 3 12V5l5-2 4 2 5-2 4 2v7l-4-4v8l-5 5-5-5ZM10 11v1m4-1v1m-3 3h2l-1 1Z"/>'),
+  'sentry': lineIcon('<path d="M3 16l-1 3h4q0-4-2-5l2-4q5 3 5 9h4q0-8-7-12l3-5 11 17h-4"/>'),
+  'notion': lineIcon('<path d="M4 5 17 3l3 3v14H5L3 6l2 1 15-1M9 16V10l7 6v-6"/>'),
+  'meta-model': lineIcon('<path d="M12 12C7 2 4 6 2 14s6 5 10-2 8-10 10 2-6 5-10-2Z"/>'),
+  'groq-model': lineIcon('<path d="M17 12a6 6 0 1 0-6 4h2m4-7v6c0 5-6 8-10 5"/>'),
+  'mistral-model': lineIcon('<path d="M3 19V5h3l6 8 6-8h3v14h-4v-7l-5 7-5-7v7Z"/>'),
+  'gemini-model': lineIcon('<path d="M12 2Q12 12 22 12Q12 12 12 22Q12 12 2 12Q12 12 12 2Z"/>'),
+  'kimi-model': lineIcon('<path d="M6 3v18m12-18L6 14m5-4 8 11"/>'),
+  'glm-model': lineIcon('<path d="M20 7a9 9 0 1 0 0 10v-5h-8"/>'),
+  'deepseek-model': lineIcon('<path d="M3 9q7 5 14-1l4-4-1 6 2 4-5-1Q6 26 3 9ZM8 13h1"/>'),
+  'minimax-model': lineIcon('<path d="M2 17V7l5 5 5-5 5 5 5-5v10M7 17v-2m10 2v-2"/>'),
   'custom-model': lineIcon('<path d="m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"/>'),
   'new-flight': lineIcon('<path d="m3 17 8.5-13a.6.6 0 0 1 1 0L21 17l-9-3-9 3Z"/><path class="signal" d="M12 10v10"/>'),
   'find': lineIcon('<circle cx="10" cy="10" r="7"/><path d="m15.3 15.3 5.4 5.4"/><path class="signal" d="M7 10a3 3 0 0 1 3-3"/>'),
@@ -2531,7 +2590,9 @@ function syncPlanProgress() {
   if (snapshot) {
     const complete = state === 'done';
     snapshot.dataset.state = state;
-    $('[data-action=open-plan] span',snapshot).textContent = taskStatus('linkwarden-restore')[0];
+    const label = $('[data-action=open-plan] span',snapshot);
+    label.textContent = taskStatus('linkwarden-restore')[0];
+    label.dataset.chatLoading = String(trackingTask('linkwarden-restore'));
     $('b',snapshot).textContent = complete ? '3 of 3 steps' : '2 of 3 steps';
     $('.question-jump',snapshot).hidden = state !== 'blocked';
     $('#summary-toggle').classList.toggle('needs-reply',state === 'blocked');
@@ -2656,7 +2717,9 @@ function dialog(title, body) {
   closeMenus();
   modal.classList.remove('memory-modal');
   modal.removeAttribute('aria-describedby');
+  const decoration = title === 'Create model' ? 'cpu' : title === 'Create API key' ? 'key' : title === 'Add secret' ? 'lock-key' : '';
   $('#modal-title').textContent = title;
+  if (decoration) $('#modal-title').insertAdjacentHTML('afterbegin', `<span aria-hidden="true" class="creation-icon">${icon(decoration)}</span>`);
   $('#modal-content').innerHTML = body;
   icons();
   if (!modal.open) modal.showModal();
@@ -2989,7 +3052,7 @@ function conversation(view) {
   return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Update the runner image using the release checklist. Run the scans and open a pull request.','You · 11:42','release-notes.md')}<article class="assistant-turn">${assistantMeta('conversation','11:44')}<p>The runner update is ready. The image builds for both architectures, and both security scans passed.</p>${workGroup()}<p>${appState.publication ? 'I opened the pull request with the changes and scan results.' : appState.approved ? 'GitHub access was approved.' : appState.accessDenied ? 'GitHub access was denied. The update and scan results are here in the chat.' : 'GitHub access was removed earlier. Approve the request in Summary so I can open the pull request.'}</p>${appState.publication ? `<a class="artifact" href="${appState.publication}" target="_blank" rel="noopener noreferrer">${icon('git-pull-request')}<span><strong>Update runner image</strong><small>platform-images · Pull request #58 · 3 files changed</small></span>${icon('arrow-up-right')}</a><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong> — Review link delivered.</span><time>11:44</time></div>` : ''}${actions()}</article>${appState.approved?`<div class="event-line" role="status">${icon('check-circle')}<span><strong>You approved GitHub access.</strong></span></div>`:''}${localMessages(view)}`;
 }
 function replyProgress(label) {
-  return `<output class="reply-progress" aria-label="${esc(label)}"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span class="sr-only">${esc(label)}</span></output>`;
+  return `<output class="reply-progress" aria-label="${esc(label)}"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span data-chat-loading="true">${esc(label)}</span></output>`;
 }
 function localMessage(view, message) {
   const prompt=userTurn(esc(message.text),'You · Preview',message.files.map(esc).join(', '));
@@ -3000,7 +3063,7 @@ function localMessages(view) {return (appState.messages[view]||[]).map(message=>
 function previewReplyBody(reply) {
   if(reply.status==='stopped')return '<p class="inline-status stopped-turn">Stopped.</p>';
   if(!reply.text)return replyProgress('Working');
-  return `<p class="preview-reply-text">${esc(reply.text)}</p>${reply.status==='settled'?actions():''}`;
+  return `<p class="preview-reply-text">${esc(reply.text)}</p>${reply.status==='settled'?actions():'<small data-chat-loading="true">Writing…</small>'}`;
 }
 const releasePullRequest = 'https://github.com/agentsfleet/platform-images/pull/58';
 const restorePull = 'https://github.com/agentsfleet/linkwarden/pull/11';
@@ -3021,8 +3084,12 @@ function taskStatus(view) {
   if (view === 'linkwarden-restore' && state === 'blocked') return ['Waiting for you','chat-circle-text'];
   return taskStates[state];
 }
+function trackingTask(view) {
+  const state = appState.taskStates[view];
+  return appState.lifecycle[view] !== 'archived' && (state === 'running' || (view === 'linkwarden-restore' && state === 'waiting'));
+}
 function runningIndicator(label) {
-  return `<span class="running-indicator">${icon('circle-notch')}${esc(label)}</span>`;
+  return `<span class="running-indicator">${icon('circle-notch')}<span data-chat-loading="true">${esc(label)}</span></span>`;
 }
 function repositorySources() {
   const repository = 'agentsfleet/platform-images';
@@ -3062,7 +3129,7 @@ function summaryTask(view) {
       <summary class="summary-row" title="${esc(title)}" aria-labelledby="task-title task-status">
         ${icon(restore ? 'stack' : glyph)}
         <span id="task-title" class="task-title">${esc(title)}</span>
-        <small id="task-status" class="row-state${blocked || state === 'waiting' || state === 'paused' ? ' attention' : ''}">${restore && state === 'running' ? runningIndicator(status) : status}</small>
+        <small id="task-status" class="row-state${blocked || state === 'waiting' || state === 'paused' ? ' attention' : ''}">${trackingTask(view) ? runningIndicator(status) : status}</small>
         ${icon('caret-down')}
       </summary>
       <div class="summary-task-details">
@@ -3577,7 +3644,7 @@ function chatToolCall(id, tool, record) {
   toolCalls.set(id, {tool, record, subject});
   return `<li><details class="trace tool-example-row" id="${id}" data-tool="${esc(tool)}" data-state="${esc(state)}"${isCommand ? ' data-command' : ''}${record.current ? ' data-current' : ''}>
     <summary title="${esc(tool === 'activity' ? labelText : tool === 'command' ? 'Command' : tool)}">${icon(glyph)}<span class="tool-action">
-      ${labelText ? `<span>${esc(labelText)}</span>` : ''}${target ? ' ' + targetText : ''}
+      ${labelText ? `<span data-chat-loading="${!!record.current}">${esc(labelText)}</span>` : ''}${target ? ' ' + targetText : ''}
       ${mcp ? `<span class="mcp-chip mcp-chat-badge">${esc(mcp.server)}</span>` : ''}</span>
       ${summaryResult ? `<small class="row-state${state ? ' ' + esc(state.toLowerCase()) : ''}">${esc(summaryResult)}</small>` : ''}${icon('caret-down')}</summary>
     <div class="trace-detail"></div>
@@ -3608,7 +3675,7 @@ function planList(plan, showStatus = false) {
   return `<ol class="tool-plan">${plan.map(({step, status}) => {
     const [symbol, label] = planSteps[status] || ['clock', 'Unknown'];
     const mark = symbol ? icon(symbol) : '<i class="plan-pending"></i>';
-    return `<li data-step-state="${esc(status)}">${mark}<span>${esc(step)}</span><small${showStatus ? '' : ' class="sr-only"'}>${label}</small></li>`;
+    return `<li data-step-state="${esc(status)}">${mark}<span data-chat-loading="${status === 'in_progress'}">${esc(step)}</span><small${showStatus ? '' : ' class="sr-only"'}>${label}</small></li>`;
   }).join('')}</ol>`;
 }
 
@@ -3850,7 +3917,7 @@ function linkwardenToolEvidence(view) {
 function restoreSummaryStatus(view) {
   const state = appState.taskStates[view];
   const [status] = taskStatus(view);
-  return `<small class="row-state${state === 'blocked' ? ' attention' : ''}" data-activity="${state === 'done' ? 'Done' : state === 'running' ? 'Running' : ''}">${state === 'running' ? runningIndicator(status) : esc(status)}</small>`;
+  return `<small class="row-state${state === 'blocked' ? ' attention' : ''}" data-activity="${state === 'done' ? 'Done' : state === 'running' ? 'Running' : ''}">${trackingTask(view) ? runningIndicator(status) : esc(status)}</small>`;
 }
 function restoreAccessRow() {
   const scope = `agentsfleet/linkwarden · ${appState.restoreWriteDecision === 'approved' ? 'Read and write' : 'Read only'}`;
@@ -3985,7 +4052,7 @@ const previewConnections = [
   {id:'slack',name:'Slack',icon:'channels',account:'agentsfleet',
     about:'Share updates in your Slack channels.',hint:'Invite the app to the Slack channels your fleets use.'},
 ];
-const serverGlyphs = {notion:'book', sentry:'trace', linear:'issues', datadog:'monitor', status:'pulse'};
+const serverGlyphs = {notion:'notion', sentry:'sentry', linear:'issues', datadog:'datadog', grafana:'grafana', elastic:'elastic', status:'pulse'};
 const mcpScenario = new URLSearchParams(location.search).get('mcp');
 const mcpAvailability = 'Enabled servers are available to every fleet in this workspace, even when Allow all is off.';
 const mcpAuthKinds = {none: 'No authentication', bearer_secret: 'Bearer token', header_secret: 'Custom header', oauth: 'Browser sign-in (OAuth)'};
@@ -4004,6 +4071,8 @@ const mcpServers = mcpScenario === 'empty' ? [] : [
     enabled:true, connected:true},
   {id:'datadog', name:'Datadog', slug:'datadog', endpoint:'https://mcp.datadoghq.com/v1/mcp', auth:'bearer_secret',
     secret:'SUPPORT_API_KEY', enabled:false, connected:true},
+  {id:'grafana', name:'Grafana', slug:'grafana', endpoint:'https://grafana.example.test/mcp', auth:'bearer_secret', secret:'SUPPORT_API_KEY', enabled:false, connected:false},
+  {id:'elastic', name:'Elastic', slug:'elastic', endpoint:'https://elastic.example.test/mcp', auth:'bearer_secret', secret:'SUPPORT_API_KEY', enabled:false, connected:false},
   {id:'status', name:'Incident tools', slug:'incident-tools', endpoint:'https://status.example.test/mcp', auth:'header_secret',
     secret:'SUPPORT_API_KEY', header:'X-API-Key', enabled:true, connected:false,
     probeError:'The endpoint timed out. Check its availability and retry.'},
@@ -4151,7 +4220,7 @@ function mcpDialogForm(server) {
       </div>
     </details>
     <div class="mcp-form-feedback" id="mcp-form-feedback"></div>
-    ${modalActions(`<button class="primary" type="submit">${server ? 'Save changes' : 'Add server'}</button>`)}
+    ${modalActions(`<button class="primary" type="submit">${server ? 'Save changes' : 'Add MCP server'}</button>`)}
   </form>`;
 }
 function openMcpForm(server) {
@@ -5020,7 +5089,7 @@ document.addEventListener('click', e=>{
     case 'confirm-revoke-others':appState.sessions=appState.sessions.slice(0,1);$('#modal').close();showView('security');break;
     case 'confirm-revoke-session':appState.sessions=appState.sessions.filter(x=>x!==appState.pendingSession);$('#modal').close();showView('security');break;
     case 'confirm-revoke-key':appState.keys=appState.keys.filter(x=>x!==appState.pendingKey);$('#modal').close();showView('security');break;
-    case 'create-key':dialog('Create API key',`<form id="key-form"><label class="field">Name<input id="key-name" placeholder="e.g. Release automation" required maxlength="60"></label><p class="preview-note">Sample key only. This preview does not create credentials.</p>${modalActions('<button class="primary" type="submit">Create sample key</button>')}</form>`);break;
+    case 'create-key':dialog('Create API key',`<form id="key-form"><p class="model-description">Give a tool access to your account. You’ll see the key once.</p><label class="field">Name<input id="key-name" placeholder="release-checks" required maxlength="64" pattern="[A-Za-z0-9_\\-]+"><small>Use a unique name. Letters, numbers, hyphens and underscores only.</small></label><p class="preview-note">Sample key only. This preview does not create credentials.</p>${modalActions('<button class="primary" type="submit">Create API key</button>')}</form>`);break;
     case 'attach':$('#file-input').click();break;
     case 'mention':if($('#address-options')){
       const input=$('#message');input.focus();
@@ -5040,7 +5109,34 @@ document.addEventListener('click', e=>{
       insertText('> '+text+'\n\n');break;
     }
     case 'copy-reply':{const turn=b.closest('.assistant-turn');const text=turn?.dataset.replyText??turn?.innerText??'';navigator.clipboard?.writeText(text).then(()=>{b.setAttribute('aria-label','Response copied');b.title='Copied';}).catch(()=>dialog('Copy response',`<p>Select and copy this text.</p><pre>${esc(text)}</pre>`));break;}
-    case 'add-secret':dialog('Add secret',`<form id="secret-form"><label class="field">Name<input id="variable-name" placeholder="MY_VARIABLE" pattern="[A-Za-z_][A-Za-z0-9_]*" required><small>Letters, numbers, and underscores.</small></label><label class="field">Value<input id="variable-value" type="password" autocomplete="off" required placeholder="Use a sample value"></label><p class="subtle">Secret values are hidden after saving.</p>${previewNote('Use sample values. Nothing is stored on a server.')} ${modalActions('<button class="primary" type="submit">Add</button>')}</form>`);break;
+    case 'add-secret':
+      dialog('Add secret',`<form id="secret-form" autocomplete="off">
+        <p class="subtle">Secret values are hidden after saving. You can replace them later.</p>
+        <label class="field">Name<input id="variable-name" placeholder="stripe" pattern="[A-Za-z0-9_\\-]+" required><small>Use letters, numbers, dashes or underscores.</small></label>
+        <div id="secret-fields"><label class="field">Value<input id="variable-value" type="password" required placeholder="Paste a secret value"></label></div>
+        <button type="button" class="secret-mode" data-action="add-secret-field">${icon('plus')}Use named fields</button>
+        ${previewNote('Use sample values. Only the name appears in this preview.')}
+        ${modalActions('<button class="primary" type="submit">Add secret</button>')}</form>`);
+      break;
+    case 'add-secret-field': {
+      const fields = $('#secret-fields');
+      const initial = $('#variable-value');
+      const row = document.createElement('div');
+      row.className = 'secret-field';
+      row.innerHTML = `<label class="field">Field name<input required pattern="[A-Za-z0-9_]+" placeholder="api_key"></label>
+        <label class="field">Value<input type="password" required placeholder="Secret value"></label>
+        ${initial ? '' : '<button type="button" class="icon-button" data-action="remove-secret-field" aria-label="Remove field">' + icon('x') + '</button>'}`;
+      if (initial) {
+        $('input[type=password]',row).value = initial.value;
+        fields.replaceChildren();
+        $('#secret-form .secret-mode').innerHTML = icon('plus') + 'Add field';
+      }
+      fields.append(row);
+      icons();
+      $('input',row).focus();
+      break;
+    }
+    case 'remove-secret-field':b.closest('.secret-field')?.remove();$('#secret-form .secret-mode').focus();break;
   }
 });
 document.addEventListener('submit',e=>{
@@ -5153,7 +5249,7 @@ document.addEventListener('click',e=>{
   if(!e.target.closest('.popover,#fleet-toggle,#account-toggle,#fleet-more'))closeMenus();
   if(matchMedia('(max-width:680px)').matches && !e.target.closest('.rail'))setSidebarExpanded(false);
 });
-$('#modal').addEventListener('close',()=>{if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});});
+$('#modal').addEventListener('close',()=>{if(!$('#modal').open)$('#secret-form')?.reset();if(lastFocus?.isConnected)lastFocus.focus({preventScroll:true});});
 $('#forget-memory-dialog').addEventListener('close',event => finishForgetMemory(event.currentTarget));
 window.addEventListener('resize', positionFleetMenu);
 let noticeTimer, noticeFleet;

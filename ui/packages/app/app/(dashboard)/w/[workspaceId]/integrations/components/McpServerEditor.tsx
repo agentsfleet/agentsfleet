@@ -126,7 +126,7 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
             {current && current.etag !== base?.etag ? "Load current settings" : "Refresh current settings"}</Button>}</Alert>}
         <DialogFooter><Button type="button" variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
           <Button type="submit" disabled={pending || stale || (!managed && usesSecret && (!draft.secret_name || !secrets?.includes(draft.secret_name)))}>
-            {base ? "Save changes" : "Add server"}</Button></DialogFooter>
+            {base ? "Save changes" : "Add MCP server"}</Button></DialogFooter>
       </form>
     </DialogContent>
   </Dialog>;

@@ -112,7 +112,10 @@ for (const view of ["Models", "Team"] as const) {
       if (view === "Models") {
         // The reference opens with OpenAI selected. Production asks the owner to choose.
         await input.press("Enter");
-        await page.getByRole("option", {name: "OpenAI", exact: true}).press("Enter");
+        const openai = page.getByRole("option", {name: "OpenAI", exact: true});
+        await expect(openai.locator('[data-provider="openai"]')).toBeVisible();
+        await openai.press("Enter");
+        await expect(input.locator('[data-provider="openai"]')).toBeVisible();
       }
       await match(input, refInput, field);
       expect(await topOffset(dialog, input)).toBeCloseTo(await topOffset(design, refInput), 0);

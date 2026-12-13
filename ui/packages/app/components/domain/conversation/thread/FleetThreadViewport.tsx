@@ -83,7 +83,7 @@ function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed
       // of every Thought that folded above the composer.
       className="mx-auto flex w-full max-w-chat flex-1 flex-col justify-start py-md"
     >
-      {readingHistory ? <output className="py-xs text-center text-label text-muted-foreground">Loading history…</output>
+      {readingHistory ? <output data-chat-loading="true" className="py-xs text-center text-label text-muted-foreground">Loading history…</output>
         : historyFailed ? <ThreadPrimitive.LoadEarlier asChild>
           <Button variant="ghost" size="sm" className="self-center">Retry loading history</Button>
         </ThreadPrimitive.LoadEarlier> : null}

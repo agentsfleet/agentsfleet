@@ -208,7 +208,7 @@ test.describe("workspace administration", () => {
     const createKeyDialog = page.getByRole("dialog", { name: "Create API key" });
     await createKeyDialog.getByLabel(/^name$/i).fill(apiKeyName);
     createdApiKeyName = apiKeyName;
-    await createKeyDialog.getByRole("button", { name: "Create", exact: true }).click();
+    await createKeyDialog.getByRole("button", { name: "Create API key", exact: true }).click();
 
     const revealField = page.getByLabel(/api key value/i);
     await expect(revealField).toBeVisible();

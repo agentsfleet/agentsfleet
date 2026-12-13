@@ -114,7 +114,7 @@ test("the MCP prototype adds, tests, edits, toggles and deletes a workspace serv
     await expect(form.getByLabel(field, { exact: true })).toHaveCSS("font-family", /Commit Mono/);
   }
   await expect(form.locator('input[type="password"]')).toHaveCount(0);
-  await form.getByRole("button", { name: "Add server", exact: true }).click();
+  await form.getByRole("button", { name: "Add MCP server", exact: true }).click();
   const row = page.getByRole("listitem", { name: "Sample tools", exact: true });
   const probe = row.getByRole("button", { name: "Test connection" });
   await expect(probe).toBeFocused();
@@ -203,7 +203,7 @@ test("browser sign-in works for the Notion example and a newly added MCP server"
   await add.getByLabel("Authentication").selectOption("oauth");
   await expect(add.getByLabel("Workspace secret")).toBeHidden();
   await expect(add.getByLabel("Enable for all fleets after sign-in")).toBeChecked();
-  await add.getByRole("button", { name: "Add server" }).click();
+  await add.getByRole("button", { name: "Add MCP server" }).click();
   const handbook = page.getByRole("listitem", { name: "Team handbook", exact: true });
   const signIn = handbook.getByRole("button", { name: "Sign in to Team handbook" });
   await expect(signIn).toBeFocused();
@@ -240,7 +240,7 @@ test("the MCP prototype keeps form values and offers a Secrets link on refusal",
     if (scenario === "empty-vault") {
       await expect(form.getByRole("link", { name: "Secrets" })).toHaveAttribute("href", "#secrets");
     }
-    await form.getByRole("button", { name: "Add server", exact: true }).click();
+    await form.getByRole("button", { name: "Add MCP server", exact: true }).click();
     await expect(form.getByRole("alert")).toContainText(code);
     if (slug) await expect(form.getByLabel("Slug", { exact: true })).toBeFocused();
     await expect(form.getByLabel("Display name")).toHaveValue("Sample tools");

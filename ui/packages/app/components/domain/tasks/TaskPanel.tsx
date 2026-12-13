@@ -15,6 +15,7 @@ import { ArchiveBoxIcon, CaretRightIcon, CheckCircleIcon, ClockIcon, DotOutlineI
 import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
 import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
+import { trackingChecks } from "./TaskNextStep";
 import { accessLost, confirmed } from "./use-task-read";
 import { FleetDurableTaskProvider, useFleetDurableTaskView } from "./FleetTaskProvider";
 import { WorkApprovals, WorkChanges, WorkOutputs, WorkSources } from "../conversation/summary/WorkContextSections";
@@ -121,12 +122,13 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const status = TASK_STATUS[task.status];
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
       const detail = confirmed(resource);
+      const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
       const location = locations?.get(task.id)?.[0];
       if (location) return <button type="button" key={task.id} title={task.title} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
         className={cn(SUMMARY_ROW, "min-h-9 w-full rounded-sm py-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
         <StackIcon className="size-4 shrink-0 text-info" aria-hidden="true" />
         <OverflowLabel className="min-w-0 flex-1 text-label font-medium" title={task.title}>{task.title}</OverflowLabel>
-        <span className={cn("shrink-0 text-eyebrow", status.color)}>{status.label}</span>
+        <span data-chat-loading={active} className={cn("shrink-0 text-eyebrow", status.color)}>{status.label}</span>
         <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>;
       return <AccordionItem key={task.id} value={task.id} className="border-0">
@@ -134,7 +136,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
           <AccordionTrigger data-task-heading="" onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0")}>
             <span className={cn("shrink-0", status.color)}><status.Icon size={16} aria-hidden="true" /></span>
             <OverflowLabel className="min-w-0 flex-1 font-medium" title={task.title}>{task.title}</OverflowLabel>
-            <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", status.color)}>{status.label}</span>
+            <span data-chat-loading={active} className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", status.color)}>{status.label}</span>
           </AccordionTrigger>
           {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
             enabled={resource.kind === "ready" && view?.read?.resource.kind === "ready"} onChanged={retry} /> : null}

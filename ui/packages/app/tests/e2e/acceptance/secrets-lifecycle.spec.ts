@@ -70,7 +70,7 @@ test.describe("secrets lifecycle", () => {
     await add.getByRole("button", { name: "Add field" }).click();
     await add.getByLabel("Field 2 name").fill("host");
     await add.getByLabel("Field 2 value").fill(SECRET_HOST);
-    await add.getByRole("button", { name: "Add", exact: true }).click();
+    await add.getByRole("button", { name: "Add secret", exact: true }).click();
     await expect(add).toBeHidden({ timeout: ACTION_TIMEOUT_MS });
 
     // Nothing holds it: a recorded "none", not an unknown.

@@ -262,11 +262,15 @@ for (const state of ["queued", "running"]) test(`${state} chat shows three dots 
   expect(await line.evaluate(element => element.getBoundingClientRect().height)).toBe(
     await line.evaluate(element => parseFloat(getComputedStyle(element).lineHeight)));
   await page.emulateMedia({reducedMotion: "no-preference"});
+  const text = line.getByText(state === "queued" ? "On it" : "Working", {exact: true});
+  await expect(text).toBeVisible();
+  await expect(text).toHaveCSS("animation-name", "chat-status-sweep");
   await expect(dots.first()).toHaveCSS("animation-name", "chat-reply-dot");
   await page.screenshot({path: info.outputPath(`chat-${state}.png`), scale: "css"});
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(dots.first()).toHaveCSS("animation-name", "none");
   await page.emulateMedia({forcedColors: "active", reducedMotion: "no-preference"});
+  await expect(text).toHaveCSS("animation-name", "none");
   await expect(dots.first()).toHaveCSS("forced-color-adjust", "none");
   await expect(dots.first()).toHaveCSS("animation-name", "none");
   expect(errors).toEqual([]);

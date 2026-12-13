@@ -42,7 +42,7 @@ export function TerminalBlock({
       </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command output</span>
         {done ? !fullOutput && lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null
-          : <><Spinner aria-hidden="true" /><span>Running</span></>}
+          : <><Spinner aria-hidden="true" /><span data-chat-loading="true">Running</span></>}
     </>}>
       <div className="flex min-h-0 flex-col gap-sm bg-surface-deep p-lg leading-[1.65] text-muted-foreground">
         {command ? <code className="max-h-64 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] text-foreground">{command}</code> : null}

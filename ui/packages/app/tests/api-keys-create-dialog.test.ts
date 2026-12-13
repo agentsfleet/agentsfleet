@@ -84,7 +84,6 @@ describe("CreateApiKeyDialog component", () => {
     // The dialog's own interactivity is what the assertions prove.
     const user = userEvent.setup({ delay: null, pointerEventsCheck: 0 });
     render(React.createElement(CreateApiKeyDialog, { onCreated } as never));
-        // The dialog submit is just "Create"; the trigger keeps the noun.
     await user.click(screen.getByRole("button", { name: /create API key/i }));
     await waitFor(() => expect(screen.getByLabelText(/^name$/i)).toBeTruthy());
     return { user, onCreated };
@@ -93,7 +92,7 @@ describe("CreateApiKeyDialog component", () => {
   // Once open, the trigger stays mounted behind the dialog, so scope to the
   // dialog to disambiguate the submit button from it.
   function submitButton() {
-    return within(screen.getByRole("dialog")).getByRole("button", { name: /^create$/i });
+    return within(screen.getByRole("dialog")).getByRole("button", { name: /^create API key$/i });
   }
 
   it("client-side rejects an invalid key name and never calls the action", async () => {
