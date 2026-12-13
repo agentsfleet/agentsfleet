@@ -98,7 +98,8 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   const taskDetail = async (taskId: string) =>
     TaskSchema.parse(await observed(JOURNEY_LEG.observe, () => clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/durable_tasks/${taskId}`))).context;
   // A turn's trace cuts every argument string to 256 bytes (`ARGS_LEAF_MAX_BYTES`
-  // in `af_wire::tool_trace`); the call's own record keeps every byte it sent.
+  // in `af_wire::tool_trace`); the call's own record keeps them whole unless
+  // `truncated_arguments` says the runner shortened them to fit one post.
   const callArguments = async (turnId: string, callId: string) =>
     CallRecordSchema.parse(await observed(JOURNEY_LEG.observe, () =>
       clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/turns/${turnId}/items/${encodeURIComponent(callId)}`))).arguments;

@@ -3,8 +3,8 @@
  *
  * Establishes a real Clerk session from a one-time sign-in ticket (the same
  * mechanism the dashboard acceptance suite's `signInAs` uses), then drives
- * the `/oauth/consent` or `/oauth/device` approval action. Automatic login completes
- * through the local callback and returns null; manual login returns its code.
+ * the `/oauth/consent` or `/oauth/device` approval action. Both flows complete in
+ * the browser and return null.
  * The development instance sends the automatic login's authorize to its Account
  * Portal sign-in page, so a second ticket signs in there before `/oauth/consent`.
  *
@@ -22,12 +22,13 @@
  * (`/oauth/device?user_code=...`) conclude on `"Authorization granted"`.
  */
 
+import { createSignInTicket } from "./clerk-admin.ts";
+import { redactValues } from "./clerk-request.ts";
 import {
-  createSignInTicket,
   withClientSessionSweep,
   withClientSessionSweepOnFailure,
   withSessionRevocation,
-} from "./clerk-admin.ts";
+} from "./clerk-sessions.ts";
 import { CLERK_SECRET_KEY_ENV } from "./constants.ts";
 import { vercelBypassState } from "./vercel-bypass.ts";
 import { acceptanceProxy } from "./proxy.ts";
@@ -38,6 +39,8 @@ const APPROVE_BUTTON_NAME = /Allow/i;
 const SIGN_IN_PATH = "/sign-in";
 /** The query parameter Clerk's sign-in page reads a one-time sign-in ticket from. */
 const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
+/** The consent page's submit, which Clerk answers with a redirect to the CLI's loopback. */
+const CONSENT_SUBMIT = /\/v1\/me\/oauth\/consent\//;
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface CliAuthHandoffOptions {
@@ -49,8 +52,15 @@ export interface CliAuthHandoffOptions {
   readonly videoPath?: string;
 }
 
+/** What the portal sign-in needs beyond the handoff options. */
+interface PortalSignIn {
+  readonly clerkSecret: string;
+  readonly clerkUserId: string;
+  readonly dashboardOrigin: string;
+  readonly timeoutMs: number;
+}
+
 interface BrowserClerk {
-  readonly loaded?: boolean;
   readonly client?: {
     readonly id: string;
     readonly signIn: {
@@ -95,7 +105,7 @@ async function signInFixture(
 }
 
 async function approveLogin(
-  page: Page, opts: CliAuthHandoffOptions, clerkSecret: string, sessionId: string,
+  page: Page, opts: CliAuthHandoffOptions, portal: PortalSignIn, sessionId: string,
 ): Promise<string | null> {
   await page.evaluate(async (id) => {
     const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
@@ -105,32 +115,38 @@ async function approveLogin(
   await page.waitForFunction(() =>
     Boolean((globalThis as unknown as { Clerk?: { user?: unknown } }).Clerk?.user)
   );
-  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  await page.goto(opts.loginUrl, { waitUntil: "load", timeout: timeoutMs });
-  return await signInOnPortal(page, clerkSecret, opts.clerkUserId, timeoutMs, () => approveOnPage(page, opts, timeoutMs));
+  await page.goto(opts.loginUrl, { waitUntil: "load", timeout: portal.timeoutMs });
+  return await signInOnPortal(page, portal, () => approveOnPage(page, opts, portal.timeoutMs));
 }
 
 // The development instance answers the PKCE authorize with its Account Portal's
 // sign-in page whatever session the app holds. A one-time ticket there signs the
 // fixture in on the portal's own browser client, and Clerk continues to
 // `/oauth/consent`; the sessions that sign-in opens are revoked after the handoff.
-async function signInOnPortal<T>(
-  page: Page, clerkSecret: string, clerkUserId: string, timeoutMs: number, operation: () => Promise<T>,
-): Promise<T> {
-  if (new URL(page.url()).pathname !== SIGN_IN_PATH) return await operation();
+// The app's own sign-in page means the app session did not carry, which fails it.
+async function signInOnPortal<T>(page: Page, portal: PortalSignIn, operation: () => Promise<T>): Promise<T> {
+  const landed = new URL(page.url());
+  if (landed.origin === portal.dashboardOrigin || landed.pathname !== SIGN_IN_PATH) return await operation();
   // The portal navigates again while Clerk loads, so the client is read in the
   // same wait that sees Clerk loaded rather than in a later evaluate.
   const loaded = await page.waitForFunction(() => {
-    const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
-    return clerk?.loaded === true ? clerk.client?.id ?? false : false;
+    const clerk: unknown = Reflect.get(globalThis, "Clerk");
+    if (typeof clerk !== "object" || clerk === null || !("loaded" in clerk) || clerk.loaded !== true) return false;
+    const client: unknown = "client" in clerk ? clerk.client : undefined;
+    const id: unknown = typeof client === "object" && client !== null && "id" in client ? client.id : undefined;
+    return typeof id === "string" ? id : false;
   });
   const portalClientId: unknown = await loaded.jsonValue();
   if (typeof portalClientId !== "string") throw new Error("Clerk client id unavailable on the sign-in page");
+  const ticket = await createSignInTicket(portal.clerkSecret, portal.clerkUserId);
   // Only the settled URL names the portal's own client; the first landing does not.
-  const portal = new URL(page.url());
-  portal.searchParams.set(SIGN_IN_TICKET_PARAM, await createSignInTicket(clerkSecret, clerkUserId));
-  return await withClientSessionSweep(clerkSecret, portalClientId, async () => {
-    await page.goto(portal.toString(), { waitUntil: "load", timeout: timeoutMs });
+  const signIn = new URL(page.url());
+  signIn.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
+  return await withClientSessionSweep(portal.clerkSecret, portalClientId, async () => {
+    // A failed navigation's error quotes its URL, and a ticket it never used still signs in.
+    await page.goto(signIn.toString(), { waitUntil: "load", timeout: portal.timeoutMs }).catch((error: unknown) => {
+      throw new Error(redactValues(String(error), [ticket, encodeURIComponent(ticket)]));
+    });
     return await operation();
   });
 }
@@ -144,6 +160,10 @@ async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs:
       throw new Error("The browser device verification page does not display the terminal user_code");
     }
   }
+  // The testing token's context route replays each Frontend API request from Node
+  // and follows redirects, so the consent submit would reach the CLI's loopback from
+  // Node, once per retry; this page route lets the browser send it once itself.
+  await page.route(CONSENT_SUBMIT, (route) => route.continue());
   await approve.click();
   const completed = page.getByRole("heading", { name: /Authorization granted|Signed in/i });
   await completed.first().waitFor({ state: "visible", timeout: timeoutMs });
@@ -173,7 +193,8 @@ export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promi
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     page.setDefaultTimeout(timeoutMs);
     const sessionId = await signInFixture(page, origin, clerkSecret, opts.clerkUserId, timeoutMs);
-    return await withSessionRevocation(clerkSecret, sessionId, () => approveLogin(page, opts, clerkSecret, sessionId));
+    const portal = { clerkSecret, clerkUserId: opts.clerkUserId, dashboardOrigin: origin, timeoutMs };
+    return await withSessionRevocation(clerkSecret, sessionId, () => approveLogin(page, opts, portal, sessionId));
   } finally {
     try {
       await context?.close();

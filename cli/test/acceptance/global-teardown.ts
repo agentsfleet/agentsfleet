@@ -1,6 +1,6 @@
 import { afterAll, setDefaultTimeout } from "bun:test";
 
-import { revokeMintedSessions } from "./fixtures/clerk-admin.ts";
+import { revokeMintedSessions } from "./fixtures/clerk-sessions.ts";
 import { BUN_TEST_TIMEOUT_MS } from "./run-lane.ts";
 
 // This live-only preload follows test/setup.ts. Its 15s unit default otherwise

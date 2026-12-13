@@ -15,23 +15,17 @@
  */
 
 import {
-  CLERK_API_BASE,
   IS_TEST_FIXTURE_METADATA_KEY,
   JWT_TEMPLATE,
   SESSION_TOKEN_TTL_SECONDS,
 } from "./constants.ts";
 import { ensureFixtureTenantBootstrapped } from "./bootstrap.ts";
-
-type ClerkMethod = "GET" | "POST" | "PATCH";
+import { clerkRequest } from "./clerk-request.ts";
+import { createSession, revokeSession } from "./clerk-sessions.ts";
 
 interface ClerkUser {
   readonly id: string;
   readonly public_metadata?: Record<string, unknown> | undefined;
-  readonly [key: string]: unknown;
-}
-
-interface ClerkSession {
-  readonly id: string;
   readonly [key: string]: unknown;
 }
 
@@ -72,53 +66,10 @@ export interface AttachJwtOptions extends ProvisionUserOptions {
 
 export interface EnsureFixtureTenantReadyOptions extends ProvisionUserOptions {}
 
-type SessionOperationResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown };
-
 const FIXTURE_OWNER = "acceptance-e2e-suite";
 const FIXTURE_OWNER_METADATA_KEY = "owner";
 const FIXTURE_ROLE_METADATA_KEY = "role";
 const FIXTURE_ROLE_REGULAR = "regular";
-const REDACTED_VALUE = "[REDACTED]";
-const S_CLERK_NOT_FOUND_RESPONSE = "\u2192 404:";
-const ACTIVE_SESSION_STATUS = "active";
-const SESSION_LIST_LIMIT = "10";
-const mintedSessions = new Map<string, string>();
-
-function authHeaders(clerkSecret: string): Record<string, string> {
-  if (!clerkSecret) throw new Error("clerkSecret missing — pass CLERK_SECRET_KEY explicitly");
-  return {
-    Authorization: `Bearer ${clerkSecret}`,
-    "Content-Type": "application/json",
-  };
-}
-
-async function clerkRequest(
-  clerkSecret: string,
-  method: ClerkMethod,
-  pathSuffix: string,
-  body?: unknown,
-  redactedValues: ReadonlyArray<string> = [],
-): Promise<unknown> {
-  const res = await fetch(`${CLERK_API_BASE}${pathSuffix}`, {
-    method,
-    headers: authHeaders(clerkSecret),
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) {
-    const detail = redactValues(await res.text(), redactedValues);
-    throw new Error(`Clerk ${method} ${pathSuffix} → ${res.status}: ${detail}`);
-  }
-  return res.json();
-}
-
-function redactValues(input: string, values: ReadonlyArray<string>): string {
-  return values.reduce(
-    (redacted, value) => value ? redacted.replaceAll(value, REDACTED_VALUE) : redacted,
-    input,
-  );
-}
 
 async function findUserByEmail(clerkSecret: string, email: string): Promise<ClerkUser | null> {
   const params = new URLSearchParams({ email_address: email });
@@ -181,8 +132,7 @@ async function mintTokens(
   clerkUserId: string,
   opts?: MintTokensOptions,
 ): Promise<MintedTokens> {
-  const session = await clerkRequest(clerkSecret, "POST", "/sessions", { user_id: clerkUserId }) as ClerkSession;
-  mintedSessions.set(session.id, clerkSecret);
+  const sessionId = await createSession(clerkSecret, clerkUserId);
   const ttl = opts?.ttlSeconds ?? SESSION_TOKEN_TTL_SECONDS;
   // Two tokens per session: the template-minted JWT goes to the backend as
   // Bearer auth (carried via the env credential slot, AGENTSFLEET_API_KEY),
@@ -191,15 +141,15 @@ async function mintTokens(
   // Parallel mint matches the dashboard suite's posture verbatim.
   try {
     const [template, standard] = await Promise.all([
-      clerkRequest(clerkSecret, "POST", `/sessions/${session.id}/tokens/${JWT_TEMPLATE}`,
+      clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens/${JWT_TEMPLATE}`,
         { expires_in_seconds: ttl }) as Promise<ClerkToken>,
-      clerkRequest(clerkSecret, "POST", `/sessions/${session.id}/tokens`,
+      clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens`,
         { expires_in_seconds: ttl }) as Promise<ClerkToken>,
     ]);
-    return { sessionId: session.id, sessionJwt: template.jwt, cookieJwt: standard.jwt };
+    return { sessionId, sessionJwt: template.jwt, cookieJwt: standard.jwt };
   } catch (err: unknown) {
     try {
-      await revokeSession(clerkSecret, session.id);
+      await revokeSession(clerkSecret, sessionId);
     } catch (cleanup_err: unknown) {
       throw new AggregateError([err, cleanup_err], "token minting and session revocation both failed");
     }
@@ -317,95 +267,4 @@ export async function dropScopes(
 ): Promise<void> {
   const current = await getUser(clerkSecret, clerkUserId);
   await writeScopes(clerkSecret, clerkUserId, readScopes(current).filter((scope) => !scopes.includes(scope)));
-}
-
-async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {
-  try {
-    await clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/revoke`);
-  } catch (err: unknown) {
-    if (!(err instanceof Error && err.message.includes(S_CLERK_NOT_FOUND_RESPONSE))) throw err;
-  }
-  mintedSessions.delete(sessionId);
-}
-
-export async function revokeMintedSessions(): Promise<void> {
-  const sessions = [...mintedSessions.entries()];
-  await Promise.all(sessions.map(([sessionId, clerkSecret]) =>
-    revokeSession(clerkSecret, sessionId)
-  ));
-}
-
-async function listClientSessionIds(clerkSecret: string, clientId: string): Promise<Set<string>> {
-  const query = new URLSearchParams({ client_id: clientId, status: ACTIVE_SESSION_STATUS, limit: SESSION_LIST_LIMIT });
-  const sessions = await clerkRequest(clerkSecret, "GET", `/sessions?${query.toString()}`);
-  if (!Array.isArray(sessions)) throw new Error("Clerk session list returned a non-array");
-  return new Set(sessions.map((session) => (session as ClerkSession).id));
-}
-
-export async function withClientSessionSweepOnFailure<T>(
-  clerkSecret: string,
-  clientId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previousIds = await listClientSessionIds(clerkSecret, clientId);
-  try {
-    return await operation();
-  } catch (error: unknown) {
-    try {
-      const currentIds = await listClientSessionIds(clerkSecret, clientId);
-      await Promise.all([...currentIds].filter((id) => !previousIds.has(id))
-        .map((id) => revokeSession(clerkSecret, id)));
-    } catch (cleanupError: unknown) {
-      throw new AggregateError([error, cleanupError], "browser handoff and session sweep both failed");
-    }
-    throw error;
-  }
-}
-
-/** Runs `operation`, then `cleanup` however it ended; both failures surface together. */
-async function withCleanup<T>(
-  operation: () => Promise<T>,
-  cleanup: () => Promise<void>,
-  bothFailed: string,
-): Promise<T> {
-  let result: SessionOperationResult<T>;
-  try {
-    result = { ok: true, value: await operation() };
-  } catch (error: unknown) {
-    result = { ok: false, error };
-  }
-  try {
-    await cleanup();
-  } catch (cleanupError: unknown) {
-    if (!result.ok) throw new AggregateError([result.error, cleanupError], bothFailed);
-    throw cleanupError;
-  }
-  if (!result.ok) throw result.error;
-  return result.value;
-}
-
-/** Revokes every session `operation` opens on the browser client `clientId`, however it ends. */
-export async function withClientSessionSweep<T>(
-  clerkSecret: string,
-  clientId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previousIds = await listClientSessionIds(clerkSecret, clientId);
-  return withCleanup(operation, async () => {
-    const currentIds = await listClientSessionIds(clerkSecret, clientId);
-    await Promise.all([...currentIds].filter((id) => !previousIds.has(id))
-      .map((id) => revokeSession(clerkSecret, id)));
-  }, "browser handoff and session sweep both failed");
-}
-
-export async function withSessionRevocation<T>(
-  clerkSecret: string,
-  sessionId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  return withCleanup(
-    operation,
-    () => revokeSession(clerkSecret, sessionId),
-    "browser handoff and session revocation both failed",
-  );
 }
