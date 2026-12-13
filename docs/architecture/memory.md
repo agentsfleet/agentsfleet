@@ -178,7 +178,7 @@ With extraction enabled, the daemon queues a turn only after it records a `proce
 `af_secrets::Scrub` removes known static workspace secrets from the request and answer before the daemon queues them in `memory.ingest_jobs`.
 The queue ignores duplicate entries for the same fleet and turn.
 
-By default, `IngestWorker` asks `gpt-4.1-nano` through `/chat/completions` which facts to add, update or delete.
+By default, `IngestWorker` asks `gpt-5.4-nano` through `/chat/completions` which facts to add, update or delete.
 For new or changed facts, it calls `/embeddings` with `text-embedding-3-small`.
 Before recording the outcome, the worker checks `claimed_at` to confirm it still owns the job.
 

@@ -28,7 +28,7 @@ use super::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn, l
 /// Default OpenAI-compatible base URL for embeddings and fact reconciliation.
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 /// Default lightweight extraction/reconciliation model.
-pub const DEFAULT_LLM_MODEL: &str = "gpt-4.1-nano";
+pub const DEFAULT_LLM_MODEL: &str = "gpt-5.4-nano";
 /// Default 1536-dimension embedding model matching `memory.entries.embedding`.
 pub const DEFAULT_EMBED_MODEL: &str = "text-embedding-3-small";
 /// Platform administrator workspace vault bag name holding `api_key`.

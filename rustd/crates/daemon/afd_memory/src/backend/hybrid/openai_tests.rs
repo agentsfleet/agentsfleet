@@ -99,3 +99,9 @@ async fn embed_batch_short_circuits_empty_input() {
     let res = embed_batch(&client, &cfg, &key, &[], Duration::from_secs(1)).await;
     assert_eq!(res.ok(), Some(Vec::new()));
 }
+
+#[test]
+fn default_llm_model_uses_active_nano_tier() {
+    assert_eq!(DEFAULT_LLM_MODEL, "gpt-5.4-nano");
+    assert_eq!(DEFAULT_EMBED_MODEL, "text-embedding-3-small");
+}
