@@ -103,14 +103,14 @@ test_should_refuse_when_two_clerk_users_share_the_email() {
   fi
 }
 
-# $1 test name, $2 a jq filter that unproves the matched user's address.
-assert_refuses_unproven_address() {
-  local name="$1" case_dir status
+test_should_refuse_a_user_whose_address_is_unverified() {
+  local name="should_refuse_a_user_whose_address_is_unverified"
+  local case_dir status
   case_dir="$(new_case "$name")"
-  edit_json "$case_dir/users.json" "$2"
+  edit_json "$case_dir/users.json" '.[0].email_addresses[0].verification.status = "unverified"'
   status="$(run_replay "$case_dir" "${approved[@]}")"
   if [ "$status" != "1" ]; then
-    bad "$name" "expected exit 1, got $status"
+    bad "$name" "expected exit 1 for an unverified address, got $status"
   elif [ "$(wc -l <"$case_dir/calls.log" | tr -d ' ')" != "1" ]; then
     bad "$name" "the script wrote or sent after the lookup: $(paste -sd '|' "$case_dir/calls.log")"
   elif ! grep -q 'verified primary address' "$case_dir/stderr"; then
@@ -120,15 +120,24 @@ assert_refuses_unproven_address() {
   fi
 }
 
-test_should_refuse_a_user_whose_address_is_unverified() {
-  assert_refuses_unproven_address should_refuse_a_user_whose_address_is_unverified \
-    '.[0].email_addresses[0].verification.status = "unverified"'
-}
-
+# The administrator's address is verified but secondary; another is primary.
 test_should_refuse_a_user_whose_primary_address_is_another() {
-  assert_refuses_unproven_address should_refuse_a_user_whose_primary_address_is_another \
-    '.[0].email_addresses += [{id: "idn_other", email_address: "other@example.test",
-      verification: {status: "verified"}}] | .[0].primary_email_address_id = "idn_other"'
+  local name="should_refuse_a_user_whose_primary_address_is_another"
+  local case_dir status
+  case_dir="$(new_case "$name")"
+  edit_json "$case_dir/users.json" '.[0].email_addresses += [{id: "idn_other",
+    email_address: "other@example.test", verification: {status: "verified"}}]
+    | .[0].primary_email_address_id = "idn_other"'
+  status="$(run_replay "$case_dir" "${approved[@]}")"
+  if [ "$status" != "1" ]; then
+    bad "$name" "expected exit 1 for a secondary address, got $status"
+  elif [ "$(wc -l <"$case_dir/calls.log" | tr -d ' ')" != "1" ]; then
+    bad "$name" "the script wrote or sent after the lookup: $(paste -sd '|' "$case_dir/calls.log")"
+  elif ! grep -q 'verified primary address' "$case_dir/stderr"; then
+    bad "$name" "the refusal does not name the address rule: $(cat "$case_dir/stderr")"
+  else
+    ok "$name"
+  fi
 }
 
 test_should_refuse_a_webhook_secret_without_the_svix_prefix() {
