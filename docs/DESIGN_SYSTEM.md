@@ -24,7 +24,9 @@ The moon circles once on open and repeats on hover or keyboard focus. Respect re
 
 Use **Create** for a model, workspace or API key. Use **Add** for an existing secret or MCP server. Repeat the action and object on the trigger, dialog title and submit button.
 
-Use `CreationHeader` for model, API key and secret dialogs. Use the default `Button` and its shared CTA colors for each primary action. Use `ServiceMark` to decorate registered services by ID or server slug. An unknown service keeps its name and a plug icon.
+Use `CreationHeader` for model, API key and secret dialogs. The default `Button` gives each primary action the same colors.
+
+Use `ServiceMark` to decorate registered services by ID or server slug. An unknown service keeps its name and a plug icon.
 
 
 - **Sign in and sign up** share the account panel. Guffy, your fleet coordinator, lands above the greeting.
@@ -1089,9 +1091,11 @@ The approved Orbit court has a pixel-art planet behind the ball, a short mint tr
 
 ### Active chat status motion
 
-Set `data-chat-loading="true"` on the text that describes work in progress. Use it for sends, uploads, replies, tools, plans, active check waits and saves in the conversation and Summary. A highlight crosses the label every 2.8 seconds. Its size and position stay fixed. Leave the message itself still.
+Set `data-chat-loading="true"` on the text that describes work in progress. Use it for sends, uploads, replies, tools, plans, active check waits and saves in the conversation and Summary.
 
-Stop the sweep when work finishes, fails, pauses or needs a decision. A saved check result or a last-known state stays still. Keep the timestamp visible. Reduced motion and forced colors use a solid label.
+A highlight crosses the label every 2.8 seconds. The text stays in place and the message stays still.
+
+Stop the sweep when work finishes, fails, pauses or needs a decision. Keep saved results and previous states still, with the timestamp visible. Reduced motion and forced colors use a solid label.
 
 ### Error notices and inline retry
 
