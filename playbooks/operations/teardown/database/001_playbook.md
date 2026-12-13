@@ -45,8 +45,7 @@ Never use a production teardown in a routine deployment.
    It runs `psql` in `pgvector/pgvector:1.0.0-pg19` with `PGSSLROOTCERT=system` (mounting the host root CA bundle) and passes the URL by environment name, never in process arguments.
 
    On `dev`, `ALLOW_DATABASE_TEARDOWN=1` is the confirmation, so there is no prompt and an agent can run it.
-   On `prod`, the gate asks for `PRODUCTION`.
-   🤠 Indy types it in a terminal.
+   On `prod`, 🤠 Indy types `PRODUCTION` at the gate's prompt in a terminal.
    The gate reads standard input, so never pipe the word in.
 
    ```text

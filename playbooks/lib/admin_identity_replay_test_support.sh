@@ -60,7 +60,13 @@ case "${2:-}" in
     fi
     printf '%s\n' "$STUB_CLERK_SECRET"
     ;;
-  */webhook-secret) printf '%s\n' "$STUB_WEBHOOK_SECRET" ;;
+  */webhook-secret)
+    if [ "${OP_FAIL_WEBHOOK_SECRET:-0}" = "1" ]; then
+      echo "[ERROR] item not found" >&2
+      exit 1
+    fi
+    printf '%s\n' "$STUB_WEBHOOK_SECRET"
+    ;;
   */agentsfleet-admin/username)
     if [ "${OP_EMPTY_EMAIL:-0}" != "1" ]; then
       printf 'admin@example.test\n'

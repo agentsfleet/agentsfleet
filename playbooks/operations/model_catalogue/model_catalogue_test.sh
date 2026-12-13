@@ -261,7 +261,7 @@ test_apply_on_dev_writes_with_no_prompt() {
   fi
 }
 
-# The old dev step piped "dev" in; a line still waiting on dev is left unread.
+# A caller that still pipes a word in must not change a dev apply; the line stays unread.
 test_apply_on_dev_ignores_a_waiting_line() {
   local name="apply_on_dev_ignores_a_waiting_line"
   local dir

@@ -174,6 +174,56 @@ test_should_name_the_problem_code_when_the_route_refuses() {
   fi
 }
 
+# A proxy in front of the daemon answers with a page, not a problem document.
+test_should_report_an_unreadable_body_when_the_route_fails() {
+  local name="should_report_an_unreadable_body_when_the_route_fails"
+  local case_dir status
+  case_dir="$(new_case "$name")"
+  printf '<html><body>502 Bad Gateway</body></html>\n' >"$case_dir/answer.json"
+  status="$(run_replay "$case_dir" "${approved[@]}" STUB_POST_STATUS=502)"
+  if [ "$status" != "1" ]; then
+    bad "$name" "expected exit 1, got $status"
+  elif [ -e "$case_dir/metadata.json" ]; then
+    bad "$name" "scopes were written although the route failed"
+  elif ! grep -q 'answered 502, an unreadable body$' "$case_dir/stderr" ||
+    ! grep -q 'run this again' "$case_dir/stderr"; then
+    bad "$name" "the refusal lacks the status or the rerun hint: $(cat "$case_dir/stderr")"
+  else
+    ok "$name"
+  fi
+}
+
+test_should_stop_when_the_webhook_secret_cannot_be_read() {
+  local name="should_stop_when_the_webhook_secret_cannot_be_read"
+  local case_dir status
+  case_dir="$(new_case "$name")"
+  status="$(run_replay "$case_dir" "${approved[@]}" OP_FAIL_WEBHOOK_SECRET=1)"
+  if [ "$status" = "0" ]; then
+    bad "$name" "expected a failure when the webhook secret is unreadable, got exit 0"
+  elif [ -s "$case_dir/calls.log" ]; then
+    bad "$name" "the script called out without a webhook secret: $(paste -sd '|' "$case_dir/calls.log")"
+  elif ! grep -q 'item not found' "$case_dir/stderr"; then
+    bad "$name" "the vault's error was not shown: $(cat "$case_dir/stderr")"
+  else
+    ok "$name"
+  fi
+}
+
+test_should_stop_when_the_clerk_user_has_no_string_id() {
+  local name="should_stop_when_the_clerk_user_has_no_string_id"
+  local case_dir status
+  case_dir="$(new_case "$name")"
+  edit_json "$case_dir/users.json" '.[0].id = 42'
+  status="$(run_replay "$case_dir" "${approved[@]}")"
+  if [ "$status" = "0" ]; then
+    bad "$name" "expected a failure for a numeric user id, got exit 0"
+  elif grep -q '^POST \|^PATCH ' "$case_dir/calls.log"; then
+    bad "$name" "the script wrote or sent for a user it could not name: $(paste -sd '|' "$case_dir/calls.log")"
+  else
+    ok "$name"
+  fi
+}
+
 test_should_refuse_an_answer_without_a_workspace() {
   local name="should_refuse_an_answer_without_a_workspace"
   local case_dir status
@@ -238,6 +288,9 @@ test_should_refuse_a_user_whose_address_is_unverified
 test_should_refuse_a_user_whose_primary_address_is_another
 test_should_refuse_a_webhook_secret_without_the_svix_prefix
 test_should_name_the_problem_code_when_the_route_refuses
+test_should_report_an_unreadable_body_when_the_route_fails
+test_should_stop_when_the_webhook_secret_cannot_be_read
+test_should_stop_when_the_clerk_user_has_no_string_id
 test_should_refuse_an_answer_without_a_workspace
 test_should_refuse_a_replay_whose_tenant_never_reached_clerk
 test_should_refuse_when_clerk_drops_a_platform_scope

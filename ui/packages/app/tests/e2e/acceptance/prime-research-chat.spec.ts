@@ -17,7 +17,7 @@ import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { steerMessagesUrl } from "@/lib/api/fleets-types";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
-import { awaitTerminalTurn } from "./fixtures/chat-walk";
+import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
 import { cliEnv, deleteCliKey, makeCliStateDir, mintCliKey, spawnAgentsfleet, writeCliState } from "./fixtures/cli-runner";
 import { JWT_CACHE_PATH, POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, TURN_KIND_CHAT } from "./fixtures/execution";
@@ -232,7 +232,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
       composer.getByRole("button", {name: "Send", exact: true}).click(),
     ]);
     expect(sent.status(), `the fleet accepted the image message: ${await sent.text()}`).toBe(202);
-    const receipt = z.object({turn_id: z.string().min(1), folded_into_turn_id: z.string().nullish()}).parse(await sent.json());
+    const receipt = Accepted.parse(await sent.json());
     const turn = await awaitTerminalTurn(workspaceId, named.id, receipt);
     assertPassed(classifyTerminalTurn(turn));
     expect(JSON.parse(turn.request_json)).toMatchObject({message: question, images: [{media_type: "image/png", data: image}]});

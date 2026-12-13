@@ -112,6 +112,22 @@ test_should_accept_a_replay_that_opens_no_new_account() {
   fi
 }
 
+# Clerk keeps an address as the person typed it; the vault item may not.
+test_should_accept_a_primary_address_that_differs_only_in_case() {
+  local name="should_accept_a_primary_address_that_differs_only_in_case"
+  local case_dir status
+  case_dir="$(new_case "$name")"
+  edit_json "$case_dir/users.json" '.[0].email_addresses[0].email_address = "Admin@Example.TEST"'
+  status="$(run_replay "$case_dir" "${approved[@]}")"
+  if [ "$status" != "0" ]; then
+    bad "$name" "expected exit 0 for a case-only difference, got ${status}: $(cat "$case_dir/stderr")"
+  elif [ ! -e "$case_dir/metadata.json" ]; then
+    bad "$name" "the scopes were never written"
+  else
+    ok "$name"
+  fi
+}
+
 test_should_merge_an_array_scope_claim_without_duplicates() {
   local name="should_merge_an_array_scope_claim_without_duplicates"
   local case_dir status expected
@@ -150,6 +166,7 @@ test_should_send_the_clerk_user_as_a_signed_user_created_event
 test_should_clear_the_tenant_then_merge_held_and_platform_scopes
 test_should_keep_both_secrets_out_of_output_and_process_arguments
 test_should_accept_a_replay_that_opens_no_new_account
+test_should_accept_a_primary_address_that_differs_only_in_case
 test_should_merge_an_array_scope_claim_without_duplicates
 test_should_target_the_production_api_and_vault_on_prod
 

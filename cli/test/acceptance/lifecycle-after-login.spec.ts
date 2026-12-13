@@ -7,7 +7,7 @@
  *     Clerk OAuth authorize address; `--no-open` prints verification_url and
  *     user_code for the device grant. browser.ts approves either in the
  *     signed-in browser, then the test asserts credentials.json mode 0600 +
- *     durable CLI credential shape (WS-E #C3).
+ *     durable CLI credential shape.
  *   - immediate auth-status proof with no env API key
  *     (AGENTSFLEET_API_KEY), so credentials.json is the load-bearing source.
  *
@@ -17,7 +17,7 @@
  *     — no separate env gate. Override via `AGENTSFLEET_ACCEPTANCE_DASHBOARD_URL`
  *     for `localhost:3000` runs.
  *
- * WS-E #C1 regression: assertNoSecretLeak fires after every spawn.
+ * assertNoSecretLeak runs after every spawn, so no secret reaches the pty.
  */
 
 import { describe, it, beforeAll, beforeEach, afterEach } from "bun:test";
@@ -144,7 +144,7 @@ if (!isLive) {
         }
 
         const stat = await fs.stat(credentialsPath);
-        assert.equal(stat.mode & 0o777, CREDENTIALS_MODE, `credentials.json mode is ${(stat.mode & 0o777).toString(8)} — expected 600 (WS-E #C3)`);
+        assert.equal(stat.mode & 0o777, CREDENTIALS_MODE, `credentials.json mode is ${(stat.mode & 0o777).toString(8)} — expected 600`);
 
         const creds = JSON.parse(await fs.readFile(credentialsPath, "utf8")) as { token: string };
         assert.equal(typeof creds.token, "string");
@@ -160,7 +160,7 @@ if (!isLive) {
         assert.equal(status.authenticated, true);
         assert.equal(status.source, AUTH_SOURCE_FILE);
 
-        // WS-E #C1: the minted browser-leg JWT must never surface on the pty.
+        // The minted browser-leg JWT must never surface on the pty.
         assertNoSecretLeak({ stdout: cli.output, stderr: "" }, sessionJwt);
         assertNoSecretLeak({ stdout: cli.output, stderr: "" }, creds.token);
       }, HANDSHAKE_TIMEOUT_MS * 2);

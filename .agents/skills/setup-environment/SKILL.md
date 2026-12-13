@@ -30,6 +30,7 @@ On `prod` both ask the owner to type the target (`PRODUCTION`, `prod`) in their 
 The daemon and the command-line interface (CLI) ship from one commit.
 An older CLI build calls endpoints the daemon no longer serves: it passes the browser step and then fails with `credential exchange failed: Not Found` (`HTTP_404`).
 `--version` cannot show it, because both builds report the same version.
+
 `<REPOSITORY_ROOT>` below is the root of the checkout the CLI is linked from.
 
 1. Confirm the checkout is on `main`, then pull it:
@@ -75,8 +76,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
 
 ### 3. Admin identity, `platform_admin_workspace_id`, and `platform-priming` API key
 1. Open the administrator's account and merge the platform scopes.
-   The agent runs `admin_identity_replay.sh`.
-   The script replays the Clerk user's signed `user.created` event to the daemon.
+   The agent runs `admin_identity_replay.sh`, which replays the Clerk user's signed `user.created` event to the daemon.
    It never deletes or recreates the Clerk user, so a Google sign-in keeps working:
    ```bash
    ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
@@ -88,8 +88,13 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    workspace_id=<varies>
    ```
    Save `workspace_id` as `WS_ID`.
-   With no Clerk user for the `agentsfleet-admin` email, the script stops: the owner signs up once at `"$APP_URL"`, and the agent runs the script again to merge the platform scopes.
-   Never resend `user.created` from the Clerk dashboard: the daemon replaces the scopes on every delivery, so a resend drops the platform scopes; run the script again instead.
+   With no Clerk user for the `agentsfleet-admin` email, the script stops.
+   The owner signs up once at `"$APP_URL"`, then the agent runs the script again.
+
+   Never resend `user.created` from the Clerk dashboard.
+   The daemon replaces the scopes on every delivery, so a resend drops the platform scopes.
+   Run the script again instead.
+
    Once per Clerk instance, the owner enables **Configure → API Keys** and adds `offline_access` to the CLI OAuth application's scopes.
    A wipe keeps both settings.
 2. Pause once for the owner to sign the CLI in from an interactive terminal (stores the Clerk OpenID Connect (OIDC) `id_token` and rotating `refresh_token` in `credentials.json`):

@@ -58,7 +58,6 @@ interface BrowserClerk {
     session: string;
     navigate: () => Promise<void>;
   }): Promise<void>;
-  buildUrlWithAuth(to: string): string;
 }
 
 async function signInFixture(
@@ -103,9 +102,14 @@ async function approveLogin(page: Page, opts: CliAuthHandoffOptions, sessionId: 
   // browser, and a top-level visit to the issuer carries it only on the URL;
   // a production instance returns the URL unchanged.
   const target = await page.evaluate((url) => {
-    const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
-    if (!clerk) throw new Error("Clerk client unavailable during fixture handoff");
-    return clerk.buildUrlWithAuth(url);
+    const clerk: unknown = Reflect.get(globalThis, "Clerk");
+    if (typeof clerk !== "object" || clerk === null || !("buildUrlWithAuth" in clerk)
+      || typeof clerk.buildUrlWithAuth !== "function") {
+      throw new Error("Clerk client unavailable during fixture handoff");
+    }
+    const built: unknown = clerk.buildUrlWithAuth(url);
+    if (typeof built !== "string") throw new Error("Clerk built no login URL during fixture handoff");
+    return built;
   }, opts.loginUrl);
   await page.goto(target, { waitUntil: "load", timeout: timeoutMs });
   const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });

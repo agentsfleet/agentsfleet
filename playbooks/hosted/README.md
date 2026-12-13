@@ -97,7 +97,9 @@ Founding steps [05](../founding/05_runner_bootstrap_dev/001_playbook.md) and [08
 Step 9 runs in founding step 05, after the redeploy.
 Steps 10 and 11 run in founding steps [06](../founding/06_verify_dev/001_playbook.md) and [09](../founding/09_verify_prod/001_playbook.md), so stop after step 6 when you arrive from there.
 
-After a database wipe, signing in creates no rows; `playbooks/lib/admin_identity_replay.sh` replays the existing Clerk user's signed `user.created` event. Never resend it from the Clerk dashboard: the daemon replaces the scopes on every delivery.
+After a database wipe, signing in creates no rows; `playbooks/lib/admin_identity_replay.sh` replays the existing Clerk user's signed `user.created` event.
+Never resend it from the Clerk dashboard: the daemon replaces the scopes on every delivery.
+
 A green health check proves neither credentials nor inference.
 A provider registered earlier keeps its 1Password item, so a wipe needs only step 3; a new provider starts at its registration page.
 
