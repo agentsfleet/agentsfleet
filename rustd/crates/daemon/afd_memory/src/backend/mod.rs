@@ -1,4 +1,4 @@
-//! Pluggable semantic memory backend abstraction (`M269_001` §2–§3).
+//! Pluggable semantic memory backend abstraction.
 //!
 //! Pinned `identity` and `rules` entries and compounded semantic facts all live
 //! in Postgres `memory.entries`. Automatic turn-settle extraction, contradiction
@@ -13,6 +13,7 @@ use std::fmt;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_observability::metrics::label::memory::MemoryOpOutcome;
 use af_secrets::{Clean, Scrub};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -170,6 +171,17 @@ impl BackendError {
     pub const fn is_retryable(&self) -> bool {
         matches!(self, Self::Timeout | Self::Unavailable(_))
     }
+
+    /// Closed telemetry outcome label matching this failure mode.
+    #[must_use]
+    pub const fn metric_outcome(&self) -> MemoryOpOutcome {
+        match self {
+            Self::Timeout => MemoryOpOutcome::Timeout,
+            Self::Unavailable(_) => MemoryOpOutcome::Unavailable,
+            Self::Unauthorized => MemoryOpOutcome::Unauthorized,
+            Self::BadResponse(_) => MemoryOpOutcome::BadResponse,
+        }
+    }
 }
 
 impl fmt::Display for BackendError {
@@ -265,22 +277,39 @@ mod tests {
             .ok(),
             None
         );
-        for (err, code, retryable) in [
-            (BackendError::Timeout, "timeout", true),
+    }
+
+    #[test]
+    fn backend_error_codes_retryability_and_metric_outcomes() {
+        for (err, code, retryable, metric_outcome) in [
+            (
+                BackendError::Timeout,
+                "timeout",
+                true,
+                MemoryOpOutcome::Timeout,
+            ),
             (
                 BackendError::Unavailable("down".into()),
                 "unavailable",
                 true,
+                MemoryOpOutcome::Unavailable,
             ),
-            (BackendError::Unauthorized, "unauthorized", false),
+            (
+                BackendError::Unauthorized,
+                "unauthorized",
+                false,
+                MemoryOpOutcome::Unauthorized,
+            ),
             (
                 BackendError::BadResponse("bad".into()),
                 "bad_response",
                 false,
+                MemoryOpOutcome::BadResponse,
             ),
         ] {
             assert_eq!(err.code(), code);
             assert_eq!(err.is_retryable(), retryable);
+            assert_eq!(err.metric_outcome(), metric_outcome);
             assert_ne!(err.to_string(), "");
             log_degraded("unit_test", &err);
         }

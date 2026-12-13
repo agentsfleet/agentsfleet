@@ -5,7 +5,7 @@
 //! process-level readings: resident memory, and the bytes a sensitive request
 //! or response had erased from it.
 
-use crate::metrics::family::{CounterKind, Declared, GaugeKind};
+use crate::metrics::family::{CounterKind, Declared, GaugeKind, HistogramKind};
 
 /// Durable-memory write volume.
 pub const MEMORY_ENTRIES_CAPTURED_TOTAL: Declared<CounterKind> =
@@ -34,6 +34,12 @@ pub const MEMORY_CAPTURE_SKIPPED_TOTAL: Declared<CounterKind> =
 /// Searches finding nothing.
 pub const MEMORY_SEARCH_ZERO_HITS_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_memory_search_zero_hits_total");
+
+/// Semantic memory backend search latency in milliseconds.
+pub const MEMORY_SEARCH_MS: Declared<HistogramKind> = Declared::new("agentsfleet.memory.search_ms");
+
+/// Async turn-settle memory extraction and reconciliation latency in milliseconds.
+pub const MEMORY_INGEST_MS: Declared<HistogramKind> = Declared::new("agentsfleet.memory.ingest_ms");
 
 /// Process RSS.
 pub const PROCESS_RESIDENT_MEMORY_BYTES: Declared<GaugeKind> =

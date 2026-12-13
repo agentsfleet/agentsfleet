@@ -1,4 +1,4 @@
-//! Postgres CRUD and live probe service for workspace remote MCP servers.
+//! Postgres CRUD service for workspace remote MCP servers.
 
 use std::sync::Arc;
 
@@ -10,10 +10,10 @@ use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
 use super::model::{
-    AuthKind, EnabledMcpServer, MAX_PROBE_ERROR_LEN, McpServerPatch, McpServerRecord, NewMcpServer,
-    ProbeOutcome, extract_secret_token, validate_auth_parts, validate_display_name,
+    EnabledMcpServer, McpServerPatch, McpServerRecord, NewMcpServer, validate_auth_parts,
+    validate_display_name,
 };
-use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
+use super::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe};
 use super::row::{EnabledRow, ServerRow};
 use crate::error::{Result, query, raise};
 
@@ -23,7 +23,6 @@ const GET_SERVER: &str = include_str!("sql/get_server.sql");
 const INSERT_SERVER: &str = include_str!("sql/insert_server.sql");
 const UPDATE_SERVER: &str = include_str!("sql/update_server.sql");
 const DELETE_SERVER: &str = include_str!("sql/delete_server.sql");
-const RECORD_PROBE: &str = include_str!("sql/record_probe.sql");
 
 /// Postgres SQLSTATE `23505` (`unique_violation`).
 const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";
@@ -31,11 +30,11 @@ const SQLSTATE_UNIQUE_VIOLATION: &str = "23505";
 /// Workspace MCP server directory, CRUD writer, and live prober.
 #[derive(Debug, Clone)]
 pub struct McpServers {
-    database: Db,
-    vault: Vault,
+    pub(super) database: Db,
+    pub(super) vault: Vault,
     entropy: Entropy,
-    probe: Arc<dyn McpProbe>,
-    hosted: Option<super::refresh::HostedRefresh>,
+    pub(super) probe: Arc<dyn McpProbe>,
+    pub(super) hosted: Option<super::refresh::HostedRefresh>,
 }
 
 impl McpServers {
@@ -94,31 +93,6 @@ impl McpServers {
             endpoint_override: endpoint_override.map(str::to_owned),
         });
         self
-    }
-
-    /// Renew an expired hosted OAuth token before a probe or runner obtains it.
-    ///
-    /// # Errors
-    /// Returns a vault or OAuth failure when the grant cannot be renewed.
-    pub async fn refresh_credential(
-        &self,
-        workspace: &Uuid7,
-        secret: Option<&str>,
-        now: Timestamp,
-    ) -> Result<()> {
-        if let Some(provider) = secret
-            .and_then(crate::provider::Provider::parse)
-            .filter(|provider| provider.mcp_resource().is_some())
-        {
-            let refresh = self
-                .hosted
-                .as_ref()
-                .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
-            refresh
-                .ensure(&self.database, &self.vault, workspace, provider, now)
-                .await?;
-        }
-        Ok(())
     }
 
     /// Lists only `enabled = TRUE` MCP servers for run policy assembly,
@@ -341,126 +315,11 @@ impl McpServers {
         Ok(removed.is_some())
     }
 
-    /// Runs live `initialize` + `tools/list` against the stored server, updating
-    /// `cached_tool_count`, `last_probed_at`, and `last_probe_error`.
-    ///
-    /// Releases any Postgres connection before performing the remote HTTP call.
-    ///
-    /// # Errors
-    /// Returns `UZ-MCP-001` if absent, `UZ-MCP-004` if auth secret disappeared,
-    /// or `UZ-MCP-005` when the remote server fails to answer.
-    pub async fn probe(
+    pub(super) async fn ensure_secret_exists(
         &self,
         workspace: &Uuid7,
-        id: &Uuid7,
-        now: Timestamp,
-    ) -> Result<ProbeOutcome> {
-        self.probe_record(self.get(workspace, id).await?, now).await
-    }
-
-    /// Probes the exact workspace record authorized by the HTTP adapter.
-    ///
-    /// # Errors
-    /// Fails if the credential is ineligible, the probe fails, or the record changes.
-    pub async fn probe_record(
-        &self,
-        record: McpServerRecord,
-        now: Timestamp,
-    ) -> Result<ProbeOutcome> {
-        let workspace = &record.workspace_id;
-        self.refresh_credential(workspace, record.secret_name.as_deref(), now)
-            .await?;
-        let secret_token = match (record.auth_kind, record.secret_name.as_deref()) {
-            (AuthKind::None, _) => None,
-            (AuthKind::BearerSecret | AuthKind::HeaderSecret, Some(raw_name)) => {
-                let parsed_name = SecretName::parse(raw_name)
-                    .map_err(|_invalid| raise::mcp_secret_not_found())?;
-                super::hosted::check_destination(
-                    parsed_name.as_str(),
-                    &record.endpoint_url,
-                    record.auth_kind,
-                )?;
-                self.ensure_secret_exists(workspace, &parsed_name).await?;
-                let bytes = self
-                    .vault
-                    .load(workspace, &parsed_name)
-                    .await?
-                    .ok_or_else(raise::mcp_secret_not_found)?;
-                let token = extract_secret_token(bytes.expose())
-                    .ok_or_else(|| raise::mcp_probe_failed("Vault secret has no token field"))?;
-                Some(token)
-            }
-            (AuthKind::BearerSecret | AuthKind::HeaderSecret, None) => {
-                return Err(raise::mcp_secret_not_found());
-            }
-        };
-        let target = ProbeTarget {
-            endpoint_url: &record.endpoint_url,
-            auth_kind: record.auth_kind,
-            auth_header: record.auth_header.as_deref(),
-            secret_token: secret_token.as_ref(),
-        };
-        match self.probe.probe(&target).await {
-            Ok(mut tools) => {
-                if let Some(secret) = secret_token.as_ref() {
-                    for tool in &mut tools {
-                        if tool.name.contains(secret.expose()) {
-                            tool.name.clear();
-                        }
-                        if tool.description.contains(secret.expose()) {
-                            tool.description.clear();
-                        }
-                    }
-                    tools.retain(|tool| !tool.name.is_empty());
-                }
-                let tool_count = tools.len();
-                let count_i32 = i32::try_from(tool_count).unwrap_or(i32::MAX);
-                self.persist_probe(&record, Some(count_i32), now, None)
-                    .await?;
-                Ok(ProbeOutcome {
-                    tool_count,
-                    tools,
-                    probed_at: now,
-                })
-            }
-            Err(err) => {
-                let summary: String = err.detail().chars().take(MAX_PROBE_ERROR_LEN).collect();
-                if let Err(record_err) =
-                    self.persist_probe(&record, None, now, Some(&summary)).await
-                {
-                    let error_code = record_err.code().as_str();
-                    tracing::warn!(error_code, "failed to record MCP probe failure timestamp");
-                }
-                Err(err)
-            }
-        }
-    }
-
-    async fn persist_probe(
-        &self,
-        record: &McpServerRecord,
-        tool_count: Option<i32>,
-        now: Timestamp,
-        probe_error: Option<&str>,
+        name: &SecretName,
     ) -> Result<()> {
-        let mut conn = self.database.acquire().await?;
-        let updated = sqlx::query(RECORD_PROBE)
-            .bind(&record.id)
-            .bind(&record.workspace_id)
-            .bind(tool_count)
-            .bind(now.to_sqlx())
-            .bind(probe_error)
-            .bind(record.resource_version)
-            .execute(conn.as_mut())
-            .await
-            .map_err(query("record workspace mcp probe"))?;
-        if updated.rows_affected() == 0 {
-            return Err(raise::mcp_version_conflict());
-        }
-        Ok(())
-    }
-
-    async fn ensure_secret_exists(&self, workspace: &Uuid7, name: &SecretName) -> Result<()> {
         let mut conn = self.database.acquire().await?;
         let eligible: bool = sqlx::query_scalar(include_str!("sql/eligible_secret.sql"))
             .bind(workspace)

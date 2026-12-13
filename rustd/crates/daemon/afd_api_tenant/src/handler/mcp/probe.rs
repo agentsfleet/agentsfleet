@@ -50,7 +50,7 @@ pub(crate) async fn probe<D: TenantPlane>(
         .map_err(Refusal::at(EVENT_PROBE))?;
     super::authorize_credential(&principal, record.auth_kind)?;
     let outcome = servers
-        .probe_record(record, services.now())
+        .probe_record(&record, services.now())
         .await
         .map_err(Refusal::at(EVENT_PROBE))?;
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);

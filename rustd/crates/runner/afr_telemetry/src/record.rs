@@ -21,6 +21,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use af_observability::metrics::label::http::{DiscardReason, Signal};
+use af_observability::metrics::label::mcp::McpOutcome;
 
 use af_providers::observe::Observer;
 use af_providers::observe::labels::Provider;
@@ -74,6 +75,10 @@ pub trait Recorder: Observer {
     fn checkpoint_bundle(&self, tier: CheckpointBundleTier, files: u32);
     /// Deterministic build-cache trimming dropped `entries` for `reason`.
     fn checkpoint_cache_trimmed(&self, reason: CacheTrimReason, entries: u64);
+    /// One remote MCP server connect and discovery completed after `elapsed`.
+    fn mcp_connect(&self, outcome: McpOutcome, elapsed: Duration);
+    /// One remote MCP tool invocation completed after `elapsed`.
+    fn mcp_call(&self, outcome: McpOutcome, elapsed: Duration);
 }
 
 /// The recorder `run` installed, once per process.
@@ -181,109 +186,27 @@ pub fn route_export_losses() -> bool {
     af_observability::producers::http::route_export_discarded(export_discarded)
 }
 
-#[cfg(all(test, feature = "test-util"))]
-mod tests {
-    use std::time::Duration;
-
-    use af_observability::metrics::label::http::{DiscardReason, Signal};
-
-    use af_providers::observe::labels::{
-        DecisionOutcome, DecisionProvider, DecisionPurpose, Provider, RetryReason,
-    };
-
-    use crate::labels::{
-        FrameDrop, PushFailure, SandboxPark, SandboxStart, Tool, ToolOutcome, TurnOutcome,
-    };
-    use crate::testing::{Recorded, Tally, scoped};
-
-    /// A scoped future's measurements reach its own recorder, each through
-    /// the free function its producer calls, the provider's port included;
-    /// outside the scope they do not.
-    #[tokio::test]
-    async fn a_scoped_future_records_into_its_own_recorder() {
-        let (tally, received) = Tally::new();
-        let elapsed = Duration::from_millis(3);
-        let anthropic = Provider::of("anthropic");
-        let tool = Tool::of("file_read");
-
-        scoped(tally, async {
-            super::turn(anthropic, TurnOutcome::Completed, elapsed);
-            af_providers::observe::retry(anthropic, RetryReason::Transport);
-            af_providers::observe::decision(
-                DecisionProvider::Openai,
-                DecisionPurpose::Goal,
-                DecisionOutcome::Timeout,
-                elapsed,
-            );
-            super::sandbox_start(SandboxStart::Failed, elapsed);
-            super::frames_dropped(FrameDrop::PostFailed, 4);
-            super::push_failed(PushFailure::Refused);
-            super::tool_call(tool, ToolOutcome::Interrupted, elapsed);
-            super::out_of_memory();
-            super::pids_limit_hit();
-            super::sandbox_park(SandboxPark::ThawFailed);
-            super::spans_suppressed(2);
-            super::export_discarded(Signal::Traces, DiscardReason::ExportRejected, 5);
-        })
-        .await;
-        super::push_failed(PushFailure::Internal);
-
-        let recorded: Vec<Recorded> = received.try_iter().collect();
-        assert_eq!(
-            recorded,
-            vec![
-                Recorded::Turn(anthropic, TurnOutcome::Completed, elapsed),
-                Recorded::Retry(anthropic, RetryReason::Transport),
-                Recorded::Decision(
-                    DecisionProvider::Openai,
-                    DecisionPurpose::Goal,
-                    DecisionOutcome::Timeout,
-                    elapsed,
-                ),
-                Recorded::SandboxStart(SandboxStart::Failed, elapsed),
-                Recorded::FramesDropped(FrameDrop::PostFailed, 4),
-                Recorded::PushFailed(PushFailure::Refused),
-                Recorded::ToolCall(tool, ToolOutcome::Interrupted, elapsed),
-                Recorded::OutOfMemory,
-                Recorded::PidsLimitHit,
-                Recorded::SandboxPark(SandboxPark::ThawFailed),
-                Recorded::SpansSuppressed(2),
-                Recorded::ExportDiscarded(Signal::Traces, DiscardReason::ExportRejected, 5),
-            ],
-            "everything inside the scope, and the push after it went elsewhere"
-        );
-    }
-
-    /// A loss the shared counting wrappers report reaches this crate's
-    /// recorder once the route is set, and every route call agrees.
-    #[tokio::test]
-    async fn a_shared_wrappers_loss_reaches_the_runner_recorder() {
-        let _first = super::route_export_losses();
-        assert!(
-            !super::route_export_losses(),
-            "the route is set once; a second call changes nothing"
-        );
-        let (tally, received) = Tally::new();
-
-        scoped(tally, async {
-            af_observability::producers::http::export_discarded(
-                Signal::Metrics,
-                DiscardReason::ExportUncertain,
-                3,
-            );
-        })
-        .await;
-
-        assert_eq!(
-            received.try_iter().collect::<Vec<_>>(),
-            vec![Recorded::ExportDiscarded(
-                Signal::Metrics,
-                DiscardReason::ExportUncertain,
-                3
-            )]
-        );
-    }
+/// Routes shared `af_observability::producers::mcp` connect and tool call
+/// latency recordings into this runner's telemetry recorder.
+pub fn route_mcp_observations() -> bool {
+    let connect = af_observability::producers::mcp::route_connect(mcp_connect);
+    let call = af_observability::producers::mcp::route_call(mcp_call);
+    connect && call
 }
+
+/// Records remote MCP server connect and tool discovery latency.
+pub fn mcp_connect(outcome: McpOutcome, elapsed: Duration) {
+    with(|recorder| recorder.mcp_connect(outcome, elapsed));
+}
+
+/// Records remote MCP tool invocation latency.
+pub fn mcp_call(outcome: McpOutcome, elapsed: Duration) {
+    with(|recorder| recorder.mcp_call(outcome, elapsed));
+}
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "record_tests.rs"]
+mod tests;
 
 /// Records the memory path once, before any fallback request can fail or cancel.
 pub fn memory_source(source: crate::labels::MemorySource) {

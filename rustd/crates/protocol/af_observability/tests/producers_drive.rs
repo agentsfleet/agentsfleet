@@ -41,6 +41,8 @@ use af_observability::metrics::label::http::{
     DiscardReason, OmissionReason, OmittedAttribute, Signal,
 };
 use af_observability::metrics::label::library::{ReadOutcome, Stage, Surface};
+use af_observability::metrics::label::mcp::McpOutcome;
+use af_observability::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
 use af_observability::metrics::registry::Registry;
 use af_observability::producers::cost::Spend;
 use af_observability::producers::{self, GaugeSources};
@@ -203,6 +205,18 @@ fn test_every_memory_producer_runs_its_body() {
     producers::memory::load_dropped(2, 512);
     producers::memory::capture_skipped(6);
     producers::memory::search_found_nothing();
+
+    for &backend in MemoryBackendKind::ALL {
+        for &outcome in MemoryOpOutcome::ALL {
+            producers::memory::search_observed(backend, outcome, Duration::from_millis(15));
+            producers::memory::ingest_observed(backend, outcome, Duration::from_millis(45));
+        }
+    }
+    for &outcome in McpOutcome::ALL {
+        producers::mcp::probe_observed(outcome, Duration::from_millis(20));
+        producers::mcp::connect_observed(outcome, Duration::from_millis(30));
+        producers::mcp::call_observed(outcome, Duration::from_millis(25));
+    }
 
     producers::memory::resident_observed(Some(RESIDENT_BYTES));
     producers::memory::resident_observed(None);

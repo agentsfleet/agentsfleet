@@ -10,15 +10,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use af_observability::metrics::label::http::{DiscardReason, Signal};
+use af_observability::metrics::label::mcp::McpOutcome;
 use af_observability::metrics::registry::Policy;
 
 use super::{
     ACTIVITY_FRAMES_DROPPED, BACKGROUND_PROCESSES, CHECKPOINT_BUNDLE_FILES, CHECKPOINT_BUNDLES,
-    CHECKPOINT_CACHE_TRIMMED, DECISION_DURATION, DECISION_EVALUATIONS, Families,
-    MEMORY_PUSH_FAILURES, OTLP_ENTRIES_DISCARDED, PROVIDER_RETRIES, PROVIDER_TURN_DURATION,
-    SANDBOX_BUILDS, SANDBOX_PARKS, SANDBOX_PIDS_LIMIT_HITS, SANDBOX_RELEASE_DURATION,
-    SANDBOX_START_DURATION, SANDBOX_WAIT_DURATION, SPANS_SUPPRESSED, TOOL_CALL_DURATION,
-    TOOL_OUT_OF_MEMORY, registry,
+    CHECKPOINT_CACHE_TRIMMED, DECISION_DURATION, DECISION_EVALUATIONS, Families, MCP_CALL_MS,
+    MCP_CONNECT_MS, MEMORY_PUSH_FAILURES, OTLP_ENTRIES_DISCARDED, PROVIDER_RETRIES,
+    PROVIDER_TURN_DURATION, SANDBOX_BUILDS, SANDBOX_PARKS, SANDBOX_PIDS_LIMIT_HITS,
+    SANDBOX_RELEASE_DURATION, SANDBOX_START_DURATION, SANDBOX_WAIT_DURATION, SPANS_SUPPRESSED,
+    TOOL_CALL_DURATION, TOOL_OUT_OF_MEMORY, registry,
 };
 use af_observability::metrics::label::models::CallOutcome;
 use af_providers::observe::Observer;
@@ -54,8 +55,9 @@ fn test_every_runner_census_family_has_a_producer() {
     );
 }
 
-/// Each family, and how many series its closed sets can produce.
-fn label_products() -> [(&'static str, usize); 21] {
+fn core_label_products() -> [(&'static str, usize); 11] {
+    let decision =
+        DecisionProvider::ALL.len() * DecisionPurpose::ALL.len() * DecisionOutcome::ALL.len();
     [
         (
             BACKGROUND_PROCESSES.wire_name(),
@@ -73,14 +75,8 @@ fn label_products() -> [(&'static str, usize); 21] {
             CHECKPOINT_CACHE_TRIMMED.wire_name(),
             CacheTrimReason::ALL.len(),
         ),
-        (
-            DECISION_EVALUATIONS.wire_name(),
-            DecisionProvider::ALL.len() * DecisionPurpose::ALL.len() * DecisionOutcome::ALL.len(),
-        ),
-        (
-            DECISION_DURATION.wire_name(),
-            DecisionProvider::ALL.len() * DecisionPurpose::ALL.len() * DecisionOutcome::ALL.len(),
-        ),
+        (DECISION_EVALUATIONS.wire_name(), decision),
+        (DECISION_DURATION.wire_name(), decision),
         (
             super::MEMORY_SOURCES.wire_name(),
             crate::labels::MemorySource::ALL.len(),
@@ -95,6 +91,11 @@ fn label_products() -> [(&'static str, usize); 21] {
         ),
         (SANDBOX_START_DURATION.wire_name(), SandboxStart::ALL.len()),
         (SANDBOX_WAIT_DURATION.wire_name(), SandboxWait::ALL.len()),
+    ]
+}
+
+fn runtime_label_products() -> [(&'static str, usize); 12] {
+    [
         (
             SANDBOX_RELEASE_DURATION.wire_name(),
             SandboxRelease::ALL.len(),
@@ -114,7 +115,17 @@ fn label_products() -> [(&'static str, usize); 21] {
             OTLP_ENTRIES_DISCARDED.wire_name(),
             Signal::ALL.len() * DiscardReason::ALL.len(),
         ),
+        (MCP_CONNECT_MS.wire_name(), McpOutcome::ALL.len()),
+        (MCP_CALL_MS.wire_name(), McpOutcome::ALL.len()),
     ]
+}
+
+/// Each family, and how many series its closed sets can produce.
+fn label_products() -> Vec<(&'static str, usize)> {
+    let mut products = Vec::with_capacity(23);
+    products.extend(core_label_products());
+    products.extend(runtime_label_products());
+    products
 }
 
 /// Each family's declared ceiling admits its label product.
@@ -228,6 +239,8 @@ fn record_every_family(families: &Families) {
     families.background_process(false, BackgroundProcessExitKind::Exited);
     families.checkpoint_bundle(CheckpointBundleTier::Required, 12);
     families.checkpoint_cache_trimmed(CacheTrimReason::ByteCap, 5);
+    families.mcp_connect(McpOutcome::Ok, elapsed);
+    families.mcp_call(McpOutcome::Ok, elapsed);
 }
 
 fn assert_serving_provider(exported: &BTreeMap<String, Attributes>) {

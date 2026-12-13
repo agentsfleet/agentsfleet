@@ -105,12 +105,29 @@ fn the_gauge_sources_render_without_unfolding_their_readers() {
 /// unit suite never installs, so these calls take the no-op path.
 #[test]
 fn a_producer_before_install_is_a_no_op() {
+    use core::time::Duration;
+
     use crate::metrics::label::fleet::{HistoryCut, ParkedAssignment};
+    use crate::metrics::label::mcp::McpOutcome;
+    use crate::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
 
     super::billing::unpriced_tokens("provider", "model", 1_250);
     super::fleet::history::cut(HistoryCut::Frame);
     super::fleet::history::read_failed();
     super::fleet::park::assigned(ParkedAssignment::Keeper);
+    super::memory::search_observed(
+        MemoryBackendKind::PgHybrid,
+        MemoryOpOutcome::Ok,
+        Duration::from_millis(12),
+    );
+    super::memory::ingest_observed(
+        MemoryBackendKind::PgHybrid,
+        MemoryOpOutcome::Timeout,
+        Duration::from_millis(40),
+    );
+    super::mcp::probe_observed(McpOutcome::Ok, Duration::from_millis(8));
+    super::mcp::connect_observed(McpOutcome::Ok, Duration::from_millis(10));
+    super::mcp::call_observed(McpOutcome::Failed, Duration::from_millis(15));
 
     assert!(
         super::installed().is_none(),
