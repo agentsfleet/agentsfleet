@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
+import { ClerkRequestError } from "./clerk-request.ts";
 import {
   createSession,
   revokeMintedSessions,
@@ -7,6 +8,13 @@ import {
   withClientSessionSweepOnFailure,
   withSessionRevocation,
 } from "./clerk-sessions.ts";
+
+interface CapturedRequest {
+  readonly url: URL;
+  readonly method: string;
+}
+
+type Responder = (request: CapturedRequest) => Response;
 
 // A session a fixture leaves active stays signed in on the live dev tenant, and
 // no live-lane assertion sees it, so these checks pin which sessions get revoked.
@@ -19,13 +27,7 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_UNAVAILABLE = 503;
 const SWEEP_FAILED = "browser handoff and session sweep both failed";
 const REVOCATION_FAILED = "browser handoff and session revocation both failed";
-
-interface CapturedRequest {
-  readonly url: URL;
-  readonly method: string;
-}
-
-type Responder = (request: CapturedRequest) => Response;
+const SESSION_NOT_FOUND_BODY = { errors: [{ code: "resource_not_found" }] };
 
 let originalFetch: typeof globalThis.fetch;
 let requests: CapturedRequest[];
@@ -54,7 +56,9 @@ function sessionsApi(lists: ReadonlyArray<ReadonlyArray<string>>, revokeStatus =
       return ids === undefined ? new Response("unavailable", { status: HTTP_UNAVAILABLE })
         : jsonResponse(ids.map((id) => ({ id })));
     }
-    return revokeStatus === HTTP_OK ? jsonResponse({}) : new Response("gone", { status: revokeStatus });
+    if (revokeStatus === HTTP_OK) return jsonResponse({});
+    return revokeStatus === HTTP_NOT_FOUND ? jsonResponse(SESSION_NOT_FOUND_BODY, HTTP_NOT_FOUND)
+      : new Response("unavailable", { status: revokeStatus });
   };
 }
 
@@ -65,6 +69,11 @@ function revokedIds(): ReadonlyArray<string> {
 
 function aggregateOf(error: unknown): AggregateError {
   if (!(error instanceof AggregateError)) throw new Error(`expected an AggregateError, got ${String(error)}`);
+  return error;
+}
+
+function clerkErrorOf(error: unknown): ClerkRequestError {
+  if (!(error instanceof ClerkRequestError)) throw new Error(`expected a ClerkRequestError, got ${String(error)}`);
   return error;
 }
 
@@ -109,15 +118,13 @@ describe("withClientSessionSweep", () => {
     const both = aggregateOf(caught);
     expect(both.message).toBe(SWEEP_FAILED);
     expect(both.errors[0]).toBe(failure);
-    expect(String(both.errors[1])).toContain(`${HTTP_UNAVAILABLE}`);
+    expect(clerkErrorOf(both.errors[1]).status).toBe(HTTP_UNAVAILABLE);
   });
 
   it("throws the sweep's error when only the sweep fails", async () => {
     installFetch(sessionsApi([[]]));
     const caught = await rejectionOf(withClientSessionSweep(CLERK_SECRET, CLIENT_ID, async () => "approved"));
-    expect(caught).toBeInstanceOf(Error);
-    expect(caught).not.toBeInstanceOf(AggregateError);
-    expect(String(caught)).toContain(`${HTTP_UNAVAILABLE}`);
+    expect(clerkErrorOf(caught).status).toBe(HTTP_UNAVAILABLE);
   });
 
   it("refuses a session list that is not an array", async () => {
@@ -162,6 +169,13 @@ describe("withSessionRevocation", () => {
     expect(await withSessionRevocation(CLERK_SECRET, NEW_SESSION, async () => null)).toBeNull();
   });
 
+  it("fails a 404 that is not Clerk's missing-session answer", async () => {
+    installFetch(({ method }) => method === "POST" ? new Response("no route", { status: HTTP_NOT_FOUND })
+      : jsonResponse({}));
+    const caught = await rejectionOf(withSessionRevocation(CLERK_SECRET, NEW_SESSION, async () => null));
+    expect(clerkErrorOf(caught).status).toBe(HTTP_NOT_FOUND);
+  });
+
   it("reports both errors when the operation and the revocation fail", async () => {
     installFetch(sessionsApi([], HTTP_UNAVAILABLE));
     const failure = new Error("heading never appeared");
@@ -169,6 +183,7 @@ describe("withSessionRevocation", () => {
     const both = aggregateOf(caught);
     expect(both.message).toBe(REVOCATION_FAILED);
     expect(both.errors[0]).toBe(failure);
+    expect(clerkErrorOf(both.errors[1]).status).toBe(HTTP_UNAVAILABLE);
   });
 });
 
@@ -182,8 +197,13 @@ describe("minted sessions", () => {
     expect(revokedIds()).toEqual([NEW_SESSION]);
   });
 
-  it("refuses a created session without an id", async () => {
-    installFetch(() => jsonResponse({ object: "session" }));
+  it.each([
+    ["a session object with no id", { object: "session" }],
+    ["null", null],
+    ["a bare string", NEW_SESSION],
+    ["a non-string id", { id: 7 }],
+  ])("refuses %s as a created session", async (_shape, body) => {
+    installFetch(() => jsonResponse(body));
     expect(String(await rejectionOf(createSession(CLERK_SECRET, "user_fixture")))).toContain("without an id");
   });
 });

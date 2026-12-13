@@ -4,13 +4,14 @@
  * when the handoff ends, so no fixture session outlives its run on the tenant.
  */
 
-import { clerkRequest } from "./clerk-request.ts";
+import { ClerkRequestError, clerkRequest } from "./clerk-request.ts";
 
 type OperationResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: unknown };
 
-const S_CLERK_NOT_FOUND_RESPONSE = "→ 404:";
+const CLERK_NOT_FOUND_STATUS = 404;
+const CLERK_RESOURCE_NOT_FOUND = "resource_not_found";
 const ACTIVE_SESSION_STATUS = "active";
 const SESSION_LIST_LIMIT = "10";
 const mintedSessions = new Map<string, string>();
@@ -26,7 +27,9 @@ export async function revokeSession(clerkSecret: string, sessionId: string): Pro
   try {
     await clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/revoke`);
   } catch (err: unknown) {
-    if (!(err instanceof Error && err.message.includes(S_CLERK_NOT_FOUND_RESPONSE))) throw err;
+    // Only Clerk's own "no such session" means it is already gone; a 404 on a wrong path still fails.
+    if (!(err instanceof ClerkRequestError && err.status === CLERK_NOT_FOUND_STATUS
+      && err.codes.includes(CLERK_RESOURCE_NOT_FOUND))) throw err;
   }
   mintedSessions.delete(sessionId);
 }

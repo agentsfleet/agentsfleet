@@ -41,6 +41,8 @@ const SIGN_IN_PATH = "/sign-in";
 const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
 /** The consent page's submit, which Clerk answers with a redirect to the CLI's loopback. */
 const CONSENT_SUBMIT = /\/v1\/me\/oauth\/consent\//;
+/** The Frontend API host `clerkSetup` records for this run's Clerk instance. */
+const CLERK_FAPI_ENV = "CLERK_FAPI";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface CliAuthHandoffOptions {
@@ -123,32 +125,50 @@ async function approveLogin(
 // sign-in page whatever session the app holds. A one-time ticket there signs the
 // fixture in on the portal's own browser client, and Clerk continues to
 // `/oauth/consent`; the sessions that sign-in opens are revoked after the handoff.
-// The app's own sign-in page means the app session did not carry, which fails it.
 async function signInOnPortal<T>(page: Page, portal: PortalSignIn, operation: () => Promise<T>): Promise<T> {
   const landed = new URL(page.url());
-  if (landed.origin === portal.dashboardOrigin || landed.pathname !== SIGN_IN_PATH) return await operation();
-  // The portal navigates again while Clerk loads, so the client is read in the
-  // same wait that sees Clerk loaded rather than in a later evaluate.
+  if (landed.pathname !== SIGN_IN_PATH) return await operation();
+  if (landed.origin === portal.dashboardOrigin) {
+    throw new Error("the app session did not carry to the authorize: it landed on the app's own sign-in page");
+  }
+  const portalClerk = await settledClerk(page);
+  // A ticket signs in to whichever instance reads it, so it goes only to this
+  // instance's sign-in page, read again once Clerk has settled the URL.
+  const signIn = new URL(page.url());
+  if (portalClerk.frontendApi !== process.env[CLERK_FAPI_ENV]
+    || signIn.origin !== landed.origin || signIn.pathname !== SIGN_IN_PATH) {
+    throw new Error(`the authorize landed on a sign-in page outside this Clerk instance (${signIn.origin}${signIn.pathname})`);
+  }
+  return await withClientSessionSweep(portal.clerkSecret, portalClerk.clientId, async () => {
+    try {
+      const ticket = await createSignInTicket(portal.clerkSecret, portal.clerkUserId);
+      signIn.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
+      await gotoWithSecret(page, signIn.toString(), ticket, portal.timeoutMs);
+      return await operation();
+    } catch (error: unknown) {
+      // A page still loading the ticket could sign in after the sweep lists the client's sessions.
+      await page.goto("about:blank").catch(() => {});
+      throw error;
+    }
+  });
+}
+
+// The portal navigates again while Clerk loads, so the client is read in the
+// same wait that sees Clerk loaded rather than in a later evaluate.
+async function settledClerk(page: Page): Promise<{ readonly clientId: string; readonly frontendApi: unknown }> {
   const loaded = await page.waitForFunction(() => {
     const clerk: unknown = Reflect.get(globalThis, "Clerk");
     if (typeof clerk !== "object" || clerk === null || !("loaded" in clerk) || clerk.loaded !== true) return false;
     const client: unknown = "client" in clerk ? clerk.client : undefined;
     const id: unknown = typeof client === "object" && client !== null && "id" in client ? client.id : undefined;
-    return typeof id === "string" ? id : false;
+    const frontendApi: unknown = "frontendApi" in clerk ? clerk.frontendApi : undefined;
+    return typeof id === "string" ? { id, frontendApi } : false;
   });
-  const portalClientId: unknown = await loaded.jsonValue();
-  if (typeof portalClientId !== "string") throw new Error("Clerk client id unavailable on the sign-in page");
-  const ticket = await createSignInTicket(portal.clerkSecret, portal.clerkUserId);
-  // Only the settled URL names the portal's own client; the first landing does not.
-  const signIn = new URL(page.url());
-  signIn.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
-  return await withClientSessionSweep(portal.clerkSecret, portalClientId, async () => {
-    // A failed navigation's error quotes its URL, and a ticket it never used still signs in.
-    await page.goto(signIn.toString(), { waitUntil: "load", timeout: portal.timeoutMs }).catch((error: unknown) => {
-      throw new Error(redactValues(String(error), [ticket, encodeURIComponent(ticket)]));
-    });
-    return await operation();
-  });
+  const settled: unknown = await loaded.jsonValue();
+  if (typeof settled !== "object" || settled === null || !("id" in settled) || typeof settled.id !== "string") {
+    throw new Error("Clerk client id unavailable on the sign-in page");
+  }
+  return { clientId: settled.id, frontendApi: "frontendApi" in settled ? settled.frontendApi : undefined };
 }
 
 async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs: number): Promise<null> {
@@ -204,4 +224,16 @@ export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promi
       }
     } finally { await browser.close().catch(() => {}); }
   }
+}
+
+/**
+ * Navigates to a URL that carries `secret`. A failed navigation's error quotes its
+ * URL, so it is rethrown with `secret` redacted in both its raw and encoded forms.
+ */
+export async function gotoWithSecret(
+  page: Pick<Page, "goto">, url: string, secret: string, timeoutMs: number,
+): Promise<void> {
+  await page.goto(url, { waitUntil: "load", timeout: timeoutMs }).catch((error: unknown) => {
+    throw new Error(redactValues(String(error), [secret, encodeURIComponent(secret)]));
+  });
 }

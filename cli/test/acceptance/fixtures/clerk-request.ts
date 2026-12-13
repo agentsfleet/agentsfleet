@@ -1,7 +1,8 @@
 /**
  * The Clerk Backend API request every acceptance fixture shares. A failed
- * request's error carries Clerk's response body with the caller's secrets
- * replaced, so a fixture failure never prints a password or ticket in CI logs.
+ * request throws a `ClerkRequestError` carrying the status and Clerk's error
+ * codes, with the caller's secrets replaced in Clerk's response body, so a
+ * fixture failure never prints a password or ticket in CI logs.
  */
 
 import { CLERK_API_BASE } from "./constants.ts";
@@ -9,6 +10,18 @@ import { CLERK_API_BASE } from "./constants.ts";
 type ClerkMethod = "GET" | "POST" | "PATCH";
 
 const REDACTED_VALUE = "[REDACTED]";
+
+export class ClerkRequestError extends Error {
+  readonly status: number;
+  readonly codes: ReadonlyArray<string>;
+
+  constructor(method: ClerkMethod, pathSuffix: string, status: number, detail: string) {
+    super(`Clerk ${method} ${pathSuffix} → ${status}: ${detail}`);
+    this.name = "ClerkRequestError";
+    this.status = status;
+    this.codes = readErrorCodes(detail);
+  }
+}
 
 export async function clerkRequest(
   clerkSecret: string,
@@ -23,8 +36,7 @@ export async function clerkRequest(
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!res.ok) {
-    const detail = redactValues(await res.text(), redactedValues);
-    throw new Error(`Clerk ${method} ${pathSuffix} → ${res.status}: ${detail}`);
+    throw new ClerkRequestError(method, pathSuffix, res.status, redactValues(await res.text(), redactedValues));
   }
   return res.json();
 }
@@ -42,4 +54,17 @@ function authHeaders(clerkSecret: string): Record<string, string> {
     Authorization: `Bearer ${clerkSecret}`,
     "Content-Type": "application/json",
   };
+}
+
+/** Reads the `errors[].code` values from a Clerk error body; any other body has none. */
+function readErrorCodes(detail: string): ReadonlyArray<string> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(detail);
+  } catch {
+    return [];
+  }
+  if (typeof parsed !== "object" || parsed === null || !("errors" in parsed) || !Array.isArray(parsed.errors)) return [];
+  return parsed.errors.flatMap((error: unknown) =>
+    typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? [error.code] : []);
 }
