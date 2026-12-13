@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { FLEET_DETAIL, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
+import { NavSection } from "./SidebarNavigationSections";
+import { PRIMARY_NAV } from "./sidebar-navigation-data";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 const destinations = vi.hoisted(() => vi.fn());
@@ -82,4 +84,12 @@ it("ignores destinations from a workspace that is no longer open", async () => {
   pending.resolve([]);
   await pending.promise;
   expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("distinguishes the active Apps & tools navigation icon from the search shortcut", () => {
+  render(<NavSection items={PRIMARY_NAV} activeHref={`/w/${WORKSPACE}/integrations`} workspaceId={WORKSPACE}
+    collapsed={false} onNavigate={vi.fn()} />);
+  const link = screen.getByRole("link", {name: "Apps & tools"});
+  expect(link.querySelector("svg")?.getAttribute("stroke-width")).toBe("2.1");
+  expect(link.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
 });

@@ -13,8 +13,8 @@ export function SummaryProgress({question}: {question: boolean}) {
   return <>
     {(plan || question) && <WatchSky variant="summary" />}
     {plan && <Button type="button" variant="ghost" className="my-md grid h-auto min-h-11 w-full justify-stretch gap-sm rounded-sm text-label text-pulse" onClick={event => {
-      const log = event.currentTarget.closest(".fleet-thread-viewport")?.querySelector(".fleet-thread-log");
-      const details = Array.from(log?.querySelectorAll<HTMLDetailsElement>("[data-run-plan]") ?? []).at(-1);
+      const plans = event.currentTarget.closest(".fleet-thread-viewport")?.querySelectorAll<HTMLDetailsElement>(".fleet-thread-log [data-run-plan]");
+      const details = plans?.[plans.length - 1];
       if (!details) return;
       details.open = true;
       details.querySelector("summary")?.focus();

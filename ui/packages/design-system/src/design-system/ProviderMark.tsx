@@ -24,7 +24,7 @@ export function ProviderMark({provider, model = "", children}: {provider: string
       <path d={marks.get(provider) ?? "m7 6-5 6 5 6m10-12 5 6-5 6M14 4l-4 16"} />
       {provider === "platform" && <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />}
     </svg>}
-    {provider !== "qwen" && QWEN_MODEL.test(model) && <svg data-model-family="qwen" viewBox="0 0 24 24" width="18" height="18">
+    {provider !== "qwen" && QWEN_MODEL.test(model) && <svg data-model-family="qwen" fill="none" viewBox="0 0 24 24" width="18" height="18">
       <path d={marks.get("qwen")} stroke="currentColor" strokeLinejoin="round" strokeWidth="2" fill="none" />
     </svg>}
   </span>;

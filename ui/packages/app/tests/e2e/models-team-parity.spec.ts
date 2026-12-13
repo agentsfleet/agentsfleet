@@ -174,13 +174,17 @@ async function reviewModels(page: Page, reference: Page) {
   await match(heading, designHeading, [...text, "height"]);
   await matchCountGeometry(heading, designHeading);
   const rows = section.getByRole("listitem");
-  await expect(rows).toHaveCount(2);
-  for (const [index, provider] of ["OpenAI", "Anthropic"].entries()) {
+  const providers = ["OpenAI", "Anthropic", "BlazeInfer", "OpenRouter", "Fireworks"];
+  await expect(rows).toHaveCount(providers.length);
+  for (const [index, provider] of providers.entries()) {
     const row = rows.nth(index), sample = reference.locator(".model-row").nth(index);
     await match(row, sample, ["height", "width", "padding-left", "padding-top", "gap"]);
     await match(row.getByText(provider, {exact: true}), sample.locator(".resource-copy p"), text);
     await matchGlyph(row.locator("p svg"), sample.locator("small i"));
-    await matchGlyph(row.locator(":scope > span svg"), sample.locator(".resource-icon i"));
+    await matchGlyph(row.locator(":scope > span svg:first-child"), sample.locator(".resource-icon i:first-child"));
+    if (provider === "BlazeInfer") {
+      await matchGlyph(row.locator('[data-model-family="qwen"]'), sample.locator('[data-icon="qwen-model"]'));
+    }
   }
   await expect(page.getByRole("button", {name: "Add another model"})).toHaveCount(0);
   await match(section.getByText("GPT-4.1", {exact: true}), reference.locator(".model-row").first().locator(".resource-copy strong"));
