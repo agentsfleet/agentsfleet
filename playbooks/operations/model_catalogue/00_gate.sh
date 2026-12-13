@@ -3,7 +3,7 @@
 #
 # model.platform_models and model.platform_model_prices start empty.
 # Review the curated identity/price diff before approving one environment.
-# The write requires both an approval variable and a typed target name.
+# The write requires an approval variable and, on prod, a typed target name.
 #
 # Required environment variables:
 #   ACTION=diff|apply                Which arm to run
@@ -72,8 +72,10 @@ run_step() {
   "$step"
 }
 
-# The diff arm is read-only and always runs — including as the first half of
-# apply, so an operator never writes rates they have not just seen.
+# The diff arm is read-only and always runs, including as the first half of
+# apply, so the rates an apply writes are printed in the same run. On prod the
+# typed target word is the pause between reading them and writing; on dev the
+# approval variable stands in for it, so review the diff before approving.
 run_step "$SCRIPT_DIR/01_diff.sh"
 
 if [ "$action" = "$ACTION_APPLY" ]; then

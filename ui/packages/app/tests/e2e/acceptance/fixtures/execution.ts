@@ -283,18 +283,6 @@ export function runIsSettled(outcome: string): boolean {
   return outcome !== RunOutcome.Running;
 }
 
-/** The chat turns the thread holds now, whatever their status: what a walk names `seen` before it sends. */
-export async function chatTurnIds(
-  handle: ClientHandle,
-  workspaceId: string,
-  fleetId: string,
-): Promise<ReadonlySet<string>> {
-  const page = await clientFor(handle).get<ThreadPage>(
-    `/v1/workspaces/${workspaceId}/fleets/${fleetId}/messages`,
-  );
-  return new Set(page.items.filter((item) => item.event_type === TURN_KIND_CHAT).map((item) => item.turn_id));
-}
-
 /** Every turn the thread holds now, of any kind: what a walk names `seen` before a person answers a card. */
 export async function threadTurnIds(
   handle: ClientHandle,
