@@ -3,8 +3,8 @@
  *
  * Establishes a real Clerk session from a one-time sign-in ticket (the same
  * mechanism the dashboard acceptance suite's `signInAs` uses), then drives
- * the `/oauth/consent` or `/oauth/device` approval action. Both flows complete in
- * the browser and return null.
+ * the `/oauth/consent` or `/oauth/device` approval (`approval.ts`). Both flows
+ * complete in the browser and return null.
  * The development instance sends the automatic login's authorize to its Account
  * Portal sign-in page, so a second ticket signs in there before `/oauth/consent`.
  *
@@ -16,14 +16,11 @@
  * authenticates. Requires `CLERK_PUBLISHABLE_KEY` + `CLERK_SECRET_KEY` in
  * env (resolved by global-setup); `setupClerkTestingToken` bypasses the dev
  * bot-protection on the sign-in form.
- *
- * Selector: authorize button by accessible role (`button` named /Allow/i).
- * Both PKCE loopback (`/oauth/consent`) and RFC 8628 device verification
- * (`/oauth/device?user_code=...`) conclude on `"Authorization granted"`.
  */
 
 import type { BrowserContext, Page, Video } from "playwright";
 
+import { approveOnPage } from "./approval.ts";
 import { accountsPortalOrigin, createSignInTicket } from "./clerk-admin.ts";
 import { redactValues } from "./clerk-request.ts";
 import {
@@ -62,25 +59,6 @@ export interface PortalPage {
   waitForFunction(pageFunction: () => unknown): Promise<{ jsonValue(): Promise<unknown> }>;
 }
 
-/** The part of a Playwright locator the approval drives. */
-export interface ApprovalLocator {
-  waitFor(options: { state: "visible"; timeout: number }): Promise<void>;
-  click(): Promise<void>;
-  first(): ApprovalLocator;
-}
-
-/** A routed request the approval lets through unchanged. */
-export interface ApprovalRoute {
-  continue(): Promise<void>;
-}
-
-/** The part of a Playwright page the approval drives. */
-export interface ApprovalPage {
-  getByRole(role: "button" | "heading", options: { name: RegExp }): ApprovalLocator;
-  locator(selector: string): { textContent(): Promise<string | null> };
-  route(url: (url: URL) => boolean, handler: (route: ApprovalRoute) => Promise<void>): Promise<unknown>;
-}
-
 interface BrowserClerk {
   readonly client?: {
     readonly signIn: {
@@ -96,16 +74,13 @@ interface BrowserClerk {
   }): Promise<void>;
 }
 
-const APPROVE_BUTTON_NAME = /Allow/i;
 const SIGN_IN_PATH = "/sign-in";
 const BLANK_PAGE = "about:blank";
 /** The query parameter Clerk's sign-in page reads a one-time sign-in ticket from. */
 const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
-/** The Frontend API path of the consent page's submit, which Clerk answers with a redirect to the CLI's loopback. */
-const CONSENT_SUBMIT_PATH = "/v1/me/oauth/consent/";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
-export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promise<string | null> {
+export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promise<null> {
   if (!opts?.loginUrl) throw new Error("completeCliAuthHandoff: loginUrl required");
   if (!opts?.clerkUserId) throw new Error("completeCliAuthHandoff: clerkUserId required");
   const clerkSecret = process.env[CLERK_SECRET_KEY_ENV];
@@ -163,19 +138,23 @@ export async function signInOnPortal<T>(page: PortalPage, portal: PortalSignIn, 
   const signIn = new URL(page.url());
   if (signIn.origin !== portalOrigin || signIn.pathname !== SIGN_IN_PATH) throw outsidePortal(signIn);
   return await withClientSessionSweep(portal.clerkSecret, clientId, async () => {
+    let ticketForms: ReadonlyArray<string> = [];
     try {
       const ticket = await createSignInTicket(portal.clerkSecret, portal.clerkUserId);
+      ticketForms = secretForms(ticket);
       signIn.searchParams.set(SIGN_IN_TICKET_PARAM, ticket);
       await gotoWithSecret(page, signIn.toString(), ticket, portal.timeoutMs);
       return await operation();
     } catch (error: unknown) {
-      // A page still loading the ticket could sign in after the sweep lists the client's sessions.
+      // A page still loading the ticket could sign in after the sweep lists the client's
+      // sessions, and Playwright quotes the ticketed URL in errors raised while it loads.
       try {
         await page.goto(BLANK_PAGE);
       } catch (leaveError: unknown) {
-        throw new AggregateError([error, leaveError], "the portal sign-in failed and its page could not be left");
+        throw new AggregateError([redactSecret(error, ticketForms), redactSecret(leaveError, ticketForms)],
+          "the portal sign-in failed and its page could not be left");
       }
-      throw error;
+      throw redactSecret(error, ticketForms);
     }
   });
 }
@@ -189,42 +168,8 @@ export async function gotoWithSecret(
 ): Promise<void> {
   const forms = secretForms(secret);
   await page.goto(url, { waitUntil: "load", timeout: timeoutMs }).catch((error: unknown) => {
-    if (!(error instanceof Error)) throw new Error(redactValues(String(error), forms));
-    error.message = redactValues(error.message, forms);
-    if (error.stack !== undefined) error.stack = redactValues(error.stack, forms);
-    throw error;
+    throw redactSecret(error, forms);
   });
-}
-
-/** Clicks Allow on the consent or device page and waits for the granted heading. */
-export async function approveOnPage(page: ApprovalPage, opts: CliAuthHandoffOptions, portal: PortalSignIn): Promise<null> {
-  const { frontendApi, timeoutMs } = portal;
-  const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
-  await approve.waitFor({ state: "visible", timeout: timeoutMs });
-  if (opts.userCode !== undefined) {
-    const bodyText = (await page.locator("body").textContent()) ?? "";
-    if (!bodyText.includes(opts.userCode)) {
-      throw new Error("The browser device verification page does not display the terminal user_code");
-    }
-  }
-  // The testing token's context route replays each Frontend API request from Node
-  // and follows redirects, so the consent submit would reach the CLI's loopback from
-  // Node, once per retry; this page route lets the browser send it once itself.
-  let consentSubmitted = false;
-  await page.route((url) => url.host === frontendApi && url.pathname.startsWith(CONSENT_SUBMIT_PATH), (route) => {
-    consentSubmitted = true;
-    return route.continue();
-  });
-  await approve.click();
-  const completed = page.getByRole("heading", { name: /Authorization granted|Signed in/i });
-  await completed.first().waitFor({ state: "visible", timeout: timeoutMs }).catch((error: unknown) => {
-    // The device page submits to agentsfleet, so only the PKCE consent must cross the route.
-    if (opts.userCode === undefined && !consentSubmitted) {
-      throw new Error(`no consent submit reached ${frontendApi}${CONSENT_SUBMIT_PATH}; Clerk's consent path may have moved`, { cause: error });
-    }
-    throw error;
-  });
-  return null;
 }
 
 async function signInFixture(
@@ -250,7 +195,7 @@ async function signInFixture(
 
 async function approveLogin(
   page: Page, opts: CliAuthHandoffOptions, portal: PortalSignIn, sessionId: string,
-): Promise<string | null> {
+): Promise<null> {
   await page.evaluate(async (id) => {
     const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
     if (!clerk) throw new Error("Clerk client unavailable during fixture activation");
@@ -260,7 +205,8 @@ async function approveLogin(
     Boolean((globalThis as unknown as { Clerk?: { user?: unknown } }).Clerk?.user)
   );
   await page.goto(opts.loginUrl, { waitUntil: "load", timeout: portal.timeoutMs });
-  return await signInOnPortal(page, portal, () => approveOnPage(page, opts, portal));
+  const approval = { frontendApi: portal.frontendApi, timeoutMs: portal.timeoutMs, userCode: opts.userCode };
+  return await signInOnPortal(page, portal, () => approveOnPage(page, approval));
 }
 
 // A sign-in page navigates again while Clerk loads, so the client id is read in the
@@ -285,4 +231,12 @@ function outsidePortal(url: URL): Error {
 /** A URL carries a secret raw, percent-encoded, or form-encoded by `URLSearchParams`. */
 function secretForms(secret: string): ReadonlyArray<string> {
   return [secret, encodeURIComponent(secret), new URLSearchParams([["", secret]]).toString().slice(1)];
+}
+
+/** `error` with each of `forms` replaced in its message and stack; an Error keeps its class. */
+function redactSecret(error: unknown, forms: ReadonlyArray<string>): Error {
+  if (!(error instanceof Error)) return new Error(redactValues(String(error), forms));
+  error.message = redactValues(error.message, forms);
+  if (error.stack !== undefined) error.stack = redactValues(error.stack, forms);
+  return error;
 }
