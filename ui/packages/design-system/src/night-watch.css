@@ -36,6 +36,7 @@
   background: radial-gradient(ellipse at 53% 75%, var(--haze), transparent 62%),
               linear-gradient(var(--sky), var(--twilight) 43%, var(--haze) 71%);
 }
+.watch-sky[data-variant="account"] .horizon { background: color-mix(in srgb, var(--sky), var(--twilight) 60%); }
 .watch-sky .horizon svg { position: relative; display: block; height: calc(100% + 1px); }
 .watch-sky .moon {
   position: absolute; top: 17%; left: 23%; width: clamp(22px, 3.2vw, 54px); aspect-ratio: 1;
