@@ -89,6 +89,7 @@
 
 /* The mark is decorative. Keep the text label and active state visible at any width. */
 [data-slot="provider-mark"] {
+  position: relative;
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -99,9 +100,13 @@
   border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
   background: color-mix(in srgb, currentColor 10%, transparent);
 }
-[data-slot="provider-mark"]:is([data-provider=platform], [data-provider=github]) { color: var(--pulse); }
-[data-slot="provider-mark"]:is([data-provider=openai], [data-provider=jira], [data-provider=gemini]) { color: var(--info); }
-[data-slot="provider-mark"]:is([data-provider=anthropic], [data-provider=fireworks], [data-provider=zoho]) { color: var(--warn); }
+[data-slot="provider-mark"]:is([data-provider=platform], [data-provider=github], [data-provider=openrouter]) { color: var(--pulse); }
+[data-slot="provider-mark"]:is([data-provider=openai], [data-provider=jira], [data-provider=gemini], [data-provider=meta]) { color: var(--info); }
+[data-slot="provider-mark"]:is([data-provider=anthropic], [data-provider=fireworks], [data-provider=blazeinfer], [data-provider=mistral], [data-provider=zoho]) { color: var(--warn); }
+[data-slot="provider-mark"] [data-model-family=qwen] {
+  position: absolute; right: -5px; bottom: -4px; color: var(--mention);
+  background: var(--surface-1); border-radius: 50%; box-shadow: 0 0 0 1px currentColor;
+}
 [data-model-active=true] { background-image: linear-gradient(105deg, var(--pulse-glow), transparent 66%); }
 
 .orbit-mark { flex: none; color: var(--pulse); }

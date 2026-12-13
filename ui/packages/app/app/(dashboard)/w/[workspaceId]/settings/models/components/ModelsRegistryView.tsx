@@ -79,7 +79,7 @@ function ModelRow({entry, workspaceName, actions}: {entry: TenantModelEntry; wor
   const workspaceId = entry.workspace_id;
   const switchHint = !workspaceId ? "The credential workspace is unavailable" : !entry.has_key ? "A provider key is required" : undefined;
   return (
-    <ResourceRow keepIcon aria-label={entry.model_id} data-model-active={entry.active} icon={<ProviderMark provider={entry.provider ?? ""} />} actions={<>
+    <ResourceRow keepIcon aria-label={entry.model_id} data-model-active={entry.active} icon={<ProviderMark provider={entry.provider ?? ""} model={entry.model_id} />} actions={<>
       {entry.active ? <Active /> : (
         <Button variant="outline" aria-label={`Make active: ${entry.model_id}`} title={switchHint}
           disabled={actions.pending || !workspaceId || !entry.has_key}
