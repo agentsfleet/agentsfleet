@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
 import { ClerkRequestError } from "./clerk-request.ts";
 import {
-  createSession,
-  revokeMintedSessions,
+  MintedSessions,
   withClientSessionSweep,
   withClientSessionSweepOnFailure,
   withSessionRevocation,
@@ -15,6 +14,9 @@ interface CapturedRequest {
 }
 
 type Responder = (request: CapturedRequest) => Response;
+
+/** One session-list answer: the ids on the client, or the HTTP status Clerk fails with. */
+type SessionList = ReadonlyArray<string> | number;
 
 // A session a fixture leaves active stays signed in on the live dev tenant, and
 // no live-lane assertion sees it, so these checks pin which sessions get revoked.
@@ -47,14 +49,15 @@ function installFetch(responder: Responder): void {
   );
 }
 
-/** Answers the nth session list with `lists[n]` (503 past the end) and each revoke with `revokeStatus`. */
-function sessionsApi(lists: ReadonlyArray<ReadonlyArray<string>>, revokeStatus = HTTP_OK): Responder {
+/** Answers the nth session list with `lists[n]` and each revoke with `revokeStatus`. */
+function sessionsApi(lists: ReadonlyArray<SessionList>, revokeStatus = HTTP_OK): Responder {
   let listed = 0;
   return ({ method }) => {
     if (method === "GET") {
-      const ids = lists[listed++];
-      return ids === undefined ? new Response("unavailable", { status: HTTP_UNAVAILABLE })
-        : jsonResponse(ids.map((id) => ({ id })));
+      const list = lists[listed++];
+      if (list === undefined) throw new Error(`the test answers ${lists.length} session lists, not ${listed}`);
+      return typeof list === "number" ? new Response("unavailable", { status: list })
+        : jsonResponse(list.map((id) => ({ id })));
     }
     if (revokeStatus === HTTP_OK) return jsonResponse({});
     return revokeStatus === HTTP_NOT_FOUND ? jsonResponse(SESSION_NOT_FOUND_BODY, HTTP_NOT_FOUND)
@@ -103,6 +106,13 @@ describe("withClientSessionSweep", () => {
     expect(requests[0]?.url.searchParams.get("client_id")).toBe(CLIENT_ID);
   });
 
+  it("fails a successful operation when the sweep finds no session it opened", async () => {
+    installFetch(sessionsApi([[OLD_SESSION], [OLD_SESSION]]));
+    const caught = await rejectionOf(withClientSessionSweep(CLERK_SECRET, CLIENT_ID, async () => "approved"));
+    expect(String(caught)).toContain(`found no session opened on client ${CLIENT_ID}`);
+    expect(revokedIds()).toEqual([]);
+  });
+
   it("sweeps, then rethrows the operation's own error when it fails", async () => {
     installFetch(sessionsApi([[], [NEW_SESSION]]));
     const failure = new Error("consent never appeared");
@@ -111,8 +121,15 @@ describe("withClientSessionSweep", () => {
     expect(revokedIds()).toEqual([NEW_SESSION]);
   });
 
+  it("rethrows a failed operation's own error when it opened no session", async () => {
+    installFetch(sessionsApi([[OLD_SESSION], [OLD_SESSION]]));
+    const failure = new Error("ticket navigation failed");
+    expect(await rejectionOf(withClientSessionSweep(CLERK_SECRET, CLIENT_ID, () => Promise.reject(failure))))
+      .toBe(failure);
+  });
+
   it("reports both errors when the operation and the sweep fail", async () => {
-    installFetch(sessionsApi([[]]));
+    installFetch(sessionsApi([[], HTTP_UNAVAILABLE]));
     const failure = new Error("consent never appeared");
     const caught = await rejectionOf(withClientSessionSweep(CLERK_SECRET, CLIENT_ID, () => Promise.reject(failure)));
     const both = aggregateOf(caught);
@@ -122,7 +139,7 @@ describe("withClientSessionSweep", () => {
   });
 
   it("throws the sweep's error when only the sweep fails", async () => {
-    installFetch(sessionsApi([[]]));
+    installFetch(sessionsApi([[], HTTP_UNAVAILABLE]));
     const caught = await rejectionOf(withClientSessionSweep(CLERK_SECRET, CLIENT_ID, async () => "approved"));
     expect(clerkErrorOf(caught).status).toBe(HTTP_UNAVAILABLE);
   });
@@ -150,7 +167,7 @@ describe("withClientSessionSweepOnFailure", () => {
   });
 
   it("reports both errors when the operation and the sweep fail", async () => {
-    installFetch(sessionsApi([[]]));
+    installFetch(sessionsApi([[], HTTP_UNAVAILABLE]));
     const caught = await rejectionOf(
       withClientSessionSweepOnFailure(CLERK_SECRET, CLIENT_ID, () => Promise.reject(new Error("sign-in failed"))));
     expect(aggregateOf(caught).message).toBe(SWEEP_FAILED);
@@ -187,14 +204,30 @@ describe("withSessionRevocation", () => {
   });
 });
 
-describe("minted sessions", () => {
-  it("revokes a session createSession opened at teardown, once", async () => {
+describe("MintedSessions", () => {
+  it("revokes a session it opened at teardown, once", async () => {
     installFetch(({ method }) => method === "POST" && requests.length === 1 ? jsonResponse({ id: NEW_SESSION })
       : jsonResponse({}));
-    expect(await createSession(CLERK_SECRET, "user_fixture")).toBe(NEW_SESSION);
-    await revokeMintedSessions();
-    await revokeMintedSessions();
+    const minted = new MintedSessions();
+    expect(await minted.create(CLERK_SECRET, "user_fixture")).toBe(NEW_SESSION);
+    await minted.revokeAll();
+    await minted.revokeAll();
     expect(revokedIds()).toEqual([NEW_SESSION]);
+  });
+
+  it("forgets a session it revoked early, so teardown does not revoke it again", async () => {
+    installFetch(({ method }) => method === "POST" && requests.length === 1 ? jsonResponse({ id: NEW_SESSION })
+      : jsonResponse({}));
+    const minted = new MintedSessions();
+    await minted.revoke(await minted.create(CLERK_SECRET, "user_fixture"));
+    await minted.revokeAll();
+    expect(revokedIds()).toEqual([NEW_SESSION]);
+  });
+
+  it("refuses to revoke a session it did not open", async () => {
+    installFetch(() => jsonResponse({}));
+    expect(String(await rejectionOf(new MintedSessions().revoke(OLD_SESSION)))).toContain("not minted");
+    expect(requests).toEqual([]);
   });
 
   it.each([
@@ -204,6 +237,6 @@ describe("minted sessions", () => {
     ["a non-string id", { id: 7 }],
   ])("refuses %s as a created session", async (_shape, body) => {
     installFetch(() => jsonResponse(body));
-    expect(String(await rejectionOf(createSession(CLERK_SECRET, "user_fixture")))).toContain("without an id");
+    expect(String(await rejectionOf(new MintedSessions().create(CLERK_SECRET, "user_fixture")))).toContain("without an id");
   });
 });

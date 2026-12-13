@@ -21,7 +21,7 @@ import {
 } from "./constants.ts";
 import { ensureFixtureTenantBootstrapped } from "./bootstrap.ts";
 import { clerkRequest } from "./clerk-request.ts";
-import { createSession, revokeSession } from "./clerk-sessions.ts";
+import { mintedSessions } from "./clerk-sessions.ts";
 
 interface ClerkUser {
   readonly id: string;
@@ -29,15 +29,6 @@ interface ClerkUser {
   readonly [key: string]: unknown;
 }
 
-interface ClerkToken {
-  readonly jwt: string;
-  readonly [key: string]: unknown;
-}
-
-interface ClerkSignInToken {
-  readonly token: string;
-  readonly [key: string]: unknown;
-}
 
 export interface MintedTokens {
   readonly sessionId: string;
@@ -132,7 +123,7 @@ async function mintTokens(
   clerkUserId: string,
   opts?: MintTokensOptions,
 ): Promise<MintedTokens> {
-  const sessionId = await createSession(clerkSecret, clerkUserId);
+  const sessionId = await mintedSessions.create(clerkSecret, clerkUserId);
   const ttl = opts?.ttlSeconds ?? SESSION_TOKEN_TTL_SECONDS;
   // Two tokens per session: the template-minted JWT goes to the backend as
   // Bearer auth (carried via the env credential slot, AGENTSFLEET_API_KEY),
@@ -140,16 +131,16 @@ async function mintTokens(
   // clerkMiddleware accepts the dashboard request.
   // Parallel mint matches the dashboard suite's posture verbatim.
   try {
-    const [template, standard] = await Promise.all([
+    const [sessionJwt, cookieJwt] = await Promise.all([
       clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens/${JWT_TEMPLATE}`,
-        { expires_in_seconds: ttl }) as Promise<ClerkToken>,
+        { expires_in_seconds: ttl }).then(jwtOf),
       clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens`,
-        { expires_in_seconds: ttl }) as Promise<ClerkToken>,
+        { expires_in_seconds: ttl }).then(jwtOf),
     ]);
-    return { sessionId, sessionJwt: template.jwt, cookieJwt: standard.jwt };
+    return { sessionId, sessionJwt, cookieJwt };
   } catch (err: unknown) {
     try {
-      await revokeSession(clerkSecret, sessionId);
+      await mintedSessions.revoke(sessionId);
     } catch (cleanup_err: unknown) {
       throw new AggregateError([err, cleanup_err], "token minting and session revocation both failed");
     }
@@ -161,11 +152,35 @@ export async function createSignInTicket(
   clerkSecret: string,
   clerkUserId: string,
 ): Promise<string> {
-  const result = await clerkRequest(clerkSecret, "POST", "/sign_in_tokens", {
+  const reply = await clerkRequest(clerkSecret, "POST", "/sign_in_tokens", {
     user_id: clerkUserId,
     expires_in_seconds: 300,
-  }) as ClerkSignInToken;
-  return result.token;
+  });
+  if (typeof reply === "object" && reply !== null && "token" in reply && typeof reply.token === "string") {
+    return reply.token;
+  }
+  throw new Error("Clerk returned a sign-in token without its ticket");
+}
+
+/** The Account Portal origin Clerk serves for the instance whose Frontend API host is `frontendApi`. */
+export async function accountsPortalOrigin(clerkSecret: string, frontendApi: string): Promise<string> {
+  const reply = await clerkRequest(clerkSecret, "GET", "/domains");
+  const domains: unknown = typeof reply === "object" && reply !== null && "data" in reply ? reply.data : undefined;
+  if (!Array.isArray(domains)) throw new Error("Clerk domain list returned no data array");
+  for (const domain of domains) {
+    if (typeof domain !== "object" || domain === null) continue;
+    const api: unknown = "frontend_api_url" in domain ? domain.frontend_api_url : undefined;
+    const portal: unknown = "accounts_portal_url" in domain ? domain.accounts_portal_url : undefined;
+    if (typeof api === "string" && typeof portal === "string" && new URL(api).host === frontendApi) {
+      return new URL(portal).origin;
+    }
+  }
+  throw new Error(`Clerk names no Account Portal for the Frontend API ${frontendApi}`);
+}
+
+function jwtOf(reply: unknown): string {
+  if (typeof reply === "object" && reply !== null && "jwt" in reply && typeof reply.jwt === "string") return reply.jwt;
+  throw new Error("Clerk returned a session token without its jwt");
 }
 
 // Clerk propagates publicMetadata (tenant_id/role) ASYNCHRONOUSLY after the

@@ -1,6 +1,6 @@
 import { afterAll, setDefaultTimeout } from "bun:test";
 
-import { revokeMintedSessions } from "./fixtures/clerk-sessions.ts";
+import { mintedSessions } from "./fixtures/clerk-sessions.ts";
 import { BUN_TEST_TIMEOUT_MS } from "./run-lane.ts";
 
 // This live-only preload follows test/setup.ts. Its 15s unit default otherwise
@@ -11,5 +11,5 @@ setDefaultTimeout(BUN_TEST_TIMEOUT_MS);
 const CLERK_REVOKE_BUDGET_MS = 20_000;
 
 afterAll(async () => {
-  await revokeMintedSessions();
+  await mintedSessions.revokeAll();
 }, { timeout: CLERK_REVOKE_BUDGET_MS });

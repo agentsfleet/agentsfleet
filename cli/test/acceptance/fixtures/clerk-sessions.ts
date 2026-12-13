@@ -14,32 +14,31 @@ const CLERK_NOT_FOUND_STATUS = 404;
 const CLERK_RESOURCE_NOT_FOUND = "resource_not_found";
 const ACTIVE_SESSION_STATUS = "active";
 const SESSION_LIST_LIMIT = "10";
-const mintedSessions = new Map<string, string>();
 
-/** Opens a session for `clerkUserId`; `revokeMintedSessions` revokes it at teardown. */
-export async function createSession(clerkSecret: string, clerkUserId: string): Promise<string> {
-  const sessionId = sessionIdOf(await clerkRequest(clerkSecret, "POST", "/sessions", { user_id: clerkUserId }));
-  mintedSessions.set(sessionId, clerkSecret);
-  return sessionId;
-}
+/** The sessions a run opens for itself, each revoked at teardown by `revokeAll`. */
+export class MintedSessions {
+  readonly #secretBySession = new Map<string, string>();
 
-export async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {
-  try {
-    await clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/revoke`);
-  } catch (err: unknown) {
-    // Only Clerk's own "no such session" means it is already gone; a 404 on a wrong path still fails.
-    if (!(err instanceof ClerkRequestError && err.status === CLERK_NOT_FOUND_STATUS
-      && err.codes.includes(CLERK_RESOURCE_NOT_FOUND))) throw err;
+  async create(clerkSecret: string, clerkUserId: string): Promise<string> {
+    const sessionId = sessionIdOf(await clerkRequest(clerkSecret, "POST", "/sessions", { user_id: clerkUserId }));
+    this.#secretBySession.set(sessionId, clerkSecret);
+    return sessionId;
   }
-  mintedSessions.delete(sessionId);
+
+  async revoke(sessionId: string): Promise<void> {
+    const clerkSecret = this.#secretBySession.get(sessionId);
+    if (clerkSecret === undefined) throw new Error(`session ${sessionId} was not minted by this registry`);
+    await revokeSession(clerkSecret, sessionId);
+    this.#secretBySession.delete(sessionId);
+  }
+
+  async revokeAll(): Promise<void> {
+    await Promise.all([...this.#secretBySession.keys()].map((sessionId) => this.revoke(sessionId)));
+  }
 }
 
-export async function revokeMintedSessions(): Promise<void> {
-  const sessions = [...mintedSessions.entries()];
-  await Promise.all(sessions.map(([sessionId, clerkSecret]) =>
-    revokeSession(clerkSecret, sessionId)
-  ));
-}
+/** The run's registry: `mintTokens` fills it and the live lane's teardown drains it. */
+export const mintedSessions = new MintedSessions();
 
 /** Revokes the sessions `operation` opens on the browser client `clientId` when it fails. */
 export async function withClientSessionSweepOnFailure<T>(
@@ -60,16 +59,28 @@ export async function withClientSessionSweepOnFailure<T>(
   }
 }
 
-/** Revokes every session `operation` opens on the browser client `clientId`, however it ends. */
+/**
+ * Revokes every session `operation` opens on the browser client `clientId`, however
+ * it ends. A successful operation signed in on that client, so a sweep that then
+ * finds no new session was looking at the wrong client and fails.
+ */
 export async function withClientSessionSweep<T>(
   clerkSecret: string,
   clientId: string,
   operation: () => Promise<T>,
 ): Promise<T> {
   const previousIds = await listClientSessionIds(clerkSecret, clientId);
+  let succeeded = false;
   return withCleanup(
-    operation,
-    () => revokeNewSessions(clerkSecret, clientId, previousIds),
+    async () => {
+      const value = await operation();
+      succeeded = true;
+      return value;
+    },
+    async () => {
+      const revoked = await revokeNewSessions(clerkSecret, clientId, previousIds);
+      if (succeeded && revoked === 0) throw new Error(`the session sweep found no session opened on client ${clientId}`);
+    },
     "browser handoff and session sweep both failed",
   );
 }
@@ -86,6 +97,16 @@ export async function withSessionRevocation<T>(
   );
 }
 
+async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {
+  try {
+    await clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/revoke`);
+  } catch (err: unknown) {
+    // Only Clerk's own "no such session" means it is already gone; a 404 on a wrong path still fails.
+    if (!(err instanceof ClerkRequestError && err.status === CLERK_NOT_FOUND_STATUS
+      && err.codes.includes(CLERK_RESOURCE_NOT_FOUND))) throw err;
+  }
+}
+
 function sessionIdOf(session: unknown): string {
   if (typeof session === "object" && session !== null && "id" in session && typeof session.id === "string") {
     return session.id;
@@ -100,16 +121,18 @@ async function listClientSessionIds(clerkSecret: string, clientId: string): Prom
   return new Set(sessions.map(sessionIdOf));
 }
 
-async function revokeNewSessions(clerkSecret: string, clientId: string, previousIds: ReadonlySet<string>): Promise<void> {
+/** Revokes the client's sessions that `previousIds` lacks and answers how many there were. */
+async function revokeNewSessions(clerkSecret: string, clientId: string, previousIds: ReadonlySet<string>): Promise<number> {
   const currentIds = await listClientSessionIds(clerkSecret, clientId);
-  await Promise.all([...currentIds].filter((id) => !previousIds.has(id))
-    .map((id) => revokeSession(clerkSecret, id)));
+  const newIds = [...currentIds].filter((id) => !previousIds.has(id));
+  await Promise.all(newIds.map((id) => revokeSession(clerkSecret, id)));
+  return newIds.length;
 }
 
 /** Runs `operation`, then `cleanup` however it ended; both failures surface together. */
 async function withCleanup<T>(
   operation: () => Promise<T>,
-  cleanup: () => Promise<void>,
+  cleanup: () => Promise<unknown>,
   bothFailed: string,
 ): Promise<T> {
   let result: OperationResult<T>;

@@ -39,6 +39,8 @@ export const ACCEPTANCE_TARGET_ENV = "AGENTSFLEET_ACCEPTANCE_TARGET";
 // `fixtures/browser.ts` reads the secret again for the CLI auth handoff —
 // which is why the name lives here rather than in either of them.
 export const CLERK_SECRET_KEY_ENV = "CLERK_SECRET_KEY";
+/** The Frontend API host `clerkSetup` records for this run's Clerk instance. */
+export const CLERK_FAPI_ENV = "CLERK_FAPI";
 
 export const ACCEPTANCE_BINARY_ENV = "AGENTSFLEET_ACCEPTANCE_BINARY";
 
