@@ -82,7 +82,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
       workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: GITHUB_GRANT, provider: "GitHub"});
       baseBranch = (await callGithub(githubToken, "GET", repoPath, RepositorySchema)).default_branch;
       fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
-        `${fixture.first_message} The GitHub repository is ${repository}, and pull requests open against ${baseBranch}.`));
+        `${fixture.first_message} The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`));
     });
 
     test.afterAll(async () => {
@@ -181,7 +181,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     const env = requiredVariables(["ACCEPTANCE_LINEAR_API_KEY", "ACCEPTANCE_LINEAR_TEAM_ID"]);
     const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_LINEAR, provider: "Linear"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
-      `${fixture.first_message} Subscribe to Linear Issue and Comment app events and reply with the issue identifier.`));
+      `${fixture.first_message} Call trigger_add now with kind "app_event", source "linear", and events ["Issue", "Comment"], and reply with the issue identifier when woken.`));
     let issueId: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
@@ -215,7 +215,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     const jira = {siteUrl: env.ACCEPTANCE_JIRA_SITE_URL, email: env.ACCEPTANCE_JIRA_EMAIL, apiToken: env.ACCEPTANCE_JIRA_API_TOKEN};
     const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_JIRA, provider: "Jira"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
-      `${fixture.first_message} Subscribe to Jira issue_created and comment_created app events and reply with the Jira issue key.`));
+      `${fixture.first_message} Call trigger_add now with kind "app_event", source "jira", and events ["issue_created", "comment_created"], and reply with the Jira issue key when woken.`));
     let issueKey: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);
@@ -253,7 +253,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
     const zoho = {apiBase: optionalVariable("ACCEPTANCE_ZOHO_API_BASE", DEFAULT_ZOHO_API_BASE), accessToken: env.ACCEPTANCE_ZOHO_ACCESS_TOKEN, orgId: env.ACCEPTANCE_ZOHO_ORG_ID};
     const workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: CONNECTOR_SERVICE_ZOHO, provider: "Zoho Desk"});
     const fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
-      `${fixture.first_message} Subscribe to Zoho Desk Ticket_Add and Ticket_Thread_Add app events and reply with the ticket ID.`));
+      `${fixture.first_message} Call trigger_add now with kind "app_event", source "zoho", and events ["Ticket_Add", "Ticket_Thread_Add"], and reply with the ticket ID when woken.`));
     let ticketId: string | null = null;
     try {
       const triggers = await readTriggers(workspaceId, fleet.id);

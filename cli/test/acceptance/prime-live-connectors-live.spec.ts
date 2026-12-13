@@ -97,7 +97,8 @@ if (!isLive) {
       slackBot = vars.ACCEPTANCE_SLACK_BOT_USER_ID;
       baseBranch = Schema.decodeUnknownSync(RepositorySchema)(await callGithub(githubToken, "GET", repoPath)).default_branch;
 
-      const gh = await primeFleetBeside(githubSession, fixture, `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}.`);
+      const gh = await primeFleetBeside(githubSession, fixture,
+        `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`);
       githubFleetId = gh.fleet_id;
       await awaitTurn(githubSession, githubFleetId, processed((t) => t.turn_id === gh.turn_id), "GitHub setup settles", SETUP_TIMEOUT_MS);
 
