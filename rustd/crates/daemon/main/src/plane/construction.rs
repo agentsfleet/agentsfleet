@@ -112,8 +112,6 @@ impl NativeInputs<'_> {
             openai_base_url: mem_settings.openai_base_url.clone(),
             llm_model: mem_settings.llm_model.clone(),
             embed_model: mem_settings.embed_model.clone(),
-            recall_timeout,
-            ingest_timeout: mem_settings.ingest_timeout(),
         };
         let key_source = Arc::new(super::memory_key::VaultMemoryKeySource::new(
             runs.vault.clone(),
