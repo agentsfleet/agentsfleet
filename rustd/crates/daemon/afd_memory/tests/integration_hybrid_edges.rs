@@ -269,8 +269,6 @@ async fn verify_unreachable_worker_loop(ws: &Workspace, fleet: &Uuid7) {
             openai_base_url: "http://127.0.0.1:1/v1".into(),
             llm_model: DEFAULT_LLM_MODEL.to_owned(),
             embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-            recall_timeout: Duration::from_millis(50),
-            ingest_timeout: Duration::from_millis(50),
         },
         Arc::new(StaticKeySource::none()),
     );
@@ -312,8 +310,6 @@ async fn integration_hybrid_fts_fallback_update_delete_and_purge() {
             openai_base_url: base_url,
             llm_model: DEFAULT_LLM_MODEL.to_owned(),
             embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-            recall_timeout: Duration::from_secs(2),
-            ingest_timeout: Duration::from_secs(5),
         },
         Arc::new(StaticKeySource::some(SecretString::new("sk-edge".into()))),
     ));
