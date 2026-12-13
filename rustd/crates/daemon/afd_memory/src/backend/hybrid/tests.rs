@@ -123,8 +123,6 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
         openai_base_url: base,
         llm_model: DEFAULT_LLM_MODEL.into(),
         embed_model: DEFAULT_EMBED_MODEL.into(),
-        recall_timeout: Duration::from_millis(50),
-        ingest_timeout: Duration::from_millis(50),
     };
 
     let err = openai::embed_one(

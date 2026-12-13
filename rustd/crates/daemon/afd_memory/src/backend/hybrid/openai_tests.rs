@@ -92,8 +92,6 @@ async fn embed_batch_short_circuits_empty_input() {
         openai_base_url: "http://127.0.0.1:1/v1".to_owned(),
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
         embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-        recall_timeout: Duration::from_secs(1),
-        ingest_timeout: Duration::from_secs(1),
     };
     let key = SecretString::new("unused".to_owned());
     let res = embed_batch(&client, &cfg, &key, &[], Duration::from_secs(1)).await;

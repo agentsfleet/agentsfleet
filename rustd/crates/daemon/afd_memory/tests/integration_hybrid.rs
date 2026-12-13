@@ -180,8 +180,6 @@ fn hybrid_backend(workspace: &Workspace, base_url: String) -> Arc<PgHybridBacken
         openai_base_url: base_url,
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
         embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-        recall_timeout: Duration::from_secs(2),
-        ingest_timeout: Duration::from_secs(5),
     };
     Arc::new(PgHybridBackend::new(
         workspace.database.clone(),
@@ -579,8 +577,6 @@ async fn integration_hybrid_supports_zero_key_local_fts() {
             openai_base_url: base_url,
             llm_model: DEFAULT_LLM_MODEL.to_owned(),
             embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-            recall_timeout: Duration::from_secs(2),
-            ingest_timeout: Duration::from_secs(5),
         },
         Arc::new(StaticKeySource::none()),
     ));
@@ -650,8 +646,6 @@ async fn integration_hybrid_retries_queued_job_after_key_failure_and_restores_fa
             openai_base_url: base_url,
             llm_model: DEFAULT_LLM_MODEL.to_owned(),
             embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-            recall_timeout: Duration::from_secs(2),
-            ingest_timeout: Duration::from_secs(5),
         },
         Arc::clone(&key_source) as Arc<dyn HybridKeySource>,
     ));

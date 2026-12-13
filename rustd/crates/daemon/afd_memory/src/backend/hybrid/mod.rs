@@ -48,10 +48,6 @@ pub struct HybridConfig {
     pub llm_model: String,
     /// Embedding model producing 1536-dimensional vectors.
     pub embed_model: String,
-    /// Deadline for mid-run `memory_recall` queries.
-    pub recall_timeout: Duration,
-    /// Deadline for async turn-settle extraction and embedding calls.
-    pub ingest_timeout: Duration,
 }
 
 /// Native Rust hybrid memory backend storing compounded facts directly in
