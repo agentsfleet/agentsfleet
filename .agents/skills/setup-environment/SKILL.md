@@ -97,7 +97,8 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
 
    Once per Clerk instance, the owner enables **Configure → API Keys** and adds `offline_access` to the CLI OAuth application's scopes.
    A wipe keeps both settings.
-2. Pause once for the owner to sign the CLI in from an interactive terminal (stores the Clerk OpenID Connect (OIDC) `id_token` and rotating `refresh_token` in `credentials.json`):
+2. Pause once for the owner to sign the CLI in from an interactive terminal.
+   The login stores the Clerk OpenID Connect (OIDC) `id_token` and rotating `refresh_token` in `credentials.json`:
    ```bash
    export AGENTSFLEET_API_URL="$API_URL" AGENTSFLEET_DASHBOARD_URL="$APP_URL"
    agentsfleet login --force
