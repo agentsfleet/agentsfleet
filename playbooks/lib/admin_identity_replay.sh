@@ -7,17 +7,22 @@
 # holds it now, signed with the instance's webhook secret, to the daemon's
 # identity route. The daemon opens the account and writes the new tenant into
 # Clerk's public metadata before it answers, replacing `scopes` with the owner
-# grant, so the platform scopes are merged back afterwards.
+# grant, so the scopes held before the replay and the platform scopes are
+# merged back afterwards.
+#
+# The daemon replaces `scopes` on EVERY `user.created` it receives, so a later
+# resend from the Clerk dashboard drops the platform scopes again; run this
+# script instead of resending.
 #
 # The Clerk user is never deleted or recreated: it keeps its identifier and its
 # sign-in methods, such as a Google login.
 #
 # Required:
 #   ENV=dev|prod
-#   ALLOW_VAULT_READS=1              reads agentsfleet-admin and the Clerk item
+#   ALLOW_VAULT_READS=1              reads agentsfleet-admin and clerk-<ENV>
 #   ALLOW_PLATFORM_SECRET_WRITES=1   opens the account and writes Clerk metadata
 # Optional:
-#   CLERK_ITEM   the Clerk item in the environment's vault (default clerk-<ENV>)
+#   VAULT   the 1Password vault (default ZMB_CD_DEV on dev, ZMB_CD_PROD on prod)
 #
 # Prints the administrator's workspace ID, an identifier rather than a secret.
 set -euo pipefail
@@ -54,7 +59,7 @@ case "$env_name" in
     exit 2
     ;;
 esac
-clerk_item="${CLERK_ITEM:-clerk-$env_name}"
+clerk_item="clerk-$env_name"
 
 readonly CLERK_API="https://api.clerk.com/v1"
 readonly IDENTITY_ROUTE="/v1/auth/identity-events/clerk"
@@ -71,20 +76,31 @@ clerk_conf="$work_dir/clerk.conf"
 webhook_secret_file="$work_dir/webhook-secret"
 users_file="$work_dir/users.json"
 user_file="$work_dir/user.json"
+held_file="$work_dir/held.json"
 event_file="$work_dir/event.json"
 webhook_conf="$work_dir/webhook.conf"
 answer_file="$work_dir/answer.json"
 metadata_file="$work_dir/metadata.json"
+# Set once the tenant is cleared in Clerk; from then on a failure leaves the
+# administrator without a tenant claim until a rerun finishes.
+tenant_cleared=0
 
 cleanup() {
+  local status=$?
   rm -rf -- "$work_dir"
+  if [ "$status" -ne 0 ] && [ "$tenant_cleared" = "1" ]; then
+    echo "The tenant claim was cleared in Clerk; run this again to finish." >&2
+  fi
 }
 trap cleanup EXIT
 
+# An assignment, so a failed vault read stops the script here; printf is a
+# builtin, so the key never reaches a process argument.
+clerk_secret_key="$(op read "op://$vault/$clerk_item/secret-key")"
 printf 'fail\nsilent\nshow-error\n' >"$clerk_conf"
-printf 'header = "Authorization: Bearer %s"\n' \
-  "$(op read "op://$vault/$clerk_item/secret-key")" >>"$clerk_conf"
+printf 'header = "Authorization: Bearer %s"\n' "$clerk_secret_key" >>"$clerk_conf"
 printf 'header = "Content-Type: application/json"\n' >>"$clerk_conf"
+unset clerk_secret_key
 op read "op://$vault/$clerk_item/webhook-secret" >"$webhook_secret_file"
 admin_email="$(op read "op://$vault/agentsfleet-admin/username")"
 if [ -z "$admin_email" ]; then
@@ -97,38 +113,85 @@ curl --config "$clerk_conf" --get \
   --output "$users_file" \
   "$CLERK_API/users"
 user_count="$(jq 'length' "$users_file")"
-if [ "$user_count" != "1" ]; then
-  echo "ERROR: expected one Clerk user for the agentsfleet-admin email; found $user_count." >&2
-  echo "With none, sign up once at the $env_name dashboard; the sign-up opens the account." >&2
+case "$user_count" in
+  1) ;;
+  0)
+    echo "ERROR: no Clerk user has the agentsfleet-admin email." >&2
+    echo "Sign up once at the $env_name dashboard with it, then run this again to merge the platform scopes." >&2
+    exit 1
+    ;;
+  *)
+    echo "ERROR: $user_count Clerk users have the agentsfleet-admin email; expected one." >&2
+    echo "Resolve the duplicate in the Clerk dashboard, then run this again." >&2
+    exit 1
+    ;;
+esac
+jq '.[0]' "$users_file" >"$user_file"
+user_id="$(jq -er '.id | strings' "$user_file")"
+
+# The daemon opens the account under the verified primary address alone
+# (identity_event.rs, `verified_email`), so platform scopes go only to the user
+# whose verified primary address is the administrator's.
+primary_is_admin="$(jq -r --arg admin "$admin_email" '
+  .primary_email_address_id as $primary
+  | any(.email_addresses[]?; .id == $primary
+      and .verification.status == "verified"
+      and (.email_address | ascii_downcase) == ($admin | ascii_downcase))
+' "$user_file")"
+if [ "$primary_is_admin" != "true" ]; then
+  echo "ERROR: Clerk user $user_id does not hold the agentsfleet-admin email as its verified primary address." >&2
   exit 1
 fi
-jq '.[0]' "$users_file" >"$user_file"
-user_id="$(jq -r '.id' "$user_file")"
-previous_tenant="$(jq -r '.public_metadata.tenant_id // ""' "$user_file")"
+cp "$user_file" "$held_file"
 
 # The event Clerk sends carries the user object as `data`, unchanged.
 jq '{type: "user.created", object: "event", data: .}' "$user_file" >"$event_file"
 
 SVIX_SIGNER="$svix_signer" \
   SVIX_SECRET_FILE="$webhook_secret_file" \
+  SVIX_SECRET_REF="op://$vault/$clerk_item/webhook-secret" \
   SVIX_BODY_FILE="$event_file" \
   bun -e '
     const fs = require("node:fs");
     const { newMsgId, signSvix } = await import(process.env.SVIX_SIGNER);
     const secret = fs.readFileSync(process.env.SVIX_SECRET_FILE, "utf8").trim();
+    if (!secret.startsWith("whsec_")) {
+      console.error(`ERROR: ${process.env.SVIX_SECRET_REF} is not a Svix secret (whsec_...)`);
+      process.exit(1);
+    }
     const body = fs.readFileSync(process.env.SVIX_BODY_FILE, "utf8");
     const headers = signSvix(secret, newMsgId("msg_admin_replay"), body);
-    const lines = ["fail", "silent", "show-error", `header = "Content-Type: application/json"`];
+    const lines = ["silent", "show-error", `header = "Content-Type: application/json"`];
     for (const [name, value] of Object.entries(headers)) lines.push(`header = "${name}: ${value}"`);
     process.stdout.write(lines.join("\n") + "\n");
   ' >"$webhook_conf"
 rm -f -- "$webhook_secret_file"
 
-curl --config "$webhook_conf" \
+# Cleared first, so a tenant read back after the replay can only be the one the
+# daemon wrote: a refused write-back still answers 200 (identity_route.rs,
+# `write_back`), and a tenant left from before a wipe would otherwise pass.
+printf '{"public_metadata":{"tenant_id":null}}\n' >"$metadata_file"
+curl --config "$clerk_conf" \
+  --request PATCH \
+  --data-binary "@$metadata_file" \
+  --output /dev/null \
+  "$CLERK_API/users/$user_id/metadata"
+tenant_cleared=1
+
+# No `fail` in this config: a refusal's problem code names its cause, such as
+# a bad signature or a clock skew, and contains no secret.
+http_status="$(curl --config "$webhook_conf" \
   --request POST \
   --data-binary "@$event_file" \
   --output "$answer_file" \
-  "$api_base$IDENTITY_ROUTE"
+  --write-out '%{http_code}' \
+  "$api_base$IDENTITY_ROUTE")"
+if [ "$http_status" != "200" ]; then
+  problem="$(jq -r '"\(.error_code // "no code"): \(.detail // .title // "no detail")"' \
+    "$answer_file" 2>/dev/null || echo "an unreadable body")"
+  echo "ERROR: the identity route answered $http_status, $problem" >&2
+  exit 1
+fi
 workspace_id="$(jq -r '.workspace_id // ""' "$answer_file")"
 created="$(jq -r '.created // false' "$answer_file")"
 if [ -z "$workspace_id" ]; then
@@ -136,19 +199,20 @@ if [ -z "$workspace_id" ]; then
   exit 1
 fi
 
-# The daemon writes the tenant before it answers, so one read settles it.
+# The daemon writes the tenant before it answers (identity_route.rs,
+# `bootstrap_signup` calls `write_back` before it returns), so one read settles it.
 curl --config "$clerk_conf" --output "$user_file" "$CLERK_API/users/$user_id"
 tenant_id="$(jq -r '.public_metadata.tenant_id // ""' "$user_file")"
-if [ -z "$tenant_id" ] || { [ "$created" = "true" ] && [ "$tenant_id" = "$previous_tenant" ]; }; then
+if [ -z "$tenant_id" ]; then
   echo "ERROR: the account opened but its tenant did not reach Clerk." >&2
-  echo "Read the daemon log for the metadata write-back failure, then run this again." >&2
+  echo "Read the daemon log for the metadata write-back failure." >&2
   exit 1
 fi
 
-jq --arg platform "$PLATFORM_SCOPES" '
-  (.public_metadata.scopes // "") as $current
-  | ($current | if type == "array" then . else (tostring | split(" ")) end) as $held
-  | {public_metadata: {scopes: (($held + ($platform | split(" ")))
+jq --arg platform "$PLATFORM_SCOPES" --slurpfile held "$held_file" '
+  def scopes: (.public_metadata.scopes // "")
+    | if type == "array" then . else (tostring | split(" ")) end;
+  {public_metadata: {scopes: (($held[0] | scopes) + scopes + ($platform | split(" "))
       | map(select(. != "")) | reduce .[] as $s ([]; if index($s) then . else . + [$s] end)
       | join(" "))}}
 ' "$user_file" >"$metadata_file"

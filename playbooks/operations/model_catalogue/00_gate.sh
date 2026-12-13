@@ -72,8 +72,10 @@ run_step() {
   "$step"
 }
 
-# The diff arm is read-only and always runs — including as the first half of
-# apply, so an operator never writes rates they have not just seen.
+# The diff arm is read-only and always runs, including as the first half of
+# apply, so the rates an apply writes are printed in the same run. On prod the
+# typed target word is the pause between reading them and writing; on dev the
+# approval variable stands in for it, so review the diff before approving.
 run_step "$SCRIPT_DIR/01_diff.sh"
 
 if [ "$action" = "$ACTION_APPLY" ]; then

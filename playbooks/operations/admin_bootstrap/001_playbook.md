@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-12
-product_version: 0.76.0
+verified: 2026-12-13
+product_version: 0.110.0
 executable: false
 ---
 
@@ -31,7 +31,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    After a database wipe, signing in creates no rows; the agent replays that Clerk user's signed `user.created` event instead, which also does step 2:
 
    ```bash
-   ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/admin_identity_replay.sh
+   ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/admin_identity_replay.sh
    ```
 
    ```text
@@ -39,6 +39,9 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    ✓ platform scopes present in Clerk metadata
    workspace_id=<varies>
    ```
+
+   The daemon replaces the scopes on every `user.created` it receives, so never resend the event from the Clerk dashboard; run the script again instead.
+   With no Clerk user for the email yet, sign up first, then run the script to merge the platform scopes.
 
 2. **Add platform scopes.** In the Clerk user's public metadata, keep `tenant_id` and append these to `scopes`:
 
@@ -54,7 +57,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    agentsfleet workspace list
    ```
 
-   `whoami` lists the seven platform scopes, and `workspace list` shows one workspace.
+   `whoami` lists the six platform scopes from step 2, and `workspace list` shows one workspace.
 4. **Point the daemon at that workspace.** Save its ID in `agentsfleet-admin/platform_admin_workspace_id`, then:
 
    ```bash
@@ -114,7 +117,7 @@ agentsfleet secrets list
 |---|---|---|
 | `login` needs an interactive terminal | The shell has no terminal | Run it in a terminal app |
 | `UZ-AUTH-002` from the CLI | The session ended, often after a wipe | Run `agentsfleet login --force` again |
-| Platform commands refused | Platform scopes missing | Add them in Clerk; the CLI picks them up within minutes |
+| Platform commands refused | Platform scopes missing | Run `admin_identity_replay.sh` again; the CLI picks them up within minutes |
 | Bag sync returns 401 | `api-key` belongs to a wiped account | Repeat step 5 |
 
 ## Remove or undo

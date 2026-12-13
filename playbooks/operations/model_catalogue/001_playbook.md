@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
-product_version: 0.90.0
+verified: 2026-12-13
+product_version: 0.110.0
 executable: false
 ---
 
