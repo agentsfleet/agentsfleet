@@ -362,10 +362,11 @@ export async function withClientSessionSweepOnFailure<T>(
   }
 }
 
-export async function withSessionRevocation<T>(
-  clerkSecret: string,
-  sessionId: string,
+/** Runs `operation`, then `cleanup` however it ended; both failures surface together. */
+async function withCleanup<T>(
   operation: () => Promise<T>,
+  cleanup: () => Promise<void>,
+  bothFailed: string,
 ): Promise<T> {
   let result: SessionOperationResult<T>;
   try {
@@ -374,16 +375,37 @@ export async function withSessionRevocation<T>(
     result = { ok: false, error };
   }
   try {
-    await revokeSession(clerkSecret, sessionId);
+    await cleanup();
   } catch (cleanupError: unknown) {
-    if (!result.ok) {
-      throw new AggregateError(
-        [result.error, cleanupError],
-        "browser handoff and session revocation both failed",
-      );
-    }
+    if (!result.ok) throw new AggregateError([result.error, cleanupError], bothFailed);
     throw cleanupError;
   }
   if (!result.ok) throw result.error;
   return result.value;
+}
+
+/** Revokes every session `operation` opens on the browser client `clientId`, however it ends. */
+export async function withClientSessionSweep<T>(
+  clerkSecret: string,
+  clientId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  const previousIds = await listClientSessionIds(clerkSecret, clientId);
+  return withCleanup(operation, async () => {
+    const currentIds = await listClientSessionIds(clerkSecret, clientId);
+    await Promise.all([...currentIds].filter((id) => !previousIds.has(id))
+      .map((id) => revokeSession(clerkSecret, id)));
+  }, "browser handoff and session sweep both failed");
+}
+
+export async function withSessionRevocation<T>(
+  clerkSecret: string,
+  sessionId: string,
+  operation: () => Promise<T>,
+): Promise<T> {
+  return withCleanup(
+    operation,
+    () => revokeSession(clerkSecret, sessionId),
+    "browser handoff and session revocation both failed",
+  );
 }

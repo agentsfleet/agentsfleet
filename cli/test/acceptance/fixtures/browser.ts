@@ -5,6 +5,8 @@
  * mechanism the dashboard acceptance suite's `signInAs` uses), then drives
  * the `/oauth/consent` or `/oauth/device` approval action. Automatic login completes
  * through the local callback and returns null; manual login returns its code.
+ * The development instance sends the automatic login's authorize to its Account
+ * Portal sign-in page, so a second ticket signs in there before `/oauth/consent`.
  *
  * Why a ticket and not a manual cookie-mount: a Backend-API-minted
  * `__session` token lacks the `azp` claim `clerkMiddleware` now requires, so
@@ -22,6 +24,7 @@
 
 import {
   createSignInTicket,
+  withClientSessionSweep,
   withClientSessionSweepOnFailure,
   withSessionRevocation,
 } from "./clerk-admin.ts";
@@ -33,6 +36,8 @@ import type { BrowserContext, Page, Video } from "playwright";
 
 const APPROVE_BUTTON_NAME = /Allow/i;
 const SIGN_IN_PATH = "/sign-in";
+/** The query parameter Clerk's sign-in page reads a one-time sign-in ticket from. */
+const SIGN_IN_TICKET_PARAM = "__clerk_ticket";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface CliAuthHandoffOptions {
@@ -45,6 +50,7 @@ export interface CliAuthHandoffOptions {
 }
 
 interface BrowserClerk {
+  readonly loaded?: boolean;
   readonly client?: {
     readonly id: string;
     readonly signIn: {
@@ -88,7 +94,9 @@ async function signInFixture(
   );
 }
 
-async function approveLogin(page: Page, opts: CliAuthHandoffOptions, sessionId: string): Promise<string | null> {
+async function approveLogin(
+  page: Page, opts: CliAuthHandoffOptions, clerkSecret: string, sessionId: string,
+): Promise<string | null> {
   await page.evaluate(async (id) => {
     const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
     if (!clerk) throw new Error("Clerk client unavailable during fixture activation");
@@ -98,20 +106,36 @@ async function approveLogin(page: Page, opts: CliAuthHandoffOptions, sessionId: 
     Boolean((globalThis as unknown as { Clerk?: { user?: unknown } }).Clerk?.user)
   );
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  // A Clerk development instance keeps this session in the app origin's dev
-  // browser, and a top-level visit to the issuer carries it only on the URL;
-  // a production instance returns the URL unchanged.
-  const target = await page.evaluate((url) => {
-    const clerk: unknown = Reflect.get(globalThis, "Clerk");
-    if (typeof clerk !== "object" || clerk === null || !("buildUrlWithAuth" in clerk)
-      || typeof clerk.buildUrlWithAuth !== "function") {
-      throw new Error("Clerk client unavailable during fixture handoff");
-    }
-    const built: unknown = clerk.buildUrlWithAuth(url);
-    if (typeof built !== "string") throw new Error("Clerk built no login URL during fixture handoff");
-    return built;
-  }, opts.loginUrl);
-  await page.goto(target, { waitUntil: "load", timeout: timeoutMs });
+  await page.goto(opts.loginUrl, { waitUntil: "load", timeout: timeoutMs });
+  return await signInOnPortal(page, clerkSecret, opts.clerkUserId, timeoutMs, () => approveOnPage(page, opts, timeoutMs));
+}
+
+// The development instance answers the PKCE authorize with its Account Portal's
+// sign-in page whatever session the app holds. A one-time ticket there signs the
+// fixture in on the portal's own browser client, and Clerk continues to
+// `/oauth/consent`; the sessions that sign-in opens are revoked after the handoff.
+async function signInOnPortal<T>(
+  page: Page, clerkSecret: string, clerkUserId: string, timeoutMs: number, operation: () => Promise<T>,
+): Promise<T> {
+  if (new URL(page.url()).pathname !== SIGN_IN_PATH) return await operation();
+  // The portal navigates again while Clerk loads, so the client is read in the
+  // same wait that sees Clerk loaded rather than in a later evaluate.
+  const loaded = await page.waitForFunction(() => {
+    const clerk = (globalThis as unknown as { Clerk?: BrowserClerk }).Clerk;
+    return clerk?.loaded === true ? clerk.client?.id ?? false : false;
+  });
+  const portalClientId: unknown = await loaded.jsonValue();
+  if (typeof portalClientId !== "string") throw new Error("Clerk client id unavailable on the sign-in page");
+  // Only the settled URL names the portal's own client; the first landing does not.
+  const portal = new URL(page.url());
+  portal.searchParams.set(SIGN_IN_TICKET_PARAM, await createSignInTicket(clerkSecret, clerkUserId));
+  return await withClientSessionSweep(clerkSecret, portalClientId, async () => {
+    await page.goto(portal.toString(), { waitUntil: "load", timeout: timeoutMs });
+    return await operation();
+  });
+}
+
+async function approveOnPage(page: Page, opts: CliAuthHandoffOptions, timeoutMs: number): Promise<null> {
   const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
   await approve.waitFor({ state: "visible", timeout: timeoutMs });
   if (opts.userCode !== undefined) {
@@ -149,7 +173,7 @@ export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promi
     const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     page.setDefaultTimeout(timeoutMs);
     const sessionId = await signInFixture(page, origin, clerkSecret, opts.clerkUserId, timeoutMs);
-    return await withSessionRevocation(clerkSecret, sessionId, () => approveLogin(page, opts, sessionId));
+    return await withSessionRevocation(clerkSecret, sessionId, () => approveLogin(page, opts, clerkSecret, sessionId));
   } finally {
     try {
       await context?.close();

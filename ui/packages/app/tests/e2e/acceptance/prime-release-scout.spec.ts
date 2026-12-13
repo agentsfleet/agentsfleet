@@ -58,6 +58,7 @@ const StartedSchema = z.object({
   objective: z.string().min(1),
   statements: z.array(z.object({id: z.string().min(1), question: z.string().min(1), yes: z.string().min(1), no: z.string().min(1)})).length(1),
 });
+const CallRecordSchema = z.object({arguments: z.record(z.string(), z.unknown()), truncated_arguments: z.literal(false)});
 
 function signWebhook(secret: string, body: string): string {
   return `sha256=${crypto.createHmac("sha256", secret).update(body).digest("hex")}`;
@@ -96,6 +97,11 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     TasksSchema.parse(await observed(JOURNEY_LEG.observe, () => clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/durable_tasks`))).items;
   const taskDetail = async (taskId: string) =>
     TaskSchema.parse(await observed(JOURNEY_LEG.observe, () => clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/durable_tasks/${taskId}`))).context;
+  // A turn's trace cuts every argument string to 256 bytes (`ARGS_LEAF_MAX_BYTES`
+  // in `af_wire::tool_trace`); the call's own record keeps every byte it sent.
+  const callArguments = async (turnId: string, callId: string) =>
+    CallRecordSchema.parse(await observed(JOURNEY_LEG.observe, () =>
+      clientFor(PRIME_PERSON).get<unknown>(`${fleetPath()}/turns/${turnId}/items/${encodeURIComponent(callId)}`))).arguments;
 
   test.beforeAll(async () => {
     test.setTimeout(STEP_TIMEOUT_MS);
@@ -212,7 +218,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(messageOf(asked)).toBe(taskRequest);
     const starts = asked.tool_calls?.calls.filter((call) => call.name === "task_start" && call.status === TOOL_CALL_STATUS.SUCCEEDED) ?? [];
     expect(starts).toHaveLength(1);
-    const parsedStart = StartedSchema.parse(entry(fixture, starts, 0, "task_start").arguments);
+    const parsedStart = StartedSchema.parse(await callArguments(asked.turn_id, entry(fixture, starts, 0, "task_start").call_id));
     const listed = await tasks();
     expect(listed).toHaveLength(1);
     startedTaskId = entry(fixture, listed, 0, "task").id;
