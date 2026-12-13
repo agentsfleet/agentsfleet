@@ -14,6 +14,7 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use af_observability::metrics::label::http::{DiscardReason, Signal};
+use af_observability::metrics::label::mcp::McpOutcome;
 
 use af_observability::metrics::label::models::CallOutcome;
 use af_providers::observe::Observer;
@@ -73,6 +74,10 @@ pub enum Recorded {
     CheckpointBundle(CheckpointBundleTier, u32),
     /// [`Recorder::checkpoint_cache_trimmed`].
     CheckpointCacheTrimmed(CacheTrimReason, u64),
+    /// [`Recorder::mcp_connect`].
+    McpConnect(McpOutcome, Duration),
+    /// [`Recorder::mcp_call`].
+    McpCall(McpOutcome, Duration),
 }
 
 /// A recorder that hands every measurement to its receiver.
@@ -197,6 +202,14 @@ impl Recorder for Tally {
 
     fn checkpoint_cache_trimmed(&self, reason: CacheTrimReason, entries: u64) {
         self.send(Recorded::CheckpointCacheTrimmed(reason, entries));
+    }
+
+    fn mcp_connect(&self, outcome: McpOutcome, elapsed: Duration) {
+        self.send(Recorded::McpConnect(outcome, elapsed));
+    }
+
+    fn mcp_call(&self, outcome: McpOutcome, elapsed: Duration) {
+        self.send(Recorded::McpCall(outcome, elapsed));
     }
 }
 

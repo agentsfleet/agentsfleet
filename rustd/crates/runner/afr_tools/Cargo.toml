@@ -18,6 +18,8 @@ workspace = true
 dashmap.workspace = true
 # `error_shell!`, `error_lifts!` and the registry code a refusal is logged under.
 af_core.workspace = true
+# Remote MCP connect and tool call latency histogram producers.
+af_observability.workspace = true
 # The charset and relative-step rules a repository binding's halves are held to.
 af_validate.workspace = true
 # A memory entry's shape and its default category, and the run verbs' bodies.

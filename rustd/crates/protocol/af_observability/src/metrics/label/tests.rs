@@ -6,7 +6,7 @@
 )]
 
 use crate::metrics::declared::{
-    bus, database, durable_task, fleet, http, library, outbound, scheduler,
+    bus, database, durable_task, fleet, http, library, mcp, memory, outbound, scheduler,
 };
 use crate::metrics::label::bus as bus_labels;
 use crate::metrics::label::database as database_labels;
@@ -14,6 +14,8 @@ use crate::metrics::label::durable_task as durable_task_labels;
 use crate::metrics::label::fleet as fleet_labels;
 use crate::metrics::label::http as http_labels;
 use crate::metrics::label::library as library_labels;
+use crate::metrics::label::mcp as mcp_labels;
+use crate::metrics::label::memory as memory_labels;
 use crate::metrics::label::outbound as outbound_labels;
 use crate::metrics::label::scheduler as scheduler_labels;
 use crate::metrics::label::subagent as subagent_labels;
@@ -48,6 +50,7 @@ fn label_products() -> Vec<(&'static str, usize)> {
     products.extend(http_products());
     products.extend(fleet_products());
     products.extend(library_products());
+    products.extend(memory_and_mcp_products());
     products
 }
 
@@ -276,5 +279,16 @@ fn library_products() -> [(&'static str, usize); 5] {
             library::LIBRARY_RESULTS_TOTAL.wire_name(),
             library_labels::Surface::ALL.len(),
         ),
+    ]
+}
+
+fn memory_and_mcp_products() -> [(&'static str, usize); 3] {
+    let memory_series =
+        memory_labels::MemoryBackendKind::ALL.len() * memory_labels::MemoryOpOutcome::ALL.len();
+    let mcp_series = mcp_labels::McpOutcome::ALL.len();
+    [
+        (memory::MEMORY_SEARCH_MS.wire_name(), memory_series),
+        (memory::MEMORY_INGEST_MS.wire_name(), memory_series),
+        (mcp::MCP_PROBE_MS.wire_name(), mcp_series),
     ]
 }

@@ -32,8 +32,9 @@ const EVENT_TRIGGER_CHANGED: &str = store::EVENT_TRIGGER_CHANGED;
 /// Who changed a trigger, as [`EVENT_TRIGGER_CHANGED`] names it.
 const CHANGED_BY_RUN: &str = "run";
 
-/// The source an App event and a mention take, and the provider each needs.
-const SOURCE_APP_EVENT: &str = "github";
+/// The sources an App event and a mention take, and the provider each needs.
+const DEFAULT_APP_EVENT_SOURCE: &str = "github";
+const APP_EVENT_SOURCES: &[&str] = &[DEFAULT_APP_EVENT_SOURCE, "linear", "jira", "zoho"];
 const SOURCE_MENTION: &str = "slack";
 
 /// Why an add was refused for its shape.
@@ -42,8 +43,7 @@ const DETAIL_RESERVED_SOURCE: &str =
 /// See [`DETAIL_RESERVED_SOURCE`].
 const DETAIL_SOURCE_NEEDED: &str = "a webhook trigger names its source";
 /// See [`DETAIL_RESERVED_SOURCE`].
-const DETAIL_WRONG_SOURCE: &str =
-    "an app_event trigger's source is `github`, and a mention trigger's `slack`";
+const DETAIL_WRONG_SOURCE: &str = "an app_event trigger's source is `github`, `linear`, `jira`, or `zoho`, and a mention trigger's `slack`";
 /// See [`DETAIL_RESERVED_SOURCE`].
 const DETAIL_CHANNEL_NEEDED: &str = "a mention trigger names its channel";
 /// See [`DETAIL_RESERVED_SOURCE`].
@@ -203,7 +203,7 @@ fn check<'a>(request: &'a TriggerAddRequest<'a>) -> Result<Checked<'a>> {
             }
             source
         }
-        TriggerKind::AppEvent => fixed(request, SOURCE_APP_EVENT)?,
+        TriggerKind::AppEvent => app_event_source(request)?,
         TriggerKind::Mention => fixed(request, SOURCE_MENTION)?,
     };
     parse_triggers(&document(request, source)?.to_string())
@@ -212,6 +212,15 @@ fn check<'a>(request: &'a TriggerAddRequest<'a>) -> Result<Checked<'a>> {
         kind: request.kind,
         source,
     })
+}
+
+/// The connector source an `app_event` trigger accepts, defaulting to GitHub.
+fn app_event_source<'a>(request: &'a TriggerAddRequest<'a>) -> Result<&'a str> {
+    match request.source.as_deref() {
+        None => Ok(DEFAULT_APP_EVENT_SOURCE),
+        Some(named) if APP_EVENT_SOURCES.contains(&named) => Ok(named),
+        Some(_) => Err(rejected(DETAIL_WRONG_SOURCE)),
+    }
 }
 
 /// The one source a kind takes, refusing any other.

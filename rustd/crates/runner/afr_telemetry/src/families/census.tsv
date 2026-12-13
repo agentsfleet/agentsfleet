@@ -44,3 +44,5 @@ agentsfleet_background_processes_total	counter	u64	1	cumulative	daemon,exit_kind
 agentsfleet_checkpoint_bundles_total	counter	u64	{bundle}	cumulative	tier	-	fixed:2	no	traffic	packed checkpoint bundles committed by storage tier
 agentsfleet_checkpoint_bundle_files	histogram	f64	{file}	delta	tier	1,4,16,64,256,1024,4096	fixed:2	no	traffic	small files packed into each committed checkpoint bundle by storage tier
 agentsfleet_checkpoint_cache_trimmed_total	counter	u64	{entry}	cumulative	reason	-	fixed:2	no	saturation	build-cache entries trimmed deterministically to keep required saves unblocked
+agentsfleet.mcp.connect_ms	histogram	f64	1	delta	outcome	5,25,50,100,250,500,1000,2500,5000,10000,15000,30000	fixed:2	no	latency	remote MCP server connect and tool discovery latency in milliseconds by outcome
+agentsfleet.mcp.call_ms	histogram	f64	1	delta	outcome	5,25,50,100,250,500,1000,2500,5000,10000,15000,30000	fixed:2	no	latency	remote MCP tool invocation latency in milliseconds by outcome

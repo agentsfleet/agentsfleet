@@ -25,3 +25,5 @@ mod integration_hybrid;
 mod integration_hybrid_edges;
 #[path = "integration_ingest_wake.rs"]
 mod integration_ingest_wake;
+#[path = "integration_memory_metrics.rs"]
+mod integration_memory_metrics;

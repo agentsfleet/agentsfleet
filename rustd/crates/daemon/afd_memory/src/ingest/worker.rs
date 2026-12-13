@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use af_observability::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
+use af_observability::producers::memory as memory_metrics;
 use afd_bus::Subscription;
 use afd_db::Db;
 use jiff::Timestamp;
@@ -40,10 +42,7 @@ struct ClaimedJob {
 }
 
 /// Supervised worker draining settled turns from `memory.ingest_jobs` into `backend`.
-///
-/// Mirrors `afd_outbound::worker`: zero timed polling when idle — sleeps indefinitely
-/// until a local `Notify`, a cross-replica `af.memory.ingest.wake` (or bus gap), or
-/// the single earliest `next_attempt_at` / claim-hold expiry instant read from Postgres.
+/// Zero timed polling when idle; sleeps until local `Notify`, cross-replica wake, or next due deadline.
 #[derive(Debug)]
 pub struct IngestWorker {
     database: Db,
@@ -199,12 +198,21 @@ impl IngestWorker {
             fleet_id: job.fleet_id,
             include_shared: false,
         };
+        let ingest_started = std::time::Instant::now();
         let outcome = self
             .backend
             .ingest_turn(&scope, &turn, self.ingest_timeout)
             .await;
-        // Measure completion time AFTER vendor HTTP I/O so retry backoff is computed
-        // relative to the failure instant rather than before a 15s timeout elapsed.
+        let metric_outcome = outcome
+            .as_ref()
+            .map_or_else(crate::backend::BackendError::metric_outcome, |()| {
+                MemoryOpOutcome::Ok
+            });
+        memory_metrics::ingest_observed(
+            MemoryBackendKind::of(self.backend.name()),
+            metric_outcome,
+            ingest_started.elapsed(),
+        );
         let finished_at = af_core::clock::after(base_now, started.elapsed());
         match outcome {
             Ok(()) => {

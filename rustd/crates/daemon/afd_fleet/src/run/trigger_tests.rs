@@ -34,8 +34,16 @@ fn webhook(source: &'static str) -> TriggerAddRequest<'static> {
     }
 }
 
+fn app_event(source: &'static str, events: &'static [&'static str]) -> TriggerAddRequest<'static> {
+    TriggerAddRequest {
+        source: Some(Cow::Borrowed(source)),
+        events: Some(events.iter().map(|event| Cow::Borrowed(*event)).collect()),
+        ..add(TriggerKind::AppEvent)
+    }
+}
+
 #[test]
-fn each_kind_takes_its_one_source() {
+fn each_kind_takes_its_supported_sources() {
     let accepted = [
         (webhook("sentry"), "sentry"),
         (add(TriggerKind::AppEvent), "github"),
@@ -45,6 +53,15 @@ fn each_kind_takes_its_one_source() {
                 ..add(TriggerKind::AppEvent)
             },
             "github",
+        ),
+        (app_event("linear", &["Issue", "Comment"]), "linear"),
+        (
+            app_event("jira", &["issue_created", "comment_created"]),
+            "jira",
+        ),
+        (
+            app_event("zoho", &["Ticket_Add", "Ticket_Thread_Add"]),
+            "zoho",
         ),
         (
             TriggerAddRequest {

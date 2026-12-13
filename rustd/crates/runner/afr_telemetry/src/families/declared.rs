@@ -107,3 +107,9 @@ pub const CHECKPOINT_BUNDLE_FILES: Declared<HistogramKind> =
 /// Build-cache entries trimmed deterministically during capture, by reason.
 pub const CHECKPOINT_CACHE_TRIMMED: Declared<CounterKind> =
     Declared::new("agentsfleet_checkpoint_cache_trimmed_total");
+
+/// Remote MCP server connect and tool discovery latency in milliseconds.
+pub const MCP_CONNECT_MS: Declared<HistogramKind> = Declared::new("agentsfleet.mcp.connect_ms");
+
+/// Remote MCP tool call latency in milliseconds.
+pub const MCP_CALL_MS: Declared<HistogramKind> = Declared::new("agentsfleet.mcp.call_ms");

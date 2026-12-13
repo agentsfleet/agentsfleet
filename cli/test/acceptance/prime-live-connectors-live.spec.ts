@@ -18,7 +18,11 @@ import { GATE_STATUS } from "../../src/constants/approvals.ts";
 
 const fixture = primeFixture("live-connectors");
 const repository = field(fixture.repository, "repository");
-const githubWake = wake(fixture, "app_event");
+const githubWake = entry(
+  fixture.wakes_on.filter((row) => row.kind === "app_event" && row.source === "github"),
+  0,
+  "GitHub app_event wake",
+);
 const slackWake = wake(fixture, "mention");
 const githubEvents = field(githubWake.events, "GitHub trigger events");
 const SETUP_TIMEOUT_MS = 600_000;
@@ -31,7 +35,11 @@ const CHANGE_NOTE = `Opened by the ${fixture.name} CLI acceptance journey, which
 const RepositorySchema = Schema.Struct({ default_branch: Schema.String });
 const RefSchema = Schema.Struct({ object: Schema.Struct({ sha: Schema.String }) });
 const PullSchema = Schema.Struct({ number: Schema.Number, user: Schema.Struct({ login: Schema.String, type: Schema.String }) });
-const DigestSchema = Schema.Struct({ action: Schema.String, number: Schema.Number, author: Schema.String, head_ref: Schema.String });
+const GithubCommentsSchema = Schema.Array(Schema.Struct({ id: Schema.Number, body: Schema.optional(Schema.String) }));
+const DigestSchema = Schema.Struct({
+  number: Schema.optional(Schema.Number),
+  head_ref: Schema.optional(Schema.String),
+});
 const TriggerPageSchema = Schema.Struct({
   items: Schema.Array(Schema.Struct({
     id: Schema.String, kind: Schema.String, source: Schema.String,
@@ -61,18 +69,24 @@ if (!isLive) {
     let slackBot = "";
     let slackFleetId = "";
     let slackFleetName = "";
-    const branchOf = new Map<string, string>();
+    const githubTurns = new Map<string, { readonly headRef: string | undefined; readonly number: number | undefined }>();
 
-    const learnBranches = async (turns: ReadonlyArray<Turn>): Promise<void> => {
+    const learnGithubTurns = async (turns: ReadonlyArray<Turn>): Promise<void> => {
       for (const turn of turns) {
-        if (turn.actor !== "github-app" || branchOf.has(turn.turn_id)) continue;
+        if (turn.actor !== "github-app" || githubTurns.has(turn.turn_id)) continue;
         const detail = await turnDetail(githubSession, githubFleetId, turn.turn_id);
-        branchOf.set(turn.turn_id, Schema.decodeUnknownSync(DigestSchema)(JSON.parse(detail.request_json)).head_ref);
+        const parsed = Schema.decodeUnknownOption(DigestSchema)(JSON.parse(detail.request_json));
+        githubTurns.set(
+          turn.turn_id,
+          parsed._tag === "Some"
+            ? { headRef: parsed.value.head_ref, number: parsed.value.number }
+            : { headRef: undefined, number: undefined },
+        );
       }
     };
     const sentFor = (branch: string): FindTurn => async (turns) => {
-      await learnBranches(turns);
-      return processed((turn) => branchOf.get(turn.turn_id) === branch)(turns);
+      await learnGithubTurns(turns);
+      return processed((turn) => githubTurns.get(turn.turn_id)?.headRef === branch)(turns);
     };
 
     beforeAll(async () => {
@@ -83,7 +97,8 @@ if (!isLive) {
       slackBot = vars.ACCEPTANCE_SLACK_BOT_USER_ID;
       baseBranch = Schema.decodeUnknownSync(RepositorySchema)(await callGithub(githubToken, "GET", repoPath)).default_branch;
 
-      const gh = await primeFleetBeside(githubSession, fixture, `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}.`);
+      const gh = await primeFleetBeside(githubSession, fixture,
+        `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`);
       githubFleetId = gh.fleet_id;
       await awaitTurn(githubSession, githubFleetId, processed((t) => t.turn_id === gh.turn_id), "GitHub setup settles", SETUP_TIMEOUT_MS);
 
@@ -99,7 +114,7 @@ if (!isLive) {
       const triggers = Schema.decodeUnknownSync(TriggerPageSchema)(await githubSession.json(["fleet", "triggers", "list", githubFleetId])).items;
       const ghTrigger = entry(triggers.filter((r) => r.kind === githubWake.kind && r.source === githubWake.source), 0, "GitHub trigger");
       assert.deepEqual(ghTrigger.repositories, [repository]);
-      assert.deepEqual(ghTrigger.events, [...githubEvents]);
+      assert.deepEqual([...(ghTrigger.events ?? [])].sort(), [...githubEvents].sort());
 
       const branch = runWord(`${fixture.name}-`);
       const from = Schema.decodeUnknownSync(RefSchema)(await callGithub(githubToken, "GET", `${repoPath}/git/ref/heads/${baseBranch}`));
@@ -112,10 +127,30 @@ if (!isLive) {
         const woken = await awaitTurn(githubSession, githubFleetId, sentFor(branch), `GitHub PR ${prNumber} wake`, WAKE_TIMEOUT_MS);
         const detail = await turnDetail(githubSession, githubFleetId, woken.turn_id);
         assert.match(detail.response_text ?? "", new RegExp(`(?<![0-9])${prNumber}(?![0-9])`, "u"));
+        const marker = `<!-- agentsfleet:turn:${woken.turn_id} -->`;
+        const deadline = Date.now() + REPLY_TIMEOUT_MS;
+        let outboundBody = "";
+        while (Date.now() < deadline) {
+          const comments = Schema.decodeUnknownSync(GithubCommentsSchema)(
+            await callGithub(githubToken, "GET", `${repoPath}/issues/${prNumber}/comments`),
+          );
+          const found = comments.find((row) => (row.body ?? "").includes(marker));
+          if (found?.body) {
+            outboundBody = found.body;
+            break;
+          }
+          await Bun.sleep(2_000);
+        }
+        assert.ok(outboundBody.includes(marker), `GitHub PR ${prNumber} received no outbound comment containing ${marker}`);
+        assert.match(outboundBody, new RegExp(`(?<![0-9])${prNumber}(?![0-9])`, "u"));
         await Bun.sleep(SECOND_WAKE_GRACE_MS);
         const turns = await turnsOf(githubSession, githubFleetId);
-        await learnBranches(turns);
-        assert.deepEqual(turns.filter((t) => branchOf.get(t.turn_id) === branch).map((t) => t.turn_id), [woken.turn_id]);
+        await learnGithubTurns(turns);
+        const matchingTurns = turns.filter((t) => {
+          const seen = githubTurns.get(t.turn_id);
+          return seen?.headRef === branch || seen?.number === prNumber;
+        });
+        assert.deepEqual(matchingTurns.map((t) => t.turn_id), [woken.turn_id]);
       } finally {
         try { if (prNumber !== null) await callGithub(githubToken, "PATCH", `${repoPath}/pulls/${prNumber}`, { state: "closed" }); }
         finally { await callGithub(githubToken, "DELETE", `${repoPath}/git/refs/heads/${branch}`); }

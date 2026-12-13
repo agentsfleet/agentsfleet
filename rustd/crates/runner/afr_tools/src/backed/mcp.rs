@@ -7,6 +7,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use af_observability::metrics::label::mcp::McpOutcome;
+use af_observability::producers::mcp as mcp_metrics;
 use af_wire::policy::McpServerPolicy;
 use guffbolt::tools::mcp::Server;
 use guffbolt::tools::outbound::Outbound;
@@ -108,8 +110,10 @@ pub(crate) async fn connect_servers<'b, 'run>(
 ) -> Vec<Box<RunTool<'b>>> {
     let mut held = Vec::new();
     for server in run.mcp_servers {
+        let connect_started = Instant::now();
         match run.mcp_connector.connect(server, outbound).await {
             Ok(tools) => {
+                mcp_metrics::connect_observed(McpOutcome::Ok, connect_started.elapsed());
                 let mut guard = run.egress.lock().await;
                 for tool in tools {
                     let spec = tool.spec();
@@ -129,6 +133,7 @@ pub(crate) async fn connect_servers<'b, 'run>(
                 }
             }
             Err(_upstream) => {
+                mcp_metrics::connect_observed(McpOutcome::Failed, connect_started.elapsed());
                 let slug = server.slug.as_ref();
                 tracing::warn!(event = EVENT_MCP_CONNECT_FAILED, run_id = run.run_id, slug,);
             }
@@ -184,12 +189,14 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
             };
             let mut output = self.tool.call(arguments, context).await;
             scrub_output(self.run, &mut output).await;
-            let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            let outcome = if output.error_code.is_some() {
-                "failed"
+            let elapsed = started.elapsed();
+            let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
+            let (outcome, metric_outcome) = if output.error_code.is_some() {
+                ("failed", McpOutcome::Failed)
             } else {
-                "ok"
+                ("ok", McpOutcome::Ok)
             };
+            mcp_metrics::call_observed(metric_outcome, elapsed);
             tracing::info!(
                 event = EVENT_MCP_CALL,
                 run_id = cx.run.run_id,
@@ -223,3 +230,7 @@ fn scrubbed_replacement<E>(result: Result<Cow<'_, str>, E>) -> Option<String> {
 #[cfg(test)]
 #[path = "mcp_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "mcp_metrics_tests.rs"]
+mod metrics_tests;

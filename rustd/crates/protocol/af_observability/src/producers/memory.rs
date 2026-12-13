@@ -1,12 +1,17 @@
 //! What a fleet's recall costs, and what this process is holding.
 
-use opentelemetry::metrics::Counter;
+use core::time::Duration;
+
+use opentelemetry::KeyValue;
+use opentelemetry::metrics::{Counter, Histogram};
 
 use crate::error::Result;
 use crate::metrics::declared::memory as declared;
 use crate::metrics::instrument::{Instruments, Reading};
+use crate::metrics::label::memory::{MemoryBackendKind, MemoryOpOutcome};
 use crate::metrics::observed::Observed;
 use crate::producers::installed;
+use crate::semconv;
 
 /// Entries the last load window carried.
 ///
@@ -34,6 +39,8 @@ pub struct Handles {
     dropped_bytes: Counter<u64>,
     skipped: Counter<u64>,
     search_zero_hits: Counter<u64>,
+    search_ms: Histogram<f64>,
+    ingest_ms: Histogram<f64>,
 }
 
 impl Handles {
@@ -51,6 +58,8 @@ impl Handles {
             dropped_bytes: instruments.counter_u64(&declared::MEMORY_LOAD_DROPPED_BYTES_TOTAL)?,
             skipped: instruments.counter_u64(&declared::MEMORY_CAPTURE_SKIPPED_TOTAL)?,
             search_zero_hits: instruments.counter_u64(&declared::MEMORY_SEARCH_ZERO_HITS_TOTAL)?,
+            search_ms: instruments.histogram_f64(&declared::MEMORY_SEARCH_MS)?,
+            ingest_ms: instruments.histogram_f64(&declared::MEMORY_INGEST_MS)?,
         };
 
         instruments.gauge_u64(&declared::MEMORY_LOAD_WINDOW_ENTRIES, || {
@@ -134,5 +143,31 @@ pub fn capture_skipped(entries: u64) {
 pub fn search_found_nothing() {
     if let Some(producers) = installed() {
         producers.memory.search_zero_hits.add(1, &[]);
+    }
+}
+
+/// Records semantic memory backend search latency in milliseconds.
+pub fn search_observed(backend: MemoryBackendKind, outcome: MemoryOpOutcome, elapsed: Duration) {
+    if let Some(producers) = installed() {
+        producers.memory.search_ms.record(
+            elapsed.as_secs_f64() * 1_000.0,
+            &[
+                KeyValue::new(semconv::LABEL_BACKEND, backend.as_str()),
+                KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str()),
+            ],
+        );
+    }
+}
+
+/// Records async turn-settle memory extraction and reconciliation latency in milliseconds.
+pub fn ingest_observed(backend: MemoryBackendKind, outcome: MemoryOpOutcome, elapsed: Duration) {
+    if let Some(producers) = installed() {
+        producers.memory.ingest_ms.record(
+            elapsed.as_secs_f64() * 1_000.0,
+            &[
+                KeyValue::new(semconv::LABEL_BACKEND, backend.as_str()),
+                KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str()),
+            ],
+        );
     }
 }
