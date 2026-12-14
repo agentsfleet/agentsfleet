@@ -1,12 +1,12 @@
 -- Walk resumes_turn_id from an attempt's turn to the turn that started its
--- continuation chain across `loops.inbox` and `loops.messages`.
+-- continuation chain across `loops.active_turns` and `loops.done_turns`.
 WITH RECURSIVE all_turns AS (
     SELECT id, fleet_id, workspace_id, actor, producer, request_json, resumes_turn_id
-      FROM loops.inbox
+      FROM loops.active_turns
      WHERE fleet_id = $2 AND workspace_id = $3
     UNION ALL
     SELECT id, fleet_id, workspace_id, actor, producer, request_json, resumes_turn_id
-      FROM loops.messages
+      FROM loops.done_turns
      WHERE fleet_id = $2 AND workspace_id = $3
 ), lineage AS (
     SELECT t.id, t.resumes_turn_id, 0 AS depth

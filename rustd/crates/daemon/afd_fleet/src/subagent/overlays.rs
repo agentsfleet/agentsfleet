@@ -25,7 +25,7 @@ struct ActiveAttemptRow {
 }
 
 impl Runs {
-    /// Loads pending settled `share` child overlays embedded in `loops.inbox` for
+    /// Loads pending settled `share` child overlays embedded in `loops.active_turns` for
     /// a waking parent lane.
     ///
     /// # Errors

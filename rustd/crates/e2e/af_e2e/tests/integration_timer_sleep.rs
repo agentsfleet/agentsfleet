@@ -196,7 +196,7 @@ pub(crate) async fn wait_follow_up_turn(scene: &Scenario) -> (Uuid7, String) {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let row = sqlx::query(
             "SELECT id, status, COALESCE(answer_text, '') AS answer \
-               FROM loops.messages \
+               FROM loops.done_turns \
               WHERE fleet_id = $1 AND id <> $2 AND producer = $3 \
               ORDER BY created_at DESC \
               LIMIT 1",

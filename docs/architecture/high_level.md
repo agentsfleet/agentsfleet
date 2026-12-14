@@ -117,7 +117,7 @@ The daemon sends work over that connection. The runner connects to neither Postg
 
 ### The design rules
 
-- **Incoming work.** The daemon queues turns in `loops.inbox`. Each turn records its source so you can tell who asked for the work.
+- **Incoming work.** The daemon queues turns in `loops.active_turns`. Each turn records its source so you can tell who asked for the work.
 - **One attempt per lane.** The [scheduler](thread_model.md#loopsthreads-and-runnerparks) assigns each chat, task or subagent lane to one runner at a time.
 - **Instructions.** The model sees the fleet’s instructions, conversation and pinned memory.
 - **Access.** The runner enforces the fleet’s permissions and network settings. A prompt cannot grant access to a repository.

@@ -92,10 +92,10 @@ async fn wait_turn_by_producer(
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let row = sqlx::query(
             "SELECT id, status, answer FROM ( \
-               SELECT id, status, ''::text AS answer, created_at FROM loops.inbox \
+               SELECT id, status, ''::text AS answer, created_at FROM loops.active_turns \
                 WHERE fleet_id = $1 AND producer = $2 \
                UNION ALL \
-               SELECT id, status, COALESCE(answer_text, '') AS answer, created_at FROM loops.messages \
+               SELECT id, status, COALESCE(answer_text, '') AS answer, created_at FROM loops.done_turns \
                 WHERE fleet_id = $1 AND producer = $2 \
              ) t ORDER BY created_at DESC LIMIT 1",
         )

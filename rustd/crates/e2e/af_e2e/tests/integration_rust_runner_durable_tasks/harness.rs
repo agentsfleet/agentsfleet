@@ -134,8 +134,8 @@ fn finished(task: Option<DurableTaskReport>, content: &'static str) -> RunOutput
 pub(super) async fn settle_initial_turn(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
@@ -276,7 +276,7 @@ async fn insert_continuation(
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO loops.inbox \
+        "INSERT INTO loops.active_turns \
          (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
           status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
          VALUES ($1, $7, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', \

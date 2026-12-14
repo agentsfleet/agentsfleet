@@ -106,7 +106,7 @@ impl Runs {
     /// A run that is not this runner's assigns nothing; a run belonging to this
     /// runner whose fencing token or `loops.threads.active_run_id` is stale or
     /// mismatched is refused with [`stale_fence`] (HTTP 409) without mutating
-    /// `loops.inbox`.
+    /// `loops.active_turns`.
     ///
     /// # Errors
     /// Reports a stale fencing token (`409`) or a datastore that would not answer.

@@ -7,7 +7,7 @@ WITH target AS MATERIALIZED (
     SELECT a.id, a.thread_id AS old_lane_id, t.id AS new_lane_id,
            t.workspace_id, t.fleet_id, t.tenant_id, t.generation, a.created_at
     FROM fleet.tasks t
-    JOIN loops.inbox a
+    JOIN loops.active_turns a
       ON a.id = $2
      AND a.durable_task_id IS NULL
      AND a.fleet_id = t.fleet_id
@@ -34,7 +34,7 @@ WITH target AS MATERIALIZED (
     UPDATE loops.threads l
     SET ready_at = (
         SELECT MIN(i.created_at)
-        FROM loops.inbox i
+        FROM loops.active_turns i
         WHERE i.thread_id = l.id
           AND i.id <> tgt.id
     ),
@@ -46,7 +46,7 @@ WITH target AS MATERIALIZED (
       AND l.active_connection_id IS NULL
       AND l.run_expires_at <= clock_timestamp()
 )
-UPDATE loops.inbox a
+UPDATE loops.active_turns a
 SET thread_id = u.id,
     durable_task_id = tgt.new_lane_id,
     durable_task_generation = tgt.generation,

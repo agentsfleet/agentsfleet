@@ -82,7 +82,7 @@ async fn a_workspace_reads_lists_and_lets_go_of_what_its_vault_actually_holds() 
     .with_owned_workspace(fixture.workspace.clone())
     .router();
 
-    fixture.seal_handle(HELD, &handle(LABEL)).await;
+    fixture.seal_handle(HELD, &handle()).await;
     fixture.route(HELD, ROUTED_ACCOUNT).await;
 
     a_held_handle_reads_as_connected(&router, &fixture).await;
@@ -126,7 +126,9 @@ impl Fixture {
     /// Routes `account` to this workspace, as a landed connect would have.
     async fn route(&self, provider: Provider, account: &str) {
         let mut connection = self.database.acquire().await.expect("an API connection");
+        let metadata = serde_json::json!({"team_name": LABEL}).to_string();
         InstallSeed::new(provider.id(), account, &self.workspace)
+            .metadata_json(&metadata)
             .insert(&mut *connection)
             .await
             .expect("the routing row seeds");

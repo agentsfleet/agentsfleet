@@ -104,9 +104,9 @@ async fn settled(
     assert_eq!(snapshot.context.state, DurableTaskState::Blocked);
     let (answer, turns): (String, i64) = sqlx::query_as(
         "SELECT e.answer_text, \
-                ((SELECT count(*) FROM loops.inbox t WHERE t.fleet_id = e.fleet_id) \
-                 + (SELECT count(*) FROM loops.messages t WHERE t.fleet_id = e.fleet_id)) \
-         FROM loops.messages e WHERE e.id = $1",
+                ((SELECT count(*) FROM loops.active_turns t WHERE t.fleet_id = e.fleet_id) \
+                 + (SELECT count(*) FROM loops.done_turns t WHERE t.fleet_id = e.fleet_id)) \
+         FROM loops.done_turns e WHERE e.id = $1",
     )
     .bind(&case.held.turn_id)
     .fetch_one(

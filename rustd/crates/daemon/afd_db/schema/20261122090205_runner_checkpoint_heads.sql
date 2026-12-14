@@ -1,5 +1,5 @@
--- Mutable turn-checkpoint recovery head detached from `loops.inbox` and append-only
--- `loops.messages` so recovery heads survive settlement through 7-day retention and
+-- Mutable turn-checkpoint recovery head detached from `loops.active_turns` and append-only
+-- `loops.done_turns` so recovery heads survive settlement through 7-day retention and
 -- question-answer resumes without mutating cold transcript rows. Keyed by `turn_id`
 -- (SQL-ID exception: at most one recovery head per checkpointing root turn).
 CREATE TABLE runner.checkpoint_heads (

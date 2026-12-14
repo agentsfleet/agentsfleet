@@ -259,6 +259,8 @@ async fn mcp_http_failure_names_its_kind_and_keeps_its_cause() {
     let cause = std::error::Error::source(&failure).map(ToString::to_string);
 
     assert!(matches!(failure, McpError::Url(_)), "{failure:?}");
+    assert_eq!(failure.error_class(), "invalid_url");
+    assert_eq!(failure.http_status(), None);
     assert_eq!(failure.to_string(), "the admitted URL is not one");
     assert_eq!(cause.as_deref(), Some("relative URL without a base"));
 }
@@ -308,6 +310,8 @@ async fn the_http_client_reports_an_invalid_header_before_it_connects() {
             .expect_err("a malformed header is rejected");
 
         assert_eq!(failure.to_string(), message);
+        assert_eq!(failure.error_class(), "invalid_header");
+        assert_eq!(failure.http_status(), None);
         assert!(std::error::Error::source(&failure).is_some());
     }
     assert_eq!(

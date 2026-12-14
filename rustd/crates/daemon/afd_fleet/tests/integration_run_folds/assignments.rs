@@ -136,12 +136,12 @@ async fn test_an_internal_setup_event_is_not_a_turn_head() -> Checked {
     // Moves the run to a history-only copy of its event: a turn written opened and
     // settled at birth, with no producer.
     let changed = sqlx::query(
-        "WITH moved AS (INSERT INTO loops.messages \
+        "WITH moved AS (INSERT INTO loops.done_turns \
            (id, thread_id, fleet_id, workspace_id, actor, kind, status, request_json, \
             opened_at, settled_at, created_at) \
          SELECT $2, e.thread_id, e.fleet_id, e.workspace_id, e.actor, e.kind, e.status, e.request_json, \
                 now(), now(), now() \
-         FROM loops.runs l JOIN loops.inbox e ON e.id = l.turn_id \
+         FROM loops.runs l JOIN loops.active_turns e ON e.id = l.turn_id \
          WHERE l.id = $1 RETURNING id) \
          UPDATE loops.runs SET turn_id = $2 WHERE id = $1 AND EXISTS (SELECT 1 FROM moved)",
     )

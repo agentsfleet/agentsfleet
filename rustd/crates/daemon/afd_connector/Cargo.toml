@@ -83,6 +83,8 @@ axum = { workspace = true, features = ["json"] }
 af_crypto = { workspace = true, features = ["test-util"] }
 # In-memory OTLP histogram capture for MCP probe latency assertions.
 af_observability = { workspace = true, features = ["test-util"] }
+# Prove landed connector vault payloads leave public metadata out of `Scrub`.
+af_secrets.workspace = true
 
 [lints]
 workspace = true

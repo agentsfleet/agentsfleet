@@ -1,6 +1,6 @@
 -- Reaps a bounded batch of overdue connectionless attempts, attempts on closed connections,
 -- or durable-task attempts past their slice deadline; meters tail runtime, stamps `billed_at`,
--- releases owning `loops.threads`, and restores `ready_at` when `loops.inbox` holds waiting work.
+-- releases owning `loops.threads`, and restores `ready_at` when `loops.active_turns` holds waiting work.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
 -- $5 runtime line kind · $6 max runtime ms · $7 batch limit · $8 lane status 'idle'
 WITH instant AS MATERIALIZED (
@@ -64,7 +64,7 @@ WITH instant AS MATERIALIZED (
         active_connection_id = NULL,
         status = $8,
         run_expires_at = (SELECT checked_at FROM instant) - interval '1 millisecond',
-        ready_at = (SELECT MIN(i.created_at) FROM loops.inbox i WHERE i.thread_id = s.id),
+        ready_at = (SELECT MIN(i.created_at) FROM loops.active_turns i WHERE i.thread_id = s.id),
         updated_at = now()
     FROM reaped r
     WHERE s.id = r.thread_id AND s.fencing_token = r.fencing_token

@@ -64,10 +64,11 @@ async fn assert_unissued(fixture: &Fixture, replacement: Replacement) -> TestRes
         .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
         .await?;
     assert_eq!(issued, 0, "a stale issue wrote a run: {replacement:?}");
-    let pending: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.inbox WHERE id=$1)")
-        .bind(&fixture.scene.turn_id)
-        .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
-        .await?;
+    let pending: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.active_turns WHERE id=$1)")
+            .bind(&fixture.scene.turn_id)
+            .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+            .await?;
     assert!(pending, "refused issuance must retain the admitted work");
     Ok(())
 }

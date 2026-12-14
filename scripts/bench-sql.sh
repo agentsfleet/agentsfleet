@@ -117,8 +117,8 @@ SELECT id, workspace_id, id, tenant_id, 'chat', 'idle', 1,
        '${CONN_ID}', now() + interval '5 minutes', now(), now(), now()
 FROM fleet.fleets;
 
--- Seed settled turns into loops.messages and 1 queued turn per fleet into loops.inbox.
-INSERT INTO loops.messages
+-- Seed settled turns into loops.done_turns and 1 queued turn per fleet into loops.active_turns.
+INSERT INTO loops.done_turns
   (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status,
    request_json, answer_text, opened_at, settled_at, created_at)
 SELECT
@@ -131,7 +131,7 @@ SELECT
 FROM fleet.fleets f
 CROSS JOIN generate_series(1, $((MESSAGES - 1))) m;
 
-INSERT INTO loops.inbox
+INSERT INTO loops.active_turns
   (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status,
    request_json, created_at, updated_at)
 SELECT
@@ -147,7 +147,7 @@ INSERT INTO loops.runs
 SELECT
   CASE WHEN f.id = '${FLEET_1}'::uuid THEN '${RUN_1}'::uuid ELSE uuidv7() END,
   f.id, '${RUNNER_ID}', '${CONN_ID}', f.id, f.workspace_id, '${TENANT_ID}',
-  (SELECT i.id FROM loops.inbox i WHERE i.thread_id = f.id ORDER BY i.sequence DESC LIMIT 1),
+  (SELECT i.id FROM loops.active_turns i WHERE i.thread_id = f.id ORDER BY i.sequence DESC LIMIT 1),
   now(), 'platform', 'anthropic', 'claude-sonnet', now(), 1, now() + interval '5 minutes',
   'active', now(), now()
 FROM fleet.fleets f;
@@ -160,7 +160,7 @@ SELECT
   ((row_number() OVER (ORDER BY m.sequence, c)) - 1),
   'tool_call', 'shell', 'succeeded',
   '{"cmd":"echo ok"}'::jsonb, false, 'ok', 1, false, m.created_at, m.created_at
-FROM loops.messages m
+FROM loops.done_turns m
 CROSS JOIN generate_series(1, 3) c
 WHERE m.thread_id = '${FLEET_1}'::uuid;
 
@@ -168,7 +168,7 @@ INSERT INTO loops.compactions (thread_id, resource_version, document, created_at
 SELECT '${FLEET_1}', 1,
        jsonb_build_object(
          'summary', 'Compacted summary of turns 1..95',
-         'covered_through', (SELECT sequence FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence OFFSET 94 LIMIT 1)
+         'covered_through', (SELECT sequence FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence OFFSET 94 LIMIT 1)
        ),
        now(), now();
 
@@ -188,7 +188,7 @@ INSERT INTO fleet.approvals
    status, detail, connection_consent, created_at, updated_at)
 SELECT
   uuidv7(), '${FLEET_1}', '${WORKSPACE_ID}',
-  (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
+  (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
   CASE WHEN g = 1 THEN '${GRANT_1}'::uuid ELSE NULL END,
   '${RUN_1}', g, uuidv7(),
   CASE WHEN g = 1 THEN 'github' ELSE 'slack' END,
@@ -209,7 +209,7 @@ INSERT INTO fleet.task_items
    durable_task_id, created_at, updated_at)
 VALUES (
   '019b0000-0000-7000-8000-000000000701', '${FLEET_1}', '${WORKSPACE_ID}',
-  (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
+  (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
   '019b0000-0000-7000-8000-000000000701', 0, repeat('a', 64), 'new_work', '${TASK_1}', now(), now()
 );
 
@@ -233,7 +233,7 @@ INSERT INTO runner.decision_calls
    usage_sequence, snapshot, created_at, updated_at)
 SELECT
   uuidv7(), '${RUNNER_ID}', '${RUN_1}',
-  (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
+  (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
   '${FLEET_1}', '${WORKSPACE_ID}', '${TENANT_ID}', '${TASK_1}', 1, 1, uuidv7(),
   uuidv7(), CASE WHEN g = 1 THEN '${ACTION_GROUP_1}'::uuid ELSE uuidv7() END,
   repeat('d', 60) || lpad(g::text, 4, '0'), 0, now() + interval '1 hour',
@@ -249,7 +249,7 @@ INSERT INTO billing.usage_events
    output_token_count, runtime_ms, unpriced_token_count, charged_nanos, run_opened, created_at)
 VALUES (
   uuidv7(), '${RUN_1}', 0, 'model', '${TENANT_ID}', '${WORKSPACE_ID}', '${FLEET_1}', 'bench-fleet-1',
-  (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
+  (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
   'anthropic', 'claude-sonnet', 'platform', now(), 100, 0, 0, 0, 0, 50, 0, 0, 1000, true, now()
 );
 COMMIT;
@@ -298,15 +298,15 @@ COVERED_SEQ="$(psql "$BENCH_URL" -t -A -c \
   "SELECT (document->>'covered_through')::bigint FROM loops.compactions WHERE thread_id = '${FLEET_1}';")"
 
 bench_query "q1_chat_history_load" 1 \
-  "SELECT id, sequence, actor, kind, answer_text FROM loops.messages WHERE thread_id = '${FLEET_1}' AND sequence > ${COVERED_SEQ} ORDER BY sequence ASC LIMIT 100"
+  "SELECT id, sequence, actor, kind, answer_text FROM loops.done_turns WHERE thread_id = '${FLEET_1}' AND sequence > ${COVERED_SEQ} ORDER BY sequence ASC LIMIT 100"
 bench_query "q1b_tool_calls_batch" 1 \
-  "SELECT turn_id, sequence, tool, status FROM loops.items WHERE fleet_id = '${FLEET_1}' AND turn_id = ANY(ARRAY(SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' AND sequence > ${COVERED_SEQ} ORDER BY sequence ASC LIMIT 100)) ORDER BY turn_id, sequence"
+  "SELECT turn_id, sequence, tool, status FROM loops.items WHERE fleet_id = '${FLEET_1}' AND turn_id = ANY(ARRAY(SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' AND sequence > ${COVERED_SEQ} ORDER BY sequence ASC LIMIT 100)) ORDER BY turn_id, sequence"
 bench_query "q2_ready_thread_claim" 1 \
   "WITH host AS MATERIALIZED (SELECT id, platform_owned, tenant_id, COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[]) AS tags FROM runner.runners WHERE id = '${RUNNER_ID}' AND cordon IS NULL) SELECT t.id, f.workspace_id, f.tenant_model_id FROM loops.threads t JOIN fleet.fleets f ON f.id = t.fleet_id CROSS JOIN host WHERE t.ready_at IS NOT NULL AND f.status = 'active' AND (host.platform_owned OR host.tenant_id = f.tenant_id) AND f.required_tags <@ host.tags ORDER BY t.ready_at ASC, t.id ASC LIMIT 1"
 bench_query "q3_open_approval_gate" 1 \
   "SELECT id, action_id, call_run_id, call_number FROM fleet.approvals WHERE integration_grant_id = '${GRANT_1}' AND resolved_at IS NULL"
 
-BILLING_BATCH_SQL="INSERT INTO billing.usage_events (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, provider, model, posture, requested_at, input_token_count, cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, output_token_count, runtime_ms, unpriced_token_count, charged_nanos, run_opened, created_at) SELECT uuidv7(), '${RUN_1}', g, 'model', '${TENANT_ID}', '${WORKSPACE_ID}', '${FLEET_1}', 'bench-fleet-1', (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1), 'anthropic', 'claude-sonnet', 'platform', now(), 10, 0, 0, 0, 0, 5, 0, 0, 10, false, now() FROM generate_series(100, 119) g"
+BILLING_BATCH_SQL="INSERT INTO billing.usage_events (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, provider, model, posture, requested_at, input_token_count, cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, output_token_count, runtime_ms, unpriced_token_count, charged_nanos, run_opened, created_at) SELECT uuidv7(), '${RUN_1}', g, 'model', '${TENANT_ID}', '${WORKSPACE_ID}', '${FLEET_1}', 'bench-fleet-1', (SELECT id FROM loops.done_turns WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1), 'anthropic', 'claude-sonnet', 'platform', now(), 10, 0, 0, 0, 0, 5, 0, 0, 10, false, now() FROM generate_series(100, 119) g"
 bench_query "q4_billing_20_events_insert" 1 "$BILLING_BATCH_SQL"
 COUNTER_TUPLES_UPDATED="$(psql "$BENCH_URL" -v ON_ERROR_STOP=1 -q -t -A -c \
   "BEGIN; ${BILLING_BATCH_SQL}; SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass); ROLLBACK;" \

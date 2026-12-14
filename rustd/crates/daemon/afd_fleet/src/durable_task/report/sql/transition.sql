@@ -1,5 +1,5 @@
 -- Cancels any active wait, advances task state and generations, and retires superseded
--- never-issued continuations from `loops.inbox` into `loops.messages` in one statement.
+-- never-issued continuations from `loops.active_turns` into `loops.done_turns` in one statement.
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at
 ), moved AS (
@@ -23,7 +23,7 @@ WITH instant AS MATERIALIZED (
     WHERE id = $1
     RETURNING id, fleet_id, workspace_id, generation
 ), retired_inbox AS (
-    DELETE FROM loops.inbox a
+    DELETE FROM loops.active_turns a
     USING moved t
     WHERE a.durable_task_id = t.id
       AND a.fleet_id = t.fleet_id
@@ -36,7 +36,7 @@ WITH instant AS MATERIALIZED (
       )
     RETURNING a.*
 ), archived_continuations AS (
-    INSERT INTO loops.messages (
+    INSERT INTO loops.done_turns (
         id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
         producer, producer_key, payload_digest, request_json,
         reply_provider, reply_address, resumes_turn_id, run_fence,
@@ -58,7 +58,7 @@ WITH instant AS MATERIALIZED (
 UPDATE loops.threads l
 SET ready_at = (
     SELECT MIN(i.created_at)
-    FROM loops.inbox i
+    FROM loops.active_turns i
     WHERE i.thread_id = l.id
       AND i.id NOT IN (SELECT id FROM retired_inbox)
 ),

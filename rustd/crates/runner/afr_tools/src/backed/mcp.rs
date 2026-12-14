@@ -132,10 +132,20 @@ pub(crate) async fn connect_servers<'b, 'run>(
                     }) as Box<RunTool<'b>>);
                 }
             }
-            Err(_upstream) => {
+            Err(upstream) => {
                 mcp_metrics::connect_observed(McpOutcome::Failed, connect_started.elapsed());
                 let slug = server.slug.as_ref();
-                tracing::warn!(event = EVENT_MCP_CONNECT_FAILED, run_id = run.run_id, slug,);
+                let error_code = upstream.code().as_str();
+                let error_class = upstream.mcp_error_class();
+                let http_status = upstream.mcp_http_status();
+                tracing::warn!(
+                    event = EVENT_MCP_CONNECT_FAILED,
+                    run_id = run.run_id,
+                    slug,
+                    error_code,
+                    error_class,
+                    http_status,
+                );
             }
         }
     }

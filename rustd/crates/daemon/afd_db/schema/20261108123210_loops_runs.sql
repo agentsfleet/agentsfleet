@@ -1,5 +1,5 @@
 -- One fenced execution run handed to one runner for an `loops.threads` turn.
--- No foreign key to `loops.threads`, `fleet.fleets`, or `loops.inbox`/`loops.messages`:
+-- No foreign key to `loops.threads`, `fleet.fleets`, or `loops.active_turns`/`loops.done_turns`:
 -- settled runs are history that outlives fleet deletion, and fleet deletion
 -- removes active runs explicitly.
 CREATE TABLE loops.runs (

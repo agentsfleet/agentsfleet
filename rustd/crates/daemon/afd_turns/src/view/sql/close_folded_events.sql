@@ -1,14 +1,14 @@
--- Closes and archives each folded inbox row into append-only `loops.messages` in one statement.
+-- Closes and archives each folded inbox row into append-only `loops.done_turns` in one statement.
 --
 -- $1 fleet · $2 event ids · $3 new status · $4 response text · $5 tokens · $6 wall milliseconds ·
 -- $7 failure reason · $8 the status this transition is guarded on · $9 failure detail ·
 -- $10 the gate status that counts as pending · $11 tool trace JSON text, or NULL
 WITH removed AS (
-  DELETE FROM loops.inbox a
+  DELETE FROM loops.active_turns a
   WHERE a.fleet_id = $1 AND a.id = ANY($2) AND a.status = $8
   RETURNING a.*
 ), closed AS (
-  INSERT INTO loops.messages
+  INSERT INTO loops.done_turns
     (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
@@ -31,7 +31,7 @@ WITH removed AS (
   SET ready_at = CASE WHEN l.active_run_id IS NULL
                            AND l.active_connection_id IS NULL
                            AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM loops.inbox i
+                      THEN (SELECT MIN(i.created_at) FROM loops.active_turns i
                              WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
                       ELSE l.ready_at END,
       updated_at = now()

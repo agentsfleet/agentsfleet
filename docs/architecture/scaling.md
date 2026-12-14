@@ -35,7 +35,7 @@ Active fleets also add work for [Postgres](./datastore_scaling.md), even when no
 The run and report path does the durable writes.
 Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`. One `Up::Heartbeat` every 15 seconds updates `runner.connections`, while `Up::UsageReport` appends `billing.usage_events` and debits `billing.wallets` via `billing.usage_events_settle()`.
 
-Settlement prunes the finished row from `loops.inbox`, appends it to `loops.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
+Settlement prunes the finished row from `loops.active_turns`, appends it to `loops.done_turns`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
 ### Datastore limits
 
@@ -77,7 +77,7 @@ Health checks and streaming routes sit outside that limit.
 
 ### Hot-table storage and lock isolation
 
-Hot mutable tables (`loops.threads`, `loops.inbox`, `runner.parks`, `fleet.tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, `fleet.activity_counters`) use `fillfactor = 70`. `runner.connections` uses `fillfactor = 50` so 15-second host heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn.
+Hot mutable tables (`loops.threads`, `loops.active_turns`, `runner.parks`, `fleet.tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, `fleet.activity_counters`) use `fillfactor = 70`. `runner.connections` uses `fillfactor = 50` so 15-second host heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn.
 
 Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so updates never contend with heartbeats. `billing.wallets` updates strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
 
@@ -95,10 +95,10 @@ Because broadcast `Subject::LaneReady` wakes every replica with eligible runner 
 Assignment updates the claimed lane's `fencing_token` and `active_run_id`, opens an `loops.runs` row bound to the host's `active_connection_id`, and commits before pushing `Down::Run`.
 
 An index in `afd_db/schema` serves each recurring read.
-Those reads cover ready lanes, a fleet's active attempt, turn pages across `loops.inbox` and `loops.messages`, fleet lists, and runner lists.
+Those reads cover ready lanes, a fleet's active attempt, turn pages across `loops.active_turns` and `loops.done_turns`, fleet lists, and runner lists.
 
 The indexes in `afd_db/schema` also cover active attempts, fleet lists and runner lists.
-A page of workspace or lane history can draw on both pending turns in `loops.inbox` and finished turns in `loops.messages`.
+A page of workspace or lane history can draw on both pending turns in `loops.active_turns` and finished turns in `loops.done_turns`.
 
 The full fleet memory query has no `LIMIT`.
 For that query, sorting all the results can cost less than scanning an index in order.
@@ -136,7 +136,7 @@ At the default of two cores per sandbox, 64 busy workers share processors on any
 1. **Adding runners to fix run or report latency.** Scale replicas and Postgres.
 2. **Ordering candidates by a fixed key that ignores queue age.** Such an order can starve eligible fleets; [placement](./runner_fleet.md#placement) ages each head.
 3. **Raising `publish_deadline_ms` to ride out an outage.** The gap marker recovers the frame; a longer wait buys nothing.
-4. **Reading the backlog from a gauge.** Count rows in `loops.inbox` in Postgres.
+4. **Reading the backlog from a gauge.** Count rows in `loops.active_turns` in Postgres.
 
 ### Runner host loss and add
 

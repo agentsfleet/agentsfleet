@@ -1,5 +1,5 @@
 -- Targeted lane assignment used by recovery passes and lapsed-lane fallback.
--- Locks `loops.threads`, opens its oldest `loops.inbox` turn, and reaps any lapsed predecessor attempt.
+-- Locks `loops.threads`, opens its oldest `loops.active_turns` turn, and reaps any lapsed predecessor attempt.
 WITH fleet AS MATERIALIZED (
   SELECT f.id, f.workspace_id, f.tenant_id, f.name, f.status, f.tenant_model_id, f.http_egress,
          f.package_domains, f.memory_reads_workspace, f.memory_publishes_workspace
@@ -42,7 +42,7 @@ WITH fleet AS MATERIALIZED (
         ))
     AND ($15::uuid IS NULL
          OR EXISTS (
-           SELECT 1 FROM loops.inbox a
+           SELECT 1 FROM loops.active_turns a
            WHERE a.fleet_id = $1 AND a.durable_task_id = $15::uuid
          )
          OR EXISTS (
@@ -87,7 +87,7 @@ WITH fleet AS MATERIALIZED (
     AND (pk.runner_id <> $2 OR pk.expires_at <= (SELECT checked_at FROM instant))
 ), first_head AS MATERIALIZED (
   SELECT a.id, a.durable_task_id, host.platform_owned AS host_platform
-  FROM loops.inbox a
+  FROM loops.active_turns a
   JOIN fleet f ON f.id = a.fleet_id AND f.workspace_id = a.workspace_id
   JOIN runner.runners host ON host.id = $2
   WHERE a.thread_id = COALESCE($15::uuid, $1) AND host.cordon IS NULL
@@ -110,7 +110,7 @@ WITH fleet AS MATERIALIZED (
   CROSS JOIN fleet f
   WHERE h.host_platform OR f.tenant_model_id IS NOT NULL
 ), locked AS (
-  SELECT a.id FROM loops.inbox a
+  SELECT a.id FROM loops.active_turns a
   JOIN head h ON h.id = a.id
   CROSS JOIN won_lane
   WHERE ($13::boolean OR a.durable_task_id IS NOT NULL OR NOT EXISTS (
@@ -118,7 +118,7 @@ WITH fleet AS MATERIALIZED (
           WHERE ch.turn_id = a.id AND ch.head_checkpoint_id IS NOT NULL))
   FOR UPDATE OF a SKIP LOCKED
 ), stamped AS (
-  UPDATE loops.inbox a
+  UPDATE loops.active_turns a
   SET run_fence = won_lane.fencing_token,
       status = CASE WHEN a.opened_at IS NULL THEN $12 ELSE a.status END,
       opened_at = COALESCE(a.opened_at, now()),
@@ -240,13 +240,13 @@ SELECT won_lane.id AS thread_id, won_lane.thread_type, won_lane.parent_thread_id
           FROM runner.runners r WHERE r.id = $2) AS judged,
        a.durable_task_id IS NULL AND CASE
          WHEN a.reply_provider IS NOT NULL THEN EXISTS (
-           SELECT 1 FROM loops.inbox w
+           SELECT 1 FROM loops.active_turns w
            WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
              AND w.reply_provider = a.reply_provider
              AND w.reply_address = a.reply_address
              AND w.sequence > a.sequence)
          ELSE EXISTS (
-           SELECT 1 FROM loops.inbox w
+           SELECT 1 FROM loops.active_turns w
            WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
              AND w.reply_provider IS NULL AND w.reply_address IS NULL
              AND w.sequence > a.sequence)

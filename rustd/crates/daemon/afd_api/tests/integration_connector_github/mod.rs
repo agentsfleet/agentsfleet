@@ -199,6 +199,16 @@ async fn connect_restores_an_existing_installation() {
     assert_eq!(provider.exchanges(), 1);
     assert_eq!(provider.reads(), 1, "one listing, no probe");
 
+    assert_restored_github_grant(&router, &fixture, &installation).await;
+    provider.close();
+    fixture.cleanup().await;
+}
+
+async fn assert_restored_github_grant(
+    router: &axum::Router,
+    fixture: &Fixture,
+    installation: &str,
+) {
     let grant = fixture
         .grant(PROVIDER)
         .await
@@ -209,26 +219,46 @@ async fn connect_restores_an_existing_installation() {
     );
     assert_eq!(
         grant.get(HANDLE_INSTALLATION_ID).and_then(Value::as_str),
-        Some(installation.as_str()),
+        Some(installation),
         "the handle names the installation the broker mints from: {grant}"
     );
-    assert_eq!(
-        grant.get(HANDLE_LABEL).and_then(Value::as_str),
-        Some(ACCOUNT),
-        "the account is what a person sees the connection called: {grant}"
+    assert!(
+        grant.get(HANDLE_LABEL).is_none(),
+        "public account label lives in connector.installs.metadata, not vault.secrets: {grant}"
     );
     assert!(
         !grant.to_string().contains(USER_TOKEN),
         "the person's bearer never lands in the handle: {grant}"
     );
     assert_eq!(
-        fixture.routed_to(PROVIDER, &installation).await,
+        fixture.routed_to(PROVIDER, installation).await,
         vec![fixture.workspace.as_str().to_owned()],
         "the App ingress resolves this installation to the workspace"
     );
+    assert_github_status_label(router, fixture).await;
+}
 
-    provider.close();
-    fixture.cleanup().await;
+async fn assert_github_status_label(router: &axum::Router, fixture: &Fixture) {
+    let status_path = format!(
+        "/v1/workspaces/{}/connectors/{}",
+        fixture.workspace,
+        PROVIDER.id()
+    );
+    let status_res = crate::harness::send(
+        router,
+        http::Method::GET,
+        &status_path,
+        Some(&fixture.token),
+        "",
+    )
+    .await;
+    assert_eq!(status_res.status(), StatusCode::OK);
+    let status_doc = json_body(status_res).await;
+    assert_eq!(
+        status_doc.get("label").and_then(Value::as_str),
+        Some(ACCOUNT),
+        "the account is what a person sees the connection called: {status_doc}"
+    );
 }
 
 #[tokio::test]

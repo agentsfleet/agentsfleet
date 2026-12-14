@@ -1,17 +1,17 @@
--- Finalizes a durable-task report turn from `loops.inbox` into append-only `loops.messages`
+-- Finalizes a durable-task report turn from `loops.active_turns` into append-only `loops.done_turns`
 -- inside the report's transaction, applying any settlement notice without mutating
--- `loops.messages`, recomputing `loops.threads.ready_at`, and updating pending delivery text.
+-- `loops.done_turns`, recomputing `loops.threads.ready_at`, and updating pending delivery text.
 --
 -- $1 fleet · $2 turn · $3 final answer text · $4 delivery id · $5 delivery receipt ·
 -- $6 allowed providers · $7 outcome status · $8 tokens · $9 wall_ms ·
 -- $10 failure_reason · $11 failure_detail · $12 resolved tool_calls JSON ·
 -- $13 open event status (RECEIVED) · $14 update_delivery (true when a notice replaced answer)
 WITH removed AS (
-  DELETE FROM loops.inbox a
+  DELETE FROM loops.active_turns a
   WHERE a.fleet_id = $1 AND a.id = $2
   RETURNING a.*
 ), archived AS (
-  INSERT INTO loops.messages
+  INSERT INTO loops.done_turns
     (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
@@ -38,20 +38,20 @@ WITH removed AS (
   SET ready_at = CASE WHEN l.active_run_id IS NULL
                            AND l.active_connection_id IS NULL
                            AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM loops.inbox i
+                      THEN (SELECT MIN(i.created_at) FROM loops.active_turns i
                              WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
                       ELSE l.ready_at END,
       updated_at = now()
   WHERE l.id IN (SELECT DISTINCT thread_id FROM removed)
 ), owed AS (
-  INSERT INTO loops.deliveries AS o
+  INSERT INTO loops.done_connector_turns AS o
     (id, fleet_id, workspace_id, provider, destination, turn_id, answer,
      receipt, claim_expires_at, delivered_at, attempt_count, created_at, updated_at)
   SELECT $4, a.fleet_id, a.workspace_id, a.reply_provider, a.reply_address, a.id,
          $3, $5, clock_timestamp(), NULL, 0, now(), now()
   FROM archived a
   WHERE $14::boolean AND a.reply_provider = ANY($6::text[])
-  ON CONFLICT ON CONSTRAINT uq_deliveries_fleet_id_turn_id
+  ON CONFLICT ON CONSTRAINT uq_done_connector_turns_fleet_id_turn_id
   DO UPDATE SET answer = EXCLUDED.answer, updated_at = now()
   WHERE o.delivered_at IS NULL
 )

@@ -280,10 +280,18 @@ async fn a_completed_connect_seals_the_grant_under_the_providers_own_key() {
         Some(BOT_TOKEN),
         "the handle carries what the vendor issued, read out of its own JSON"
     );
-    assert_eq!(
-        grant.get(HANDLE_INTEGRATION).and_then(Value::as_str),
-        Some(PROVIDER.id())
-    );
+    for public_key in [
+        HANDLE_INTEGRATION,
+        "team_name",
+        "team_id",
+        "bot_user_id",
+        "scopes",
+    ] {
+        assert!(
+            grant.get(public_key).is_none(),
+            "public Slack metadata `{public_key}` stays in connector.installs, not vault.secrets"
+        );
+    }
     assert_eq!(provider.exchanges(), 1);
 
     provider.close();

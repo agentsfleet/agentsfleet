@@ -312,18 +312,19 @@ async fn test_a_retired_connector_owes_a_message_nowhere_and_is_logged() {
     };
     let turn = stage.admit(Producer::Webhook, "retired", reply).await;
     let (run_id, run) = stage.assign_next(stage.fixtures.enrolled_at()).await;
-    let edited = sqlx::query("UPDATE loops.inbox SET reply_provider = 'retired' WHERE id = $1")
-        .bind(&turn)
-        .execute(
-            &mut *stage
-                .fixtures
-                .database
-                .acquire()
-                .await
-                .expect("a connection"),
-        )
-        .await
-        .expect("the connector is edited out of band");
+    let edited =
+        sqlx::query("UPDATE loops.active_turns SET reply_provider = 'retired' WHERE id = $1")
+            .bind(&turn)
+            .execute(
+                &mut *stage
+                    .fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("a connection"),
+            )
+            .await
+            .expect("the connector is edited out of band");
     assert_eq!(edited.rows_affected(), 1);
 
     let log = af_core::test_util::trace::Capture::install();

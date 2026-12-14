@@ -1,4 +1,4 @@
--- Admits one message into `loops.inbox` without locking `fleet.fleets`.
+-- Admits one message into `loops.active_turns` without locking `fleet.fleets`.
 -- Rust turns the answer row into 202 / 404 / 409 / 503 (`stage/verdict/`).
 --
 -- $1 new row id · $2 fleet/lane · $3 workspace · $4 producer ·
@@ -21,18 +21,18 @@ WITH fleet_row AS MATERIALIZED (
     FROM fleet.fleets f
     WHERE f.id = $2 AND f.workspace_id = $3
 ),
--- 2. Was this key sent before? Check both hot `loops.inbox` and cold `loops.messages` so
+-- 2. Was this key sent before? Check both hot `loops.active_turns` and cold `loops.done_turns` so
 --    replays after settlement still dedup and cross-fleet / altered-digest replays still refuse 409.
 already_sent AS MATERIALIZED (
     SELECT prev.id, prev.digest, prev.fleet, prev.created_at
     FROM fleet_row
     CROSS JOIN LATERAL (
         SELECT a.id, a.payload_digest AS digest, a.fleet_id AS fleet, a.created_at
-        FROM loops.inbox a
+        FROM loops.active_turns a
         WHERE $5::text IS NOT NULL AND a.producer = $4 AND a.producer_key = $5
         UNION ALL
         SELECT m.id, m.payload_digest AS digest, m.fleet_id AS fleet, m.created_at
-        FROM loops.messages m
+        FROM loops.done_turns m
         WHERE $5::text IS NOT NULL AND m.producer = $4 AND m.producer_key = $5
         LIMIT 1
     ) prev
@@ -41,20 +41,20 @@ earlier_reply AS MATERIALIZED (
     SELECT r.reply_provider, r.reply_address
     FROM (
         SELECT a.reply_provider, a.reply_address
-        FROM loops.inbox a
+        FROM loops.active_turns a
         WHERE $14::uuid IS NOT NULL AND a.id = $14 AND a.workspace_id = $3
           AND a.reply_provider IS NOT NULL
         UNION ALL
         SELECT m.reply_provider, m.reply_address
-        FROM loops.messages m
+        FROM loops.done_turns m
         WHERE $14::uuid IS NOT NULL AND m.id = $14 AND m.workspace_id = $3
           AND m.reply_provider IS NOT NULL
     ) r
     LIMIT 1
 ),
--- 3. Insert into hot `loops.inbox` only when every check passes.
+-- 3. Insert into hot `loops.active_turns` only when every check passes.
 new_message AS (
-    INSERT INTO loops.inbox
+    INSERT INTO loops.active_turns
       (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
        actor, kind, status, request_json,
        reply_provider, reply_address, created_at, updated_at)
@@ -67,7 +67,7 @@ new_message AS (
     WHERE NOT EXISTS (SELECT 1 FROM already_sent)
       AND ($15::text IS NULL OR fleet_row.status = $15::text)
       AND $11::bigint < $10::bigint
-    ON CONFLICT ON CONSTRAINT uq_inbox_thread_id_producer_producer_key
+    ON CONFLICT ON CONSTRAINT uq_active_turns_thread_id_producer_producer_key
     DO UPDATE SET updated_at = EXCLUDED.updated_at
     RETURNING (xmax = 0) AS inserted, id, payload_digest AS digest,
               fleet_id AS fleet, created_at

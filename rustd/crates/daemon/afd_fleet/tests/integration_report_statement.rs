@@ -47,13 +47,15 @@ pub(crate) async fn reported(held: &Held) -> Reported {
 
 /// The seeded turn asks for its answer back on a Slack thread.
 async fn owe_to_slack(held: &Held) {
-    sqlx::query("UPDATE loops.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
-        .bind(&held.turn_id)
-        .bind(afd_connector::Provider::Slack.id())
-        .bind(THREAD)
-        .execute(&mut *held.fixtures.database.acquire().await.expect("producer"))
-        .await
-        .expect("the turn names a destination");
+    sqlx::query(
+        "UPDATE loops.active_turns SET reply_provider = $2, reply_address = $3 WHERE id = $1",
+    )
+    .bind(&held.turn_id)
+    .bind(afd_connector::Provider::Slack.id())
+    .bind(THREAD)
+    .execute(&mut *held.fixtures.database.acquire().await.expect("producer"))
+    .await
+    .expect("the turn names a destination");
 }
 
 async fn scalar(held: &Held, statement: &'static str, id: &Uuid7) -> i64 {
@@ -245,7 +247,7 @@ async fn one_statement_report_replay_returns_stored_outcome() {
     assert_eq!(runtime_lines(&held).await.len(), 1, "one runtime line");
     let deliveries = scalar(
         &held,
-        "SELECT count(*) FROM loops.deliveries WHERE turn_id = $1",
+        "SELECT count(*) FROM loops.done_connector_turns WHERE turn_id = $1",
         &held.turn_id,
     )
     .await;

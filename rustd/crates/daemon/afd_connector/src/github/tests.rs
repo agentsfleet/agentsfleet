@@ -108,13 +108,20 @@ fn the_grant_carries_the_installation_and_claims_it_exclusively() {
             .and_then(|id| id.as_str()),
         Some("99")
     );
-    assert_eq!(
-        landed.handle.get("label").and_then(|label| label.as_str()),
-        Some("acme")
+    assert!(
+        !landed.handle.contains_key("label"),
+        "public account label lives in connector.installs.metadata"
     );
     let install = landed.install.expect("a GitHub grant routes");
     assert_eq!(install.external_account_id, "99");
     assert_eq!(install.claim, InstallClaim::Exclusive);
+    assert_eq!(
+        install
+            .metadata
+            .get("label")
+            .and_then(|label| label.as_str()),
+        Some("acme")
+    );
 }
 
 /// The token is the one field, and an empty one is no token.

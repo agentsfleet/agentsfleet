@@ -157,7 +157,7 @@ When `fire_at` arrives (or a matching early-cancel message arrives first via `ad
 When a parent calls `invoke_subagent`, the daemon opens an independent child row in `loops.threads` and returns `conversation_id` at once.
 The parent can then end its turn and sleep at zero tokens.
 
-When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_msg` into the parent's `loops.inbox`.
+When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_msg` into the parent's `loops.active_turns`.
 That message carries any `share` diff overlay, and the same transaction cancels matching sleep timers.
 If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
 

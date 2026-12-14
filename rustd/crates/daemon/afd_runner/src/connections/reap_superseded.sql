@@ -73,7 +73,7 @@ WITH instant AS MATERIALIZED (
         active_run_id = NULL,
         status = $8,
         run_expires_at = (SELECT checked_at FROM instant) - interval '1 millisecond',
-        ready_at = (SELECT MIN(i.created_at) FROM loops.inbox i WHERE i.thread_id = s.id),
+        ready_at = (SELECT MIN(i.created_at) FROM loops.active_turns i WHERE i.thread_id = s.id),
         updated_at = (SELECT checked_at FROM instant)
     FROM closed_conns c
     JOIN locked_lanes ll ON true

@@ -11,13 +11,19 @@ use serde_json::Value;
 use super::Grants;
 use super::parse::HANDLE_BOT_TOKEN;
 use crate::error::Result;
+use crate::jira;
 use crate::provider::Provider;
 use crate::webhook_reg;
 
 /// Opened connector handle with redacted `Debug` so refresh/access tokens
 /// cannot leak through debug formatting.
+///
+/// Combines the vault credential document with non-secret routing fields
+/// loaded from `connector.installs`.
 pub struct ConnectorHandle {
     raw: Value,
+    external_account_id: Option<String>,
+    metadata: Option<Value>,
 }
 
 impl fmt::Debug for ConnectorHandle {
@@ -27,10 +33,19 @@ impl fmt::Debug for ConnectorHandle {
 }
 
 impl ConnectorHandle {
-    /// Wraps a verified landed grant JSON document.
+    /// Wraps a verified landed grant JSON document alongside optional
+    /// `connector.installs` account identifier and public metadata.
     #[must_use]
-    pub const fn new(raw: Value) -> Self {
-        Self { raw }
+    pub const fn new(
+        raw: Value,
+        external_account_id: Option<String>,
+        metadata: Option<Value>,
+    ) -> Self {
+        Self {
+            raw,
+            external_account_id,
+            metadata,
+        }
     }
 
     /// Underlying JSON value for credential broker minting.
@@ -39,10 +54,23 @@ impl ConnectorHandle {
         &self.raw
     }
 
-    /// Reads a non-empty string metadata field from the handle.
+    /// Reads a non-empty string metadata field, resolving canonical install
+    /// account ids (`cloud_id`, `org_id`) from `external_account_id`, then
+    /// `connector.installs.metadata`, then the raw handle fallback.
     #[must_use]
     pub fn field(&self, key: &str) -> Option<&str> {
-        non_empty_str(&self.raw, key)
+        if matches!(key, jira::HANDLE_CLOUD_ID | webhook_reg::HANDLE_ORG_ID)
+            && let Some(id) = self
+                .external_account_id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+        {
+            return Some(id);
+        }
+        self.metadata
+            .as_ref()
+            .and_then(|meta| non_empty_str(meta, key))
+            .or_else(|| non_empty_str(&self.raw, key))
     }
 
     /// Reads a direct bearer/bot token when the handle carries one (`bot_token`
@@ -67,9 +95,14 @@ impl Grants {
         provider: Provider,
     ) -> Result<Option<ConnectorHandle>> {
         Ok(self
-            .landed_handle(workspace, provider)
+            .landed_handle_with_install(workspace, provider)
             .await?
-            .map(ConnectorHandle::new))
+            .map(|(raw, install)| {
+                let (external_account_id, metadata) = install.map_or((None, None), |row| {
+                    (Some(row.external_account_id), Some(row.metadata))
+                });
+                ConnectorHandle::new(raw, external_account_id, metadata)
+            }))
     }
 
     /// Reads a per-workspace webhook signing secret for `provider`, checking
@@ -121,8 +154,17 @@ mod tests {
 
     #[test]
     fn handle_debug_is_redacted_and_secret_bytes_parse_json_or_plain() {
-        let handle = ConnectorHandle::new(json!({"access_token": "tok-secret"}));
+        let handle = ConnectorHandle::new(
+            json!({"access_token": "tok-secret"}),
+            Some("cloud-42".into()),
+            Some(json!({"site_url": "https://acme.atlassian.net", "label": "Acme"})),
+        );
         assert_eq!(format!("{handle:?}"), "ConnectorHandle(<redacted>)");
+        assert_eq!(handle.field("cloud_id"), Some("cloud-42"));
+        assert_eq!(handle.field("org_id"), Some("cloud-42"));
+        assert_eq!(handle.field("site_url"), Some("https://acme.atlassian.net"));
+        assert_eq!(handle.field("label"), Some("Acme"));
+        assert_eq!(handle.field("access_token"), Some("tok-secret"));
         assert_eq!(
             parse_secret_bytes(br#"{"secret":"abc"}"#)
                 .as_ref()

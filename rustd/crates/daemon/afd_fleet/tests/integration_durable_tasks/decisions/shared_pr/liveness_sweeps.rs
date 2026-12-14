@@ -68,8 +68,8 @@ async fn verify_sweeps_and_runner_delete(case: &Case) {
 async fn age_task(case: &Case, task_id: &af_core::id::Uuid7) {
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
@@ -215,8 +215,8 @@ async fn seed_lapsed_run(
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
     let seq: i64 = sqlx::query_scalar(
         "SELECT COALESCE(GREATEST( \
-             (SELECT max(sequence) FROM loops.inbox WHERE fleet_id = $1), \
-             (SELECT max(sequence) FROM loops.messages WHERE fleet_id = $1) \
+             (SELECT max(sequence) FROM loops.active_turns WHERE fleet_id = $1), \
+             (SELECT max(sequence) FROM loops.done_turns WHERE fleet_id = $1) \
          ), 0) + 1",
     )
     .bind(&case.scope.fleet_id)
@@ -224,7 +224,7 @@ async fn seed_lapsed_run(
     .await
     .expect("next seq");
     sqlx::query(
-        "INSERT INTO loops.inbox \
+        "INSERT INTO loops.active_turns \
          (id, thread_id, fleet_id, workspace_id, sequence, actor, kind, request_json, status, \
           created_at, updated_at) \
          VALUES ($1, $2, $2, $3, $4, 'steer:fixture', 'chat', '{\"message\":\"lapsed\"}', \

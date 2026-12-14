@@ -125,7 +125,7 @@ pub(super) async fn report(
 
 async fn assert_settled(scene: &Scenario, held: &Held, cancelled: bool) -> TestResult {
     let saved: (String, Option<String>) = sqlx::query_as(
-        "SELECT status,failure_reason FROM loops.messages \
+        "SELECT status,failure_reason FROM loops.done_turns \
          WHERE id=$1 AND fleet_id=$2 AND opened_at IS NOT NULL",
     )
     .bind(&held.event)

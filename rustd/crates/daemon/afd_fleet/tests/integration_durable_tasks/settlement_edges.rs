@@ -68,7 +68,7 @@ async fn race_report_mutation(case: &Case, task: &Uuid7, sql: &'static str, at: 
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM loops.inbox WHERE id = $1 FOR UPDATE")
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM loops.active_turns WHERE id = $1 FOR UPDATE")
         .bind(&case.held.turn_id)
         .fetch_one(&mut *tx)
         .await

@@ -169,7 +169,7 @@ while IFS= read -r f; do
     cli/*)
       needs_lint_cli=1 ;;
     .github/actions/*)
-      # wf-action-pin and wf-notify-default read the composite actions.
+      # wf-action-pin reads the composite actions.
       needs_lint_source=1 ;;
     public/*|src/*)
       # The docs-* rules read the published document and public sources.
@@ -201,9 +201,6 @@ while IFS= read -r f; do
       # deploy/baremetal/deploy.sh cites playbook provisioning paths — a
       # broken ref here only fails at deploy time without this gate.
       needs_check_playbooks=1
-      needs_lint_source=1 ;;
-    tests/fixtures/*)
-      # docs-removed-command, an ast-grep rule, reads the fixtures.
       needs_lint_source=1 ;;
   esac
 done <<< "$staged"

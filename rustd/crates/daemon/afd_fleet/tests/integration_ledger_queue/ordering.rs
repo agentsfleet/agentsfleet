@@ -18,7 +18,7 @@ use crate::{rows::Row, seed::seeded_parts, support::Fixtures};
 
 const ORDER: &str = "SELECT assigned.sequence < delayed.sequence \
     AND delayed.created_at < assigned.created_at \
-    FROM loops.inbox assigned, loops.inbox delayed \
+    FROM loops.active_turns assigned, loops.active_turns delayed \
     WHERE assigned.id=$1 AND delayed.id=$2";
 
 // Value: protects=unfinished work survives an older transaction committing later;
@@ -226,8 +226,8 @@ async fn end_run(fixtures: &Fixtures, fleet: &Uuid7, turn: &Uuid7) {
         .await
         .expect("runtime connection");
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
@@ -255,7 +255,7 @@ async fn end_run(fixtures: &Fixtures, fleet: &Uuid7, turn: &Uuid7) {
         "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
              active_run_id = NULL, active_connection_id = NULL, status = 'idle', \
-             ready_at = (SELECT MIN(created_at) FROM loops.inbox WHERE thread_id = loops.threads.id) \
+             ready_at = (SELECT MIN(created_at) FROM loops.active_turns WHERE thread_id = loops.threads.id) \
          WHERE fleet_id = $1",
     )
     .bind(fleet)
@@ -335,7 +335,7 @@ async fn a_send_queued_behind_the_fleet_lock_takes_the_later_sequence() {
         .expect("the waiting send's task")
         .expect("the waiting send admits");
     let later: bool = sqlx::query_scalar(
-        "SELECT w.sequence > s.sequence FROM loops.inbox w, loops.inbox s \
+        "SELECT w.sequence > s.sequence FROM loops.active_turns w, loops.active_turns s \
          WHERE w.id = $1 AND s.id = $2",
     )
     .bind(&behind.stored.id)

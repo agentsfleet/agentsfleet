@@ -117,10 +117,10 @@ async fn covered_through(scene: &Scenario) -> Option<u64> {
 /// summary covering through it replaced.
 async fn covered_messages(scene: &Scenario, sequence: u64) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM loops.inbox \
+        "SELECT request_json->>'message' FROM loops.active_turns \
           WHERE fleet_id = $1 AND sequence <= $2 AND request_json ? 'message' \
          UNION ALL \
-         SELECT request_json->>'message' FROM loops.messages \
+         SELECT request_json->>'message' FROM loops.done_turns \
           WHERE fleet_id = $1 AND sequence <= $2 AND request_json ? 'message'",
     )
     .bind(&scene.fleet)

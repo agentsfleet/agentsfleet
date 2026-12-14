@@ -84,7 +84,7 @@ A trigger describes what can wake the fleet. The turn records what actually happ
 | Field | Where it lives | Values | What it tags |
 |---|---|---|---|
 | `kind` | `fleet.triggers.trigger_type`, one row per trigger | `webhook`, `app_event`, `mention` | How the fleet gets woken, as added with `trigger_add` |
-| `event_type` | `kind` in `loops.inbox` or `loops.messages`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
+| `event_type` | `kind` in `loops.active_turns` or `loops.done_turns`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
 
 A fleet can receive a `chat` turn without a trigger.
 Schedules live separately from triggers and produce `cron` turns.

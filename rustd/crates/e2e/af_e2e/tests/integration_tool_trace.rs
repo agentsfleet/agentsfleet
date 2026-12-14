@@ -55,10 +55,10 @@ pub(crate) fn report_with(run_id: &str, scene: &Scenario, fence: u64, tool_calls
 /// read are NULL exactly when the case passes.
 async fn nullable_column(scene: &Scenario, column: &str) -> Option<String> {
     let statement = AssertSqlSafe(format!(
-        "SELECT NULL::text FROM loops.inbox \
+        "SELECT NULL::text FROM loops.active_turns \
           WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
          UNION ALL \
-         SELECT {column}::text FROM loops.messages \
+         SELECT {column}::text FROM loops.done_turns \
           WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
     ));
     let mut connection = scene.booted.database.acquire().await.expect("a connection");

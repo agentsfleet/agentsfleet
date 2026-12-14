@@ -24,5 +24,5 @@ SELECT h.turn_id, h.fleet_id, h.workspace_id,
                        AND pin.expires_at > statement_timestamp()
                        AND pin.operation_expires_at > statement_timestamp())),
            false) AS due
-FROM page h LEFT JOIN loops.messages a ON a.id = h.turn_id
+FROM page h LEFT JOIN loops.done_turns a ON a.id = h.turn_id
 ORDER BY h.turn_id

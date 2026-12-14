@@ -17,7 +17,7 @@ use super::{CancelTarget, LaneLineage, SubagentRefusal, sql};
 
 const CONTEXT_ROLLUP: &str = "subagent settle rollup";
 
-/// Notice written into the parent lane's `loops.inbox` when a child settles,
+/// Notice written into the parent lane's `loops.active_turns` when a child settles,
 /// escalates a question (`Ending::Waiting`), or fails to boot.
 #[derive(Debug, Clone)]
 pub struct SettleNotice<'a> {
@@ -70,7 +70,7 @@ struct DeliveryRow {
 
 impl Runs {
     /// Atomically delivers a settled/waiting/failed child's `subagent_msg` into
-    /// its parent's `loops.inbox` (cancelling matching `loops.timers` and waking
+    /// its parent's `loops.active_turns` (cancelling matching `loops.timers` and waking
     /// an idle parent under `FOR NO KEY UPDATE`) and rolls `model_nanos` into
     /// any owning root durable task.
     ///

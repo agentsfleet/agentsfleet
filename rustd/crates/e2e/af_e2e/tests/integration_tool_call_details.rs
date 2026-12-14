@@ -83,7 +83,7 @@ pub(crate) async fn rows(scene: &Scenario) -> i64 {
     scalar(
         scene,
         "SELECT count(*) FROM loops.items t \
-         JOIN (SELECT id FROM loops.inbox UNION ALL SELECT id FROM loops.messages) e ON e.id = t.turn_id \
+         JOIN (SELECT id FROM loops.active_turns UNION ALL SELECT id FROM loops.done_turns) e ON e.id = t.turn_id \
          WHERE t.fleet_id = $1 AND e.id = $2",
         None,
     )
@@ -95,7 +95,7 @@ pub(crate) async fn rows_at(scene: &Scenario, fence: u64) -> i64 {
     scalar(
         scene,
         "SELECT count(*) FROM loops.items t \
-         JOIN (SELECT id FROM loops.inbox UNION ALL SELECT id FROM loops.messages) e ON e.id = t.turn_id \
+         JOIN (SELECT id FROM loops.active_turns UNION ALL SELECT id FROM loops.done_turns) e ON e.id = t.turn_id \
          WHERE t.fleet_id = $1 AND e.id = $2 AND t.fencing_token = $3",
         Some(fence),
     )

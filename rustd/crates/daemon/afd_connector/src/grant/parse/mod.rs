@@ -34,8 +34,6 @@ pub(crate) const HANDLE_BOT_TOKEN: &str = "bot_token";
 /// See [`HANDLE_BOT_TOKEN`].
 pub(crate) const HANDLE_BOT_USER_ID: &str = "bot_user_id";
 /// See [`HANDLE_BOT_TOKEN`].
-const HANDLE_TEAM_ID: &str = "team_id";
-/// See [`HANDLE_BOT_TOKEN`].
 const HANDLE_TEAM_NAME: &str = "team_name";
 /// See [`HANDLE_BOT_TOKEN`].
 const HANDLE_SCOPES: &str = "scopes";
@@ -63,18 +61,21 @@ const WIRE_NAME: &str = "name";
 /// they are free to diverge even though they agree today.
 const WIRE_BOT_USER_ID: &str = "bot_user_id";
 
-/// What Slack's install answer routes back to a workspace.
+/// What a provider install answer routes back to a workspace.
 ///
-/// The reverse-routing row: an event arriving from a Slack team has to resolve
-/// to the workspace that installed the app, and the team id is the only handle
-/// the delivery carries.
+/// Carries public non-secret display and routing metadata (`team_name`,
+/// `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`)
+/// kept out of `vault.secrets`.
 #[derive(Debug, Clone)]
 pub struct Install {
     /// The provider's own id for the account — Slack's `team.id`, GitHub's
-    /// installation id.
+    /// installation id, Jira's `cloud_id`, Linear/Zoho `org_id`.
     pub external_account_id: String,
     /// What landing this row does to one another workspace already holds.
     pub claim: InstallClaim,
+    /// Public non-secret metadata stored in `connector.installs.metadata`,
+    /// never sealed into `vault.secrets`.
+    pub metadata: Map<String, Value>,
 }
 
 /// How a routing row treats an account another workspace already routes.
@@ -122,21 +123,22 @@ pub fn slack(body: &Value) -> Option<Grant> {
     let scope = non_empty_str(body, WIRE_SCOPE).unwrap_or_default();
 
     let mut handle = Map::new();
-    handle.insert(HANDLE_INTEGRATION.into(), Provider::Slack.id().into());
     handle.insert(
         HANDLE_BOT_TOKEN.into(),
         non_empty_str(body, WIRE_ACCESS_TOKEN)?.into(),
     );
-    handle.insert(
+
+    let mut metadata = Map::new();
+    metadata.insert(
         HANDLE_BOT_USER_ID.into(),
         non_empty_str(body, WIRE_BOT_USER_ID)?.into(),
     );
-    handle.insert(HANDLE_TEAM_ID.into(), team_id.into());
-    handle.insert(
-        HANDLE_TEAM_NAME.into(),
-        non_empty_str(team, WIRE_NAME).unwrap_or_default().into(),
-    );
-    handle.insert(HANDLE_SCOPES.into(), scope.into());
+    if let Some(team_name) = non_empty_str(team, WIRE_NAME) {
+        metadata.insert(HANDLE_TEAM_NAME.into(), team_name.into());
+    }
+    if !scope.is_empty() {
+        metadata.insert(HANDLE_SCOPES.into(), scope.into());
+    }
 
     Some(Grant {
         external_person_id: body
@@ -148,6 +150,7 @@ pub fn slack(body: &Value) -> Option<Grant> {
         install: Some(Install {
             external_account_id: team_id.to_owned(),
             claim: InstallClaim::Repoint,
+            metadata,
         }),
     })
 }
@@ -171,7 +174,7 @@ struct SlackPerson<'a> {
 pub fn refresh_triple(
     provider: Provider,
     body: &Value,
-    label: &str,
+    label: Option<&str>,
     connected_at: Timestamp,
     extras: Map<String, Value>,
 ) -> Option<Grant> {
@@ -190,13 +193,16 @@ pub fn refresh_triple(
         HANDLE_CONNECTED_AT.into(),
         connected_at.as_millisecond().into(),
     );
-    handle.insert(HANDLE_LABEL.into(), label.into());
+    // Keep `label` out of `vault.secrets` when the caller attaches an install row
+    // (`connector.installs.metadata` holds public display labels); retain it only
+    // as a fallback when no install row exists.
+    if let Some(label) = label.filter(|value| !value.is_empty()) {
+        handle.insert(HANDLE_LABEL.into(), label.into());
+    }
 
     Some(Grant {
         external_person_id: None,
         handle,
-        // No inbound events, so nothing to route back: these three are asked
-        // questions by a fleet and never wake one.
         install: None,
     })
 }
