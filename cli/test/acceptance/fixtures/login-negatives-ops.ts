@@ -16,8 +16,7 @@
 import fs from "node:fs/promises";
 
 // `credentials.json` is the on-disk auth record `Credentials.saveAccessToken`
-// writes; the device-flow + direct-token + piped-stdin paths all funnel
-// through it. Mirrors the filename `lifecycle-after-login.spec.ts` reads.
+// writes; the browser and device flows both save through it. Mirrors the filename `lifecycle-after-login.spec.ts` reads.
 export const CREDENTIALS_FILENAME = "credentials.json";
 
 // `logout` clears credentials by overwriting the record with a null token
