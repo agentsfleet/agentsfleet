@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 
-import { accountsPortalOrigin, createSignInTicket, dropScopes, provisionUser } from "./clerk-admin.ts";
-import { IS_TEST_FIXTURE_METADATA_KEY } from "./constants.ts";
+import { accountsPortalOrigin, attachJwt, createSignInTicket, dropScopes, provisionUser } from "./clerk-admin.ts";
+import { ACCEPTANCE_TARGET_ENV, IS_TEST_FIXTURE_METADATA_KEY } from "./constants.ts";
 
 // The harness checks that guard something outside the harness: a real
 // dev-tenant user the suite does not own, another fixture's platform
@@ -140,6 +140,33 @@ describe("Clerk replies that do not decode", () => {
     const caught = await createSignInTicket(CLERK_SECRET, EXISTING_USER_ID).then(() => null, (error: unknown) => error);
     expect(String(caught)).toContain("Clerk returned a sign-in token without its ticket");
     expect(String(caught)).not.toContain(TICKET_ELSEWHERE);
+  });
+
+  it("names a session token without its jwt, keeps the body out and revokes the session", async () => {
+    const target = process.env[ACCEPTANCE_TARGET_ENV];
+    // With no acceptance target the tenant bootstrap is a no-op (bootstrap.ts), so only Clerk is asked.
+    delete process.env[ACCEPTANCE_TARGET_ENV];
+    const owned = {
+      id: EXISTING_USER_ID,
+      public_metadata: { [IS_TEST_FIXTURE_METADATA_KEY]: true, owner: "acceptance-e2e-suite", tenant_id: "tenant-fixture" },
+    };
+    installFetch(({ url }) => {
+      const path = new URL(url).pathname.replace(/^\/v1/, "");
+      if (path === "/users") return jsonResponse([owned]);
+      if (path === `/users/${EXISTING_USER_ID}`) return jsonResponse(owned);
+      if (path === "/sessions") return jsonResponse({ id: "sess_minted" });
+      if (path.startsWith("/sessions/sess_minted/tokens")) return jsonResponse({ token_value: TICKET_ELSEWHERE });
+      return jsonResponse({});
+    });
+    try {
+      const caught = await attachJwt(CLERK_SECRET, { email: FIXTURE_EMAIL }).then(() => null, (error: unknown) => error);
+      expect(String(caught)).toContain("Clerk returned a session token without its jwt");
+      expect(String(caught)).not.toContain(TICKET_ELSEWHERE);
+      expect(requests.map((request) => new URL(request.url).pathname)).toContain("/v1/sessions/sess_minted/revoke");
+    } finally {
+      if (target === undefined) delete process.env[ACCEPTANCE_TARGET_ENV];
+      else process.env[ACCEPTANCE_TARGET_ENV] = target;
+    }
   });
 
   it("names a domain list without its data", async () => {

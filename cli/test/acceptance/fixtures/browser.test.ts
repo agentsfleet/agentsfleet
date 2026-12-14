@@ -310,6 +310,14 @@ describe("signInOnPortal", () => {
     expect(timeout.stack ?? "").not.toContain(TICKET);
   });
 
+  it("redacts an error that is its own cause once, without recursing forever", async () => {
+    installClerk();
+    const failure = new Error(`page.goto: net::ERR_ABORTED at ${TICKETED_PORTAL_SIGN_IN}`);
+    failure.cause = failure;
+    expect(await errorOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, () => Promise.reject(failure)))).toBe(failure);
+    expect(failure.message).not.toContain(TICKET);
+  });
+
   it("keeps the ticket out of each member of an aggregate the approval rejects with", async () => {
     installClerk();
     const member = new Error(`page.goto: net::ERR_ABORTED at ${TICKETED_PORTAL_SIGN_IN}`);
