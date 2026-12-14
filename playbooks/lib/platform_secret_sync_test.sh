@@ -46,6 +46,10 @@ case "$ref" in
     # The OpenRouter key lives in item `openrouter-api-token`; no `openrouter` item exists.
     exit 1
     ;;
+  */anthropic/credential)
+    # The Anthropic key lives in item `agentsfleet-anthropic-api-token`; no `anthropic` item exists.
+    exit 1
+    ;;
   *)
     printf 'provider-secret-sentinel\n'
     ;;
@@ -118,7 +122,7 @@ case "$bag_name" in
   zoho-app | jira-app | notion-mcp-app | sentry-mcp-app) expected='["client_id","client_secret"]' ;;
   approval-signing) expected='["webhook_secret"]' ;;
   typesafe | parallel | exa | memory-openai | posthog-analytics) expected='["api_key"]' ;;
-  blazeinfer | openrouter) expected='["api_key","provider"]' ;;
+  blazeinfer | openrouter | anthropic) expected='["api_key","provider"]' ;;
   cloudflare-r2) expected='["access_key_id","secret_access_key"]' ;;
   *) expected="" ;;
 esac
@@ -206,7 +210,7 @@ test_replaces_existing_bag_in_one_put() {
 test_maps_every_provider_field_name() {
   local name="maps every provider field name"
   local secret_name output status
-  local -a secret_names=(slack-app zoho-app jira-app linear-app notion-mcp-app sentry-mcp-app memory-openai posthog-analytics approval-signing typesafe cloudflare-r2 parallel exa blazeinfer openrouter)
+  local -a secret_names=(slack-app zoho-app jira-app linear-app notion-mcp-app sentry-mcp-app memory-openai posthog-analytics approval-signing typesafe cloudflare-r2 parallel exa blazeinfer openrouter anthropic)
   for secret_name in "${secret_names[@]}"; do
     : >"$work_dir/calls"
     status=0
@@ -319,7 +323,7 @@ test_all_target_syncs_every_bag_and_fails_closed() {
   local expected_bags=(
     github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app
     smtp-relay memory-openai posthog-analytics approval-signing typesafe
-    cloudflare-r2 parallel exa blazeinfer openrouter
+    cloudflare-r2 parallel exa blazeinfer openrouter anthropic
   )
   if [ "$status" -ne 0 ]; then bad "$name" "all target failed unexpectedly: $output"; return; fi
   for bag in "${expected_bags[@]}"; do
