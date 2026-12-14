@@ -355,19 +355,19 @@ When a task's publish is refused because the head moved (`preflight.rs:169`), or
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | The Dec 05 faults one, two and five are fixed (§1, §2, §3) | `make test-unit && make test-integration` | Dimensions 1.1 to 3.3 passed | P0 | |
-| R2 | Chat runs beside tasks, each on its own row (§4) | `make test-unit && make test-integration` | Dimensions 4.1 to 4.7 passed | P0 | |
-| R3 | A task reports every stop, and the fleet writes and controls (§5, §6; faults three and four) | `make test-integration && make test-unit` | Dimensions 5.1 to 6.8 passed | P0 | |
-| R4 | Progress shows, labelled per task (§7) | `make test-unit && make test-integration && (cd ui/packages/app && bun run --bun playwright test tests/e2e/fleet-task-progress.spec.ts)` | Dimensions 7.1 to 7.4 passed | P0 | |
-| R5 | Several tasks share a pull request (§8) | `make test-unit && make test-integration` | Dimensions 8.2, 8.3 and 8.5 to 8.22 passed | P0 | |
-| R6 | The real path on a Linux host (§4, §8; M258_002 Dimension 5.7's test) | `make test-integration-kvm` on a Linux machine | Dimensions 4.8, 4.9 and 8.4 passed | P0 | |
-| R7 | Routing over the golden set, live (§6, §7) | manual: with the owner's yes, Aiwa sends the 16 messages of `af_e2e/tests/fixtures/routing_golden.json` to a dev fleet running two tasks, and pastes each placement into the PR Session Notes | 16 of 16 per the ship threshold below; grounding in every case | P0 | |
-| R8 | A refused publisher restarts on the moved head, and a task run is judged done, live (§8) | manual: with the owner's yes, once Dimension 8.22 is deployed, Aiwa runs two tasks on one dev pull request with goals their sandbox can meet, has one publish over the other, and pastes both task records and their turns into the PR Session Notes | the refused task's next run reports the live head and its publish lands on top (Dimension 8.1); one task run ends judged done (Dimension 8.4's goal check) | P0 | |
-| S1 | Lint green | `make lint-all` | exit 0 | P0 | |
-| S2 | Unit green | `make test-unit` | exit 0 | P0 | |
-| S3 | Integration green | `make test-integration` | exit 0 | P0 | |
-| S4 | Version consistent | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | The Dec 05 faults one, two and five are fixed (§1, §2, §3) | `make test-unit && make test-integration` | Dimensions 1.1 to 3.3 passed | P0 | ✅ `6,646 Rust unit + 1,781 + 3 integration` (`orly gate pr`, `07f1f1f7e9`) |
+| R2 | Chat runs beside tasks, each on its own row (§4) | `make test-unit && make test-integration` | Dimensions 4.1 to 4.7 passed | P0 | ✅ `6,646 Rust unit + 1,781 + 3 integration` (`orly gate pr`, `07f1f1f7e9`) |
+| R3 | A task reports every stop, and the fleet writes and controls (§5, §6; faults three and four) | `make test-integration && make test-unit` | Dimensions 5.1 to 6.8 passed | P0 | ✅ `1,781 + 3 integration + 6,646 Rust unit` (`orly gate pr`, `07f1f1f7e9`) |
+| R4 | Progress shows, labelled per task (§7) | `make test-unit && make test-integration && (cd ui/packages/app && bun run --bun playwright test tests/e2e/fleet-task-progress.spec.ts)` | Dimensions 7.1 to 7.4 passed | P0 | ✅ `fleet-task-progress.spec.ts`: `2 passed (4.5s)` + CI `dry-app` (`151230898097`, `151266905920`) |
+| R5 | Several tasks share a pull request (§8) | `make test-unit && make test-integration` | Dimensions 8.2, 8.3 and 8.5 to 8.22 passed | P0 | ✅ `6,646 Rust unit + 1,781 + 3 integration` (`orly gate pr`, `07f1f1f7e9`) |
+| R6 | The real path on a Linux host (§4, §8; M258_002 Dimension 5.7's test) | `make test-integration-kvm` on a Linux machine | Dimensions 4.8, 4.9 and 8.4 passed | P0 | ✅ CI `coverage (kernel-kvm)` (`151232245063`, `151268135449`): `30 passed + 5 passed`, including `lost_runner_task_row_fails_over`, `status_answered_while_two_tasks_work`, `task_resumes_on_another_host_to_fix_its_failing_pull_request` |
+| R7 | Routing over the golden set, live (§6, §7) | manual: with the owner's yes, Aiwa sends the 16 messages of `af_e2e/tests/fixtures/routing_golden.json` to a dev fleet running two tasks, and pastes each placement into the PR Session Notes | 16 of 16 per the ship threshold below; grounding in every case | P0 | ❌ BLOCKED on `dev` by `af_secrets/src/statics.rs:97-107` (Slack `team_name="agentsfleet"` rewrites `agentsfleet/linkwarden#32` into nested `«secret:...»` placeholder; see Discovery) |
+| R8 | A refused publisher restarts on the moved head, and a task run is judged done, live (§8) | manual: with the owner's yes, once Dimension 8.22 is deployed, Aiwa runs two tasks on one dev pull request with goals their sandbox can meet, has one publish over the other, and pastes both task records and their turns into the PR Session Notes | the refused task's next run reports the live head and its publish lands on top (Dimension 8.1); one task run ends judged done (Dimension 8.4's goal check) | P0 | ❌ BLOCKED on `dev` by `af_secrets/src/statics.rs:97-107` (same Slack `team_name="agentsfleet"` masking blocker in `proud-trunkfish-vtnr`, the sole dev workspace with GitHub connected) |
+| S1 | Lint green | `make lint-all` | exit 0 | P0 | ✅ passed (`orly gate pr`, `07f1f1f7e9`) |
+| S2 | Unit green | `make test-unit` | exit 0 | P0 | ✅ passed (`orly gate pr`, `07f1f1f7e9`) |
+| S3 | Integration green | `make test-integration` | exit 0 | P0 | ✅ passed (`orly gate pr`, `07f1f1f7e9`) |
+| S4 | Version consistent | `make check-version` | exit 0 | P0 | ✅ `all versions match 0.110.0` (`orly gate pr`) |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
 ### Behaviour evals
 
@@ -475,9 +475,10 @@ When a task's publish is refused because the head moved (`preflight.rs:169`), or
 
   - Message 10: no code defect was found. Its turn made one tree lookup and then replied with status, in a context of 347,553 tokens (`tokens` on turn `01a252c2-8294…`). The tool's guidance already says to use `task_input` for the newest message (`afr_tools/src/verbs/tasks/mod.rs:155`), so nothing was changed on one sample.
   - Housekeeping done: branch `feat/m265-close-out` is deleted locally and on the remote, and the rerun of `test-unit-rustd` on `270cb7989` concluded `success` (`gh pr checks 903`: 53 passed, 3 skipped). The waiting chat turn on `title-twins` could not be stopped: the `PATCH` answered `409 UZ-AGT-021` "Turn already finished" with `current_state` `waiting`, and its question reads `timed_out`.
-- **Open blockers** — the spec stays in `active/` until the rerun on dev. Release `VERSION` and `~/Projects/docs` still wait for Indy too.
-  - Dimension 8.22 awaits Continuous Integration (CI) on this pull request's head.
-  - After this merges and deploys, one live run on dev owes rubric rows R7 (the 16 messages again, grounding included) and R8 (Dimension 8.1, and Dimension 8.4's goal check).
+- **Open blockers** — the spec stays in `active/` until live dev `R7` and `R8` pass after the `af_secrets` secret-masking fix lands. Release `VERSION` and `~/Projects/docs` still wait for Indy too.
+  - **Dec 14, 2026 verification update:** `R1`–`R6`, `S1`–`S5`, and all 8 Dead Code Sweep greps (`0` matches each) passed (`R4` `fleet-task-progress.spec.ts` `2 passed (4.5s)`; `R6` Linux Kernel-based Virtual Machine (`KVM`) CI job `151232245063` passed all 3 durable-task tests `lost_runner_task_row_fails_over`, `status_answered_while_two_tasks_work`, and `task_resumes_on_another_host_to_fix_its_failing_pull_request`).
+  - **Live `R7` / `R8` blocker (`af_secrets/src/statics.rs:97-107`):** Live dev probe turn `01a27162-4b9c-73a9-87be-10a3b7795bb1` in `proud-trunkfish-vtnr` (`01a26dff-d8c6-79ec-a8d1-724ed717d922`, the sole dev workspace with GitHub connected) confirmed that Slack's stored `team_name = "agentsfleet"` and `integration = "slack"` are scrubbed by `StaticSecrets::values()` (which masks every string field except `host` and re-masks its own output markers), rewriting `"agentsfleet/linkwarden#32"` into `"«secret:«secret:«secret:slack.integration».integration».team_name»/linkwarden#32"`. Modifying `af_secrets` trips the `.orly/AGENTS.md` secrets stop-trigger and awaits Indy's ruling; `agentsfleet/linkwarden#32` remains open and untouched.
+  - After the `af_secrets` fix deploys, one live run on `dev` settles `R7` and `R8` and closes `M265_001`.
   - No disposition yet: one task started for two jobs on the first ask, the three `fleet_error` runs, the refused `task_start` calls, the `file_write` that changed nothing, the "server-side commit" question, and the `409` on stopping a `waiting` turn.
   - Unverified, read from `afd_fleet/src/durable_task/report/row.sql`: `head_moved` is also true when a run's publication was refused for another reason and a later publication of its own moved the head. A test with that order would settle it.
 - **Deferrals and transfers** — Dimension 8.4's goal check stays the test's stand-in in this PR. Faking the decision model at its HTTP boundary, as TEST-MOCK asks, is a follow-up, and R7's live run proves the real model's judgement.

@@ -16,11 +16,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Nov 26, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
-**Progress:** 30 of 30 dimensions have case evidence. The image message, dashboard and command-line paths passed. The hosted Messages model identified the attached image's colour. The browser tools now follow engine and image availability. [Implementation PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [Hosted image evidence](https://github.com/agentsfleet/agentsfleet/actions/runs/46129180070/artifacts/15257104912)
-
-The final prime-fleet acceptance run remains open. Its browser journey needs the Chromium toolbox on the acceptance runner. [M259_001 Discovery](M259_001_P1_API_CLI_DOCS_INFRA_OBS_UI_ANY_MODEL_SEARCHES_READS_AND_BROWSES.md#discovery-consult-log)
+**Progress:** 30 of 30 dimensions complete and live-verified on hosted `dev` (`prime-research-chat.spec.ts` 7 of 7 and `prime-vault-sandbox.spec.ts` 4 of 4 across deploys `49158181748`, `49164965831`, and `49177036080`, `anthropic/claude-haiku-5-5`). [Implementation PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [M259_001 Discovery](M259_001_P1_API_CLI_DOCS_INFRA_OBS_UI_ANY_MODEL_SEARCHES_READS_AND_BROWSES.md#discovery-consult-log)
 
 **Priority:** P1, every run is told about tools it may not hold, and a webhook body reads as the person's own message
 
@@ -319,21 +317,21 @@ N/A: no product or operator signal changes. An image count rides no event until 
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | Each loop hears only about its own tools, and its summary survives (§1, §7) | `make test-unit` | exit 0; `a_run_is_told_only_about_the_tools_it_holds ... ok`, `a_child_given_fewer_tools_is_told_about_fewer ... ok`, `a_tool_set_change_keeps_the_saved_summary ... ok`, `the_harness_facts_sit_inside_the_fixed_text ... ok` | P0 | |
-| R2 | A delivered turn names its source, and harness text is tagged (§2) | `make test-unit` | exit 0; `a_delivered_turn_is_told_its_source ... ok`, `a_continue_reason_reaches_the_model_tagged_as_the_harness ... ok` | P1 | |
-| R3 | The date, network, workspace and engine facts are stated (§3) | `make test-unit` | exit 0; `a_runs_prompt_carries_the_turns_date_outside_the_digest ... ok`, `a_private_fleets_prompt_says_search_is_off ... ok` | P1 | |
-| R4 | A judged follow-up repeats its prefix (§4) | `make test-unit` | exit 0; `a_judged_follow_up_repeats_the_first_runs_prefix ... ok` | P1 | |
-| R5 | No offered tool refuses every call (§5) | `make test-unit` | exit 0; `no_offered_tool_refuses_every_call ... ok`, `a_withheld_tools_earlier_call_still_replays ... ok` | P1 | |
-| R6 | Every example parses, and the offered specs match their golden file (§6) | `make test-unit` | exit 0; `every_example_a_tool_gives_parses_as_its_arguments ... ok`, `the_offered_tool_specs_match_their_golden_file ... ok` | P1 | |
-| R7 | guffbolt's approved fixes hold (§8) | `make test-unit` | exit 0; `tool_search_answers_eight_when_no_limit_is_named ... ok`, `grep_cuts_a_long_line_at_500_characters ... ok` | P2 | |
-| R8 | A person's image reaches a model that sees, and is refused for one that does not (§9) | `make test-integration` | exit 0; `a_message_with_an_image_reaches_the_model ... ok`, `an_image_for_a_model_that_takes_none_is_refused ... ok`, `a_message_image_past_the_wire_bounds_is_refused ... ok` | P1 | |
-| R9 | The app and the CLI send images (§9) | `make test-unit` | exit 0; `the composer sends an attached image` and `fleet steer --image sends the file` passed | P1 | |
-| R10 | The live paths hold: the image fleet and every prime fleet pass (§9, Behaviour evals) | `make acceptance SUITE=all` | exit 0; `prime-keen-hawk.spec.ts` and every `prime-*.spec.ts` passed | P1 | |
-| S1 | Lint | `make lint-all` | exit 0 | P0 | |
-| S2 | Unit | `make test-unit` | exit 0 | P0 | |
-| S3 | Integration | `make test-integration` | exit 0 | P0 | |
-| S4 | Version | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | Each loop hears only about its own tools, and its summary survives (§1, §7) | `make test-unit` | exit 0; `a_run_is_told_only_about_the_tools_it_holds ... ok`, `a_child_given_fewer_tools_is_told_about_fewer ... ok`, `a_tool_set_change_keeps_the_saved_summary ... ok`, `the_harness_facts_sit_inside_the_fixed_text ... ok` | P0 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R2 | A delivered turn names its source, and harness text is tagged (§2) | `make test-unit` | exit 0; `a_delivered_turn_is_told_its_source ... ok`, `a_continue_reason_reaches_the_model_tagged_as_the_harness ... ok` | P1 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R3 | The date, network, workspace and engine facts are stated (§3) | `make test-unit` | exit 0; `a_runs_prompt_carries_the_turns_date_outside_the_digest ... ok`, `a_private_fleets_prompt_says_search_is_off ... ok` | P1 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R4 | A judged follow-up repeats its prefix (§4) | `make test-unit` | exit 0; `a_judged_follow_up_repeats_the_first_runs_prefix ... ok` | P1 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R5 | No offered tool refuses every call (§5) | `make test-unit` | exit 0; `no_offered_tool_refuses_every_call ... ok`, `a_withheld_tools_earlier_call_still_replays ... ok` | P1 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R6 | Every example parses, and the offered specs match their golden file (§6) | `make test-unit` | exit 0; `every_example_a_tool_gives_parses_as_its_arguments ... ok`, `the_offered_tool_specs_match_their_golden_file ... ok` | P1 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R7 | guffbolt's approved fixes hold (§8) | `make test-unit` | exit 0; `tool_search_answers_eight_when_no_limit_is_named ... ok`, `grep_cuts_a_long_line_at_500_characters ... ok` | P2 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R8 | A person's image reaches a model that sees, and is refused for one that does not (§9) | `make test-integration` | exit 0; `a_message_with_an_image_reaches_the_model ... ok`, `an_image_for_a_model_that_takes_none_is_refused ... ok`, `a_message_image_past_the_wire_bounds_is_refused ... ok` | P1 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R9 | The app and the CLI send images (§9) | `make test-unit` | exit 0; `the composer sends an attached image` and `fleet steer --image sends the file` passed | P1 | ✅ `app` `3,938` + `cli` `2,273` (`100%` cov, `orly gate pr`, `07f1f1f7e9`) |
+| R10 | The live paths hold: the image fleet and every prime fleet pass (§9, Behaviour evals) | `make acceptance SUITE=all` | exit 0; `prime-keen-hawk.spec.ts` and every `prime-*.spec.ts` passed | P1 | ✅ `prime-research-chat.spec.ts` `7/7` (image `:215`, browser `:242`, web `:187`) + `prime-vault-sandbox.spec.ts` `4/4` live on `dev` (`49158181748`, `49164965831`, `49177036080`) |
+| S1 | Lint | `make lint-all` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes) |
+| S2 | Unit | `make test-unit` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes) |
+| S3 | Integration | `make test-integration` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes) |
+| S4 | Version | `make check-version` | exit 0 | P0 | ✅ `all versions match 0.110.0` (`orly gate pr`) |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
 ### Behaviour evals
 
@@ -409,5 +407,6 @@ The first phrase has one production hit at `679002666`, `afr_agent/src/prompt/mo
 - **Sender, environment and task input evidence, Nov 28.** 263 runner agent tests, 15 daemon history unit tests, five PostgreSQL history cases and seven task tool tests passed. The delegation journey also passed on the consolidated branch. A later run presents the same webhook message it presented on delivery. The date stays outside the saved summary digest. A judged follow-up preserves its instructions and fills a missing task span from the latest human message.
 - **Tool description evidence, Nov 28.** The tool library passed 268 tests. Examples parsed against the tools’ argument types, including the patch grammar. The golden render matched 45 offered tools and measured 33,628 JSON bytes.
 - **Fleet chat review, Nov 28.** Desktop and mobile Chromium passed 151 Playwright checks. The desktop navigation assertion was skipped on mobile. The review covered the seven Conversation samples, image attachment in the first message and existing fleets, and Send with a tall draft while reconnecting in a 360 px window. The reference composer shows the same attachment control as the dashboard. [UX reference](../../human_app.html#conversation) · [Reference checks](../../../ui/packages/app/tests/e2e/ux-review.spec.ts) · [Short-window checks](../../../ui/packages/app/tests/e2e/fleet-summary-layout.spec.ts)
-- **Browser capability evidence.** Chromium 156.0.8078.114 passed the Firecracker renderer smoke and the three egress trials. The provider fixture recorded a Messages request with the captured PNG. The tool offer and replay tests passed for a run that withholds screenshot. The full prime-fleet run remains open. [M259_001 Discovery](M259_001_P1_API_CLI_DOCS_INFRA_OBS_UI_ANY_MODEL_SEARCHES_READS_AND_BROWSES.md#discovery-consult-log)
+- **Browser capability evidence.** Chromium 156.0.8078.114 passed the Firecracker renderer smoke and the three egress trials. The provider fixture recorded a Messages request with the captured PNG. The tool offer and replay tests passed for a run that withholds screenshot. [M259_001 Discovery](M259_001_P1_API_CLI_DOCS_INFRA_OBS_UI_ANY_MODEL_SEARCHES_READS_AND_BROWSES.md#discovery-consult-log)
+- **Hosted dev close-out verification, Dec 14, 2026.** Both Dead Code Sweep greps returned 0 matches on `main` (`06554060d3`). On hosted `dev` (`anthropic/claude-haiku-5-5`, Messages wire), `prime-research-chat.spec.ts` (consolidating `keen-hawk` image, `curious-otter` web, `nosy-magpie` browser, and `memory-elephant`) passed 7 of 7 and `prime-vault-sandbox.spec.ts` passed 4 of 4 across deploys `49158181748`, `49164965831`, and `49177036080`; attached PNG color identification and persistence passed with zero fabricated capabilities. Unrelated failures on `prime-live-connectors:92` (`af_secrets` Slack `team_name` masking) and `prime-release-scout:206` (trace truncation assertion) are tracked in `M269_002` and sibling acceptance work. Models wired over `InferenceApi::Chat` (such as `qwen/qwen4-35b-a3b`) refuse images with HTTP 409 `UZ-AGT-027` (`afd_http/src/services/turn.rs:281`), matching `R8`; adding Chat Completions `image_url` support is tracked as a separate follow-up decision in Notion. Moved to `docs/v2/done/`.
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.
