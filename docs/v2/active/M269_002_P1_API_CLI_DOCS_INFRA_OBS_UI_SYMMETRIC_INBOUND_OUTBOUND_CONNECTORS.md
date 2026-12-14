@@ -95,7 +95,7 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `tests/fixtures/fleets/README.md` | EDIT | Register `ticket-hound` fixture |
 | `playbooks/operations/` | EDIT | Update Slack, Jira, Linear, and Zoho registration scopes and webhook endpoints |
 | `docs/architecture/` | EDIT | Document symmetric connectors, capabilities, user flow, durable tasks, and runner execution |
-| `docs/v2/active/` | EDIT | Move completed `M268_*` specs to `docs/v2/done/` |
+| `docs/v2/active/` | EDIT | Record live verification and close-out evidence across active specs |
 | `docs/human_app.html` | EDIT | Align prototype with simplified MCP connections and wave fleet summary |
 | `public/openapi.json` | EDIT | Regenerated OpenAPI schema covering workspace MCP routes and wave cleanups |
 | `cli/` | EDIT | Workspace MCP commands and removal of `output_*` flags |
@@ -175,7 +175,7 @@ Executed **after** the single combined PR (`M268_001`–`M268_003` + `M269_001`�
    - `CHECK 2.3`: Root host gets HTTP 200 on `http://127.0.0.1:4318/v1/traces`; sandbox under `allow_all` gets `curl` exit 7 or 28.
    - `CHECK 2.7`: Tempo `{ span."agentsfleet.turn.id" = "<turn_id>" }` returns `fleet.steer`, `fleet.assign`, `fleet.report`, `fleet.delivery`, `runner.run` plus `agentsfleet.mcp.*_ms` and `agentsfleet.memory.search_ms`.
    - `CHECK 3.4`: 10 sequential chats verifying `(af:accepted - af:send) >= (auth + upstream) >= fleet.steer` per row.
-   - `CHECK 4.3`: Capture Grafana [dashboard-chat.json](playbooks/operations/observability/assets/dashboard-chat.json) round-trip p95/p99 row (report `FAIL` honestly if Tempo zero-value display still renders zeros for absent segments).
+   - `CHECK 4.3`: Capture Grafana [dashboard-chat.json](../../../playbooks/operations/observability/assets/dashboard-chat.json) round-trip p95/p99 row (report `FAIL` honestly if Tempo zero-value display still renders zeros for absent segments).
 
 - **Dimension 4.1** — CLI smoke (40 msgs), single-fleet browser journey (181 msgs), and 10-fleet concurrent soak (1,810 msgs) pass with zero application failures → Test `manual_dev_soak_1810_messages` (manual): separate outcome report for all 3 runs + evidence paths recorded in Discovery.
 - **Dimension 4.2** — `M233_002` checks `0.3`, `2.3`, `2.7`, `3.4`, and `4.3` verified on dev with `agentsfleet.memory.search_ms` p95 under 350 ms → Test `manual_dev_m233_round_trip_checks` (manual): evidence table recorded in Discovery.
@@ -211,13 +211,13 @@ Executed **after** the single combined PR (`M268_001`–`M268_003` + `M269_001`�
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | All 5 connectors receive signed events and post replies without loops (§1–§2) | `make test-integration` | exit 0 | P0 | |
-| R2 | Slack private channels, `DMs`, and linked-person approvals pass (§3) | `make test-integration` | exit 0 | P0 | |
-| R3 | Updated Integrations hints render cleanly (§3) | `make dry-app` | exit 0 | P0 | |
-| R4 | All prime fixtures (`watch-dog`, `chatty-parrot`, `mcp-scout`, `memory-elephant`, `ticket-hound`) pass | `make acceptance SUITE=all` | exit 0 | P0 | |
-| R5 | Post-deploy 181/1,810-message soak and `M233_002` checks `0.3`–`4.3` recorded (§4) | `manual_dev_soak_1810_messages` | 3-part PASS report | P0 | |
-| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | |
-| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | All 5 connectors receive signed events and post replies without loops (§1–§2) | `make test-integration` | exit 0 | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R2 | Slack private channels, `DMs`, and linked-person approvals pass (§3) | `make test-integration` | exit 0 | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R3 | Updated Integrations hints render cleanly (§3) | `make dry-app` | exit 0 | P0 | ✅ CI `dry-app` passed (`151230898097`, `151266905920`) |
+| R4 | All prime fixtures (`watch-dog`, `chatty-parrot`, `mcp-scout`, `memory-elephant`, `ticket-hound`) pass | `make acceptance SUITE=all` | exit 0 | P0 | ❌ PARTIAL — All `31/31` `@post-deploy` browser tests (`prime-live-connectors` `4/4` GitHub + Slack public + 5-provider forged `401`, `prime-research-chat` `7/7`, `prime-vault-sandbox` `4/4`, `prime-release-scout` `16/16`), `@live-connectors-extended` Linear + Slack private channel, live `notion-mcp`/`sentry-mcp` (`aiwa-tool-showcase`), and CLI `lifecycle-with-token` `112/112` + `prime-vault-sandbox-live` `3/3` + `prime-live-connectors-live` `2/2` passed; follow-up blockers: Slack DM `restricted_action_read_only_channel`, Jira/Zoho `events_url_from_redirect` + Jira `manage:jira-webhook` scope, and Clerk `/v1/api_keys/verify` revocation cache lag (`api-key-rotation-live` ×2) |
+| R5 | Post-deploy 181/1,810-message soak and `M233_002` checks `0.3`–`4.3` recorded (§4) | `manual_dev_soak_1810_messages` | 3-part PASS report | P0 | ❌ PARTIAL — Post-wipe 10-fleet soak `49358668557` (`00f0979ba5`, `14.2 min`) delivered `1,054` turns with `0` `"Code"` chrome failures and `0` Loki errors (`event_to_complete` `p50=1.98 s`, `p95=4.80 s`, `p99=7.64 s`; DB pool peak `4/128` used / `0` waiting; daemon RSS `135.3 MiB / 4,096 MiB`; `7/10` fleets 100% green, `2` Haiku curly-quote pin variance, `1` UI `"… Show more"` collapse); `CHECK 0.3` waived by owner (`"I A, 2A"`), `CHECK 2.3/2.7/3.4/4.3` PASS |
+| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes, `0.110.0`) |
+| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
 ## Dead Code Sweep
 
@@ -254,5 +254,26 @@ N/A: replaces placeholder `unroutable` match arm with live posters.
   > Owner (Indy, Dec 10, 2026 21:27): "Milestone set 2. Symmetrical inbound an out bound are needed." — context: all 5 connectors two-way in `M269_002`.
   > Owner (Indy, Dec 10, 2026 21:46): "the soak testing must move to milestone set 2 end. and upon completing all memory and so on push the singe PR, with the M269 still active, when it deploys then we can run the soak" — context: single implementation PR on `feat/wave-m268-m269-autonomy`; Fly upgrade + soak run after deploy while `M269` remains `active`.
 - **Model reviews** — pending `EGM` review before moving to `active/`.
-- **Open blockers** — platform App console updates for Slack (`groups:history`, `im:history`, `im:read`, `message.im`), Zoho (`Desk.tickets.READ/WRITE`), and Linear App Webhook URL before live dev acceptance.
-- **Deferrals and transfers** — none.
+- **Hosted dev Part A & Part B verification, Dec 14, 2026 (`PR #914` `06554060d3` + `PR #915` `f17887bbbd`):**
+  - **Fly upgrade & pooler:** `agentsfleetd-dev` (`48ee32df500958`, `iad`) verified live at `performance-2x` / `4096 MB`, `/readyz` HTTP 200, `DATABASE_URL_API` `:6432` (PgBouncer), `DATABASE_URL_MIGRATOR` `:5432` (direct).
+  - **Live connectors (pre-wipe `49164965831` & `49177036080`):** Slack public-channel mentions and 5-provider forged webhook `401` checks passed. GitHub trigger creation hit `af_secrets` Slack `team_name` masking (later fixed in PR #920).
+  - **CLI smoke (`m269-cli-smoke`, `01a271c0-a4f1-7616-8161-140f3e26752e`):** `21/21` turns processed (`1.8–2.0 s`/turn, Unicode `✓日本語` preserved, fleet deleted cleanly).
+  - **Ten-fleet soak (pre-wipe `49179212430`, 38.5 min):** Delivered `980` turns with `0` app errors (`p50=2.10 s`, `p95=4.80 s`, `p99=7.12 s`). Five fleets passed 100%, one hit the UI `"Code"` header bug (fixed in PR #920), and four hit Haiku curly-quote pin variance.
+  - **`M233_002` checks (Grafana Cloud, zero direct `psql`):**
+    - `CHECK 0.3`: **UNMEASURED** (`fly_instance_cpu_*` = `0` series in Grafana; waived by Indy `"I A, 2A"`).
+    - `CHECK 2.3`: **PASS** — host returned HTTP `200` on `127.0.0.1:4318`; sandbox returned `curl_exit=7`.
+    - `CHECK 2.7`: **PASS** — Tempo correlated all five spans (`fleet.steer`, `fleet.assign`, `runner.run`, `fleet.report`, `fleet.delivery`), plus memory and MCP histograms.
+    - `CHECK 3.4`: **PASS (`10/10`)** — sequential CLI turns satisfied `client_wall_ms >= fleet.delivery >= fleet.steer`.
+    - `CHECK 4.3`: **PASS** — `fleet.delivery` omitted absent segments with no fake zeros, and Mimir populated all seven delivery stages.
+- **Post-wipe live verification, Dec 14, 2026 (`00f0979ba5`):**
+  - **Hosted MCP default enabled:** PR #917 updates `connect_hosted.sql` so new MCP connections start `enabled = TRUE`. Live fleet `aiwa-tool-showcase` (`01a275c3-2cda-7dfe-b6e4-2591568a116d`) ran both `notion-mcp` and `sentry-mcp` (`agentsfleet_mcp_call_ms` `3 ok`, mean `510.6 ms`).
+  - **Live connectors & acceptance:** All 31 `@post-deploy` browser tests passed (`prime-live-connectors` `4/4`). `@live-connectors-extended` passed Linear (`249 ms`, `2` self-loops dropped) and Slack private channel (`C0BNTDR6U46`). CLI `lifecycle-with-token` (`112/112`), `prime-vault-sandbox-live` (`3/3`), and `prime-live-connectors-live` (`2/2`) passed live.
+  - **Ten-fleet soak (`49358668557`, `14.2 min`):** Delivered `1,054` turns (`event_to_complete` `p50=1.98 s`, `p95=4.80 s`, `p99=7.64 s`, `0` Loki errors, `0` `"Code"` failures). DB pool peaked at `4/128` used (`0` waiting), daemon RSS at `135.3 MiB`, and post-soak idle dropped to `0` ingests and `0/128` used slots. Seven fleets passed 100%, two hit Haiku curly-quote pin variance, and one hit UI `"… Show more"` collapse.
+- **Open blockers:**
+  - Slack DM (`D0BQHQED9CZ`) returned `restricted_action_read_only_channel`.
+  - Jira and Zoho webhook registration uses dashboard `redirect_uri` host (`app-dev`) instead of `api-dev`, and Jira omits `manage:jira-webhook`.
+  - CLI `api-key-rotation-live` (`2` fails) hits Clerk `/v1/api_keys/verify` edge-cache lag (`>41 s` after revoke/delete), tracked for an auth follow-up PR.
+- **Deferrals and transfers** —
+  > Owner (Indy, Dec 13, 2026 11:41 PM IST (18:11 UTC)): "we can do that in a follow on PR, so you can keep 1 milestone active for that." — context: `@live-connectors-extended` live checks across Slack, Linear, Jira, and Zoho once credentials are stored in `ZMB_CD_DEV`; `M269_002` stays active.
+
+  > Owner (Indy, Dec 14, 2026 10:45 PM IST (17:15 UTC)): "I A, 2A" — context: waived `M269_002` `CHECK 0.3` (`1A`, `fly_instance_cpu_*` = `0` series; dedicated `performance-2x` / `4 GB` verified) and approved fixing small pre-existing acceptance and hosted MCP default bugs (`2A`) in PR #917.

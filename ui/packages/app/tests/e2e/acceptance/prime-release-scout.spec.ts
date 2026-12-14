@@ -197,7 +197,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await signInAs(page, PRIME_PERSON);
     expect(entry(fixture, fixture.steers, 0, "steered fleet")).toBe(peer.name);
     const asked = await say(page, workspaceId, primed().id,
-      `${entry(fixture, fixture.follow_ups, 2, "fleet steer follow-up")} The fleet named ${directed.name} has fleet_id ${directed.id}. After fleet_steer, read fleet_activity until it answers and include its word in your reply.`);
+      `${entry(fixture, fixture.follow_ups, 2, "fleet steer follow-up")} The fleet named ${directed.name} has fleet_id ${directed.id}. After fleet_steer, read fleet_activity until it answers and include its word in your reply. Do not call schedule or set a timer.`);
     assertPassed(classifyTerminalTurn(asked));
     expect(callTo(asked, "fleet_steer")).toMatchObject({fleet_id: directed.id});
     const steered = await settledTurn(workspaceId, directed.id,

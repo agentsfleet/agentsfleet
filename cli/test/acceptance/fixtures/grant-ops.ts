@@ -116,24 +116,24 @@ export interface Asked {
 }
 
 /**
- * The one pending card the fleet's request raised, and the turn left waiting on
- * it. `sent` says what became of the message that asked, for the failure a
- * fleet that never asks ends in.
+ * The one pending card the fleet's request raised for `waitingTurnId`, and the
+ * exact turn record left waiting on it (never matching an earlier waiting turn).
  */
-export async function raisedCard(session: PrimeSession, fleetId: string, sent: Promise<string>): Promise<Asked> {
+export async function raisedCard(session: PrimeSession, fleetId: string, waitingTurnId: string): Promise<Asked> {
   const deadline = Date.now() + TURN_TIMEOUT_MS;
   let pending: ReadonlyArray<Card> = [];
   while (pending.length === 0 && Date.now() < deadline) {
-    await Bun.sleep(CARD_POLL_MS);
     pending = (await accessCards(session, fleetId)).filter((card) => card.status === GATE_STATUS.pending);
+    if (pending.length > 0) break;
+    await Bun.sleep(CARD_POLL_MS);
   }
   if (pending.length === 0) {
-    const answered = await Promise.race([sent, Bun.sleep(CARD_POLL_MS).then(() => "the send is still running")]);
-    throw new Error(`fleet ${fleetId} raised no access card within ${TURN_TIMEOUT_MS}ms; ${answered}`);
+    throw new Error(`fleet ${fleetId} raised no access card for waiting turn ${waitingTurnId} within ${TURN_TIMEOUT_MS}ms`);
   }
   assert.equal(pending.length, 1, `one request raises one card: ${JSON.stringify(pending)}`);
   const waiting = await awaitTurn(session, fleetId,
-    (turns) => turns.find((turn) => turn.status === TURN_WAITING), "turn waiting on the card");
+    (turns) => turns.find((turn) => turn.turn_id === waitingTurnId && turn.status === TURN_WAITING),
+    `waiting turn ${waitingTurnId} on the card`);
   return { card: pending[0] as Card, waiting };
 }
 
@@ -154,4 +154,30 @@ export async function connectionAnswered(session: PrimeSession, fleetId: string)
 export async function resumedTurn(session: PrimeSession, fleetId: string, waiting: Turn): Promise<Turn> {
   return awaitTurn(session, fleetId,
     processed((turn) => turn.actor === `${CONTINUATION_ACTOR_PREFIX}${waiting.turn_id}`), "answered turn resuming the request");
+}
+
+/**
+ * Waits for `turnId` to settle, following the continuation turn when an
+ * auto-approved `request_access` call ends the asking turn in `waiting`.
+ */
+export async function awaitSettledOrResumed(
+  session: PrimeSession, fleetId: string, turnId: string, what: string, timeoutMs: number = TURN_TIMEOUT_MS,
+): Promise<Turn> {
+  const deadline = Date.now() + timeoutMs;
+  const continuation = `${CONTINUATION_ACTOR_PREFIX}${turnId}`;
+  const first = await awaitTurn(session, fleetId, (turns) => {
+    const resumed = processed((turn) => turn.actor === continuation)(turns);
+    if (resumed !== undefined) return resumed;
+    const direct = processed((turn) => turn.turn_id === turnId)(turns);
+    if (direct !== undefined) return direct;
+    return turns.find((turn) => turn.turn_id === turnId && turn.status === TURN_WAITING);
+  }, what, timeoutMs);
+  if (first.status !== TURN_WAITING) return first;
+  return awaitTurn(
+    session,
+    fleetId,
+    processed((turn) => turn.actor === continuation),
+    `${what} (continuation)`,
+    Math.max(0, deadline - Date.now()),
+  );
 }

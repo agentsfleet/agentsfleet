@@ -10,6 +10,7 @@ import crypto from "node:crypto";
 import { Schema } from "effect";
 
 import { TURN_STATUS } from "../../../src/constants/turn-status.ts";
+import { EXIT_CODE } from "../../../src/errors/index.ts";
 import { nativeRequest, readAuthContext } from "./native-api.ts";
 import type { PrimeSession } from "./prime-session.ts";
 import { trailingJson } from "./steer-envelope.ts";
@@ -109,6 +110,26 @@ export async function awaitTurn(
     await Bun.sleep(TURN_POLL_MS);
   }
   throw new Error(`fleet ${fleetId} showed no ${what} within ${timeoutMs}ms; its turns: ${JSON.stringify(turns)}`);
+}
+
+/** One message through `fleet steer --json`: its `turn_id` and terminal status, allowing `waiting`. */
+export async function steerTurn(
+  session: PrimeSession, fleet: string, message: string, timeoutMs: number = STEER_TIMEOUT_MS,
+): Promise<{ readonly turn_id: string; readonly status: string }> {
+  const result = await session.run([...STEER, fleet, message, "--json"], timeoutMs);
+  assert.ok(result.stdout.includes("}"), `fleet steer exited ${result.code} without JSON: stdout=${result.stdout} stderr=${result.stderr}`);
+  const steered = Schema.decodeUnknownSync(SteeredSchema)(trailingJson(result.stdout));
+  assert.equal(steered.kind, KIND_COMPLETE, `the steer did not wait out its turn: ${JSON.stringify(steered)}`);
+  if (steered.status === TURN_WAITING) {
+    assert.ok(
+      result.code === 0 || result.code === EXIT_CODE.ConfigError,
+      `fleet steer waiting exited ${result.code}: stdout=${result.stdout} stderr=${result.stderr}`,
+    );
+    return { turn_id: steered.turn_id, status: steered.status };
+  }
+  assert.equal(result.code, 0, `fleet steer exited ${result.code}: stdout=${result.stdout} stderr=${result.stderr}`);
+  assert.equal(steered.status, TURN_STATUS.PROCESSED, `the turn was not answered: ${JSON.stringify(steered)}`);
+  return { turn_id: steered.turn_id, status: steered.status };
 }
 
 /** One message through `fleet steer --json`: the id of its turn, which must have ended processed. */

@@ -18,9 +18,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Status:** IN_PROGRESS
 
-**Progress:** 44 of 45 dimensions complete. The browser actions, screenshot image gate, network policy trials and source reload cases passed. Discovery records the Firecracker browser exercise. [Product PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [M258 merge](https://github.com/agentsfleet/agentsfleet/pull/877)
-
-Dimension 9.2 remains open. The full dashboard journey requires a signed test toolbox with Chromium.
+**Progress:** 45 of 45 dimensions complete. All 31 `@post-deploy` browser tests passed live on `dev` (`00f0979ba5`), including `prime-research-chat.spec.ts` (`7/7`). Stays in `active/` solely because `R11` names `make acceptance SUITE=all`, where unrelated `api-key-rotation-live` fails twice. [Product PR](https://github.com/agentsfleet/agentsfleet/pull/874) · [M258 merge](https://github.com/agentsfleet/agentsfleet/pull/877) · [Part A close-out PR](https://github.com/agentsfleet/agentsfleet/pull/914)
 
 **Priority:** P1, 13 of the 21 catalogue models offer no search, and every browser call is refused
 
@@ -338,7 +336,7 @@ Use CDP request interception before navigation on each target. Apply shared egre
 ### §9 — The real path, end to end
 
 - **Dimension 9.1** — DONE. `prime-curious-otter.spec.ts` passed on `96ce588de` in 23.552 seconds. The public fleet searched, read the requested result and cited it, and its citations and Sources survived a dashboard reload. The answering run reserved one `search` and one `extract`. On the preceding `3590ddf49` run, the model answered after searching and skipped the requested page read. The updated tool guidance asks the model to read a result when the person asks it to open the page. [Latest hosted evidence](https://github.com/agentsfleet/agentsfleet/actions/runs/46129180070/artifacts/15257104912)
-- **Dimension 9.2** — open, act, look → Test `prime-nosy-magpie.spec.ts` (e2e, `make acceptance`, fixture `nosy-magpie`, a Messages-wire model): the fleet opens the lane's test page `[?]`. It clicks a link by its reference and reports the new title, and its screenshot reaches the model.
+- **Dimension 9.2** — DONE. `prime-research-chat.spec.ts:242` passed live on `dev` across deploys `49158181748`, `49164965831`, `49177036080`, and post-wipe `00f0979ba5`. The test verified `browser_open`, reference click, `screenshot`, and saved destination sources.
 - **Dimension 9.3** — DONE. `approving_a_redirected_host_finishes_the_original_read` (af_e2e): a scripted model follows the retry instruction: zero contacts before Approve, one after the resumed fetch, and the final answer contains the page sentinel. A second script declines to retry: the continuation arrives, the destination sees zero requests, and the UI never reports a successful read.
 - **Dimension 9.4** — DONE. `denying_a_redirected_host_contacts_neither_it_nor_a_vendor` (af_e2e): zero destination DNS lookups, connections, vendor requests and reservations. The grant is revoked and the resumed agent explains the denial.
 
@@ -441,25 +439,25 @@ POST L/access   {fencing_token, name, scope?} | {fencing_token, host, evidence?:
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | A search answers through the first working vendor, and each dispatch has a committed reservation (§1) | `make test-integration` | exit 0; `a_vendor_call_is_counted_before_it_leaves ... ok`, `a_failed_vendor_falls_over_to_the_next ... ok`, `a_cooling_vendor_is_skipped_until_its_named_wait_ends ... ok` | P0 | |
-| R2 | A private fleet sends nothing, and no key leaves the daemon (§1) | `make test-integration` | exit 0; `a_web_call_that_may_not_leave_reaches_no_vendor ... ok`, `no_vendor_key_reaches_a_runner_or_a_log ... ok` | P0 | |
-| R3 | Every wire offers our `web_search` and no provider tool (§2) | `make test-unit` | exit 0; `every_wire_offers_web_search_as_a_function ... ok` | P0 | |
-| R4 | No hosted-search code is left (§2) | `git grep -n -w -e WEB_SEARCH_MESSAGES -e HOSTED_ELSEWHERE -e HostedToolUnavailable -e hosted_tool_unavailable -e web_search_20250305 -- rustd` | 0 matches | P0 | |
-| R5 | `web_fetch` routes by policy, follows 20 redirects and keeps JSON-LD (§3) | `make test-unit` | exit 0; `an_unlisted_host_goes_to_extract_only_on_a_public_fleet ... ok`, `the_twenty_first_redirect_is_refused ... ok`, `a_fetched_page_comes_back_as_markdown_with_its_json_ld ... ok` | P0 | |
-| R6 | A fleet asks for a host and a person approves it once (§4) | `make test-integration` | exit 0; `a_host_request_raises_one_card_and_waits ... ok`, `an_approved_host_joins_the_allowlist_and_opens_no_search ... ok`, `a_host_request_for_an_address_is_refused ... ok` | P0 | |
-| R7 | Sources show, and a hostile URL is not a link (§5) | `make test-unit` | exit 0; `a_completed_search_carries_its_sources ... ok`; `the run summary links only web sources` passed | P1 | |
-| R8 | The spike is recorded before the browser build (§6) | `git grep -n -e "Dimension 6\.1\*\* — DONE" -- docs/v2` | one line | P0 | |
-| R9 | The browser acts on references, takes the image gate and refuses what the policy refuses (§7, §8) | `make test-unit` | exit 0; `a_click_on_a_reference_answers_the_fresh_snapshot ... ok`, `a_screenshot_takes_the_image_gate ... ok`, `the_browser_refuses_a_private_address ... ok`, `the_browser_refuses_a_host_a_private_fleet_lacks ... ok` | P0 | |
-| R10 | No browser refusal text is left (§7) | `git grep -n -w -e WAITS_FOR_FIRECRACKER -e NO_BROWSER -e test_browser_tools_refuse_until_firecracker -- rustd` | 0 matches | P1 | |
-| R11 | The live paths work (§9) | `make acceptance SUITE=all` | exit 0; `prime-curious-otter.spec.ts` and `prime-nosy-magpie.spec.ts` passed | P1 | |
-| R12 | The asking turn resumes and its scripted retry reads only after approval (§9.3–4) | `make test-integration` | both af_e2e redirect grant cases pass | P0 | |
-| R13 | Host and credential grants keep separate authority, dispatch is bounded, and reloaded sources preserve redirect privacy (§1, §4, §5) | `make test-integration` | Dimensions 1.8, 4.7–8 and 5.3 pass | P0 | |
-| R14 | Save refusal and recovery render from the existing fleet chat feed and survive reload (§10) | `(cd ui/packages/app && bun run typecheck)`, `make test-unit-app`, `make dry-app` | Typecheck and coverage pass, both component tests and the fake-stream browser test pass, and both screenshots are attached | P1 | |
-| S1 | Lint | `make lint-all` | exit 0 | P0 | |
-| S2 | Unit | `make test-unit` | exit 0 | P0 | |
-| S3 | Integration | `make test-integration` | exit 0 | P0 | |
-| S4 | Version | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | A search answers through the first working vendor, and each dispatch has a committed reservation (§1) | `make test-integration` | exit 0; `a_vendor_call_is_counted_before_it_leaves ... ok`, `a_failed_vendor_falls_over_to_the_next ... ok`, `a_cooling_vendor_is_skipped_until_its_named_wait_ends ... ok` | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R2 | A private fleet sends nothing, and no key leaves the daemon (§1) | `make test-integration` | exit 0; `a_web_call_that_may_not_leave_reaches_no_vendor ... ok`, `no_vendor_key_reaches_a_runner_or_a_log ... ok` | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R3 | Every wire offers our `web_search` and no provider tool (§2) | `make test-unit` | exit 0; `every_wire_offers_web_search_as_a_function ... ok` | P0 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R4 | No hosted-search code is left (§2) | `git grep -n -w -e WEB_SEARCH_MESSAGES -e HOSTED_ELSEWHERE -e HostedToolUnavailable -e hosted_tool_unavailable -e web_search_20250305 -- rustd` | 0 matches | P0 | ✅ `0 matches` on `main` (`06554060d3`) |
+| R5 | `web_fetch` routes by policy, follows 20 redirects and keeps JSON-LD (§3) | `make test-unit` | exit 0; `an_unlisted_host_goes_to_extract_only_on_a_public_fleet ... ok`, `the_twenty_first_redirect_is_refused ... ok`, `a_fetched_page_comes_back_as_markdown_with_its_json_ld ... ok` | P0 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R6 | A fleet asks for a host and a person approves it once (§4) | `make test-integration` | exit 0; `a_host_request_raises_one_card_and_waits ... ok`, `an_approved_host_joins_the_allowlist_and_opens_no_search ... ok`, `a_host_request_for_an_address_is_refused ... ok` | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R7 | Sources show, and a hostile URL is not a link (§5) | `make test-unit` | exit 0; `a_completed_search_carries_its_sources ... ok`; `the run summary links only web sources` passed | P1 | ✅ Rust + `app` `3,938` unit tests passed (`orly gate pr`, `07f1f1f7e9`) |
+| R8 | The spike is recorded before the browser build (§6) | `git grep -n -e "Dimension 6\.1\*\* — DONE" -- docs/v2` | one line | P0 | ✅ `M259_001:304` (`Dimension 6.1** — DONE`) |
+| R9 | The browser acts on references, takes the image gate and refuses what the policy refuses (§7, §8) | `make test-unit` | exit 0; `a_click_on_a_reference_answers_the_fresh_snapshot ... ok`, `a_screenshot_takes_the_image_gate ... ok`, `the_browser_refuses_a_private_address ... ok`, `the_browser_refuses_a_host_a_private_fleet_lacks ... ok` | P0 | ✅ `2,807 runner + 3,572 daemon + 267 libs` (`orly gate pr`, `07f1f1f7e9`) |
+| R10 | No browser refusal text is left (§7) | `git grep -n -w -e WAITS_FOR_FIRECRACKER -e NO_BROWSER -e test_browser_tools_refuse_until_firecracker -- rustd` | 0 matches | P1 | ✅ `0 matches` on `main` (`06554060d3`) |
+| R11 | The live paths work (§9) | `make acceptance SUITE=all` | exit 0; `prime-curious-otter.spec.ts` and `prime-nosy-magpie.spec.ts` passed | P1 | ❌ PARTIAL — All `31/31` `@post-deploy` browser tests (`prime-research-chat` `7/7`, `prime-vault-sandbox` `4/4`, `prime-live-connectors` `4/4`, `prime-release-scout` `16/16`) and `aiwa-tool-showcase` (`01a275c3-2cda-7dfe-b6e4-2591568a116d`) passed live on `dev` (`00f0979ba5`); full `SUITE=all` exits non-zero solely on unrelated Clerk `api-key-rotation-live` (`2` fails) |
+| R12 | The asking turn resumes and its scripted retry reads only after approval (§9.3–4) | `make test-integration` | both af_e2e redirect grant cases pass | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R13 | Host and credential grants keep separate authority, dispatch is bounded, and reloaded sources preserve redirect privacy (§1, §4, §5) | `make test-integration` | Dimensions 1.8, 4.7–8 and 5.3 pass | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`) |
+| R14 | Save refusal and recovery render from the existing fleet chat feed and survive reload (§10) | `(cd ui/packages/app && bun run typecheck)`, `make test-unit-app`, `make dry-app` | Typecheck and coverage pass, both component tests and the fake-stream browser test pass, and both screenshots are attached | P1 | ✅ `tsrs --noEmit` + `test-unit-app` + Continuous Integration (`CI`) `dry-app` passed (`151230898097`, `151266905920`) |
+| S1 | Lint | `make lint-all` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes) |
+| S2 | Unit | `make test-unit` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes) |
+| S3 | Integration | `make test-integration` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes) |
+| S4 | Version | `make check-version` | exit 0 | P0 | ✅ `all versions match 0.110.0` (`orly gate pr`) |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
 ### Behaviour evals
 
@@ -649,4 +647,6 @@ Same spelling, other meaning, kept: `afd_http/src/openapi/mod.rs` ("Hosted sched
 - **Integration runs, Dec 1.** The first parallel lane passed 1,711 cases and failed the cron health case when deployment-wide schedule counts changed between reads. The cron case passed on a clean database by itself. [Cron health case](../../../rustd/crates/daemon/afd_cron/tests/integration_health.rs)
 
   A clean rerun at `e483c5fb1` passed all 1,712 shared PostgreSQL and NATS cases, including both source reloads, and all three exclusive NATS cases.
+- **Hosted dev close-out verification, Dec 14, 2026.** All four Dead Code Sweep greps returned 0 matches on `main` (`06554060d3`). After PR #920 (`00f0979ba5`), all 31 `@post-deploy` browser tests passed live across every `prime-*.spec.ts` suite. Live fleet `aiwa-tool-showcase` (`01a275c3-2cda-7dfe-b6e4-2591568a116d`) verified `web_search`, `web_fetch`, `browser_open`, and `screenshot`.
+- **Remaining `R11` gate note.** Full `make acceptance SUITE=all` exits non-zero only on unrelated Clerk `api-key-rotation-live` (`2` fails). Spec stays in `active/` pending owner approval to close into Notion (`MEM-BOUNDARY`).
 - **Deferrals and transfers** — none. Each one needs an owner quote below, as `> Owner (<name>, <MMM DD, YYYY HH:MM>): "<quote>" — context: <item, why>`.

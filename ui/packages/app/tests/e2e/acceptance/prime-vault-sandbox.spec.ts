@@ -147,7 +147,9 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
       await page.setViewportSize({width, height: 900});
       await page.goto(workspaceHref(workspaceId, `fleets/${primed().id}`));
       const reply = page.getByRole("log", {name: "Chat"}).locator(`[data-message-id="${turn.turn_id}${REPLY_ID_SUFFIX}"]`);
-      for (const group of await reply.getByRole("button", {name: /^Tool activity:/}).all()) await group.click();
+      const toolGroups = reply.getByRole("button", {name: /^Tool activity:/});
+      await expect(toolGroups.first()).toBeVisible({timeout: RENDER_TIMEOUT_MS});
+      for (const group of await toolGroups.all()) await group.click();
       const command = reply.locator('li[data-tool="run_command"]').filter({hasText: `cat ${restoreProofFile}`}).first();
       await command.getByRole("button", {expanded: false}).first().click();
       await expect(command.getByLabel("Command result")).toContainText(restoreProofLine);

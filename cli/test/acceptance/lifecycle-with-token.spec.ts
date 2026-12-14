@@ -46,7 +46,7 @@ import {
 import { archiveFleet, expectStatus, ARCHIVED_REFUSAL } from "./fixtures/lifecycle.ts";
 import { primeFleet as primeFixture } from "./fixtures/prime-fleets.ts";
 import { ownWorkspace, primeFleet, primeSession } from "./fixtures/prime-session.ts";
-import { CLI_ROOT, isLive, type ValidateModule, randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
+import { CLI_ROOT, isLive, type ValidateModule, randomClerkApiKeyId, randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 
 const fixture = primeFixture("research-chat");
 // This file's own workspace: other files create a research-chat too, and a
@@ -96,8 +96,12 @@ if (!isLive) {
           if (row.requiredKey) {
             assert.ok(row.requiredKey in parsed, `${label}: missing ${row.requiredKey} in ${result.stdout}`);
           }
-          if (row.isList && row.itemsKey) {
-            assert.ok(Array.isArray(parsed[row.itemsKey]), `${label}: ${row.itemsKey} not an array`);
+          if (row.isList) {
+            if (row.itemsKey) {
+              assert.ok(Array.isArray(parsed[row.itemsKey]), `${label}: ${row.itemsKey} not an array`);
+            } else {
+              assert.ok(Array.isArray(parsed), `${label}: top-level JSON not an array`);
+            }
           }
         });
       }
@@ -184,8 +188,12 @@ if (!isLive) {
           if (row.requiredKey) {
             assert.ok(row.requiredKey in parsed, `${label}: missing ${row.requiredKey} in ${result.stdout}`);
           }
-          if (row.isList && row.itemsKey) {
-            assert.ok(Array.isArray(parsed[row.itemsKey]), `${label}: ${row.itemsKey} not an array`);
+          if (row.isList) {
+            if (row.itemsKey) {
+              assert.ok(Array.isArray(parsed[row.itemsKey]), `${label}: ${row.itemsKey} not an array`);
+            } else {
+              assert.ok(Array.isArray(parsed), `${label}: top-level JSON not an array`);
+            }
           }
         });
       }
@@ -195,8 +203,8 @@ if (!isLive) {
     describe("invalid-arg-value (valid format, nonexistent)", () => {
       for (const row of REQUIRES_IDENTIFIER) {
         if (!row.apiHits) continue;
-        it(`${row.args.join(" ")} <random-uuidv7> → ${row.expectedErrorCode}`, async () => {
-          const id = randomUuidv7();
+        it(`${row.args.join(" ")} <random-${row.idKind ?? "uuidv7"}> → ${row.expectedErrorCode}`, async () => {
+          const id = row.idKind === "api_key" ? randomClerkApiKeyId() : randomUuidv7();
           const result = await expectInvalidArgValue([...row.args, id], session.env(), row.expectedErrorCode);
           assertNoSecretLeak(result, session.token());
         });
