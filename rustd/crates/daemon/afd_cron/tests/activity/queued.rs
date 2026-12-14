@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::fixture::*;
 use crate::support::CronLane;
 
-const DELIVER: &str = "UPDATE loops.inbox \
+const DELIVER: &str = "UPDATE loops.active_turns \
     SET status=$2, opened_at=now(), run_fence=1, updated_at=now() WHERE id=$1";
 
 #[tokio::test]

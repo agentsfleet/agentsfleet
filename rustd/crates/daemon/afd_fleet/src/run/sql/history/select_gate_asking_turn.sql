@@ -1,7 +1,7 @@
 -- The action is the parsed key of the trusted QuestionAnswer producer. The
 -- asking id must independently agree with the gate the action resolved; a
 -- chained continuation walks resumes_turn_id back to the originating turn
--- across `loops.inbox` and `loops.messages` so the model keeps the original
+-- across `loops.active_turns` and `loops.done_turns` so the model keeps the original
 -- request and the question being answered.
 WITH RECURSIVE gate AS MATERIALIZED (
     SELECT g.workspace_id, g.fleet_id, g.turn_id, g.summary,
@@ -17,12 +17,12 @@ WITH RECURSIVE gate AS MATERIALIZED (
 ), all_turns AS (
     SELECT id, fleet_id, workspace_id, sequence, actor, kind, request_json,
            NULL::text AS answer_text, resumes_turn_id
-      FROM loops.inbox
+      FROM loops.active_turns
      WHERE fleet_id = $2 AND workspace_id = $1
     UNION ALL
     SELECT id, fleet_id, workspace_id, sequence, actor, kind, request_json,
            answer_text, resumes_turn_id
-      FROM loops.messages
+      FROM loops.done_turns
      WHERE fleet_id = $2 AND workspace_id = $1
 ), lineage AS (
     SELECT t.id, t.resumes_turn_id, 0 AS depth

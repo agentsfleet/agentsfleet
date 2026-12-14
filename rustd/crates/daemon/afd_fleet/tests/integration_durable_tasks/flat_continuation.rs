@@ -60,7 +60,7 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
              FROM loops.runs a \
              JOIN fleet.tasks t ON t.id = $2 \
              JOIN loops.threads l ON l.id = $2 \
-             JOIN loops.inbox i ON i.thread_id = $2 \
+             JOIN loops.active_turns i ON i.thread_id = $2 \
                AND i.durable_task_id = $2 \
                AND i.durable_task_generation = 2 \
              WHERE a.id = $1",

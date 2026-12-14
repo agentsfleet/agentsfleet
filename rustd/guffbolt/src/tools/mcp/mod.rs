@@ -20,6 +20,7 @@
 //! answers is text the model reads; a server's error is a failed call, never
 //! a failed run.
 
+mod error;
 mod http;
 pub mod resources;
 mod stdio;
@@ -28,20 +29,17 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::header::{InvalidHeaderName, InvalidHeaderValue};
-use rmcp::ServiceError;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
-use rmcp::service::{ClientInitializeError, RunningService};
+use rmcp::service::RunningService;
 use rmcp::{RoleClient, ServiceExt as _};
 use serde_json::Value;
-use tokio::time::error::Elapsed;
 
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
-use crate::tools::env::{Env, EnvError, Spawn};
-use crate::tools::outbound::Refused;
+use crate::tools::env::{Env, Spawn};
 use crate::tools::{Context, code};
 use guffbolt_ai::ToolSpec;
 
+pub use self::error::{McpError, Result};
 pub use self::resources::{ListMcpResourceTemplates, ListMcpResources, ReadMcpResource};
 use self::stdio::EnvStdio;
 
@@ -53,97 +51,6 @@ const SEPARATOR: &str = "__";
 const NAME_MAX: usize = 64;
 /// How long one request to a server may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
-
-/// What a fallible MCP call answers.
-pub type Result<T, E = McpError> = core::result::Result<T, E>;
-
-/// Why a server could not be reached, or would not answer. Each kind but a
-/// refusal holds the failure that caused it, as its `source()`.
-#[derive(Debug)]
-#[non_exhaustive]
-pub enum McpError {
-    /// The run's environment would not start the server's process.
-    Spawn(EnvError),
-    /// The server would not initialize its session.
-    Initialize(Box<ClientInitializeError>),
-    /// The outbound hook refused the server, or its host is or resolves to a
-    /// private address: the code and sentence the model reads.
-    Refused(Refused),
-    /// The URL the hook admitted is not a URL.
-    Url(url::ParseError),
-    /// A header the hook asked to carry has a name HTTP refuses.
-    HeaderName(InvalidHeaderName),
-    /// A header the hook asked to carry has a value HTTP refuses.
-    HeaderValue(InvalidHeaderValue),
-    /// The HTTP client would not build.
-    Client(reqwest::Error),
-    /// The server did not answer within [`CALL_TIMEOUT`].
-    Timeout(Elapsed),
-    /// The server answered a request with an error.
-    Service(Box<ServiceError>),
-}
-
-impl fmt::Display for McpError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Spawn(_) => f.write_str("the server's process would not start"),
-            Self::Initialize(_) => f.write_str("the server would not initialize"),
-            Self::Refused(refused) => write!(f, "[{}] {}", refused.code, refused.detail),
-            Self::Url(_) => f.write_str("the admitted URL is not one"),
-            Self::HeaderName(_) => f.write_str("an admitted header's name is not one"),
-            Self::HeaderValue(_) => f.write_str("an admitted header's value is not one"),
-            Self::Client(_) => f.write_str("the HTTP client would not build"),
-            Self::Timeout(_) => write!(f, "the server did not answer within {CALL_TIMEOUT:?}"),
-            Self::Service(_) => f.write_str("the server would not answer"),
-        }
-    }
-}
-
-impl std::error::Error for McpError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Spawn(source) => Some(source),
-            Self::Initialize(source) => Some(&**source),
-            Self::Refused(_) => None,
-            Self::Url(source) => Some(source),
-            Self::HeaderName(source) => Some(source),
-            Self::HeaderValue(source) => Some(source),
-            Self::Client(source) => Some(source),
-            Self::Timeout(source) => Some(source),
-            Self::Service(source) => Some(&**source),
-        }
-    }
-}
-
-impl From<Refused> for McpError {
-    fn from(refused: Refused) -> Self {
-        Self::Refused(refused)
-    }
-}
-
-impl From<EnvError> for McpError {
-    fn from(source: EnvError) -> Self {
-        Self::Spawn(source)
-    }
-}
-
-impl From<ClientInitializeError> for McpError {
-    fn from(source: ClientInitializeError) -> Self {
-        Self::Initialize(Box::new(source))
-    }
-}
-
-impl From<Elapsed> for McpError {
-    fn from(source: Elapsed) -> Self {
-        Self::Timeout(source)
-    }
-}
-
-impl From<ServiceError> for McpError {
-    fn from(source: ServiceError) -> Self {
-        Self::Service(Box::new(source))
-    }
-}
 
 /// One connected MCP server.
 pub struct Server {

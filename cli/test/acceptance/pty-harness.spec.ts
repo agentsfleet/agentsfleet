@@ -37,8 +37,8 @@ import { describe, expect, test } from "bun:test";
 import { composeEnv } from "./fixtures/cli.js";
 import { PtyProcess } from "./fixtures/pty.ts";
 
-// Worktree mode runs `node dist/bin/agentsfleet.js` — the same artifact the
-// acceptance suite drives. The lane's `npm run build` keeps dist/ fresh.
+// Worktree mode runs `bun dist/bin/agentsfleet.js` — the same artifact the
+// acceptance suite drives. The lane's `bun run build` keeps dist/ fresh.
 const BINARY_MODE = "worktree" as const;
 
 // argv whose stdout/stderr + exit code are pinned by cli.ts / cli-tree.ts.

@@ -1,10 +1,10 @@
 "use client";
 
+import { resolveConfig } from "./config";
 import { EVENT_PROP_KEYS, type EventName, type EventProps } from "./events";
 import { filterAuthenticationEvent, onAuthenticationRoute } from "./auth-privacy";
 import { AnalyticsIdentityGate, type AnalyticsIdentityReader } from "./identity-gate";
 
-const POSTHOG_DEFAULT_HOST = "https://us.i.posthog.com";
 const EVENT_NAVIGATION_CLICKED = "navigation_clicked";
 const ANALYTICS_IDLE_TIMEOUT_MS = 1_500;
 // Lets a signed-out mount detect a prior session without PostHog internals.
@@ -84,19 +84,6 @@ let pendingContext: AnalyticsContext | null = null;
 // the bound is this tab's memory, not a server rule, if loading stalls.
 const MAX_PENDING_EVENTS = 20;
 let pendingTurns: Array<{ event: string; payload: Record<string, AnalyticsValue> }> = [];
-
-function boolFromEnv(value: string | undefined, fallback: boolean): boolean {
-  if (value == null || value === "") return fallback;
-  const normalized = value.trim().toLowerCase();
-  return !(normalized === "0" || normalized === "false" || normalized === "off" || normalized === "no");
-}
-
-function resolveConfig(env: Record<string, string | undefined>) {
-  const key = env.NEXT_PUBLIC_POSTHOG_KEY ?? "";
-  const host = env.NEXT_PUBLIC_POSTHOG_HOST ?? POSTHOG_DEFAULT_HOST;
-  const enabled = boolFromEnv(env.NEXT_PUBLIC_POSTHOG_ENABLED, key.length > 0);
-  return { key, host, enabled };
-}
 
 function sanitizeProps(properties: Partial<AnalyticsProps>): Record<string, AnalyticsValue> {
   const out: Record<string, AnalyticsValue> = {};

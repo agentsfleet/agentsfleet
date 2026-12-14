@@ -7,6 +7,9 @@
 // key, credential payload, or free-text typed into a sensitive field.
 
 export const EVENTS = {
+  orbit_opened: "orbit_opened",
+  orbit_started: "orbit_started",
+  orbit_completed: "orbit_completed",
   workspace_switched: "workspace_switched",
   api_key_minted: "api_key_minted",
   model_added: "model_added",
@@ -29,7 +32,12 @@ export const EVENTS = {
 
 export type EventName = (typeof EVENTS)[keyof typeof EVENTS];
 
+type OrbitVisit = { source: "account_menu" | "direct" };
+
 export type EventProps = {
+  [EVENTS.orbit_opened]: OrbitVisit;
+  [EVENTS.orbit_started]: OrbitVisit;
+  [EVENTS.orbit_completed]: OrbitVisit & { score: number; duration_ms: number };
   [EVENTS.workspace_switched]: { workspace_id: string };
   [EVENTS.api_key_minted]: { api_key_id: string };
   [EVENTS.model_added]: { provider: string; mode: string; model?: string };
@@ -60,6 +68,9 @@ export type EventProps = {
 // real prop keys, and the PII + emit-path tests assert against it (the type
 // alone is erased at runtime).
 export const EVENT_PROP_KEYS = {
+  [EVENTS.orbit_opened]: ["source"],
+  [EVENTS.orbit_started]: ["source"],
+  [EVENTS.orbit_completed]: ["source", "score", "duration_ms"],
   [EVENTS.workspace_switched]: ["workspace_id"],
   [EVENTS.api_key_minted]: ["api_key_id"],
   [EVENTS.model_added]: ["provider", "mode", "model"],

@@ -45,22 +45,24 @@ impl Connectors {
         };
 
         let mut extras = Map::new();
-        extras.insert(jira::HANDLE_CLOUD_ID.into(), site.cloud_id.clone().into());
-        extras.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
         extras.insert(
             webhook_reg::HANDLE_WEBHOOK_SECRET.into(),
             secret.expose().into(),
         );
+
+        let mut metadata = Map::new();
+        metadata.insert(parse::HANDLE_LABEL.into(), site.name.into());
+        metadata.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
         if let Some(id) = webhook_id {
-            extras.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
+            metadata.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
         }
 
-        let mut grant =
-            parse::refresh_triple(Provider::Jira, body, &site.name, connected_at, extras)
-                .ok_or_else(error::exchange_unreadable)?;
+        let mut grant = parse::refresh_triple(Provider::Jira, body, None, connected_at, extras)
+            .ok_or_else(error::exchange_unreadable)?;
         grant.install = Some(Install {
             external_account_id: site.cloud_id,
             claim: InstallClaim::Repoint,
+            metadata,
         });
         Ok(grant)
     }
@@ -108,24 +110,17 @@ impl Connectors {
 
         let mut extras = Map::new();
         extras.insert(FIELD_ACCOUNTS_BASE.into(), base.into());
-        extras.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
         extras.insert(
             webhook_reg::HANDLE_WEBHOOK_SECRET.into(),
             secret.expose().into(),
         );
-        if let Some(ref org) = org_id {
-            extras.insert(webhook_reg::HANDLE_ORG_ID.into(), org.clone().into());
-        }
-        if let Some(id) = webhook_id {
-            extras.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
-        }
         let label = non_empty_str(body, WIRE_API_DOMAIN).unwrap_or(base);
-        let mut grant = parse::refresh_triple(Provider::Zoho, body, label, connected_at, extras)
-            .ok_or_else(error::exchange_unreadable)?;
-        grant.install = org_id.map(|id| Install {
-            external_account_id: id,
-            claim: InstallClaim::Repoint,
-        });
+        let (vault_label, install) =
+            zoho_install(org_id, label, api_domain, webhook_id, &mut extras);
+        let mut grant =
+            parse::refresh_triple(Provider::Zoho, body, vault_label, connected_at, extras)
+                .ok_or_else(error::exchange_unreadable)?;
+        grant.install = install;
         Ok(grant)
     }
 
@@ -140,18 +135,63 @@ impl Connectors {
             access_token,
         )
         .await;
+        let (vault_label, install) = org_id.map_or_else(
+            || (Some(Provider::Linear.display_name()), None),
+            |id| {
+                let mut metadata = Map::new();
+                metadata.insert(
+                    parse::HANDLE_LABEL.into(),
+                    Provider::Linear.display_name().into(),
+                );
+                (
+                    None,
+                    Some(Install {
+                        external_account_id: id,
+                        claim: InstallClaim::Repoint,
+                        metadata,
+                    }),
+                )
+            },
+        );
         let mut grant = parse::refresh_triple(
             Provider::Linear,
             body,
-            Provider::Linear.display_name(),
+            vault_label,
             connected_at,
             Map::new(),
         )
         .ok_or_else(error::exchange_unreadable)?;
-        grant.install = org_id.map(|id| Install {
-            external_account_id: id,
-            claim: InstallClaim::Repoint,
-        });
+        grant.install = install;
         Ok(grant)
     }
+}
+
+fn zoho_install<'a>(
+    org_id: Option<String>,
+    label: &'a str,
+    api_domain: &str,
+    webhook_id: Option<String>,
+    extras: &mut Map<String, Value>,
+) -> (Option<&'a str>, Option<Install>) {
+    let Some(org) = org_id else {
+        extras.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
+        if let Some(id) = webhook_id {
+            extras.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
+        }
+        return (Some(label), None);
+    };
+    let mut metadata = Map::new();
+    metadata.insert(parse::HANDLE_LABEL.into(), label.into());
+    metadata.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
+    if let Some(id) = webhook_id {
+        metadata.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
+    }
+    (
+        None,
+        Some(Install {
+            external_account_id: org,
+            claim: InstallClaim::Repoint,
+            metadata,
+        }),
+    )
 }

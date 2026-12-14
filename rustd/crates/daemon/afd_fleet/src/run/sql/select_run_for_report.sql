@@ -8,9 +8,9 @@ FROM loops.runs l
 JOIN loops.threads s ON s.id = l.thread_id
 JOIN LATERAL (
     SELECT actor FROM (
-        SELECT actor FROM loops.inbox WHERE id = l.turn_id AND fleet_id = l.fleet_id
+        SELECT actor FROM loops.active_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
         UNION ALL
-        SELECT actor FROM loops.messages WHERE id = l.turn_id AND fleet_id = l.fleet_id
+        SELECT actor FROM loops.done_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
     ) found
     LIMIT 1
 ) e ON true

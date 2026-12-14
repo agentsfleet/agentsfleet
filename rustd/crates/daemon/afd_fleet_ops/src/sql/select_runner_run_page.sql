@@ -35,11 +35,11 @@ LEFT JOIN LATERAL (
     SELECT kind, actor, status, failure_reason, failure_detail, wall_ms
     FROM (
         SELECT kind, actor, status, failure_reason, failure_detail, wall_ms
-        FROM loops.messages
+        FROM loops.done_turns
         WHERE id = l.turn_id AND fleet_id = l.fleet_id AND opened_at IS NOT NULL
         UNION ALL
         SELECT kind, actor, status, NULL::text AS failure_reason, NULL::text AS failure_detail, NULL::bigint AS wall_ms
-        FROM loops.inbox
+        FROM loops.active_turns
         WHERE id = l.turn_id AND fleet_id = l.fleet_id AND opened_at IS NOT NULL
     ) found
     LIMIT 1

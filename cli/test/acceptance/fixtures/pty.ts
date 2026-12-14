@@ -3,9 +3,9 @@
  *
  * `runFleetctl` (cli.js) pipes stdin, so the spawned binary sees a non-TTY
  * stdin and `agentsfleet login` fast-fails before printing `login_url`.
- * The device flow is terminal-only by design (a human types the 6-digit
- * code), so this harness allocates a real pty via `pty-spawn.py` and drives
- * the prompt programmatically: wait for a line, write the code, await exit.
+ * `agentsfleet login` needs a terminal, so this harness allocates a real pty
+ * via `pty-spawn.py` and drives it programmatically: wait for a line, then
+ * await exit.
  *
  * Output note: under a pty the child's stdout AND stderr both land on the
  * pty slave, so everything arrives on one stream (`output`). Python's own
@@ -104,18 +104,6 @@ export class PtyProcess {
       };
       this.#waiters.push(waiter);
     });
-  }
-
-  /** Write a line to the pty (cooked mode delivers it to the child on newline). */
-  writeLine(text: string): void {
-    this.#proc.stdin.write(`${text}\n`);
-    this.#proc.stdin.flush();
-  }
-
-  /** Send Ctrl-C (ETX) — the pty line discipline raises SIGINT in the child. */
-  interrupt(): void {
-    this.#proc.stdin.write("\x03");
-    this.#proc.stdin.flush();
   }
 
   get exited(): Promise<number> {

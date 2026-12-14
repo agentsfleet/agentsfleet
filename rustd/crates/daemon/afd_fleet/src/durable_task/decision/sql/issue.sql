@@ -78,16 +78,16 @@ WITH workspace AS MATERIALIZED (
 ), source_inbox AS MATERIALIZED (
   -- After the task, whatever it found: the run's own unsettled turn or one assigned to it.
   SELECT a.id
-  FROM loops.inbox a
+  FROM loops.active_turns a
   JOIN run ON true
   CROSS JOIN (SELECT count(*) FROM task) ordered
   WHERE a.id = $4 AND a.fleet_id = $5 AND a.workspace_id = $6
     AND (a.id = run.turn_id OR (a.input_run_id = $3 AND a.input_fence = $10))
   FOR SHARE OF a
 ), source_waiting AS MATERIALIZED (
-  -- Or the waiting root asking turn already archived into append-only `loops.messages`.
+  -- Or the waiting root asking turn already archived into append-only `loops.done_turns`.
   SELECT m.id
-  FROM loops.messages m
+  FROM loops.done_turns m
   JOIN run ON true
   CROSS JOIN (SELECT count(*) FROM source_inbox) ordered
   WHERE m.id = $4 AND m.fleet_id = $5 AND m.workspace_id = $6

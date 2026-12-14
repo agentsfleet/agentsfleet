@@ -43,8 +43,8 @@ async fn connection(case: &Case) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
 /// The continuation turn `task` holds.
 async fn continuation(case: &Case, task: &Uuid7) -> Uuid7 {
     sqlx::query_scalar(
-        "SELECT id FROM loops.inbox WHERE durable_task_id = $1 \
-         UNION ALL SELECT id FROM loops.messages WHERE durable_task_id = $1",
+        "SELECT id FROM loops.active_turns WHERE durable_task_id = $1 \
+         UNION ALL SELECT id FROM loops.done_turns WHERE durable_task_id = $1",
     )
     .bind(task)
     .fetch_one(&mut *connection(case).await)
@@ -200,8 +200,8 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
         let turn = continuation(case, &task).await;
         let mut connection = connection(case).await;
         sqlx::query(
-            "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-             INSERT INTO loops.messages \
+            "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+             INSERT INTO loops.done_turns \
                (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
                 answer_text, resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, \

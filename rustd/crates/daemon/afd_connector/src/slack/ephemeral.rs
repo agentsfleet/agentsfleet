@@ -2,7 +2,7 @@
 //! (`M269_002` §3).
 //!
 //! Uses `chat.postEphemeral` so the hint is visible only to the person who
-//! mentioned the bot without writing any `loops.deliveries` row or binding
+//! mentioned the bot without writing any `loops.done_connector_turns` row or binding
 //! a notice carrier.
 
 use std::time::Duration;

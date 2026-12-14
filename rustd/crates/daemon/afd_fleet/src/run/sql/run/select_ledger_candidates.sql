@@ -1,9 +1,9 @@
--- Recovery-page and lapsed-lane candidate scan over `loops.threads` and `loops.inbox`.
+-- Recovery-page and lapsed-lane candidate scan over `loops.threads` and `loops.active_turns`.
 -- Ordinary ready scheduling uses `claim_ready_lane.sql` (`FOR NO KEY UPDATE SKIP LOCKED`) directly.
 WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
 ), has_work AS MATERIALIZED (
-  SELECT 1 FROM loops.inbox LIMIT 1
+  SELECT 1 FROM loops.active_turns LIMIT 1
 ), host AS MATERIALIZED (
   SELECT id, platform_owned, tenant_id,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable,
@@ -31,7 +31,7 @@ WITH instant AS MATERIALIZED (
     AND (host.platform_owned OR host.tenant_id = f.tenant_id)
     AND (host.platform_owned OR f.tenant_model_id IS NOT NULL)
     AND f.required_tags <@ host.tags
-    AND EXISTS (SELECT 1 FROM loops.inbox u WHERE u.thread_id = l.id)
+    AND EXISTS (SELECT 1 FROM loops.active_turns u WHERE u.thread_id = l.id)
     AND ((CASE
             WHEN l.active_connection_id IS NULL THEN l.run_expires_at
             WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
@@ -60,7 +60,7 @@ JOIN LATERAL (
          (SELECT ch.head_checkpoint_id FROM runner.checkpoint_heads ch WHERE ch.turn_id = a.id) AS head_checkpoint_id
   FROM (
     SELECT a.id, a.created_at, a.durable_task_id, a.durable_task_generation
-    FROM loops.inbox a
+    FROM loops.active_turns a
     WHERE a.thread_id = z.thread_id
     ORDER BY a.sequence
     LIMIT 1

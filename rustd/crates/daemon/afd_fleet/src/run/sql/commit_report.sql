@@ -1,6 +1,6 @@
 -- Terminal report: settles attempt, writes usage events, archives plain chat turns from
--- `loops.inbox` into `loops.messages`, releases lane, updates warm parks, and owes outbound delivery.
--- Durable-task turns stay locked in `loops.inbox` until `apply_report_notice.sql` commits.
+-- `loops.active_turns` into `loops.done_turns`, releases lane, updates warm parks, and owes outbound delivery.
+-- Durable-task turns stay locked in `loops.active_turns` until `apply_report_notice.sql` commits.
 -- $1..$49 as documented in `report_statement.rs`, `$50` `'idle'`, `$51` `'chat'`.
 WITH scope AS MATERIALIZED (
   SELECT f.id FROM fleet.fleets f
@@ -51,7 +51,7 @@ WITH scope AS MATERIALIZED (
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4 FOR NO KEY UPDATE OF l
 ), locked_inbox AS MATERIALIZED (
   -- Lock active inbox turn BEFORE `fleet.tasks` and `billing.usage_events`.
-  SELECT a.id FROM probe p JOIN loops.inbox a
+  SELECT a.id FROM probe p JOIN loops.active_turns a
     ON a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token
   FOR UPDATE OF a
 ), subagent_root_task AS MATERIALIZED (
@@ -61,7 +61,7 @@ WITH scope AS MATERIALIZED (
   LEFT JOIN loops.threads parent ON parent.id = s.parent_thread_id
   WHERE s.parent_thread_id IS NOT NULL
 ), locked_durable_tasks AS MATERIALIZED (
-  -- Lock owning durable tasks AFTER `loops.inbox` and BEFORE `billing.usage_events`.
+  -- Lock owning durable tasks AFTER `loops.active_turns` and BEFORE `billing.usage_events`.
   SELECT t.id FROM fleet.tasks t
   WHERE (SELECT count(*) FROM locked_inbox) >= 0
     AND t.id IN (
@@ -81,9 +81,9 @@ WITH scope AS MATERIALIZED (
     AND (p.live_attempt_id IS NULL OR p.live_attempt_id = p.id)
     AND p.posture = $9 AND p.provider = $10 AND p.model = $11
     AND ($12::bigint IS NULL OR (SELECT number FROM catalogue) = $12::bigint)
-    AND (EXISTS (SELECT 1 FROM loops.inbox a
+    AND (EXISTS (SELECT 1 FROM loops.active_turns a
                  WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token)
-      OR EXISTS (SELECT 1 FROM loops.messages a
+      OR EXISTS (SELECT 1 FROM loops.done_turns a
                  WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id
                    AND a.run_fence = p.fencing_token AND a.status = $49))
 ), measured AS MATERIALIZED (
@@ -162,13 +162,13 @@ WITH scope AS MATERIALIZED (
     ), '[]'::jsonb))
   ELSE $32::jsonb END AS tool_calls FROM moved m
 ), removed_inbox AS (
-  DELETE FROM loops.inbox a
+  DELETE FROM loops.active_turns a
   USING moved m
   WHERE m.durable_task_id IS NULL
     AND a.id = m.turn_id AND a.fleet_id = m.fleet_id AND a.run_fence = m.fencing_token
   RETURNING a.*
 ), archived_chat AS (
-  INSERT INTO loops.messages
+  INSERT INTO loops.done_turns
     (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
@@ -190,7 +190,7 @@ WITH scope AS MATERIALIZED (
          r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at
   FROM removed_inbox r
   RETURNING reply_provider, reply_address,
-            (SELECT ri.status = $33 FROM removed_inbox ri WHERE ri.id = loops.messages.id) AS closed,
+            (SELECT ri.status = $33 FROM removed_inbox ri WHERE ri.id = loops.done_turns.id) AS closed,
             fleet_id, id AS turn_id, workspace_id, actor, kind AS event_type,
             status, token_count, wall_ms, failure_reason, failure_detail,
             resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
@@ -203,7 +203,7 @@ WITH scope AS MATERIALIZED (
          CASE WHEN a.status = $33 THEN $30::text ELSE NULL END AS failure_reason,
          CASE WHEN a.status = $33 THEN $31::text ELSE NULL END AS failure_detail,
          a.resumes_turn_id, a.durable_task_id, a.created_at, now() AS updated_at
-  FROM loops.inbox a
+  FROM loops.active_turns a
   JOIN moved m ON m.durable_task_id IS NOT NULL
     AND a.id = m.turn_id AND a.fleet_id = m.fleet_id AND a.run_fence = m.fencing_token
   FOR UPDATE OF a
@@ -224,7 +224,7 @@ WITH scope AS MATERIALIZED (
       active_run_id = NULL,
       status = $50,
       ready_at = CASE WHEN m.durable_task_id IS NULL THEN
-        (SELECT MIN(i.created_at) FROM loops.inbox i
+        (SELECT MIN(i.created_at) FROM loops.active_turns i
           WHERE i.thread_id = s.id AND i.id NOT IN (SELECT id FROM removed_inbox))
       ELSE NULL END,
       updated_at = now()
@@ -252,7 +252,7 @@ WITH scope AS MATERIALIZED (
   USING released r
   WHERE pk.thread_id = r.id AND r.is_chat AND r.accepted_park IS NULL
 ), owed AS (
-  INSERT INTO loops.deliveries
+  INSERT INTO loops.done_connector_turns
     (id, fleet_id, workspace_id, provider, destination, turn_id, answer,
      receipt, claim_expires_at, delivered_at, attempt_count, created_at, updated_at)
   SELECT $37, m.fleet_id, m.workspace_id, d.reply_provider, d.reply_address, m.turn_id,
@@ -261,7 +261,7 @@ WITH scope AS MATERIALIZED (
   CROSS JOIN settled d
   WHERE d.reply_provider = ANY($39::text[])
     AND COALESCE(NULLIF($27::text, ''), $45::text) IS NOT NULL
-  ON CONFLICT ON CONSTRAINT uq_deliveries_fleet_id_turn_id DO NOTHING
+  ON CONFLICT ON CONSTRAINT uq_done_connector_turns_fleet_id_turn_id DO NOTHING
   RETURNING id
 )
 SELECT

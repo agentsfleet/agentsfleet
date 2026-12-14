@@ -24,7 +24,7 @@ import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.t
 const WS_ID = "01900000-0000-7000-8000-000000fa17e1";
 const FLEET_ID = "01900000-0000-7000-8000-000000fa17e2";
 // Interactive-terminal stdin so `login` runs the device flow (where the
-// auth-service 503 is surfaced) rather than the non-TTY direct-token resolve.
+// auth-service 503 is surfaced); a non-TTY login is refused before any fetch.
 const ttyStdin = { isTTY: true } as unknown as NodeJS.ReadableStream;
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
   withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_fail" }, fn);

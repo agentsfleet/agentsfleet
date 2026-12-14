@@ -1,12 +1,12 @@
--- Archives a terminal inbox row into `loops.messages` and recomputes `loops.threads.ready_at`.
+-- Archives a terminal inbox row into `loops.done_turns` and recomputes `loops.threads.ready_at`.
 -- `$4` is the status an open event holds (RECEIVED).
 WITH removed AS (
-  DELETE FROM loops.inbox a
+  DELETE FROM loops.active_turns a
   WHERE a.fleet_id = $1 AND a.id = $2 AND a.run_fence = $3
     AND a.opened_at IS NOT NULL AND a.status <> $4
   RETURNING a.*
 ), archived AS (
-  INSERT INTO loops.messages
+  INSERT INTO loops.done_turns
     (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
@@ -25,7 +25,7 @@ UPDATE loops.threads l
 SET ready_at = CASE WHEN l.active_run_id IS NULL
                          AND l.active_connection_id IS NULL
                          AND l.run_expires_at <= clock_timestamp()
-                    THEN (SELECT MIN(i.created_at) FROM loops.inbox i
+                    THEN (SELECT MIN(i.created_at) FROM loops.active_turns i
                            WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
                     ELSE l.ready_at END,
     updated_at = now()

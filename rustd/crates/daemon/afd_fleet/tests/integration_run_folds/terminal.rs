@@ -18,24 +18,25 @@ const SKIPPED: &str = "terminal_write_skipped_nonreceived";
 /// The answer an earlier report left on the event.
 const EARLIER: &str = "answered by the first report";
 
-/// Marks `turn` non-received in `loops.inbox` before a folded close runs.
+/// Marks `turn` non-received in `loops.active_turns` before a folded close runs.
 async fn mark_inbox_closed(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
-    let closed = sqlx::query("UPDATE loops.inbox SET status = $2, opened_at = now() WHERE id = $1")
-        .bind(turn)
-        .bind(PROCESSED)
-        .execute(&mut *connection)
-        .await?;
+    let closed =
+        sqlx::query("UPDATE loops.active_turns SET status = $2, opened_at = now() WHERE id = $1")
+            .bind(turn)
+            .bind(PROCESSED)
+            .execute(&mut *connection)
+            .await?;
     assert_eq!(closed.rows_affected(), 1);
     Ok(())
 }
 
-/// Closes and archives `turn` into `loops.messages` as an earlier report's commit would have left it.
+/// Closes and archives `turn` into `loops.done_turns` as an earlier report's commit would have left it.
 async fn answer_earlier(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
     let closed = sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             answer_text, resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, \
@@ -61,9 +62,9 @@ async fn answer_earlier(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
 async fn result_of(held: &Held, turn: &af_core::id::Uuid7) -> Checked<(String, Option<String>)> {
     let mut connection = held.fixtures.database.acquire().await?;
     Ok(sqlx::query_as(
-        "SELECT status, NULL::text AS answer_text FROM loops.inbox WHERE id = $1 \
+        "SELECT status, NULL::text AS answer_text FROM loops.active_turns WHERE id = $1 \
          UNION ALL \
-         SELECT status, answer_text FROM loops.messages WHERE id = $1",
+         SELECT status, answer_text FROM loops.done_turns WHERE id = $1",
     )
     .bind(turn)
     .fetch_one(&mut *connection)

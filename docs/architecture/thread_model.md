@@ -13,12 +13,12 @@ Find the turn in chat, then use its `turn_id` to [look up the tool call](#loopsi
 
 ## What it is
 
-A conversation or task runs on a **lane** (`loops.threads`). Each input is a **turn** staged in `loops.inbox` and archived into append-only `loops.messages` on settlement.
+A conversation or task runs on a **lane** (`loops.threads`). Each input is a **turn** staged in `loops.active_turns` and archived into append-only `loops.done_turns` on settlement.
 
 Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
-Each answer owed to a chat destination is a **delivery** (`loops.deliveries`).
+Each answer owed to a chat destination is a **delivery** (`loops.done_connector_turns`).
 
-Runtime loop tables (`threads`, `runs`, `inbox`, `messages`, `items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
+Runtime loop tables (`threads`, `runs`, `active_turns`, `done_turns`, `items`, `done_connector_turns`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
 This page holds their vocabulary and their key design.
 
 Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
@@ -27,7 +27,7 @@ Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`,
 
 One fleet owns a chat lane (`thread_type = 'chat'`), optional durable-task lanes (`thread_type = 'task'`), and cross-turn subagent lanes (`thread_type = 'subagent'`), all sharing one unified scheduler and fencing model.
 Each `loops.threads` row serializes its lane, holding at most one active attempt at once (`active_run_id`) and advertising work readiness through a nullable `ready_at` timestamp.
-Separating `loops.inbox` (pruned on settlement) from append-only `loops.messages` keeps scheduling scans compact while preserving work across process or bus loss.
+Separating `loops.active_turns` (pruned on settlement) from append-only `loops.done_turns` keeps scheduling scans compact while preserving work across process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
 
@@ -59,42 +59,42 @@ Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_l
 
 - **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
 - **Workspace isolation.** `inherit` opens a read-only clone, and `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
-- **Transactional wakeup and recursive cancellation.** Child settlement, `Ending::Waiting`, or boot failure inserts a fenced `subagent_msg` into the parent's `loops.inbox` while cancelling matching `loops.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` directly via `billing.usage_events_settle()` and roll up into the owning task's `used_model_nanos`.
+- **Transactional wakeup and recursive cancellation.** Child settlement, `Ending::Waiting`, or boot failure inserts a fenced `subagent_msg` into the parent's `loops.active_turns` while cancelling matching `loops.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` directly via `billing.usage_events_settle()` and roll up into the owning task's `used_model_nanos`.
 
-### loops.inbox and loops.messages
+### loops.active_turns and loops.done_turns
 
-Incoming messages are admitted into the hot queue `loops.inbox` (`20261108125100_loops_inbox.sql`) without locking `fleet.fleets`.
+Incoming messages are admitted into the hot queue `loops.active_turns` (`20261108125100_loops_active_turns.sql`) without locking `fleet.fleets`.
 Intake sets `ready_at` on an idle thread (or emits `Down::InboxReady` to an already running attempt), cancels matching `loops.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
 
-On settlement, the commit deletes the row from `loops.inbox` and appends the immutable record into `loops.messages` (`20261108125105_loops_messages.sql`). That preserves `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}`.
+On settlement, the commit deletes the row from `loops.active_turns` and appends the immutable record into `loops.done_turns` (`20261108125105_loops_done_turns.sql`). That preserves `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}`.
 
-A history-only receipt, such as a model change, writes directly into `loops.messages` with no producer, so nothing runs it.
+A history-only receipt, such as a model change, writes directly into `loops.done_turns` with no producer, so nothing runs it.
 The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
 `afd_turns::view::activity::commit` commits that transaction, then tells open tails; a refused commit announces nothing.
 
 Chat requests may store `images` beside `message` in `request_json`, and the retry digest includes them.
-An image sent during a live run stays queued in `loops.inbox` for its own turn, so the model receives the complete message.
+An image sent during a live run stays queued in `loops.active_turns` for its own turn, so the model receives the complete message.
 
 To trace a retry or find the answer, follow these fields across both tables.
 
-- **Order.** `sequence` orders a lane's turns across `loops.inbox` and `loops.messages`.
+- **Order.** `sequence` orders a lane's turns across `loops.active_turns` and `loops.done_turns`.
 - **Retry key.** `producer` and `payload_digest` are set or NULL together, and `producer_key` requires `producer`. `UNIQUE (thread_id, producer, producer_key)` deduplicates matching digests and refuses mismatched replays with HTTP 409.
 - **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
 - **Attempt stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the attempt that folded it in.
 - **Answer.** `tool_calls` is a summary, and `loops.items` holds the detail.
 
-Both `loops.inbox` and `loops.messages` cascade from `loops.threads`, and `loops.messages.workspace_id` cascades from `identity.workspaces`.
-`loops.inbox` nulls `durable_task_id` on `fleet.tasks` deletion, and `runner.checkpoint_heads.head_checkpoint_id` references `runner.checkpoints` via `turn_id`.
-Durable-task continuations insert into `loops.inbox` inside the flat settlement transaction (`loops.threads` → `loops.inbox` → `loops.runs`) with no `SAVEPOINT` and without locking `fleet.fleets`.
+Both `loops.active_turns` and `loops.done_turns` cascade from `loops.threads`, and `loops.done_turns.workspace_id` cascades from `identity.workspaces`.
+`loops.active_turns` nulls `durable_task_id` on `fleet.tasks` deletion, and `runner.checkpoint_heads.head_checkpoint_id` references `runner.checkpoints` via `turn_id`.
+Durable-task continuations insert into `loops.active_turns` inside the flat settlement transaction (`loops.threads` → `loops.active_turns` → `loops.runs`) with no `SAVEPOINT` and without locking `fleet.fleets`.
 
-Triggers on `loops.inbox` and `loops.messages` count each opened turn once in `fleet.activity_counters.event_count`.
+Triggers on `loops.active_turns` and `loops.done_turns` count each opened turn once in `fleet.activity_counters.event_count`.
 On each `billing.usage_events` insert, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in that same transaction.
 
-Every wake-up source drops work into `loops.inbox` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
+Every wake-up source drops work into `loops.active_turns` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
 Those sources include user chat, connector webhooks, scheduled timers, subagent rollups, and approval decisions.
-Once the answer exists, the daemon deletes that row from `loops.inbox` and inserts it into append-only `loops.messages` with the same `id`.
+Once the answer exists, the daemon deletes that row from `loops.active_turns` and inserts it into append-only `loops.done_turns` with the same `id`.
 
-Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.deliveries`, and `billing.usage_events` stays stable forever.
+Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.done_connector_turns`, and `billing.usage_events` stays stable forever.
 
 `af_core::turn::status` defines the stored statuses.
 
@@ -161,13 +161,13 @@ The unique key `(run_id, sequence)` prevents duplicate records when the runner r
 Side-effecting tool calls (`loops.items.idempotency_key`) and paid web calls (`loops.run_web_calls.idempotency_key`) store a Secure Hash Algorithm 256-bit (SHA-256) digest of the call.
 If a replacement run repeats that call after a crash, `agentsfleetd` looks up the digest and returns the stored `answer` or `response`.
 
-An item survives the move from `loops.inbox` to `loops.messages`, keeping large tool outputs out of the chat transcript table.
+An item survives the move from `loops.active_turns` to `loops.done_turns`, keeping large tool outputs out of the chat transcript table.
 Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
 Deleting the lane removes its items through `thread_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_loops_items.sql)).
 
-### loops.deliveries
+### loops.done_connector_turns
 
-One row per outbound reply owed to an external connector destination (`20261108122700_loops_deliveries.sql`).
+One row per outbound reply owed to an external connector destination (`20261108122700_loops_done_connector_turns.sql`).
 Web user interface (UI) and command-line interface (CLI) chat write zero rows here.
 Connector turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
 

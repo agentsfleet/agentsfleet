@@ -1,4 +1,4 @@
--- Opens a child `loops.threads` row and queues its initial prompt in `loops.inbox`
+-- Opens a child `loops.threads` row and queues its initial prompt in `loops.active_turns`
 -- atomically under the caller's locked root and parent lanes.
 WITH inserted_lane AS (
     INSERT INTO loops.threads
@@ -12,7 +12,7 @@ WITH inserted_lane AS (
             now(), now())
     RETURNING id
 ), inserted_inbox AS (
-    INSERT INTO loops.inbox
+    INSERT INTO loops.active_turns
         (id, thread_id, fleet_id, workspace_id, kind, actor, status,
          producer, payload_digest, request_json, created_at, updated_at)
     SELECT $13::uuid, il.id, $3::uuid, $2::uuid, $14::text, $15::text, $16::text,

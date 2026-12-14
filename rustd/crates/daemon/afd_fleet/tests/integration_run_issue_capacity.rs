@@ -181,7 +181,7 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
     let before = case.stamp().await?;
     let mut connection = case.fixtures.database.acquire().await?;
     // Deleting a task clears its foreign key while retaining its assigned generation.
-    sqlx::query("UPDATE loops.inbox SET durable_task_generation=1 WHERE id=$1")
+    sqlx::query("UPDATE loops.active_turns SET durable_task_generation=1 WHERE id=$1")
         .bind(&warm.turn_id)
         .execute(&mut *connection)
         .await?;
@@ -191,7 +191,7 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
         before,
         "attach refusal rolls back the consumed park, run and choice"
     );
-    sqlx::query("UPDATE loops.inbox SET durable_task_generation=NULL WHERE id=$1")
+    sqlx::query("UPDATE loops.active_turns SET durable_task_generation=NULL WHERE id=$1")
         .bind(&warm.turn_id)
         .execute(&mut *connection)
         .await?;

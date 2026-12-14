@@ -102,6 +102,30 @@ impl Error {
             | ErrorKind::McpConnect { .. } => None,
         }
     }
+
+    /// Bounded low-cardinality failure class for `mcp_server_connect_failed` logs.
+    #[must_use]
+    pub fn mcp_error_class(&self) -> &'static str {
+        match self.kind() {
+            ErrorKind::McpConnectTimeout { .. } => "connect_timeout",
+            ErrorKind::McpConnect { source } => source.error_class(),
+            ErrorKind::Unhosted { .. }
+            | ErrorKind::InvalidRepository { .. }
+            | ErrorKind::SharedDirectory { .. } => "config",
+        }
+    }
+
+    /// Upstream HTTP status code when an MCP connection error carried one.
+    #[must_use]
+    pub fn mcp_http_status(&self) -> Option<u16> {
+        match self.kind() {
+            ErrorKind::McpConnect { source } => source.http_status(),
+            ErrorKind::McpConnectTimeout { .. }
+            | ErrorKind::Unhosted { .. }
+            | ErrorKind::InvalidRepository { .. }
+            | ErrorKind::SharedDirectory { .. } => None,
+        }
+    }
 }
 
 /// A policy binding `name`, which is not a repository this runner can check

@@ -148,3 +148,97 @@ async fn mcp_connect_and_call_emit_latency_observations() {
     assert!(CALL_OK.load(Ordering::SeqCst) > before.2);
     assert!(CALL_FAILED.load(Ordering::SeqCst) > before.3);
 }
+
+#[derive(Debug)]
+struct FailingStatusConnector {
+    status_url: String,
+}
+
+impl McpConnector for FailingStatusConnector {
+    fn connect<'a>(
+        &'a self,
+        server: &'a McpServerPolicy<'_>,
+        _outbound: &'a dyn Outbound,
+    ) -> McpConnectFuture<'a> {
+        let url = self.status_url.clone();
+        Box::pin(async move {
+            if server.slug == "slow" {
+                return Err(crate::error::mcp_connect_timeout(
+                    server.slug.as_ref(),
+                    super::MCP_CONNECT_TIMEOUT,
+                ));
+            }
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "loopback test fixture producing a real reqwest HTTP 401 status error"
+            )]
+            let err = reqwest::Client::new()
+                .get(url)
+                .send()
+                .await
+                .unwrap()
+                .error_for_status()
+                .unwrap_err();
+            Err(crate::error::Error::from(
+                guffbolt::tools::mcp::McpError::from(err),
+            ))
+        })
+    }
+}
+
+async fn spawn_http_401_server() -> (std::net::SocketAddr, tokio::task::JoinHandle<()>) {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let mut buf = [0_u8; 512];
+            drop(stream.read(&mut buf).await);
+            let resp = b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n";
+            drop(stream.write_all(resp).await);
+        }
+    });
+    (addr, task)
+}
+
+#[tokio::test]
+async fn connect_servers_logs_bounded_error_code_class_and_http_status() {
+    let (addr, server) = spawn_http_401_server().await;
+    let capture = af_core::test_util::trace::Capture::install();
+    let connector = FailingStatusConnector {
+        status_url: format!("http://{addr}/mcp"),
+    };
+    let servers = [policy("unauth"), policy("slow")];
+    let fixture = RunFixture::new();
+    let run = fixture
+        .run()
+        .with_mcp_servers(&servers)
+        .with_mcp_connector(&connector);
+    let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
+    let _ = Backends::new(&run, &slot, None)
+        .tools_with_mcp(&[TOOL_SEARCH])
+        .await
+        .unwrap();
+    server.await.unwrap();
+
+    let expected_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+    let events = capture.events();
+    let unauth = events
+        .iter()
+        .find(|ev| ev.field("slug") == Some("unauth"))
+        .unwrap();
+    assert_eq!(unauth.field("event"), Some("mcp_server_connect_failed"));
+    assert_eq!(unauth.field("error_code"), Some(expected_code));
+    assert_eq!(unauth.field("error_class"), Some("http_client"));
+    assert_eq!(unauth.field("http_status"), Some("401"));
+
+    let timed_out = events
+        .iter()
+        .find(|ev| ev.field("slug") == Some("slow"))
+        .unwrap();
+    assert_eq!(timed_out.field("event"), Some("mcp_server_connect_failed"));
+    assert_eq!(timed_out.field("error_code"), Some(expected_code));
+    assert_eq!(timed_out.field("error_class"), Some("connect_timeout"));
+    assert_eq!(timed_out.field("http_status"), None);
+}

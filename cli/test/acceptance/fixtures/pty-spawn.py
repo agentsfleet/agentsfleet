@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Allocate a pseudo-terminal and run argv[1:] inside it.
 
-The acceptance login spec drives `agentsfleet login` end-to-end, and the
-device flow refuses to run unless stdin is a terminal: `resolveDirectToken`
-fails fast on a non-TTY pipe (there is no human to type the verification
-code). Bun's test runner spawns from a non-TTY parent, so this launcher
+The acceptance login spec drives `agentsfleet login` end-to-end, and login
+refuses to run unless stdin is a terminal (`loginCore` in
+src/commands/auth/login.ts): an unattended run is told to set an API key
+instead. Bun's test runner spawns from a non-TTY parent, so this launcher
 calls `pty.spawn` (forkpty): the child sees `isTTY == True` while the
 launcher copies bytes between the parent's pipes and the pty master, then
 propagates the child's exit code so the caller can assert on it.

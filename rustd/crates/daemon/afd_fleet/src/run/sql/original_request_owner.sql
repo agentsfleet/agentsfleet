@@ -16,8 +16,8 @@ WITH owned AS MATERIALIZED (
   FROM loops.runs l
   LEFT JOIN runner.connections c ON c.id = l.active_connection_id
   WHERE l.id = $1 AND l.runner_id = $2
-    AND (EXISTS (SELECT 1 FROM loops.inbox e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id)
-         OR EXISTS (SELECT 1 FROM loops.messages e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id))
+    AND (EXISTS (SELECT 1 FROM loops.active_turns e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id)
+         OR EXISTS (SELECT 1 FROM loops.done_turns e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id))
   FOR NO KEY UPDATE OF l
 ), instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM owned) locked

@@ -45,8 +45,7 @@ VALUES ($1, $3, $2, $3, $4, $5, $6, now(),
         'platform', 'test', 'test', now(), 1, now() + interval '1 hour', $7, now(), now())";
 
 /// Opens a waiting turn as the assignment does when a run takes it.
-const OPEN_TURN: &str =
-    "UPDATE loops.inbox SET opened_at = now(), status = $2, updated_at = now() WHERE id = $1";
+const OPEN_TURN: &str = "UPDATE loops.active_turns SET opened_at = now(), status = $2, updated_at = now() WHERE id = $1";
 
 const UPDATE_LANE: &str = "\
 UPDATE loops.threads
@@ -122,7 +121,7 @@ async fn go_live(lane: &TurnsLane, head: &str) -> Outcome {
 /// so a send behind it must wait for it.
 async fn bar(lane: &TurnsLane, turn: &str) -> Outcome {
     let turn = Uuid7::parse(turn)?;
-    sqlx::query("UPDATE loops.inbox SET actor = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.active_turns SET actor = $2 WHERE id = $1")
         .bind(&turn)
         .bind(afd_turns::view::activity::ACTOR_ACTIVITY)
         .execute(&mut *lane.connection().await)

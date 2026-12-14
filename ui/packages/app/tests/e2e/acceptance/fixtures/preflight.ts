@@ -27,7 +27,17 @@ const HEALTHZ_PATH = "/healthz";
 const READYZ_PATH = "/readyz";
 const TENANT_MODELS_PATH = "/v1/tenants/me/models";
 const FLEET_RUNNERS_PATH = "/v1/admin/runners";
-const HEARTBEAT_OBSERVATION_DELAY_MS = 12_000;
+// Runner host-heartbeat cadence: HOST_HEARTBEAT_INTERVAL in
+// rustd/crates/foundation/af_core/src/timing/mod.rs:28 and
+// health.heartbeat_interval_seconds default (15 s) in
+// docs/architecture/config_reference.md:161.
+const RUNNER_HEARTBEAT_INTERVAL_MS = 15_000;
+// Two heartbeat intervals guarantee at least one healthy beat even when the
+// first read lands immediately after a heartbeat.
+const HEARTBEAT_OBSERVATION_WINDOW_MS = RUNNER_HEARTBEAT_INTERVAL_MS * 2;
+// Re-read five times per heartbeat interval (every 3 s) so the preflight
+// passes soon after the next beat lands without waiting out the full window.
+const HEARTBEAT_POLL_INTERVAL_MS = RUNNER_HEARTBEAT_INTERVAL_MS / 5;
 
 // A runner doing work is as alive as an idle one — either satisfies the gate.
 const LIVE_RUNNER_STATES: readonly RunnerLiveness[] = [RunnerLiveness.Online, RunnerLiveness.Busy];
@@ -110,18 +120,31 @@ function assertRunnerOnline(runners: Pick<RunnerListResponse, "items">): void {
   }
 }
 
+function runnerStillLive(
+  first: RunnerHeartbeatSnapshot,
+  candidate: RunnerHeartbeatSnapshot | undefined,
+): candidate is RunnerHeartbeatSnapshot {
+  return Boolean(
+    candidate && candidate.id === first.id && LIVE_RUNNER_STATES.includes(candidate.liveness),
+  );
+}
+
+function heartbeatAdvanced(first: RunnerHeartbeatSnapshot, candidate: RunnerHeartbeatSnapshot): boolean {
+  return Date.parse(candidate.last_seen_at) > Date.parse(first.last_seen_at);
+}
+
 function assertRunnerHeartbeatAdvanced(
   first: RunnerHeartbeatSnapshot,
   second: RunnerHeartbeatSnapshot | undefined,
 ): void {
-  if (!second || second.id !== first.id || !LIVE_RUNNER_STATES.includes(second.liveness)) {
+  if (!runnerStillLive(first, second)) {
     throw new ReleasePreflightError(
       "the selected runner did not remain online across the heartbeat observation window",
     );
   }
-  if (!(Date.parse(second.last_seen_at) > Date.parse(first.last_seen_at))) {
+  if (!heartbeatAdvanced(first, second)) {
     throw new ReleasePreflightError(
-      "the selected runner heartbeat did not advance across two bounded reads",
+      `the selected runner heartbeat did not advance within ${HEARTBEAT_OBSERVATION_WINDOW_MS / 1000}s`,
     );
   }
 }
@@ -230,11 +253,19 @@ export async function probeRunnerHeartbeatAdvances(): Promise<void> {
     const first = firstList.items.find((item) => LIVE_RUNNER_STATES.includes(item.liveness));
     if (!first) throw new ReleasePreflightError("no live runner was available to observe");
 
-    await new Promise((resolve) => setTimeout(resolve, HEARTBEAT_OBSERVATION_DELAY_MS));
-
-    const secondList = await client.get<RunnerListResponse>(FLEET_RUNNERS_PATH);
-    const second = secondList.items.find((item) => item.id === first.id);
-    assertRunnerHeartbeatAdvanced(first, second);
+    const deadline = Date.now() + HEARTBEAT_OBSERVATION_WINDOW_MS;
+    let latest: RunnerHeartbeatSnapshot | undefined;
+    while (Date.now() < deadline) {
+      const remainingMs = deadline - Date.now();
+      await new Promise((resolve) =>
+        setTimeout(resolve, Math.min(HEARTBEAT_POLL_INTERVAL_MS, remainingMs)),
+      );
+      const list = await client.get<RunnerListResponse>(FLEET_RUNNERS_PATH);
+      latest = list.items.find((item) => item.id === first.id);
+      if (!runnerStillLive(first, latest)) break;
+      if (heartbeatAdvanced(first, latest)) return;
+    }
+    assertRunnerHeartbeatAdvanced(first, latest);
   } catch (error) {
     if (error instanceof ReleasePreflightError) throw error;
     throw diagnoseApiError(error, "runner-heartbeat probe");

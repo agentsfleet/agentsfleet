@@ -238,8 +238,8 @@ async fn an_ancestor_of_a_ready_delta_is_never_purged() -> Checked {
         }))
         .await?;
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
-         INSERT INTO loops.messages
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id=$1 RETURNING *)
+         INSERT INTO loops.done_turns
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
@@ -335,8 +335,8 @@ async fn a_purge_the_database_refuses_is_deferred_and_taken_up_once_it_allows_it
         .await?;
     let mut connection = files.case.fixtures.database.acquire().await?;
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
-         INSERT INTO loops.messages
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id=$1 RETURNING *)
+         INSERT INTO loops.done_turns
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,

@@ -1,6 +1,6 @@
 -- Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `loops.threads`
 -- (`idx_threads_ready_schedule`), joining `fleet.fleets` (`SQL-ONEFACT` for `required_tags`),
--- claiming one disjoint eligible lane, opening its oldest `loops.inbox` head turn, and
+-- claiming one disjoint eligible lane, opening its oldest `loops.active_turns` head turn, and
 -- metering any lapsed predecessor attempt in one transaction with zero candidate collisions.
 --
 -- $1 runner · $2 active fleet status · $3 run ttl · $4 offline_after · $5 active runner status ·
@@ -55,7 +55,7 @@ WITH instant AS MATERIALIZED (
     AND (h.platform_owned OR h.tenant_id = f.tenant_id)
     AND (h.platform_owned OR f.tenant_model_id IS NOT NULL)
     AND f.required_tags <@ h.tags
-    AND EXISTS (SELECT 1 FROM loops.inbox head_i WHERE head_i.thread_id = l.id)
+    AND EXISTS (SELECT 1 FROM loops.active_turns head_i WHERE head_i.thread_id = l.id)
     AND (l.thread_type <> $22
          OR pk.thread_id IS NULL
          OR pk.expires_at <= i.checked_at
@@ -72,12 +72,12 @@ WITH instant AS MATERIALIZED (
            WHERE t.id = l.id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
              AND t.status IN ($9, $10) AND t.terminal_at IS NULL
              AND EXISTS (
-               SELECT 1 FROM loops.inbox ti
+               SELECT 1 FROM loops.active_turns ti
                WHERE ti.thread_id = l.id AND ti.durable_task_id = t.id
                  AND ti.durable_task_generation = t.generation))))
     AND ($12::boolean OR l.thread_type <> $22 OR NOT EXISTS (
          SELECT 1 FROM (
-           SELECT a.id FROM loops.inbox a WHERE a.thread_id = l.id ORDER BY a.sequence LIMIT 1
+           SELECT a.id FROM loops.active_turns a WHERE a.thread_id = l.id ORDER BY a.sequence LIMIT 1
          ) first_a
          JOIN runner.checkpoint_heads ch ON ch.turn_id = first_a.id
          WHERE ch.head_checkpoint_id IS NOT NULL))
@@ -92,7 +92,7 @@ WITH instant AS MATERIALIZED (
   FOR NO KEY UPDATE OF l SKIP LOCKED
 ), head AS MATERIALIZED (
   SELECT a.id
-  FROM loops.inbox a
+  FROM loops.active_turns a
   JOIN claimed_lane cl ON cl.id = a.thread_id
   WHERE (cl.thread_type <> $23 OR EXISTS (
     SELECT 1 FROM fleet.tasks t
@@ -103,7 +103,7 @@ WITH instant AS MATERIALIZED (
   LIMIT 1
 ), locked AS MATERIALIZED (
   SELECT a.id
-  FROM loops.inbox a
+  FROM loops.active_turns a
   JOIN head h ON h.id = a.id
   FOR UPDATE OF a SKIP LOCKED
 ), won_lane AS (
@@ -125,7 +125,7 @@ WITH instant AS MATERIALIZED (
     AND EXISTS (SELECT 1 FROM won_lane)
     AND (pk.runner_id <> $1 OR pk.expires_at <= (SELECT checked_at FROM instant))
 ), stamped AS (
-  UPDATE loops.inbox a
+  UPDATE loops.active_turns a
   SET run_fence = won_lane.fencing_token,
       status = CASE WHEN a.opened_at IS NULL THEN $11 ELSE a.status END,
       opened_at = COALESCE(a.opened_at, now()),
@@ -242,13 +242,13 @@ SELECT cl.id AS thread_id, cl.thread_type, cl.parent_thread_id, cl.role_name, cl
        h.judged,
        a.durable_task_id IS NULL AND CASE
          WHEN a.reply_provider IS NOT NULL THEN EXISTS (
-           SELECT 1 FROM loops.inbox w
+           SELECT 1 FROM loops.active_turns w
            WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
              AND w.reply_provider = a.reply_provider
              AND w.reply_address = a.reply_address
              AND w.sequence > a.sequence)
          ELSE EXISTS (
-           SELECT 1 FROM loops.inbox w
+           SELECT 1 FROM loops.active_turns w
            WHERE w.thread_id = a.thread_id AND w.durable_task_id IS NULL AND w.durable_task_generation IS NULL
              AND w.reply_provider IS NULL AND w.reply_address IS NULL
              AND w.sequence > a.sequence)

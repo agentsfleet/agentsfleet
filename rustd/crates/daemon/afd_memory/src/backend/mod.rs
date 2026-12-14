@@ -152,6 +152,13 @@ pub enum BackendError {
     Unauthorized,
     /// Backend answered with malformed JSON or 4xx client error.
     BadResponse(String),
+    /// Upstream HTTP status failure carrying structured status and allowlisted provider code.
+    Http {
+        /// Upstream HTTP status code (`400..=599`).
+        status: u16,
+        /// Closed allowlisted upstream provider error code, when recognized.
+        provider_code: Option<&'static str>,
+    },
 }
 
 impl BackendError {
@@ -163,13 +170,22 @@ impl BackendError {
             Self::Unavailable(_) => "unavailable",
             Self::Unauthorized => "unauthorized",
             Self::BadResponse(_) => "bad_response",
+            Self::Http { status, .. } => match *status {
+                401 | 403 => "unauthorized",
+                429 | 500..=599 => "unavailable",
+                _ => "bad_response",
+            },
         }
     }
 
     /// Whether an async ingest job should retry after this failure.
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
-        matches!(self, Self::Timeout | Self::Unavailable(_))
+        match self {
+            Self::Timeout | Self::Unavailable(_) => true,
+            Self::Unauthorized | Self::BadResponse(_) => false,
+            Self::Http { status, .. } => matches!(*status, 429 | 500..=599),
+        }
     }
 
     /// Closed telemetry outcome label matching this failure mode.
@@ -180,7 +196,49 @@ impl BackendError {
             Self::Unavailable(_) => MemoryOpOutcome::Unavailable,
             Self::Unauthorized => MemoryOpOutcome::Unauthorized,
             Self::BadResponse(_) => MemoryOpOutcome::BadResponse,
+            Self::Http { status, .. } => match *status {
+                401 | 403 => MemoryOpOutcome::Unauthorized,
+                429 | 500..=599 => MemoryOpOutcome::Unavailable,
+                _ => MemoryOpOutcome::BadResponse,
+            },
         }
+    }
+
+    /// Bounded upstream HTTP status code when recorded on this failure.
+    #[must_use]
+    pub const fn http_status(&self) -> Option<u16> {
+        match self {
+            Self::Http { status, .. } => Some(*status),
+            Self::Timeout | Self::Unavailable(_) | Self::Unauthorized | Self::BadResponse(_) => {
+                None
+            }
+        }
+    }
+
+    /// Bounded allowlisted upstream provider error code (never raw body text).
+    #[must_use]
+    pub const fn provider_code(&self) -> Option<&'static str> {
+        match self {
+            Self::Http { provider_code, .. } => *provider_code,
+            Self::Timeout | Self::Unavailable(_) | Self::Unauthorized | Self::BadResponse(_) => {
+                None
+            }
+        }
+    }
+}
+
+/// Maps an upstream provider error code to a closed static allowlist so
+/// operator logs never carry arbitrary upstream response strings.
+#[must_use]
+pub(crate) fn known_provider_code(raw: &str) -> Option<&'static str> {
+    match raw {
+        "model_not_found" => Some("model_not_found"),
+        "invalid_api_key" => Some("invalid_api_key"),
+        "insufficient_quota" => Some("insufficient_quota"),
+        "rate_limit_exceeded" => Some("rate_limit_exceeded"),
+        "context_length_exceeded" => Some("context_length_exceeded"),
+        "server_error" => Some("server_error"),
+        _ => None,
     }
 }
 
@@ -191,6 +249,14 @@ impl fmt::Display for BackendError {
             Self::Unavailable(detail) => write!(f, "memory backend unavailable: {detail}"),
             Self::Unauthorized => f.write_str("memory backend rejected credentials"),
             Self::BadResponse(detail) => write!(f, "memory backend bad response: {detail}"),
+            Self::Http {
+                status,
+                provider_code: Some(code),
+            } => write!(f, "memory backend HTTP {status} ({code})"),
+            Self::Http {
+                status,
+                provider_code: None,
+            } => write!(f, "memory backend HTTP {status}"),
         }
     }
 }
@@ -235,83 +301,15 @@ pub trait MemoryBackend: Send + Sync + fmt::Debug {
 
 /// Logs degraded external backend operations without ever emitting credentials or payloads.
 pub fn log_degraded(operation: &'static str, error: &BackendError) {
-    let (error_code, event) = (error.code(), EVENT_BACKEND_DEGRADED);
-    tracing::warn!(operation, error_code, event);
+    let (error_code, http_status, provider_code, event) = (
+        error.code(),
+        error.http_status(),
+        error.provider_code(),
+        EVENT_BACKEND_DEGRADED,
+    );
+    tracing::warn!(operation, error_code, http_status, provider_code, event);
 }
 
 #[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "unit tests assert invariants by panicking"
-    )]
-    use super::*;
-
-    #[test]
-    fn should_scrub_secrets_before_backend_ingest() {
-        let secret_val = "live-secret-token-xyz-987654";
-        let scrub = Scrub::of([("stripe_key".to_owned(), secret_val)]).expect("scrub builds");
-        let turn_id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");
-        let scrubbed = ScrubbedTurn::scrub(
-            turn_id,
-            &scrub,
-            format!("Please rotate key {secret_val} in staging."),
-            format!("Rotated {secret_val} and updated eu-west."),
-            false,
-        );
-        assert!(!scrubbed.user_message().contains(secret_val));
-        assert!(!scrubbed.assistant_message().contains(secret_val));
-        assert!(scrubbed.user_message().contains("«secret:stripe_key»"));
-        assert!(scrubbed.assistant_message().contains("«secret:stripe_key»"));
-
-        let wire = scrubbed.to_persisted_json().expect("serializes");
-        assert!(!wire.contains(secret_val));
-        let roundtrip = ScrubbedTurn::from_persisted_json(&wire).expect("deserializes");
-        assert_eq!(roundtrip.user_message(), scrubbed.user_message());
-        assert_eq!(roundtrip.assistant_message(), scrubbed.assistant_message());
-        assert_eq!(ScrubbedTurn::from_persisted_json("not-json").ok(), None);
-        assert_eq!(
-            ScrubbedTurn::from_persisted_json(
-                r#"{"turn_id":"bad","user_message":"u","assistant_message":"a","shared":false}"#
-            )
-            .ok(),
-            None
-        );
-    }
-
-    #[test]
-    fn backend_error_codes_retryability_and_metric_outcomes() {
-        for (err, code, retryable, metric_outcome) in [
-            (
-                BackendError::Timeout,
-                "timeout",
-                true,
-                MemoryOpOutcome::Timeout,
-            ),
-            (
-                BackendError::Unavailable("down".into()),
-                "unavailable",
-                true,
-                MemoryOpOutcome::Unavailable,
-            ),
-            (
-                BackendError::Unauthorized,
-                "unauthorized",
-                false,
-                MemoryOpOutcome::Unauthorized,
-            ),
-            (
-                BackendError::BadResponse("bad".into()),
-                "bad_response",
-                false,
-                MemoryOpOutcome::BadResponse,
-            ),
-        ] {
-            assert_eq!(err.code(), code);
-            assert_eq!(err.is_retryable(), retryable);
-            assert_eq!(err.metric_outcome(), metric_outcome);
-            assert_ne!(err.to_string(), "");
-            log_degraded("unit_test", &err);
-        }
-    }
-}
+#[path = "mod_tests.rs"]
+mod tests;

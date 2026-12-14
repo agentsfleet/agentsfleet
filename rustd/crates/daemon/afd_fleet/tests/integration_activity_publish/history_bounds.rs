@@ -5,8 +5,7 @@ use crate::report_seed::held;
 use serde_json::json;
 use sqlx::types::Json;
 
-const WRITE: &str =
-    "UPDATE loops.inbox SET durable_task_activity=$2 WHERE fleet_id=$1 AND opened_at IS NOT NULL";
+const WRITE: &str = "UPDATE loops.active_turns SET durable_task_activity=$2 WHERE fleet_id=$1 AND opened_at IS NOT NULL";
 
 #[tokio::test]
 async fn database_refuses_non_arrays_and_negative_sequences() {
@@ -43,7 +42,7 @@ async fn database_refuses_non_arrays_and_negative_sequences() {
         );
     }
     let error = sqlx::query(
-        "UPDATE loops.inbox SET durable_task_activity_sequence=-1 WHERE fleet_id=$1 AND opened_at IS NOT NULL",
+        "UPDATE loops.active_turns SET durable_task_activity_sequence=-1 WHERE fleet_id=$1 AND opened_at IS NOT NULL",
     )
         .bind(&run.fleet)
         .execute(&mut *connection)

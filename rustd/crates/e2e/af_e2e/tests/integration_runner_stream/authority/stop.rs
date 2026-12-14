@@ -141,7 +141,7 @@ async fn a_body_naming_an_unknown_field_is_refused() -> TestResult {
     let mut connection = fixture.scene.booted.database.acquire().await?;
     let (turn, run, marked): (String, String, bool) = sqlx::query_as(
         "SELECT t.status, r.status, r.cancel_requested_at IS NOT NULL \
-         FROM loops.inbox t JOIN loops.runs r ON r.turn_id = t.id WHERE r.id = $1",
+         FROM loops.active_turns t JOIN loops.runs r ON r.turn_id = t.id WHERE r.id = $1",
     )
     .bind(&Uuid7::parse(&held.run)?)
     .fetch_one(&mut *connection)
@@ -216,7 +216,7 @@ pub(super) async fn assert_stopped(
     assert!(billed > 0, "a stopped run's usage is billed");
     for turn in turns {
         let (status, answer, settled): (String, Option<String>, bool) =
-            sqlx::query_as("SELECT status, answer_text, TRUE FROM loops.messages WHERE id=$1")
+            sqlx::query_as("SELECT status, answer_text, TRUE FROM loops.done_turns WHERE id=$1")
                 .bind(turn)
                 .fetch_one(&mut *connection)
                 .await?;

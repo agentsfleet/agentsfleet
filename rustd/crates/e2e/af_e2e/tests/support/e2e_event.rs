@@ -109,7 +109,7 @@ async fn insert_turn(
     .expect("a version-7 id");
     sqlx::query(
         "WITH ins AS (
-           INSERT INTO loops.inbox
+           INSERT INTO loops.active_turns
              (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
               actor, kind, status, request_json, created_at, updated_at)
            VALUES ($1, $2, $2, $3, $4, $1, $5, $6, $7, $10, $8::jsonb, $9, $9)

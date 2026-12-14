@@ -6,7 +6,7 @@ import { type ApiClient } from "./api-client";
 import { PINNED_CATEGORY } from "@/lib/api/fleet-client";
 import { runtimeHistory, threadPage, type SoakTurn } from "./soak-history";
 import { SOAK, pinMessage, runtimeMessage } from "./soak-scenario";
-import { expandIfFolded, visibleReply } from "./soak-visible";
+import { expandIfFolded, renderedReplyText, visibleReply } from "./soak-visible";
 import { MAX_CONSECUTIVE_FAILURES, captureFailure, classify, outageLedger, outageWatch, pendingRequests } from "./soak-outage";
 
 const TERMINAL = /^(processed|fleet_error|gate_blocked)$/;
@@ -137,13 +137,18 @@ export class SoakRuntime {
     expect(saved?.status, `runtime turn ${receipt.turn_id}: ${saved?.failure_label ?? ""}`).toBe(PROCESSED);
     expect(saved!.fleet_id).toBe(this.fleetId);
     expect(saved!.workspace_id).toBe(this.workspace);
-    expect(saved!.response_text?.trim().length, "a processed reply has text").toBeGreaterThan(0);
+    const responseText = saved?.response_text;
+    expect(responseText?.trim().length, "a processed reply has text").toBeGreaterThan(0);
+    if (!saved || !responseText) {
+      throw new Error(`runtime turn ${receipt.turn_id} settled without response_text`);
+    }
     const reply = this.page.locator(`[data-message-id="${receipt.turn_id}${REPLY_ID_SUFFIX}"] [data-role="assistant"]`);
     await expect(reply).toBeVisible({timeout: SOAK.turnTimeoutMs});
     await expandIfFolded(this.page.locator(`[data-message-id="${receipt.turn_id}${REPLY_ID_SUFFIX}"]`));
-    await expect(reply).toContainText(await visibleReply(this.page, saved!.response_text!), {timeout: SOAK.turnTimeoutMs});
+    const expectedText = await visibleReply(this.page, responseText);
+    await expect.poll(() => renderedReplyText(reply), {timeout: SOAK.turnTimeoutMs}).toContain(expectedText);
     await expect(reply.getByRole("button", {name: "Copy reply", exact: true})).toBeVisible();
-    this.turns.push({id: saved!.turn_id, request, answer: saved!.response_text!});
+    this.turns.push({id: saved.turn_id, request, answer: responseText});
   }
 
   async assertHistory(): Promise<void> {

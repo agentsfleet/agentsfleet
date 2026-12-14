@@ -74,7 +74,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 
 ```bash
 ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
-# or sync all 17 bags at once:
+# or sync all 18 bags at once:
 ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all
 ```
 
@@ -97,7 +97,7 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `posthog-analytics` | `posthog-{env}`: `credential`, stored as `api_key` | Once post-database at boot (degrades silently when absent) |
 | `typesafe` | `typesafe`: `credential`, stored as `api_key` | Per decision call |
 | `parallel`, `exa` | Same-named item: `credential`, stored as `api_key` | Per web search |
-| `blazeinfer`, `openrouter` | `blazeinfer` and `openrouter-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |
+| `blazeinfer`, `openrouter`, `anthropic` | `blazeinfer`, `openrouter-api-token` and `agentsfleet-anthropic-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |
 | `cloudflare-r2` | `cloudflare-r2`: `access-key-id`, `secret-access-key`, stored as `access_key_id`, `secret_access_key` | Per task checkpoint, named by `[checkpoint.storage]` `credential_name` |
 
 A startup-read bag takes effect at the next restart, such as the runner redeploy.

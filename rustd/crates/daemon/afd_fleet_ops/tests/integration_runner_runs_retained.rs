@@ -31,7 +31,7 @@ WITH runner AS (
     VALUES ($4, $7, $8, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, true, now(), now(), now(), true)
 ), event AS (
-    INSERT INTO loops.messages
+    INSERT INTO loops.done_turns
       (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
        failure_reason, failure_detail, opened_at, settled_at, created_at)
     VALUES ($3, $3, $2, $6, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,

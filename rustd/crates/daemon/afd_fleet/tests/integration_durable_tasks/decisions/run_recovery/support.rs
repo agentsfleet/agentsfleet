@@ -104,7 +104,7 @@ pub(super) async fn assert_issued(case: &Case, task: &Uuid7, run: &Uuid7, fence:
 /// the task again under the generation the turn names.
 async fn continuation_turn(case: &Case) {
     let bound = sqlx::query(
-        "UPDATE loops.inbox a SET thread_id = l.thread_id, durable_task_id = l.durable_task_id, \
+        "UPDATE loops.active_turns a SET thread_id = l.thread_id, durable_task_id = l.durable_task_id, \
          durable_task_generation = l.durable_task_generation \
          FROM loops.runs l WHERE l.id = $1 AND a.id = l.turn_id \
          AND a.durable_task_id IS NULL AND l.durable_task_id IS NOT NULL",
@@ -136,13 +136,14 @@ async fn chat_source(case: &Case) {
         .expect("native event fixture");
     // One turn row holds both the queued input and its history, so one update
     // moves the kind for both.
-    let turn =
-        sqlx::query("UPDATE loops.inbox SET kind=$3 WHERE fleet_id=$1 AND id=$2 AND kind='steer'")
-            .bind(&case.held.fleet)
-            .bind(&case.held.turn_id)
-            .bind(af_wire::turn::TurnKind::Chat.as_str())
-            .execute(&mut *connection)
-            .await
-            .expect("native human turn kind");
+    let turn = sqlx::query(
+        "UPDATE loops.active_turns SET kind=$3 WHERE fleet_id=$1 AND id=$2 AND kind='steer'",
+    )
+    .bind(&case.held.fleet)
+    .bind(&case.held.turn_id)
+    .bind(af_wire::turn::TurnKind::Chat.as_str())
+    .execute(&mut *connection)
+    .await
+    .expect("native human turn kind");
     assert_eq!(turn.rows_affected(), 1);
 }

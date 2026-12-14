@@ -15,7 +15,7 @@ const IMMUTABLE: [&str; 12] = [
     "identity.tenants",
     "identity.users",
     "identity.workspaces",
-    "loops.messages",
+    "loops.done_turns",
     "loops.replay_receipts",
     "model.decision_revisions",
     "runner.checkpoint_object_refs",

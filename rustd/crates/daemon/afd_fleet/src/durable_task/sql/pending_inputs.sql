@@ -2,23 +2,23 @@
 -- none: a message an ordinary live run holds is a barrier, never read past.
 WITH origin AS MATERIALIZED (
     SELECT reply_provider, reply_address FROM (
-        SELECT reply_provider, reply_address FROM loops.inbox
+        SELECT reply_provider, reply_address FROM loops.active_turns
         WHERE id = $3 AND fleet_id = $1 AND workspace_id = $2
         UNION ALL
-        SELECT reply_provider, reply_address FROM loops.messages
+        SELECT reply_provider, reply_address FROM loops.done_turns
         WHERE id = $3 AND fleet_id = $1 AND workspace_id = $2
     ) o
     LIMIT 1
 ), conversation AS (
     SELECT a.id, a.sequence, a.request_json::text AS request_json, a.producer, a.actor, a.input_run_id, a.input_fence
-    FROM loops.inbox a CROSS JOIN origin o
+    FROM loops.active_turns a CROSS JOIN origin o
     WHERE a.fleet_id = $1 AND a.workspace_id = $2
       AND o.reply_provider IS NOT NULL
       AND a.reply_provider = o.reply_provider AND a.reply_address = o.reply_address
       AND ($12 OR a.interpreted_at IS NULL)
     UNION ALL
     SELECT a.id, a.sequence, a.request_json::text AS request_json, a.producer, a.actor, a.input_run_id, a.input_fence
-    FROM loops.inbox a CROSS JOIN origin o
+    FROM loops.active_turns a CROSS JOIN origin o
     WHERE a.fleet_id = $1 AND a.workspace_id = $2
       AND o.reply_provider IS NULL
       AND a.reply_provider IS NULL AND a.reply_address IS NULL

@@ -224,7 +224,7 @@ mod tests {
         let ran = Ran(vec![
             ("SELECT x FROM loops.runs".to_owned(), 2),
             ("UPDATE loops.runs SET y = $1".to_owned(), 1),
-            ("SELECT z FROM loops.inbox".to_owned(), 5),
+            ("SELECT z FROM loops.active_turns".to_owned(), 5),
         ]);
         assert_eq!(ran.calls_containing("loops.runs"), 3);
         assert_eq!(ran.calls_containing("vault.secrets"), 0);

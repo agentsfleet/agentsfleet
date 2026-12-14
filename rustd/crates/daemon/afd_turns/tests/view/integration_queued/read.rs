@@ -80,7 +80,7 @@ async fn durable_task_history_preserves_records_and_truncation_in_detail_and_thr
     }]);
     let mut connection = lane.connection().await;
     sqlx::query(
-        "INSERT INTO loops.messages \
+        "INSERT INTO loops.done_turns \
            (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, \
             opened_at, settled_at, durable_task_activity, durable_task_activity_sequence, created_at) \
          VALUES ($1, $1, $2, $3, 'steer:api', 'chat', 'completed', '{}'::jsonb, \

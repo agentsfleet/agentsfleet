@@ -29,10 +29,12 @@ use afd_vault::{Deleted, SecretName};
 use sqlx::Acquire as _;
 
 use super::Grants;
+use super::install_rows::{InstallRow, hosted_mcp_slugs_on, workspace_install_on};
 use super::parse::{HANDLE_BOT_TOKEN, HANDLE_BOT_USER_ID, HANDLE_INTEGRATION};
 use crate::error::{Result, query};
 use crate::provider::Provider;
 use crate::sql;
+use serde_json::Value;
 
 /// The bot a workspace's grant speaks as.
 ///
@@ -97,11 +99,35 @@ impl Grants {
         provider: Provider,
     ) -> Result<Option<Connection>> {
         let name = SecretName::parse(provider.grant_key())?;
-        Ok(self
+        let mut connection = self.database.acquire().await?;
+        let Some(stored) = self
             .vault
-            .load(workspace, &name)
+            .load_on(&mut connection, workspace, &name)
             .await?
-            .and_then(|stored| Connection::from_bytes(provider, stored.expose())))
+        else {
+            return Ok(None);
+        };
+        if provider == Provider::Slack {
+            let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
+            else {
+                return Ok(None);
+            };
+            return Ok(Connection::from_slack(stored.expose(), &install.metadata));
+        }
+        if provider.mcp_resource().is_some() {
+            let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+            return Ok(hosted
+                .contains(provider.id())
+                .then(|| Connection::from_hosted_mcp(stored.expose()))
+                .flatten());
+        }
+        let install = workspace_install_on(&mut connection, workspace, provider).await?;
+        let metadata = install.as_ref().map(|row| &row.metadata);
+        Ok(Connection::from_bytes_with_metadata(
+            provider,
+            stored.expose(),
+            metadata,
+        ))
     }
 
     /// The bot this workspace's grant speaks as: its token, and the user id the
@@ -134,6 +160,32 @@ impl Grants {
         workspace: &Uuid7,
         provider: Provider,
     ) -> Result<Option<BotIdentity>> {
+        if provider == Provider::Slack {
+            let name = SecretName::parse(provider.grant_key())?;
+            let mut connection = self.database.acquire().await?;
+            let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
+            else {
+                return Ok(None);
+            };
+            let Some(stored) = self
+                .vault
+                .load_on(&mut connection, workspace, &name)
+                .await?
+            else {
+                return Ok(None);
+            };
+            drop(connection);
+            let Some(handle) = serde_json::from_slice::<Value>(stored.expose()).ok() else {
+                return Ok(None);
+            };
+            let user_id = non_empty_str(&install.metadata, HANDLE_BOT_USER_ID).map(str::to_owned);
+            return Ok(
+                non_empty_str(&handle, HANDLE_BOT_TOKEN).map(|token| BotIdentity {
+                    token: SecretString::new(token.to_owned()),
+                    user_id,
+                }),
+            );
+        }
         let handle = self.landed_handle(workspace, provider).await?;
         Ok(handle.and_then(|handle| {
             non_empty_str(&handle, HANDLE_BOT_TOKEN).map(|token| BotIdentity {
@@ -143,26 +195,61 @@ impl Grants {
         }))
     }
 
+    /// Reads both the verified landed vault handle and its `connector.installs`
+    /// row on one pooled connection (`CNX`).
+    pub(super) async fn landed_handle_with_install(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<(Value, Option<InstallRow>)>> {
+        let name = SecretName::parse(provider.grant_key())?;
+        let mut connection = self.database.acquire().await?;
+        let Some(stored) = self
+            .vault
+            .load_on(&mut connection, workspace, &name)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let Some(handle) = serde_json::from_slice::<Value>(stored.expose()).ok() else {
+            return Ok(None);
+        };
+        if !handle.is_object() {
+            return Ok(None);
+        }
+        if provider == Provider::Slack {
+            if non_empty_str(&handle, HANDLE_BOT_TOKEN).is_none() {
+                return Ok(None);
+            }
+            let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
+            else {
+                return Ok(None);
+            };
+            return Ok(Some((handle, Some(install))));
+        }
+        if provider.mcp_resource().is_some() {
+            let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+            return Ok(hosted.contains(provider.id()).then_some((handle, None)));
+        }
+        if non_empty_str(&handle, HANDLE_INTEGRATION) != Some(provider.id()) {
+            return Ok(None);
+        }
+        let install = workspace_install_on(&mut connection, workspace, provider).await?;
+        Ok(Some((handle, install)))
+    }
+
     /// The handle this daemon landed for `provider`, or `None` for any other
-    /// shape: no row, a body that is not JSON, or JSON without the
-    /// [`HANDLE_INTEGRATION`] marker.
-    ///
-    /// The marker is what separates a handle this daemon wrote from any other
-    /// document stored under the same name.
+    /// shape: no row, a body that is not JSON, or (for brokered providers) JSON
+    /// without the [`HANDLE_INTEGRATION`] marker.
     pub(super) async fn landed_handle(
         &self,
         workspace: &Uuid7,
         provider: Provider,
-    ) -> Result<Option<serde_json::Value>> {
-        let name = SecretName::parse(provider.grant_key())?;
-        let Some(stored) = self.vault.load(workspace, &name).await? else {
-            return Ok(None);
-        };
-        let handle = serde_json::from_slice::<serde_json::Value>(stored.expose()).ok();
-        Ok(
-            handle
-                .filter(|handle| non_empty_str(handle, HANDLE_INTEGRATION) == Some(provider.id())),
-        )
+    ) -> Result<Option<Value>> {
+        Ok(self
+            .landed_handle_with_install(workspace, provider)
+            .await?
+            .map(|(handle, _)| handle))
     }
 
     /// Forgets this workspace's connection to `provider`.
@@ -231,62 +318,8 @@ impl Grants {
 }
 
 #[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
-
-    use super::{HANDLE_INTEGRATION, non_empty_str};
-    use crate::grant::parse::HANDLE_LABEL;
-
-    /// A handle with no label still names a connection.
-    ///
-    /// Four of the five connectors land a label; the shape that does not must
-    /// read as connected-without-a-name rather than as no connection, because
-    /// the marker and the label answer different questions.
-    #[test]
-    fn a_labelless_handle_is_still_a_connection() {
-        let handle: serde_json::Value =
-            serde_json::from_str(r#"{"integration":"slack"}"#).expect("valid JSON fixture");
-
-        assert!(handle.get(HANDLE_INTEGRATION).is_some());
-        assert_eq!(non_empty_str(&handle, HANDLE_LABEL), None);
-    }
-
-    /// No unusable label shape reaches a dashboard card.
-    ///
-    /// The empty string is the one worth pinning: it is present, so a reader
-    /// checking only for presence would render a card with a blank name.
-    #[test]
-    fn no_unusable_label_shape_is_rendered() {
-        for stored in [
-            r#"{"label":""}"#,
-            r#"{"label":null}"#,
-            r#"{"label":42}"#,
-            r#"{"label":{"nested":"x"}}"#,
-            "{}",
-        ] {
-            let handle: serde_json::Value =
-                serde_json::from_str(stored).expect("valid JSON fixture");
-            assert_eq!(
-                non_empty_str(&handle, HANDLE_LABEL),
-                None,
-                "`{stored}` names no label"
-            );
-        }
-    }
-
-    /// A label that IS set is read verbatim.
-    #[test]
-    fn a_set_label_is_read_as_written() {
-        let handle: serde_json::Value =
-            serde_json::from_str(r#"{"integration":"jira","label":"Acme Site"}"#)
-                .expect("valid JSON fixture");
-
-        assert_eq!(non_empty_str(&handle, HANDLE_LABEL), Some("Acme Site"));
-    }
-}
+#[path = "holding_tests.rs"]
+mod tests;
 
 #[path = "catalogue.rs"]
 mod catalogue;

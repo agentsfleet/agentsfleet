@@ -203,8 +203,8 @@ async fn age_source(files: &Files) -> Checked {
     let mut connection = files.case.fixtures.database.acquire().await?;
     assert_eq!(
         sqlx::query(
-            "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
-             INSERT INTO loops.messages
+            "WITH moved AS (DELETE FROM loops.active_turns WHERE id=$1 RETURNING *)
+             INSERT INTO loops.done_turns
                (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
@@ -232,7 +232,7 @@ async fn public_source(files: &Files) -> Checked<String> {
     let mut connection = files.case.fixtures.database.acquire().await?;
     Ok(sqlx::query_scalar(
         "SELECT to_jsonb(t)::text
-         FROM loops.messages t WHERE t.id=$1 AND t.opened_at IS NOT NULL",
+         FROM loops.done_turns t WHERE t.id=$1 AND t.opened_at IS NOT NULL",
     )
     .bind(&files.case.acquired.turn_id)
     .fetch_one(&mut *connection)
@@ -306,8 +306,8 @@ async fn retention_resumes_after_a_full_page_of_owners() -> Checked {
     let last = owners.iter().max().ok_or("owners")?.clone();
     let mut connection = files.case.fixtures.database.acquire().await?;
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
-         INSERT INTO loops.messages
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id=$1 RETURNING *)
+         INSERT INTO loops.done_turns
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,

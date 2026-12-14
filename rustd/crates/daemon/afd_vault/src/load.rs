@@ -161,15 +161,30 @@ impl Vault {
         if names.is_empty() {
             return Ok(std::collections::BTreeMap::new());
         }
-        let selected: Vec<&str> = names.iter().map(SecretName::as_str).collect();
         let mut connection = self.directory.database.acquire().await?;
+        self.load_many_on(&mut connection, workspace, names).await
+    }
+
+    /// Opens the requested names on a caller-held connection (`CNX`).
+    ///
+    /// # Errors
+    /// Reports storage failures, malformed envelopes or a failed open.
+    pub async fn load_many_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        workspace: &Uuid7,
+        names: &[SecretName],
+    ) -> Result<std::collections::BTreeMap<String, SecretBytes>> {
+        if names.is_empty() {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        let selected: Vec<&str> = names.iter().map(SecretName::as_str).collect();
         let rows = sqlx::query_as::<_, NamedEnvelope>(sql::SELECT_NAMED_ENVELOPES)
             .bind(workspace)
             .bind(&selected)
-            .fetch_all(connection.as_mut())
+            .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_LOAD))?;
-        drop(connection);
         rows.into_iter()
             .map(|row| {
                 let envelope = row.envelope.into_envelope()?;

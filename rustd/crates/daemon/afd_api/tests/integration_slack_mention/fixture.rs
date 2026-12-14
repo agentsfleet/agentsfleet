@@ -149,7 +149,9 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the admin workspace seeds");
+        let metadata = serde_json::json!({"bot_user_id": BOT_USER}).to_string();
         InstallSeed::new(Provider::Slack.id(), &self.team, &self.workspace)
+            .metadata_json(&metadata)
             .insert(&mut *connection)
             .await
             .expect("the install seeds");
@@ -165,11 +167,7 @@ impl Fixture {
         self.seal(
             &self.workspace,
             Provider::Slack.grant_key(),
-            &format!(
-                r#"{{"integration":"{}","bot_token":"xoxb-fixture","bot_user_id":"{BOT_USER}","team_id":"{}"}}"#,
-                Provider::Slack.id(),
-                self.team
-            ),
+            r#"{"bot_token":"xoxb-fixture"}"#,
         )
         .await;
     }
@@ -256,11 +254,11 @@ impl Fixture {
         >(
             "SELECT fleet_id, actor, kind, request_json::text, reply_provider, \
                     reply_address \
-             FROM loops.inbox WHERE producer = $1 AND producer_key = $2 \
+             FROM loops.active_turns WHERE producer = $1 AND producer_key = $2 \
              UNION ALL \
              SELECT fleet_id, actor, kind, request_json::text, reply_provider, \
                     reply_address \
-             FROM loops.messages WHERE producer = $1 AND producer_key = $2",
+             FROM loops.done_turns WHERE producer = $1 AND producer_key = $2",
         )
         .bind(Producer::SlackMention.as_str())
         .bind(key)
@@ -283,9 +281,9 @@ impl Fixture {
     pub(super) async fn turns(&self) -> i64 {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT (SELECT COUNT(*) FROM loops.inbox \
+            "SELECT (SELECT COUNT(*) FROM loops.active_turns \
                      WHERE producer = $1 AND producer_key LIKE $2 || ':%') \
-                  + (SELECT COUNT(*) FROM loops.messages \
+                  + (SELECT COUNT(*) FROM loops.done_turns \
                      WHERE producer = $1 AND producer_key LIKE $2 || ':%')",
         )
         .bind(Producer::SlackMention.as_str())

@@ -4,24 +4,18 @@
  * Covers the failure and non-browser auth paths the happy-path login spec
  * (`lifecycle-after-login.spec.ts`) does not:
  *
- *   1. wrong code → re-prompt → correct code (pty + Chromium approve leg):
- *      "000000" is a valid 6-digit shape but a wrong HMAC, so the server
- *      returns 400 UZ-AUTH-011 (retryable). The CLI warns and re-prompts;
- *      the real code then completes the flow (exit 0, credentials.json).
- *   2. SIGINT at the code prompt (pty Ctrl-C) → exit 130, nothing persisted.
- *   3. `login --token` → rejected as an unknown option (the flag is gone;
+ *   1. `login --token` → rejected as an unknown option (the flag is gone;
  *      AGENTSFLEET_API_KEY serves unattended callers).
- *   4. piped-stdin seeding → also removed; a non-TTY login fails fast and
+ *   2. piped-stdin seeding → also removed; a non-TTY login fails fast and
  *      names the environment variable.
- *   5. `login --no-input` while already authed → aborts loudly (exit 130),
+ *   3. `login --no-input` while already authed → aborts loudly (exit 130),
  *      existing credential untouched.
- *   6. `logout` after a token login → a subsequent read command is
+ *   4. `logout` after a token login → a subsequent read command is
  *      auth-required (non-zero).
- *   7. `whoami` before login → unauthenticated; after → shows identity and source.
+ *   5. `whoami` before login → unauthenticated; after → shows identity and source.
  *
  * Live-only: the whole suite registers only when AGENTSFLEET_ACCEPTANCE_TARGET
- * is an https URL — the pty browser legs need the live dashboard + Clerk, and
- * the token paths still validate against the live /me probe. Without the gate
+ * is an https URL — the token paths validate against the live /me probe. Without the gate
  * every test skips cleanly (matches the unit-test runner's local invariant).
  *
  * WS-E #C1 regression: assertNoSecretLeak fires after every spawn.
@@ -35,19 +29,11 @@ import path from "node:path";
 
 import { composeEnv, runFleetctl } from "./fixtures/cli.js";
 import type { RunResult } from "./fixtures/cli.js";
-import { extractLoginUrl, PtyProcess } from "./fixtures/pty.ts";
 import { assertNoSecretLeak } from "./fixtures/negatives.ts";
-import {
-  resolveAcceptanceEnv,
-  resolveClerkSecret,
-  resolveDashboardUrl,
-  resolveFixtureEmail,
-} from "./global-setup.ts";
+import { resolveAcceptanceEnv, resolveClerkSecret, resolveFixtureEmail } from "./global-setup.ts";
 import { attachJwt } from "./fixtures/clerk-admin.ts";
-import { completeCliAuthHandoff } from "./fixtures/browser.ts";
 import {
   CREDENTIALS_FILENAME,
-  assertPersistedCredential,
   credentialHasToken,
   credentialsExist,
   readCredentials,
@@ -56,11 +42,6 @@ import {
 const target = process.env.AGENTSFLEET_ACCEPTANCE_TARGET ?? "";
 const isLive = target.startsWith("https://");
 
-const CODE_PROMPT_RE = /6-digit verification code/i;
-const RETRY_WARN_RE = /didn't match|try again/i;
-const WRONG_CODE = "000000";
-const HANDSHAKE_TIMEOUT_MS = 60_000;
-const INTERRUPT_EXIT_CODE = 130;
 const AUTH_REQUIRED_RE = /not authenticated|UZ-AUTH|run .*login/i;
 
 // Argv verbs + flags hoisted per RULE UFS (any literal used >= 2x is a
@@ -73,28 +54,9 @@ const CMD_WORKSPACE = "workspace" as const;
 const SUB_LIST = "list" as const;
 const FLAG_JSON = "--json" as const;
 const FLAG_TOKEN = "--token" as const;
-const FLAG_NO_OPEN = "--no-open" as const;
 const FLAG_NO_INPUT = "--no-input" as const;
 const AUTH_REQUIRED_CODE = "AUTH_REQUIRED" as const;
 const SOURCE_FILE = "file" as const;
-
-function parseLoginUrl(output: string): string {
-  const loginUrl = extractLoginUrl(output);
-  if (!loginUrl) {
-    throw new Error(`could not find login_url in CLI output: ${output.slice(0, 400)}`);
-  }
-  return loginUrl;
-}
-
-function rewriteHost(loginUrl: string, dashboardBase: string): string {
-  // Preserve path + query (carries session_id); swap only host + protocol
-  // so a localhost dashboard override still hits the right session page.
-  const src = new URL(loginUrl);
-  const dst = new URL(dashboardBase);
-  src.protocol = dst.protocol;
-  src.host = dst.host;
-  return src.toString();
-}
 
 if (!isLive) {
   describe("login-negatives.spec.ts", () => {
@@ -103,9 +65,7 @@ if (!isLive) {
 } else {
   describe("login-negatives — failure + alternate-auth paths", () => {
     let apiUrl: string = "";
-    let dashboardUrl: string = "";
     let sessionJwt: string = "";
-    let clerkUserId: string = "";
     let fixtureEmail: string = "";
     let stateDir: string = "";
     let baseEnv: Record<string, string> = {};
@@ -151,12 +111,10 @@ if (!isLive) {
 
     beforeAll(async () => {
       apiUrl = resolveAcceptanceEnv().apiUrl;
-      dashboardUrl = resolveDashboardUrl(apiUrl);
       const clerkSecret = resolveClerkSecret();
       fixtureEmail = resolveFixtureEmail("regular");
       const minted = await attachJwt(clerkSecret, { email: fixtureEmail });
       sessionJwt = minted.sessionJwt;
-      clerkUserId = minted.clerkUserId;
 
       stateDir = await fs.mkdtemp(path.join(os.tmpdir(), "agentsfleet-login-neg-"));
       credentialsPath = path.join(stateDir, CREDENTIALS_FILENAME);
@@ -174,7 +132,7 @@ if (!isLive) {
       if (stateDir) await fs.rm(stateDir, { recursive: true, force: true });
     });
 
-    // 7a — `whoami` with no credentials is unauthenticated. The
+    // 5a — `whoami` with no credentials is unauthenticated. The
     // preAction auth-guard exempts only `login`, so `whoami` fails the
     // guard (AUTH_REQUIRED on stderr) before reaching whoamiEffect — the
     // observable "unauthenticated" contract for a credential-less invocation.
@@ -190,7 +148,7 @@ if (!isLive) {
       });
     });
 
-    // 3 — the retired direct path. `--token` is removed, so the flag must
+    // 1 — the retired direct path. `--token` is removed, so the flag must
     // now be refused as an unknown option rather than parsed and ignored,
     // which would look like a successful login that wrote nothing.
     describe("login --token (removed)", () => {
@@ -209,7 +167,7 @@ if (!isLive) {
       });
     });
 
-    // 7b — `whoami` after a token login surfaces the identity and its source.
+    // 5b — `whoami` after a token login surfaces the identity and its source.
     describe("whoami after login", () => {
       beforeEach(freshStateDir);
 
@@ -223,7 +181,7 @@ if (!isLive) {
       });
     });
 
-    // 4 — piped stdin was the second seeding source and went with the flag.
+    // 2 — piped stdin was the second seeding source and went with the flag.
     // A non-TTY login now fails fast pointing at the environment variable.
     describe("login with piped-stdin token (removed)", () => {
       beforeEach(freshStateDir);
@@ -238,7 +196,7 @@ if (!isLive) {
       });
     });
 
-    // 5 — already-authed + `--no-input` aborts loudly; existing cred kept.
+    // 3 — already-authed + `--no-input` aborts loudly; existing cred kept.
     describe("login --no-input while already authed", () => {
       beforeEach(freshStateDir);
 
@@ -258,7 +216,7 @@ if (!isLive) {
       });
     });
 
-    // 6 — logout clears the credential; a follow-on read is auth-required.
+    // 4 — logout clears the credential; a follow-on read is auth-required.
     describe("logout then read command", () => {
       beforeEach(freshStateDir);
 
@@ -281,63 +239,6 @@ if (!isLive) {
         assert.match(`${read.stderr}\n${read.stdout}`, AUTH_REQUIRED_RE,
           `expected an auth-required stem; got stderr=${read.stderr} stdout=${read.stdout}`);
       });
-    });
-
-    // 2 — SIGINT at the code prompt aborts with exit 130, nothing persisted.
-    describe("SIGINT at the verification-code prompt", () => {
-      beforeEach(freshStateDir);
-
-      it("Ctrl-C → exit 130, no credentials.json", async () => {
-        const cli = PtyProcess.spawnFleetctl([CMD_LOGIN, FLAG_NO_OPEN], { env: baseEnv });
-        try {
-          await cli.waitForLine((line) => CODE_PROMPT_RE.test(line), HANDSHAKE_TIMEOUT_MS);
-          cli.interrupt();
-          const exitCode = await cli.exited;
-          assert.equal(exitCode, INTERRUPT_EXIT_CODE,
-            `SIGINT must exit ${INTERRUPT_EXIT_CODE}; got ${exitCode}; output=${cli.output}`);
-        } finally {
-          cli.kill();
-        }
-        assert.equal(await credentialsExist(credentialsPath), false,
-          "a SIGINT-aborted login must persist nothing");
-        assertNoSecretLeak({ stdout: cli.output, stderr: "" }, sessionJwt);
-      }, HANDSHAKE_TIMEOUT_MS + 10_000);
-    });
-
-    // 1 — wrong code (valid shape, bad HMAC) re-prompts; the real code
-    // then completes the flow. Drives the pty + the Chromium approve leg.
-    describe("wrong verification code then correct", () => {
-      beforeEach(freshStateDir);
-
-      it("000000 → re-prompt → real code → exit 0 + credentials.json", async () => {
-        const cli = PtyProcess.spawnFleetctl([CMD_LOGIN, FLAG_NO_OPEN], { env: baseEnv });
-        try {
-          const announced = await cli.waitForLine((line) => extractLoginUrl(line) !== null, HANDSHAKE_TIMEOUT_MS);
-          const handoffUrl = rewriteHost(parseLoginUrl(announced), dashboardUrl);
-          const realCode = await completeCliAuthHandoff({
-            loginUrl: handoffUrl,
-            clerkUserId,
-            timeoutMs: HANDSHAKE_TIMEOUT_MS,
-          });
-          assert.ok(realCode !== null, "manual authorization must return a verification code");
-          assert.notEqual(realCode, WRONG_CODE, "fixture sanity: real code must differ from the wrong code");
-
-          await cli.waitForLine((line) => CODE_PROMPT_RE.test(line), HANDSHAKE_TIMEOUT_MS);
-          cli.writeLine(WRONG_CODE);
-
-          // Server 400 UZ-AUTH-011 → VerificationFailedError → the CLI warns
-          // and loops back to the prompt; the server counts wrong codes.
-          await cli.waitForLine((line) => RETRY_WARN_RE.test(line), HANDSHAKE_TIMEOUT_MS);
-          cli.writeLine(realCode);
-
-          const exitCode = await cli.exited;
-          assert.equal(exitCode, 0, `retry login exited ${exitCode}; output=${cli.output}`);
-        } finally {
-          cli.kill();
-        }
-        await assertPersistedCredential(credentialsPath);
-        assertNoSecretLeak({ stdout: cli.output, stderr: "" }, sessionJwt);
-      }, HANDSHAKE_TIMEOUT_MS + 30_000);
     });
   });
 }

@@ -168,9 +168,9 @@ async fn wrong_source(
 
 async fn turn(fixture: &Decisions<'_>, source: &Uuid7) -> Value {
     sqlx::query_scalar(
-        "SELECT to_jsonb(a) FROM loops.inbox a WHERE id=$1 \
+        "SELECT to_jsonb(a) FROM loops.active_turns a WHERE id=$1 \
          UNION ALL \
-         SELECT to_jsonb(a) FROM loops.messages a WHERE id=$1",
+         SELECT to_jsonb(a) FROM loops.done_turns a WHERE id=$1",
     )
     .bind(source)
     .fetch_one(

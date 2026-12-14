@@ -153,10 +153,10 @@ pub(crate) async fn event_column_of(
         _ => format!("{column}::text"),
     };
     let statement = AssertSqlSafe(format!(
-        "SELECT {inbox_expr} FROM loops.inbox \
+        "SELECT {inbox_expr} FROM loops.active_turns \
           WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
          UNION ALL \
-         SELECT {column}::text FROM loops.messages \
+         SELECT {column}::text FROM loops.done_turns \
           WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
     ));
     let mut connection = scene

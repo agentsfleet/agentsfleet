@@ -23,7 +23,7 @@ pub(crate) async fn enqueue(
     let event = afd_db::test_util::mint_id();
     sqlx::query(
         "WITH ins AS ( \
-             INSERT INTO loops.inbox \
+             INSERT INTO loops.active_turns \
                (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, \
                 actor, kind, status, request_json, created_at, updated_at) \
              VALUES ($1, $2, $2, $3, 'steer', $1, 'fixture', $4, $5, $8, $6::jsonb, $7, $7) \
