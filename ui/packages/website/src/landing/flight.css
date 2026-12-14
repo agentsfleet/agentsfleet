@@ -1,221 +1,191 @@
-.hero {
+.hero { position: relative; isolation: isolate; }
+.hero-content {
   display: grid;
-  grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
   align-items: center;
-  padding-block: clamp(3.6rem, 5vw, 4.25rem) clamp(3.8rem, 5.65vw, 5.15rem);
+  grid-template-columns: 53% 47%;
+  min-height: clamp(33rem, 42vw, 39rem);
+  padding-block: clamp(3.5rem, 5.6vw, 5.5rem) clamp(4rem, 6.6vw, 6.5rem);
 }
+.pitch { position: relative; z-index: 1; }
 #who-its-for {
   display: flex;
   align-items: center;
-  gap: .66rem;
+  gap: .62rem;
   color: var(--green);
-  font-size: .99rem;
-  font-weight: 730;
-  letter-spacing: -.012em;
+  font-size: .94rem;
+  font-weight: 680;
+  letter-spacing: .002em;
 }
-#who-its-for::before { content: ""; width: 1.9rem; border-top: 2px solid; }
-.hero h1 { margin: 1rem 0 1.35rem -.045em; font-size: clamp(3.1rem, 5.98vw, 5rem); line-height: 1.04; font-weight: 740; letter-spacing: -.061em; }
+#who-its-for svg { width: 1.4rem; height: 1.4rem; }
+.hero h1 {
+  margin: .95rem 0 1.35rem -.05em;
+  font-size: clamp(3.1rem, 5.78vw, 5.2rem);
+  line-height: 1.065;
+  font-weight: 740;
+  letter-spacing: -.062em;
+}
 .hero em { color: var(--green); font-style: normal; }
-.intro { color: var(--muted); font-size: clamp(1rem, 1.48vw, 1.26rem); max-width: 44ch; letter-spacing: -.017em; text-wrap: pretty; }
-.hero-actions { display: flex; gap: .6rem clamp(1rem, 2.14vw, 1.9rem); align-items: center; flex-wrap: wrap; margin-top: 1.9rem; }
+.intro {
+  color: var(--muted);
+  font-size: clamp(1rem, 1.44vw, 1.23rem);
+  max-width: min(43ch, 94%);
+  letter-spacing: -.012em;
+  line-height: 1.56;
+  font-weight: 500;
+  text-wrap: pretty;
+}
+.hero-actions { display: flex; gap: .75rem; align-items: stretch; flex-wrap: wrap; margin-top: 1.95rem; }
 .watch {
   display: inline-flex;
   align-items: center;
-  gap: .47rem;
-  min-height: 2.75rem;
-  font-size: .95rem;
-  font-weight: 730;
+  justify-content: center;
+  gap: .55rem;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  padding-inline: 1.25rem;
+  font-size: .97rem;
+  font-weight: 680;
   text-decoration: none;
 }
-.watch svg { font-size: 1.14rem; }
-.assurance {
-  display: flex;
-  align-items: center;
-  gap: .38rem;
-  color: var(--muted);
-  margin-top: .96rem;
-  font-size: .85rem;
-  font-weight: 570;
+.watch svg { font-size: 1rem; color: var(--green); }
+.assurance { display: flex; align-items: center; gap: .44rem; color: var(--quiet); margin-top: 1.05rem; font-size: .85rem; font-weight: 570; }
+.assurance svg { font-size: 1.26rem; flex-shrink: 0; color: var(--green); }
+
+/* Guffy and the lookout share the same horizon in daylight and at night. */
+.flight { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.landscape {
+  position: absolute;
+  width: min(87%, 86rem);
+  height: 100%;
+  top: 0;
+  left: calc(50% + min(23vw, 19rem));
+  transform: translateX(-65%);
 }
-.assurance svg { font-size: 1.2rem; flex-shrink: 0; color: var(--green); }
-.flight { position: relative; aspect-ratio: 600/475; width: 100%; isolation: isolate; }
-.flight::before {
+.landscape::before {
   content: "";
   position: absolute;
-  inset: 3% 14% 8%;
-  background: radial-gradient(circle at 55% 75%, var(--tint), transparent 64%), color-mix(in srgb, var(--mint) 11%, var(--tint));
-  border-radius: 50%;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 66% 67%, var(--haze), transparent 48%),
+    linear-gradient(var(--paper), var(--sky) 22%, var(--twilight) 49%, var(--haze) 69%, var(--paper) 93%);
 }
-.flight::after {
+.panorama { position: absolute; inset: 0; width: 100%; height: 100%; }
+.landscape::after {
   content: "";
   position: absolute;
-  inset: 85% 13% 4%;
-  background: radial-gradient(ellipse, #12291e2d, transparent 69%);
-  border-radius: 50%;
-  z-index: -1;
+  inset: 0 -1px;
+  background:
+    linear-gradient(90deg, var(--paper) 22%, color-mix(in srgb, var(--paper) 91%, transparent) 35%, transparent 53%),
+    linear-gradient(0deg, var(--paper) 3%, transparent 19%, transparent 90%, var(--paper));
 }
-.flight-path { position: absolute; inset: 0; width: 100%; color: var(--green); }
-.trail { stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
-.trail { stroke-dasharray: 4 9; opacity: .38; }
-.bird { position: absolute; width: 75%; top: -10%; left: 12.5%; }
+.orb {
+  position: absolute;
+  z-index: 1;
+  top: 17%;
+  left: 45%;
+  width: 4.6%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--moon);
+  box-shadow: 0 0 22px 5px #fff6cb36, 0 0 74px 28px #fff6cb1f;
+}
+[data-theme="light"] .orb { box-shadow: 0 0 40px 16px #fff5cd99; }
+[data-theme="light"] .starlight { display: none; }
+.bird {
+  position: absolute;
+  z-index: 2;
+  width: min(36%, 28.5rem);
+  left: 65%;
+  top: 45%;
+  translate: -50% -50%;
+  filter: drop-shadow(0 16px 14px #06162c45);
+}
 .bird img { width: 100%; height: auto; }
-.flight-status {
-  position: absolute;
-  bottom: 1%;
-  left: 50%;
-  transform: translateX(-50%);
-  display: grid;
-  padding: .63em 1.12em;
-  white-space: nowrap;
-  font-size: clamp(.78rem, 1.13vw, .98rem);
-  font-weight: 760;
-  line-height: 1.25;
-  letter-spacing: -.02em;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 5em;
-  box-shadow: 0 .7em 1.65em -.68em #12281f38, 0 2px 2px #14251f09;
-}
-.flight-status > [aria-hidden] {
-  grid-area: 1/1;
-  display: inline-flex;
-  justify-content: center;
-  align-items: center;
-  gap: .65em;
-}
-.flight-status .pushed { opacity: 0; }
-.flight-status svg {
-  background: var(--mint);
-  color: var(--forest);
-  width: 1.45em;
-  height: 1.45em;
-  padding: .21em;
-  border-radius: 50%;
-  flex: none;
-}
-/* One flight. Build answers on the left, then Watch takes the handoff. */
-.flight { --flight-time: 4.8s; }
-.flight-path .handoff { stroke: var(--green); stroke-linecap: round; stroke-width: 12; stroke-dasharray: .001 1.1; opacity: 0; }
 .flight-replay { display: none; }
 @media screen and (prefers-reduced-motion: no-preference) {
   .guffy-flight .flight-replay {
     display: block;
     position: absolute;
-    inset: 2% 24% 36%;
+    inset: 12%;
     background: transparent;
     border: 0;
     border-radius: 50%;
-    cursor: pointer;
+    pointer-events: auto;
   }
-  .flight-path .trail { animation: flight-line var(--flight-time) linear; }
-  .flight-path .handoff { animation: pass-signal var(--flight-time) linear; }
-  .flight::after { animation: ground-shadow var(--flight-time) ease-in-out; }
-  .bird { animation: fly-between-agents var(--flight-time) ease-in-out; }
+  /* The clock starts once. A late sprite can join the flight without restarting it. */
+  .guffy-flight { --wings: 1; --wings-image: url("/illustrations/guffy-flight.webp"); }
+  .bird { animation: approach 3.6s ease-in-out both; }
   .bird::after, .guffy-flight [data-stage] .work-scene .bot-icon::after {
     content: "";
     position: absolute;
     inset: 0;
-    background: url("/illustrations/guffy-flight.webp") left center / 900% 100% no-repeat;
+    pointer-events: none;
+    background: var(--wings-image, none) left center / 900% 100% no-repeat;
     animation: flap 2.15s steps(8) 2;
     opacity: 0;
   }
-  /* Start every track together. Swap in each sheet at its current frame. */
-  .guffy-flight .bird { --wings: 1; }
-  .bird::after { animation: wing-beats var(--flight-time) steps(8); }
-  .bird img { animation: hide-pose var(--flight-time) steps(1); }
-  .flight-status .pushed { animation: show-push var(--flight-time) ease; }
-  .flight-status .watching { animation: start-watch var(--flight-time) ease; }
-  .flight .squad .desk-bot { animation: acknowledge .68s var(--cue) ease-in-out; }
-  .flight .squad .role-build { --cue: 1.18s; }
-  .flight .squad .role-watch { --cue: 2.96s; }
-  .flight .squad .desk-bot::after { animation: look 1.18s calc(var(--cue) - .33s) steps(8); }
-  /* Keep the completed animations available for a tap or keyboard replay. */
-  .flight::after, .flight .bird, .flight .bird::after, .flight .bird img,
-  .flight .flight-path path, .flight .squad .desk-bot, .flight .squad .desk-bot::after,
-  .flight .flight-status > [aria-hidden] { animation-fill-mode: both; }
+  .bird::after { animation: wing-beat .9s steps(8) 4 both, settle 3.6s steps(1) both; }
+  .bird img { animation: perch 3.6s steps(1) both; }
+  .starlight .glints { animation: shine 2.2s ease-in-out 2; }
+  .beacon { animation: shine 1.1s ease-in-out 4; }
+  .clouds { animation: drift 4.5s ease-out; }
 }
-@keyframes fly-between-agents {
-  0%, 100% { transform: none; }
-  5%  { transform: translateY(1.8%) scale(.97); }
-  17% { transform: translate(-9%, -9%) rotate(-7deg) scale(.95); }
-  30% { transform: translate(-19%, -4.5%) rotate(-11deg) scale(.85); }
-  36% { transform: translate(-18%, -7.5%) rotate(-5deg) scale(.87); animation-timing-function: ease-in; }
-  50% { transform: translate(0, -12%) rotate(5deg) scale(.94); animation-timing-function: ease-out; }
-  65% { transform: translate(19%, -7%) rotate(10deg) scale(.85); }
-  72% { transform: translate(16%, -9.5%) rotate(4deg) scale(.88); }
-  87% { transform: translate(2%, -5.5%) rotate(-4deg) scale(1.015); }
-  95% { transform: translateY(.75%); }
+@keyframes approach {
+  0% { transform: translate(32%, -8%) rotate(10deg) scale(.8); }
+  30% { transform: translate(-9%, 2%) rotate(-7deg); }
+  60% { transform: translate(3%, -7%) rotate(4deg); }
+  83% { transform: translate(-1%, 1%) rotate(-1deg); }
+  100% { transform: none; }
 }
-@keyframes wing-beats {
-  0%, 13%, 26%, 46%, 60%, 82%, 99% { background-position-x: 0%; opacity: var(--wings, 0); }
-  6%, 36%, 71% { background-position-x: 100%; opacity: var(--wings, 0); }
-  100% { opacity: 0; }
+@keyframes wing-beat {
+  0%, 100% { background-position-x: 0%; }
+  50% { background-position-x: 100%; }
 }
-@keyframes hide-pose { 0%, 99% { opacity: calc(1 - var(--wings, 0)); } 100% { opacity: 1; } }
-@keyframes ground-shadow {
-  0%, 100% { transform: none; }
-  17%, 87% { transform: scale(.82); opacity: .55; }
-  30% { transform: translateX(-15%) scale(.89); }
-  50% { transform: scale(.68); opacity: .38; }
-  65% { transform: translateX(15%) scale(.89); }
-}
-@keyframes acknowledge {
-  0%, 100% { transform: none; }
-  20% { transform: translateY(3%) scale(.97); }
-  56% { transform: translateY(-9%) scale(1.04); }
-}
-@keyframes pass-signal {
-  0%, 35% { stroke-dashoffset: 0; opacity: 0; }
-  39% { opacity: 1; }
-  59% { opacity: 1; }
-  64%, 100% { stroke-dashoffset: -1; opacity: 0; }
-}
-@keyframes show-push {
-  0%, 57% { opacity: 1; }
-  62%, 100% { opacity: 0; transform: translateY(-12%); }
-}
-@keyframes start-watch {
-  0%, 62% { opacity: 0; transform: translateY(12%); }
-  68%, 100% { opacity: 1; }
-}
-@keyframes flight-line {
-  to { stroke-dashoffset: -143; }
-}
+@keyframes settle { from { opacity: var(--wings, 0); } to { opacity: 0; } }
+@keyframes perch { from { opacity: calc(1 - var(--wings, 0)); } to { opacity: 1; } }
+@keyframes shine { 50% { opacity: .25; } }
+@keyframes drift { from { transform: translateX(38px); } }
 @keyframes flap {
   0%, 30%, 71%, 100% { background-position-x: 0%; opacity: 1; }
   50% { background-position-x: 100%; opacity: 1; }
 }
+@media (min-width: 94rem) {
+  .landscape { mask-image: linear-gradient(90deg, black 86%, transparent); }
+}
 @media (max-width: 62rem) {
-  .hero-actions { gap: .6rem .95rem; }
-  .hero-actions .button { font-size: .91rem; padding-inline: 1rem; }
+  .hero-actions { gap: .6rem; }
+  .hero-actions .button, .watch { font-size: .91rem; padding-inline: .9rem; }
   .watch { font-size: .87rem; }
+  .bird { width: 40%; }
+  .intro { max-width: 88%; }
 }
 @media (max-width: 51rem) {
-  .hero { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; padding-block: 2.55rem 2.1rem; }
-  .hero h1 { font-size: clamp(2.4rem, 11.43vw, 4rem); margin-top: .7rem; margin-bottom: .96rem; }
-  .intro { margin-inline: auto; text-wrap: balance; }
+  .hero-content { display: block; min-height: 0; text-align: center; padding-block: 2.6rem clamp(16rem, 65vw, 24rem); }
+  .hero h1 { font-size: clamp(2.35rem, 11.65vw, 4.2rem); margin-block: .75rem 1rem; }
+  .intro { max-width: min(43ch, 100%); margin-inline: auto; text-wrap: balance; }
   #who-its-for, .hero-actions, .assurance { justify-content: center; }
-  #who-its-for { font-size: .88rem; }
-  #who-its-for::before { display: none; }
-  .hero-actions { margin-top: 1.3rem; }
-  .assurance { font-size: .8rem; margin-top: .55rem; }
-  .flight { max-width: 27rem; margin-top: 1.5rem; }
+  #who-its-for { font-size: .87rem; }
+  .hero-actions { margin-top: 1.45rem; }
+  .assurance { font-size: .79rem; margin-top: .85rem; }
+  .flight { top: auto; height: clamp(16rem, 65vw, 24rem); }
+  .landscape { left: 50%; width: 145%; }
+  .landscape::after { background: linear-gradient(0deg, var(--paper) 3%, transparent 18%, transparent 84%, var(--paper)); }
+  .bird { width: min(39%, 18rem); top: 45%; }
+  .orb { left: 39%; width: 5.5%; }
 }
-@media (max-width: 30rem) {
-  .hero { padding-top: 2rem; }
-  .hero-actions { gap: .1rem; flex-direction: column; }
-  .hero-actions .button { min-height: 3rem; padding-inline: 1.2rem; }
-  .assurance { margin-top: 0; }
+@media (max-width: 25rem) {
+  .hero-content { padding-top: 2rem; }
+  .hero-actions { gap: .5rem; }
+  .hero-actions .button, .watch { padding-inline: .72rem; gap: .4rem; font-size: .84rem; min-height: 2.95rem; }
+  .intro { font-size: 1rem; }
+}
+@media (max-width: 21rem) {
+  .hero-actions { display: grid; justify-content: stretch; }
+  .assurance { font-size: .73rem; }
 }
 
-.squad {
-  position: absolute;
-  inset: 59% 10% 0;
-  display: flex;
-  justify-content: center;
-  align-items: flex-start;
-  gap: 23%;
-}
+
 .desk-bot {
   position: relative;
   display: block;
@@ -223,11 +193,6 @@
   aspect-ratio: 1;
   flex: none;
   background: transparent;
-}
-.squad .desk-bot { width: 37%; filter: drop-shadow(0 .5rem .35rem #0e352122); }
-@media (max-width: 23.5rem) {
-  .squad { gap: 31%; }
-  .flight-status { bottom: -2%; padding: .55em .9em; }
 }
 .desk-bot::after { content: ""; position: absolute; inset: 0; background: var(--still) center/contain no-repeat; }
 
@@ -247,8 +212,4 @@
 }
 @keyframes working {
   to { transform: translateY(-7%); }
-}
-@media (min-width: 51.01rem) and (max-width: 60rem) {
-  .hero-actions { flex-direction: column; align-items: flex-start; gap: .3rem; }
-  .assurance { margin-top: .1rem; }
 }

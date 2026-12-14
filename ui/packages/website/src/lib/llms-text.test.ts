@@ -18,10 +18,10 @@ describe("machine-readable website content", () => {
     for (const node of page.querySelectorAll("h1, h2, h3, main p, dt, dd, summary")) {
       if (!node.closest('[aria-hidden="true"]')) expect(text).toContain(node.textContent.trim());
     }
-    expect(text.split("## Release 0.115")[0]).toContain(`[Try agentsfleet](${waitlistUrl})`);
+    expect(text.split("### Release 0.115")[0]).toContain(`[Try agentsfleet](${waitlistUrl})`);
     expect(text.split(waitlistUrl)).toHaveLength(2);
     expect(text).toContain("[Agent connection guide](https://www.agentsfleet.net/agents)");
-    expect(text).toContain("## Release 0.115\n\nExample");
+    expect(text).toContain("### Release 0.115\n\nDemo");
     expect(text).toContain("## Frequently asked questions\n\n### What is a fleet?");
     expect(text).toContain("Restrict — Approved hosts only.");
     expect(text).toContain("Allow all — Allows public HTTPS");
