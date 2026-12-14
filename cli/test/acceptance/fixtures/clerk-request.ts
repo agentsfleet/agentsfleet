@@ -11,6 +11,11 @@ import { CLERK_API_BASE } from "./constants.ts";
 
 type ClerkMethod = "GET" | "POST" | "PATCH";
 
+/**
+ * How long one Clerk Backend API request, its body included, may take. Indy named 10 s
+ * (Dec 14, 2026): calls measured 0.4-0.9 s, and it fires inside the teardown's 20 s budget.
+ */
+export const CLERK_REQUEST_TIMEOUT_MS = 10_000;
 const REDACTED_VALUE = "[REDACTED]";
 const ClerkErrorBodySchema = Schema.Struct({ errors: Schema.Array(Schema.Struct({ code: Schema.String })) });
 
@@ -37,6 +42,7 @@ export async function clerkRequest(
     method,
     headers: authHeaders(clerkSecret),
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(CLERK_REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) {
     throw new ClerkRequestError(method, pathSuffix, res.status, redactValues(await res.text(), redactedValues));
