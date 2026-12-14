@@ -76,19 +76,19 @@ export function workspaceMock() {
 // Union of every Phosphor icon the dashboard test files reference. Each renders a
 // stub <svg data-icon="…"> so name-based queries keep working.
 const PHOSPHOR_ICONS = [
-  "NotePencilIcon", "XIcon", "ArchiveIcon", "MoonIcon", "SunIcon", "ChartBarIcon",
+  "TerminalWindowIcon", "NotePencilIcon", "NavigationArrowIcon", "ChatCircleTextIcon", "ListBulletsIcon", "XIcon", "ArchiveIcon", "MoonIcon", "SunIcon", "ChartBarIcon",
   "UsersIcon", "UserCircleIcon", "UserIcon", "ChevronsUpDownIcon", "ArrowLeftIcon", "ArrowUpRightIcon", "LayersIcon", "SignOutIcon", "MagnifyingGlassIcon",
   "WarningIcon", "CheckIcon", "CopyIcon", "DownloadIcon", "Loader2Icon", "PlusIcon", "ShieldIcon",
-  "KeyIcon", "KeyIcon", "TrashIcon", "CaretDownIcon", "CaretRightIcon", "ArrowRightIcon", "GearIcon",
+  "KeyIcon", "TrashIcon", "CaretDownIcon", "CaretRightIcon", "ArrowRightIcon", "GearIcon",
   "WalletIcon", "ZapIcon", "ReceiptIcon", "CreditCardIcon", "PulseIcon", "BrainCircuitIcon", "BoxesIcon",
   "SlidersHorizontalIcon", "PencilSimpleIcon", "SidebarIcon", "GitPullRequestIcon", "BriefcaseIcon", "HashIcon",
-  "BotIcon", "PlugsConnectedIcon", "PlugsIcon", "CheckCircleIcon", "CheckCircleIcon", "QuestionIcon", "XCircleIcon", "LayoutTemplateIcon",
-  "BookOpenIcon", "PuzzlePieceIcon", "ServerIcon", "ListIcon", "SidebarSimpleIcon", "SidebarSimpleIcon",
-  "BrainIcon", "LayoutDashboardIcon", "StackIcon", "CpuIcon", "ChartLineUpIcon", "PuzzlePieceIcon",
+  "BotIcon", "PlugsConnectedIcon", "PlugsIcon", "CheckCircleIcon", "QuestionIcon", "XCircleIcon", "LayoutTemplateIcon",
+  "BookOpenIcon", "PuzzlePieceIcon", "ServerIcon", "ListIcon", "SidebarSimpleIcon",
+  "BrainIcon", "LayoutDashboardIcon", "StackIcon", "CpuIcon", "ChartLineUpIcon",
   // The gallery card's tier marks: which catalogue an entry came from.
   "GlobeIcon", "Building2Icon",
   "MessageSquareIcon", "Code2Icon", "FolderIcon",
-  "ArrowUpIcon", "ArrowDownIcon", "ArrowUpDownIcon", "ArrowUpIcon", "ArrowDownIcon", "CaretUpDownIcon",
+  "ArrowUpIcon", "ArrowDownIcon", "ArrowUpDownIcon", "CaretUpDownIcon",
   // The fleet lifecycle controls, which carry a glyph the way runner actions do.
   "ArchiveIcon", "SquareIcon", "DotsThreeIcon",
   // The status lines' glyphs and the runner checks badge.

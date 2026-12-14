@@ -36,6 +36,6 @@ export function FleetMentionButton({input, disabled, inline}: {
     field.focus();
   }
   return <Button type="button" variant="ghost" size="icon-row" disabled={disabled}
-    className="text-muted-foreground pointer-coarse:size-11 [&>svg]:size-4.5"
+    className="text-[var(--mention)] pointer-coarse:size-11 [&>svg]:size-4.5"
     aria-label={label} title={label} onClick={mention}><AtIcon aria-hidden="true" size={18} /></Button>;
 }

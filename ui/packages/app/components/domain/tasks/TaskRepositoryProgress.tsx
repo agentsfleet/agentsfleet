@@ -2,7 +2,7 @@ import { Button, Time } from "@agentsfleet/design-system";
 import type { DurableTaskDetail } from "@/lib/api/tasks";
 
 /** Native saved evidence stays distinct from local file edits and new checks. */
-export function DurableTaskRepositoryProgress({detail}: {detail: DurableTaskDetail}) {
+export function DurableTaskRepositoryProgress({detail, tracking}: {detail: DurableTaskDetail; tracking?: boolean}) {
   const target = detail.context.target;
   if (!target || target.kind !== "existing_pr") return null;
   const dependency = detail.dependency;
@@ -22,7 +22,7 @@ export function DurableTaskRepositoryProgress({detail}: {detail: DurableTaskDeta
       <p>Tested tree · <span className="font-mono break-all">{publication.tested_tree}</span></p>
     </div> : null}
     {dependency ? <>
-      <p className="font-medium">{waiting ? "Waiting for checks" : "Saved check results"}</p>
+      <p data-chat-loading={tracking && waiting} className="font-medium">{waiting ? "Waiting for checks" : "Saved check results"}</p>
       <p className="text-eyebrow">Dependency head · <span className="font-mono break-all">{dependency.head}</span></p>
       <p className="text-eyebrow text-muted-foreground">Wait updated <Time value={dependency.updated_at} />. These are saved results, not a fresh remote check.</p>
       <ul className="space-y-xs" aria-label="Saved check results">

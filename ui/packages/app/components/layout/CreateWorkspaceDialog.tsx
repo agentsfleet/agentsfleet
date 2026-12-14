@@ -121,7 +121,7 @@ export default function CreateWorkspaceDialog({
               data-testid="workspace-create-submit"
             >
               {pending ? <Spinner size="sm" srLabel="Creating" /> : null}
-              Create
+              Create workspace
             </Button>
           </DialogFooter>
         </ActionForm>

@@ -255,12 +255,11 @@ describe("ApiKeyList component", () => {
       ok: true,
       data: { id: "k", key_name: "ci-runner", key: "ak_new", created_at: "1970-01-01T00:00:00.001Z" },
     });
-        // The dialog submit is just "Create"; the trigger keeps the noun.
     await user.click(screen.getByRole("button", { name: /create API key/i }));
     await user.type(screen.getByLabelText(/^name$/i), "ci-runner");
     // Once open, scope to the dialog to disambiguate the submit from the
     // still-mounted trigger.
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^create$/i }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^create API key$/i }));
     await screen.findByLabelText(/API key value/i);
     const before = listApiKeysActionMock.mock.calls.length;
     await user.click(screen.getByRole("button", { name: /done/i }));

@@ -72,6 +72,7 @@ describe("FleetThread — reply parts", () => {
     const streaming = ev({ id: "evt_stream", role: "user", actor: "operator", text: "Go", status: "received", reply: "Half an answer" });
     mockStream([streaming]);
     const view = renderThread();
+    expect(within(replyRow()).getByText("Writing…").getAttribute("data-chat-loading")).toBe("true");
     expect(within(replyRow()).getByLabelText("streaming").className).toContain("sr-only");
     expect(within(replyRow()).queryByRole("button", { name: COPY_REPLY })).toBeNull();
     expect(messageRoot(replyRow()).getAttribute("data-settled")).toBeNull();
@@ -81,6 +82,7 @@ describe("FleetThread — reply parts", () => {
     view.rerender(threadElement());
     expect(within(replyRow()).getByText("The whole answer")).toBeTruthy();
     expect(within(replyRow()).queryByLabelText("streaming")).toBeNull();
+    expect(within(replyRow()).queryByText("Writing…")).toBeNull();
     expect(within(replyRow()).getByRole("button", { name: COPY_REPLY })).toBeTruthy();
     expect(messageRoot(replyRow()).getAttribute("data-settled")).toBe("true");
     expect(messageRoot(replyRow()).getAttribute("data-skip-layout")).toBeNull();

@@ -1,7 +1,6 @@
 "use client";
 
-import { Button } from "@agentsfleet/design-system";
-import { PlugsConnectedIcon } from "@phosphor-icons/react/ssr";
+import { ServiceMark, Button } from "@agentsfleet/design-system";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
@@ -10,9 +9,9 @@ import { startConnectAction } from "../connector-actions";
 export function HostedMcpConnection({workspace, entry}: {workspace: string; entry: ConnectorCatalogEntry}) {
   const router = useRouter();
   const status = entry.connected ? "Connection settings unavailable" : entry.configured ? "Not connected" : "Requires platform setup";
-  return <li aria-label={entry.display_name} className="flex flex-wrap items-center gap-lg p-xl">
+  return <li id={`app-${entry.id}`} tabIndex={-1} aria-label={entry.display_name} className="target:ring-2 target:ring-pulse flex flex-wrap items-center gap-lg p-xl">
     <div className="flex min-w-0 grow basis-48 items-center gap-md">
-      <PlugsConnectedIcon size={20} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+      <ServiceMark service={entry.id} />
       <div className="min-w-0"><strong className="wrap-anywhere text-label">{entry.display_name}</strong>
         <p aria-live="polite" className="mt-xs text-label text-muted-foreground">{status}</p></div>
     </div>

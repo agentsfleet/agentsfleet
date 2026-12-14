@@ -74,7 +74,7 @@ export function FleetReply({
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
     {errored && !running && !recovering ? <div id={`fleet-failure-${turnId}`} tabIndex={-1} className="rounded-chip focus-visible:outline-2 focus-visible:outline-ring"><FleetReplyFailure message={message} /></div> : null}
     {answer.length === 0 && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
-    {recovering ? <output aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
+    {recovering ? <output data-chat-loading="true" aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
     {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
     <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />
     <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} />
@@ -87,6 +87,8 @@ export function FleetReply({
       tone={ROW_TONE.FLEET}
       messageRole="assistant"
       failed={errored}
+      annotation={running && !recovering && !context && message.content.at(-1)?.type === "text"
+        ? <span data-chat-loading="true" className="shrink-0 text-eyebrow">Writing…</span> : null}
     >
       {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState} lastConfirmed={lastConfirmed}>{body}</TaskRunBlock> : body}
     </FleetMessageRow>

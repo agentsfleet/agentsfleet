@@ -17,7 +17,7 @@ import {
   Input,
   Spinner,
 } from "@agentsfleet/design-system";
-import { XIcon, CaretDownIcon } from "@phosphor-icons/react/ssr";
+import { XIcon, ListPlusIcon, PlusIcon } from "@phosphor-icons/react/ssr";
 import { createSecretAction, replaceSecretAction } from "../actions";
 import { presentErrorString } from "@/lib/errors";
 import { EVENTS } from "@/lib/analytics/events";
@@ -39,7 +39,7 @@ export const SECRET_FORM_MODE = {CREATE: "create", REPLACE: "replace"} as const;
 
 const STORE_ACTION = "store the secret";
 const ADD_FIELD_LABEL = "Add field";
-const ADD_SECRET_LABEL = "Add";
+const ADD_SECRET_LABEL = "Add secret";
 // New names support instruction references; existing vault names stay immutable.
 const NAME_PATTERN = /^[A-Za-z0-9_-]+$/;
 const FIELD_PATTERN = /^[A-Za-z0-9_]+$/;
@@ -94,22 +94,21 @@ export default function AddSecretForm(props: Props) {
   const [namedFields, setNamedFields] = useState(props.mode === SECRET_FORM_MODE.REPLACE);
   const submitLabel = props.mode === SECRET_FORM_MODE.REPLACE ? "Replace value" : ADD_SECRET_LABEL;
   return <Form {...form}>
-    <form onSubmit={event => {void form.handleSubmit(onSubmit)(event);}}>
+    <form className="ph-no-capture ph-no-record" onSubmit={event => {void form.handleSubmit(onSubmit)(event);}}>
       <div className="space-y-xl">
         <SecretNameField form={form} readOnly={props.mode === SECRET_FORM_MODE.REPLACE} />
         {namedFields ? <SecretFields form={form} /> : <>
           <FormField control={form.control} name="fields.0.value" render={({field}) => <FormItem>
-            <FormLabel>Value</FormLabel><FormControl><Input type="password" autoComplete="off" spellCheck={false} {...field} /></FormControl><FormMessage />
+            <FormLabel>Value</FormLabel><FormControl><Input type="password" placeholder="Paste a secret value" autoComplete="off" spellCheck={false} {...field} /></FormControl><FormMessage />
           </FormItem>} />
-          <Button type="button" variant="ghost" className="px-0 text-muted-foreground" onClick={() => {form.setValue("fields.0.key", ""); setNamedFields(true);}}>Use named fields<CaretDownIcon size={16} aria-hidden="true" /></Button>
+          <Button type="button" variant="link" size="sm" disabled={pending} onClick={() => {form.setValue("fields.0.key", ""); setNamedFields(true);}}><ListPlusIcon size={16} aria-hidden="true" />Use named fields</Button>
         </>}
         {props.showValueNotice !== false ? <p className="text-eyebrow text-text-dim">Secret values are hidden after saving.</p> : null}
         {apiError ? <p className="text-body-sm text-destructive">{apiError}</p> : null}
       </div>
       <DialogFooter>
         {props.onCancel ? <Button type="button" variant="outline" disabled={pending} onClick={props.onCancel}>Cancel</Button> : null}
-        <Button type="submit" disabled={pending} aria-busy={pending || undefined} aria-label={submitLabel}
-          >
+        <Button type="submit" disabled={pending} aria-busy={pending || undefined} aria-label={submitLabel}>
           {pending ? <Spinner size="sm" srLabel="Saving" /> : null}{submitLabel}
         </Button>
       </DialogFooter>
@@ -170,7 +169,7 @@ function SecretFields({form}: {form: SecretForm}) {
     <div className="space-y-lg">{fields.map((row, index) =>
       <SecretFieldRow key={row.id} form={form} index={index} canRemove={fields.length > 1} onRemove={() => remove(index)} />
     )}</div>
-    <Button type="button" variant="link" size="sm" onClick={() => append({...EMPTY_FIELD})}>+ {ADD_FIELD_LABEL}</Button>
+    <Button type="button" variant="link" size="sm" onClick={() => append({...EMPTY_FIELD})}><PlusIcon aria-hidden="true" />{ADD_FIELD_LABEL}</Button>
   </div>;
 }
 
@@ -181,7 +180,7 @@ function SecretFieldRow({form, index, canRemove, onRemove}: {form: SecretForm; i
       <FormMessage />
     </FormItem>} />
     <FormField control={form.control} name={`fields.${index}.value`} render={({field}) => <FormItem className="col-span-full col-start-1 row-start-2 min-w-0 sm:col-span-1 sm:col-start-2 sm:row-start-1">
-      <FormControl><Input aria-label={`Field ${index + 1} value`} type="password" placeholder="value (write-only)" className="font-mono" spellCheck={false} autoComplete="off" {...field} /></FormControl>
+      <FormControl><Input aria-label={`Field ${index + 1} value`} type="password" placeholder="Secret value" className="font-mono" spellCheck={false} autoComplete="off" {...field} /></FormControl>
       <FormMessage />
     </FormItem>} />
     <Button type="button" variant="ghost" size="sm" className="col-start-2 row-start-1 sm:col-start-3" aria-label={`Remove field ${index + 1}`} disabled={!canRemove} onClick={onRemove}>

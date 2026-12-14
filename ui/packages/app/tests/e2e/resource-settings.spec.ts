@@ -115,7 +115,7 @@ test("remaining resource pages and New fleet retain the approved frame", async (
     await page.goto(`${chatProbe}?resourcePages=1`);
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     await page.evaluate(() => document.fonts.ready);
-    for (const label of ["Usage", "Secrets", "Connected apps", "New fleet"]) {
+    for (const label of ["Usage", "Secrets", "Apps & tools", "New fleet"]) {
       await page.locator("[data-review-pages]").getByRole("button", {name: label, exact: true}).click();
       if (label === "Usage") {
         const filter = page.getByRole("combobox", {name: "Period", exact: true});
@@ -181,7 +181,7 @@ test("the Secrets prototype lists sample secrets and adds a new entry", async ({
   const add = page.getByRole("dialog", {name: "Add secret", exact: true});
   await add.getByLabel(/^Name/).fill("SAMPLE_METRICS_KEY");
   await add.getByLabel("Value", {exact: true}).fill("preview-only");
-  await add.getByRole("button", {name: "Add", exact: true}).click();
+  await add.getByRole("button", {name: "Add secret", exact: true}).click();
   await expect(add).toBeHidden();
   await expect(secrets.getByText("SAMPLE_METRICS_KEY", {exact: true})).toBeVisible();
   expect(errors).toEqual([]);
@@ -224,7 +224,7 @@ test("a connector refusal stays on its row at desktop and phone widths", async (
   }
 });
 
-test("the Connected apps prototype switches between Connect and Disconnect on the row", async ({page}) => {
+test("the Apps & tools prototype switches between Connect and Disconnect on the row", async ({page}) => {
   await page.goto(new URL("../../../../../docs/human_app.html#connections", import.meta.url).href);
   const disconnect = page.getByRole("button", {name: "Disconnect Slack", exact: true});
   await expect(disconnect).toBeVisible();
@@ -233,7 +233,7 @@ test("the Connected apps prototype switches between Connect and Disconnect on th
   await page.keyboard.press("Enter");
   const connect = page.getByRole("button", {name: "Connect Slack", exact: true});
   await expect(connect).toBeFocused();
-  await expect(page.getByText("Not connected", {exact: true})).toBeVisible();
+  await expect(page.getByRole("group", {name:"Slack"}).getByText("Not connected", {exact: true})).toBeVisible();
   await expect(page.getByRole("button", {name: "Disconnect GitHub", exact: true})).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.keyboard.press("Enter");
@@ -253,7 +253,7 @@ test("resource pages share a tablet gutter and keep secret names readable beside
   const main = page.locator("main.app-dashboard-canvas");
   const title = main.getByRole("heading", {level: 1});
   const left = () => title.evaluate(el => el.getBoundingClientRect().left);
-  await expect(title).toHaveText("Connected apps");
+  await expect(title).toHaveText("Apps & tools");
   const gutter = await left();
   for (const [route, name] of [["usage", "Usage"], ["secrets", "Secrets"]] as const) {
     await page.goto(chatProbe + "?resourcePages=1&resource=" + route);

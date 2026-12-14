@@ -115,7 +115,7 @@ function handleAddressKey(event: KeyboardEvent<HTMLDivElement>, controls: KeyCon
 function PickerStatus({picker}: {picker: Picker}) {
   const {page, choices, collection} = picker;
   return <>
-      {page.loading || page.error || !choices.length ? <output className="px-md py-sm text-label text-muted-foreground">
+      {page.loading || page.error || !choices.length ? <output data-chat-loading={page.loading && !page.error} className="px-md py-sm text-label text-muted-foreground">
         {page.error ?? (page.loading ? "Loading fleets…" : page.more ? "No matches on this page." : "No matching fleets.")}
       </output> : null}
       {page.error || page.more ? <Button type="button" size="sm" variant="ghost" disabled={page.loading}

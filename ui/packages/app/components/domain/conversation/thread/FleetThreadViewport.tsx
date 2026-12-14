@@ -36,7 +36,7 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
   turnsCount, connectionStatus, onRetry, pending, onResend, canResendImage, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed,
 }: FleetThreadViewportProps) {
   const draft = useRef<HTMLTextAreaElement>(null);
-  return <ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" footer={<>
+  return <ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" question={answeringQuestion} footer={<>
     {archived ? null : <><ChangesStrip /><WakeupStrip /></>}
     <FleetConnectionNotice status={connectionStatus} onRetry={onRetry} focusTarget={draft} />
     {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>
@@ -83,7 +83,7 @@ function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed
       // of every Thought that folded above the composer.
       className="mx-auto flex w-full max-w-chat flex-1 flex-col justify-start py-md"
     >
-      {readingHistory ? <output className="py-xs text-center text-label text-muted-foreground">Loading history…</output>
+      {readingHistory ? <output data-chat-loading="true" className="py-xs text-center text-label text-muted-foreground">Loading history…</output>
         : historyFailed ? <ThreadPrimitive.LoadEarlier asChild>
           <Button variant="ghost" size="sm" className="self-center">Retry loading history</Button>
         </ThreadPrimitive.LoadEarlier> : null}

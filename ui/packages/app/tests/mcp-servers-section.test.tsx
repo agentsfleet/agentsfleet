@@ -13,7 +13,7 @@ it("recovers unavailable lists, saves a new server, edits it, and removes the co
   await click(button("Add MCP server"));
   await screen.findByRole("dialog");
   change("Display name", server.display_name); change("Endpoint URL", server.endpoint_url);
-  await click(button("Add server"));
+  await click(button("Add MCP server"));
   await screen.findByRole("listitem", {name: server.display_name});
   await waitFor(() => expect(document.activeElement).toBe(button("Test connection")));
   await click(button("Edit Support tools"));

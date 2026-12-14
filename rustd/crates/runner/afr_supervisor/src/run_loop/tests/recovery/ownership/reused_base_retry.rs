@@ -12,6 +12,7 @@ use af_wire::subagent_verb::{SubagentContext, WorkspaceMode};
 use afr_agent::{RecoverySave, RecoverySnapshot, RecoveryState};
 use bytes::Bytes;
 
+use super::cold_startup_tests::pass_clock_tick;
 use super::final_capture_tests::{ending, report};
 use super::prepare_tests::pull_request;
 use super::*;
@@ -158,6 +159,8 @@ async fn reused_base_missing_chunk_retries_full_walk_for_boundary_and_final_capt
     let workspace = tempfile::tempdir()?;
     let force_missing = Arc::new(AtomicBool::new(false));
     let (fixture, sandbox) = seed_and_land_fixture(workspace.path(), &force_missing).await?;
+    // A checkout in the same filesystem tick looks dirty and skips base reuse.
+    pass_clock_tick().await?;
 
     let owner_cell = OnceLock::new();
     let run = fixture.run()?;
@@ -202,7 +205,7 @@ async fn reused_base_missing_chunk_retries_full_walk_for_boundary_and_final_capt
     assert!(matches!(saved, RecoverySave::Committed(_)), "{saved:?}");
 
     // 2. Re-establish BASE_ID quiesce so capture_final also walks a delta and hits its fallback.
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    pass_clock_tick().await?;
     let sb = cell
         .get()
         .ok_or_else(|| error::config("sandbox missing"))?
@@ -216,7 +219,7 @@ async fn reused_base_missing_chunk_retries_full_walk_for_boundary_and_final_capt
         .quiesce_release(walked.quiesce, Some(BASE_ID))
         .await
         .map_err(|source| error::boundary("reseed release", source))?;
-    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    pass_clock_tick().await?;
     force_missing.store(true, Ordering::SeqCst);
     let mut ended = ending(&fixture)?;
     run.capture_final(sb, Some(state), &mut ended).await;

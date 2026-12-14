@@ -6,7 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // connect/probe security boundary is the backend. The provider is NOT checked
 // against an allowlist — that would duplicate the registry — so a newly registered
 // provider connects with no change here. Mock both module boundaries.
-const { disconnectConnectorMock, withTokenMock, startConnectMock, cookieSet } = vi.hoisted(() => ({
+const { catalog, servers, disconnectConnectorMock, withTokenMock, startConnectMock, cookieSet } = vi.hoisted(() => ({
+  catalog: vi.fn(),
+  servers: vi.fn(),
   disconnectConnectorMock: vi.fn(),
   withTokenMock: vi.fn(),
   startConnectMock: vi.fn(),
@@ -16,12 +18,15 @@ const { disconnectConnectorMock, withTokenMock, startConnectMock, cookieSet } = 
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSet }) }));
 
 vi.mock("@/lib/actions/with-token", () => ({ withToken: withTokenMock }));
+vi.mock("@/lib/api/mcp-servers", () => ({ listMcpServers: servers }));
 vi.mock("@/lib/api/connectors", () => ({
+  getConnectorCatalog: catalog,
   disconnectConnector: disconnectConnectorMock,
   startConnect: startConnectMock,
 }));
 
 import {
+  serviceDestinations,
   disconnectConnectorAction,
   startConnectAction,
 } from "@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions";
@@ -126,4 +131,29 @@ describe("startConnectAction (OAuth connect)", () => {
     }
     expect(startConnectMock).not.toHaveBeenCalled();
   });
+});
+
+it("limits search to the workspace and never returns identities, secrets or duplicate managed servers", async () => {
+  const workspace = "0195b4ba-8d3a-7f13-8abc-b00000000001";
+  expect(await serviceDestinations("../other")).toEqual([]);
+  expect(withTokenMock).not.toHaveBeenCalled();
+  catalog.mockResolvedValue([
+    {id: "slack", display_name: "Slack", label: "Private channel"},
+    {id: "managed-mcp", connected: true, display_name: "Managed"},
+    {id: "new-mcp", display_name: "Unconfigured"},
+  ]);
+  servers.mockResolvedValue({items: [
+    {id: "a", display_name: "Datadog", enabled: false, slug: "datadog", secret_name: "private"},
+    {id: "b", display_name: "Managed", enabled: true, slug: "managed-mcp", secret_name: "managed-mcp"},
+  ]});
+  expect(await serviceDestinations(workspace)).toEqual([
+    {id: "app-slack", name: "Slack", detail: "App"},
+    {id: "server-b", name: "Managed", detail: "MCP server"},
+    {id: "app-new-mcp", name: "Unconfigured", detail: "Hosted MCP server"},
+    {id: "server-a", name: "Datadog", detail: "Disabled server"},
+  ]);
+  expect(catalog).toHaveBeenCalledWith(workspace, "tok");
+  expect(servers).toHaveBeenCalledWith(workspace, "tok");
+  servers.mockRejectedValueOnce(new Error("no access"));
+  expect(await serviceDestinations(workspace)).toEqual([]);
 });

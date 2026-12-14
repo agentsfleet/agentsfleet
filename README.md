@@ -10,6 +10,8 @@
 
 <img src="rustd/guffbolt/assets/guffy.webp" width="176" height="176" alt="Guffy, the ivory bird with mint wings and a headset." />
 
+Meet Guffy, your fleet coordinator. In the [release demo](https://agentsfleet.net/#how-it-works), Guffy asks one agent to fix a failed export and another to test it.
+
 [![CI](https://img.shields.io/github/actions/workflow/status/agentsfleet/agentsfleet/test.yml?branch=main&label=CI&logo=github&logoColor=white)](https://github.com/agentsfleet/agentsfleet/actions/workflows/test.yml?query=branch%3Amain)
 [![Docs](https://img.shields.io/badge/Docs-agentsfleet.net-B8F0CE?labelColor=151716&logo=gitbook&logoColor=B8F0CE)](https://docs.agentsfleet.net)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -29,7 +31,9 @@ You control its tools and can use the platform model or connect your own model p
 
 ## Built with
 
-The runner uses [`guffbolt`](rustd/guffbolt), our open-source Rust agent harness, for each fleet turn. It calls the model and sends back any tool results. Local tools run in a Firecracker microVM.
+The runner uses [`guffbolt`](rustd/guffbolt/README.md), our open-source Rust agent harness, for each fleet turn. It calls the model and sends back any tool results. Local tools run in a Firecracker microVM.
+
+[`guffbolt-ai`](rustd/guffbolt-ai/README.md) connects the harness to your model provider and streams the reply.
 
 [Runner architecture](docs/architecture/runner_execution.md)
 

@@ -21,7 +21,7 @@ type Props = {
 
 const NO_CHANGES: readonly FileChange[] = [];
 const FleetToolOutput = lazy(() => import("./FleetToolOutput").then(module => ({default: module.FleetToolOutput})));
-const FULL_OUTPUT_LOADING = <Spinner className="gap-xs px-lg py-sm" label="Loading full output…" aria-busy={false} />;
+const FULL_OUTPUT_LOADING = <Spinner className="gap-xs px-lg py-sm" label={<span data-chat-loading="true">Loading full output…</span>} aria-busy={false} />;
 
 /** The disclosure owns this subtree. Closed calls never prepare a diff or subscribe to the full-output scope. */
 export function ToolCallContent({kind, name, args, argsText, outcome, state, settled, turnId}: Props) {

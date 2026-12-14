@@ -97,7 +97,7 @@ function EditableCheck({workspaceId, fleetId, detail, enabled, onChanged, onSave
           if (event.key === "Escape" && !active.current) {event.preventDefault(); restoreFocus.current = true; setDraft(null); setStatus("idle");}
         }} />}
     {editing && <span className="sr-only" id={help}>Press Enter or leave the field to save. Escape cancels. Shift+Enter adds a line.</span>}
-    {status === "saving" || status === "saved" ? <output className={status === "saved" ? "block text-eyebrow text-success" : "block text-eyebrow text-muted-foreground"}>{status === "saving" ? "Saving checks…" : "Checks saved."}</output> : null}
+    {status === "saving" || status === "saved" ? <output data-chat-loading={status === "saving"} className={status === "saved" ? "block text-eyebrow text-success" : "block text-eyebrow text-muted-foreground"}>{status === "saving" ? "Saving checks…" : "Checks saved."}</output> : null}
     {status === "stale" ? <Alert id={`${help}-error`} variant="warning">{STALE}</Alert> : null}
     {status === "failed" ? <Alert id={`${help}-error`} variant="destructive">{error}</Alert> : null}
   </TaskStatement>;

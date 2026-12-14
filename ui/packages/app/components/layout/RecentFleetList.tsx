@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { NavItem, IconAction, Button, Spinner } from "@agentsfleet/design-system";
 import { TrashIcon } from "@phosphor-icons/react/ssr";
+import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
@@ -16,7 +17,7 @@ import { FleetLifecycleDialog } from "./FleetLifecycleDialog";
 const FLEET_LIST_FRESH_MS = 30_000;
 
 export function RecentFleetList({workspace, onNavigate}: {workspace: string; onNavigate: () => void}) {
-  const collection = useRecentPage(`/live/v1/workspaces/${encodeURIComponent(workspace)}/fleets`, FleetListSchema);
+  const collection = useRecentPage(`/live${fleetsPath(workspace)}`, FleetListSchema);
   return collection ? <FleetItems collection={collection} workspace={workspace} onNavigate={onNavigate} /> : null;
 }
 
@@ -58,6 +59,7 @@ function FleetRow({fleet, workspace, pathname, onNavigate, deleting, onDelete}: 
   return <div className="group flex min-w-0 items-center">
     <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg" onClick={onNavigate}>
       <Link href={`/w/${workspace}/fleets/${fleet.id}`} prefetch={false} onKeyDown={panOverflowLabel} title={`${fleet.name} · ${fleet.status}`}>
+        <span aria-hidden="true" className="fleet-light" data-state={fleet.status} />
         <OverflowLabel className="flex-1 font-semibold text-foreground">{fleet.name}</OverflowLabel>
         {fleet.status === AGENTSFLEET_STATUS.ARCHIVED ? <span className="shrink-0 text-eyebrow text-text-dim">Archived</span> : null}
       </Link>

@@ -113,7 +113,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
             <DashboardPanel id="fleet-chat-transcript" padding="none"
               className="relative flex min-h-0 flex-1 flex-col overflow-clip rounded-none border-0 bg-background">
               {showHeaderCue ? <div data-testid="fleet-chat-header"
-                className="pointer-events-none absolute right-lg top-sm z-20 rounded-md border border-border bg-background px-sm py-xs shadow-sm">
+                className="pointer-events-none absolute left-lg top-sm z-20 rounded-md border border-border bg-background px-sm py-xs shadow-sm">
                 <FleetConnectionIndicator status={stream.connectionStatus} arrived={arrived} />
               </div> : null}
               <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived}>

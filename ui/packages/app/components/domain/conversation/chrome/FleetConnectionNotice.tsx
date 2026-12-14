@@ -60,7 +60,7 @@ export function FleetConnectionNotice({
         <Button size="compact" variant="ghost" className="shrink-0 text-pulse hover:bg-accent aria-disabled:cursor-default aria-disabled:text-muted-foreground"
           aria-describedby={description} aria-disabled={reconnecting || undefined} onClick={() => {if (canRetry) onRetry();}}
           onFocus={() => {retryFocused.current = true;}} onBlur={() => {retryFocused.current = false;}}>
-          {reconnecting ? "Reconnecting…" : "Reconnect"}
+          <span data-chat-loading={reconnecting}>{reconnecting ? "Reconnecting…" : "Reconnect"}</span>
         </Button>
       </div>
     </div> : null}

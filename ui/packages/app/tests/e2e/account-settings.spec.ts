@@ -111,3 +111,42 @@ test("Security keeps resource rows compact through the phone layout", async ({pa
   expect((await keyIcon.boundingBox())?.width).toBe(16);
   expect((await sessionIcon.boundingBox())?.width).toBe(16);
 });
+
+test("Create API key names the action, explains one-time access and keeps Cancel safe", async ({page, chatProbe}, info) => {
+  await page.goto(`${chatProbe}?accountSettings=1`);
+  const opener = page.getByRole("button", {name: "Create API key", exact: true});
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await opener.click();
+    const dialog = page.getByRole("dialog", {name: "Create API key"});
+    await expect(dialog.getByRole("button", {name: "Create API key", exact: true})).toBeVisible();
+    await expect(dialog).toContainText("You’ll see the key once.");
+    await dialog.getByRole("textbox", {name: "Name"}).fill("release-checks");
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({path: info.outputPath(`key-dialog-${theme}.png`), animations: "disabled"});
+    await dialog.getByRole("button", {name: "Cancel"}).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+  }
+});
+
+test("Play Orbit opens the local game from the account menu only", async ({page, chatProbe}, info) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto(`${chatProbe}?accountSettings=1`);
+  const url = page.url();
+  const trigger = page.getByTestId("workspace-switcher");
+  await expect(page.getByText("Play Orbit", {exact: true})).toHaveCount(0);
+  await trigger.click();
+  const link = page.getByRole("menuitem", {name: /Play Orbit/});
+  await expect(link).toBeVisible();
+  await link.focus();
+  await expect(link.locator(".orbit-mark circle").last()).toHaveCSS("animation-name", "none");
+  await page.screenshot({path: info.outputPath("account-orbit.png"), animations: "disabled"});
+  const opened = page.context().waitForEvent("page");
+  await link.press("Enter");
+  const game = await opened;
+  await expect(game.getByRole("region", {name: "Orbit game"})).toBeVisible();
+  await expect(page).toHaveURL(url);
+  expect(await game.evaluate(() => window.opener === null)).toBe(true);
+  await game.close();
+});

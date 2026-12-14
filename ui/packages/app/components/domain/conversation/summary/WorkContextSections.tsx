@@ -46,7 +46,7 @@ export function WorkOutputs({details, expectedDetails = details.size, hideEmpty 
   return <>
     {showOutput && <WorkSection title="Output">
       {hasOutput ? <><PreviewOutputs links={previews} /><PullRequestRows records={[...published.values()]} /></> :
-        <p className="text-label leading-label text-muted-foreground">{loading ? "Loading outputs…" : unavailable ? "Outputs unavailable." : "No outputs yet."}</p>}
+        <p data-chat-loading={loading} className="text-label leading-label text-muted-foreground">{loading ? "Loading outputs…" : unavailable ? "Outputs unavailable." : "No outputs yet."}</p>}
     </WorkSection>}
     {related.size > 0 && <WorkSection title="Pull requests"><PullRequestRows records={[...related.values()]} /></WorkSection>}
   </>;
