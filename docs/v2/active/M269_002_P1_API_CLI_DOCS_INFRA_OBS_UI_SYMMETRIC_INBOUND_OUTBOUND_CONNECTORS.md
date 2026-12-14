@@ -76,7 +76,6 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/active/M269_002_P1_API_CLI_DOCS_INFRA_OBS_UI_SYMMETRIC_INBOUND_OUTBOUND_CONNECTORS.md` | CREATE | This spec |
-| `docs/v2/done/` | EDIT | Close out verified `M259_001` and `M269_001` specs after hosted `dev` certification |
 | `rustd/crates/daemon/afd_connector/` | EDIT | Add `EventProducer::AppEvent`; enable `event_ingress` for `Linear`, `Jira`, `Zoho`; widen Slack/Zoho scopes; auto-register Jira/Zoho webhooks; expose `ConnectorHandle` and Slack ephemeral hints |
 | `rustd/crates/protocol/af_webhook/` | EDIT | Add Jira (`JiraHub`) and Zoho (`ZohoDesk`) webhook signature verification arms |
 | `rustd/crates/protocol/af_fleet_runtime/src/config/trigger/{mod,tests}.rs` | EDIT | Add Jira/Zoho verified webhook sources and `ChannelId::parse_direct_message` |

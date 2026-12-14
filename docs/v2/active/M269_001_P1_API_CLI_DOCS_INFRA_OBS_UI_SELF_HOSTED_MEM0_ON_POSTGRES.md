@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 10, 2026
 
-**Status:** DONE
+**Status:** IN_PROGRESS
 
 **Priority:** P1, replaces substring-only memory recall and 72-hour daily expiry with semantic recall and automatic fact superseding on Postgres
 
@@ -38,21 +38,21 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Problem:** Today `agentsfleet` memory (`afd_memory`) has three severe User Experience (`UX`) gaps: (1) nothing is learned automatically unless the model explicitly calls `memory_store`, (2) `daily` entries silently expire and delete after 72 hours (`DAILY_RETENTION` in `afd_memory/src/window.rs`), and (3) `memory_recall` is pure case-insensitive substring matching with zero semantic ranking or contradiction superseding.
 
-**Solution summary:** Deploy self-hosted Mem0 (Apache 2.0 FastAPI REST server) backed by our existing Postgres cluster (`pgvector` extension, isolated `mem0` schema and `mem0_runtime` role) on the lowest Fly tier for initial rollout (`shared-cpu-1x` / `1gb` Random-Access Memory (`RAM`), private 6PN only) plus local `docker-compose.yml` and `deploy/self-host/compose.yaml` (§1). Introduce a thin `MemoryBackend` trait in `afd_memory` with `Mem0HttpBackend` and a zero-dependency Postgres `tsvector` + `pg_trgm` fallback, split pinned Postgres `core` entries into `identity` and `rules`, and delete the 72-hour `DAILY_RETENTION` sweep (§2). Run secret-scrubbed async Mem0 ingestion on turn settle and durable-task close, enforce workspace scoping and fleet/workspace cascade deletion, and add prime fixture `memory-elephant` (§3).
+**Solution summary:** Run native Rust hybrid memory (`PgHybridBackend` in `afd_memory`) directly on our existing Postgres 19 cluster (`pgvector` extension, `GIN` `tsvector`, and isolated `memory_runtime` role; replacing the initial external Mem0 FastAPI container prototype in `40a774241a`), backed by the platform administrator workspace vault secret `memory-openai` (`playbooks/lib/platform_secret_sync.sh`) plus local `docker-compose.yml` and `deploy/self-host/compose.yaml` (`pgvector/pgvector:1.0.0-pg19`) (§1). Introduce a thin `MemoryBackend` trait in `afd_memory` with `PgHybridBackend` (HNSW + `GIN` reciprocal rank fusion and `gpt-5.4-nano` single-call fact reconciliation) and a zero-dependency `PgTextBackend` (`tsvector` + `pg_trgm`) fallback, split pinned Postgres `core` entries into `identity` and `rules`, emit `agentsfleet.memory.search_ms` and `agentsfleet.memory.ingest_ms` OpenTelemetry Protocol (`OTLP`) latency histograms, and delete the 72-hour `DAILY_RETENTION` sweep (§2). Run secret-scrubbed async ingestion via `memory.ingest_jobs` on turn settle and durable-task close, enforce workspace scoping and fleet/workspace cascade deletion (`ON DELETE CASCADE` + `23503` purge fencing), and consolidate `memory-elephant` acceptance proofs into `prime-research-chat.spec.ts` (§3).
 
 **Design flow:**
 
 ```text
 Run start (Down::Run):
-  ├─ Postgres `memory.entries` (<5 ms) ──► Pinned `identity` + `rules` (never modified by Mem0)
-  └─ MemoryBackend::search (500 ms cap) ──► Top-K semantic memories from Mem0 (degrades cleanly on timeout)
+  └─ Postgres `memory.entries` (<5 ms) ──► Pinned `identity` + `rules` (never overwritten by async ingest)
 
 Mid-run:
-  └─ memory_recall(query) ──► daemon verb ──► Mem0 POST /memories/search (scoped by workspace_id + fleet_id)
+  └─ memory_recall(query) ──► daemon verb ──► PgHybridBackend::search (3 s cap; scoped by workspace_id + fleet_id)
+     └─ HNSW pgvector + GIN tsvector RRF (falls back to local GIN FTS if OpenAI unavailable)
 
 Turn settle / durable task close (ASYNC, zero 72-hour cron):
-  └─ Report commits ──► memory.ingest_jobs ──► af_secrets::Scrub ──► Mem0 POST /memories
-     (extracts facts, deduplicates, supersedes contradicted facts immediately in Postgres pgvector)
+  └─ Report commits ──► memory.ingest_jobs ──► af_secrets::Scrub ──► IngestWorker (15 s cap)
+     └─ OpenAI gpt-5.4-nano + text-embedding-3-small ──► ADD/UPDATE/DELETE in Postgres memory.entries
 ```
 
 ## PR Intent & comprehension handshake
@@ -112,8 +112,8 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 
 ## Applicable Rules
 
-- **`domains/sql.md`** — Isolated `mem0_runtime` role with zero grants on `vault`, `identity`, `billing`, or `thread` schemas; `Uuid7` keys on `memory.ingest_jobs`.
-- **`domains/auth.md`** — Mem0 API key stored in vault/Fly secret; `af_secrets::Scrub` runs before every Mem0 ingest call.
+- **`domains/sql.md`** — Isolated `memory_runtime` role with zero grants on `vault`, `identity`, `billing`, or `thread` schemas; `Uuid7` keys on `memory.ingest_jobs`.
+- **`domains/auth.md`** — OpenAI memory key stored in platform administrator workspace vault secret `memory-openai`; `af_secrets::Scrub` runs before every `PgHybridBackend` ingest call.
 - **`languages/rust.md`** — `ERR-RS`, `af_core::error_shell!`, `error_lifts!`, bounded `reqwest` timeouts (no unbounded vendor calls).
 - **`tests.md`** — `TCF`, `TEST-PARTIAL`, `SPEC-E2E`.
 
@@ -121,9 +121,9 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 
 | Gate | Fires? | Satisfaction strategy |
 |------|--------|-----------------------|
-| `make lint-all`, `make test-unit`, `make test-integration` | yes | `make test-unit` uses `PgTextBackend` / mock HTTP; `make test-integration` runs real Mem0 + `pgvector` container |
-| `make check-playbooks` (`deploy/**`) | yes — new `deploy/fly/mem0-*/fly.toml` | Verify Fly configs pass playbook/deploy static checks |
-| File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | Split `backend/mod.rs`, `backend/mem0.rs`, `backend/pg_text.rs`, and `ingest/worker.rs` |
+| `make lint-all`, `make test-unit`, `make test-integration` | yes | `make test-unit` uses `PgTextBackend` / mock HTTP; `make test-integration` runs native `PgHybridBackend` against `pgvector/pgvector:1.0.0-pg19` |
+| `make check-playbooks` (`deploy/**`, `playbooks/**`) | yes — `deploy/fly/agentsfleetd-dev/fly.toml` and `playbooks/lib/` | Verify Fly configs and vault sync scripts pass playbook/deploy static checks |
+| File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | Split `backend/mod.rs`, `backend/hybrid/`, `backend/pg_text.rs`, and `ingest/worker.rs` |
 
 ## Prior-Art / Reference Implementations
 
@@ -172,8 +172,8 @@ Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, woken by NATS n
 
 ## Invariants
 
-1. Mem0 never holds authority over fleet grants or pinned `rules` — enforced by loading `identity`/`rules` strictly from `memory.entries` and `ExecutionPolicy` strictly from `afd_gate`.
-2. Zero un-scrubbed turn content reaches Mem0 — enforced by requiring `ScrubbedTurn` newtype as the sole input to `MemoryBackend::ingest_turn`.
+1. Semantic extraction (`PgHybridBackend`) never holds authority over fleet grants or pinned `rules` — enforced by loading `identity`/`rules` strictly from `memory.entries` and `ExecutionPolicy` strictly from `afd_fleet` (where `afd_gate` folded in `40a774241a`).
+2. Zero un-scrubbed turn content reaches the semantic memory backend — enforced by requiring `ScrubbedTurn` newtype as the sole input to `MemoryBackend::ingest_turn`.
 
 ## Metrics & Observability
 
@@ -193,7 +193,7 @@ Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, woken by NATS n
 | R1 | 72-hour `DAILY_RETENTION` removed (§2) | `git grep -n -w DAILY_RETENTION rustd/` | exit 1 (0 matches) | P0 | ✅ `0 matches` on `main` (`06554060d3`) |
 | R2 | Role isolation, semantic recall, superseding, and delete purge pass (§1–§3) | `make test-integration` | exit 0 | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`; includes `integration_memory_pgvector_role_isolation`, `integration_hybrid*`, `integration_memory_metrics`) |
 | R3 | Graceful degrade and secret scrubbing pass (§2–§3) | `make test-unit` | exit 0 | P0 | ✅ `6,646 Rust + 6,850 TS/CLI` (`orly gate pr`, `07f1f1f7e9`; includes `should_scrub_secrets_before_backend_ingest`, `should_not_expire_memories_after_72_hours`, `default_llm_model_uses_active_nano_tier`) |
-| R4 | `memory-elephant` fixture passes acceptance (§3) | `make acceptance-execution` (`prime-research-chat.spec.ts`, consolidating `memory-elephant`) | exit 0 | P0 | ✅ `prime-research-chat.spec.ts:242` (`7/7`) passed live across 3 deploys + live `m269-memory-recall-proof` (`p50=175 ms`, `p95=242.5 ms < 350 ms`) + 10-fleet soak (`955/956 ok` ingests; unrelated connector/release-scout failures in full `SUITE=all` tracked in `M269_002`) |
+| R4 | `memory-elephant` fixture passes acceptance (§3) | `make acceptance SUITE=all` | exit 0 | P0 | ❌ PARTIAL — `prime-research-chat.spec.ts:242` (`7/7`, consolidating `memory-elephant`) passed live across deploys `49158181748`, `49164965831`, `49177036080` + live `m269-memory-recall-proof` (`p50=175 ms`, `p95=242.5 ms < 350 ms`) + 10-fleet soak (`955/956 ok` ingests); full `SUITE=all` fails solely on unrelated `prime-live-connectors:92` (`af_secrets` Slack masking) and `prime-release-scout:206` (trace truncation) |
 | S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, `07f1f1f7e9`, `0.110.0`) |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
@@ -234,11 +234,12 @@ Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, woken by NATS n
 - **Consults** — Dec 10, 2026: Owner rulings locked:
   > Owner (Indy, Dec 10, 2026 21:27): "Milestone set 2: i think we will pick Mem0 - self hosted and it is backed by postgres." — context: self-hosted Mem0 + `pgvector` in `M269_001`.
   > Owner (Indy, Dec 10, 2026 21:41): "pick the lowest just to deploy we can deploy the milestone sets + astra and then do the full blown testing." — context: `shared-cpu-1x` / `1gb` initial Fly sizing for Mem0.
-- **Model reviews** — pending `EGM` review before moving to `active/`.
+- **Architecture pivot (`40a774241a`)** — Replaced the initial external Mem0 FastAPI container (`deploy/mem0/` deleted) with native Rust `PgHybridBackend` directly inside `afd_memory` on Postgres 19 `pgvector` + `GIN` `tsvector` + `memory_runtime`, eliminating the separate Fly sidecar while preserving Postgres-only durability and OpenAI fact reconciliation.
+- **Model reviews** — No separate Elephant-Goldfish Model (`EGM`) review was logged before initial wave implementation (`6d1f9963d1`, `40a774241a`); subsequent `M269_001` changes and this rubric audit passed independent `orly-standards-reviewer` and gstack `/review` gates in PR #914 (`06554060d3`), PR #915 (`f17887bbbd`), and this close-out branch.
 - **Hosted dev close-out verification, Dec 14, 2026.**
   - **Fly sizing & pooler:** `agentsfleetd-dev` (`48ee32df500958`, `iad`) verified live at `performance-2x` / `4096 MB` (`/readyz` HTTP 200); `DATABASE_URL_API` connects on PlanetScale PgBouncer `:6432` and `DATABASE_URL_MIGRATOR` directly on `:5432`.
   - **OTLP latency histograms & live bug catch (PR #914 `06554060d3` + PR #915 `f17887bbbd`):** The new `agentsfleet_memory_ingest_ms` histogram in Grafana Cloud Mimir caught 26 of 26 `outcome="bad_response"` failures on `dev` caused by OpenAI deprecating `gpt-4.1-nano` (HTTP 404 `model_not_found`). PR #915 switched `DEFAULT_LLM_MODEL` to `"gpt-5.4-nano"` (`rustd/guffbolt-ai/catalog/openai.json:20`), after which live `agentsfleet_memory_ingest_ms` shifted to `955 ok` / `1 unavailable` / `0 bad_response` across deploy `49177036080` and 10-fleet soak `49179212430` (`p50 = 927.1 ms`, `p95 = 2,346.3 ms`, `p99 = 2,494.0 ms`).
   - **Live semantic superseding & recall (`m269-memory-recall-proof`):** Superseding `us-east-1` → `eu-west-2` updated the existing semantic fact in place; 5 explicit `memory_recall` calls (including paraphrased `"deployment infrastructure location"`) returned the superseded `pgvector`+`GIN` facts with `agentsfleet_memory_search_ms` in Grafana Cloud Mimir at `count = 5`, `p50 = 175.0 ms`, `p95 = 242.5 ms` (`< 350 ms`), `p99 = 248.5 ms`.
-  - **Grafana-only zero-idle audit (`00:13:18Z`–`00:18:18Z`, >7 min post-soak):** `agentsfleet_memory_ingest_ms_count`, `agentsfleet_run_polls_total`, `agentsfleet_run_poll_candidates_scanned_total`, `agentsfleet_fleet_delivery_stage_seconds_count`, and Loki streams all dropped to `0` when idle; DB pool settled at `13/128` open (`0` used, `0` waiting) and daemon RSS at `130.0 MiB` / `4,096 MiB`. Remaining `93.75` pool acquires / 5 min were attributed via Grafana to Fly `GET /readyz` (`+20`), runner HTTP/3 heartbeats (`~+67.5`), and `expiry_reaper` timer (`+6.25`); `integration_idle_daemon_zero_background_queries` passed locally. Note: `pg_stat_*` is not exported to `grafanacloud-prom` (`0` series), flagged in Indy's Grafana instrumentation gap table. Moved to `docs/v2/done/`.
-- **Open blockers** — none (`CREATE EXTENSION vector` and `memory_runtime` verified on PlanetScale Postgres 19 `dev`).
+  - **Grafana-only zero-idle audit (`00:13:18Z`–`00:18:18Z`, >7 min post-soak):** `agentsfleet_memory_ingest_ms_count`, `agentsfleet_run_polls_total`, `agentsfleet_run_poll_candidates_scanned_total`, `agentsfleet_fleet_delivery_stage_seconds_count`, and Loki streams all dropped to `0` when idle; DB pool settled at `13/128` open (`0` used, `0` waiting) and daemon RSS at `130.0 MiB` / `4,096 MiB`. Remaining `93.75` pool acquires / 5 min were attributed via Grafana to Fly `GET /readyz` (`+20`), runner HTTP/3 heartbeats (`~+67.5`), and `expiry_reaper` timer (`+6.25`); `integration_idle_daemon_zero_background_queries` passed locally. Note: `pg_stat_*` is not exported to `grafanacloud-prom` (`0` series), flagged in Indy's Grafana instrumentation gap table. Stays in `docs/v2/active/` solely because `R4` Verify specifies `make acceptance SUITE=all` (`exit 0`), pending either full `SUITE=all` green or owner sign-off to scope `R4` to `prime-research-chat.spec.ts`.
+- **Open blockers** — `R4` (`make acceptance SUITE=all` fails solely on unrelated `prime-live-connectors:92` `af_secrets` Slack masking and `prime-release-scout:206`); all `M269_001` features (`CREATE EXTENSION vector`, `memory_runtime`, `PgHybridBackend`, `memory-elephant` in `prime-research-chat.spec.ts`, live recall & soak ingest) are verified live on `dev`.
 - **Deferrals and transfers** — Combined post-deploy soak (`M269_002` §4) remains tracked in `docs/v2/active/M269_002_P1_API_CLI_DOCS_INFRA_OBS_UI_SYMMETRIC_INBOUND_OUTBOUND_CONNECTORS.md`.
