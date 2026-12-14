@@ -98,8 +98,9 @@ Break down by `source` to compare **Play Orbit** in the account menu (`account_m
 | `orbit_started` | The first serve of each game. Serving after a miss keeps the same game. | `source` |
 | `orbit_completed` | The player loses the last life. Quitting or restarting early skips this event. | `source`, final `score`, elapsed `duration_ms` since the first serve, including pauses |
 
-Orbit uses a separate anonymous ID in local storage. Two browsers count as two visitors.
-Clearing storage can also count someone twice. The source describes the link and says nothing about sign-in status.
+Orbit uses a separate anonymous ID in local storage.
+Switching browsers or clearing storage can count someone twice.
+The source describes the link and says nothing about sign-in status.
 
 The app builds the standalone script with the dashboard's public PostHog settings.
 Without a project key or with `NEXT_PUBLIC_POSTHOG_ENABLED=false`, it builds an empty script.
