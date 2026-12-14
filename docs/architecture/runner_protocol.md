@@ -106,7 +106,7 @@ That single write covers every active run on the host, with zero mid-run updates
 The daemon replies with `Down::HeartbeatAck { heartbeat_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
 
 Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
-When a new message arrives in `loops.inbox` for an active thread, the daemon pushes `Down::InboxReady { lane_id }`. The runner folds that input at its next safe boundary.
+When a new message arrives in `loops.active_turns` for an active thread, the daemon pushes `Down::InboxReady { lane_id }`. The runner folds that input at its next safe boundary.
 
 When a task saves a repository base, the daemon pushes `Down::BaseReady` to runners with live task runs in that workspace. Waiting captures then plan again immediately ([checkpoints](checkpoints.md)).
 

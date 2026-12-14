@@ -3,10 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
   <title>Orbit · agentsfleet</title>
   <link rel="icon" href="./guffy.webp">
   <link rel="stylesheet" href="./orbit.css">
   <script defer src="./orbit-court.js"></script>
+  <script type="module">
+    // A slow or blocked download must never delay a serve.
+    if (location.protocol !== "file:") {
+      const game = document.querySelector("fleet-orbit");
+      const tracker = import("./orbit-analytics.js").then(module => module.trackOrbit?.()).catch(() => null);
+      function record(event) {
+        const at = performance.now();
+        tracker.then(track => track?.(event, at));
+      }
+      game.addEventListener("orbit-start", record);
+      game.addEventListener("orbit-over", record);
+    }
+  </script>
   <script defer src="./orbit.js"></script>
 </head>
 <body class="orbit">

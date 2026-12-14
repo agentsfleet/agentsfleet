@@ -88,7 +88,7 @@ async fn insert_task_inbox(
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO loops.inbox \
+        "INSERT INTO loops.active_turns \
          (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, \
           kind, status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
          VALUES ($1, $7, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', 'queued', $6::jsonb, $7, 1, now(), now())",

@@ -36,7 +36,11 @@ export const test = base.extend<object, {chatProbe: string}>({
       const json = (body: unknown, status = 200) => {response.writeHead(status, {"content-type": "application/json"}); response.end(JSON.stringify(body));};
       const child = FLEET_CHILD.exec(url.pathname);
       const gameAsset = gameAssets.get(url.pathname);
-      if (gameAsset) {
+      if (url.pathname === "/orbit-analytics.js") {
+        // Never use deployment analytics in the fixture. The analytics tests supply a local build.
+        response.writeHead(200, {"content-type": "text/javascript"});
+        response.end();
+      } else if (gameAsset) {
         response.writeHead(200, {"content-type": gameAsset + "; charset=utf-8"});
         createReadStream(path.join(appRoot, "public", url.pathname)).pipe(response);
       } else if (url.pathname === "/guffy.webp" || url.pathname === "/guffy-flight.webp") {

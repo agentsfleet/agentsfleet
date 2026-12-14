@@ -20,7 +20,7 @@ CREATE TABLE loops.timers (
     max_iterations      INTEGER,
     fired_count         INTEGER NOT NULL,
     daemon              BOOLEAN NOT NULL,
-    -- No FK: timers outlive pruned or reaped runs, like `loops.inbox.input_run_id`.
+    -- No FK: timers outlive pruned or reaped runs, like `loops.active_turns.input_run_id`.
     created_by_run_id   UUID,
     cancelled_at        TIMESTAMPTZ(3),
     fired_at            TIMESTAMPTZ(3),

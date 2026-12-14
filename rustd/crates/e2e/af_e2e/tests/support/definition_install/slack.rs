@@ -105,9 +105,9 @@ impl Producer {
             .await
             .expect("the scoped pool");
         let rows: Vec<(Uuid7, Uuid7, Uuid7, String)> = sqlx::query_as(
-            "SELECT id, fleet_id, workspace_id, request_json::text FROM loops.inbox WHERE producer=$1 AND producer_key=$2 \
+            "SELECT id, fleet_id, workspace_id, request_json::text FROM loops.active_turns WHERE producer=$1 AND producer_key=$2 \
              UNION ALL \
-             SELECT id, fleet_id, workspace_id, request_json::text FROM loops.messages WHERE producer=$1 AND producer_key=$2")
+             SELECT id, fleet_id, workspace_id, request_json::text FROM loops.done_turns WHERE producer=$1 AND producer_key=$2")
             .bind(afd_turns::Producer::SlackMention.as_str()).bind(format!("{}:EvSameSignedRepair", self.team))
             .fetch_all(&mut *connection).await.expect("the turn reads");
         assert_eq!(rows.len(), 1);
@@ -136,7 +136,9 @@ async fn seed(scene: &Scenario, admin: &Uuid7, team: &str) {
         .insert(&mut *connection)
         .await
         .expect("the app workspace seeds");
+    let metadata = json!({"bot_user_id": BOT}).to_string();
     InstallSeed::new(Provider::Slack.id(), team, &scene.workspace)
+        .metadata_json(&metadata)
         .at(scene.seeded_at)
         .insert(&mut *connection)
         .await
@@ -151,6 +153,12 @@ async fn seed(scene: &Scenario, admin: &Uuid7, team: &str) {
         scene.seeded_at,
     )
     .await;
-    seal(&scene.booted, &scene.workspace, Provider::Slack.grant_key(),
-        &json!({"integration": "slack", "bot_token": "xoxb-fixture", "bot_user_id": BOT, "team_id": team}).to_string(), scene.seeded_at).await;
+    seal(
+        &scene.booted,
+        &scene.workspace,
+        Provider::Slack.grant_key(),
+        &json!({"bot_token": "xoxb-fixture"}).to_string(),
+        scene.seeded_at,
+    )
+    .await;
 }

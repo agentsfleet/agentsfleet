@@ -67,7 +67,7 @@ WITH scope AS MATERIALIZED (
 ), inbox_turn AS MATERIALIZED (
     SELECT e.id AS held_turn_id, e.run_fence, e.durable_task_id,
            e.durable_task_generation, FALSE AS settled
-    FROM loops.inbox e
+    FROM loops.active_turns e
     JOIN held h
       ON e.id = h.turn_id AND e.fleet_id = h.fleet_id AND e.workspace_id = h.workspace_id
     WHERE e.producer IS NOT NULL
@@ -77,7 +77,7 @@ WITH scope AS MATERIALIZED (
     UNION ALL
     SELECT m.id AS held_turn_id, m.run_fence, m.durable_task_id,
            m.durable_task_generation, TRUE AS settled
-    FROM loops.messages m
+    FROM loops.done_turns m
     JOIN held h
       ON m.id = h.turn_id AND m.fleet_id = h.fleet_id AND m.workspace_id = h.workspace_id
     WHERE m.producer IS NOT NULL

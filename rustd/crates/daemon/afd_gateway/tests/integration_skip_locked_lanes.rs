@@ -83,7 +83,7 @@ async fn seed_tagged_lane(
         .await
         .expect("set required_tags");
     sqlx::query(
-        "INSERT INTO loops.inbox \
+        "INSERT INTO loops.active_turns \
          (id, thread_id, fleet_id, workspace_id, actor, kind, status, request_json, \
           created_at, updated_at) \
          VALUES ($1, $2, $2, $3, 'steer:api', 'chat', $4, '{\"message\":\"work\"}'::jsonb, $5, $5)",

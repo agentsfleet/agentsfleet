@@ -83,7 +83,7 @@ async fn a_send_behind_a_held_lane_row_times_out() -> Fallible {
     holder.rollback().await?;
     drop(connection);
     let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+        "SELECT count(*) FROM loops.active_turns WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)

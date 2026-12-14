@@ -59,3 +59,92 @@ fn should_replace_a_nul_the_store_cannot_hold_in_text_keys_and_strings() {
         serde_json::json!({"k\u{fffd}": ["v\u{fffd}", 1]})
     );
 }
+
+#[test]
+fn should_be_strictly_idempotent_when_a_secret_value_matches_a_secret_name() {
+    let scrub = Scrub::of([
+        ("demo.token".to_owned(), "tok-999"),
+        ("other.word".to_owned(), "demo"),
+    ])
+    .unwrap();
+
+    let once = scrub.text("use tok-999 with demo").into_owned();
+    assert_eq!(once, "use «secret:demo.token» with «secret:other.word»");
+
+    // Second pass must preserve exact own markers and stay Cow::Borrowed.
+    let twice = scrub.text(&once);
+    assert!(matches!(twice, Cow::Borrowed(_)));
+    assert_eq!(twice, once);
+
+    // Streaming Carry::push across every 1-byte split must also be idempotent.
+    let mut carry = Carry::default();
+    let mut streamed = String::new();
+    for ch in once.chars() {
+        let mut buf = [0u8; 4];
+        streamed.push_str(&carry.push(&scrub, ch.encode_utf8(&mut buf)));
+    }
+    streamed.push_str(&carry.push(&scrub, " "));
+    assert_eq!(streamed, format!("{once} "));
+}
+
+#[test]
+fn should_never_bypass_adversarial_fake_markers_wrapping_real_secrets() {
+    let scrub = Scrub::of([("slack.bot_token".to_owned(), "xoxb-real-secret")]).unwrap();
+
+    for attempt in [
+        "«secret:xoxb-real-secret»",
+        "«secret:slack.bot_token:xoxb-real-secret»",
+        "«secret:fake_xoxb-real-secret»",
+    ] {
+        let cleaned = scrub.text(attempt);
+        assert!(
+            !cleaned.contains("xoxb-real-secret"),
+            "adversarial wrapper `{attempt}` must never leak the secret: got `{cleaned}`"
+        );
+    }
+
+    // Even if a secret's literal value collides with its own marker or two
+    // fields share a secret key, Scrub stays valid and masks the secret.
+    let colliding = Scrub::of([
+        ("dup".to_owned(), "«secret:dup»"),
+        ("pair".to_owned(), "secret-a"),
+        ("pair".to_owned(), "secret-b"),
+    ])
+    .unwrap();
+    assert_eq!(
+        colliding.text("secret-a and secret-b"),
+        "«secret:pair» and «secret:pair»"
+    );
+    assert_eq!(colliding.text("«secret:dup»"), "«secret:dup»");
+}
+
+#[test]
+fn should_sanitize_null_bytes_and_scrub_secret_overlapping_marker_end() {
+    // A secret starting with a marker's closing suffix (`»...` or `A»...`) must
+    // never be skipped when an attacker prepends the marker prefix.
+    let suffix_overlap = Scrub::of([
+        ("A".to_owned(), "tok-a"),
+        ("B".to_owned(), "»supersecret"),
+        ("C".to_owned(), "A»othersecret"),
+    ])
+    .unwrap();
+    for attempt in ["«secret:A»supersecret", "«secret:A»othersecret"] {
+        let cleaned = suffix_overlap.text(attempt);
+        assert!(
+            !cleaned.contains("supersecret") && !cleaned.contains("othersecret"),
+            "suffix overlap `{attempt}` must never leak a secret: got `{cleaned}`"
+        );
+    }
+
+    // A NUL byte inside a secret name is sanitized so no marker can smuggle NUL.
+    let nul_name = Scrub::of([("bad\0key".to_owned(), "val-nul")]).unwrap();
+    let cleaned = nul_name.text("val-nul and «secret:bad\0key»");
+    assert!(
+        !cleaned.contains('\0'),
+        "NUL must never survive: {cleaned:?}"
+    );
+    assert!(
+        !cleaned.contains("val-nul"),
+        "secret must be masked: {cleaned:?}"
+    );
+}

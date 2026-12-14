@@ -25,7 +25,7 @@ mod settlement;
 
 const WITHIN: Duration = Duration::from_secs(10);
 const INSERT: &str = "WITH ins AS ( \
-    INSERT INTO loops.inbox \
+    INSERT INTO loops.active_turns \
       (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
        status, request_json, created_at, updated_at) \
     VALUES ($1, $2, $2, $3, $4, $1, 'fixture-digest', 'fixture:steer', \
@@ -40,8 +40,8 @@ SET ready_at = CASE WHEN l.active_run_id IS NULL \
                     ELSE l.ready_at END, \
     updated_at = now() \
 FROM ins WHERE l.id = ins.thread_id";
-const FINISH: &str = "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *), \
-    archived AS (INSERT INTO loops.messages \
+const FINISH: &str = "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *), \
+    archived AS (INSERT INTO loops.done_turns \
       (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
        producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
        resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
@@ -56,17 +56,17 @@ const FINISH: &str = "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETUR
     SET ready_at = CASE WHEN l.active_run_id IS NULL \
                              AND l.active_connection_id IS NULL \
                              AND l.run_expires_at <= clock_timestamp() \
-                        THEN (SELECT MIN(i.created_at) FROM loops.inbox i \
+                        THEN (SELECT MIN(i.created_at) FROM loops.active_turns i \
                               WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM moved)) \
                         ELSE l.ready_at END, \
         updated_at = now() \
     WHERE l.id IN (SELECT DISTINCT thread_id FROM moved)";
-const STAMPS: &str = "SELECT a.run_fence, s.fencing_token FROM loops.inbox a \
+const STAMPS: &str = "SELECT a.run_fence, s.fencing_token FROM loops.active_turns a \
     LEFT JOIN loops.threads s ON s.id = a.thread_id WHERE a.id = $1 \
     UNION ALL \
-    SELECT a.run_fence, s.fencing_token FROM loops.messages a \
+    SELECT a.run_fence, s.fencing_token FROM loops.done_turns a \
     LEFT JOIN loops.threads s ON s.id = a.thread_id WHERE a.id = $1";
-const LOCK: &str = "SELECT id FROM loops.inbox WHERE id = $1 FOR UPDATE";
+const LOCK: &str = "SELECT id FROM loops.active_turns WHERE id = $1 FOR UPDATE";
 /// The fence a fleet's thread holds before its first assignment.
 const UNASSIGNED: Option<i64> = Some(0);
 
@@ -201,7 +201,7 @@ async fn test_assignment_decode_fault_rolls_back_both_the_fence_and_the_turn() {
         .acquire()
         .await
         .expect("runtime connection");
-    sqlx::query("UPDATE loops.inbox SET created_at = 'infinity' WHERE id = $1")
+    sqlx::query("UPDATE loops.active_turns SET created_at = 'infinity' WHERE id = $1")
         .bind(&event)
         .execute(&mut *connection)
         .await
@@ -216,7 +216,7 @@ async fn test_assignment_decode_fault_rolls_back_both_the_fence_and_the_turn() {
         "{refused}"
     );
     assert_eq!(stamps(&fixtures, &event).await, (None, UNASSIGNED));
-    sqlx::query("UPDATE loops.inbox SET created_at = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.active_turns SET created_at = $2 WHERE id = $1")
         .bind(&event)
         .bind(fixtures.enrolled_at().to_sqlx())
         .execute(&mut *connection)

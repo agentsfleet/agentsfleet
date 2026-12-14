@@ -110,8 +110,8 @@ impl Fixture {
             "SELECT (SELECT count(*) FROM fleet.fleets WHERE workspace_id=$1), \
              (SELECT count(*) FROM loops.threads t JOIN fleet.fleets f ON f.id=t.fleet_id \
                WHERE f.workspace_id=$1), \
-             ((SELECT count(*) FROM loops.inbox WHERE workspace_id=$1) \
-              + (SELECT count(*) FROM loops.messages WHERE workspace_id=$1))",
+             ((SELECT count(*) FROM loops.active_turns WHERE workspace_id=$1) \
+              + (SELECT count(*) FROM loops.done_turns WHERE workspace_id=$1))",
         )
         .bind(&self.workspace)
         .fetch_one(&mut *self.connection().await)
@@ -123,9 +123,9 @@ impl Fixture {
     pub(super) async fn turns(&self, fleet: &Uuid7) -> Vec<(String, String)> {
         sqlx::query_as(
             "SELECT actor, status FROM ( \
-                 SELECT actor, status, sequence FROM loops.inbox WHERE fleet_id=$1 \
+                 SELECT actor, status, sequence FROM loops.active_turns WHERE fleet_id=$1 \
                  UNION ALL \
-                 SELECT actor, status, sequence FROM loops.messages WHERE fleet_id=$1 \
+                 SELECT actor, status, sequence FROM loops.done_turns WHERE fleet_id=$1 \
              ) t ORDER BY sequence",
         )
         .bind(fleet)

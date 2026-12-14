@@ -117,7 +117,7 @@ The turn stores `slack` as the provider and `{team_id, channel_id, thread_ts}` a
 `thread_ts` identifies the original thread or the mention itself if it started the thread.
 If the run asks a question or requests access, the resumed turn keeps that address.
 
-When the run reports, the report transaction writes one `loops.deliveries` row for that destination.
+When the run reports, the report transaction writes one `loops.done_connector_turns` row for that destination.
 The outbound worker posts it with `chat.postMessage`, under a 5 s deadline ([outbound deliveries](data_flow.md#outbound-deliveries)).
 A failed run with no answer, or a turn refused before it ran, owes the thread one fixed notice instead.
 

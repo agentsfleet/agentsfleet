@@ -172,19 +172,37 @@ impl Fixture {
 
     /// Seals a Slack grant carrying `token` and the bot user it posts as.
     pub(super) async fn seal_grant(&self, token: &str) {
-        self.seal(format!(
-            r#"{{"integration":"slack","bot_token":"{token}","bot_user_id":"{BOT_USER}"}}"#
-        ))
-        .await;
+        self.insert_slack_install(serde_json::json!({"bot_user_id": BOT_USER}))
+            .await;
+        self.seal(format!(r#"{{"bot_token":"{token}"}}"#)).await;
     }
 
     /// Seals a Slack grant carrying `token` and no bot user, as a grant
     /// written before the connect recorded one is.
     pub(super) async fn seal_grant_naming_no_bot_user(&self, token: &str) {
-        self.seal(format!(
-            r#"{{"integration":"slack","bot_token":"{token}"}}"#
-        ))
-        .await;
+        self.insert_slack_install(serde_json::json!({})).await;
+        self.seal(format!(r#"{{"bot_token":"{token}"}}"#)).await;
+    }
+
+    async fn insert_slack_install(&self, metadata: serde_json::Value) {
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query(
+            "INSERT INTO connector.installs \
+               (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, now(), now()) \
+             ON CONFLICT (provider, external_account_id) DO UPDATE \
+                SET workspace_id = EXCLUDED.workspace_id, \
+                    metadata = EXCLUDED.metadata, \
+                    updated_at = now()",
+        )
+        .bind(mint_id())
+        .bind(Provider::Slack.id())
+        .bind(format!("T-{}", self.workspace))
+        .bind(&self.workspace)
+        .bind(metadata)
+        .execute(&mut *connection)
+        .await
+        .expect("the Slack install row seeds");
     }
 
     async fn seal(&self, body: String) {

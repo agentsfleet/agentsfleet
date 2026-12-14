@@ -14,7 +14,7 @@ SELECT id FROM loops.runs
 WHERE fleet_id = $1 AND status = $2 AND run_expires_at > clock_timestamp()";
 const EVENT_RUNS: &str = "\
 SELECT count(*) FROM loops.runs l
-JOIN (SELECT id FROM loops.inbox UNION ALL SELECT id FROM loops.messages) e ON e.id = l.turn_id
+JOIN (SELECT id FROM loops.active_turns UNION ALL SELECT id FROM loops.done_turns) e ON e.id = l.turn_id
 WHERE l.fleet_id = $1 AND e.id = $2";
 const HOST_OCCUPANCY: &str = "\
 SELECT r.worker_count::bigint,

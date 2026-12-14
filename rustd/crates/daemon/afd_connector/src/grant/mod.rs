@@ -26,9 +26,9 @@
 
 pub mod handle;
 pub mod holding;
+mod install_rows;
 pub mod parse;
-
-use std::sync::atomic::{AtomicI64, Ordering};
+mod stamp;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
@@ -44,44 +44,12 @@ use crate::sql;
 
 pub use self::handle::ConnectorHandle;
 pub use self::holding::{BotIdentity, Connection, Forgotten};
+pub use self::install_rows::link_person;
 pub use self::parse::{Grant, Install, InstallClaim};
+use self::stamp::connected_at;
 
 /// The context a failed install write reports under.
 const CONTEXT_INSTALL: &str = "record a connector install";
-
-/// The last connect stamp this process handed out, in epoch milliseconds: the
-/// unit the handle stores it in, and the step a strictly later one moves by.
-///
-/// It exists for a subtle reason: the broker's credential cache is keyed on a
-/// fingerprint over the handle's non-rotating fields, and several of those are
-/// constants (a label) or account-scoped (a data centre). Without a strictly
-/// increasing stamp, reconnecting to a DIFFERENT account inside one millisecond
-/// would produce the same fingerprint and keep serving the previous account's
-/// cached token until it expired.
-static LAST_CONNECT_STAMP: AtomicI64 = AtomicI64::new(0);
-
-/// A connect stamp strictly later than every one this process has handed out.
-///
-/// Monotonic rather than merely wall-clock — see [`LAST_CONNECT_STAMP`]. The
-/// daemon's clock, not the database's: the stamp goes into the sealed handle,
-/// which no statement writes. A stamp past the end of jiff's range, which only
-/// a broken clock reaches, falls back to `now` rather than wrapping.
-fn connected_at(now: Timestamp) -> Timestamp {
-    let mut previous = LAST_CONNECT_STAMP.load(Ordering::Relaxed);
-    loop {
-        let next = now.as_millisecond().max(previous.saturating_add(1));
-        match LAST_CONNECT_STAMP.compare_exchange_weak(
-            previous,
-            next,
-            Ordering::AcqRel,
-            Ordering::Relaxed,
-        ) {
-            Ok(_won) => return Timestamp::from_millisecond(next).unwrap_or(now),
-            // A stale read costs one retry; the exchange re-validates.
-            Err(current) => previous = current,
-        }
-    }
-}
 
 /// The grant's handle as the bytes the vault seals.
 ///
@@ -130,7 +98,7 @@ impl Grants {
         }
     }
 
-    /// A connect stamp for a grant about to be sealed — see [`connected_at`].
+    /// A connect stamp for a grant about to be sealed.
     #[must_use]
     pub fn stamp(&self, now: Timestamp) -> Timestamp {
         connected_at(now)
@@ -192,51 +160,11 @@ impl Grants {
         let fleets = self
             .seal(&mut transaction, workspace, &name, &body, now)
             .await?;
-
-        if let Some(resource) = provider.mcp_resource() {
-            let id = self.entropy.uuid7(now)?;
-            let inserted = sqlx::query(include_str!("../mcp/sql/connect_hosted.sql"))
-                .bind(&id)
-                .bind(workspace)
-                .bind(provider.id())
-                .bind(provider.display_name())
-                .bind(resource)
-                .bind(now.to_sqlx())
-                .execute(&mut *transaction)
-                .await
-                .map_err(query("bind hosted MCP grant"))?;
-            if inserted.rows_affected() == 0 {
-                return Err(crate::error::raise::mcp_slug_taken());
-            }
-        }
-
-        if let Some(install) = grant.install.as_ref() {
-            Self::route_in(
-                &mut transaction,
-                workspace,
-                provider,
-                install,
-                now,
-                &self.entropy,
-            )
+        self.bind_hosted_mcp(&mut transaction, workspace, provider, now)
             .await?;
-            if provider == Provider::Slack
-                && let (Some(person), Some(subject)) =
-                    (grant.external_person_id.as_deref(), subject)
-            {
-                let linked = link_person(
-                    &mut transaction,
-                    workspace,
-                    &install.external_account_id,
-                    person,
-                    subject,
-                )
-                .await?;
-                if linked != 1 {
-                    return Err(crate::error::exchange_unreadable());
-                }
-            }
-        }
+
+        self.sync_install_in(&mut transaction, workspace, provider, grant, now, subject)
+            .await?;
 
         self.vault
             .commit_activity(transaction, fleets)
@@ -247,7 +175,68 @@ impl Grants {
         // scores the dead copy.
         let workspace_id = workspace.as_str();
         let provider = provider.id();
+        // log-id-allowed: connector connect audit correlates workspace lifecycle across logs
         tracing::info!(workspace_id, provider, event = "connector_connected");
+        Ok(())
+    }
+
+    async fn sync_install_in(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        workspace: &Uuid7,
+        provider: Provider,
+        grant: &Grant,
+        now: Timestamp,
+        subject: Option<&str>,
+    ) -> Result<()> {
+        if let Some(install) = grant.install.as_ref() {
+            Self::route_in(
+                transaction,
+                workspace,
+                provider,
+                install,
+                now,
+                &self.entropy,
+            )
+            .await?;
+            install_rows::link_slack_person_in(
+                transaction,
+                workspace,
+                provider,
+                &install.external_account_id,
+                grant.external_person_id.as_deref(),
+                subject,
+            )
+            .await
+        } else {
+            install_rows::delete_workspace_installs_in(transaction, provider, workspace).await
+        }
+    }
+
+    async fn bind_hosted_mcp(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        workspace: &Uuid7,
+        provider: Provider,
+        now: Timestamp,
+    ) -> Result<()> {
+        let Some(resource) = provider.mcp_resource() else {
+            return Ok(());
+        };
+        let id = self.entropy.uuid7(now)?;
+        let inserted = sqlx::query(include_str!("../mcp/sql/connect_hosted.sql"))
+            .bind(&id)
+            .bind(workspace)
+            .bind(provider.id())
+            .bind(provider.display_name())
+            .bind(resource)
+            .bind(now.to_sqlx())
+            .execute(&mut **transaction)
+            .await
+            .map_err(query("bind hosted MCP grant"))?;
+        if inserted.rows_affected() == 0 {
+            return Err(crate::error::raise::mcp_slug_taken());
+        }
         Ok(())
     }
 
@@ -323,6 +312,7 @@ impl Grants {
             .bind(provider.id())
             .bind(&install.external_account_id)
             .bind(workspace)
+            .bind(serde_json::Value::Object(install.metadata.clone()))
             .execute(&mut **transaction)
             .await
             .map_err(query(CONTEXT_INSTALL))?;
@@ -338,28 +328,3 @@ impl Grants {
 
 #[cfg(test)]
 mod tests;
-
-/// Link a verified provider person only while their workspace membership is current.
-///
-/// # Errors
-/// Reports a database failure; an ineligible person returns zero affected rows.
-#[doc(hidden)]
-pub async fn link_person(
-    connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
-    team: &str,
-    person: &str,
-    subject: &str,
-) -> Result<u64> {
-    sqlx::query(include_str!("sql/link_person.sql"))
-        .bind(workspace)
-        .bind(team)
-        .bind(person)
-        .bind(subject)
-        .execute(connection)
-        .await
-        .map(|result| result.rows_affected())
-        .map_err(query(
-            "link verified Slack person to current workspace member",
-        ))
-}

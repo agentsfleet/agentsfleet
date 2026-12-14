@@ -13,8 +13,8 @@ FROM loops.items call
 WHERE call.workspace_id = $1 AND call.fleet_id = $2
   AND call.fencing_token = $4 AND call.sequence = $5 AND call.run_id IS NULL
   AND (
-      EXISTS (SELECT 1 FROM loops.messages h
+      EXISTS (SELECT 1 FROM loops.done_turns h
                WHERE h.id = $3 AND h.fleet_id = $2 AND h.run_fence = $4)
-      OR EXISTS (SELECT 1 FROM loops.inbox h
+      OR EXISTS (SELECT 1 FROM loops.active_turns h
                   WHERE h.id = $3 AND h.fleet_id = $2 AND h.run_fence = $4)
   )

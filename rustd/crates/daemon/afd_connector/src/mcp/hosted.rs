@@ -59,8 +59,6 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
         return None;
     }
     let mut handle = Map::new();
-    handle.insert("integration".into(), provider.id().into());
-    handle.insert("resource".into(), provider.mcp_resource()?.into());
     handle.insert("access_token".into(), access.into());
     handle.insert("connected_at_ms".into(), now.as_millisecond().into());
     if let Some(refresh) = response
@@ -79,6 +77,7 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
                 .into(),
         );
     }
+    let _resource = provider.mcp_resource()?;
     Some(Grant {
         handle,
         external_person_id: None,

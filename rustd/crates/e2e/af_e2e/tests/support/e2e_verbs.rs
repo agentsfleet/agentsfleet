@@ -14,6 +14,7 @@
 )]
 
 use af_core::id::Uuid7;
+use af_crypto::entropy::Entropy;
 use afd_connector::Provider;
 use afd_connector::test_util::FakeSlack;
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
@@ -31,17 +32,41 @@ pub(crate) const CHANNEL: &str = "C0FIXTUREINTERIM";
 /// The thread inside it.
 pub(crate) const THREAD: &str = "1712345678.000200";
 
-/// Seals a Slack grant for the scenario's workspace, under the daemon's key.
+/// Seals a Slack grant and its `connector.installs` row for the scenario's
+/// workspace, under the daemon's key.
 pub(crate) async fn seal_slack_grant(scene: &Scenario) {
-    let body = json!({"integration": "slack", "bot_token": BOT_TOKEN, "bot_user_id": BOT_USER});
+    let now = af_core::clock::now();
+    let body = json!({"bot_token": BOT_TOKEN});
     seal(
         &scene.booted,
         &scene.workspace,
         Provider::Slack.grant_key(),
         &body.to_string(),
-        af_core::clock::now(),
+        now,
     )
     .await;
+    let install_id = Entropy::new().uuid7(now).expect("install id");
+    let mut connection = scene
+        .booted
+        .database
+        .acquire()
+        .await
+        .expect("a database connection");
+    sqlx::query(
+        "INSERT INTO connector.installs \
+         (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, now(), now()) \
+         ON CONFLICT (provider, external_account_id) \
+         DO UPDATE SET workspace_id = EXCLUDED.workspace_id, metadata = EXCLUDED.metadata, updated_at = now()",
+    )
+    .bind(&install_id)
+    .bind(Provider::Slack.id())
+    .bind(format!("T0FIXTURE-{}", scene.workspace))
+    .bind(&scene.workspace)
+    .bind(json!({"bot_user_id": BOT_USER}))
+    .execute(&mut *connection)
+    .await
+    .expect("Slack install row inserts");
 }
 
 /// Admits an event on the scenario's fleet from a Slack thread, so an answer

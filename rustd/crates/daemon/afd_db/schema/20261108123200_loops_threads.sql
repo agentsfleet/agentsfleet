@@ -4,7 +4,7 @@
 -- `required_tags` stays solely on `fleet.fleets` (SQL-ONEFACT), joined at schedule claim.
 -- Warm sandbox affinity lives separately in `runner.parks`.
 -- `ready_at` is the STS-clean NULL marker indexed by `idx_threads_ready_schedule`:
--- non-NULL when idle with waiting `loops.inbox` work, NULL while idle-empty or active.
+-- non-NULL when idle with waiting `loops.active_turns` work, NULL while idle-empty or active.
 -- `subagent_spec` holds immutable spawn-time subagent metadata for child threads.
 CREATE TABLE loops.threads (
     id                   UUID PRIMARY KEY,

@@ -83,7 +83,6 @@ pub(super) fn account(round: &Round, label: &str) -> String {
 /// A Slack grant routing `account` to whichever workspace lands it.
 pub(super) fn grant(account: &str) -> Grant {
     let mut handle = Map::new();
-    handle.insert("integration".to_owned(), Value::from("slack"));
     handle.insert(
         "bot_token".to_owned(),
         Value::from(format!("xoxb-{account}")),
@@ -94,6 +93,7 @@ pub(super) fn grant(account: &str) -> Grant {
         install: Some(Install {
             external_account_id: account.to_owned(),
             claim: InstallClaim::Repoint,
+            metadata: Map::new(),
         }),
     }
 }

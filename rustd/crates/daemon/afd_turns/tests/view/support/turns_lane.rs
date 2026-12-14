@@ -120,9 +120,9 @@ impl TurnsLane {
         let mut connection = self.connection().await;
         let moved: Option<Uuid7> = sqlx::query_scalar(
             "WITH moved AS (
-                 DELETE FROM loops.inbox WHERE id = $1 RETURNING *
+                 DELETE FROM loops.active_turns WHERE id = $1 RETURNING *
              )
-             INSERT INTO loops.messages
+             INSERT INTO loops.done_turns
                (id, sequence, thread_id, fleet_id, workspace_id, actor, kind, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence,
@@ -145,7 +145,7 @@ impl TurnsLane {
         .expect("settling an inbox turn in fixture");
         if moved.is_none() {
             sqlx::query(
-                "INSERT INTO loops.messages
+                "INSERT INTO loops.done_turns
                    (thread_id, fleet_id, workspace_id, id, actor, kind, status,
                     request_json, opened_at, settled_at, created_at)
                  VALUES ($1, $1, $2, $3, 'steer:api', 'chat', 'completed',
@@ -166,9 +166,9 @@ impl TurnsLane {
     pub(crate) async fn has_event(&self, turn_id: &Uuid7) -> bool {
         let mut connection = self.connection().await;
         let count: i64 = sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM loops.inbox
+            "SELECT (SELECT count(*) FROM loops.active_turns
                       WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL)
-                  + (SELECT count(*) FROM loops.messages
+                  + (SELECT count(*) FROM loops.done_turns
                       WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL)",
         )
         .bind(&self.fleet)

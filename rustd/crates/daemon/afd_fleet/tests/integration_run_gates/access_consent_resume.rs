@@ -270,8 +270,8 @@ async fn unreadable_origin(fixtures: &Fixtures, turn: &Uuid7) {
     let owner = fixtures.open(afd_db::config::DbRole::Migrator).await;
     let mut connection = owner.acquire().await.expect("migrator connection");
     sqlx::query(
-        "WITH old AS (DELETE FROM loops.messages WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH old AS (DELETE FROM loops.done_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail, \

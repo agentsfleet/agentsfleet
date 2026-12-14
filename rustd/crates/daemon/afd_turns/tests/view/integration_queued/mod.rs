@@ -37,13 +37,13 @@ const BODY: &str = r#"{"message": "wait for me"}"#;
 const PAGE: i64 = 26;
 
 /// What an assignment writes to the turn when a runner takes it: its fence.
-const MARK_DELIVERED: &str = "UPDATE loops.inbox SET run_fence = 1 \
+const MARK_DELIVERED: &str = "UPDATE loops.active_turns SET run_fence = 1 \
      WHERE fleet_id = $1 AND run_fence IS NULL";
 
-/// The indexes the thread read walks across `loops.messages` and `loops.inbox`.
+/// The indexes the thread read walks across `loops.done_turns` and `loops.active_turns`.
 const IN_FLIGHT_INDEXES: [&str; 2] = [
-    "idx_messages_fleet_id_created_at_id",
-    "idx_inbox_fleet_id_sequence",
+    "idx_done_turns_fleet_id_created_at_id",
+    "idx_active_turns_fleet_id_sequence",
 ];
 
 /// Ledger history, most of it delivered and settled, across many fleets of one workspace:
@@ -70,7 +70,7 @@ WITH workspace AS (
     SELECT id, workspace_id, id, tenant_id, 'chat', 'idle', 0,
            $2::timestamptz, $2::timestamptz, $2::timestamptz FROM fleets
 ), settled AS (
-    INSERT INTO loops.messages
+    INSERT INTO loops.done_turns
       (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
        kind, status, request_json, run_fence, settled_at, created_at)
     SELECT uuidv7(), fleets.id, fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,
@@ -80,7 +80,7 @@ WITH workspace AS (
       FROM fleets, generate_series(1, $4) a
      WHERE a % 50 <> 0
 )
-INSERT INTO loops.inbox
+INSERT INTO loops.active_turns
   (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
    kind, status, request_json, run_fence, created_at, updated_at)
 SELECT uuidv7(), fleets.id, fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,

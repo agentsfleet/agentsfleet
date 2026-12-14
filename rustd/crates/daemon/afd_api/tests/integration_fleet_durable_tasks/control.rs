@@ -276,9 +276,9 @@ pub(super) async fn queued(fixture: &DurableTasks<'_>) -> i64 {
         .await
         .expect("continuation read");
     sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM loops.inbox \
+        "SELECT (SELECT count(*) FROM loops.active_turns \
                  WHERE fleet_id=$1 AND durable_task_id IS NOT NULL AND producer IS NOT NULL) \
-              + (SELECT count(*) FROM loops.messages \
+              + (SELECT count(*) FROM loops.done_turns \
                  WHERE fleet_id=$1 AND durable_task_id IS NOT NULL AND producer IS NOT NULL)",
     )
     .bind(&fixture.base.fleet)

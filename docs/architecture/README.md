@@ -67,7 +67,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | Which schema holds which table? | [postgres_schemas.md#layout](./postgres_schemas.md#layout) |
 | Where is the live Entity-Relationship diagram and schema audit? | [data_model.html](./data_model.html) |
 | What does deleting a fleet remove? | [postgres_schemas.md#deletion-matrix](./postgres_schemas.md#deletion-matrix) |
-| Where is the work queue? | [datastore_scaling.md#the-hot-inbox-and-ready-lane-queue](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
+| Where is the work queue? | [datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue](./datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) |
 | What if a NATS signal is lost? | [datastore_scaling.md#when-a-signal-is-lost](./datastore_scaling.md#when-a-signal-is-lost) |
 | Which rows lock, and in what order? | [concurrency.md#row-lock-and-advisory-lock-order](./concurrency.md#row-lock-and-advisory-lock-order) |
 | What slows down first as more fleets run? | [scaling.md#what-binds-first](./scaling.md#what-binds-first) |
@@ -129,12 +129,12 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
 | **Thread** (`loops.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |
-| **Turn** (`loops.inbox` / `loops.messages`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#loopsinbox-and-loopsmessages) |
+| **Turn** (`loops.active_turns` / `loops.done_turns`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#loopsactive_turns-and-loopsdone_turns) |
 | **Fencing token** | The thread's counter an assignment raises; a report with an older one is refused. [(more)](./data_flow.md#assignment-and-the-fence) |
 | **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#loopsruns) |
 | **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#loopsitems) |
-| **Delivery** (`loops.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
-| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
+| **Delivery** (`loops.done_connector_turns`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
+| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue) |
 | **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
 | **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
 | **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |

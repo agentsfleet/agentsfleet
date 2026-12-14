@@ -282,7 +282,7 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
 
         let other = case.sibling().await;
         let err = sqlx::query(
-            "INSERT INTO loops.inbox \
+            "INSERT INTO loops.active_turns \
                 (id, thread_id, fleet_id, workspace_id, sequence, producer, producer_key, payload_digest, actor, kind, \
                  status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
              VALUES ($1, $2, $2, $3, 99, 'durable_task_continuation', $4, 'digest', 'task:test', 'continuation', \
@@ -295,8 +295,8 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
         .bind(&task_id)
         .execute(&mut *conn(&other).await)
         .await
-        .expect_err("foreign task turn must violate fk_inbox_durable_task_id_scope");
-        assert!(err.to_string().contains("fk_inbox_durable_task_id_scope"), "{err}");
+        .expect_err("foreign task turn must violate fk_active_turns_durable_task_id_scope");
+        assert!(err.to_string().contains("fk_active_turns_durable_task_id_scope"), "{err}");
 
         let bogus = afd_db::test_util::mint_id();
         let row: Option<(Uuid7,)> = sqlx::query_as(queue::ASSIGN_HEAD)

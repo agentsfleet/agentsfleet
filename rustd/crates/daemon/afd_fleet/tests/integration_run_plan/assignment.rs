@@ -7,7 +7,7 @@ use afd_db::config::DbRole;
 use afd_fleet::run::sql::queue::ASSIGN_HEAD;
 use sqlx::{Connection as _, PgConnection};
 
-const RETAINED: &str = "WITH events AS (INSERT INTO loops.messages \
+const RETAINED: &str = "WITH events AS (INSERT INTO loops.done_turns \
     (thread_id,fleet_id,workspace_id,id,actor,kind,status,request_json,opened_at,settled_at, \
     created_at) \
     SELECT l.thread_id,l.fleet_id,l.workspace_id,uuidv7(),'fixture','chat','processed','{}',now(),now(), \
@@ -19,9 +19,9 @@ const RETAINED: &str = "WITH events AS (INSERT INTO loops.messages \
     SELECT uuidv7(),l.thread_id,l.runner_id,l.fleet_id,l.workspace_id,l.tenant_id,e.turn_id,l.turn_created_at, \
     l.posture,l.provider,l.model,l.last_metered_at,0,l.run_expires_at,$2,l.created_at,now() \
     FROM loops.runs l CROSS JOIN events e WHERE l.id=$1";
-const FRESH: &str = "WITH ended AS (DELETE FROM loops.inbox \
+const FRESH: &str = "WITH ended AS (DELETE FROM loops.active_turns \
     WHERE fleet_id=$1 RETURNING *) \
-    , archived AS (INSERT INTO loops.messages \
+    , archived AS (INSERT INTO loops.done_turns \
       (id,sequence,thread_id,fleet_id,workspace_id,kind,actor,status,producer,producer_key, \
        payload_digest,request_json,reply_provider,reply_address,resumes_turn_id,run_fence, \
        input_run_id,input_fence,opened_at,interpreted_at,settled_at,durable_task_id, \
@@ -32,7 +32,7 @@ const FRESH: &str = "WITH ended AS (DELETE FROM loops.inbox \
              input_run_id,input_fence,opened_at,interpreted_at,now(),durable_task_id, \
              durable_task_generation,durable_task_activity,durable_task_activity_sequence, \
              (opened_at IS NOT NULL),created_at FROM ended) \
-    INSERT INTO loops.inbox (id,thread_id,fleet_id,workspace_id,producer,producer_key,payload_digest, \
+    INSERT INTO loops.active_turns (id,thread_id,fleet_id,workspace_id,producer,producer_key,payload_digest, \
     actor,kind,status,request_json,created_at,updated_at) \
     SELECT uuidv7(),fleet_id,fleet_id,workspace_id,'steer','fresh-plan','fixture','fixture','chat', \
     'queued','{}',now(),now() FROM ended";
@@ -53,7 +53,7 @@ async fn prior_run_lookup_probes_the_run_event_index_for_fresh_and_reassigned_he
         .execute(&mut *tx)
         .await
         .expect("retained history");
-    for table in ["loops.inbox", "loops.messages", "loops.runs"] {
+    for table in ["loops.active_turns", "loops.done_turns", "loops.runs"] {
         run(&mut tx, &format!("ANALYZE {table}")).await;
     }
     sqlx::query("UPDATE loops.threads SET run_expires_at=now()-interval '1 second' WHERE id=$1")

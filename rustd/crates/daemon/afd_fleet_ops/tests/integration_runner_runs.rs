@@ -33,7 +33,7 @@ WITH inserted_runners AS (
       ($7, $17, $19, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress', '[]'::jsonb,
        1, 0, true, '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', '2025-10-09 08:00:00.021+00', true)
 ), inserted_events AS (
-    INSERT INTO loops.messages
+    INSERT INTO loops.done_turns
       (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
        failure_reason, failure_detail, opened_at, settled_at, created_at)
     VALUES
@@ -44,7 +44,7 @@ WITH inserted_runners AS (
        'provider_error', 'upstream refused', '2025-10-09 08:00:00.051+00', '2025-10-09 08:00:00.051+00',
        '2025-10-09 08:00:00.051+00')
 ), inserted_inbox AS (
-    INSERT INTO loops.inbox
+    INSERT INTO loops.active_turns
       (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json,
        opened_at, created_at, updated_at)
     VALUES

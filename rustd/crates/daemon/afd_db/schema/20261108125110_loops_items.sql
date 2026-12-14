@@ -40,7 +40,7 @@ CREATE TABLE loops.items (
     -- An item outlives its run: the run's deletion leaves the item, naming no run.
     CONSTRAINT fk_items_run_id FOREIGN KEY (run_id)
         REFERENCES loops.runs (id) ON DELETE SET NULL,
-    -- Cascades when its execution thread is purged; survives `loops.inbox` -> `loops.messages` settlement.
+    -- Cascades when its execution thread is purged; survives `loops.active_turns` -> `loops.done_turns` settlement.
     CONSTRAINT fk_items_thread_id FOREIGN KEY (thread_id)
         REFERENCES loops.threads (id) ON DELETE CASCADE,
     -- A retried post rewrites the rows it already wrote and adds none. NULLs are distinct,

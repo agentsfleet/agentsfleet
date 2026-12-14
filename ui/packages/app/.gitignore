@@ -1,3 +1,6 @@
 
 # clerk configuration (can include secrets)
 /.clerk/
+
+# Generated for the standalone game by build:orbit
+/public/orbit-analytics.js

@@ -17,9 +17,9 @@ SELECT l.thread_id AS thread_id, l.fleet_id AS fleet_id, l.workspace_id AS works
 FROM loops.runs l
 JOIN LATERAL (
     SELECT id, actor FROM (
-        SELECT id, actor FROM loops.inbox WHERE id = l.turn_id AND fleet_id = l.fleet_id
+        SELECT id, actor FROM loops.active_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
         UNION ALL
-        SELECT id, actor FROM loops.messages WHERE id = l.turn_id AND fleet_id = l.fleet_id
+        SELECT id, actor FROM loops.done_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
     ) found
     LIMIT 1
 ) e ON true

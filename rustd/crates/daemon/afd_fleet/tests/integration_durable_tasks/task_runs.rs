@@ -34,8 +34,8 @@ async fn alter(case: &Case, statement: &'static str, id: &Uuid7) {
 async fn finish_head(case: &Case, head: &Uuid7) {
     alter(
         case,
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
@@ -61,7 +61,7 @@ async fn finish_head(case: &Case, head: &Uuid7) {
         "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
              active_run_id = NULL, active_connection_id = NULL, status = 'idle', \
-             ready_at = (SELECT MIN(created_at) FROM loops.inbox WHERE thread_id = loops.threads.id) \
+             ready_at = (SELECT MIN(created_at) FROM loops.active_turns WHERE thread_id = loops.threads.id) \
          WHERE fleet_id = $1",
         &case.held.fleet,
     )
@@ -172,8 +172,8 @@ async fn a_plain_message_makes_no_decision_call() {
         let task = started(case).await;
         alter(
             case,
-            "WITH moved AS (DELETE FROM loops.inbox WHERE durable_task_id = $1 RETURNING *) \
-             INSERT INTO loops.messages \
+            "WITH moved AS (DELETE FROM loops.active_turns WHERE durable_task_id = $1 RETURNING *) \
+             INSERT INTO loops.done_turns \
                (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \

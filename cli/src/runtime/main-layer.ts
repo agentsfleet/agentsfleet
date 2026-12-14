@@ -75,8 +75,8 @@ export interface MainLayerInput {
     readonly stderr: NodeJS.WritableStream;
   };
   // Injected stdin (runCli threads io.stdin here). Defaults to process.stdin
-  // via stdinLayer when omitted. The login direct-token resolve reads its
-  // isTTY + piped payload from this seam.
+  // via stdinLayer when omitted. Login reads isTTY from this seam to refuse
+  // a run without a terminal.
   readonly stdin?: NodeJS.ReadableStream;
   // commandPath populates CommandRuntime so the supabase-pattern span
   // name + analytics command label are non-empty. The entry point passes the

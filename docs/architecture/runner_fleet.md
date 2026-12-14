@@ -191,7 +191,7 @@ During [recovery](#recovery-after-a-lost-wake), the daemon takes the oldest elig
 
 For a skipped fleet, check that the runner's labels include every `required_tags` entry. Under the host lock, the daemon rechecks tenant ownership, cordon state and capacity.
 
-The `loops.inbox` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-hot-inbox-and-ready-lane-queue)).
+The `loops.active_turns` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-hot-active-turns-and-ready-lane-queue)).
 
 ### Failure recovery model
 

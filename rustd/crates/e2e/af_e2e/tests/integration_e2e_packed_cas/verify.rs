@@ -65,7 +65,7 @@ async fn wait_for_chat_inbox_empty(scene: &Scenario, task: &Uuid7, github: &Gith
     while !empty && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         empty = sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM loops.inbox \
+            "SELECT NOT EXISTS (SELECT 1 FROM loops.active_turns \
               WHERE fleet_id = $1 AND durable_task_id IS NULL)",
         )
         .bind(&scene.fleet)
@@ -100,7 +100,7 @@ async fn task_diagnostics(scene: &Scenario, task: &Uuid7, github: &GithubServer)
          'messages', (SELECT jsonb_agg(jsonb_build_object('actor', actor, 'status', status, \
                       'failure_reason', failure_reason, 'failure_detail', failure_detail, \
                       'answer_text', answer_text) ORDER BY sequence) \
-                      FROM loops.messages WHERE durable_task_id = $1 OR actor = $2)))",
+                      FROM loops.done_turns WHERE durable_task_id = $1 OR actor = $2)))",
     )
     .bind(task)
     .bind(format!("durable_task_report:{task}"))

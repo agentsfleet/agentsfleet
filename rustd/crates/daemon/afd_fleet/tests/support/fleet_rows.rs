@@ -67,9 +67,9 @@ impl<'a> Row<'a> {
             Self::Run(id) => ("loops.runs", "id = $1", id, None),
             Self::Thread(id) => ("loops.threads", "id = $1", id, None),
             Self::Park(id) => ("runner.parks", "thread_id = $1", id, None),
-            Self::Turn(id) => ("loops.inbox", "id = $1", id, None),
+            Self::Turn(id) => ("loops.active_turns", "id = $1", id, None),
             Self::Event(fleet, event) => (
-                "loops.inbox",
+                "loops.active_turns",
                 "fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
                 fleet,
                 Some(Second::Id(event)),
@@ -132,12 +132,12 @@ impl Fixtures {
                     | "failure_detail"
                     | "settled_at"
             ) {
-                format!("SELECT {msg_expr} FROM loops.messages WHERE {predicate}")
+                format!("SELECT {msg_expr} FROM loops.done_turns WHERE {predicate}")
             } else {
                 format!(
-                    "SELECT {expression} FROM loops.inbox WHERE {predicate} \
+                    "SELECT {expression} FROM loops.active_turns WHERE {predicate} \
                      UNION ALL \
-                     SELECT {msg_expr} FROM loops.messages WHERE {predicate}"
+                     SELECT {msg_expr} FROM loops.done_turns WHERE {predicate}"
                 )
             }
         } else {

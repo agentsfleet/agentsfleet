@@ -162,13 +162,14 @@ async fn a_model_change_is_one_patch() {
 
     assert_eq!(patched.model_ref, entry.to_string());
     assert_ne!(patched.etag, before, "the patch moves the tag");
-    let receipts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM loops.messages WHERE fleet_id = $1 AND kind = $2")
-            .bind(&live.ready.fleet)
-            .bind(MODEL_CHANGED)
-            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
-            .await
-            .expect("the fleet's receipts");
+    let receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM loops.done_turns WHERE fleet_id = $1 AND kind = $2",
+    )
+    .bind(&live.ready.fleet)
+    .bind(MODEL_CHANGED)
+    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("the fleet's receipts");
     assert_eq!(receipts, 1, "one model change, one receipt");
     assert_eq!(text(&next, "/policy/context/model"), Some(OTHER_MODEL));
     assert_eq!(text(&next, "/policy/provider"), Some(PROVIDER));

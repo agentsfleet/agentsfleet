@@ -1,5 +1,5 @@
 -- Atomically locks target lane `$1` (`FOR NO KEY UPDATE`), inserts a
--- `subagent_msg` into `loops.inbox`, cancels matching armed timers in
+-- `subagent_msg` into `loops.active_turns`, cancels matching armed timers in
 -- `loops.timers` (`any` or `sender = $11`), and marks an idle target lane
 -- ready (`ready_at = LEAST(COALESCE(ready_at, now()), now())`).
 --
@@ -18,7 +18,7 @@ WITH locked_target AS (
 ), live_target AS (
     SELECT * FROM locked_target WHERE status <> $9::text
 ), inserted_msg AS (
-    INSERT INTO loops.inbox
+    INSERT INTO loops.active_turns
         (id, thread_id, fleet_id, workspace_id, kind, actor, status,
          producer, payload_digest, request_json, created_at, updated_at)
     SELECT $4::uuid, lt.id, lt.fleet_id, lt.workspace_id, $5::text, $6::text,

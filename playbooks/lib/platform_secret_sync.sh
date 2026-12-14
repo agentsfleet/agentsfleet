@@ -23,7 +23,7 @@ if [ "$secret_name" = "all" ]; then
   for bag in \
     github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app \
     smtp-relay memory-openai posthog-analytics approval-signing typesafe \
-    cloudflare-r2 parallel exa blazeinfer openrouter; do
+    cloudflare-r2 parallel exa blazeinfer openrouter anthropic; do
     bash "$0" "$bag"
   done
   exit 0
@@ -48,6 +48,7 @@ esac
 provider_item() {
   case "$1" in
     openrouter) echo "openrouter-api-token" ;;
+    anthropic) echo "agentsfleet-anthropic-api-token" ;;
     *) echo "$1" ;;
   esac
 }
@@ -148,7 +149,7 @@ case "$secret_name" in
       "api_key|$secret_name/credential"
     )
     ;;
-  blazeinfer | openrouter)
+  blazeinfer | openrouter | anthropic)
     # A platform model provider's key. The daemon resolves the platform
     # default's key from the admin workspace row named after the provider,
     # which must name that provider (`afd_credential::provider::managed`).

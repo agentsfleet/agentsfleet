@@ -148,8 +148,8 @@ async fn delivered(fixtures: &Fixtures, ready: &Ready) -> Value {
 async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
     let mut connection = fixtures.database.acquire().await.expect("a connection");
     for statement in [
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
@@ -173,7 +173,7 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
         "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
              active_run_id = NULL, active_connection_id = NULL, status = 'idle', \
-             ready_at = (SELECT MIN(created_at) FROM loops.inbox WHERE thread_id = loops.threads.id) \
+             ready_at = (SELECT MIN(created_at) FROM loops.active_turns WHERE thread_id = loops.threads.id) \
          WHERE fleet_id = $1",
     )
     .bind(&ready.fleet)
@@ -291,7 +291,7 @@ async fn a_request_access_raises_one_card_and_waits() {
     assert!(matches!(settled, Committed::Settled { .. }), "{settled:?}");
     let (status, questions): (String, i64) = sqlx::query_as(
         "SELECT status, (SELECT count(*) FROM fleet.approvals \
-           WHERE turn_id = $1 AND approval_type = $2) FROM loops.messages WHERE id = $1",
+           WHERE turn_id = $1 AND approval_type = $2) FROM loops.done_turns WHERE id = $1",
     )
     .bind(&live.ready.turn_id)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)
@@ -351,7 +351,7 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
 
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
     let answers: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND producer = $2",
+        "SELECT count(*) FROM loops.active_turns WHERE fleet_id = $1 AND producer = $2",
     )
     .bind(&live.ready.fleet)
     .bind(Producer::QuestionAnswer.as_str())
