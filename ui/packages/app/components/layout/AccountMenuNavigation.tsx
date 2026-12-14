@@ -19,7 +19,7 @@ export function AccountMenuNavigation({workspaceId, billing}: Props) {
     <MenuLinks items={ACCOUNT_NAV} workspaceId={workspaceId} billing={billing} />
     <AppearanceMenuItem />
     <DropdownMenuItem asChild className="gap-lg px-xl">
-      <a href="/orbit.html" target="_blank" rel="noopener noreferrer">
+      <a href="/orbit.html#account-menu" target="_blank" rel="noopener noreferrer">
         <OrbitMark size={NAV_ICON_SIZE} />
         Play Orbit<span className="sr-only"> (opens in a new tab)</span>
       </a>
