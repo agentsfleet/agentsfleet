@@ -39,6 +39,7 @@
 mod accounts;
 mod cases;
 mod disconnect;
+mod grant_handles;
 mod handle_shapes;
 mod hosted_mcp;
 mod person;

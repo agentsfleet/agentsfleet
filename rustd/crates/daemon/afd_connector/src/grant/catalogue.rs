@@ -170,6 +170,16 @@ mod tests {
                 label: Some("Acme Site".into())
             })
         );
+        assert_eq!(
+            Connection::from_bytes_with_metadata(
+                Provider::Linear,
+                br#"{"integration":"linear","label":"Linear Fallback"}"#,
+                None
+            ),
+            Some(Connection {
+                label: Some("Linear Fallback".into())
+            })
+        );
     }
 
     #[test]

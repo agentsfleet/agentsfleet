@@ -194,6 +194,29 @@ async fn mcp_error_http_status_walks_reqwest_and_rmcp_auth_source_chains() {
 }
 
 #[tokio::test]
+async fn mcp_error_http_status_handles_streamable_client_and_non_status_variants() {
+    let resp = b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\n\r\n";
+    let wrapped_client = McpError::from(ServiceError::TransportSend(
+        DynamicTransportError::from_parts(
+            "http",
+            std::any::TypeId::of::<()>(),
+            Box::new(StreamableHttpError::Client(
+                loopback_reqwest_status(resp).await,
+            )),
+        ),
+    ));
+    let non_status = McpError::from(ServiceError::TransportSend(
+        DynamicTransportError::from_parts(
+            "http",
+            std::any::TypeId::of::<()>(),
+            Box::new(StreamableHttpError::<reqwest::Error>::UnexpectedEndOfStream),
+        ),
+    ));
+    assert_eq!(wrapped_client.http_status(), Some(503));
+    assert_eq!(non_status.http_status(), None);
+}
+
+#[tokio::test]
 async fn mcp_error_http_status_extracts_real_streamable_http_initialize_failures() {
     let cases: [(&'static [u8], u16); 5] = [
         (
