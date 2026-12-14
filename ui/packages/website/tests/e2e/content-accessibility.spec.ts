@@ -16,6 +16,8 @@ for (const colorScheme of ["dark", "light"] as const) {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.emulateMedia({ colorScheme, reducedMotion: "reduce" });
     await page.goto("/");
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, colorScheme);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", colorScheme);
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
     await page.keyboard.press("Enter");
@@ -48,7 +50,7 @@ test("the guide header, text and code fit with doubled text at 320px", async ({ 
 test("phone navigation and footer controls retain full touch targets", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/");
-  const targets = page.locator(".masthead a:visible, .site-footer a:visible, .site-footer summary");
+  const targets = page.locator(".masthead a:visible, .masthead button:visible, .site-footer a:visible, .site-footer summary");
   for (const target of await targets.all()) {
     const bounds = await target.boundingBox();
     expect(bounds).toBeTruthy();
@@ -67,17 +69,20 @@ test("the release example can play with reduced motion", async ({ page }) => {
   await expect(demo.locator(".work-scene")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".flight .bird")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".flight-replay")).toBeHidden();
-  await expect(page.locator(".flight .handoff")).toHaveCSS("opacity", "0");
-  await expect(page.locator(".flight .squad .desk-bot")).toHaveCount(2);
-  await expect(page.locator(".flight .role-build")).toBeVisible();
-  await expect(page.locator(".flight .role-watch")).toBeVisible();
-  await expect(page.locator(".flight-status .pushed")).toHaveCSS("opacity", "0");
-  await expect(page.locator(".flight-status .watching")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".flight .bird img")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".flight .beacon")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".flight .clouds")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".flight .starlight")).toBeVisible();
+  await page.getByRole("button", { name: "Switch to light theme" }).click();
+  await expect(page.locator(".flight .starlight")).toBeHidden();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#e3eef3");
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#08121f");
   await expect(demo.locator(".agent-team .role-test")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
 });
 
-test("late artwork cannot start a second flight after Watch takes over", async ({ page }) => {
+test("late artwork cannot start a second flight after Guffy lands", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const sheets = Promise.withResolvers<void>();
   await page.route(/\/(guffy-flight|agent-watch-motion)\.webp$/, async route => {
@@ -89,8 +94,9 @@ test("late artwork cannot start a second flight after Watch takes over", async (
   await flight.evaluate(node => node.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
   sheets.resolve();
   await expect(page.locator(".release")).toHaveClass(/guffy-flight/);
+  await expect(page.locator(".release")).not.toHaveClass(/agent-watch-motion/);
+  await page.getByRole("link", { name: "Watch the demo" }).click();
   await expect(page.locator(".release")).toHaveClass(/agent-watch-motion/);
-  await expect(flight.locator(".watching")).toHaveCSS("opacity", "1");
   await expect(flight.locator(".bird img")).toHaveCSS("opacity", "1");
   expect(await flight.evaluate(node => node.getAnimations({ subtree: true }).every(a => a.playState === "finished"))).toBe(true);
 });
@@ -101,15 +107,13 @@ test("the mascot and the release routes animate, pause and resume with the examp
   const demo = page.getByRole("region", { name: "Release 0.115" });
   await expect(page.getByRole("img", { name: /Guffy, the bird in the headset/ })).toBeInViewport();
   const flight = page.locator(".flight");
-  await expect(flight.locator(".bird")).toHaveCSS("animation-name", "fly-between-agents");
-  await expect(flight.locator(".handoff")).toHaveCSS("animation-name", "pass-signal");
+  await expect(flight.locator(".bird")).toHaveCSS("animation-name", "approach");
+  await expect(flight.locator(".clouds")).toHaveCSS("animation-name", "drift");
   await flight.evaluate(node => node.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
-  await expect(flight.locator(".watching")).toHaveCSS("opacity", "1");
   await flight.getByRole("button", { name: "Replay Guffy’s flight" }).press("Enter");
-  await expect(flight.locator(".pushed")).toHaveCSS("opacity", "1");
-  await expect(page.locator(".flight-status .pushed")).toHaveCSS("animation-name", "show-push");
-  await expect(page.locator(".flight-status .watching")).toHaveCSS("animation-name", "start-watch");
-  await page.getByRole("link", { name: "See the team work" }).click();
+  await expect(flight.locator(".bird img")).toHaveCSS("opacity", "0");
+  expect(await flight.locator(".bird").evaluate(node => node.getAnimations().some(a => a.playState === "running"))).toBe(true);
+  await page.getByRole("link", { name: "Watch the demo" }).click();
   const routes = demo.locator('.routes [data-state="busy"] .signal').first();
   await expect(routes).toBeVisible();
   await demo.getByRole("button", { name: "Pause" }).click();

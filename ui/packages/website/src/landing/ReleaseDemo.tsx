@@ -4,17 +4,18 @@ import { Button, DisplayLG } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { GitBranchIcon } from "@phosphor-icons/react/dist/ssr/GitBranch";
 import { UserIcon } from "@phosphor-icons/react/dist/ssr/User";
-import { useId, useSyncExternalStore } from "react";
+import { useId } from "react";
 import { linkTracking } from "../analytics/link-tracking";
 import { Agent, Guffy, TEAM, useMotionSheets } from "./Guffy";
 import { Hero } from "./Hero";
+import { Integrations } from "./Integrations";
+import { useInteractive } from "./use-interactive";
 import { DECISION, DONE, LATER, SCENES } from "./release-story";
 import { usePlayback } from "./usePlayback";
 
 type Playback = ReturnType<typeof usePlayback>;
 type Speaker = "Guffy" | "You" | typeof TEAM[number];
 
-const subscribeToHydration = () => () => {};
 const ROUTES = [
   "M240 1 V6 Q240 22 224 22 H97 Q79 22 79 38 V56",
   "M240 1 V56",
@@ -24,20 +25,25 @@ const ROUTES = [
 export function ReleaseDemo({ waitlistUrl }: { waitlistUrl: string }) {
   const player = usePlayback();
   const { step, panel, playing, replay, control, togglePlayback } = player;
-  const interactive = useSyncExternalStore(subscribeToHydration, () => true, () => false);
+  const interactive = useInteractive();
   const story = useId();
   const heading = useId();
-  const motion = useMotionSheets();
+  const motion = useMotionSheets(step !== null);
 
   return (
     <div className={motion}>
       <Hero waitlistUrl={waitlistUrl} replay={replay} />
+      <Integrations />
       <section className="wrap" id="how-it-works" aria-labelledby={heading}>
+        <div className="demo-intro">
+          <DisplayLG>See Guffy’s team in action.</DisplayLG>
+          <p>Follow a release from the first fix to the first alert. You decide when to deploy the patch.</p>
+        </div>
         <div ref={panel} className="task-window" data-stage={step === null ? undefined : SCENES[step].name} data-playing={playing}>
           <header className="window-head">
             <GitBranchIcon aria-hidden="true" />
-            <DisplayLG id={heading}>Release 0.115</DisplayLG>
-            <p>Example</p>
+            <h3 id={heading}>Release 0.115</h3>
+            <p>Demo</p>
             {interactive && (
               <Button variant="outline" className="demo-control" type="button" onClick={togglePlayback} aria-controls={story}>
                 {control}

@@ -27,7 +27,7 @@ test("the brand, public API and both machine guides resolve", async ({ page }) =
     const text = await resource.text();
     expect(text).toContain("# agentsfleet");
     expect(text).toContain("The account owner connects apps and chooses what they can access.");
-    expect(text).toContain("Your fleet can use the access you approved when you connected an app.");
+    expect(text).toContain("Choose what each connected app can do. Revoke access for one agent without interrupting the others.");
     expect(text).toContain("[Try agentsfleet](https://accounts.agentsfleet.net/waitlist)");
     expect(text).toContain("https://www.agentsfleet.net/agents");
     expect(text).not.toMatch(/\/examples|terminal/i);

@@ -1,39 +1,51 @@
-# guffbolt guide
+# Build a release assistant with Guffbolt
 
-The release build passed every check except one. The summary says “export failed.” Was the file wrong, or did the test run out of time?
+A release check failed. Was the export file invalid, or did the test run out of time?
 
-Build a small Rust program that can answer from the log. First you’ll call the tool yourself. Then you can give a model the same tool.
+Build a Rust program that reads one log line and lets a model explain it. First, run the log reader locally without an API key. Then give the same tool to a chat.
+
+[Install](#install) · [Run locally](#quick-start) · [Ask a model](#ask-a-model) · [Handle replies](#chat-reference) · [Choose tools](#tools) · [Save and resume](#sessions-save-and-resume)
 
 ## Install
 
-Use Rust 1.100.1 or later. Open a terminal outside any existing Rust workspace. Create a crate for the command-line program.
+Use Rust 1.100.1 or later. Cargo needs network access to fetch the dependencies on the first build.
 
-```sh
-cargo new release-scout
-cd release-scout
-```
+1. Open a terminal outside any Rust workspace and create the project.
 
-Add these lines under the existing `[dependencies]` heading in `Cargo.toml`.
-Cargo fetches both Guffbolt crates from GitHub. The example uses Tokio to run asynchronous code.
+   ```bash
+   cargo new release-scout
+   ```
 
-```toml
-guffbolt = { git = "https://github.com/agentsfleet/agentsfleet" }
-guffbolt-ai = { git = "https://github.com/agentsfleet/agentsfleet", features = ["minimax"] }
-serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt"] }
-```
+   ```text
+   Creating binary (application) `release-scout` package
+   <varies>
+   ```
+
+2. Open the new directory. A successful directory change prints nothing.
+
+   ```bash
+   cd release-scout
+   ```
+
+3. Add these entries under the existing `[dependencies]` heading in `Cargo.toml`.
+
+   ```toml
+   guffbolt = { git = "https://github.com/agentsfleet/agentsfleet" }
+   guffbolt-ai = { git = "https://github.com/agentsfleet/agentsfleet", features = ["minimax"] }
+   serde_json = "1"
+   tokio = { version = "1", features = ["macros", "rt"] }
+   ```
+
+`guffbolt` runs the conversation and its tools. The `minimax` feature adds the optional provider connection to `guffbolt-ai`. Tokio runs asynchronous calls, and `serde_json` builds the tool's input schema.
 
 ## Quick start
 
-Replace `src/main.rs` with the program below. The tool can read one sample log. It has no way to push code or deploy a release.
-
-`Describe` tells the model what the tool accepts. `Tool::call` checks the arguments and returns the evidence.
-The tool accepts only `{}`, an empty object.
-
-Look for `dispatch` in `main`. That line lets you try the tool before connecting a model.
+Replace `src/main.rs` with this program. The default path calls `read_build_log` directly. Only `--live` connects to a provider.
 
 ```rust
-use guffbolt::{Chat, Describe, Ending, ErrorCode, Tool, ToolFuture, ToolOutput, ToolSpec, Tools};
+use guffbolt::{
+    Chat, Describe, Ending, ErrorCode, Tool, ToolFuture, ToolOutput, ToolSpec, Tools,
+};
 use guffbolt_ai::{Models, providers};
 use serde_json::{Value, json};
 
@@ -69,180 +81,243 @@ impl Tool<()> for BuildLog {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let log = BuildLog {
-        parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+        parameters: json!({
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+        }),
     };
     let tools: Tools<dyn Tool<()>> = Tools::new(vec![Box::new(log)]);
 
-    // Try the tool directly unless the caller asked for a model.
     if std::env::args().nth(1).as_deref() != Some("--live") {
         let result = tools.dispatch("read_build_log", &json!({}), ()).await;
+        if result.error_code.is_some() {
+            return Err(result.text.into());
+        }
         println!("{}", result.text);
         return Ok(());
     }
 
-    // The model gets the same tool you just tested.
     let models = Models::new().with(providers::minimax());
     let model = models.connect("minimax", "MiniMax-M3.1-Flash")?;
     let mut chat = Chat::new(model, "Read the build log first. Cite the evidence.")
         .with_tools(tools);
+
     match chat.prompt("Why did the export check fail?").await {
         Ending::Answered(text) => println!("{text}"),
         Ending::Failed(error) => return Err(error.into()),
-        Ending::Waiting(waiting) => println!("{}", waiting.question),
-        Ending::Sleeping(sleeping) => println!("{}", sleeping.summary),
-        Ending::Stopped => eprintln!("The caller stopped the check."),
+        Ending::Waiting(prompt) => println!("{}", prompt.question),
+        Ending::Sleeping(task) => println!("{}", task.summary),
+        Ending::Stopped => eprintln!("Chat stopped."),
     }
     Ok(())
 }
 ```
 
-Run `cargo run`. Once Cargo has the dependencies, this path works offline. You should see this line.
+Run the local check.
+
+```bash
+cargo run --quiet
+```
 
 ```text
 export: 50,000 rows timed out after 30 seconds
 ```
 
-That line proves the tool works. It tells you when the test stopped. It leaves the cause of the slowdown open.
+The reader found the log, so the tool succeeded even though the export failed. The log confirms a timeout. It leaves the cause of the slowdown open.
+
+### How the tool works
+
+| Part | Role in the example |
+| --- | --- |
+| `Describe::spec` | Tells the model the tool's name, purpose and expected arguments. |
+| `Tool::call` | Checks the actual arguments and reads the sample log. The only valid input is an empty JSON object, `{}`. |
+| `Tools::dispatch` | Finds the tool by name and calls it. The final `()` supplies no extra state. |
+| `Chat::with_tools` | Gives the model access to the same reader you tested locally. |
+
+To test the input check, replace `&json!({})` in `dispatch` with `&json!({"file": "other.log"})`. Run the local check again. The reader rejects the extra field.
+
+```text
+Error: "[bad_input] Pass an empty object."
+```
+
+Restore `&json!({})` before continuing.
 
 ## Ask a model
 
-Set `MINIMAX_API_KEY` in your environment. Run `cargo run -- --live` to send the prompt and any requested tool result to MiniMax.
-Your provider may charge for this run.
+Set `MINIMAX_API_KEY` in your environment using a key from MiniMax. Keep it out of the source file.
 
-A useful answer cites the row count and the time limit.
-Try changing the question to “Which smaller export last passed?”
-The log doesn’t say, so a good answer should point out the missing evidence.
+> [!NOTE]
+> The live run sends the question and any requested tool results to MiniMax. The provider may charge for the call.
 
-For a real build, replace the sample line in `BuildLog::call` with a lookup in your build service.
-Check the caller’s access first. Return only the lines the model needs and remove any secrets.
+```bash
+cargo run --quiet -- --live
+```
+
+A typical answer cites both numbers. The wording varies.
+
+```text
+The 50,000-row export exceeded the 30-second timeout.
+```
+
+Try asking which smaller export last passed. The sample log contains no earlier results, so the assistant should explain what evidence it needs.
+
+### Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The program prints the raw log | The default path bypasses the model. Pass `--live` after Cargo's `--` separator. |
+| The provider rejects the connection | Check that the process can read `MINIMAX_API_KEY` and that the account can use `MiniMax-M3.1-Flash`. |
+| The model receives `[bad_input]` | Compare the actual arguments with the schema. This tool accepts only `{}`. |
+| The model guesses a cause | Ask it to quote the log. Add a separate lookup for timing details if the log lacks them. |
 
 ## Chat reference
 
-Reuse the same `Chat` for the next question. Each `prompt` can use earlier messages and tool results.
-For example, call `chat.prompt("What would you measure next?").await` after the first answer.
+Reuse the same `Chat` for follow-up questions. Each call to `prompt` adds to its transcript. Start a new chat to discard that context.
 
-| When you receive | What your app can do |
+| Result of `prompt` | What your application does next |
 | --- | --- |
-| `Ending::Answered(text)` | Show the complete answer. |
-| `Ending::Waiting(waiting)` | Show `waiting.question`. Pass the person’s reply to the next `prompt`. |
-| `Ending::Sleeping(sleeping)` | Save the summary. Arrange for the app to run again when the expected event arrives. |
-| `Ending::Stopped` | Start a new chat if the person wants to try again. |
-| `Ending::Failed(error)` | Show the error. Check the provider and the request before retrying. |
+| `Ending::Answered(text)` | Display the answer or send a follow-up. |
+| `Ending::Waiting(prompt)` | Display `prompt.question`. Pass the person's reply to the next `prompt` call. |
+| `Ending::Sleeping(task)` | Save `task.summary`. Start the next turn when the scheduled event arrives. |
+| `Ending::Stopped` | Start a fresh chat if the caller wants to try again. |
+| `Ending::Failed(error)` | Inspect the provider failure or empty response before retrying. |
 
-To stream the answer, add `.on_text(|text| print!("{text}"))` when you build the chat.
-The callback runs during the model call. Keep it short and avoid printing the final answer twice.
+### Stream or cancel a reply
 
-To cancel a prompt, clone `chat.stop()` before you start it. Call `cancel()` on the clone from another task.
-A cancelled chat stays stopped.
+Add `.on_text(|part| print!("{part}"))` after `.with_tools(tools)` to display answer text as it arrives. Keep the callback short. Skip the final `println!` in the `Answered` branch to avoid printing the answer twice.
+
+Before calling `prompt`, clone the cancellation token with `let stop = chat.stop().clone();`. Call `stop.cancel()` from another task. Later prompts on that chat also return `Ending::Stopped`.
 
 ## Tools
 
-Use `Chat::with_tools` for tools like the log reader. The `()` in `Tool<()>` means Guffbolt passes no extra state to the call.
-The tool can hold its own client and the approved build ID.
+Give the assistant only the tools its job requires. The release scout has no tool to push code or deploy a patch.
 
-- Return `ToolOutput::succeeded` with the result, even when the result describes a failed build.
-- Return `ToolOutput::failed` when the tool itself fails. Give the model a short reason it can act on.
-- Use `ToolOutput::asks` for a question that needs a person’s answer.
-- Arrange a future wake-up before returning `ToolOutput::yield_turn`. Your app owns the timer.
+When you replace the sample log with a real lookup, check the caller's access inside the tool. Read only the approved build and remove secrets before returning any text.
 
-### Choose what the agent can do
+> [!IMPORTANT]
+> `Tools::hold` hides a tool from the initial list. A call by name can still reach it. Keep permission checks inside the tool.
 
-A release scout can explain a failed check without permission to push.
-Leave the push tool out of its tool set. Check permissions inside each tool that can change something.
+### Return the right result
 
-`Tools::hold` hides a tool from the first list the model sees. A call by name can still reach it.
-Use this feature for tool search and keep access checks in your application.
+| Situation | Tool response |
+| --- | --- |
+| The build failed and the log explains why | `ToolOutput::succeeded(log)` |
+| The log service refused the lookup | `ToolOutput::failed(ErrorCode::new("access_denied"), "Request build access.")` |
+| A person must choose which build to inspect | `ToolOutput::asks("Which build should I check?")` |
+| Your app has scheduled a future check | `ToolOutput::yield_turn("Waiting for the next build.")` |
+
+Schedule the wake-up before yielding. Your application owns the timer.
 
 ### Use built-in tools
 
-Enable the `tools` feature on `guffbolt`. List the tools you want in `ToolsConfig` and supply their backends to `ToolsBuilder`.
+Enable the `tools` feature on the existing `guffbolt` dependency to use `Tools::builder()`.
 
-| Task | What your app supplies |
+```toml
+guffbolt = { git = "https://github.com/agentsfleet/agentsfleet", features = ["tools"] }
+```
+
+Create an `examples` directory in the project. Save this test of the `ask_user` tool as `examples/ask.rs`.
+
+```rust
+use guffbolt::{CallRef, Tools};
+use guffbolt::tools::{Context, ToolsConfig};
+use serde_json::json;
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let config = ToolsConfig::new(["ask_user"])?;
+    let tools = Tools::builder().build(&config)?;
+    let call = CallRef { step: 1, index: 0, call_id: "build-choice".into() };
+    let context = Context { call_ref: &call, run_id: "release-scout", wake: None };
+    let args = json!({"question": "Which build should I check?"});
+    let result = tools.dispatch("ask_user", &args, context).await;
+    assert_eq!(result.asks.as_deref(), Some("Which build should I check?"));
+    Ok(())
+}
+```
+
+Run the example to check the question. The program exits silently if the assertion passes.
+
+```bash
+cargo run --quiet --example ask
+```
+
+Built-in tools borrow a `Context` for each call. A [custom conversation](#your-own-conversation) can supply the call reference, run identifier and optional wake signal.
+
+| Task | Backend to supply |
 | --- | --- |
-| Work with files or commands | A `LocalEnv` with a working directory. Your app sets the limits on what commands may do. |
-| Follow a long command | `Sessions` for `run_command` and `manage_process`. A `SessionsEventSource` can wake the loop when a process reports a change. |
-| Check a build later | A `LocalScheduler` to store jobs on disk. Call `due` to collect jobs when their time arrives. |
-| Connect an external tool | A `tools::mcp::Server` for the Model Context Protocol (MCP). Connect over standard input and output or HTTP. |
+| Read files | `LocalEnv` for the working directory. Your app enforces isolation. |
+| Run or follow a command | `LocalEnv` and `Sessions` for `run_command` and `manage_process`. A `SessionsEventSource` can wake the loop on a change. |
+| Check another build later | `LocalScheduler` for jobs on disk. Your app calls `due` to collect ready jobs. |
+| Connect an external tool | `tools::mcp::Server` for the Model Context Protocol (MCP) over standard input and output or HTTP. |
+
+If you name a built-in tool without its required backend, the builder returns `MissingBackend`. A wildcard such as `memory_*` skips tools that lack a backend.
 
 ## Your own conversation
 
-Suppose a new commit arrives while the agent reads the old log. Your app can deliver that news before the loop finishes.
-Implement [`Conversation`](src/conversation.rs) when you need this control or want to use your own storage.
+Implement [`Conversation`](src/conversation.rs) to control storage, incoming messages or the context tools receive. Use the [working example](tests/public_api/plain/mod.rs) to see a tool that shares state with its caller.
 
-1. Keep a `Transcript` of the messages. Return new messages from `take_input`.
-2. Supply the model, a cancellation token and an observer. Use `Unobserved` if you need no reports.
-3. Name the available tools in `offered`. Build the model request in `request` and handle calls in `dispatch`.
-4. Call `drive(&mut conversation, &mut Plain, &mut state).await` with a fresh `DriveState::default()` for a new job.
+1. Keep a `Transcript` and deliver new messages through `take_input`.
+2. Supply a model, a cancellation token and an observer. Choose `Unobserved` to skip event reporting.
+3. List tools in `offered`, build the model request in `request` and route calls in `dispatch`.
+4. Start a new job with `DriveState::default()`. Run `drive(&mut conversation, &mut Plain, &mut state).await`.
 
-The current model call finishes first. The next call can read the new commit.
+If a commit arrives while the model reads a log, the current call finishes first. The next call can see the new commit. Use `window` to limit what each request sends while retaining the full transcript.
 
-If the history grows too large, use `window` to select what fits in one request. Keep the full transcript for later.
+### Events and time limits
 
-Start with `Plain`. Implement `Extension` when you need a time limit, a goal check or a place to save progress.
-The [public API tests](tests/public_api/plain/mod.rs) show a working conversation and a tool that shares state.
+Use `Observe` to record the start and end of model and tool calls. Use `Listen` for streaming text, reasoning and usage data that the provider sends. Move slow work outside these callbacks.
 
-## Events
+`Plain` adds no time limit. Implement `Extension` to set a budget, check a goal or save progress between steps.
 
-Use `Observe` to record when model calls and tool calls start and finish.
-Use `Listen` to follow the stream, including any reasoning and usage data the provider sends.
-Move slow work out of these callbacks so the next piece of text can reach the reader.
+<a id="sessions-save-and-resume"></a>
 
-## Sessions: save and resume
+## Save and resume a session
 
-An agent asks, “Should I retry the export?” You want the answer to reach that question even if the app restarts overnight.
+A tool asks which build to check, and the service restarts before anyone replies. Save the messages and the matching `DriveState` together so the reply reaches the right call.
 
-1. When `drive` returns `Ending::Waiting`, save `Transcript::messages()` and the matching `DriveState` together.
-2. Restore the messages with `Transcript::resumed(messages)`. Reload the state from the same save.
-3. Call `state.resume(&mut transcript, answer)`. A return value of `None` means there was no pending question.
-4. Give the conversation the restored transcript. Call `drive` again with that state.
+1. When `drive` returns `Ending::Waiting`, save `transcript.messages()` and `state` in one write.
+2. Load both values from that same write. Restore the history with `Transcript::resumed(messages)`.
+3. Call `state.resume(&mut transcript, answer)`. If it returns `None`, no question was pending.
+4. Give the conversation the restored transcript and call `drive` with the restored state.
 
-If you call `drive` before supplying the answer, the loop returns the same question.
-With `Chat`, the next `prompt` handles this step for you.
+Calling `drive` before supplying the answer returns the same question. For a chat that stays in memory, the next `Chat::prompt` handles the reply.
 
-### Durable tasks
+### Avoid duplicate writes
 
-Imagine the agent opened an issue just before your service restarted. A retry should find the same issue.
+Suppose the assistant opens an issue just before a restart. Retrying the same call could create a second issue.
 
-Use `Extension::before_model` to save progress and `after_step` to record the calls the model requested.
-Give each write a stable key for the operation, such as the job ID and the saved call reference.
-Have the receiving service recognize that key and return the earlier result on a retry.
+Use `Extension::before_model` to save progress and `after_step` to record requested calls before they run. Give each write a stable key, such as the job identifier and saved `CallRef`. The receiving service must recognize a repeated key and return the original result.
 
-## Sub-agents and media
+## Sub-agents
 
-One agent can inspect the export code while another checks earlier builds.
-Supply `agents::Raise` to create child runs. The parent can send a message, wait for a reply or stop a child.
+One child agent can inspect the export code while another checks earlier builds. Implement `agents::Raise` to start children. The parent can send messages, wait for a reply or stop a child.
 
-What if your app needs to restart while a child is still reading the log?
-From the root agent, call `agents.pause().await`. It returns `None` if a child is working or waiting to start.
+Before saving a run with children, ask the root to pause them with `agents.pause().await`. A busy child, an existing pause or a finished run can return `None`.
 
-Only the root should wait for the children with `agents.quiet().await`.
-Give the caller a way to cancel that wait in case a child never finishes.
+Only the root should wait for children with `agents.quiet().await`. Let the caller cancel that wait if a child never finishes.
 
-Once you have a pause token, call `agents.save(&pause, &mut state)` with the root’s `DriveState`.
-Check that it returned `true` before saving the checkpoint. The [resume test](tests/public_api/resume.rs) shows how to restore the children and their messages.
+Call `agents.save(&pause, &mut state)` with the root's state and check for `true` before saving. The [resume test](tests/public_api/resume.rs) shows how `Agents::restored` restores the children and their messages.
 
-For agents that run in a separate process, supply a `SubagentBackend` through `ToolsBuilder::with_subagents`.
-The model can use `define_subagent`, `invoke_subagent`, `send_message` and `manage_subagents` when you enable those tools.
+For children in separate processes, use `ToolsBuilder::with_subagents` with a `SubagentBackend`. Enable `define_subagent`, `invoke_subagent`, `send_message` and `manage_subagents` as required.
 
-The `input` module accepts text, images, audio, video and documents.
-Use a `MediaReader` to turn unsupported media into text. `Model::accepts_images` tells the loop whether to pass images from tools directly.
+## Media input
+
+The `input` module accepts text, images, audio, video and documents. Supply a `MediaReader` to convert unsupported media to text. `Model::accepts_images` tells the loop whether a model accepts images from tools.
 
 ## Your own provider
 
-Use [`guffbolt-ai`](../guffbolt-ai/README.md) for a supported provider.
-For a server with a chat completions endpoint, start with `Provider::openai_compatible`.
-Give each model an ID and limits with `Provider::with_spec`.
+Choose a [provider feature](../guffbolt-ai/README.md#connect-a-provider) and register the provider with `Models`. For other endpoints, choose the integration that fits your server.
 
-For another supported API, use `Route` for the endpoint and `Connected` for the key and transport.
-Implement `Model` if your app sends requests and decodes responses itself.
+| Server | What to implement |
+| --- | --- |
+| OpenAI-compatible chat completions | Use `Provider::openai_compatible` and add the model identifier and limits with `Provider::with_spec`. |
+| Another supported API | Set the endpoint with `Route` and supply the key and transport through `Connected`. |
+| A custom protocol | Implement `Model` to send requests and decode replies. |
 
-`stream` takes a `Request` and returns a stream of `Chunk` values. Finish a successful stream with `Chunk::End`.
-Keep any provider data needed to continue the conversation.
+`Model::stream` takes a `Request` and returns a stream of `Chunk` values. End a successful stream with `Chunk::End` and preserve the provider data required for follow-ups. Implement `measure` to report the request's input token count.
 
-Use `measure` to report how much of the model’s input limit a request uses.
+### Through a proxy
 
-## Through a proxy
-
-Build a `reqwest::Client` with your proxy and `reqwest::redirect::Policy::none()`.
-Pass it to `Models::with_client` to share the connection pool across providers.
-For web tools, set the `Outbound` backend on `ToolsBuilder`.
+Build a `reqwest::Client` with your proxy and `reqwest::redirect::Policy::none()`. Pass it to `Models::with_client` to share the connection pool across providers. Web tools use a separate `Outbound` backend on `ToolsBuilder`.

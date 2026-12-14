@@ -11,8 +11,8 @@ export function Security() {
       <div className="section-copy">
         <ShieldCheckIcon className="security-mark" aria-hidden="true" />
         <DisplayLG id="security-title">You control access.</DisplayLG>
-        <p>Code runs in a Firecracker sandbox. The runner adds credentials to approved requests outside it.</p>
-        <p>Your fleet can use the access you approved when you connected an app. You can revoke access per agent.</p>
+        <p>Your agents run code in isolated Firecracker virtual machines. Credentials stay outside the sandbox.</p>
+        <p>Choose what each connected app can do. Revoke access for one agent without interrupting the others.</p>
         <div id="decisions">
           <a className="guide-link" href="https://docs.agentsfleet.net/fleets/tools"
             {...linkTracking("security_tools", "security", "tools")}>Read the security docs</a>

@@ -1,3 +1,8 @@
+import { BrandMark, Button } from "@agentsfleet/design-system";
+import { MoonStarsIcon } from "@phosphor-icons/react/dist/ssr/MoonStars";
+import { SunIcon } from "@phosphor-icons/react/dist/ssr/Sun";
+import { useState } from "react";
+import { useInteractive } from "./use-interactive";
 import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { linkTracking } from "../analytics/link-tracking";
 import { DOCS_URL, GITHUB_URL } from "../lib/site-links";
@@ -13,11 +18,12 @@ export function LandingHeader({ waitlistUrl }: { waitlistUrl: string }) {
           aria-label="agentsfleet home"
           {...linkTracking("header_home", "header", "home")}
         >
-          <img src="/favicon.svg" width="34" height="34" alt="" />
+          <BrandMark />
           agentsfleet
         </a>
         <MainNavigation />
         <div className="mast-actions">
+          <ThemeSwitch />
           <a
             className="repo-link"
             href={GITHUB_URL}
@@ -55,10 +61,29 @@ function MainNavigation() {
       <a href="#works-with" {...linkTracking("header_connections", "header", "connections")}>
         Use cases
       </a>
-      <a href="#what-is-a-fleet" {...linkTracking("header_faq", "header", "faq")}>FAQ</a>
+      <a href="#pricing" {...linkTracking("header_faq", "header", "faq")}>FAQ</a>
       <a href={`${DOCS_URL}/`} {...linkTracking("header_nav_docs", "header", "docs")}>
         Docs
       </a>
     </nav>
+  );
+}
+
+function ThemeSwitch() {
+  const [dark, setDark] = useState(true);
+  const interactive = useInteractive();
+  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+
+  function toggleTheme() {
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#e3eef3" : "#08121f");
+    setDark(!dark);
+  }
+
+  return (
+    <Button variant="ghost" type="button" className="theme-switch" disabled={!interactive}
+      aria-label={label} title={label} onClick={toggleTheme}>
+      {dark ? <SunIcon aria-hidden="true" /> : <MoonStarsIcon aria-hidden="true" />}
+    </Button>
   );
 }

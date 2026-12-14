@@ -1,9 +1,10 @@
+import { DisplayLG } from "@agentsfleet/design-system";
 import { faq } from "./faq";
 
 export function CommonQuestions() {
   return (
     <section id="pricing" className="questions" aria-labelledby="workspace-questions">
-      <h2 className="sr-only" id="workspace-questions">Frequently asked questions</h2>
+      <DisplayLG className="wrap" id="workspace-questions">Frequently asked questions</DisplayLG>
       <div className="wrap question-list">
         {faq.map(({ id, question, answer }) => (
           <details key={id} id={id}>

@@ -20,6 +20,42 @@ it("leads with the outcome and offers early access", () => {
   expect(hero.queryByRole("button", { name: "Copy this task" })).toBeNull();
 });
 
+it("switches the page and browser theme together", () => {
+  render(<Home waitlistUrl={WAITLIST} />);
+  const root = document.documentElement;
+  const theme = root.dataset.theme;
+  const meta = document.createElement("meta");
+  meta.name = "theme-color";
+  document.head.append(meta);
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Switch to light theme" }));
+    expect(meta.content).toBe("#e3eef3");
+    expect(root.dataset.theme).toBe("light");
+    fireEvent.click(screen.getByRole("button", { name: "Switch to dark theme" }));
+    expect(meta.content).toBe("#08121f");
+    expect(root.dataset.theme).toBe("dark");
+  } finally {
+    meta.remove();
+    if (theme === undefined) delete root.dataset.theme;
+    else root.dataset.theme = theme;
+  }
+});
+
+it("selects and focuses the matching example for each integration", () => {
+  render(<Home waitlistUrl={WAITLIST} />);
+  const integrations = within(screen.getByRole("navigation", { name: "Explore examples by integration" }));
+  const scroll = vi.fn();
+  Object.defineProperty(document.getElementById("works-with"), "scrollIntoView", { value: scroll });
+  for (const [name, job] of [["GitHub", "pull-request"], ["Slack", "slack"], ["Linear", "issue"],
+    ["Zoho Desk", "support"], ["Jira", "issue"]]) {
+    scroll.mockClear();
+    fireEvent.click(integrations.getByRole("button", { name }));
+    expect(document.getElementById("pick-" + job)).toHaveFocus();
+    expect(scroll).toHaveBeenCalledWith({ block: "start" });
+    expect(document.getElementById("pick-" + job)).toBeChecked();
+  }
+});
+
 it("keeps waitlist links and attributes the next action", () => {
   render(<Home waitlistUrl={WAITLIST} />);
   for (const signup of screen.getAllByRole("link", { name: "Try agentsfleet" })) {
@@ -41,7 +77,7 @@ it("publishes the same FAQ answers in the page and its search metadata", () => {
   }));
   const faqSchema = structuredData(WAITLIST)["@graph"].find((entry) => entry["@type"] === "FAQPage");
   expect(questions.map(item => item.name)).toContain("What is a fleet?");
-  expect(screen.getByRole("link", { name: "FAQ" })).toHaveAttribute("href", "#what-is-a-fleet");
+  expect(screen.getByRole("link", { name: "FAQ" })).toHaveAttribute("href", "#pricing");
   expect(faqSchema?.mainEntity).toEqual(questions);
 });
 

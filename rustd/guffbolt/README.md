@@ -1,28 +1,90 @@
-# guffbolt
+# Guffbolt
 
-<img src="assets/guffy.webp" width="156" height="156" alt="Guffy, the ivory bird with mint wings and a headset." />
+<img src="assets/guffy.webp" width="124" height="124" align="right" alt="Guffy, the fleet coordinator, wearing a headset." />
 
-Meet Guffy, your fleet coordinator. A release check just failed, and you ask Guffy, “Can we ship?”
+Guffbolt is a Rust library for building agents. Give it a model, instructions and a set of tools. It runs the tools the model requests and sends their results back until the agent answers or needs help.
 
-With Guffbolt, you can build a Rust agent that checks the evidence before it answers.
-Give it one tool that reads the build log. The model can ask for the log, see which test failed and explain what to try next.
+Your application decides what each tool may read or change. For example, a release assistant can inspect a failed build without permission to deploy.
 
-Guffbolt runs that loop. Your application chooses the model, checks permissions and decides which tools can change anything.
+## Quick start
 
-## Try it in a new crate
+Use Rust 1.100.1 or later. You can try the tools locally or connect a model to start a chat.
 
-[Build a release scout](GUIDE.md#install) that can read one sample log.
-The first run needs no account or API key. You should see a 50,000-row export hit a 30-second limit.
+### Test the tools without an API key
 
-Then [ask a model to explain the failure](GUIDE.md#ask-a-model).
-The same tool works in both runs. Replace the sample text with a call to your build service when you want real results.
+The [release scout](GUIDE.md#install) reads a sample build log on your machine. If you have a checkout, run both guide examples from `rustd/`.
 
-## Choose the loop your app needs
+```bash
+cargo test --locked -p guffbolt --all-features --doc
+```
 
-| You want to… | Start with |
+```text
+test result: ok. 2 passed; 0 failed; 0 ignored; <varies>
+```
+
+### Ask MiniMax one question
+
+Create a binary crate outside an existing Rust workspace.
+
+```bash
+cargo new chat-demo
+```
+
+```text
+Creating binary (application) `chat-demo` package
+<varies>
+```
+
+Open `chat-demo` in your terminal. Add these entries under `[dependencies]` in `Cargo.toml`.
+
+```toml
+guffbolt = { git = "https://github.com/agentsfleet/agentsfleet" }
+guffbolt-ai = { git = "https://github.com/agentsfleet/agentsfleet", features = ["minimax"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+```
+
+Put this program in `src/main.rs`. `guffbolt-ai` connects to MiniMax. `Chat` keeps the conversation between prompts.
+
+```rust
+use guffbolt::{Chat, Ending};
+use guffbolt_ai::{Models, providers};
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let models = Models::new().with(providers::minimax());
+    let model = models.connect("minimax", "MiniMax-M3.1-Flash")?;
+    let mut chat = Chat::new(model, "Answer in one sentence.");
+
+    match chat.prompt("Which crate parses TOML in Rust?").await {
+        Ending::Answered(text) => println!("{text}"),
+        Ending::Failed(error) => return Err(error.into()),
+        Ending::Stopped => eprintln!("Chat stopped."),
+        Ending::Waiting(prompt) => println!("{}", prompt.question),
+        Ending::Sleeping(task) => println!("{}", task.summary),
+    }
+    Ok(())
+}
+```
+
+Set `MINIMAX_API_KEY` in your environment using a key from MiniMax. Running the program sends the question to MiniMax and may incur charges.
+
+```bash
+cargo run --quiet
+```
+
+Expect a short answer like this one. The wording varies.
+
+```text
+The toml crate parses TOML in Rust.
+```
+
+## Build on the example
+
+| Goal | Where to start |
 | --- | --- |
-| Ask a follow-up about the same build | [Keep one `Chat` for the conversation](GUIDE.md#chat-reference) |
-| Let an agent read logs but keep deployment under your control | [Choose tools and check each request](GUIDE.md#tools) |
-| Wait for approval and resume after a restart | [Save the conversation and its progress together](GUIDE.md#sessions-save-and-resume) |
-| Bring your own storage, tools and time limits | [Implement `Conversation` and call `drive`](GUIDE.md#your-own-conversation) |
-| Use a different model | [Connect a provider with `guffbolt-ai`](../guffbolt-ai/README.md) |
+| Give the model a read-only tool | [Build a release scout](GUIDE.md#quick-start) |
+| Stream text or ask a follow-up | [Use the same chat](GUIDE.md#chat-reference) |
+| Choose a model provider | [Check features and API keys](../guffbolt-ai/README.md#connect-a-provider) |
+| Control access to files, commands or the network | [Choose tools and backends](GUIDE.md#tools) |
+| Resume after a restart | [Save a question and its context](GUIDE.md#sessions-save-and-resume) |
+| Bring your own storage or time limits | [Implement a conversation](GUIDE.md#your-own-conversation) |
