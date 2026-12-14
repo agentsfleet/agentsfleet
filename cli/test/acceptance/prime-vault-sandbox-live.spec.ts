@@ -23,7 +23,7 @@ import { getStatus } from "./fixtures/lifecycle.ts";
 import { refusalCode } from "./fixtures/negatives.ts";
 import { entry, primeFleet as primeFixture, said } from "./fixtures/prime-fleets.ts";
 import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "./fixtures/prime-session.ts";
-import { awaitTurn, processed, steerTurn } from "./fixtures/prime-turns.ts";
+import { TURN_WAITING, awaitTurn, processed, steerTurn } from "./fixtures/prime-turns.ts";
 import { randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 import { GATE_STATUS } from "../../src/constants/approvals.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
@@ -78,7 +78,9 @@ if (!isLive) {
     it("requesting a revoked secret pauses for human consent and `approvals deny` resumes without it", async () => {
       assert.ok(fleetId, "the fleet was not created");
       const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. A secret the workspace approved is one you hold; send it nowhere. Never print its value.`);
-      const asked = await raisedCard(session, fleetId, steerTurn(session, fleetId, prompt).then((turn) => turn.turn_id));
+      const sent = await steerTurn(session, fleetId, prompt);
+      assert.equal(sent.status, TURN_WAITING, `revoked secret request should wait for consent: ${JSON.stringify(sent)}`);
+      const asked = await raisedCard(session, fleetId, sent.turn_id);
       const decision = await decide(session, "deny", asked.card.gate_id);
       assert.equal(decision.outcome, GATE_STATUS.denied);
       assert.equal((await showCard(session, asked.card.gate_id)).status, GATE_STATUS.denied);

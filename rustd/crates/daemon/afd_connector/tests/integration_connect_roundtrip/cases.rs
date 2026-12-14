@@ -206,6 +206,14 @@ pub(super) async fn connect_provider(
     round
         .seal_into(&round.admin, &provider.app_key(), JIRA_APP_BAG.as_bytes())
         .await;
+    reconnect_provider(round, provider, location).await
+}
+
+pub(super) async fn reconnect_provider(
+    round: &Round,
+    provider: Provider,
+    location: Option<&str>,
+) -> url::Url {
     let secret = signing_secret();
     let starting = Starting {
         admin: &round.admin,

@@ -1,6 +1,6 @@
 //! Hosted MCP round-trip cases: connect, refresh rotation, disconnect, and isolation.
 
-use super::cases::{connect_provider, field_of};
+use super::cases::{connect_provider, field_of, reconnect_provider};
 use super::*;
 use afd_connector::mcp::{AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer};
 
@@ -30,7 +30,9 @@ async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider
         server.endpoint_url.as_str(),
         provider.mcp_resource().expect("hosted endpoint")
     );
-    let count = verify_hosted_refresh(round, vendor, provider).await;
+    verify_hosted_refresh(round, vendor, provider).await;
+    verify_hosted_toggle_and_reconnect(round, provider, server).await;
+    let refreshes_before_disconnect = vendor.refreshes();
     round
         .connectors
         .forget(&round.workspace, provider)
@@ -42,7 +44,7 @@ async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider
         .await
         .expect_err("a disconnected grant cannot refresh");
     assert_eq!(missing.code(), af_core::error_code::MCP_SECRET_NOT_FOUND);
-    assert_eq!(vendor.refreshes(), count + 1);
+    assert_eq!(vendor.refreshes(), refreshes_before_disconnect);
     assert_eq!(servers.list(&round.workspace).await.expect("list").len(), 0);
     assert!(
         round
@@ -51,6 +53,77 @@ async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider
             .await
             .expect("check vault")
             .is_none()
+    );
+}
+
+async fn set_hosted_enabled(
+    servers: &afd_connector::mcp::McpServers,
+    workspace: &Uuid7,
+    server_id: &Uuid7,
+    enabled: bool,
+    expected_version: i64,
+) -> afd_connector::mcp::McpServerRecord {
+    servers
+        .update(
+            workspace,
+            server_id,
+            McpServerPatch {
+                enabled: Some(enabled),
+                expected_version: Some(expected_version),
+                ..McpServerPatch::default()
+            },
+            NOW,
+        )
+        .await
+        .expect("toggle hosted MCP server enabled flag")
+}
+
+async fn verify_hosted_toggle_and_reconnect(
+    round: &Round,
+    provider: Provider,
+    server: &afd_connector::mcp::McpServerRecord,
+) {
+    let servers = round.connectors.mcp();
+    let disabled = set_hosted_enabled(
+        &servers,
+        &round.workspace,
+        &server.id,
+        false,
+        server.resource_version,
+    )
+    .await;
+    assert!(!disabled.enabled);
+    assert_eq!(
+        servers
+            .list_enabled(&round.workspace)
+            .await
+            .expect("list enabled after disable")
+            .len(),
+        0
+    );
+    reconnect_provider(round, provider, None).await;
+    let reconnected = servers
+        .get(&round.workspace, &server.id)
+        .await
+        .expect("read hosted server after reconnect");
+    assert!(!reconnected.enabled);
+    assert!(reconnected.resource_version > disabled.resource_version);
+    let reenabled = set_hosted_enabled(
+        &servers,
+        &round.workspace,
+        &server.id,
+        true,
+        reconnected.resource_version,
+    )
+    .await;
+    assert!(reenabled.enabled);
+    assert_eq!(
+        servers
+            .list_enabled(&round.workspace)
+            .await
+            .expect("list enabled after re-enable")
+            .len(),
+        1
     );
 }
 
@@ -84,7 +157,7 @@ async fn assert_hosted_mutations_refused(
     assert_eq!(refusal.code(), af_core::error_code::INVALID_REQUEST);
 }
 
-async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: Provider) -> usize {
+async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: Provider) {
     let servers = round.connectors.mcp();
     let count = vendor.refreshes();
     servers
@@ -111,7 +184,6 @@ async fn verify_hosted_refresh(round: &Round, vendor: &FakeAtlassian, provider: 
         .expect("sealed grant");
     let grant: serde_json::Value = serde_json::from_slice(bytes.expose()).expect("grant");
     assert_hosted_vault_clean(round, provider, &grant, later).await;
-    count
 }
 
 async fn assert_hosted_vault_clean(
