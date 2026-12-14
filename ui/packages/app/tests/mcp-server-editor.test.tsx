@@ -66,7 +66,7 @@ it("distinguishes an unavailable vault from an empty vault and never enables an 
   const props = editor();
   const view = render(<McpServerEditor {...props} secrets={null} />);
   change("Authentication", "header_secret");
-  expect((button("Add server") as HTMLButtonElement).disabled).toBe(true);
+  expect((button("Add MCP server") as HTMLButtonElement).disabled).toBe(true);
   expect(screen.getByRole("link", {name: "Check workspace secrets"}).getAttribute("href")).toBe(`/w/${workspace}/secrets`);
   view.rerender(<McpServerEditor {...props} secrets={[]} />);
   expect(screen.getByRole("link", {name: "Add a workspace secret"})).toBeTruthy();

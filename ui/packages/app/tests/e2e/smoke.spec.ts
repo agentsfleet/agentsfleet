@@ -8,7 +8,7 @@ test.describe("App smoke", () => {
     await page.goto("/sign-in");
     await expect(page).toHaveURL(/\/sign-in/);
     await expect(page.locator("main > header").getByText("agentsfleet", { exact: true })).toBeVisible();
-    const guffy = page.getByRole("img", { name: "Guffy, the agentsfleet mascot" });
+    const guffy = page.getByRole("img", { name: "Guffy, the bird in a headset" });
     await expect(guffy).toBeVisible();
     await expect.poll(() => guffy.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   });

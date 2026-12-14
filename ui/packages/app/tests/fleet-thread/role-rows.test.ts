@@ -14,13 +14,13 @@ describe("FleetThread — role rendering: row kinds and badges", () => {
     expect(screen.getByText("The check passed.")).toBeTruthy();
   });
 
-  it("aligns the fleet name and brand mark above a reply", () => {
+  it("aligns the fleet name and Guffy above a reply", () => {
     mockStream([
       ev({ role: "assistant", actor: "fleet", reply: "reviewed it" }),
     ]);
     renderThread();
     expect(screen.getByTestId("fleet-message-sender").textContent).toBe(FLEET_NAME);
-    expect(screen.getByTestId("fleet-message-sender").querySelector("svg")).toBeTruthy();
+    expect(screen.getByTestId("fleet-message-sender").querySelector('[data-slot="guffy-avatar"]')).toBeTruthy();
     expect(screen.getByText("reviewed it")).toBeTruthy();
   });
 

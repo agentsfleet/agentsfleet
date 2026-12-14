@@ -25,7 +25,7 @@ const BASE_ID: &str = "019f0000-0000-7000-8000-000000000010";
 const FIRST_SAVE_ID: &str = "019f0000-0000-7000-8000-000000000011";
 const FIRST_PAGE_ID: &str = "019f0000-0000-7000-8000-000000000012";
 
-async fn pass_clock_tick() -> Result<()> {
+pub(super) async fn pass_clock_tick() -> Result<()> {
     #[cfg(target_os = "linux")]
     let clock = ClockId::RealtimeCoarse;
     #[cfg(not(target_os = "linux"))]

@@ -104,7 +104,7 @@ export function FleetConnectionIndicator({
         )}
         aria-hidden="true"
       />
-      {STATUS_LABEL[status]}
+      <span data-chat-loading={working}>{STATUS_LABEL[status]}</span>
     </span>
   );
 }

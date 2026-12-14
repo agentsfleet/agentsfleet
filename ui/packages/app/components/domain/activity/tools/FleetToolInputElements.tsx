@@ -29,7 +29,7 @@ export function PlanChecklist({explanation, steps, running = false, showStatus =
         return <li key={index} data-plan-step={status} className="flex items-center gap-md py-sm">
           {status === "pending" ? <span aria-hidden="true" className="mx-xs size-3 shrink-0 rounded-full border border-current text-text-dim" />
             : <Icon aria-hidden="true" size={16} className={cn("shrink-0", tone, running && status === "in_progress" && "motion-safe:animate-spin")} />}
-          <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{step}</span>
+          <span data-chat-loading={running && status === "in_progress"} className="min-w-0 whitespace-pre-wrap wrap-anywhere">{step}</span>
           <span className={showStatus ? "ml-auto shrink-0 text-eyebrow text-text-dim" : "sr-only"}>{showStatus ? label : ` (${label})`}</span>
         </li>;
       })}

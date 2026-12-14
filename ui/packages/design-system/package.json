@@ -9,6 +9,7 @@
     "./utils": "./src/utils.ts",
     "./tokens.css": "./src/tokens.css",
     "./theme.css": "./src/theme.css",
+    "./night-watch.css": "./src/night-watch.css",
     "./app-tokens.css": "./src/app-tokens.css"
   },
   "scripts": {

@@ -4,6 +4,7 @@
 @import "@agentsfleet/design-system/theme.css";
 @import "@agentsfleet/design-system/app-tokens.css";
 @import "../components/shared/overflow-label.css";
+@import "@agentsfleet/design-system/night-watch.css";
 
 /* Tailwind scans the sibling design-system package for utility classes used
  * in shared primitives. Without this, Button/Card/etc. ship unstyled. */
@@ -155,4 +156,26 @@ code, pre, kbd { font-family: var(--ff-mono); }
   padding: 0;
   overflow: hidden;
   scrollbar-gutter: auto;
+}
+
+.app-sidebar { background: radial-gradient(ellipse at 0 88%, var(--pulse-glow), transparent 72%); }
+.fleet-light { width: 8px; height: 8px; flex: none; background: var(--text-dim); border-radius: 50%; }
+.fleet-light[data-state=active] { background: var(--pulse); box-shadow: 0 0 0 4px var(--pulse-glow); }
+.fleet-chat-heading, [data-resource-header] {
+  background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
+}
+.fleet-thread-log [aria-label="Question for you"] {
+  padding: var(--sp-lg);
+  border: 1px solid color-mix(in srgb, var(--warn) 48%, transparent);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--warn) 6%, transparent);
+}
+.fleet-thread-log [aria-label="Question for you"] h2 { color: var(--warn); }
+.fleet-composer-surface:focus-within { box-shadow: 0 0 0 3px var(--pulse-glow); }
+.fleet-summary[hidden] { display: none; }
+.chat-summary-controls { display: flex; justify-content: flex-end; padding-inline: var(--sp-lg); }
+.chat-summary-controls button { gap: var(--sp-sm); color: var(--pulse); }
+@media (prefers-reduced-motion: no-preference) {
+  .app-sidebar a svg { transition: scale .18s ease-out; }
+  .app-sidebar a:hover svg { scale: 1.1; }
 }

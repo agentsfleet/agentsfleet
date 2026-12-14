@@ -1,11 +1,9 @@
 "use client";
 
-import type { ComponentType } from "react";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Alert, Button, Spinner } from "@agentsfleet/design-system";
-import { BriefcaseIcon, GitBranchIcon, SquaresFourIcon, HashIcon, PlugsConnectedIcon, TicketIcon } from "@phosphor-icons/react/ssr";
+import { Alert, Button, ServiceMark, Spinner } from "@agentsfleet/design-system";
 import { disconnectConnectorAction, startConnectAction } from "../connector-actions";
 import { presentErrorString, unexpectedErrorMessage } from "@/lib/errors";
 import { EVENTS } from "@/lib/analytics/events";
@@ -33,28 +31,7 @@ const CONNECTION_HINTS: Record<string, string> = {
   zoho: "Two-way sync active: Zoho Desk tickets wake subscribed fleets and post replies back to the ticket.",
 };
 
-// The card LIST comes from the catalog; this map only decorates a known provider
-// id with an icon. An unknown id falls back to a generic plug, so a newly
-// registered connector still renders — just without a bespoke glyph.
-const PROVIDER_ICON: Record<string, ComponentType<{ size?: number }>> = {
-  github: GitBranchIcon,
-  slack: HashIcon,
-  zoho: BriefcaseIcon,
-  jira: TicketIcon,
-  linear: SquaresFourIcon,
-};
-
-// Registry-sourced strings key this lookup, so restrict to OWN keys — a provider
-// literally named after an `Object.prototype` member ("constructor", "toString")
-// must fall back to the plug, not resolve to the inherited function (which would
-// then be rendered as a component).
-export function providerIcon(id: string): ComponentType<{ size?: number }> {
-  const icon = Object.hasOwn(PROVIDER_ICON, id) ? PROVIDER_ICON[id] : undefined;
-  return icon ?? PlugsConnectedIcon;
-}
-
 export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowProps) {
-  const Icon = providerIcon(entry.id);
   const [error, setError] = useState<string | null>(null);
   const {connecting, connect} = useConnect(entry, workspaceId, setError);
   const {disconnecting, disconnect} = useDisconnect(entry, workspaceId, setError);
@@ -64,14 +41,16 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowP
   const actionLabel = pending
     ? disconnecting ? DISCONNECTING_LABEL : CONNECTING_LABEL
     : isConnected ? DISCONNECT_LABEL : CONNECT_LABEL;
-  return <div data-testid={`integration-${entry.id}`} className="p-xl sm:p-5">
-    <div className="flex min-w-0 flex-wrap items-center gap-xl">
-      <span className="hidden size-10 shrink-0 items-center justify-center text-muted-foreground sm:flex" aria-hidden="true"><Icon size={16} /></span>
-      <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
+  return <div id={`app-${entry.id}`} tabIndex={-1} data-testid={`integration-${entry.id}`} className="target:ring-2 target:ring-pulse flex min-w-0 flex-col rounded-md border border-border-subtle bg-card p-xl">
+    <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-start gap-lg">
+      <ServiceMark service={entry.id} />
+      <div className="min-w-0 wrap-anywhere">
         <h3 className="text-label font-medium">{entry.display_name}</h3>
-        <p className="mt-sm text-label text-muted-foreground" aria-live="polite">{isConnected ? `${CONNECTED_LABEL}${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}</p>
+        <p className="mt-xs text-label text-muted-foreground" aria-live="polite">{isConnected ? `${CONNECTED_LABEL}${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}</p>
+      </div>
+      <div className="col-span-full">
         {isConnected && Object.hasOwn(CONNECTION_HINTS, entry.id) ? (
-          <p className="mt-sm text-conversation leading-conversation text-muted-foreground">{CONNECTION_HINTS[entry.id]}</p>
+          <p className="text-label text-muted-foreground">{CONNECTION_HINTS[entry.id]}</p>
         ) : null}
       </div>
       {/* Disconnect keeps focus on this button while the catalog refreshes. */}
@@ -81,11 +60,11 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowP
         aria-disabled={disconnecting || undefined}
         aria-busy={pending || undefined}
         aria-label={pending ? actionLabel : `${actionLabel} ${entry.display_name}`}
-        className="aria-disabled:cursor-wait aria-disabled:opacity-50"
+        className="col-span-full self-end aria-disabled:cursor-wait aria-disabled:opacity-50"
         onClick={disconnecting ? undefined : isConnected ? disconnect : () => void connect()}
       >
         {disconnecting ? <Spinner size="sm" aria-hidden="true" /> : null}{actionLabel}
-      </Button> : <Button variant="outline" aria-label={`Request access to ${entry.display_name}`} onClick={() => {
+      </Button> : <Button variant="outline" className="col-span-full self-end" aria-label={`Request access to ${entry.display_name}`} onClick={() => {
         captureProductEvent(EVENTS.integration_requested, {integration_id: entry.id, integration_name: entry.display_name}); onRequest();
       }}>{REQUEST_CONNECTOR_LABEL}</Button>}
     </div>

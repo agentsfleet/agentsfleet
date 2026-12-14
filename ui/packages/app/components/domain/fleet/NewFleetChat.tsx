@@ -4,7 +4,7 @@ import type { ThreadMessage } from "@assistant-ui/react";
 import { useEffect, useMemo, useState } from "react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 import { GitPullRequestIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
-import { Alert, BrandMark, Button, PageTitle } from "@agentsfleet/design-system";
+import { Alert, Button, PageTitle, WatchSky } from "@agentsfleet/design-system";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { runtimeModelLabel } from "@/lib/api/workspace-models";
 import { RouteLoading } from "@/components/layout/RouteLoading";
@@ -60,11 +60,11 @@ export function NewFleetChat({workspace}: {workspace: string}) {
         </ThreadPrimitive.Suggestion>)}
       </div>
     </>}>
-      <div role="log" aria-live="off" className="mx-auto flex w-full max-w-chat flex-1 flex-col">
+      <div role="log" aria-live="off" className="mx-auto flex w-full flex-1 flex-col">
         <div className="content-entrance flex w-full flex-col items-center text-center">
-          <BrandMark viewBox="-4 -4 32 32" className="mb-2xl size-11 rounded-brand bg-brand-tile text-brand-ray" aria-hidden="true" />
+          <WatchSky variant="fleet" />
           <PageTitle className="mb-lg text-new-fleet-title leading-new-fleet-title tracking-new-fleet-title">New fleet</PageTitle>
-          <p className="text-new-fleet-description leading-label text-muted-foreground">Send a message to start your fleet.</p>
+          <p className="text-new-fleet-description leading-label text-muted-foreground">What should your agents work on?</p>
         </div>
       </div>
     </ChatThread>

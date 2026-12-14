@@ -41,7 +41,7 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
   const [reason, setReason] = useState("");
   const {pending, checking, locked, feedback, error, resolve, checkStatus} = useApprovalDecision(gate, result => {setReceipt(result); onResolved(gate.fleet_id);});
   const check = <Button variant="ghost" size="sm" onClick={() => void checkStatus()} disabled={pending} aria-busy={checking}>
-    {checking ? "Checking status…" : "Check status"}</Button>;
+    <span data-chat-loading={checking}>{checking ? "Checking status…" : "Check status"}</span></Button>;
   if (feedback.kind === "inaccessible") return <><Alert variant="destructive">{feedback.message}</Alert>{check}</>;
   const disabled = pending || locked;
   const status = feedback.kind === "open" ? feedback.status : gate.status;
@@ -59,6 +59,7 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
             onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}>Approve</Button>
           {deny}
         </div>}
+      {pending && !checking ? <output data-chat-loading="true">Sending decision…</output> : null}
       {error ? <><Alert variant="destructive" className="wrap-anywhere px-lg py-md">{error}</Alert>{check}</> : null}
     </div>;
   return <ApprovalDisclosure inline={inline} gateId={gate.gate_id} title={title} decided={receipt !== null}

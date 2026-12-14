@@ -1,6 +1,6 @@
 "use client";
 
-import { Input, Label, Select, SelectContent, SelectTrigger, SelectValue, SelectItem, cn } from "@agentsfleet/design-system";
+import { Input, Label, ProviderMark, Select, SelectContent, SelectTrigger, SelectValue, SelectItem, cn } from "@agentsfleet/design-system";
 import { modelsForProvider, uniqueModelIds, type LibraryModel } from "@/lib/api/model-library-types";
 import { modelLabel } from "@/lib/models/display";
 import { CatalogueModelDetails } from "@/components/domain/models/CatalogueModelDetails";
@@ -57,7 +57,7 @@ function ModelControl({ id, label, model, onModelChange, options, selected, stat
     </SelectTrigger>
     <SelectContent className="max-w-[var(--radix-select-content-available-width)]">
       {retained ? <SelectItem value={model}><ModelValue modelId={model} option={selected} /></SelectItem> : null}
-      {options.map((option) => <SelectItem key={option.id} value={option.id}><ModelOption model={option} /></SelectItem>)}
+      {options.map((option) => <SelectItem key={option.id} value={option.id}><span data-slot="catalogue-option"><ProviderMark provider={option.provider} model={option.id} /><ModelOption model={option} /></span></SelectItem>)}
     </SelectContent>
   </Select>;
 }

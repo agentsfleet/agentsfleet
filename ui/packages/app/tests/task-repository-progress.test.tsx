@@ -16,13 +16,16 @@ it("distinguishes active dependency, consumed check evidence, and confirmed publ
   task.publication = {effect_id: DURABLE_TASK_IDS[0], ordinal: 1, state: "unknown", expected_head: HEAD,
     tested_tree: HEAD, commit: PUBLISHED, pull_request_url: task.context.target.url};
   const {rerender} = render(<DurableTaskRepositoryProgress detail={task} />);
-  expect(screen.getByText("Waiting for checks")).toBeTruthy();
+  expect(screen.getByText("Waiting for checks").getAttribute("data-chat-loading")).not.toBe("true");
+  rerender(<DurableTaskRepositoryProgress detail={task} tracking />);
+  expect(screen.getByText("Waiting for checks").getAttribute("data-chat-loading")).toBe("true");
   expect(screen.getByText(/Publication unknown · no confirmed published head/)).toBeTruthy();
   expect(screen.queryByText(PUBLISHED)).toBeNull();
-  rerender(<DurableTaskRepositoryProgress detail={{...task, dependency: {...task.dependency, active: false},
+  rerender(<DurableTaskRepositoryProgress tracking detail={{...task, dependency: {...task.dependency, active: false},
     publication: {...task.publication, state: "confirmed"}}} />);
   expect(screen.queryByText("Waiting for checks")).toBeNull();
   expect(screen.getByText("Saved check results")).toBeTruthy();
+  expect(screen.getByText("Saved check results").getAttribute("data-chat-loading")).not.toBe("true");
   expect(screen.getByText(PUBLISHED)).toBeTruthy();
   expect(screen.getByText(/completed · success/)).toBeTruthy();
   rerender(<DurableTaskRepositoryProgress detail={{...task, context: {...task.context, state: "done"},

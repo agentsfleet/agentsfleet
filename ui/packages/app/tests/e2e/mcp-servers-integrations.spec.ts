@@ -19,7 +19,7 @@ async function fits(locator: Locator) {
 }
 
 for (const theme of ["dark", "light"] as const) {
-  test(`Connected apps and its MCP editor fit the viewport in ${theme}`, async ({page, chatProbe}, info) => {
+  test(`Apps & tools and its MCP editor fit the viewport in ${theme}`, async ({page, chatProbe}, info) => {
     await page.setViewportSize(info.project.name === "chromium" ? {width: 1440, height: 960} : {width: 390, height: 844});
     await page.emulateMedia({reducedMotion: "reduce"});
     await page.goto(chatProbe + path + "&hosted=available");
@@ -29,7 +29,7 @@ for (const theme of ["dark", "light"] as const) {
     const section = main.getByRole("region", {name: "MCP servers"});
     const row = section.getByRole("listitem", {name: "Support tools"});
     const nav = page.getByRole("navigation", {name: "Primary", exact: true});
-    const current = nav.getByRole("link", {name: "Connected apps", exact: true});
+    const current = nav.getByRole("link", {name: "Apps & tools", exact: true});
     await expect(nav.getByRole("link", {name: "agentsfleet home"}).locator("svg")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(current).toHaveAttribute("aria-current", "page");
     await expect(current).toHaveAttribute("href", `/w/${WORKSPACE}/integrations`);
@@ -98,7 +98,7 @@ test("a workspace member can add, test, edit, toggle and delete an MCP server", 
   await dialog.getByLabel("Authentication").selectOption("header_secret");
   await dialog.getByLabel("Header name").fill("X-API-Key");
   await dialog.getByLabel("Workspace secret").selectOption("SUPPORT_API_KEY");
-  await dialog.getByRole("button", {name: "Add server", exact: true}).click();
+  await dialog.getByRole("button", {name: "Add MCP server", exact: true}).click();
   const row = section.getByRole("listitem");
   const probe = row.getByRole("button", {name: "Test connection"});
   await expect(probe).toBeFocused();
@@ -209,7 +209,7 @@ test("an empty vault keeps the draft accessible at 320px and links to workspace 
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await dialog.getByLabel("Authentication").selectOption("bearer_secret");
   await expect(dialog.getByRole("link", {name: /workspace secret/i})).toHaveAttribute("href", `/w/${WORKSPACE}/secrets`);
-  await expect(dialog.getByRole("button", {name: "Add server", exact: true})).toBeDisabled();
+  await expect(dialog.getByRole("button", {name: "Add MCP server", exact: true})).toBeDisabled();
   await fits(dialog);
   await expect(dialog.getByRole("textbox", {name: "Header name"})).toHaveCount(0);
 });
@@ -260,7 +260,7 @@ test("unsafe URLs stay local and a duplicate slug opens the field without losing
   const dialog = page.getByRole("dialog", {name: "Add MCP server"});
   await dialog.getByLabel("Display name").fill("Example");
   const url = dialog.getByLabel("Endpoint URL");
-  const submit = dialog.getByRole("button", {name: "Add server", exact: true});
+  const submit = dialog.getByRole("button", {name: "Add MCP server", exact: true});
   await url.fill("http://mcp.example.test/support");
   await submit.click();
   await expect(url).toBeFocused();

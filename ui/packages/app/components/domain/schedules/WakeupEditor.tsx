@@ -26,7 +26,7 @@ export function WakeupEditor({schedule, pending, error, onClose, onReload, onSav
         <div className="space-y-md"><Label htmlFor={`${id}-zone`}>Timezone</Label><Input id={`${id}-zone`} name="timezone" required defaultValue={schedule.timezone} disabled={pending} /></div>
         <div className="space-y-md"><Label htmlFor={`${id}-message`}>What should the fleet do?</Label><Textarea id={`${id}-message`} name="message" required defaultValue={schedule.message} disabled={pending} /></div>
         {error ? <div role="alert" className="text-label text-destructive"><p>{error}</p><Button type="button" variant="link" disabled={pending} onClick={onReload}>Reload saved schedule</Button></div> : null}
-        <div className="flex justify-end gap-md"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancel</Button><Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save"}</Button></div>
+        <div className="flex justify-end gap-md"><Button type="button" variant="outline" disabled={pending} onClick={onClose}>Cancel</Button><Button type="submit" disabled={pending}><span data-chat-loading={pending}>{pending ? "Saving…" : "Save"}</span></Button></div>
       </form>
     </DialogContent>
   </Dialog>;

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { CreationHeader } from "./CreationHeader";
 import { useState } from "react";
 import {
   Dialog,
@@ -10,6 +11,12 @@ import {
 } from "./Dialog";
 
 describe("Dialog", () => {
+  it("names creation dialogs by their action and keeps the graphic decorative", () => {
+    render(<Dialog open><DialogContent>
+      <CreationHeader title="Create API key" icon={<span>Key</span>}>Copy it once.</CreationHeader>
+    </DialogContent></Dialog>);
+    expect(screen.getByRole("dialog", {name: "Create API key"})).toHaveAccessibleDescription("Copy it once.");
+  });
   it("returns focus to an external opener after a controlled dialog closes", async () => {
     function ControlledDialog() {
       const [open, setOpen] = useState(false);

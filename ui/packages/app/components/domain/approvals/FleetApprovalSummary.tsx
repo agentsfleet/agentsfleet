@@ -33,12 +33,12 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
       onStart={() => setSelected({gate, decided: false})} onResolved={() => {next(); onResolved?.(fleetId);}} /> :
     gate ? <ApprovalActions key={gate.gate_id} gate={gate} inline={inline} onStart={() => setSelected({gate, decided: false})} onNext={next}
       onResolved={fleet => {setSelected({gate, decided: true}); onResolved?.(fleet);}} /> : read.kind === "loading" ?
-      <output className="text-eyebrow text-muted-foreground">Reading request…</output> :
+      <output className="text-eyebrow text-muted-foreground" data-chat-loading="true">Reading request…</output> :
       <SummaryDisclosure label={retrying ? "Checking approval status…" : failureLabel}>
         {read.kind === "inaccessible" ? <p>{read.status === 401 ? "Reload this page to sign in again."
           : "Switch accounts or ask your workspace owner for approval access."}</p> :
         <Button variant="ghost" size="sm" onClick={retrying ? undefined : retry} aria-disabled={retrying} aria-busy={retrying}>
-          {retrying ? "Checking…" : "Try again"}
+          <span data-chat-loading={retrying}>{retrying ? "Checking…" : "Try again"}</span>
         </Button>}
       </SummaryDisclosure>}
   </WorkSection>;

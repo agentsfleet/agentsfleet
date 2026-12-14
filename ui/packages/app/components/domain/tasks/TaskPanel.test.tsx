@@ -203,7 +203,9 @@ it("shows the native target immediately and its wait after expanding, without an
   const row = await screen.findByRole("button", {name: /PR #123 repair.*Waiting/});
   expect(row.getAttribute("aria-expanded")).toBe("false");
   await userEvent.click(row);
-  expect(await screen.findByText("Waiting for check-42 on aaaaaaa.")).toBeTruthy();
+  const wait = await screen.findByText("Waiting for check-42 on aaaaaaa.");
+  expect(wait.getAttribute("data-chat-loading")).toBe("true");
+  expect(within(row).getByText("Waiting").getAttribute("data-chat-loading")).toBe("true");
   expect(within(screen.getByRole("region", {name: "Pull requests"})).getByRole("link").getAttribute("href")).toBe(target.url);
   expect(await screen.findByText("Completion checks")).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
@@ -215,7 +217,9 @@ it("shows the native target immediately and its wait after expanding, without an
   expect(await screen.findByText(/Waiting for recorded checks/)).toBeTruthy();
   refreshFailed = true;
   view.rerender(<DurableTaskPanel {...SCOPE} revision={3} />);
-  expect(await screen.findByText(/Last confirmed.*Waiting for recorded checks/)).toBeTruthy();
+  const snapshot = await screen.findByText(/Last confirmed.*Waiting for recorded checks/);
+  expect(snapshot.getAttribute("data-chat-loading")).not.toBe("true");
+  expect(within(row).getByText("Waiting").getAttribute("data-chat-loading")).not.toBe("true");
   current = summary(DURABLE_TASK_IDS[0], "paused", 2);
   view.rerender(<DurableTaskPanel {...SCOPE} revision={4} />);
   const paused = await screen.findByRole("button", {name: /PR #123 repair.*Paused/});
@@ -286,7 +290,8 @@ it("shows a blocked task’s recorded wait without repeating its title as a goal
   const view = render(<DurableTaskPanel {...SCOPE} />);
   const row = await screen.findByRole("button", {name: /PR #123 repair.*Blocked/});
   await userEvent.click(row);
-  expect(await screen.findByText("Waiting for the fleet to confirm the checks.")).toBeTruthy();
+  const wait = await screen.findByText("Waiting for the fleet to confirm the checks.");
+  expect(wait.getAttribute("data-chat-loading")).not.toBe("true");
   expect(screen.queryByRole("heading", {name: "Goal"})).toBeNull();
   saved.dependency.active = false;
   view.rerender(<DurableTaskPanel {...SCOPE} revision={1} />);

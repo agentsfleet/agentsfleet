@@ -112,7 +112,10 @@ for (const view of ["Models", "Team"] as const) {
       if (view === "Models") {
         // The reference opens with OpenAI selected. Production asks the owner to choose.
         await input.press("Enter");
-        await page.getByRole("option", {name: "OpenAI", exact: true}).press("Enter");
+        const openai = page.getByRole("option", {name: "OpenAI", exact: true});
+        await expect(openai.locator('[data-provider="openai"]')).toBeVisible();
+        await openai.press("Enter");
+        await expect(input.locator('[data-provider="openai"]')).toBeVisible();
       }
       await match(input, refInput, field);
       expect(await topOffset(dialog, input)).toBeCloseTo(await topOffset(design, refInput), 0);
@@ -173,13 +176,22 @@ async function reviewModels(page: Page, reference: Page) {
   const designHeading = reference.locator(".section-title h3");
   await match(heading, designHeading, [...text, "height"]);
   await matchCountGeometry(heading, designHeading);
-  await match(section.getByRole("listitem"), reference.locator(".model-row"), ["height", "width", "padding-left", "padding-top", "gap"]);
-  await match(section.getByText("OpenAI", {exact: true}), reference.locator(".resource-copy p"), text);
-  await matchGlyph(section.locator("p svg"), reference.locator(".model-row small i"));
-  await matchGlyph(section.getByRole("listitem").locator(":scope > span svg"), reference.locator(".model-row .resource-icon i"));
+  const rows = section.getByRole("listitem");
+  const providers = ["OpenAI", "Anthropic", "BlazeInfer", "OpenRouter", "Fireworks"];
+  await expect(rows).toHaveCount(providers.length);
+  for (const [index, provider] of providers.entries()) {
+    const row = rows.nth(index), sample = reference.locator(".model-row").nth(index);
+    await match(row, sample, ["height", "width", "padding-left", "padding-top", "gap"]);
+    await match(row.getByText(provider, {exact: true}), sample.locator(".resource-copy p"), text);
+    await matchGlyph(row.locator("p svg"), sample.locator("small i"));
+    await matchGlyph(row.locator(":scope > span svg:first-child"), sample.locator(".resource-icon i:first-child"));
+    if (provider === "BlazeInfer") {
+      await matchGlyph(row.locator('[data-model-family="qwen"]'), sample.locator('[data-icon="qwen-model"]'));
+    }
+  }
   await expect(page.getByRole("button", {name: "Add another model"})).toHaveCount(0);
-  await match(section.getByText("GPT-4.1", {exact: true}), reference.locator(".resource-copy strong"));
-  await match(section.getByText("OpenAI workspace", {exact: false}), reference.locator(".model-row small"));
+  await match(section.getByText("GPT-4.1", {exact: true}), reference.locator(".model-row").first().locator(".resource-copy strong"));
+  await match(section.getByText("OpenAI workspace", {exact: false}), reference.locator(".model-row").first().locator("small"));
 }
 
 async function reviewTeam(page: Page, reference: Page, isMobile: boolean) {

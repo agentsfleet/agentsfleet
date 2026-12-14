@@ -56,7 +56,7 @@ for (const width of [390, 320]) {
     await expectWorkspaceEntry(page, workspaceId);
     const rail = page.getByRole("navigation", {name: "Primary", exact: true});
     await expect(rail).toBeVisible();
-    for (const name of ["New fleet", "Secrets", "Connected apps"]) {
+    for (const name of ["New fleet", "Secrets", "Apps & tools"]) {
       await expect(rail.getByRole("link", {name, exact: true})).toBeVisible();
     }
     await expect(rail.getByRole("link", {name: "Plugins", exact: true})).toHaveCount(0);

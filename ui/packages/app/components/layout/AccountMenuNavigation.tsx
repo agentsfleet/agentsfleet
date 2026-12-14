@@ -4,7 +4,7 @@ import { AppearanceMenuItem } from "./AppearanceMenuItem";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignOutIcon } from "@phosphor-icons/react/ssr";
-import { cn, DropdownMenuItem, DropdownMenuSeparator } from "@agentsfleet/design-system";
+import { cn, OrbitMark, DropdownMenuItem, DropdownMenuSeparator } from "@agentsfleet/design-system";
 import { AuthSignOutButton } from "@/lib/auth/client";
 import { trackNavigationClicked } from "@/lib/analytics/posthog";
 import { NAV_SURFACE, NAV_ICON_SIZE, navSource, resolveActiveHref, resolveHref, type NavEntry } from "./sidebar-navigation-data";
@@ -18,6 +18,12 @@ export function AccountMenuNavigation({workspaceId, billing}: Props) {
   return <>
     <MenuLinks items={ACCOUNT_NAV} workspaceId={workspaceId} billing={billing} />
     <AppearanceMenuItem />
+    <DropdownMenuItem asChild className="gap-lg px-xl">
+      <a href="/orbit.html" target="_blank" rel="noopener noreferrer">
+        <OrbitMark size={NAV_ICON_SIZE} />
+        Play Orbit<span className="sr-only"> (opens in a new tab)</span>
+      </a>
+    </DropdownMenuItem>
     <DropdownMenuSeparator />
     <AuthSignOutButton redirectUrl="/sign-in"><DropdownMenuItem className="gap-lg px-xl"><SignOutIcon size={NAV_ICON_SIZE} className="shrink-0 text-muted-foreground" aria-hidden="true" />Sign out</DropdownMenuItem></AuthSignOutButton>
   </>;

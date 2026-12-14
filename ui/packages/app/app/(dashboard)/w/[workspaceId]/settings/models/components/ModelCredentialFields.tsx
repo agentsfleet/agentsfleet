@@ -67,7 +67,7 @@ function NewCredential({id, values, secrets, onChange}: Pick<Props, "id" | "valu
       <div className="space-y-md">
         <Label htmlFor={`${id}-key-name`}>Key name</Label>
         <Input id={`${id}-key-name`} className="font-control" value={values.keyName} onChange={event => onChange({keyName: event.target.value})} placeholder="Workspace model key" autoComplete="off" spellCheck={false} aria-invalid={held || undefined} />
-        <p className="text-eyebrow leading-eyebrow text-text-dim">A name to recognize this key. Its saved value stays hidden.</p>
+        <p className="text-eyebrow leading-eyebrow text-text-dim">Choose a name you’ll recognize when you reuse this key.</p>
         {held ? <output className="block text-eyebrow text-warning">That name is already in use. Choose Use saved key or enter another name.</output> : null}
       </div>
       {custom ? <div className="space-y-md">
@@ -79,7 +79,7 @@ function NewCredential({id, values, secrets, onChange}: Pick<Props, "id" | "valu
         <Label htmlFor={`${id}-api-key`}>API key</Label>
         <Input id={`${id}-api-key`} className="font-control" type="password" value={values.apiKey} onChange={event => onChange({apiKey: event.target.value})}
           autoComplete="off" data-1p-ignore="" spellCheck={false} placeholder="Enter your provider key" />
-        <p className="text-eyebrow text-text-dim">The key is saved securely and its value stays hidden.</p>
+        <p className="text-eyebrow text-text-dim">You won’t see the key again after saving.</p>
       </div>
     </div>
   );
