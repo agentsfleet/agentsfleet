@@ -78,3 +78,5 @@ tokio = { workspace = true, features = ["macros", "rt", "test-util", "io-util", 
 tempfile.workspace = true
 # The landing-failure suite skips under root, which writes through mode bits.
 rustix = { workspace = true, features = ["process"] }
+# Loopback HTTP status fixture proving MCP connect failure logs carry `http_status`.
+reqwest.workspace = true

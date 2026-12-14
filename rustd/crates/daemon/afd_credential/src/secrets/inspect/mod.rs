@@ -51,7 +51,10 @@ pub async fn inspect_on(
     names: &[String],
     connectors: &dyn Connectors,
 ) -> Result<Vec<CredentialInspection>> {
-    let slack_team_id: Option<String> = if names.iter().any(|name| name == SLACK_INTEGRATION) {
+    // Acquire `FOR SHARE` on `vault.secrets` before reading `connector.installs`
+    // so lock ordering matches `Grants::land_for` and `Grants::forget`.
+    let opened = vault.open_shared_on(connection, workspace, names).await?;
+    let slack_team_id: Option<String> = if opened.iter().any(|g| g.name == SLACK_INTEGRATION) {
         sqlx::query_scalar(SELECT_SLACK_INSTALL)
             .bind(workspace)
             .bind(SLACK_INTEGRATION)
@@ -61,7 +64,6 @@ pub async fn inspect_on(
     } else {
         None
     };
-    let opened = vault.open_shared_on(connection, workspace, names).await?;
     Ok(opened
         .into_iter()
         .map(|generation| inspect_one(generation, connectors, slack_team_id.as_deref()))
@@ -79,33 +81,30 @@ fn inspect_one(
         generation: resolution_version,
     } = opened;
     let handle = af_core::json::object_from_slice::<Handle<'_>>(plaintext.expose()).ok();
-    let is_slack = name == SLACK_INTEGRATION;
-    let slack_team_id = slack_team_id.filter(|id| !id.is_empty());
-    let integration = if is_slack {
-        slack_team_id.map(|_| SLACK_INTEGRATION.to_owned())
+    let (integration, supply, connection_id, usable) = if name == SLACK_INTEGRATION {
+        let team_id = slack_team_id.filter(|id| !id.is_empty());
+        (
+            team_id.map(|_| SLACK_INTEGRATION.to_owned()),
+            Supply::Inline,
+            team_id.map(str::to_owned),
+            handle.as_ref().is_some_and(|h| h.slack_usable(team_id)),
+        )
     } else {
-        handle.as_ref().and_then(Handle::integration)
+        let connector = handle
+            .as_ref()
+            .and_then(Handle::integration)
+            .and_then(|id| connectors.resolve(&id));
+        let supply = connector.map_or(Supply::Inline, Connector::supply);
+        let exchange = connector.map(Connector::exchange);
+        (
+            connector.map(|c| c.name().to_owned()),
+            supply,
+            handle.as_ref().and_then(Handle::connection_id),
+            handle
+                .as_ref()
+                .is_some_and(|h| h.usable(&name, supply, exchange)),
+        )
     };
-    let connector = if is_slack {
-        None
-    } else {
-        integration
-            .as_deref()
-            .and_then(|name| connectors.resolve(name))
-    };
-    let supply = connector.map_or(Supply::Inline, Connector::supply);
-    let connection_id = if is_slack {
-        slack_team_id.map(str::to_owned)
-    } else {
-        handle.as_ref().and_then(Handle::connection_id)
-    };
-    let usable = handle.as_ref().is_some_and(|handle| {
-        if is_slack {
-            handle.slack_usable(slack_team_id)
-        } else {
-            handle.usable(&name, supply, connector.map(Connector::exchange))
-        }
-    });
     CredentialInspection {
         name,
         supply,
@@ -113,9 +112,7 @@ fn inspect_one(
         webhook_usable: handle.as_ref().is_some_and(Handle::webhook_usable),
         svix_usable: handle.as_ref().is_some_and(Handle::svix_usable),
         connection_id,
-        integration: connector
-            .map(|connector| connector.name().to_owned())
-            .or_else(|| integration.filter(|name| name == SLACK_INTEGRATION)),
+        integration,
         resolution_version,
     }
 }

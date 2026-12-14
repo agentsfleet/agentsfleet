@@ -4,6 +4,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+/** Minimal evaluation surface shared by Playwright `Locator` and Vitest DOM fixtures. */
+export interface EvaluableNode {
+  evaluate<R>(pageFunction: (node: Node) => R): Promise<R>;
+}
+
 /** Collapses runs of whitespace the same way Playwright `toContainText` normalizes text. */
 export function normalizeVisibleText(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -17,11 +22,6 @@ export async function visibleReply(page: Page, text: string): Promise<string> {
     html,
   );
   return normalizeVisibleText(rendered);
-}
-
-/** Minimal evaluation surface shared by Playwright `Locator` and Vitest DOM fixtures. */
-export interface EvaluableNode {
-  evaluate<R>(pageFunction: (node: Node) => R): Promise<R>;
 }
 
 /**

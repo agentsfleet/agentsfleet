@@ -84,7 +84,6 @@ fn backend_error_extracts_bounded_http_status_and_allowlisted_provider_code() {
     assert_eq!(bad.http_status(), Some(404));
     assert_eq!(bad.provider_code(), Some("model_not_found"));
     assert_eq!(bad.to_string(), "memory backend HTTP 404 (model_not_found)");
-    log_degraded("unit_test", &bad);
 
     let rate_limited = BackendError::Http {
         status: 429,
@@ -118,4 +117,33 @@ fn backend_error_extracts_bounded_http_status_and_allowlisted_provider_code() {
     assert_eq!(BackendError::Unauthorized.provider_code(), None);
     assert_eq!(BackendError::Timeout.http_status(), None);
     assert_eq!(BackendError::Timeout.provider_code(), None);
+}
+
+#[test]
+fn log_degraded_emits_bounded_http_status_and_provider_code_fields() {
+    let capture = af_core::test_util::trace::Capture::install();
+    let bad = BackendError::Http {
+        status: 404,
+        provider_code: Some("model_not_found"),
+    };
+    log_degraded("ingest", &bad);
+    log_degraded("search", &BackendError::Timeout);
+
+    let events = capture.events();
+    let http_event = events
+        .iter()
+        .find(|ev| ev.field("operation") == Some("ingest"))
+        .expect("ingest warning captured");
+    assert_eq!(http_event.field("event"), Some("memory_backend_degraded"));
+    assert_eq!(http_event.field("error_code"), Some("bad_response"));
+    assert_eq!(http_event.field("http_status"), Some("404"));
+    assert_eq!(http_event.field("provider_code"), Some("model_not_found"));
+
+    let timeout_event = events
+        .iter()
+        .find(|ev| ev.field("operation") == Some("search"))
+        .expect("search warning captured");
+    assert_eq!(timeout_event.field("error_code"), Some("timeout"));
+    assert_eq!(timeout_event.field("http_status"), None);
+    assert_eq!(timeout_event.field("provider_code"), None);
 }

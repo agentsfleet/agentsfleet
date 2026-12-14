@@ -1,8 +1,8 @@
 -- An outside account (a Slack team, GitHub installation, Jira site, Linear or Zoho org) bound
--- to a workspace, plus public display and routing metadata (`team_name`, `bot_user_id`, `scopes`,
--- `label`, `site_url`, `cloud_id`, `org_id`, `api_domain`, `accounts_base`, `webhook_id`,
--- `connected_at_ms`). Credentials stay in `vault.secrets` so non-secret strings never enter
--- `af_secrets::Scrub`.
+-- to a workspace (`external_account_id` holds Slack `team_id`, GitHub `installation_id`, Jira
+-- `cloud_id`, or Linear/Zoho `org_id`), plus public display and routing metadata (`team_name`,
+-- `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`). Credentials stay
+-- in `vault.secrets` so non-secret display strings never enter `af_secrets::Scrub`.
 CREATE TABLE connector.installs (
     id                   UUID PRIMARY KEY,
     provider             TEXT   NOT NULL,

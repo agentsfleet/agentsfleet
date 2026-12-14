@@ -283,6 +283,30 @@ async fn inspect_on_rejects_slack_without_install_row_or_usable_bot_token() {
     fixture.cleanup().await;
 }
 
+#[tokio::test]
+async fn inspect_on_rejects_non_canonical_slack_alias_secret() {
+    let fixture = Fixture::create().await;
+    fixture
+        .seed("slack-alias", br#"{"integration":"slack"}"#)
+        .await;
+    let mut connection = fixture.database.acquire().await.expect("an API connection");
+    let inspected = afd_credential::secrets::inspect_on(
+        &fixture.vault,
+        &mut connection,
+        &fixture.workspace,
+        &["slack-alias".to_owned()],
+        &Registry::SHIPPED,
+    )
+    .await
+    .expect("alias inspection succeeds");
+    let entry = inspected.first().expect("one inspected alias");
+    assert!(!entry.usable);
+    assert_eq!(entry.integration, None);
+    assert_eq!(entry.connection_id, None);
+    drop(connection);
+    fixture.cleanup().await;
+}
+
 async fn inspect_slack(
     fixture: &Fixture,
     connection: &mut sqlx::PgConnection,

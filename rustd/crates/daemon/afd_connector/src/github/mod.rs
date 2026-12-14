@@ -194,10 +194,6 @@ pub fn grant(installation: &Installation, connected_at: Timestamp) -> Grant {
         connected_at.as_millisecond().into(),
     );
     let mut metadata = Map::new();
-    metadata.insert(
-        HANDLE_CONNECTED_AT.into(),
-        connected_at.as_millisecond().into(),
-    );
     if let Some(account) = installation.account.as_ref() {
         metadata.insert(HANDLE_LABEL.into(), account.clone().into());
     }

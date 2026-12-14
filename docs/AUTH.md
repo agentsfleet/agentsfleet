@@ -1401,7 +1401,7 @@ The rows themselves:
   Public account IDs (`cloud_id`, `org_id`) live in `connector.installs.external_account_id`. Display and routing fields (`team_name`, `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`) live in `connector.installs.metadata`. When Linear or Zoho org discovery returns `None`, fallback display fields stay on the brokered handle.
 
   Hosted MCP bindings live in `connector.mcp_servers`, and Datadog, Grafana, and Fly remain ordinary workspace secrets. RULE VLT: tokens live only here. Brokered handles carry `integration` so `afd_credential` routes them to the broker, never `secrets_map` or `af_secrets::Scrub`.
-- **`connector.installs`** holds the non-secret external-account routing map (`external_account_id`) and `metadata` JSONB column. Slack maps `team_id → workspace_id` with `{bot_user_id, team_name, scopes}`; GitHub maps `installation_id → workspace_id` with `{label, connected_at_ms}`. Jira, Linear, and Zoho store `cloud_id` or `org_id` in `external_account_id` with display fields in `metadata`; tokens never live here.
+- **`connector.installs`** holds the non-secret external-account routing map (`external_account_id`) and `metadata` JSONB column. Slack maps `team_id → workspace_id` with `{bot_user_id, team_name, scopes}`; GitHub maps `installation_id → workspace_id` with `{label}`. Jira, Linear, and Zoho store `cloud_id` or `org_id` in `external_account_id` with display fields in `metadata`; tokens never live here.
 
 Each callback completion and Disconnect commits its own vault and routing changes in one transaction.
 They take no shared workspace lock and are unordered against each other (`afd_connector/src/grant/mod.rs`).

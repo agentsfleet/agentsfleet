@@ -3,21 +3,36 @@
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
 
-use super::{HANDLE_INTEGRATION, non_empty_str};
+use serde_json::json;
+
+use super::{Connection, non_empty_str};
+use crate::Provider;
 use crate::grant::parse::HANDLE_LABEL;
 
 /// A handle with no label still names a connection.
 ///
-/// Four of the five connectors land a label; the shape that does not must
-/// read as connected-without-a-name rather than as no connection, because
-/// the marker and the label answer different questions.
+/// Both Slack (token-only vault + empty install metadata) and brokered
+/// connectors with no label read as connected-without-a-name rather than as no
+/// connection, while the retired `{"integration":"slack"}` shape without
+/// `bot_token` is refused.
 #[test]
 fn a_labelless_handle_is_still_a_connection() {
-    let handle: serde_json::Value =
-        serde_json::from_str(r#"{"integration":"slack"}"#).expect("valid JSON fixture");
-
-    assert!(handle.get(HANDLE_INTEGRATION).is_some());
-    assert_eq!(non_empty_str(&handle, HANDLE_LABEL), None);
+    assert_eq!(
+        Connection::from_slack(br#"{"bot_token":"xoxb-1"}"#, &json!({})),
+        Some(Connection { label: None })
+    );
+    assert_eq!(
+        Connection::from_slack(br#"{"integration":"slack"}"#, &json!({})),
+        None
+    );
+    assert_eq!(
+        Connection::from_bytes_with_metadata(
+            Provider::Linear,
+            br#"{"integration":"linear","refresh_token":"rt-1"}"#,
+            None,
+        ),
+        Some(Connection { label: None })
+    );
 }
 
 /// No unusable label shape reaches a dashboard card.

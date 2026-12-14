@@ -47,4 +47,26 @@ describe("soak-visible helpers", () => {
     const text = await renderedReplyText(stubLocator(node));
     expect(text).toBe("plain reply");
   });
+
+  it("returns empty string for whitespace-only elements and strips multiple CodeHeaders with non-ASCII text", async () => {
+    const emptyHost = document.createElement("div");
+    emptyHost.textContent = "   \n\t  ";
+    expect(await renderedReplyText(stubLocator(emptyHost))).toBe("");
+
+    const multiHost = document.createElement("div");
+    const firstHeader = renderToStaticMarkup(createElement(CodeHeader, {
+      language: "bash",
+      code: "echo café",
+    }));
+    const secondHeader = renderToStaticMarkup(createElement(CodeHeader, {
+      language: "",
+      code: "printf naïve",
+    }));
+    multiHost.innerHTML =
+      `${firstHeader}<pre><code>echo café\n</code></pre>${secondHeader}<pre><code>printf naïve</code></pre>`;
+
+    const text = await renderedReplyText(stubLocator(multiHost));
+    expect(text).toBe("echo café printf naïve");
+    expect(multiHost.querySelectorAll('[data-code-header="true"]')).toHaveLength(2);
+  });
 });

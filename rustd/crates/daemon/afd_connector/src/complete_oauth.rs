@@ -53,10 +53,6 @@ impl Connectors {
         let mut metadata = Map::new();
         metadata.insert(parse::HANDLE_LABEL.into(), site.name.into());
         metadata.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
-        metadata.insert(
-            parse::HANDLE_CONNECTED_AT.into(),
-            connected_at.as_millisecond().into(),
-        );
         if let Some(id) = webhook_id {
             metadata.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
         }
@@ -119,15 +115,8 @@ impl Connectors {
             secret.expose().into(),
         );
         let label = non_empty_str(body, WIRE_API_DOMAIN).unwrap_or(base);
-        let (vault_label, install) = zoho_install(
-            org_id,
-            label,
-            base,
-            api_domain,
-            webhook_id,
-            connected_at,
-            &mut extras,
-        );
+        let (vault_label, install) =
+            zoho_install(org_id, label, api_domain, webhook_id, &mut extras);
         let mut grant =
             parse::refresh_triple(Provider::Zoho, body, vault_label, connected_at, extras)
                 .ok_or_else(error::exchange_unreadable)?;
@@ -153,10 +142,6 @@ impl Connectors {
                 metadata.insert(
                     parse::HANDLE_LABEL.into(),
                     Provider::Linear.display_name().into(),
-                );
-                metadata.insert(
-                    parse::HANDLE_CONNECTED_AT.into(),
-                    connected_at.as_millisecond().into(),
                 );
                 (
                     None,
@@ -184,10 +169,8 @@ impl Connectors {
 fn zoho_install<'a>(
     org_id: Option<String>,
     label: &'a str,
-    base: &str,
     api_domain: &str,
     webhook_id: Option<String>,
-    connected_at: Timestamp,
     extras: &mut Map<String, Value>,
 ) -> (Option<&'a str>, Option<Install>) {
     let Some(org) = org_id else {
@@ -199,12 +182,7 @@ fn zoho_install<'a>(
     };
     let mut metadata = Map::new();
     metadata.insert(parse::HANDLE_LABEL.into(), label.into());
-    metadata.insert(FIELD_ACCOUNTS_BASE.into(), base.into());
     metadata.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
-    metadata.insert(
-        parse::HANDLE_CONNECTED_AT.into(),
-        connected_at.as_millisecond().into(),
-    );
     if let Some(id) = webhook_id {
         metadata.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
     }

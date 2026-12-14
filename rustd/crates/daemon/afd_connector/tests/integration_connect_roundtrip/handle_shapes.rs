@@ -25,19 +25,13 @@ async fn read_back(
     round.seal_into(&round.workspace, name.as_str(), body).await;
     if let Some(metadata) = install_metadata {
         let mut conn = round.database.acquire().await.expect("pooled connection");
-        sqlx::query(
-            "INSERT INTO connector.installs \
-               (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, now(), now())",
-        )
-        .bind(mint_id())
-        .bind(PROVIDER.id())
-        .bind(format!("T-{}", round.workspace))
-        .bind(&round.workspace)
-        .bind(metadata)
-        .execute(&mut *conn)
-        .await
-        .expect("install row inserts");
+        let team_id = format!("T-{}", round.workspace);
+        let metadata_json = metadata.to_string();
+        afd_db::test_util::InstallSeed::new(PROVIDER.id(), &team_id, &round.workspace)
+            .metadata_json(&metadata_json)
+            .insert(&mut *conn)
+            .await
+            .expect("install row inserts");
     }
     let grants = round.grants();
     let connected = grants

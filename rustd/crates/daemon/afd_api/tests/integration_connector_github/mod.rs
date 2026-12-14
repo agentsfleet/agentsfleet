@@ -199,6 +199,16 @@ async fn connect_restores_an_existing_installation() {
     assert_eq!(provider.exchanges(), 1);
     assert_eq!(provider.reads(), 1, "one listing, no probe");
 
+    assert_restored_github_grant(&router, &fixture, &installation).await;
+    provider.close();
+    fixture.cleanup().await;
+}
+
+async fn assert_restored_github_grant(
+    router: &axum::Router,
+    fixture: &Fixture,
+    installation: &str,
+) {
     let grant = fixture
         .grant(PROVIDER)
         .await
@@ -209,7 +219,7 @@ async fn connect_restores_an_existing_installation() {
     );
     assert_eq!(
         grant.get(HANDLE_INSTALLATION_ID).and_then(Value::as_str),
-        Some(installation.as_str()),
+        Some(installation),
         "the handle names the installation the broker mints from: {grant}"
     );
     assert!(
@@ -221,18 +231,19 @@ async fn connect_restores_an_existing_installation() {
         "the person's bearer never lands in the handle: {grant}"
     );
     assert_eq!(
-        fixture.routed_to(PROVIDER, &installation).await,
+        fixture.routed_to(PROVIDER, installation).await,
         vec![fixture.workspace.as_str().to_owned()],
         "the App ingress resolves this installation to the workspace"
     );
+    let status_path = format!(
+        "/v1/workspaces/{}/connectors/{}",
+        fixture.workspace,
+        PROVIDER.id()
+    );
     let status_res = crate::harness::send(
-        &router,
+        router,
         http::Method::GET,
-        &format!(
-            "/v1/workspaces/{}/connectors/{}",
-            fixture.workspace,
-            PROVIDER.id()
-        ),
+        &status_path,
         Some(&fixture.token),
         "",
     )
@@ -244,9 +255,6 @@ async fn connect_restores_an_existing_installation() {
         Some(ACCOUNT),
         "the account is what a person sees the connection called: {status_doc}"
     );
-
-    provider.close();
-    fixture.cleanup().await;
 }
 
 #[tokio::test]

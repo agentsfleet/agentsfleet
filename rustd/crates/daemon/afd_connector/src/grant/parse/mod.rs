@@ -63,9 +63,9 @@ const WIRE_BOT_USER_ID: &str = "bot_user_id";
 
 /// What a provider install answer routes back to a workspace.
 ///
-/// Carries public non-secret metadata (`team_name`, `bot_user_id`, `scopes`,
-/// `label`, `site_url`, `api_domain`, `accounts_base`, `webhook_id`,
-/// `connected_at_ms`) kept out of `vault.secrets`.
+/// Carries public non-secret display and routing metadata (`team_name`,
+/// `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`)
+/// kept out of `vault.secrets`.
 #[derive(Debug, Clone)]
 pub struct Install {
     /// The provider's own id for the account — Slack's `team.id`, GitHub's

@@ -39,6 +39,9 @@ impl Handle<'_> {
     }
 
     pub(super) fn usable(&self, name: &str, supply: Supply, exchange: Option<Exchange>) -> bool {
+        if self.integration().as_deref() == Some(crate::secrets::connector::SLACK_INTEGRATION) {
+            return false;
+        }
         if supply != Supply::Inline && self.integration().as_deref() != Some(name) {
             return false;
         }
