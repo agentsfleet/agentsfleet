@@ -168,7 +168,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ```text
    ✓ Created workflow_dispatch event for deploy-dev.yml
    ```
-4. Verify `agentsfleet platform runners list` shows `online` and `agentsfleet secrets list` lists all 17 bags.
+4. Verify `agentsfleet platform runners list` shows `online` and `agentsfleet secrets list` lists all 18 bags.
 
 ### 6. Restore the fixture connections (`dev`)
 1. A wipe deletes every Slack and GitHub connection, and both acceptance lanes then fail on that alone.

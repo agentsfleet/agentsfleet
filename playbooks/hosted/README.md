@@ -74,9 +74,9 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, and open the admin account with `playbooks/lib/admin_identity_replay.sh`, which also grants the platform scopes. Run `agentsfleet login --force`, save `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
    Proof: `agentsfleet whoami` lists the platform scopes.
 3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
-4. Sync all 17 admin workspace vault bags in one command:
+4. Sync all 18 admin workspace vault bags in one command:
    `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
-   Proof: all 17 bags print `✓ <BAG> created` (or `replaced`).
+   Proof: all 18 bags print `✓ <BAG> created` (or `replaced`).
 5. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$AF_ADMIN_WORKSPACE_ID"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
 6. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).
