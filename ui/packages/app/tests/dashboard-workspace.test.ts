@@ -159,7 +159,7 @@ describe("WorkspaceSwitcher component", () => {
   it("opens Orbit in a separate tab only from the account menu", async () => {
     await renderSwitcher();
     const game = screen.getByRole("link", {name: /Play Orbit/});
-    expect(game.getAttribute("href")).toBe("/orbit.html");
+    expect(game.getAttribute("href")).toBe("/orbit.html#account-menu");
     expect(game.getAttribute("target")).toBe("_blank");
     expect(game.getAttribute("rel")).toContain("noopener");
   });

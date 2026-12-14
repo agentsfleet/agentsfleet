@@ -4,8 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "bun run --bun next dev --turbopack",
-    "build": "bun run typecheck && bun run --bun next build",
+    "build:orbit": "bun scripts/build-orbit.mjs > public/orbit-analytics.js",
+    "dev": "bun run build:orbit && bun run --bun next dev --turbopack",
+    "build": "bun run typecheck && bun run build:orbit && bun run --bun next build",
     "size": "bun run --bun size-limit",
     "start": "bun run --bun next start",
     "typecheck": "bun run --bun tsrs --noEmit",

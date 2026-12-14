@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-12-14
 product_version: 0.90.0
 executable: false
 ---
@@ -20,6 +20,7 @@ Use [observability](./observability.md) to investigate a failed run and [billing
 |---|---|---|---|
 | `agentsfleetd` | `posthog-rs` | actions that finish on the server, such as fleet creation | the `product` module in `af_observability` |
 | Dashboard, `ui/packages/app` | `posthog-js` | dashboard actions, autocapture, pageviews, `identify` and `reset` | `ui/packages/app/lib/analytics/events.ts` |
+| Public Orbit game | `posthog-js` | anonymous visits, first serves and finished games | `ui/packages/app/lib/analytics/events.ts` |
 | Marketing site, `ui/packages/website` | `posthog-js` | signup, navigation and interaction clicks | `ui/packages/website/src/analytics/posthog.ts` |
 
 ## Why it exists
@@ -84,6 +85,26 @@ After a full page load, the dashboard checks local storage for `uz_analytics_ide
 Signing out clears that marker.
 `ShellControls` calls `setAnalyticsContext` to group events by active workspace with `group("workspace", …)`.
 It also sets `workspace_count` and `workspace_plan`.
+
+### How many people opened Orbit?
+
+In PostHog Trends, select `orbit_opened`.
+Use **Total count** for visits and **Unique users** for an estimate of visitors.
+Break down by `source` to compare **Play Orbit** in the account menu (`account_menu`) with unmarked links and reloads (`direct`).
+
+| Event | When it counts | Properties |
+|---|---|---|
+| `orbit_opened` | Once per page load. Playing again on the same page keeps the same visit. | `source` |
+| `orbit_started` | The first serve of each game. Serving after a miss keeps the same game. | `source` |
+| `orbit_completed` | The player loses the last life. Quitting or restarting early skips this event. | `source`, final `score`, elapsed `duration_ms` since the first serve, including pauses |
+
+Orbit uses a separate anonymous ID in local storage.
+Switching browsers or clearing storage can count someone twice.
+The source describes the link and says nothing about sign-in status.
+
+The app builds the standalone script with the dashboard's public PostHog settings.
+Without a project key or with `NEXT_PUBLIC_POSTHOG_ENABLED=false`, it builds an empty script.
+The offline game and the design reference send no Orbit events.
 
 ### Website events
 
