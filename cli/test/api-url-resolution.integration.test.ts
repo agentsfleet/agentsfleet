@@ -33,8 +33,8 @@ const asFetchOverride = (
 ): typeof fetch => impl as unknown as typeof fetch;
 
 // An interactive-terminal stdin so `login` takes the device flow (the path
-// these URL-resolution cases drive) instead of the non-TTY direct-token
-// resolve, which would fast-fail before any fetch.
+// these URL-resolution cases drive); a non-TTY login is refused before any
+// fetch.
 const ttyStdin = { isTTY: true } as unknown as NodeJS.ReadableStream;
 
 function makeFetchRecorder(recorderOptions: { appUrl?: string } = {}): FetchRecorder {

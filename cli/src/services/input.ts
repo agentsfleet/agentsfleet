@@ -1,6 +1,6 @@
 // Input service — readline-backed prompt surface for interactive
-// commands. Fronts `node:readline/promises` so login can ask for the
-// verification code without commands importing readline directly. The
+// commands. Fronts `node:readline/promises` so login can ask before it
+// replaces a saved credential without importing readline directly. The
 // service abstraction also gives tests a Layer.succeed seam: queue
 // expected responses, run the Effect, assert on the captured prompts.
 

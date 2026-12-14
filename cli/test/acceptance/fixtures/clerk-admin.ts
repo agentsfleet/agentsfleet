@@ -15,14 +15,15 @@
  */
 
 import {
-  CLERK_API_BASE,
   IS_TEST_FIXTURE_METADATA_KEY,
   JWT_TEMPLATE,
   SESSION_TOKEN_TTL_SECONDS,
 } from "./constants.ts";
-import { ensureFixtureTenantBootstrapped } from "./bootstrap.ts";
+import { Option, Schema } from "effect";
 
-type ClerkMethod = "GET" | "POST" | "PATCH";
+import { ensureFixtureTenantBootstrapped } from "./bootstrap.ts";
+import { clerkRequest } from "./clerk-request.ts";
+import { mintedSessions } from "./clerk-sessions.ts";
 
 interface ClerkUser {
   readonly id: string;
@@ -30,20 +31,6 @@ interface ClerkUser {
   readonly [key: string]: unknown;
 }
 
-interface ClerkSession {
-  readonly id: string;
-  readonly [key: string]: unknown;
-}
-
-interface ClerkToken {
-  readonly jwt: string;
-  readonly [key: string]: unknown;
-}
-
-interface ClerkSignInToken {
-  readonly token: string;
-  readonly [key: string]: unknown;
-}
 
 export interface MintedTokens {
   readonly sessionId: string;
@@ -72,53 +59,17 @@ export interface AttachJwtOptions extends ProvisionUserOptions {
 
 export interface EnsureFixtureTenantReadyOptions extends ProvisionUserOptions {}
 
-type SessionOperationResult<T> =
-  | { readonly ok: true; readonly value: T }
-  | { readonly ok: false; readonly error: unknown };
-
 const FIXTURE_OWNER = "acceptance-e2e-suite";
 const FIXTURE_OWNER_METADATA_KEY = "owner";
 const FIXTURE_ROLE_METADATA_KEY = "role";
 const FIXTURE_ROLE_REGULAR = "regular";
-const REDACTED_VALUE = "[REDACTED]";
-const S_CLERK_NOT_FOUND_RESPONSE = "\u2192 404:";
-const ACTIVE_SESSION_STATUS = "active";
-const SESSION_LIST_LIMIT = "10";
-const mintedSessions = new Map<string, string>();
-
-function authHeaders(clerkSecret: string): Record<string, string> {
-  if (!clerkSecret) throw new Error("clerkSecret missing — pass CLERK_SECRET_KEY explicitly");
-  return {
-    Authorization: `Bearer ${clerkSecret}`,
-    "Content-Type": "application/json",
-  };
-}
-
-async function clerkRequest(
-  clerkSecret: string,
-  method: ClerkMethod,
-  pathSuffix: string,
-  body?: unknown,
-  redactedValues: ReadonlyArray<string> = [],
-): Promise<unknown> {
-  const res = await fetch(`${CLERK_API_BASE}${pathSuffix}`, {
-    method,
-    headers: authHeaders(clerkSecret),
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  if (!res.ok) {
-    const detail = redactValues(await res.text(), redactedValues);
-    throw new Error(`Clerk ${method} ${pathSuffix} → ${res.status}: ${detail}`);
-  }
-  return res.json();
-}
-
-function redactValues(input: string, values: ReadonlyArray<string>): string {
-  return values.reduce(
-    (redacted, value) => value ? redacted.replaceAll(value, REDACTED_VALUE) : redacted,
-    input,
-  );
-}
+// Replies carry live tickets and tokens, so a reply that fails to decode is
+// named in a fixed sentence, never quoted.
+const SignInTokenSchema = Schema.Struct({ token: Schema.String });
+const SessionTokenSchema = Schema.Struct({ jwt: Schema.String });
+const DomainListSchema = Schema.Struct({
+  data: Schema.Array(Schema.Struct({ frontend_api_url: Schema.String, accounts_portal_url: Schema.String })),
+});
 
 async function findUserByEmail(clerkSecret: string, email: string): Promise<ClerkUser | null> {
   const params = new URLSearchParams({ email_address: email });
@@ -181,8 +132,7 @@ async function mintTokens(
   clerkUserId: string,
   opts?: MintTokensOptions,
 ): Promise<MintedTokens> {
-  const session = await clerkRequest(clerkSecret, "POST", "/sessions", { user_id: clerkUserId }) as ClerkSession;
-  mintedSessions.set(session.id, clerkSecret);
+  const sessionId = await mintedSessions.create(clerkSecret, clerkUserId);
   const ttl = opts?.ttlSeconds ?? SESSION_TOKEN_TTL_SECONDS;
   // Two tokens per session: the template-minted JWT goes to the backend as
   // Bearer auth (carried via the env credential slot, AGENTSFLEET_API_KEY),
@@ -190,16 +140,16 @@ async function mintTokens(
   // clerkMiddleware accepts the dashboard request.
   // Parallel mint matches the dashboard suite's posture verbatim.
   try {
-    const [template, standard] = await Promise.all([
-      clerkRequest(clerkSecret, "POST", `/sessions/${session.id}/tokens/${JWT_TEMPLATE}`,
-        { expires_in_seconds: ttl }) as Promise<ClerkToken>,
-      clerkRequest(clerkSecret, "POST", `/sessions/${session.id}/tokens`,
-        { expires_in_seconds: ttl }) as Promise<ClerkToken>,
+    const [sessionJwt, cookieJwt] = await Promise.all([
+      clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens/${JWT_TEMPLATE}`,
+        { expires_in_seconds: ttl }).then(jwtOf),
+      clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/tokens`,
+        { expires_in_seconds: ttl }).then(jwtOf),
     ]);
-    return { sessionId: session.id, sessionJwt: template.jwt, cookieJwt: standard.jwt };
+    return { sessionId, sessionJwt, cookieJwt };
   } catch (err: unknown) {
     try {
-      await revokeSession(clerkSecret, session.id);
+      await mintedSessions.revoke(sessionId);
     } catch (cleanup_err: unknown) {
       throw new AggregateError([err, cleanup_err], "token minting and session revocation both failed");
     }
@@ -211,11 +161,13 @@ export async function createSignInTicket(
   clerkSecret: string,
   clerkUserId: string,
 ): Promise<string> {
-  const result = await clerkRequest(clerkSecret, "POST", "/sign_in_tokens", {
+  const reply = await clerkRequest(clerkSecret, "POST", "/sign_in_tokens", {
     user_id: clerkUserId,
     expires_in_seconds: 300,
-  }) as ClerkSignInToken;
-  return result.token;
+  });
+  const signInToken = Schema.decodeUnknownOption(SignInTokenSchema)(reply);
+  if (Option.isNone(signInToken)) throw new Error("Clerk returned a sign-in token without its ticket");
+  return signInToken.value.token;
 }
 
 // Clerk propagates publicMetadata (tenant_id/role) ASYNCHRONOUSLY after the
@@ -319,71 +271,17 @@ export async function dropScopes(
   await writeScopes(clerkSecret, clerkUserId, readScopes(current).filter((scope) => !scopes.includes(scope)));
 }
 
-async function revokeSession(clerkSecret: string, sessionId: string): Promise<void> {
-  try {
-    await clerkRequest(clerkSecret, "POST", `/sessions/${sessionId}/revoke`);
-  } catch (err: unknown) {
-    if (!(err instanceof Error && err.message.includes(S_CLERK_NOT_FOUND_RESPONSE))) throw err;
-  }
-  mintedSessions.delete(sessionId);
+/** The Account Portal origin Clerk serves for the instance whose Frontend API host is `frontendApi`. */
+export async function accountsPortalOrigin(clerkSecret: string, frontendApi: string): Promise<string> {
+  const domains = Schema.decodeUnknownOption(DomainListSchema)(await clerkRequest(clerkSecret, "GET", "/domains"));
+  if (Option.isNone(domains)) throw new Error("Clerk's domain list did not decode");
+  const domain = domains.value.data.find((entry) => new URL(entry.frontend_api_url).host === frontendApi);
+  if (domain === undefined) throw new Error(`Clerk names no Account Portal for the Frontend API ${frontendApi}`);
+  return new URL(domain.accounts_portal_url).origin;
 }
 
-export async function revokeMintedSessions(): Promise<void> {
-  const sessions = [...mintedSessions.entries()];
-  await Promise.all(sessions.map(([sessionId, clerkSecret]) =>
-    revokeSession(clerkSecret, sessionId)
-  ));
-}
-
-async function listClientSessionIds(clerkSecret: string, clientId: string): Promise<Set<string>> {
-  const query = new URLSearchParams({ client_id: clientId, status: ACTIVE_SESSION_STATUS, limit: SESSION_LIST_LIMIT });
-  const sessions = await clerkRequest(clerkSecret, "GET", `/sessions?${query.toString()}`);
-  if (!Array.isArray(sessions)) throw new Error("Clerk session list returned a non-array");
-  return new Set(sessions.map((session) => (session as ClerkSession).id));
-}
-
-export async function withClientSessionSweepOnFailure<T>(
-  clerkSecret: string,
-  clientId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  const previousIds = await listClientSessionIds(clerkSecret, clientId);
-  try {
-    return await operation();
-  } catch (error: unknown) {
-    try {
-      const currentIds = await listClientSessionIds(clerkSecret, clientId);
-      await Promise.all([...currentIds].filter((id) => !previousIds.has(id))
-        .map((id) => revokeSession(clerkSecret, id)));
-    } catch (cleanupError: unknown) {
-      throw new AggregateError([error, cleanupError], "browser handoff and session sweep both failed");
-    }
-    throw error;
-  }
-}
-
-export async function withSessionRevocation<T>(
-  clerkSecret: string,
-  sessionId: string,
-  operation: () => Promise<T>,
-): Promise<T> {
-  let result: SessionOperationResult<T>;
-  try {
-    result = { ok: true, value: await operation() };
-  } catch (error: unknown) {
-    result = { ok: false, error };
-  }
-  try {
-    await revokeSession(clerkSecret, sessionId);
-  } catch (cleanupError: unknown) {
-    if (!result.ok) {
-      throw new AggregateError(
-        [result.error, cleanupError],
-        "browser handoff and session revocation both failed",
-      );
-    }
-    throw cleanupError;
-  }
-  if (!result.ok) throw result.error;
-  return result.value;
+function jwtOf(reply: unknown): string {
+  const sessionToken = Schema.decodeUnknownOption(SessionTokenSchema)(reply);
+  if (Option.isNone(sessionToken)) throw new Error("Clerk returned a session token without its jwt");
+  return sessionToken.value.jwt;
 }
