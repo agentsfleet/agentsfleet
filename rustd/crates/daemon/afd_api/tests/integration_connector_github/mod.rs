@@ -235,6 +235,10 @@ async fn assert_restored_github_grant(
         vec![fixture.workspace.as_str().to_owned()],
         "the App ingress resolves this installation to the workspace"
     );
+    assert_github_status_label(router, fixture).await;
+}
+
+async fn assert_github_status_label(router: &axum::Router, fixture: &Fixture) {
     let status_path = format!(
         "/v1/workspaces/{}/connectors/{}",
         fixture.workspace,

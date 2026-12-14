@@ -34,11 +34,11 @@ pub(crate) const HANDLE_BOT_TOKEN: &str = "bot_token";
 /// See [`HANDLE_BOT_TOKEN`].
 pub(crate) const HANDLE_BOT_USER_ID: &str = "bot_user_id";
 /// See [`HANDLE_BOT_TOKEN`].
-pub(crate) const HANDLE_TEAM_NAME: &str = "team_name";
+const HANDLE_TEAM_NAME: &str = "team_name";
 /// See [`HANDLE_BOT_TOKEN`].
 const HANDLE_SCOPES: &str = "scopes";
 /// See [`HANDLE_BOT_TOKEN`].
-pub(crate) const HANDLE_CONNECTED_AT: &str = "connected_at_ms";
+const HANDLE_CONNECTED_AT: &str = "connected_at_ms";
 /// See [`HANDLE_BOT_TOKEN`].
 pub(crate) const HANDLE_LABEL: &str = "label";
 
