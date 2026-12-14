@@ -1,6 +1,7 @@
 // One local game for the app and the design reference. Mounting starts the animation.
 (() => {
 'use strict';
+const STARTING_LIVES = 3;
 function orbitMarkup() {
   return `<section class="orbit-preview" aria-label="Orbit game">
     <header class="orbit-hud"><h2>Orbit</h2><dl>
@@ -91,6 +92,7 @@ function startRound(stage) {
     if(game.y>=8){
       game.lives--;game.streak=0;game.playing=false;game.x=15;game.y=3;game.contact=null;game.contactX=null;
       effects=[];announce(game.lives?'Missed · Serve again':'Game over · Restart to play','miss');chime(160);scores();
+      if(!game.lives)stage.dispatchEvent(new CustomEvent("orbit-over",{detail:game.score}));
     } else if(game.contact==='paddle'){
       game.returns++;game.streak++;const points=10*game.streak;game.score+=points;
       flash('paddle',game.contactX,6,t);announce('Rally ×'+game.streak+' · +'+points,'return');chime(330);scores();
@@ -120,7 +122,7 @@ function startRound(stage) {
     else if(game.playing)frame=requestAnimationFrame(draw);
   }
   function reset(){
-    game={x:15,y:5,paddle:13,dx:1,dy:-1,lives:3,target:0,score:0,returns:0,streak:0,playing:false,contact:'serve',contactX:null};
+    game={x:15,y:5,paddle:13,dx:1,dy:-1,lives:STARTING_LIVES,target:0,score:0,returns:0,streak:0,playing:false,contact:'serve',contactX:null};
     effects=[];next=game;last=game;previous=performance.now();
     opening=reduced.matches?null:previous;announce('Ready to serve');scores();paint();
   }
@@ -136,10 +138,11 @@ function startRound(stage) {
     }
     if(!game.lives)return;
     if(action==='serve' && !game.playing){
+      if(game.lives===STARTING_LIVES)stage.dispatchEvent(new Event("orbit-start"));
       opening=null;game.playing=true;game.dx=1;game.dy=-1;last={...game};previous=performance.now();announce('In play');$('[data-game=serve]',root).disabled=true;
     } else if(action==='left' || action==='right'){
       game.paddle=Math.max(0,Math.min(26,game.paddle+(action==='left'?-1:1)));
-      if(!game.playing && game.lives===3)game.x=game.paddle+2;
+      if(!game.playing && game.lives===STARTING_LIVES)game.x=game.paddle+2;
     }
     next=nextOrbitStep(game);paint();
   }
