@@ -12,7 +12,7 @@ export function RecordedChangeRows({changes}: {changes: readonly RecordedChange[
         <FileTextIcon size={16} className="mt-0.5 shrink-0 self-start text-muted-foreground" aria-hidden="true" />
         <span className="min-w-0 flex-1 font-mono"><span className="wrap-anywhere">{change.path.split("/").map((segment, index) =>
             <Fragment key={index}>{index > 0 && <>/<wbr /></>}{segment}</Fragment>)}</span>
-          {change.running ? <span className="block font-sans text-eyebrow text-muted-foreground">Write in progress</span> : null}
+          {change.running ? <span className="block font-sans text-eyebrow text-muted-foreground" data-chat-loading="true">Write in progress</span> : null}
         </span>
         {allUnknown ? null : <RecordedChangeCounts lines={change.lines} />}
       </ListItem>)}

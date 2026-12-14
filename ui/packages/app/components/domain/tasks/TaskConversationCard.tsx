@@ -7,6 +7,7 @@ import { useTaskCardLocation } from "./TaskCardLinks";
 import { TaskRunHeading } from "./TaskRunHeading";
 import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
+import { trackingChecks } from "./TaskNextStep";
 import { confirmed } from "./use-task-read";
 
 /** History retains its reply and tool output regardless of the task disclosure. */
@@ -22,11 +23,13 @@ export function TaskConversationCard({taskId, children}: {taskId: string; childr
   const location = useTaskCardLocation(task ? taskId : undefined);
   if (!location || !view || !read || !task) return <>{children}</>;
   const readOnly = !current || view.readOnly === true;
+  const lastConfirmed = read.resource.kind !== "ready" || !current && resource.kind !== "ready";
+  const active = !readOnly && !lastConfirmed && (task.status === "running" || trackingChecks(task, resource));
   return <Accordion type="single" collapsible defaultValue={task.id}>
     <AccordionItem value={task.id}>
       <div className="group/task flex min-w-0 items-start [&>h3]:min-w-0 [&>h3]:flex-1">
         <AccordionTrigger data-task-heading="" ref={location} className="min-h-11 gap-sm py-sm focus-visible:ring-inset focus-visible:ring-offset-0">
-          <TaskRunHeading title={task.title} state={task.status} lastConfirmed={read.resource.kind !== "ready" || !current && resource.kind !== "ready"} />
+          <TaskRunHeading title={task.title} state={task.status} lastConfirmed={lastConfirmed} active={active} />
         </AccordionTrigger>
         {detail && !readOnly ? <DurableTaskControls workspaceId={view.workspaceId} fleetId={view.fleetId} detail={detail}
           enabled={resource.kind === "ready" && read.resource.kind === "ready"} onChanged={read.retry} /> : null}

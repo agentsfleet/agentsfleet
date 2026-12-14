@@ -31,7 +31,7 @@ describe("shared page loading", () => {
     });
   }
 
-  it("renders the connected apps header and one loading region on first navigation", async () => {
+  it("renders the apps & tools header and one loading region on first navigation", async () => {
     const [{ default: Layout }, { default: Loading }] = await Promise.all([
       import("../app/(dashboard)/w/[workspaceId]/integrations/layout"),
       import("../app/(dashboard)/w/[workspaceId]/integrations/loading"),
@@ -39,9 +39,9 @@ describe("shared page loading", () => {
     const host = document.createElement("div");
     host.innerHTML = renderToStaticMarkup(React.createElement(Layout, null, React.createElement(Loading)));
     const page = within(host);
-    expect(page.getByRole("heading", { name: "Connected apps" })).toBeTruthy();
+    expect(page.getByRole("heading", { name: "Apps & tools" })).toBeTruthy();
     expect(page.getAllByRole("status")).toHaveLength(1);
-    expect(page.getByRole("status", { name: "Loading connected apps" }).getAttribute("aria-busy")).toBe("true");
+    expect(page.getByRole("status", { name: "Loading apps & tools" }).getAttribute("aria-busy")).toBe("true");
     expect(host.querySelector(".guffy-loader")).toBeNull();
   });
 });

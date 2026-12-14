@@ -27,7 +27,8 @@ describe("dashboard primitives", () => {
   it("preserves list semantics and accepts a compact standalone resource", () => {
     const {rerender} = render(<ul><ResourceRow icon="Key" actions="Revoke">Build key</ResourceRow></ul>);
     expect(screen.getByRole("listitem")).toHaveTextContent("Build key");
-    rerender(<ResourceRow as="div" density="compact" icon="Browser" actions="Sign out">Session</ResourceRow>);
+    rerender(<ResourceRow as="div" keepIcon density="compact" icon="Browser" actions="Sign out">Session</ResourceRow>);
+    expect(screen.getByText("Browser")).toHaveClass("flex");
     expect(screen.queryByRole("listitem")).toBeNull();
     expect(screen.getByText("Session").parentElement).toHaveTextContent("Sign out");
   });

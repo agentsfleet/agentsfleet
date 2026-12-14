@@ -61,7 +61,7 @@ function RunResourceSection({title, Icon, rows}: {title: string; Icon: typeof Us
     <details key={row.key} className="min-w-0">
       <summary onKeyDown={panOverflowLabel} className={RESOURCE_DISCLOSURE}>
         <Icon className={SUMMARY_ICON} aria-hidden="true" /><OverflowLabel className="flex-1" title={row.label}>{row.label}</OverflowLabel>
-        <span className={cn("shrink-0 whitespace-nowrap text-eyebrow font-normal leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>
+        <span data-chat-loading={row.state === "Running"} className={cn("shrink-0 whitespace-nowrap text-eyebrow font-normal leading-eyebrow", STATUS_COLOR[row.state])}>{row.state === "Last seen running" ? "Was running" : row.state}</span>
       </summary>
       {row.kind === "agent" ? <div className="space-y-md pt-md pb-lg pl-6 text-label leading-label text-muted-foreground">
         {row.state === "Last seen running" && <p>Last reported running during this run.</p>}

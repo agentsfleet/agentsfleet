@@ -156,6 +156,14 @@ describe("WorkspaceSwitcher component", () => {
     expect(screen.getByTestId("workspace-new")).toBeTruthy();
   });
 
+  it("opens Orbit in a separate tab only from the account menu", async () => {
+    await renderSwitcher();
+    const game = screen.getByRole("link", {name: /Play Orbit/});
+    expect(game.getAttribute("href")).toBe("/orbit.html");
+    expect(game.getAttribute("target")).toBe("_blank");
+    expect(game.getAttribute("rel")).toContain("noopener");
+  });
+
   it("opens the create dialog from the Create workspace item", async () => {
     const user = userEvent.setup({ delay: null });
     await renderSwitcher();

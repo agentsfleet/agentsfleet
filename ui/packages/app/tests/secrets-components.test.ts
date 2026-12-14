@@ -156,14 +156,19 @@ describe("AddSecretDialog", () => {
   });
 
   it("closes the dialog after a successful submit (onDone wiring)", async () => {
-    createSecretActionMock.mockResolvedValue({ ok: true, data: { name: "stripe" } });
+    const save = Promise.withResolvers<{ok: true; data: {name: string}}>();
+    createSecretActionMock.mockReturnValue(save.promise);
     const user = userEvent.setup();
     await renderDialog();
     await user.click(screen.getByRole("button", { name: "Add secret" }));
     await waitFor(() => expect(screen.getByLabelText(/^name$/i)).toBeTruthy());
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
     await user.type(screen.getByLabelText("Value"), "sk-test");
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add secret" }));
+    expect(screen.getByRole("button", {name: "Close"})).toHaveProperty("disabled", true);
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await act(async () => {save.resolve({ok: true, data: {name: "stripe"}});});
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(routerRefresh).toHaveBeenCalled();
   });
@@ -200,8 +205,8 @@ describe("AddSecretForm component", () => {
     await userEvent.setup().click(screen.getByRole("button", {name: "Use named fields"}));
   }
 
-  const ADD_SECRET = { name: /^add$/i } as const;
-  const ADD_FIELD = { name: /\+ add field/i } as const;
+  const ADD_SECRET = { name: /^add secret$/i } as const;
+  const ADD_FIELD = { name: "Add field" } as const;
 
   it("renders secret name, one field row, add-field, and submit", async () => {
     await renderForm();

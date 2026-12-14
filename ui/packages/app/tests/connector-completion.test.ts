@@ -24,7 +24,7 @@ describe("connector recovery hints", () => {
     const recovery = within(screen.getByRole("main", { name: "Connection could not finish" }));
     expect(recovery.getByRole("heading", { level: 1, name: "Connection could not finish" })).toBeTruthy();
     expect(recovery.getByRole("status").textContent).toBe(connectorFailureCopy("unavailable"));
-    expect(recovery.getByRole("link", { name: "Back to Connect apps" }).getAttribute("href"))
+    expect(recovery.getByRole("link", { name: "Back to Apps & tools" }).getAttribute("href"))
       .toBe("/w/ws_1/integrations");
     expect(screen.queryByText("private-vendor-detail")).toBeNull();
   });

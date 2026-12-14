@@ -20,22 +20,6 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () =
   disconnectConnectorAction: disconnectConnectorActionMock,
   startConnectAction: startConnectActionMock,
 }));
-vi.mock("@phosphor-icons/react/ssr", async (original) => {
-  const actual = await original<Record<string, unknown>>();
-  const make = (name: string) => (p: Record<string, unknown>) =>
-    React.createElement("svg", { ...p, "data-icon": name });
-  return { ...actual,
-    MagnifyingGlassIcon: make("MagnifyingGlassIcon"),
-    BriefcaseIcon: make("BriefcaseIcon"),
-    GitPullRequestIcon: make("GitPullRequestIcon"),
-    SquaresFourIcon: make("SquaresFourIcon"),
-    HashIcon: make("HashIcon"),
-    PlugsConnectedIcon: make("PlugsConnectedIcon"),
-    TicketIcon: make("TicketIcon"),
-    PlugsIcon: make("PlugsIcon"),
-  };
-});
-
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { EVENTS } from "@/lib/analytics/events";

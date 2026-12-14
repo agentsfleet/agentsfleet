@@ -18,7 +18,7 @@ export default async function ConnectorCompletionPage({ searchParams }: {
           <PageTitle id="connection-title">Connection could not finish</PageTitle>
           <CardDescription><output>{connectorFailureCopy(query.reason)}</output></CardDescription>
         </CardHeader>
-        <CardFooter><Button asChild><Link href={destination ?? "/"}>{destination ? "Back to Connect apps" : "Back to dashboard"}</Link></Button></CardFooter>
+        <CardFooter><Button asChild><Link href={destination ?? "/"}>{destination ? "Back to Apps & tools" : "Back to dashboard"}</Link></Button></CardFooter>
       </Card>
     </main>
   );

@@ -5,7 +5,7 @@ const LOADING_ROWS = 5;
 export default function Loading() {
   return (
     <Section>
-      <output className="sr-only" aria-label="Loading connected apps" aria-busy="true">Loading connected apps</output>
+      <output className="sr-only" aria-label="Loading apps &amp; tools" aria-busy="true">Loading apps &amp; tools</output>
       <DashboardPanel padding="none" className="divide-y divide-border" aria-hidden="true">
         {Array.from({ length: LOADING_ROWS }, (_, row) => (
           <div key={row} className="p-xl sm:p-5">

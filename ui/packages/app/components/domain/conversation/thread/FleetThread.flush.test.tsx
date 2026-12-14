@@ -1,4 +1,5 @@
-import React, { Profiler } from "react";
+import { shell } from "@/tests/helpers/thread-test-runtime";
+import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { summary } from "@/tests/helpers/task-reads";
@@ -10,74 +11,6 @@ import * as activity from "@/lib/turns/fleet-activity";
 import * as messageRenderers from "../../activity/messages/fleetMessageRenderers";
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
 import { postSteer } from "@/lib/api/fleet-steer";
-
-// The thread shell under a streamed reply, through the real runtime: every
-// flush hands the thread a new turn array, and the counters below say who
-// rendered because of it.
-const shell = vi.hoisted(() => ({
-  user: "user_flush",
-  viewportRenders: 0,
-  composerCommits: 0,
-  adapters: [] as unknown[],
-  stream: vi.fn(),
-  listApprovals: vi.fn(),
-  answerApproval: vi.fn(),
-}));
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn() }),
-  usePathname: () => "/w/ws_flush/fleets/fleet_flush",
-}));
-vi.mock("@/lib/auth/client", () => ({
-  useCurrentUser: () => ({ isLoaded: true, isSignedIn: true, userId: shell.user, emailAddress: null, hasImage: false }),
-}));
-vi.mock("@/lib/api/fleet-steer", () => ({ postSteer: vi.fn() }));
-vi.mock("@/lib/actions/fleet-approvals", () => ({listApprovalsAction: shell.listApprovals, answerApprovalAction: shell.answerApproval}));
-vi.mock("@/app/(dashboard)/w/[workspaceId]/fleets/actions", () => ({}));
-
-// The runtime is handed its adapter once per thread render.
-vi.mock("@assistant-ui/react", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@assistant-ui/react")>();
-  return {
-    ...actual,
-    useExternalStoreRuntime: (adapter: Parameters<typeof actual.useExternalStoreRuntime>[0]) => {
-      shell.adapters.push(adapter);
-      return actual.useExternalStoreRuntime(adapter);
-    },
-  };
-});
-
-// The viewport is memoised; a memo with the same props gate in front of it
-// counts exactly the renders that get through to it, one commit each.
-vi.mock("@/components/domain/conversation/thread/FleetThreadViewport", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/components/domain/conversation/thread/FleetThreadViewport")>();
-  const Counted = React.memo(function Counted(props: React.ComponentProps<typeof actual.FleetThreadViewport>) {
-    React.useLayoutEffect(() => {
-      shell.viewportRenders += 1;
-    });
-    return <actual.FleetThreadViewport {...props} />;
-  });
-  return { ...actual, FleetThreadViewport: Counted };
-});
-
-// A commit anywhere in the composer's subtree — its own subscriptions or its
-// parent's render — reaches this profiler.
-vi.mock("@/components/domain/conversation/composer/SteerComposer", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/components/domain/conversation/composer/SteerComposer")>();
-  return {
-    ...actual,
-    SteerComposer: (props: React.ComponentProps<typeof actual.SteerComposer>) => (
-      <Profiler id="composer" onRender={() => { shell.composerCommits += 1; }}>
-        <actual.SteerComposer {...props} />
-      </Profiler>
-    ),
-  };
-});
-
-vi.mock("@/components/domain/conversation/stream/useFleetTurnStream", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/components/domain/conversation/stream/useFleetTurnStream")>();
-  return { ...actual, useFleetTurnStream: shell.stream };
-});
 
 import { FleetThread } from "./FleetThread";
 import { CONNECTION_STATUS, convertTurn } from "../stream/useFleetTurnStream";
@@ -156,7 +89,14 @@ it("uses the chat composer for the question and restores its draft after a refus
     const input = await screen.findByRole("textbox", {name: "Reply to the fleet’s question…"});
     expect(screen.getByRole("region", {name: "Question for you"}).textContent).toContain(gate.proposed_action);
     expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name:"Ask for details"}));
+    await waitFor(() => expect(input).toHaveProperty("value", "Could you explain the options and trade-offs?"));
+    expect(shell.answerApproval).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name:"My preference…"}));
+    await waitFor(() => expect(input).toHaveProperty("value", "My preference is "));
+    expect(shell.answerApproval).not.toHaveBeenCalled();
     fireEvent.change(input, {target: {value: "Blue"}});
+    expect(screen.queryByRole("button", {name:"Ask for details"})).toBeNull();
     fireEvent.click(screen.getByRole("button", {name: "Send"}));
     await waitFor(() => expect(input).toHaveProperty("value", "Blue"));
     expect(await screen.findByRole("alert")).toBeTruthy();

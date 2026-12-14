@@ -1,3 +1,4 @@
+import { createReadStream } from "node:fs";
 import { execFile } from "node:child_process";
 import http from "node:http";
 import path from "node:path";
@@ -26,12 +27,22 @@ export const test = base.extend<object, {chatProbe: string}>({
     const css = await applicationCss(appRoot);
     // The New fleet scenario's fleets, by id, with the first message that made each. A page load starts with none.
     const created = new Map<string, {name: string; message: string}>();
+    const gameAssets = new Map([
+      ["/orbit.html", "text/html"], ["/orbit.js", "text/javascript"], ["/orbit-court.js", "text/javascript"], ["/orbit.css", "text/css"],
+    ]);
     const server = http.createServer((request, response) => {
       const url = new URL(request.url ?? "/", "http://localhost");
       const source = new URL(request.headers.referer ?? "http://localhost");
       const json = (body: unknown, status = 200) => {response.writeHead(status, {"content-type": "application/json"}); response.end(JSON.stringify(body));};
       const child = FLEET_CHILD.exec(url.pathname);
-      if (url.pathname === FLEET_LIST && request.method === "POST") {
+      const gameAsset = gameAssets.get(url.pathname);
+      if (gameAsset) {
+        response.writeHead(200, {"content-type": gameAsset + "; charset=utf-8"});
+        createReadStream(path.join(appRoot, "public", url.pathname)).pipe(response);
+      } else if (url.pathname === "/guffy.webp" || url.pathname === "/guffy-flight.webp") {
+        response.writeHead(200, {"content-type": "image/webp"});
+        createReadStream(path.join(appRoot, "public", url.pathname)).pipe(response);
+      } else if (url.pathname === FLEET_LIST && request.method === "POST") {
         // A first message makes the scenario's fleet; a repeat of one operation answers the same fleet.
         let body = "";
         request.on("data", chunk => {body += String(chunk);});

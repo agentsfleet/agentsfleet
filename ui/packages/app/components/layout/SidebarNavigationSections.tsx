@@ -77,7 +77,7 @@ function NavItem({
 }) {
   const content = (
     <>
-      <Icon size={20} weight={active ? "bold" : "regular"} className="shrink-0" aria-hidden="true" />
+      <Icon size={20} weight={active ? "bold" : "regular"} className={cn("shrink-0", create && "rotate-45")} aria-hidden="true" />
       {collapsed ? null : <span className={overlay ? undefined : "hidden md:inline"}>{label}</span>}
     </>
   );
@@ -85,7 +85,7 @@ function NavItem({
     "aria-label": label,
     appearance: "rail" as const,
     tone: create ? "accent" as const : undefined,
-    className: cn(!overlay && "w-11 justify-center px-0 md:w-full", !collapsed && "md:justify-start md:px-lg", create && "mb-md"),
+    className: cn(!overlay && "w-11 justify-center px-0 md:w-full", !collapsed && "md:justify-start md:px-lg", create && "mb-md rounded-md border border-pulse/20 bg-gradient-to-r from-pulse/10 text-pulse before:hidden"),
     onClick,
   };
   const item = external

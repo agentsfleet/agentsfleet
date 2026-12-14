@@ -36,7 +36,7 @@ test.describe("Security API keys", () => {
     // Mint. The dialog submit is just "Create"; the trigger keeps the noun.
     await page.getByRole("button", { name: "Create API key", exact: true }).click();
     await page.getByLabel(/^name$/i).fill(name);
-    await page.getByRole("dialog").getByRole("button", { name: /^create$/i }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^create API key$/i }).click();
 
     // Reveal exactly once — the raw value starts with the tenant key prefix.
     const field = page.getByLabel(/api key value/i);

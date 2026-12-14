@@ -2,9 +2,9 @@
 
 import {
   Button, DashboardPanel, DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuTrigger, ResourceRow, Section, SectionHeader,
+  DropdownMenuTrigger, ProviderMark, ResourceRow, Section, SectionHeader,
 } from "@agentsfleet/design-system";
-import { CpuIcon, DotsThreeIcon, KeyIcon } from "@phosphor-icons/react/ssr";
+import { DotsThreeIcon, KeyIcon } from "@phosphor-icons/react/ssr";
 import { providerLabel } from "@/lib/api/model-library-types";
 import type { TenantModelEntry, TenantPlatformDefault } from "@/lib/types";
 
@@ -33,11 +33,9 @@ export function ModelsRegistryView({
 }: Props) {
   return (
     <Section className="gap-3xl">
-      <DashboardPanel aria-label="Platform default" className="flex flex-wrap items-center gap-xl summary:p-2xl">
-        <div className="flex min-w-0 basis-full flex-col gap-xl summary:flex-1 summary:basis-auto summary:flex-row summary:items-center">
-          <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-            <CpuIcon size={16} className="inline-block align-middle" />
-          </span>
+      <DashboardPanel aria-label="Platform default" data-model-active={isDefaultLive} className="flex flex-wrap items-center gap-xl summary:p-2xl">
+        <div className="flex min-w-0 basis-full items-center gap-xl summary:flex-1 summary:basis-auto">
+          <ProviderMark provider="platform" />
           <div className="min-w-0 flex-1">
             <h2 className="text-label font-semibold">Platform default</h2>
             <p className="mt-sm text-description text-muted-foreground">
@@ -72,7 +70,7 @@ export function ModelsRegistryView({
 }
 
 function Active() {
-  return <span className="inline-flex items-center gap-md text-label font-title text-success">
+  return <span className="inline-flex items-center gap-md rounded-full bg-pulse/15 px-lg py-1.5 text-label font-title text-success">
     <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />Active
   </span>;
 }
@@ -81,7 +79,7 @@ function ModelRow({entry, workspaceName, actions}: {entry: TenantModelEntry; wor
   const workspaceId = entry.workspace_id;
   const switchHint = !workspaceId ? "The credential workspace is unavailable" : !entry.has_key ? "A provider key is required" : undefined;
   return (
-    <ResourceRow aria-label={entry.model_id} icon={<CpuIcon size={16} />} actions={<>
+    <ResourceRow keepIcon aria-label={entry.model_id} data-model-active={entry.active} icon={<ProviderMark provider={entry.provider ?? ""} model={entry.model_id} />} actions={<>
       {entry.active ? <Active /> : (
         <Button variant="outline" aria-label={`Make active: ${entry.model_id}`} title={switchHint}
           disabled={actions.pending || !workspaceId || !entry.has_key}
@@ -99,10 +97,10 @@ function ModelRow({entry, workspaceName, actions}: {entry: TenantModelEntry; wor
         </DropdownMenuContent>
       </DropdownMenu>
     </>}>
-        <p title={entry.model_id} className="break-words text-label font-medium">{entry.display_name ?? entry.model_id}</p>
+        <p title={entry.model_id} className="break-words text-label font-semibold">{entry.display_name ?? entry.model_id}</p>
         <p className="mt-sm text-label text-muted-foreground">{entry.provider ? providerLabel(entry.provider) : "Unknown provider"}</p>
-        <p className="mt-md flex items-center gap-md text-eyebrow text-text-dim">
-          <KeyIcon size={14} aria-hidden="true" />
+        <p className="mt-md flex items-center gap-md text-eyebrow text-muted-foreground">
+          <KeyIcon className="shrink-0" size={14} aria-hidden="true" />
           <span className="break-words">{entry.has_key ? entry.secret_ref : "Key required"} · {workspaceName}</span>
         </p>
     </ResourceRow>

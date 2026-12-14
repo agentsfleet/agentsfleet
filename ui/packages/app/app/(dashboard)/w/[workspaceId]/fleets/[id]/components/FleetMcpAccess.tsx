@@ -12,5 +12,5 @@ export async function FleetMcpAccess({workspace}: {workspace: string}) {
   if (!enabled.length) return <FleetListSections />;
   return <FleetListSections mcpAccess={<div className="space-y-sm"><ul aria-label="Workspace MCP connections">{enabled.map(server =>
     <li key={server.id} className="flex items-center justify-between gap-sm py-xs text-label"><span>{server.display_name}</span><small>MCP</small></li>)}</ul>
-    <Link className="text-label text-pulse hover:underline" href={workspacePath(workspace,"integrations")}>Manage connected apps</Link></div>} />;
+    <Link className="text-label text-pulse hover:underline" href={workspacePath(workspace,"integrations")}>Manage in Apps &amp; tools</Link></div>} />;
 }

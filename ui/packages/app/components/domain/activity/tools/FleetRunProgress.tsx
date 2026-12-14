@@ -15,9 +15,9 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
   const {plan, agents} = progress;
   return <>
     {plan && (!indices || indices.includes(progress.planIndex)) ? <section aria-label="Plan" className={AREA}>
-      <details className="group"><summary className={PROGRESS_DISCLOSURE}>
+      <details data-run-plan className="group"><summary className={PROGRESS_DISCLOSURE}>
         <ListBulletsIcon aria-hidden="true" size={16} /><span>Plan</span>
-        <span aria-live="polite" className="ml-auto text-eyebrow tabular-nums">
+        <span aria-live="polite" data-chat-loading={running && plan.steps.some(step => step.status === "in_progress")} className="ml-auto text-eyebrow tabular-nums">
           {plan.steps.filter(step => step.status === "completed").length}/{plan.steps.length} complete
         </span>
         <CaretDownIcon size={16} aria-hidden="true" className="group-open:rotate-180" />
@@ -29,7 +29,7 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
         {agents.map(({id, state, assignment, report, assignmentCallId, reportCallId}) => <li key={id} className="min-w-0">
           <div className={HEADER}>
             <span className="inline-flex items-center gap-md font-semibold text-muted-foreground"><UsersIcon size={16} className="shrink-0 text-primary" aria-hidden="true" />Subagent {id}</span>
-            <span aria-live="polite" className={`shrink-0 text-eyebrow ${state === "running" && !running ? "text-muted-foreground" : SUBAGENT_TONE[state]}`}>
+            <span aria-live="polite" data-chat-loading={running && state === "running"} className={`shrink-0 text-eyebrow ${state === "running" && !running ? "text-muted-foreground" : SUBAGENT_TONE[state]}`}>
               {state === "running" && !running ? "Outcome unavailable" : SUBAGENT_STATE_LABEL[state]}
             </span>
           </div>

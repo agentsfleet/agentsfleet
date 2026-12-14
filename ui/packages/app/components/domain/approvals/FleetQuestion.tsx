@@ -41,8 +41,8 @@ export function FleetQuestion({gate, bind, onStart, onResolved}: {
 
   return <div className="space-y-sm py-sm text-body-sm" data-approval-gate={gate.gate_id}>
     <p className="whitespace-pre-wrap wrap-anywhere">{gate.proposed_action}</p>
-    <output className="block text-label text-muted-foreground">
-      {decision.pending ? "Sending answer…" : bind ? "Reply in chat." : "Open the conversation to reply."}
+    <output data-chat-loading={decision.pending} className="block text-label text-muted-foreground">
+      {decision.checking ? "Checking status…" : decision.pending ? "Sending answer…" : bind ? "Reply in chat." : "Open the conversation to reply."}
     </output>
     {inputError || decision.error ? <Alert variant="destructive">{inputError || decision.error}</Alert> : null}
     {decision.locked ? <Button type="button" size="sm" variant="ghost" disabled={decision.pending}

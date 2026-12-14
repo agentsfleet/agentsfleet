@@ -7,6 +7,7 @@ import { z } from "zod";
 import {
   Button,
   CopyButton,
+  CreationHeader,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -24,7 +25,7 @@ import {
   Input,
   Spinner,
 } from "@agentsfleet/design-system";
-import { InfoIcon, PlusIcon } from "@phosphor-icons/react/ssr";
+import { InfoIcon, KeyIcon, PlusIcon } from "@phosphor-icons/react/ssr";
 import { type CreatedApiKey } from "@/lib/api/api_keys";
 import { KEY_NAME_REGEX } from "@/lib/api/api-keys-types";
 import { presentErrorString } from "@/lib/errors";
@@ -86,7 +87,7 @@ export default function CreateApiKeyDialog({ onCreated }: { onCreated: () => voi
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button type="button" size="sm">
-          <PlusIcon size={16} />
+          <PlusIcon size={16} aria-hidden="true" />
           Create API key
         </Button>
       </DialogTrigger>
@@ -99,12 +100,9 @@ export default function CreateApiKeyDialog({ onCreated }: { onCreated: () => voi
           <RevealPanel keyValue={created.key} onClose={() => handleOpenChange(false)} />
         ) : (
           <>
-            <DialogHeader>
-              <DialogTitle>Create API key</DialogTitle>
-              <DialogDescription>
-                Name it so you can find it later.
-              </DialogDescription>
-            </DialogHeader>
+            <CreationHeader title="Create API key" icon={<KeyIcon size={18} />}>
+              Give a tool access to your account. You’ll see the key once.
+            </CreationHeader>
             <Form {...form}>
               <form onSubmit={(e) => { void form.handleSubmit(onSubmit)(e); }}>
                 <div className="space-y-4">
@@ -115,14 +113,14 @@ export default function CreateApiKeyDialog({ onCreated }: { onCreated: () => voi
                       <FormItem>
                         <FormLabel>Name</FormLabel>
                         <FormControl>
-                          <Input placeholder="ci-runner" autoComplete="off" {...field} />
+                          <Input placeholder="release-checks" autoComplete="off" {...field} />
                         </FormControl>
-                        <FormDescription>Name must be unique across your account.</FormDescription>
+                        <FormDescription>Use a unique name. Letters, numbers, hyphens and underscores only.</FormDescription>
                         <FormMessage />
                       </FormItem>
                     )}
                   />
-                  {apiError ? <p className="text-sm text-destructive">{apiError}</p> : null}
+                  {apiError ? <p role="alert" className="text-sm text-destructive">{apiError}</p> : null}
                 </div>
                 <DialogFooter>
                   <Button
@@ -135,7 +133,7 @@ export default function CreateApiKeyDialog({ onCreated }: { onCreated: () => voi
                   </Button>
                   <Button type="submit" disabled={pending}>
                     {pending ? <Spinner size="sm" srLabel="Creating" /> : null}
-                    Create
+                    Create API key
                   </Button>
                 </DialogFooter>
               </form>
@@ -162,7 +160,7 @@ function RevealPanel({ keyValue, onClose }: { keyValue: string; onClose: () => v
       </DialogHeader>
       {/* ph-no-capture keeps the one-time raw key out of PostHog autocapture and
           session replay, even if input masking is relaxed project-side later. */}
-      <div className="space-y-3 ph-no-capture">
+      <div className="space-y-3 ph-no-capture ph-no-record">
         {/* The copy sits ON the field. This key is shown once and cannot be
             recovered, so a silent clipboard failure would cost the user the key —
             CopyButton reports one rather than swallowing it. */}

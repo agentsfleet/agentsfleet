@@ -7,7 +7,7 @@ import { Button } from "@agentsfleet/design-system";
 import { durableTaskActivityLabel, latestDurableTaskActivity } from "@/lib/task-activity";
 import { workActivity } from "../conversation/summary/WorkActivity";
 import { useFleetDurableTaskView } from "./FleetTaskProvider";
-import { DurableTaskNextStep } from "./TaskNextStep";
+import { DurableTaskNextStep, trackingChecks } from "./TaskNextStep";
 import { DurableTaskRepositoryProgress } from "./TaskRepositoryProgress";
 import { DurableTaskStatements } from "./TaskStatements";
 import { confirmed } from "./use-task-read";
@@ -21,9 +21,11 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
   const view = useFleetDurableTaskView();
   const turns = view?.turns;
   const archived = view?.readOnly === true;
+  const tracking = !archived && !readOnly && view?.read?.resource.kind === "ready"
+    && trackingChecks(task, resource);
   const latest = useMemo(() => turns ? latestDurableTaskActivity(workActivity(turns, task.id)).at(-1) : undefined, [turns, task.id]);
   const evidence = detail && <div className="space-y-sm">
-      <DurableTaskRepositoryProgress detail={detail} />
+      <DurableTaskRepositoryProgress detail={detail} tracking={tracking} />
       <dl className="space-y-xs text-eyebrow text-muted-foreground">
         <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs}</dd></div>
         <div className="flex flex-wrap gap-x-md"><dt>Recovery point</dt><dd>{detail.context.checkpoint_id ? "Saved" : "None saved"}</dd></div>
@@ -35,7 +37,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
       <output className="block">{detail ? "Couldn’t refresh task details. Last confirmed details are shown." : "Couldn’t load task details."}</output>
       <Button variant="ghost" size="compact" onClick={retry}>Reload details</Button>
     </div> : null}
-    <DurableTaskNextStep task={task} resource={resource} archived={archived} />
+    <DurableTaskNextStep task={task} resource={resource} archived={archived} tracking={tracking} />
     {detail ? <>
       <details className="min-w-0">
         <summary className={DISCLOSURE}>Goal and checks</summary>

@@ -4,9 +4,9 @@ export const CONNECTOR_RETURN_COOKIE = "connector_return_";
 export const CONNECTOR_COMPLETION_PATH = "/connectors/complete";
 export const CONNECTOR_FAILURE_COPY = {
   denied: "Authorization was cancelled. You can start a new connection when you are ready.",
-  session: "Your session expired. Sign in, then start a new connection from Connect apps.",
-  expired: "This connection attempt expired or was already used. Start a new connection from Connect apps.",
-  unavailable: "We could not finish the connection. Check its status in Connect apps, then try again if needed.",
+  session: "Your session expired. Sign in, then start a new connection from Apps & tools.",
+  expired: "This connection attempt expired or was already used. Start a new connection from Apps & tools.",
+  unavailable: "We could not finish the connection. Check its status in Apps & tools, then try again if needed.",
 } as const;
 
 const RETURN_PATH_PATTERN = /^\/w\/[a-zA-Z0-9_-]{1,128}\/integrations$/;

@@ -14,6 +14,9 @@ describe("the login callback page", () => {
       const html = await callbackPage(status).text();
       expect(html).toContain(`d="${BRAND_MARK_PATH}"`);
       expect(html).toContain(`class="status ${status}"`);
+      expect(html.includes('class="flight"')).toBe(status === PAGE_STATUS.success);
+      expect(html).toContain("prefers-reduced-motion: no-preference");
+      expect(html).not.toMatch(/<(form|button|input)\b/);
       expect(html).toMatch(/<h1>[^<]+<\/h1>/);
       expect(html).not.toMatch(/<(img|link|script)\b/);
       expect(html).not.toMatch(/\b(src|href)=/);

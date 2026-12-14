@@ -41,6 +41,10 @@ export function visualCatalogueModel() {
 export function visualModels(sample: TenantModelEntryPageResult): TenantModelEntryPageResult {
   const model = sample.models[0];
   return !visualParity() || !model ? sample : {...sample,
-    models: [{...model, model_id: "gpt-4.1", display_name: "GPT-4.1", provider: "openai", secret_ref: "OpenAI workspace", active: false}],
+    models: [{...model, model_id: "gpt-4.1", display_name: "GPT-4.1", provider: "openai", secret_ref: "OpenAI workspace", active: false},
+      {...model, id: "0199a801-1000-7000-8000-000000000022", model_id: "claude-sonnet", display_name: "Claude Sonnet", provider: "anthropic", secret_ref: "Anthropic releases", active: false},
+      {...model, id: "0199a801-1000-7000-8000-000000000023", model_id: "qwen/qwen4-35b-a3b", display_name: "Qwen4 35B A3B", provider: "blazeinfer", secret_ref: "BlazeInfer workspace", active: false},
+      {...model, id: "0199a801-1000-7000-8000-000000000024", model_id: "deepseek-v3", display_name: "DeepSeek V3", provider: "openrouter", secret_ref: "OpenRouter workspace", active: false},
+      {...model, id: "0199a801-1000-7000-8000-000000000025", model_id: "minimax-m3p1-flash", display_name: "MiniMax M3.1 Flash", provider: "fireworks", secret_ref: "Fireworks workspace", active: false}],
   };
 }

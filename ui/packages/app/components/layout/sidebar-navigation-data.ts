@@ -1,5 +1,6 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
-import { NotePencilIcon, KeyIcon, PlugsConnectedIcon } from "@phosphor-icons/react/ssr";
+import { NavigationArrowIcon, KeyIcon } from "@phosphor-icons/react/ssr";
+import { AppsIcon } from "./AppsIcon";
 import { workspacePath } from "@/lib/workspace-routes";
 
 export type NavEntry = {
@@ -16,9 +17,9 @@ export const NAV_SURFACE = "app_sidebar";
 export const NAV_ICON_SIZE = 16;
 
 export const PRIMARY_NAV: NavEntry[] = [
-  { label: "New fleet", path: "fleets/new", icon: NotePencilIcon, workspaceScoped: true },
+  { label: "New fleet", path: "fleets/new", icon: NavigationArrowIcon, workspaceScoped: true },
   { label: "Secrets", path: "secrets", icon: KeyIcon, workspaceScoped: true },
-  { label: "Connected apps", path: "integrations", icon: PlugsConnectedIcon, workspaceScoped: true },
+  { label: "Apps & tools", path: "integrations", icon: AppsIcon, workspaceScoped: true },
 ];
 
 export function resolveHref(entry: NavEntry, workspaceId: string | null): string {

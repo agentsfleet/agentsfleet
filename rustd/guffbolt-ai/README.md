@@ -1,8 +1,9 @@
 # guffbolt-ai
 
-`guffbolt-ai` defines what a model receives and what it streams back. A `Request` carries the messages and tool descriptions. A stream returns `Chunk`s with text, tool calls, usage, and the end of the reply.
+`guffbolt-ai` connects a Rust application to a model provider. A `Request` carries messages and tool descriptions. The model streams back `Chunk`s with text, tool calls, usage, and the end of the reply.
 
-`Model` is the interface for sending a request and measuring its input. `guffbolt` uses it to run a conversation.
+The default build gives you the shared types and the `Model` trait for sending a request and measuring its input.
+To run tools and return their results to the model, use [`guffbolt`](../guffbolt/README.md).
 
 ## Connect a provider
 
@@ -57,6 +58,12 @@ Billing uses the provider's reported usage.
 
 ## Features
 
-The default build contains the model types and trait. `wire` adds `Route` and `Connected` for sending requests. `reqwest` adds the default transport and the provider builders. `all` enables every provider. `test-util` supplies a local provider fixture that serves HTTPS.
+| Cargo feature | What it adds |
+| --- | --- |
+| `wire` | `Route` and `Connected` for sending requests with your own transport |
+| `reqwest` | The default transport, `Models` and the provider builders |
+| `all` | Every provider in the table above |
+| `log-filter` | `log_filter(level)` to suppress request and reply traces from `rig` |
+| `test-util` | A local HTTPS provider for tests |
 
 [Send and stream a prompt with `guffbolt`](../guffbolt/GUIDE.md#quick-start)

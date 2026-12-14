@@ -55,7 +55,7 @@ export function FleetToolOutput({ scope, turnId, callId, name, outcome, embedded
 }
 
 function ReadBody({ read, name, outcome, embedded }: { read: ToolCallRead | null; name: string; outcome: ToolResult | undefined; embedded: boolean }) {
-  if (read === null) return <Spinner className={`${NOTE_CLASS} gap-xs`} label={LOADING_LABEL} aria-busy={false} />;
+  if (read === null) return <Spinner className={`${NOTE_CLASS} gap-xs`} label={<span data-chat-loading="true">{LOADING_LABEL}</span>} aria-busy={false} />;
   if (read.kind === TOOL_CALL_READ.FULL) return <FullCall call={read.call} name={name} embedded={embedded} />;
   return (
     <>
