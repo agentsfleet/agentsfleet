@@ -42,12 +42,8 @@ case "$ref" in
   */agentsfleet-admin/platform_admin_workspace_id)
     printf '%s\n' "${OP_WORKSPACE_ID:-0190f5a2-4b2d-7c11-8d5e-2a5f31d98210}"
     ;;
-  */openrouter/credential)
-    # The OpenRouter key lives in item `openrouter-api-token`; no `openrouter` item exists.
-    exit 1
-    ;;
-  */anthropic/credential)
-    # The Anthropic key lives in item `agentsfleet-anthropic-api-token`; no `anthropic` item exists.
+  */openrouter/credential | */anthropic/credential)
+    # These keys live in `openrouter-api-token` and `agentsfleet-anthropic-api-token`.
     exit 1
     ;;
   *)

@@ -117,7 +117,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ```
 5. Mint a fresh Clerk-managed `ak_` priming key with `agentsfleet api-keys create --name platform-priming --json`. Write the updated `agentsfleet-admin` JSON (`api-key` field) to a `0600` `<TEMPLATE_FILE>`, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
 
-### 4. Seed model catalogue, sync all 17 vault bags, select default model
+### 4. Seed model catalogue, sync all 18 vault bags, select default model
 1. Apply the curated model catalogue:
    ```bash
    ACTION=apply ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_MODEL_CATALOGUE_WRITES=1 \
@@ -127,7 +127,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ✅ model.platform_models has <varies> currently priced row(s) in env: <ENV>
    ✅ model-catalogue apply complete (env: <ENV>)
    ```
-2. Sync all 17 admin workspace vault bags in one command (connector apps, `smtp-relay`, `memory-openai`, `posthog-analytics`, `approval-signing`, `typesafe`, `cloudflare-r2`, `parallel`, `exa`, `blazeinfer`, `openrouter`):
+2. Sync all 18 admin workspace vault bags in one command (connector apps, `smtp-relay`, `memory-openai`, `posthog-analytics`, `approval-signing`, `typesafe`, `cloudflare-r2`, `parallel`, `exa`, `blazeinfer`, `openrouter`, `anthropic`):
    ```bash
    ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
      ./playbooks/lib/platform_secret_sync.sh all
