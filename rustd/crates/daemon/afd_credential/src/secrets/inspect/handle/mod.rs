@@ -19,8 +19,6 @@ pub(super) struct Handle<'a> {
     #[serde(borrow)]
     refresh_token: Option<&'a RawValue>,
     #[serde(borrow)]
-    team_id: Option<&'a RawValue>,
-    #[serde(borrow)]
     bot_token: Option<&'a RawValue>,
     #[serde(borrow)]
     webhook_secret: Option<&'a RawValue>,
@@ -33,21 +31,14 @@ impl Handle<'_> {
     }
 
     pub(super) fn connection_id(&self) -> Option<String> {
-        if self.integration().as_deref() == Some(crate::secrets::connector::SLACK_INTEGRATION) {
-            return self
-                .team_id
-                .and_then(|raw| serde_json::from_str::<String>(raw.get()).ok())
-                .filter(|id| !id.is_empty());
-        }
         github::installation(&self.metadata()).map(|id| id.to_string())
     }
 
+    pub(super) fn slack_usable(&self, team_id: Option<&str>) -> bool {
+        team_id.is_some_and(|id| !id.is_empty()) && nonempty_secret(self.bot_token)
+    }
+
     pub(super) fn usable(&self, name: &str, supply: Supply, exchange: Option<Exchange>) -> bool {
-        if self.integration().as_deref() == Some(crate::secrets::connector::SLACK_INTEGRATION) {
-            return name == crate::secrets::connector::SLACK_INTEGRATION
-                && self.connection_id().is_some()
-                && nonempty_secret(self.bot_token);
-        }
         if supply != Supply::Inline && self.integration().as_deref() != Some(name) {
             return false;
         }

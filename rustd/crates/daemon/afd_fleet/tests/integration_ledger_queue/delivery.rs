@@ -17,9 +17,9 @@ use crate::{seed::seeded_parts, support::Fixtures};
 const FAIL_DELIVERY: &str = "CREATE FUNCTION fleet.refuse_delivery() RETURNS trigger \
     LANGUAGE plpgsql AS $$ BEGIN \
       RAISE EXCEPTION 'injected delivery failure'; END $$; \
-    CREATE TRIGGER refuse_delivery BEFORE UPDATE OF run_fence ON loops.inbox \
+    CREATE TRIGGER refuse_delivery BEFORE UPDATE OF run_fence ON loops.active_turns \
     FOR EACH ROW EXECUTE FUNCTION fleet.refuse_delivery()";
-const RESTORE_DELIVERY: &str = "DROP TRIGGER refuse_delivery ON loops.inbox; \
+const RESTORE_DELIVERY: &str = "DROP TRIGGER refuse_delivery ON loops.active_turns; \
     DROP FUNCTION fleet.refuse_delivery()";
 
 // Value: protects=atomic delivery; fails_when=a stamp fault leaves a moved fence,
@@ -122,8 +122,8 @@ async fn first_delivery_finishes_while_a_producer_holds_the_fleet_budget_lock() 
 
 async fn delivery_state(fixtures: &Fixtures, event: &Uuid7) -> (i64, bool) {
     sqlx::query_as(
-        "SELECT (SELECT count(*) FROM loops.inbox WHERE id=$1 AND opened_at IS NOT NULL), \
-        run_fence IS NOT NULL FROM loops.inbox WHERE id=$1",
+        "SELECT (SELECT count(*) FROM loops.active_turns WHERE id=$1 AND opened_at IS NOT NULL), \
+        run_fence IS NOT NULL FROM loops.active_turns WHERE id=$1",
     )
     .bind(event)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("observer"))

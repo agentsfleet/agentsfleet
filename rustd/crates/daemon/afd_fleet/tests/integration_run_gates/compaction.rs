@@ -71,7 +71,7 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
         .await
         .expect("a connection");
     let seq_95: i64 = sqlx::query_scalar(
-        "SELECT sequence FROM loops.messages \
+        "SELECT sequence FROM loops.done_turns \
          WHERE fleet_id = $1 AND request_json->>'message' = 'turn-95'",
     )
     .bind(chat.fleet())

@@ -161,7 +161,7 @@ A successful callback saves both records on one database connection.
 | Record | Holds | Used for |
 |---|---|---|
 | Workspace vault entry `github` | The installation ID | Creating tokens for GitHub calls |
-| `connector.installs` row | The workspace for `installation_id`, with no secret | Routing incoming events |
+| `connector.installs` row | The workspace for `installation_id` and public `metadata` (display labels, routing fields), with no secret | Routing incoming events and rendering connector cards without placing public strings in `vault.secrets` |
 
 **Disconnect** leaves the App and its repository permissions in place on GitHub.
 After a database rebuild, select **Connect** to restore the workspace link.
@@ -200,7 +200,7 @@ See [which messages can join a live run](data_flow.md#reports-and-folded-message
 | Workspace connection | Installation-to-workspace routing and the token handle |
 | Fleet trigger (`app_event` row) | The repositories and events one fleet wants |
 | Integration grant | Whether that fleet may call GitHub at all |
-| Queued turn (`loops.inbox`) | One queued turn per matching fleet per delivery |
+| Queued turn (`loops.active_turns`) | One queued turn per matching fleet per delivery |
 
 When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
 The daemon checks the fleet's approved grant and requests an [installation token](runner_execution.md#credentials) limited to the approved repositories.
@@ -291,7 +291,7 @@ The callback checks workspace access, verifies the person who started sign-in an
 The daemon exchanges the code for access to the provider's registered MCP resource.
 One database transaction encrypts the grant in the workspace vault and registers the server.
 
-The MCP record references the vault entry by name.
+The MCP record references the vault entry by name and owns the resource endpoint URL. The vault entry stores only token fields (`access_token`, optional `refresh_token`, timestamps) and never public routing strings.
 A workspace member enables the connection for fleets.
 
 Before renewing an expired grant, each replica locks the vault entry and checks the expiry again.

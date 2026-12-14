@@ -212,10 +212,9 @@ async fn connect_restores_an_existing_installation() {
         Some(installation.as_str()),
         "the handle names the installation the broker mints from: {grant}"
     );
-    assert_eq!(
-        grant.get(HANDLE_LABEL).and_then(Value::as_str),
-        Some(ACCOUNT),
-        "the account is what a person sees the connection called: {grant}"
+    assert!(
+        grant.get(HANDLE_LABEL).is_none(),
+        "public account label lives in connector.installs.metadata, not vault.secrets: {grant}"
     );
     assert!(
         !grant.to_string().contains(USER_TOKEN),
@@ -225,6 +224,25 @@ async fn connect_restores_an_existing_installation() {
         fixture.routed_to(PROVIDER, &installation).await,
         vec![fixture.workspace.as_str().to_owned()],
         "the App ingress resolves this installation to the workspace"
+    );
+    let status_res = crate::harness::send(
+        &router,
+        http::Method::GET,
+        &format!(
+            "/v1/workspaces/{}/connectors/{}",
+            fixture.workspace,
+            PROVIDER.id()
+        ),
+        Some(&fixture.token),
+        "",
+    )
+    .await;
+    assert_eq!(status_res.status(), StatusCode::OK);
+    let status_doc = json_body(status_res).await;
+    assert_eq!(
+        status_doc.get("label").and_then(Value::as_str),
+        Some(ACCOUNT),
+        "the account is what a person sees the connection called: {status_doc}"
     );
 
     provider.close();

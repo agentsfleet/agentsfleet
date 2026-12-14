@@ -34,10 +34,10 @@ Use the table name without its schema for `<table>` below.
 
 | Object | Name | Example |
 |---|---|---|
-| Foreign key | `fk_<table>_<column>` | `fk_inbox_thread_id` |
+| Foreign key | `fk_<table>_<column>` | `fk_active_turns_thread_id` |
 | Composite foreign key | `fk_<table>_<first column>_scope` | `fk_task_items_task_id_scope` |
-| Unique | `uq_<table>_<columns>` | `uq_inbox_thread_id_producer_producer_key` |
-| Index | `idx_<table>_<columns>` | `idx_messages_fleet_id_created_at_id` |
+| Unique | `uq_<table>_<columns>` | `uq_active_turns_thread_id_producer_producer_key` |
+| Index | `idx_<table>_<columns>` | `idx_done_turns_fleet_id_created_at_id` |
 | Partial index | `idx_<table>_<columns>_<state>` | `idx_threads_ready_schedule` |
 | Check | `ck_<table>_<rule>` | `ck_runners_owner` |
 | Trigger | `trg_<table>_<what>` | `trg_history_refuse_update` |
@@ -78,7 +78,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 |---|---|
 | `identity` | Accounts, people, workspaces, memberships, invites (API keys and CLI sessions live in Clerk) |
 | `fleet` | Fleets, their triggers, schedules, approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
-| `loops` | Execution threads (`threads`), hot turn queue (`inbox`), append-only transcript (`messages`), run records (`runs`), tool items (`items`), outbound deliveries (`deliveries`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
+| `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `connector` | Outside accounts, channel bindings, fleet-to-service grants |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
@@ -118,28 +118,28 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
 | `approvals` | A card waiting for a person (`approval_type`, `summary`, `impact`, `resolution` JSONB) | No `DELETE` grant; goes only with its fleet |
-| `activity_counters` | Dashboard totals for event counts and budget spend | `loops.inbox` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |
+| `activity_counters` | Dashboard totals for event counts and budget spend | `loops.active_turns` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |
 | `tasks` | One durable objective, its limits, lifecycle, `reply` JSONB and `wait_state` JSONB | Attached 1:1 to a `loops.threads` row (`id = thread_id`, `fk_tasks_thread`, `thread_type = 'task'`); `checkpoint_id` points at its recovery generation |
 | `task_items` | Immutable interpretation receipts, each with one reply receipt | Survive turn cleanup |
 | `task_inputs` | Accepted task input and its consumption order, with one apply receipt | Immutable; unique per task and item, and per task and sequence |
 | `task_commits` | A publication's authority, acknowledgement, confirmed commit and private target | Only the acknowledgement and target may change; a purge clears the target |
 
 `triggers` is a table, because a run adds and removes one row at a time and ingress finds rows by workspace, trigger type and source.
-A durable task's accepted plan is its source turn's `plan` column (`loops.inbox` / `loops.messages`), and its retry keys live in `loops.replay_receipts`.
+A durable task's accepted plan is its source turn's `plan` column (`loops.active_turns` / `loops.done_turns`), and its retry keys live in `loops.replay_receipts`.
 
 ### loops
 
 ```
  fleet.fleets ◀── loops.threads (chat 1:1 id = fleet_id; task 1:1 with fleet.tasks; subagent via parent_thread_id)
- loops.threads ◀── loops.inbox (hot queue, pruned on settle), loops.messages (append-only transcript),
+ loops.threads ◀── loops.active_turns (hot queue, pruned on settle), loops.done_turns (append-only transcript),
                 loops.subagent_roles, runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
  loops.threads.head_checkpoint_id ──▶ runner.checkpoints;  loops.threads.active_connection_id ──▶ runner.connections
  loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, threads, turns: no foreign key
- loops.items ──▶ fleet.fleets;  loops.deliveries ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
+ loops.items ──▶ fleet.fleets;  loops.done_connector_turns ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
  loops.replay_receipts: no foreign keys
 ```
 
-[Thread model](thread_model.md) owns every column and key of the `loops` tables; `loops.messages` and `loops.replay_receipts` are append-only.
+[Thread model](thread_model.md) owns every column and key of the `loops` tables; `loops.done_turns` and `loops.replay_receipts` are append-only.
 After a fleet create's retry window ([API resources](./api_resources.md#shared-wire-rules)), the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
 
 ### runner
@@ -177,7 +177,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 
 | Table | Purpose |
 |---|---|
-| `installs` | An outside account (Slack team, GitHub installation) bound to a workspace; credentials stay in the vault |
+| `installs` | An outside account (Slack team, GitHub installation, Jira site, Linear or Zoho org) bound to a workspace, plus public display and routing `metadata` JSONB; credentials stay in the vault |
 | `person_links` | An OAuth-proved Slack person bound to a workspace member; cascades with the install |
 | `channels` | The Slack channel that owns a fleet's notices |
 | `integration_grants` | A fleet's request for one secret or integration and a person's answer; `UNIQUE (fleet_id, service)` |
@@ -225,7 +225,7 @@ The API switches to that role inside the transaction.
 ### Deletion matrix
 
 - **User.** Goes: memberships; Clerk revokes their OIDC refresh tokens and user-scoped `ak_` API keys at the identity provider. Stays: usage events.
-- **Fleet purge.** Goes: lanes, inbox, messages, items, approvals, deliveries, schedules, triggers, grants, channels, memory, active runs, task rows and checkpoints.
+- **Fleet purge.** Goes: lanes, active_turns, done_turns, items, approvals, done_connector_turns, schedules, triggers, grants, channels, memory, active runs, task rows and checkpoints.
   Stays: usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
   Unreferenced objects enter storage collection; remote purges stay tracked.
 - **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
@@ -237,7 +237,7 @@ The API switches to that role inside the transaction.
 
 ## Limits
 
-- `fleet.approvals.turn_id` and `loops.deliveries.turn_id` hold a turn id with no foreign key.
+- `fleet.approvals.turn_id` and `loops.done_connector_turns.turn_id` hold a turn id with no foreign key.
 - No retention policy exists; nothing deletes settled runs or runner history.
 
 ## Related

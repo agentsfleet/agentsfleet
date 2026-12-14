@@ -22,6 +22,8 @@ fn only_bearer_responses_with_usable_lifetimes_become_hosted_grants() -> Result<
     assert_eq!(held.handle.get("access_token"), Some(&json!("token")));
     assert_eq!(held.handle.get("expires_at_ms"), Some(&json!(0)));
     assert!(!held.handle.contains_key("refresh_token"));
+    assert!(!held.handle.contains_key("integration"));
+    assert!(!held.handle.contains_key("resource"));
     Ok(())
 }
 

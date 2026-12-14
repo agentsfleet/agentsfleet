@@ -66,7 +66,7 @@ WITH RECURSIVE caller_descendants AS (
        AND t.fired_at IS NULL
     RETURNING t.id
 ), cleared_inbox AS (
-    DELETE FROM loops.inbox i
+    DELETE FROM loops.active_turns i
      WHERE i.thread_id IN (SELECT id FROM cancelled_lanes)
     RETURNING i.id
 )

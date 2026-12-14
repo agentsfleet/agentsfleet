@@ -15,4 +15,14 @@ fn only_an_unhosted_tool_is_named() {
         timeout.code(),
         af_core::error_code::INTERNAL_OPERATION_FAILED
     );
+    assert_eq!(timeout.mcp_error_class(), "connect_timeout");
+    assert_eq!(timeout.mcp_http_status(), None);
+    assert_eq!(unhosted("shell").mcp_error_class(), "config");
+    assert_eq!(unhosted("shell").mcp_http_status(), None);
+
+    let refused = super::Error::from(guffbolt::tools::mcp::McpError::from(
+        guffbolt::tools::outbound::Refused::new(guffbolt::tools::code::EGRESS_DENIED, "blocked"),
+    ));
+    assert_eq!(refused.mcp_error_class(), "egress_refused");
+    assert_eq!(refused.mcp_http_status(), None);
 }

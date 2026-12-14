@@ -26,7 +26,7 @@ pub(super) async fn wait_final_summary(scene: &Scenario) {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let found: bool = sqlx::query_scalar(
             "SELECT EXISTS ( \
-                SELECT 1 FROM loops.messages \
+                SELECT 1 FROM loops.done_turns \
                  WHERE fleet_id = $1 AND status = 'processed' AND answer_text = $2 \
              )",
         )
@@ -123,8 +123,8 @@ pub(super) fn assert_cli_logs(logs: &Value) {
 pub(super) async fn settle_initial_turn(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     sqlx::query(
-        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO loops.messages \
+        "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.done_turns \
            (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \

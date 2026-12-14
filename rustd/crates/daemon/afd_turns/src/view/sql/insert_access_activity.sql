@@ -1,8 +1,8 @@
 -- One access receipt on each fleet of the workspace that holds a grant for the
--- stored name or a trigger it signs, appended directly to `loops.messages`.
+-- stored name or a trigger it signs, appended directly to `loops.done_turns`.
 --
 -- $1 workspace · $2 stored name · $3 actor · $4 type · $5 status · $6 metadata
-INSERT INTO loops.messages
+INSERT INTO loops.done_turns
     (id, thread_id, fleet_id, workspace_id, actor, kind, status, request_json,
      opened_at, settled_at, created_at)
 SELECT uuidv7(), f.id, f.id, f.workspace_id,

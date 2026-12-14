@@ -7,12 +7,12 @@ JOIN fleet.fleets f ON f.id = c.fleet_id AND f.workspace_id = c.workspace_id
 JOIN LATERAL (
     SELECT i.id, i.fleet_id, i.workspace_id, i.status, i.producer, i.actor,
            i.input_run_id, i.input_fence, false AS is_settled
-    FROM loops.inbox i
+    FROM loops.active_turns i
     WHERE i.id = c.source_turn_id AND i.fleet_id = f.id AND i.workspace_id = c.workspace_id
     UNION ALL
     SELECT m.id, m.fleet_id, m.workspace_id, m.status, m.producer, m.actor,
            m.input_run_id, m.input_fence, true AS is_settled
-    FROM loops.messages m
+    FROM loops.done_turns m
     WHERE m.id = c.source_turn_id AND m.fleet_id = f.id AND m.workspace_id = c.workspace_id
 ) a ON true
 JOIN model.platform_models m ON m.id = c.platform_model_id

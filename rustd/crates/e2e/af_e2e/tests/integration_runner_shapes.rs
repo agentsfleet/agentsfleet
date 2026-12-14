@@ -196,7 +196,7 @@ async fn assert_values(scene: &Scenario, run_id: &str) {
 
 async fn assert_settled_in_the_ledger(scene: &Scenario) {
     let settled: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM loops.messages \
+        "SELECT EXISTS (SELECT 1 FROM loops.done_turns \
           WHERE id = $1 AND fleet_id = $2 AND run_fence IS NOT NULL AND opened_at IS NOT NULL)",
     )
     .bind(&scene.turn_id)

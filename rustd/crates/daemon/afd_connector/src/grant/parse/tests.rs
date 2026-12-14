@@ -136,24 +136,30 @@ fn without(mut answer: Value, absent: &str) -> Value {
     answer
 }
 
-/// Slack's answer becomes the handle and the routing row together.
+/// Slack's answer seals only `bot_token` in vault and places public metadata
+/// on the `connector.installs` row.
 #[test]
 fn a_slack_install_answer_becomes_a_handle_and_a_routing_row() {
     let grant = slack(&slack_answer()).expect("a complete install answer");
 
-    assert_eq!(grant.handle["integration"], json!(Provider::Slack.id()));
+    assert_eq!(grant.handle.len(), 1);
     assert_eq!(grant.handle["bot_token"], json!(BOT_TOKEN_VALUE));
-    assert_eq!(grant.handle[BOT_USER_ID], json!(BOT_USER_VALUE));
-    assert_eq!(grant.handle["team_id"], json!(TEAM_ID_VALUE));
-    assert_eq!(grant.handle["team_name"], json!(TEAM_NAME_VALUE));
-    assert_eq!(
-        grant.handle["scopes"],
-        json!("app_mentions:read,chat:write")
-    );
+    for public_key in ["integration", BOT_USER_ID, "team_id", "team_name", "scopes"] {
+        assert!(
+            !grant.handle.contains_key(public_key),
+            "public field `{public_key}` must stay out of vault.secrets"
+        );
+    }
 
     let install = grant.install.expect("Slack routes inbound events back");
     assert_eq!(install.external_account_id, TEAM_ID_VALUE);
     assert_eq!(install.claim, InstallClaim::Repoint);
+    assert_eq!(install.metadata[BOT_USER_ID], json!(BOT_USER_VALUE));
+    assert_eq!(install.metadata["team_name"], json!(TEAM_NAME_VALUE));
+    assert_eq!(
+        install.metadata["scopes"],
+        json!("app_mentions:read,chat:write")
+    );
 }
 
 /// A refused install is refused even though the transport said 200.
@@ -191,20 +197,18 @@ fn a_slack_team_without_a_name_still_yields_a_grant() {
 
     let grant = slack(&answer).expect("a nameless team is a real install");
 
-    assert_eq!(grant.handle["team_name"], json!(""));
-    assert_eq!(
-        grant.install.expect("routing row").external_account_id,
-        TEAM_ID_VALUE
-    );
+    let install = grant.install.expect("routing row");
+    assert!(!install.metadata.contains_key("team_name"));
+    assert_eq!(install.external_account_id, TEAM_ID_VALUE);
 }
 
-/// The durable handle carries refresh material and public connection metadata.
+/// The durable handle carries refresh material and optional fallback metadata.
 #[test]
 fn a_refresh_triple_keeps_only_the_material_the_broker_uses() {
     let grant = refresh_triple(
         Provider::Linear,
         &refresh_answer(),
-        Provider::Linear.display_name(),
+        Some(Provider::Linear.display_name()),
         at(NOW),
         Map::new(),
     )
@@ -222,6 +226,16 @@ fn a_refresh_triple_keeps_only_the_material_the_broker_uses() {
         grant.install.is_none(),
         "a refresh connector wakes no fleet, so it routes nothing back",
     );
+
+    let without_label = refresh_triple(
+        Provider::Linear,
+        &refresh_answer(),
+        None,
+        at(NOW),
+        Map::new(),
+    )
+    .expect("a complete triple without label");
+    assert!(!without_label.handle.contains_key("label"));
 }
 
 /// A provider's own fields ride the shared parse rather than a copy of it.
@@ -231,8 +245,14 @@ fn a_providers_extra_fields_are_carried_into_the_handle() {
     let mut extras = Map::new();
     extras.insert("accounts_base".into(), json!(base));
 
-    let grant = refresh_triple(Provider::Zoho, &refresh_answer(), base, at(NOW), extras)
-        .expect("a complete triple");
+    let grant = refresh_triple(
+        Provider::Zoho,
+        &refresh_answer(),
+        Some(base),
+        at(NOW),
+        extras,
+    )
+    .expect("a complete triple");
 
     assert_eq!(grant.handle["accounts_base"], json!(base));
     assert_eq!(grant.handle["integration"], json!(Provider::Zoho.id()));
@@ -251,7 +271,7 @@ fn a_triple_missing_any_of_its_three_legs_is_no_grant() {
         let refused = refresh_triple(
             Provider::Jira,
             &answer,
-            Provider::Jira.display_name(),
+            Some(Provider::Jira.display_name()),
             at(NOW),
             Map::new(),
         );
@@ -269,7 +289,7 @@ fn a_non_numeric_expiry_is_no_grant() {
     let refused = refresh_triple(
         Provider::Jira,
         &answer,
-        Provider::Jira.display_name(),
+        Some(Provider::Jira.display_name()),
         at(NOW),
         Map::new(),
     );
@@ -282,8 +302,14 @@ fn a_non_numeric_expiry_is_no_grant() {
 fn an_initial_access_token_larger_than_the_vault_limit_is_not_stored() {
     let mut answer = refresh_answer();
     answer[ACCESS_TOKEN] = json!("a".repeat(afd_vault::MAX_DATA_BYTES + 1));
-    let grant = refresh_triple(Provider::Jira, &answer, "Support Jira", at(NOW), Map::new())
-        .expect("a complete exchange");
+    let grant = refresh_triple(
+        Provider::Jira,
+        &answer,
+        Some("Support Jira"),
+        at(NOW),
+        Map::new(),
+    )
+    .expect("a complete exchange");
     let raw = serde_json::value::to_raw_value(&grant.handle).expect("handle object");
     afd_vault::SecretBody::parse(&raw).expect("the refresh grant fits the vault");
     assert!(!grant.handle.contains_key(ACCESS_TOKEN));

@@ -31,7 +31,7 @@ pub struct InvokeSubagent<'a> {
     pub type_name: &'a str,
     /// Per-invocation instance label.
     pub role: &'a str,
-    /// Initial task prompt queued into the child's `loops.inbox`.
+    /// Initial task prompt queued into the child's `loops.active_turns`.
     pub prompt: &'a str,
     /// Optional model override (validated against parent policy).
     pub model: Option<&'a str>,
@@ -69,7 +69,7 @@ struct InsertedChild {
 
 impl Runs {
     /// Opens a child `loops.threads` row under the caller's lane, queues its initial
-    /// prompt in `loops.inbox`, and wakes the scheduler immediately.
+    /// prompt in `loops.active_turns`, and wakes the scheduler immediately.
     ///
     /// # Errors
     /// Refuses stale fences (`409`), cancelled parent lanes (`409`), depth > 2 or

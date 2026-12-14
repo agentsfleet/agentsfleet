@@ -1,13 +1,13 @@
--- Atomically closes and archives a failed or gate-blocked turn from `loops.inbox` to `loops.messages`.
+-- Atomically closes and archives a failed or gate-blocked turn from `loops.active_turns` to `loops.done_turns`.
 --
 -- $1 fleet · $2 event · $3 new status · $4 failure reason · $5 guarded status ·
 -- $6 failure detail · $7 pending gate status
 WITH removed AS (
-  DELETE FROM loops.inbox a
+  DELETE FROM loops.active_turns a
   WHERE a.fleet_id = $1 AND a.id = $2 AND a.status = $5
   RETURNING a.*
 ), closed AS (
-  INSERT INTO loops.messages
+  INSERT INTO loops.done_turns
     (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      failure_reason, failure_detail, resumes_turn_id, run_fence, input_run_id, input_fence,
@@ -28,7 +28,7 @@ WITH removed AS (
   SET ready_at = CASE WHEN l.active_run_id IS NULL
                            AND l.active_connection_id IS NULL
                            AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM loops.inbox i
+                      THEN (SELECT MIN(i.created_at) FROM loops.active_turns i
                              WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
                       ELSE l.ready_at END,
       updated_at = now()

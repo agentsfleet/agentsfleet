@@ -35,9 +35,9 @@ async fn snapshot(case: &Case) -> Checked<LaneSnapshot> {
         "SELECT l.fencing_token AS lane_fence, \
                 l.active_run_id, \
                 a1.status AS attempt1_status, \
-                (SELECT count(*) FROM loops.inbox i \
+                (SELECT count(*) FROM loops.active_turns i \
                   WHERE i.thread_id = $1 AND i.input_run_id = $2) AS inbox_assigned, \
-                (SELECT count(*) FROM loops.messages m WHERE m.thread_id = $1) AS message_count, \
+                (SELECT count(*) FROM loops.done_turns m WHERE m.thread_id = $1) AS message_count, \
                 (SELECT count(*) FROM billing.usage_events u WHERE u.run_id = $2) AS usage_count, \
                 (SELECT count(*) FROM runner.checkpoints c \
                   WHERE c.thread_id = $1 AND c.ready_at IS NOT NULL) AS ready_checkpoints, \

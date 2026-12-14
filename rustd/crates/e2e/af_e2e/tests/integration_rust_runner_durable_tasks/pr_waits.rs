@@ -48,11 +48,11 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
          FROM ( \
            SELECT id, sequence, actor, status, NULL::text AS failure_reason, \
                   NULL::text AS failure_detail, NULL::text AS answer_text, request_json \
-           FROM loops.inbox WHERE durable_task_id = $1 OR actor = $2 \
+           FROM loops.active_turns WHERE durable_task_id = $1 OR actor = $2 \
            UNION ALL \
            SELECT id, sequence, actor, status, failure_reason, failure_detail, \
                   answer_text, request_json \
-           FROM loops.messages WHERE durable_task_id = $1 OR actor = $2 \
+           FROM loops.done_turns WHERE durable_task_id = $1 OR actor = $2 \
          ) t), \
          'effects', (SELECT jsonb_agg(jsonb_build_object('ordinal', ordinal, \
          'status', status, 'expected_head', expected_head, \
@@ -112,7 +112,7 @@ pub(super) async fn wait_for_chat_settled(scene: &Scenario, task: &Uuid7, github
     while !settled && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         settled = sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM loops.inbox \
+            "SELECT NOT EXISTS (SELECT 1 FROM loops.active_turns \
               WHERE fleet_id = $1 AND durable_task_id IS NULL)",
         )
         .bind(&scene.fleet)

@@ -14,23 +14,23 @@ Follow the turn through three Postgres tables to find out.
 
 ## What it is
 
-Each input creates a **turn** in `loops.inbox`.
+Each input creates a **turn** in `loops.active_turns`.
 A **lane** queues turns for one chat, durable task or subagent.
 Each **attempt** is one run that tries to answer a turn.
 
-When the work finishes, `agentsfleetd` moves the turn to `loops.messages` with the same ID.
+When the work finishes, `agentsfleetd` moves the turn to `loops.done_turns` with the same ID.
 It records the report, usage and any reply it owes in one transaction.
-For Slack, look for the matching `loops.deliveries` row to check delivery.
+For Slack, look for the matching `loops.done_connector_turns` row to check delivery.
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `loops.inbox` row, written by one of nine producers |
+| Where does every input go? | One `loops.active_turns` row, written by one of nine producers |
 | How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
 | How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `loops.threads` row |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
 | What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
-| How does an answer reach Slack? | The report writes a `loops.deliveries` row, and the outbound worker posts it |
+| How does an answer reach Slack? | The report writes a `loops.done_connector_turns` row, and the outbound worker posts it |
 | Can the live view lose frames? | Yes; the client backfills from the turns list |
 
 The [thread model](thread_model.md) describes the columns in each table.
@@ -257,7 +257,7 @@ That turn stays closed too.
 
 ### Outbound deliveries
 
-The report writes a `loops.deliveries` row only when the turn carries a reply destination.
+The report writes a `loops.done_connector_turns` row only when the turn carries a reply destination.
 The row is unique on `(fleet_id, turn_id)`, so a replayed report owes one delivery.
 
 The outbound worker claims deliveries in order within each `(provider, workspace_id)` pair.

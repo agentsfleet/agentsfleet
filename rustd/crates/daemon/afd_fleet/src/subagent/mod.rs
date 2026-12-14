@@ -1,4 +1,4 @@
-//! Cross-turn asynchronous subagents backed by `loops.threads`, `loops.inbox`, and
+//! Cross-turn asynchronous subagents backed by `loops.threads`, `loops.active_turns`, and
 //! `loops.subagent_roles`.
 
 mod define;

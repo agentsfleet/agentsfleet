@@ -44,9 +44,9 @@ WITH locked_fleet AS MATERIALIZED (
     JOIN locked_lane t ON t.id = l.thread_id
     JOIN LATERAL (
         SELECT id, actor FROM (
-            SELECT id, actor FROM loops.inbox WHERE id = l.turn_id AND fleet_id = l.fleet_id
+            SELECT id, actor FROM loops.active_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
             UNION ALL
-            SELECT id, actor FROM loops.messages WHERE id = l.turn_id AND fleet_id = l.fleet_id
+            SELECT id, actor FROM loops.done_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
         ) found
         LIMIT 1
     ) e ON true

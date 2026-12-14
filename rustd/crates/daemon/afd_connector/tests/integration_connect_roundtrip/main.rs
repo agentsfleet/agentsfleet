@@ -40,6 +40,7 @@ mod accounts;
 mod cases;
 mod disconnect;
 mod handle_shapes;
+mod hosted_mcp;
 mod person;
 mod routing;
 mod vendor;

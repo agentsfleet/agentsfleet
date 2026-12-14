@@ -11,13 +11,13 @@
 //! names it, in order, as an unfiltered text walks its scope's.
 
 /// The index a fleet-scoped read walks.
-const FLEET_INDEX: &str = "idx_messages_fleet_id_created_at_id";
+const FLEET_INDEX: &str = "idx_done_turns_fleet_id_created_at_id";
 /// The index a workspace-scoped read walks.
-const WORKSPACE_INDEX: &str = "idx_messages_workspace_id_created_at_id";
-/// The index one actor's read in a fleet walks (`afd_db/schema/20261108125105_loops_messages.sql`).
-const ACTOR_INDEX: &str = "idx_messages_fleet_id_actor_created_at_id";
+const WORKSPACE_INDEX: &str = "idx_done_turns_workspace_id_created_at_id";
+/// The index one actor's read in a fleet walks (`afd_db/schema/20261108125105_loops_done_turns.sql`).
+const ACTOR_INDEX: &str = "idx_done_turns_fleet_id_actor_created_at_id";
 /// Equality-filtered event types keep the cursor on the same ordered index.
-const TYPE_INDEX: &str = "idx_messages_fleet_id_kind_created_at_id";
+const TYPE_INDEX: &str = "idx_done_turns_fleet_id_kind_created_at_id";
 
 /// Each bound as Postgres prints it in a plan.
 const FLEET: &str = "fleet_id = $2";

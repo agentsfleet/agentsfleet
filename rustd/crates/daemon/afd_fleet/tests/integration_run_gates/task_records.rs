@@ -130,7 +130,7 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
         .expect("confirmed publication");
     }
     sqlx::query(
-        "INSERT INTO loops.messages \
+        "INSERT INTO loops.done_turns \
          (id, thread_id, fleet_id, workspace_id, durable_task_id, actor, kind, status, request_json, \
           answer_text, opened_at, settled_at, created_at) \
          VALUES ($1, $4, $2, $3, $4, $5, 'continuation', $6, '{\"message\":\"continue\"}'::jsonb, \

@@ -215,7 +215,7 @@ async fn race_parent_and_child_a_settle(
             .expect("timer cancelled");
     assert!(timer_cancelled, "child A settle must cancel parent timer");
     let overlay_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM loops.inbox WHERE thread_id = $1 AND request_json ? 'share_overlay'",
+        "SELECT count(*) FROM loops.active_turns WHERE thread_id = $1 AND request_json ? 'share_overlay'",
     )
     .bind(&tree.fleet)
     .fetch_one(&mut *conn)

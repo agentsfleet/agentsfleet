@@ -23,7 +23,7 @@ WITH held AS MATERIALIZED (
         active_connection_id = NULL,
         active_run_id = NULL,
         status = $5,
-        ready_at = (SELECT MIN(i.created_at) FROM loops.inbox i WHERE i.thread_id = s.id),
+        ready_at = (SELECT MIN(i.created_at) FROM loops.active_turns i WHERE i.thread_id = s.id),
         updated_at = now(),
         last_runner_id = CASE
             WHEN EXISTS (

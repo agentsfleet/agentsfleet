@@ -120,6 +120,7 @@ pub struct InstallSeed<'a> {
     provider: &'a str,
     external_account_id: &'a str,
     workspace_id: &'a Uuid7,
+    metadata_json: Option<&'a str>,
     created_at: Option<Timestamp>,
 }
 
@@ -134,8 +135,15 @@ impl<'a> InstallSeed<'a> {
             provider,
             external_account_id,
             workspace_id,
+            metadata_json: None,
             created_at: None,
         }
+    }
+
+    /// Sets public non-secret JSON metadata stored in `connector.installs.metadata`.
+    pub const fn metadata_json(mut self, metadata_json: &'a str) -> Self {
+        self.metadata_json = Some(metadata_json);
+        self
     }
 
     /// Stamps both `created_at` and `updated_at` with `instant`.
@@ -157,6 +165,7 @@ impl<'a> InstallSeed<'a> {
             .bind(self.external_account_id)
             .bind(self.workspace_id)
             .bind(self.created_at.map(Timestamp::to_sqlx))
+            .bind(self.metadata_json)
             .execute(executor)
             .await
             .map_err(|source| error::query(CONTEXT_INSTALL, source))?;

@@ -75,8 +75,8 @@ impl TimerFixture {
     pub(crate) async fn turn_count(&self) -> i64 {
         let mut conn = self.database.acquire().await.expect("pooled connection");
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND producer IS NOT NULL) \
-                  + (SELECT count(*) FROM loops.messages WHERE fleet_id = $1 AND producer IS NOT NULL)",
+            "SELECT (SELECT count(*) FROM loops.active_turns WHERE fleet_id = $1 AND producer IS NOT NULL) \
+                  + (SELECT count(*) FROM loops.done_turns WHERE fleet_id = $1 AND producer IS NOT NULL)",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *conn)

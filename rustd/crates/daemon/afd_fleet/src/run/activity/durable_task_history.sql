@@ -33,7 +33,7 @@ WITH target AS MATERIALIZED (
     FOR UPDATE OF l SKIP LOCKED
 ), held AS MATERIALIZED (
     SELECT e.id, e.durable_task_activity, e.durable_task_activity_sequence
-    FROM loops.inbox e JOIN run l ON l.turn_id = e.id
+    FROM loops.active_turns e JOIN run l ON l.turn_id = e.id
     WHERE e.fleet_id = $1 AND e.id = $2 AND e.opened_at IS NOT NULL
     FOR UPDATE OF e SKIP LOCKED
 ), combined AS (
@@ -52,7 +52,7 @@ WITH target AS MATERIALIZED (
         COALESCE((item->'progress'->'bytes'->>'acknowledged')::bigint, 0) DESC,
         COALESCE((item->'progress'->'bytes'->>'reused')::bigint, 0) DESC, position DESC
 )
-UPDATE loops.inbox e SET
+UPDATE loops.active_turns e SET
     durable_task_activity = COALESCE((SELECT jsonb_agg(item ORDER BY position) FROM newest), jsonb_build_array()),
     durable_task_activity_sequence = held.durable_task_activity_sequence + jsonb_array_length($3::jsonb)
 FROM held WHERE e.id = held.id

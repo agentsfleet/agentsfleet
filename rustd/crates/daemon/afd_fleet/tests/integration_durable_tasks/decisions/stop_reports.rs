@@ -32,10 +32,10 @@ pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow
     let prefix = format!("{}:%", task.as_str());
     sqlx::query_as(
         "SELECT id, producer_key, reply_provider, reply_address FROM ( \
-             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.inbox \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.active_turns \
              WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
              UNION ALL \
-             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.messages \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.done_turns \
              WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
          ) t ORDER BY sequence",
     )

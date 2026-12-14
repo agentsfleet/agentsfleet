@@ -41,9 +41,9 @@ RETURNS BOOLEAN LANGUAGE SQL STABLE SET search_path = pg_catalog AS $$
         SELECT id, workspace_id, fleet_id, originating_task_item_id, covered_input_sequence
         FROM fleet.tasks WHERE id = $1
     ), all_turns AS (
-        SELECT id, fleet_id, workspace_id, actor, producer FROM loops.inbox
+        SELECT id, fleet_id, workspace_id, actor, producer FROM loops.active_turns
         UNION ALL
-        SELECT id, fleet_id, workspace_id, actor, producer FROM loops.messages
+        SELECT id, fleet_id, workspace_id, actor, producer FROM loops.done_turns
     ), senders AS MATERIALIZED (
         -- UNION dedupes repeat senders and the origin, so each person needs one membership check.
         SELECT p.actor AS source_actor FROM target t

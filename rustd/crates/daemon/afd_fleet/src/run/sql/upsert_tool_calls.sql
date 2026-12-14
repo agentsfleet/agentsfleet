@@ -1,5 +1,5 @@
 -- One-statement tool-call record post: lock the live attempt, prove the presented fence,
--- lock served turns in `loops.inbox` (`FOR SHARE`), upsert `loops.items` (carrying `thread_id`),
+-- lock served turns in `loops.active_turns` (`FOR SHARE`), upsert `loops.items` (carrying `thread_id`),
 -- and return the attempt facts and served turn set.
 WITH locked_run AS MATERIALIZED (
     SELECT l.id, l.thread_id, l.fleet_id, l.workspace_id, l.turn_id,
@@ -21,9 +21,9 @@ WITH locked_run AS MATERIALIZED (
     FROM loops.runs l
     JOIN LATERAL (
         SELECT actor FROM (
-            SELECT actor FROM loops.inbox WHERE id = l.turn_id AND fleet_id = l.fleet_id
+            SELECT actor FROM loops.active_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
             UNION ALL
-            SELECT actor FROM loops.messages WHERE id = l.turn_id AND fleet_id = l.fleet_id
+            SELECT actor FROM loops.done_turns WHERE id = l.turn_id AND fleet_id = l.fleet_id
         ) found
         LIMIT 1
     ) e ON true
@@ -39,7 +39,7 @@ WITH locked_run AS MATERIALIZED (
 ), served_inbox AS MATERIALIZED (
     SELECT e.id
     FROM authorized a
-    JOIN loops.inbox e
+    JOIN loops.active_turns e
       ON e.fleet_id = a.fleet_id
      AND e.id = ANY($18::uuid[])
      AND ((e.id = a.turn_id AND e.opened_at IS NOT NULL)
@@ -50,7 +50,7 @@ WITH locked_run AS MATERIALIZED (
     UNION
     SELECT m.id
     FROM authorized a
-    JOIN loops.messages m
+    JOIN loops.done_turns m
       ON m.fleet_id = a.fleet_id
      AND m.id = ANY($18::uuid[])
      AND ((m.id = a.turn_id AND m.opened_at IS NOT NULL)

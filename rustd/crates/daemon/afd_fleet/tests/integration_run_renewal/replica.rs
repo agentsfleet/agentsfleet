@@ -13,7 +13,7 @@ use afd_fleet::run::{Billed, Kind, Runs};
 
 const ORIGINAL: &str = "\
 SELECT e.id, l.status FROM loops.runs l
-JOIN (SELECT id FROM loops.inbox UNION ALL SELECT id FROM loops.messages) e ON e.id = l.turn_id
+JOIN (SELECT id FROM loops.active_turns UNION ALL SELECT id FROM loops.done_turns) e ON e.id = l.turn_id
 WHERE l.id = $1";
 
 pub(super) struct Replica {

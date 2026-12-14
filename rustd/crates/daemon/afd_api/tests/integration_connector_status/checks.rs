@@ -215,7 +215,7 @@ pub(super) async fn deleting_the_secret_by_name_disconnects_it(
     router: &axum::Router,
     fixture: &Fixture,
 ) {
-    fixture.seal_handle(HELD, &handle(LABEL)).await;
+    fixture.seal_handle(HELD, &handle()).await;
     fixture.route(HELD, ROUTED_ACCOUNT).await;
     a_held_handle_reads_as_connected(router, fixture).await;
 
@@ -310,10 +310,8 @@ pub(super) async fn a_secret_that_is_not_a_connector_handle_is_not_a_connection(
     );
 }
 
-/// A stored connector handle, as `land` writes one.
-pub(super) fn handle(label: &str) -> String {
-    format!(
-        r#"{{"integration":"{}","team_name":"{label}","bot_token":"private-value"}}"#,
-        HELD.id()
-    )
+/// A stored Slack connector handle, as `land` writes one (token-only in vault;
+/// public display metadata lives in `connector.installs.metadata`).
+pub(super) fn handle() -> String {
+    r#"{"bot_token":"private-value"}"#.to_owned()
 }

@@ -181,9 +181,9 @@ pub(super) async fn replacement(
 pub(super) async fn adopted(scene: &Scenario, winner: &Winner, ids: &[Uuid7]) -> Checked {
     let mut connection = scene.booted.database.acquire().await?;
     let inputs: Vec<(Uuid7, i64, bool)> = sqlx::query_as(
-        "SELECT input_run_id,input_fence,FALSE FROM loops.inbox WHERE id=ANY($1::uuid[]) \
+        "SELECT input_run_id,input_fence,FALSE FROM loops.active_turns WHERE id=ANY($1::uuid[]) \
          UNION ALL \
-         SELECT input_run_id,input_fence,TRUE FROM loops.messages WHERE id=ANY($1::uuid[])",
+         SELECT input_run_id,input_fence,TRUE FROM loops.done_turns WHERE id=ANY($1::uuid[])",
     )
     .bind(ids)
     .fetch_all(&mut *connection)
@@ -209,7 +209,7 @@ pub(super) async fn settled(
         loop {
             let mut connection = scene.booted.database.acquire().await?;
             let result: Option<String> = sqlx::query_scalar(
-                "SELECT answer_text FROM loops.messages WHERE id=$1 AND status=$2",
+                "SELECT answer_text FROM loops.done_turns WHERE id=$1 AND status=$2",
             )
             .bind(&scene.turn_id)
             .bind(af_core::turn::status::PROCESSED)
@@ -226,7 +226,7 @@ pub(super) async fn settled(
     assert_eq!(outcome, format!("{ACCEPTED}\n\n{COMPLETED}"));
     let mut connection = scene.booted.database.acquire().await?;
     let responses: Vec<String> = sqlx::query_scalar(
-        "SELECT answer_text FROM loops.messages WHERE id=ANY($1::uuid[]) AND status=$2",
+        "SELECT answer_text FROM loops.done_turns WHERE id=ANY($1::uuid[]) AND status=$2",
     )
     .bind(folds)
     .bind(af_core::turn::status::PROCESSED)

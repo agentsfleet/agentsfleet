@@ -2,10 +2,10 @@
 -- without locking `fleet.fleets`, avoiding lock-order inversions when the caller
 -- already holds `loops.runs` or `fleet.tasks`.
 --
--- Queued turns (`$13 IS NULL`) insert into `loops.inbox`, mark the target lane
+-- Queued turns (`$13 IS NULL`) insert into `loops.active_turns`, mark the target lane
 -- ready when idle, and cancel matching armed timers atomically. A turn staged
 -- with its answer (`$13 IS NOT NULL`) is already settled and starts no run, so
--- it inserts directly into `loops.messages` and neither wakes the lane nor
+-- it inserts directly into `loops.done_turns` and neither wakes the lane nor
 -- cancels any timer.
 --
 -- $1 row_id · $2 fleet_id · $3 workspace_id · $4 producer · $5 producer_key ·
@@ -18,28 +18,28 @@ WITH already_sent AS MATERIALIZED (
     SELECT id
     FROM (
         SELECT a.id
-        FROM loops.inbox a
+        FROM loops.active_turns a
         WHERE $5::text IS NOT NULL AND a.producer = $4 AND a.producer_key = $5
         UNION ALL
         SELECT m.id
-        FROM loops.messages m
+        FROM loops.done_turns m
         WHERE $5::text IS NOT NULL AND m.producer = $4 AND m.producer_key = $5
     ) found
     LIMIT 1
 ),
 new_inbox_message AS (
-    INSERT INTO loops.inbox
+    INSERT INTO loops.active_turns
         (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
          actor, kind, status, request_json,
          reply_provider, reply_address, created_at, updated_at)
     SELECT $1, COALESCE($17::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, now(), now()
     WHERE $13::text IS NULL
       AND NOT EXISTS (SELECT 1 FROM already_sent)
-    ON CONFLICT ON CONSTRAINT uq_inbox_thread_id_producer_producer_key DO NOTHING
+    ON CONFLICT ON CONSTRAINT uq_active_turns_thread_id_producer_producer_key DO NOTHING
     RETURNING id
 ),
 new_settled_message AS (
-    INSERT INTO loops.messages
+    INSERT INTO loops.done_turns
         (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
          actor, kind, status, request_json,
          reply_provider, reply_address, answer_text, settled_at, created_at)
@@ -47,7 +47,7 @@ new_settled_message AS (
            $11, $12, $13, now(), now()
     WHERE $13::text IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM already_sent)
-    ON CONFLICT ON CONSTRAINT uq_messages_thread_id_producer_producer_key DO NOTHING
+    ON CONFLICT ON CONSTRAINT uq_done_turns_thread_id_producer_producer_key DO NOTHING
     RETURNING id
 ),
 ready_lane AS (
@@ -88,13 +88,13 @@ SELECT COALESCE(
            (SELECT id FROM new_inbox_message),
            (SELECT id FROM new_settled_message),
            (SELECT id FROM already_sent),
-           (SELECT a.id FROM loops.inbox a
+           (SELECT a.id FROM loops.active_turns a
              WHERE $5::text IS NOT NULL
                AND a.thread_id = COALESCE($17::uuid, $2)
                AND a.producer = $4
                AND a.producer_key = $5
              LIMIT 1),
-           (SELECT m.id FROM loops.messages m
+           (SELECT m.id FROM loops.done_turns m
              WHERE $5::text IS NOT NULL
                AND m.producer = $4
                AND m.producer_key = $5

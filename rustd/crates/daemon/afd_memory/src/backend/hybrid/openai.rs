@@ -4,11 +4,18 @@
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
-use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use super::HybridConfig;
 use crate::backend::{BackendError, ScrubbedTurn};
+
+#[path = "openai_errors.rs"]
+mod errors;
+#[cfg(test)]
+pub(super) use self::errors::{
+    MAX_ERROR_BODY_BYTES, classify_status_with_code, extract_provider_code,
+};
+use self::errors::{classify_status_with_code as classify_http_error, read_provider_code};
 
 /// Expected embedding vector width matching `memory.entries.embedding public.vector(1536)`.
 pub(super) const EMBEDDING_DIM: usize = 1536;
@@ -292,28 +299,13 @@ where
         .await
         .map_err(|_elapsed| BackendError::Timeout)?
         .map_err(|err| BackendError::Unavailable(err.to_string()))?;
-    classify_status(response.status())?;
+    let status = response.status();
+    if !status.is_success() {
+        let provider_code = read_provider_code(response, timeout).await;
+        return Err(classify_http_error(status, provider_code));
+    }
     tokio::time::timeout(timeout, response.json::<Resp>())
         .await
         .map_err(|_elapsed| BackendError::Timeout)?
         .map_err(|err| BackendError::BadResponse(err.to_string()))
-}
-
-pub(super) fn classify_status(status: StatusCode) -> Result<(), BackendError> {
-    if status.is_success() {
-        return Ok(());
-    }
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return Err(BackendError::Unauthorized);
-    }
-    if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
-        return Err(BackendError::Unavailable(format!(
-            "HTTP {}",
-            status.as_u16()
-        )));
-    }
-    Err(BackendError::BadResponse(format!(
-        "HTTP {}",
-        status.as_u16()
-    )))
 }

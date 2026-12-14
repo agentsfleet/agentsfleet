@@ -22,7 +22,7 @@ UNION ALL
 SELECT t.id, r.fencing_token, $5, c.data->>'name', c.data->>'status',
        (c.data->'arguments')::text, COALESCE(c.data->>'output_head', '')
   FROM loops.runs r
-  JOIN loops.messages t ON t.id = r.turn_id AND t.fleet_id = r.fleet_id
+  JOIN loops.done_turns t ON t.id = r.turn_id AND t.fleet_id = r.fleet_id
     AND t.workspace_id = r.workspace_id AND t.run_fence = r.fencing_token
  CROSS JOIN LATERAL jsonb_array_elements(t.tool_calls->'calls') c(data)
  WHERE NOT EXISTS (SELECT 1 FROM records)

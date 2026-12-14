@@ -2,7 +2,7 @@
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at
 ), retired_inbox AS (
-    DELETE FROM loops.inbox a
+    DELETE FROM loops.active_turns a
     USING fleet.tasks t
     WHERE t.id = $1
       AND a.durable_task_id = t.id
@@ -16,7 +16,7 @@ WITH instant AS MATERIALIZED (
       )
     RETURNING a.*
 ), archived_continuations AS (
-    INSERT INTO loops.messages (
+    INSERT INTO loops.done_turns (
         id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
         producer, producer_key, payload_digest, request_json,
         reply_provider, reply_address, resumes_turn_id, run_fence,
@@ -38,7 +38,7 @@ WITH instant AS MATERIALIZED (
 UPDATE loops.threads l
 SET ready_at = (
     SELECT MIN(i.created_at)
-    FROM loops.inbox i
+    FROM loops.active_turns i
     WHERE i.thread_id = l.id
       AND i.id NOT IN (SELECT id FROM retired_inbox)
 ),

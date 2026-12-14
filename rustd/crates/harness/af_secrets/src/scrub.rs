@@ -58,8 +58,12 @@ pub struct Scrub {
     matcher: AhoCorasick,
     /// The secret values alone, without the NUL, for the held-tail check.
     secrets: Vec<Zeroizing<String>>,
-    /// One replacement per matcher pattern: each secret's mask, then the NUL's.
+    /// One replacement per secret/NUL pattern (`0..replacements.len()`).
     replacements: Vec<String>,
+    /// Exact own `«secret:NAME»` markers registered as identity patterns after
+    /// `replacements` so double-scrubbing is strictly idempotent with zero
+    /// adversarial bypass.
+    markers: Vec<String>,
 }
 
 impl Scrub {
@@ -82,11 +86,37 @@ impl Scrub {
         let (mut replacements, secrets): (Vec<String>, Vec<Zeroizing<String>>) = named
             .into_iter()
             .filter(|(_, value)| !value.is_empty())
-            .map(|(name, value)| (format!("«secret:{name}»"), Zeroizing::new(value.to_owned())))
+            .map(|(name, value)| {
+                let safe_name = name.replace(NUL, NUL_STAND_IN);
+                (
+                    format!("«secret:{safe_name}»"),
+                    Zeroizing::new(value.to_owned()),
+                )
+            })
             .unzip();
+        let mut markers: Vec<String> = Vec::new();
+        for marker in &replacements {
+            let collides = secrets.iter().any(|secret| {
+                let value = secret.as_str();
+                value == marker.as_str()
+                    || (value.contains('»')
+                        && marker
+                            .char_indices()
+                            .skip(1)
+                            .any(|(idx, _)| value.starts_with(&marker[idx..])))
+            });
+            if !collides && !markers.iter().any(|existing| existing == marker) {
+                markers.push(marker.clone());
+            }
+        }
         replacements.push(NUL_STAND_IN.to_owned());
-        let patterns = secrets.iter().map(|value| value.as_str()).chain([NUL]);
-        // Leftmost-longest, so a secret that contains another is masked whole.
+        let patterns = secrets
+            .iter()
+            .map(|secret| secret.as_str())
+            .chain([NUL])
+            .chain(markers.iter().map(String::as_str));
+        // Leftmost-longest, so a secret that contains another is masked whole
+        // and an exact own marker starting earlier passes through unchanged.
         let matcher = AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
             .build(patterns)?;
@@ -94,18 +124,32 @@ impl Scrub {
             matcher,
             secrets,
             replacements,
+            markers,
         })
     }
 
     /// `text` with every secret value and NUL masked, borrowed when there was
-    /// nothing to mask.
+    /// nothing to mask (including when `text` carries only own markers).
     #[must_use]
     pub fn text<'t>(&self, text: &'t str) -> Cow<'t, str> {
-        if self.matcher.is_match(text) {
-            Cow::Owned(self.matcher.replace_all(text, &self.replacements))
-        } else {
-            Cow::Borrowed(text)
+        let mut out: Option<String> = None;
+        let mut cursor = 0;
+        for found in self.matcher.find_iter(text) {
+            if let Some(replacement) = self.replacements.get(found.pattern().as_usize()) {
+                let buf = out.get_or_insert_with(|| String::with_capacity(text.len()));
+                if let Some(prefix) = text.get(cursor..found.start()) {
+                    buf.push_str(prefix);
+                }
+                buf.push_str(replacement);
+                cursor = found.end();
+            }
         }
+        out.map_or(Cow::Borrowed(text), |mut buf| {
+            if let Some(tail) = text.get(cursor..) {
+                buf.push_str(tail);
+            }
+            Cow::Owned(buf)
+        })
     }
 
     /// `text`, masked; the same buffer when there was nothing to mask.
@@ -136,7 +180,9 @@ impl Scrub {
         let held = self
             .secrets
             .iter()
-            .map(|secret| partial_head(text, secret))
+            .map(|secret| secret.as_str())
+            .chain(self.markers.iter().map(String::as_str))
+            .map(|pattern| partial_head(text, pattern))
             .max()
             .unwrap_or(0);
         text.len() - text.floor_char_boundary(text.len() - held)

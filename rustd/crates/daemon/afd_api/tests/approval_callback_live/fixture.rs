@@ -299,9 +299,9 @@ impl Fixture {
     pub(super) async fn continuations(&self, event: &Uuid7) -> i64 {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT (SELECT COUNT(*) FROM loops.inbox \
+            "SELECT (SELECT COUNT(*) FROM loops.active_turns \
                      WHERE resumes_turn_id = $1 AND kind = $2 AND opened_at IS NOT NULL) \
-                  + (SELECT COUNT(*) FROM loops.messages \
+                  + (SELECT COUNT(*) FROM loops.done_turns \
                      WHERE resumes_turn_id = $1 AND kind = $2 AND opened_at IS NOT NULL)",
         )
         .bind(event)

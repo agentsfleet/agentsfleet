@@ -5,9 +5,11 @@ use afd_vault::{Generation, Vault};
 use sqlx::PgConnection;
 
 use crate::{
-    error::Result,
-    secrets::{Connector, Connectors, Supply},
+    error::{Result, query},
+    secrets::{Connector, Connectors, Supply, connector::SLACK_INTEGRATION},
 };
+
+const SELECT_SLACK_INSTALL: &str = include_str!("sql/select_slack_install.sql");
 
 mod handle;
 use handle::Handle;
@@ -49,29 +51,61 @@ pub async fn inspect_on(
     names: &[String],
     connectors: &dyn Connectors,
 ) -> Result<Vec<CredentialInspection>> {
+    let slack_team_id: Option<String> = if names.iter().any(|name| name == SLACK_INTEGRATION) {
+        sqlx::query_scalar(SELECT_SLACK_INSTALL)
+            .bind(workspace)
+            .bind(SLACK_INTEGRATION)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query("read Slack connector install"))?
+    } else {
+        None
+    };
     let opened = vault.open_shared_on(connection, workspace, names).await?;
     Ok(opened
         .into_iter()
-        .map(|generation| inspect_one(generation, connectors))
+        .map(|generation| inspect_one(generation, connectors, slack_team_id.as_deref()))
         .collect())
 }
 
-fn inspect_one(opened: Generation, connectors: &dyn Connectors) -> CredentialInspection {
+fn inspect_one(
+    opened: Generation,
+    connectors: &dyn Connectors,
+    slack_team_id: Option<&str>,
+) -> CredentialInspection {
     let Generation {
         name,
         plaintext,
         generation: resolution_version,
     } = opened;
     let handle = af_core::json::object_from_slice::<Handle<'_>>(plaintext.expose()).ok();
-    let integration = handle.as_ref().and_then(Handle::integration);
-    let connector = integration
-        .as_deref()
-        .and_then(|name| connectors.resolve(name));
+    let is_slack = name == SLACK_INTEGRATION;
+    let slack_team_id = slack_team_id.filter(|id| !id.is_empty());
+    let integration = if is_slack {
+        slack_team_id.map(|_| SLACK_INTEGRATION.to_owned())
+    } else {
+        handle.as_ref().and_then(Handle::integration)
+    };
+    let connector = if is_slack {
+        None
+    } else {
+        integration
+            .as_deref()
+            .and_then(|name| connectors.resolve(name))
+    };
     let supply = connector.map_or(Supply::Inline, Connector::supply);
-    let connection_id = handle.as_ref().and_then(Handle::connection_id);
-    let usable = handle
-        .as_ref()
-        .is_some_and(|handle| handle.usable(&name, supply, connector.map(Connector::exchange)));
+    let connection_id = if is_slack {
+        slack_team_id.map(str::to_owned)
+    } else {
+        handle.as_ref().and_then(Handle::connection_id)
+    };
+    let usable = handle.as_ref().is_some_and(|handle| {
+        if is_slack {
+            handle.slack_usable(slack_team_id)
+        } else {
+            handle.usable(&name, supply, connector.map(Connector::exchange))
+        }
+    });
     CredentialInspection {
         name,
         supply,
@@ -81,9 +115,7 @@ fn inspect_one(opened: Generation, connectors: &dyn Connectors) -> CredentialIns
         connection_id,
         integration: connector
             .map(|connector| connector.name().to_owned())
-            .or_else(|| {
-                integration.filter(|name| name == crate::secrets::connector::SLACK_INTEGRATION)
-            }),
+            .or_else(|| integration.filter(|name| name == SLACK_INTEGRATION)),
         resolution_version,
     }
 }

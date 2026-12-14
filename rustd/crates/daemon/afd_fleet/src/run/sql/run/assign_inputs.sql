@@ -1,4 +1,4 @@
--- Assigns, for a live chat attempt, foldable messages in `loops.inbox` after the attempt's cursor.
+-- Assigns, for a live chat attempt, foldable messages in `loops.active_turns` after the attempt's cursor.
 -- Returns a `fenced = true` sentinel row (updating zero inbox rows) when the attempt belongs to
 -- this runner but its fencing token or `loops.threads.active_run_id` is stale or mismatched.
 --
@@ -49,9 +49,9 @@ WITH attempt_lane AS MATERIALIZED (
      AND (s.active_run_id IS NULL OR s.active_run_id = l.id)
     LEFT JOIN runner.connections c ON c.id = l.active_connection_id
     JOIN (
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.inbox
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.active_turns
         UNION ALL
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.messages
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.done_turns
     ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL
     WHERE l.id = $1 AND l.runner_id = $2
       AND l.fencing_token = $3 AND l.status = $4
@@ -66,7 +66,7 @@ WITH attempt_lane AS MATERIALIZED (
     CROSS JOIN LATERAL (
         (SELECT a.id, a.sequence, a.durable_task_id, a.durable_task_generation, a.producer, a.actor, a.workspace_id,
                 a.request_json ? 'images' AS has_images
-         FROM loops.inbox a
+         FROM loops.active_turns a
          WHERE run.reply_provider IS NOT NULL AND a.thread_id = run.thread_id
            AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider = run.reply_provider AND a.reply_address = run.reply_address
@@ -75,7 +75,7 @@ WITH attempt_lane AS MATERIALIZED (
         UNION ALL
         (SELECT a.id, a.sequence, a.durable_task_id, a.durable_task_generation, a.producer, a.actor, a.workspace_id,
                 a.request_json ? 'images' AS has_images
-         FROM loops.inbox a
+         FROM loops.active_turns a
          WHERE run.reply_provider IS NULL AND a.thread_id = run.thread_id
            AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider IS NULL AND a.reply_address IS NULL
@@ -97,7 +97,7 @@ WITH attempt_lane AS MATERIALIZED (
         FROM ahead
     ) f
 ), assigned AS (
-    UPDATE loops.inbox a
+    UPDATE loops.active_turns a
     SET input_run_id = $1, input_fence = $3, updated_at = now()
     FROM judged
     WHERE a.id = judged.id AND judged.clear

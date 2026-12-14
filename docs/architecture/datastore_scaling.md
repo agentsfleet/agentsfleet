@@ -11,7 +11,7 @@ executable: false
 ## What it is
 
 A runner can miss a notification about a build that the API already accepted.
-To find that build, [check the queue in Postgres](#the-hot-inbox-and-ready-lane-queue).
+To find that build, [check the queue in Postgres](#the-hot-active-turns-and-ready-lane-queue).
 The NATS message bus carries notifications and keeps no history.
 
 `agentsfleetd` stores durable records in Postgres.
@@ -20,13 +20,13 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 
 | Fact | Store | Copies, and how they are repaired |
 |---|---|---|
-| A message accepted, in order | `loops.inbox` (pruned on settle into `loops.messages`) | The runner's pending input, re-read on `Down::InboxReady` or before each model call |
+| A message accepted, in order | `loops.active_turns` (pruned on settle into `loops.done_turns`) | The runner's pending input, re-read on `Down::InboxReady` or before each model call |
 | A run assigned, and its fence | `loops.threads`, `loops.runs`, `runner.parks` | The runner connection, rebuilt from Postgres on reconnect |
-| A message folded into a live run | `loops.inbox.input_run_id`, `input_fence` | None |
+| A message folded into a live run | `loops.active_turns.input_run_id`, `input_fence` | None |
 | A host-connection heartbeat deadline | `runner.connections.heartbeat_expires_at` | None |
 | Scheduled crons, agent sleep timers, and liveness sweeps | `loops.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
 | Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
-| An outbound reply owed | `loops.deliveries` | None; a NATS ping only wakes a worker |
+| An outbound reply owed | `loops.done_connector_turns` | None; a NATS ping only wakes a worker |
 | An OAuth connector nonce | `connector.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approvals` | None |
 | Live tail, wake-ups, runner commands | Core NATS subjects | Lossy; [When a signal is lost](#when-a-signal-is-lost) names each cost |
@@ -35,7 +35,7 @@ The daemon uses Core NATS with JetStream, its key-value store and its object sto
 
 A lost bus node must cost latency, never accepted work or an owed reply.
 Keeping every fact in Postgres makes that true.
-A viewer backfills from `loops.inbox` and `loops.messages`, and a worker claims from `loops.deliveries`.
+A viewer backfills from `loops.active_turns` and `loops.done_turns`, and a worker claims from `loops.done_connector_turns`.
 
 ## How it behaves
 
@@ -68,9 +68,9 @@ The daemon uses `nats://` on Fly's private network, where WireGuard encrypts tra
 The Rust client uses `async-nats` 0.53.0 with default features disabled (`rustd/Cargo.toml`).
 That build excludes the JetStream module.
 
-### The hot inbox and ready-lane queue
+### The hot active-turns and ready-lane queue
 
-Unsettled inputs live in `loops.inbox`, keeping the working queue tiny while settled history appends into `loops.messages`.
+Unsettled inputs live in `loops.active_turns`, keeping the working queue tiny while settled history appends into `loops.done_turns`.
 Intake writes via `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets` and refuses mismatched `payload_digest` replays with HTTP 409. That transaction cancels matching `loops.timers` and sets `loops.threads.ready_at` when idle.
 
 The row commits before any wake is published, so a failed publish loses no accepted work.
@@ -103,7 +103,7 @@ Sub-second timers wake promptly without polling, and NATS reconnect delivers `Re
 
 ### Outbound replies
 
-The report writes a `loops.deliveries` row in its transaction, then publishes `af.delivery.wake`.
+The report writes a `loops.done_connector_turns` row in its transaction, then publishes `af.delivery.wake`.
 A worker claims the head row of each `(provider, workspace_id)` lane with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
 
 A delivery lane groups replies by provider and workspace.
@@ -128,9 +128,9 @@ Use the subject name to find what the reader can recover from Postgres.
 | Subject | A lost message costs | Backstop |
 |---|---|---|
 | `af.thread.<id>.items` | Frames missing on screen | A gap, then a backfill from Postgres |
-| `af.lane.ready` (`Subject::LaneReady`) | Work waits for the next wake, a credit increase or a reconnect | The lane stays marked with `loops.threads.ready_at IS NOT NULL` and its turn stays in `loops.inbox` |
+| `af.lane.ready` (`Subject::LaneReady`) | Work waits for the next wake, a credit increase or a reconnect | The lane stays marked with `loops.threads.ready_at IS NOT NULL` and its turn stays in `loops.active_turns` |
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
-| `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.deliveries` |
+| `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.done_connector_turns` |
 | `af.timers.wake` | A newly inserted timer waits until the next wake, gap, or earlier timer deadline | Every writer publishes `af.timers.wake`; NATS reconnect delivers `Received::Gap` |
 | `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s claim holds wake at exact `MIN(next_due)` |
 | `af.checkpoint.maintenance.wake` | An orphan checkpoint purge waits until the next wake, gap, or due deadline | Row stays in `runner.checkpoint_purges`; wakes at exact `MIN(next_due)` |

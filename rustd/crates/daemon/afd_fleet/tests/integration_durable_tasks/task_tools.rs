@@ -81,7 +81,7 @@ async fn started_with_op(case: &Case, op: &Uuid7) -> Uuid7 {
 
 /// The unsettled continuation turns `task` holds.
 pub(super) async fn continuations(case: &Case, task: &Uuid7) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM loops.inbox WHERE durable_task_id = $1")
+    sqlx::query_scalar("SELECT count(*) FROM loops.active_turns WHERE durable_task_id = $1")
         .bind(task)
         .fetch_one(
             &mut *case

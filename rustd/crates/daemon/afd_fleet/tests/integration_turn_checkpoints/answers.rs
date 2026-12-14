@@ -18,12 +18,12 @@ async fn answer(case: &Case, asked: &Uuid7) -> Checked<Uuid7> {
     let answer = mint_id();
     let mut connection = case.fixtures.database.acquire().await?;
     sqlx::query(
-        "INSERT INTO loops.inbox (id, thread_id, fleet_id, workspace_id, kind, actor, status, producer, \
+        "INSERT INTO loops.active_turns (id, thread_id, fleet_id, workspace_id, kind, actor, status, producer, \
            producer_key, payload_digest, request_json, resumes_turn_id, run_fence, created_at, \
            updated_at) \
          SELECT $1, thread_id, fleet_id, workspace_id, $2, actor, status, $3, $4, payload_digest, \
            request_json, id, run_fence, created_at, updated_at \
-         FROM loops.inbox WHERE id = $5",
+         FROM loops.active_turns WHERE id = $5",
     )
     .bind(&answer)
     .bind(TurnKind::Continuation.as_str())
@@ -74,7 +74,7 @@ async fn answers_that_resume_each_other_end_the_walk() -> Checked {
     let first = answer(&case, &case.acquired.turn_id).await?;
     publish(&case, &store, &root(&case, TurnWorkspace::ApiOnly)).await?;
     let second = answer(&case, &first).await?;
-    sqlx::query("UPDATE loops.inbox SET resumes_turn_id = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.active_turns SET resumes_turn_id = $2 WHERE id = $1")
         .bind(&first)
         .bind(&second)
         .execute(&mut *case.fixtures.database.acquire().await?)

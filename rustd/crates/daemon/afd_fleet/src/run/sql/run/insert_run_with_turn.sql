@@ -39,7 +39,7 @@ WITH instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM held) locked
 ), head AS MATERIALIZED (
   SELECT e.id
-  FROM loops.inbox e
+  FROM loops.active_turns e
   WHERE e.fleet_id = $3 AND e.id = $6 AND e.run_fence = $10
     AND EXISTS (SELECT 1 FROM held)
   FOR SHARE OF e

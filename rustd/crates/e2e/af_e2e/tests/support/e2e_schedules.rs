@@ -247,7 +247,7 @@ impl Assigned {
     pub(crate) async fn run_woken_by_schedule(&self) {
         let mut connection = self.connection().await;
         sqlx::query(
-            "UPDATE loops.inbox SET actor = $2 \
+            "UPDATE loops.active_turns SET actor = $2 \
              WHERE id = (SELECT turn_id FROM loops.runs WHERE id = $1)",
         )
         .bind(&self.run_id)
@@ -263,9 +263,9 @@ impl Assigned {
     pub(crate) async fn admitted(&self, schedule: &str) -> i64 {
         let mut connection = self.connection().await;
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM loops.inbox \
+            "SELECT (SELECT count(*) FROM loops.active_turns \
                       WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL) \
-                  + (SELECT count(*) FROM loops.messages \
+                  + (SELECT count(*) FROM loops.done_turns \
                       WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL)",
         )
         .bind(&self.scene.workspace)

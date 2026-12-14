@@ -1,6 +1,6 @@
 -- Single-statement steer acceptance: cancels any active wait,
 -- advances the task's input sequence (and generation/status when waking), retires superseded
--- continuations from `loops.inbox` into `loops.messages`, and inserts both the immutable binding
+-- continuations from `loops.active_turns` into `loops.done_turns`, and inserts both the immutable binding
 -- item and its shared-key input row.
 --
 -- $1 durable_task_id · $2 fleet_id · $3 workspace_id · $4 item_id · $5 turn_id ·
@@ -29,7 +29,7 @@ WITH instant AS MATERIALIZED (
     WHERE id = $1
     RETURNING id, fleet_id, workspace_id, input_sequence, generation
 ), retired_inbox AS (
-    DELETE FROM loops.inbox a
+    DELETE FROM loops.active_turns a
     USING updated_task t
     WHERE $10
       AND a.durable_task_id = t.id AND a.fleet_id = t.fleet_id
@@ -42,7 +42,7 @@ WITH instant AS MATERIALIZED (
       )
     RETURNING a.*
 ), archived_continuations AS (
-    INSERT INTO loops.messages (
+    INSERT INTO loops.done_turns (
         id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
         producer, producer_key, payload_digest, request_json,
         reply_provider, reply_address, resumes_turn_id, run_fence,
@@ -64,7 +64,7 @@ WITH instant AS MATERIALIZED (
     UPDATE loops.threads l
     SET ready_at = (
         SELECT MIN(i.created_at)
-        FROM loops.inbox i
+        FROM loops.active_turns i
         WHERE i.thread_id = l.id
           AND i.id NOT IN (SELECT id FROM retired_inbox)
     ),

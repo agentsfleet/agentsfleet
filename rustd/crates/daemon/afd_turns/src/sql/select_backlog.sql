@@ -1,6 +1,6 @@
 SELECT count(*) AS waiting,
        statement_timestamp() - min(a.created_at) AS oldest_age
-FROM loops.inbox a
+FROM loops.active_turns a
 -- Admitted turns: an activity receipt has no producer.
 WHERE a.producer IS NOT NULL
   AND (a.producer <> $1 OR a.durable_task_generation IS NULL OR EXISTS (

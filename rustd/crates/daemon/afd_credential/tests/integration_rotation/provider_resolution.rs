@@ -204,3 +204,99 @@ async fn declared_credentials_batch_static_and_mintable_rows_without_leaking_han
     assert_eq!(invalid.code(), af_core::error_code::VAULT_DATA_INVALID);
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+async fn inspect_on_reads_slack_team_id_from_connector_installs_with_token_only_vault_bag() {
+    let fixture = Fixture::create().await;
+    let team_id = format!(
+        "T{}",
+        fixture
+            .workspace
+            .as_str()
+            .replace('-', "")
+            .to_ascii_uppercase()
+    );
+    let mut connection = fixture.database.acquire().await.expect("an API connection");
+    afd_db::test_util::InstallSeed::new("slack", &team_id, &fixture.workspace)
+        .insert(&mut *connection)
+        .await
+        .expect("Slack install row seeds");
+    fixture
+        .seed("slack", br#"{"bot_token":"xoxb-pure-secret"}"#)
+        .await;
+
+    let inspected = afd_credential::secrets::inspect_on(
+        &fixture.vault,
+        &mut connection,
+        &fixture.workspace,
+        &["slack".to_owned()],
+        &Registry::SHIPPED,
+    )
+    .await
+    .expect("Slack inspection succeeds");
+    assert_eq!(inspected.len(), 1);
+    let slack = inspected.first().expect("one inspected Slack entry");
+    assert_eq!(slack.integration.as_deref(), Some("slack"));
+    assert_eq!(slack.connection_id.as_deref(), Some(team_id.as_str()));
+    assert!(slack.usable, "Slack install + bot_token is usable");
+
+    drop(connection);
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+async fn inspect_on_rejects_slack_without_install_row_or_usable_bot_token() {
+    let fixture = Fixture::create().await;
+    fixture
+        .seed(
+            "slack",
+            br#"{"integration":"slack","team_id":"TLEGACY","bot_token":"xoxb-stray"}"#,
+        )
+        .await;
+    let mut connection = fixture.database.acquire().await.expect("an API connection");
+    let no_install = inspect_slack(&fixture, &mut connection).await;
+    assert!(!no_install.usable);
+    assert_eq!(no_install.connection_id, None);
+    assert_eq!(no_install.integration, None);
+
+    let team_id = format!("T{}", fixture.workspace.as_str().replace('-', ""));
+    afd_db::test_util::InstallSeed::new("slack", &team_id, &fixture.workspace)
+        .insert(&mut *connection)
+        .await
+        .expect("Slack install seeds");
+    for bad_body in [
+        b"{}".as_slice(),
+        br#"{"bot_token":""}"#,
+        br#"{"bot_token":42}"#,
+    ] {
+        sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1 AND key_name = 'slack'")
+            .bind(&fixture.workspace)
+            .execute(&mut *connection)
+            .await
+            .expect("clear previous Slack fixture");
+        fixture.seed("slack", bad_body).await;
+        let bad = inspect_slack(&fixture, &mut connection).await;
+        assert!(!bad.usable);
+        assert_eq!(bad.connection_id.as_deref(), Some(team_id.as_str()));
+    }
+    drop(connection);
+    fixture.cleanup().await;
+}
+
+async fn inspect_slack(
+    fixture: &Fixture,
+    connection: &mut sqlx::PgConnection,
+) -> afd_credential::secrets::CredentialInspection {
+    afd_credential::secrets::inspect_on(
+        &fixture.vault,
+        connection,
+        &fixture.workspace,
+        &["slack".to_owned()],
+        &Registry::SHIPPED,
+    )
+    .await
+    .expect("Slack inspection succeeds")
+    .into_iter()
+    .next()
+    .expect("one inspected Slack entry")
+}

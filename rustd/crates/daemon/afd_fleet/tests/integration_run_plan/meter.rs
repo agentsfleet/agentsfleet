@@ -5,7 +5,7 @@ use crate::report_seed::Held;
 use afd_fleet::run::sql::renew::ORIGINAL_REQUEST_OWNER as OWNER_SQL;
 use sqlx::PgConnection;
 
-const BACKLOG: &str = "INSERT INTO loops.inbox \
+const BACKLOG: &str = "INSERT INTO loops.active_turns \
     (id,thread_id,fleet_id,workspace_id,producer,producer_key,payload_digest,actor,kind,status, \
     request_json,created_at,updated_at) \
     SELECT uuidv7(),f.id,f.id,f.workspace_id,'steer','meter-plan-'||n,'fixture','fixture', \
@@ -24,17 +24,17 @@ pub(super) async fn assert_point_lookups(connection: &mut PgConnection, held: &H
             .execute(&mut *connection)
             .await
             .expect("per-fleet backlog");
-        run(connection, "ANALYZE loops.inbox").await;
+        run(connection, "ANALYZE loops.active_turns").await;
         let plan = meter_plan(connection, held).await;
         assert_indexed_turn(&plan, size);
         run(connection, "ROLLBACK TO SAVEPOINT meter_backlog").await;
     }
     run(connection, "DEALLOCATE ledger_meter").await;
-    run(connection, "ANALYZE loops.inbox").await;
+    run(connection, "ANALYZE loops.active_turns").await;
 }
 
 fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {
-    let scans: Vec<_> = relation_scans(plan, "inbox")
+    let scans: Vec<_> = relation_scans(plan, "active_turns")
         .into_iter()
         .filter(|node| {
             node["Node Type"]
@@ -45,7 +45,10 @@ fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {
     assert_eq!(scans.len(), 1, "the guard's inbox read: {plan}");
     let mut executed = 0;
     for scan in scans {
-        assert_eq!(scan["Index Name"], "inbox_pkey", "backlog {size}: {plan}");
+        assert_eq!(
+            scan["Index Name"], "active_turns_pkey",
+            "backlog {size}: {plan}"
+        );
         assert!(
             scan["Index Cond"].as_str().is_some_and(|condition| {
                 condition.contains("id =") && condition.contains("turn_id")

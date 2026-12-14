@@ -1,10 +1,14 @@
-//! Workspace connector metadata, read with a bounded batch of registered names.
+//! Workspace connector metadata, read with bounded batches of registered names
+//! and `connector.installs` public metadata rows.
 
 use super::{Connection, Grants};
+use crate::grant::install_rows::{hosted_mcp_slugs_on, workspace_installs_on};
 use crate::{Provider, Result};
 use af_core::id::Uuid7;
+use af_core::json::non_empty_str;
 use afd_vault::SecretName;
 use serde::Deserialize;
+use serde_json::Value;
 use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
@@ -13,33 +17,83 @@ struct Metadata<'a> {
     integration: Option<std::borrow::Cow<'a, str>>,
     #[serde(borrow)]
     label: Option<&'a serde_json::value::RawValue>,
+}
+
+#[derive(Deserialize)]
+struct SlackVault<'a> {
     #[serde(borrow)]
-    team_name: Option<&'a serde_json::value::RawValue>,
+    bot_token: Option<&'a serde_json::value::RawValue>,
+}
+
+#[derive(Deserialize)]
+struct HostedMcpVault<'a> {
+    #[serde(borrow)]
+    access_token: Option<&'a serde_json::value::RawValue>,
+}
+
+fn has_non_empty_json_str(raw: Option<&serde_json::value::RawValue>) -> bool {
+    raw.is_some_and(|value| {
+        let bytes = value.get().as_bytes();
+        bytes.len() > 2 && bytes.first() == Some(&b'"') && bytes.last() == Some(&b'"')
+    })
+}
+
+fn label_from_install(provider: Provider, metadata: &Value) -> Option<String> {
+    non_empty_str(metadata, "label")
+        .or_else(|| {
+            (provider == Provider::Slack)
+                .then(|| non_empty_str(metadata, "team_name"))
+                .flatten()
+        })
+        .map(str::to_owned)
 }
 
 impl Connection {
-    /// Reads public metadata without materialising token fields.
-    pub(super) fn from_bytes(provider: Provider, bytes: &[u8]) -> Option<Self> {
+    /// Reads a Slack connection backed by `connector.installs.metadata` and a
+    /// valid vault token object carrying `bot_token`, without allocating the
+    /// token onto the heap.
+    pub(super) fn from_slack(bytes: &[u8], install_metadata: &Value) -> Option<Self> {
+        let vault: SlackVault<'_> = serde_json::from_slice(bytes).ok()?;
+        if !has_non_empty_json_str(vault.bot_token) {
+            return None;
+        }
+        let label = label_from_install(Provider::Slack, install_metadata);
+        Some(Self { label })
+    }
+
+    /// Reads a hosted MCP connection backed by `connector.mcp_servers` and a
+    /// valid vault token object carrying `access_token`, without allocating
+    /// the token onto the heap.
+    pub(super) fn from_hosted_mcp(bytes: &[u8]) -> Option<Self> {
+        let vault: HostedMcpVault<'_> = serde_json::from_slice(bytes).ok()?;
+        has_non_empty_json_str(vault.access_token).then_some(Self { label: None })
+    }
+
+    /// Reads public metadata from `connector.installs.metadata` first, falling
+    /// back to vault handle labels when no install row exists.
+    pub(super) fn from_bytes_with_metadata(
+        provider: Provider,
+        bytes: &[u8],
+        install_metadata: Option<&Value>,
+    ) -> Option<Self> {
         let metadata: Metadata<'_> = serde_json::from_slice(bytes).ok()?;
-        (metadata.integration.as_deref() == Some(provider.id())).then(|| Self {
-            label: metadata
+        (metadata.integration.as_deref() == Some(provider.id())).then(|| {
+            let install_label =
+                install_metadata.and_then(|meta| label_from_install(provider, meta));
+            let vault_label = metadata
                 .label
-                .or_else(|| {
-                    (provider == Provider::Slack)
-                        .then_some(metadata.team_name)
-                        .flatten()
-                })
                 .and_then(|label| serde_json::from_str::<String>(label.get()).ok())
-                .filter(|label| !label.is_empty()),
+                .filter(|label| !label.is_empty());
+            Self {
+                label: install_label.or(vault_label),
+            }
         })
     }
 }
 
 impl Grants {
-    /// Landed handles and their public labels, with one storage query.
-    ///
-    /// Only registered grant names are opened. Borrowed metadata avoids copying
-    /// tokens into a JSON tree; the opened bytes are zeroed when dropped.
+    /// Landed handles and their public labels, combining `connector.installs`,
+    /// `connector.mcp_servers`, and one batched vault read.
     ///
     /// # Errors
     /// Reports a failed workspace read or envelope open.
@@ -48,13 +102,39 @@ impl Grants {
             .iter()
             .map(|provider| SecretName::parse(provider.grant_key()))
             .collect::<afd_vault::Result<Vec<_>>>()?;
-        let opened = self.vault.load_many(workspace, &names).await?;
+        let mut connection = self.database.acquire().await?;
+        let installs: BTreeMap<String, Value> = workspace_installs_on(&mut connection, workspace)
+            .await?
+            .into_iter()
+            .map(|row| (row.provider, row.metadata))
+            .collect();
+        let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace).await?;
+        let opened = self
+            .vault
+            .load_many_on(&mut connection, workspace, &names)
+            .await?;
+        drop(connection);
         Ok(Provider::ALL
             .iter()
             .filter_map(|provider| {
-                let bytes = opened.get(provider.grant_key())?;
-                Connection::from_bytes(*provider, bytes.expose())
-                    .map(|connection| (*provider, connection))
+                let bytes = opened.get(provider.grant_key())?.expose();
+                let conn = if *provider == Provider::Slack {
+                    installs
+                        .get(provider.id())
+                        .and_then(|meta| Connection::from_slack(bytes, meta))
+                } else if provider.mcp_resource().is_some() {
+                    hosted_mcp
+                        .contains(provider.id())
+                        .then(|| Connection::from_hosted_mcp(bytes))
+                        .flatten()
+                } else {
+                    Connection::from_bytes_with_metadata(
+                        *provider,
+                        bytes,
+                        installs.get(provider.id()),
+                    )
+                }?;
+                Some((*provider, conn))
             })
             .collect())
     }
@@ -64,9 +144,10 @@ impl Grants {
 mod tests {
     use super::Connection;
     use crate::Provider;
+    use serde_json::json;
 
     #[test]
-    fn only_the_matching_connector_marker_identifies_a_connection() {
+    fn only_the_matching_connector_marker_identifies_a_brokered_connection() {
         for bytes in [
             b"{}".as_slice(),
             br#"{"integration":"jira","label":"Other"}"#,
@@ -74,43 +155,46 @@ mod tests {
             b"null",
             b"not-json",
         ] {
-            assert_eq!(Connection::from_bytes(Provider::Slack, bytes), None);
+            assert_eq!(
+                Connection::from_bytes_with_metadata(Provider::Linear, bytes, None),
+                None
+            );
         }
         assert_eq!(
-            Connection::from_bytes(
-                Provider::Slack,
-                br#"{"integration":"slack","label":"Support \"Desk\"","bot_token":"hidden"}"#
+            Connection::from_bytes_with_metadata(
+                Provider::Jira,
+                br#"{"integration":"jira","refresh_token":"hidden"}"#,
+                Some(&json!({"label": "Acme Site"}))
             ),
             Some(Connection {
-                label: Some("Support \"Desk\"".into())
+                label: Some("Acme Site".into())
             })
         );
     }
 
     #[test]
-    fn an_unusable_label_does_not_hide_a_saved_connection() {
-        for label in ["null", "42", "{}", "\"\""] {
-            let bytes = format!(r#"{{"integration":"slack","label":{label}}}"#);
-            assert_eq!(
-                Connection::from_bytes(Provider::Slack, bytes.as_bytes()),
-                Some(Connection { label: None })
-            );
-        }
-    }
-
-    #[test]
-    fn slack_team_names_are_public_connection_labels() {
-        let slack = br#"{"integration":"slack","team_name":"Support Desk","bot_token":"hidden"}"#;
+    fn slack_connections_read_public_labels_from_install_metadata() {
+        let vault = br#"{"bot_token":"xoxb-hidden"}"#;
+        let meta = json!({"team_name": "Support Desk", "bot_user_id": "U1"});
         assert_eq!(
-            Connection::from_bytes(Provider::Slack, slack),
+            Connection::from_slack(vault, &meta),
             Some(Connection {
                 label: Some("Support Desk".into())
             })
         );
-        let jira = br#"{"integration":"jira","team_name":"Unrelated field"}"#;
+        assert_eq!(Connection::from_slack(b"not-json", &meta), None);
         assert_eq!(
-            Connection::from_bytes(Provider::Jira, jira),
+            Connection::from_slack(vault, &json!({"team_name": ""})),
             Some(Connection { label: None })
         );
+    }
+
+    #[test]
+    fn hosted_mcp_connections_require_access_token_without_integration_marker() {
+        assert_eq!(
+            Connection::from_hosted_mcp(br#"{"access_token":"tok"}"#),
+            Some(Connection { label: None })
+        );
+        assert_eq!(Connection::from_hosted_mcp(br"{}"), None);
     }
 }

@@ -109,7 +109,7 @@ This lock order never deadlocks with concurrent `loops.threads`, `loops.runs`, o
 
 | Moment | What happens |
 |---|---|
-| Assignment | `LedgerBiller::check` sees `balance_nanos <= 0` (`Funds::Short`); the turn settles into `loops.messages` with `status = 'failed', failure_reason = 'balance_exhausted'`; the fleet stays `active` |
+| Assignment | `LedgerBiller::check` sees `balance_nanos <= 0` (`Funds::Short`); the turn settles into `loops.done_turns` with `status = 'failed', failure_reason = 'balance_exhausted'`; the fleet stays `active` |
 | Mid-run (`Up::UsageReport`) | Synchronous debit pushes `balance_nanos <= 0`, stamps `exhausted_at`, and the daemon immediately pushes `Down::Cancel` to the runner |
 | Later grant | The grant repays any negative debt first; blocked turns are not replayed |
 

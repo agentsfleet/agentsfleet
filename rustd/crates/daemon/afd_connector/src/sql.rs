@@ -22,9 +22,25 @@ pub const UPSERT_INSTALL: &str = include_str!("sql/upsert_install.sql");
 /// another workspace holds the installation. The row count answers that
 /// without a `RETURNING` clause or a second round trip.
 ///
-/// `$1` id · `$2` provider · `$3` account · `$4` workspace, the binds both
-/// install statements share.
+/// `$1` id · `$2` provider · `$3` account · `$4` workspace · `$5` public
+/// metadata JSON object, the binds both install statements share.
 pub const CLAIM_INSTALL: &str = include_str!("sql/claim_install.sql");
+
+/// Lists every provider installation owned by one workspace with its public
+/// metadata.
+///
+/// `$1` workspace.
+pub const SELECT_WORKSPACE_INSTALLS: &str = include_str!("sql/select_workspace_installs.sql");
+
+/// Reads one provider installation row and its public metadata for a workspace.
+///
+/// `$1` workspace · `$2` provider.
+pub const SELECT_WORKSPACE_INSTALL: &str = include_str!("sql/select_workspace_install.sql");
+
+/// Lists hosted MCP provider slugs bound to one workspace.
+///
+/// `$1` workspace.
+pub const SELECT_HOSTED_MCP_SERVERS: &str = include_str!("sql/select_hosted_mcp_servers.sql");
 
 /// Lets go of every OTHER account this workspace routes for the provider.
 ///

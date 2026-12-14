@@ -58,11 +58,12 @@ async fn an_inherited_destination_is_copied_from_the_named_row() -> Fallible {
     };
     let later = admit(&turns, steer(&lane, mint_id().as_str(), inherited)).await?;
 
-    let copied: (Option<String>, Option<String>) =
-        sqlx::query_as("SELECT reply_provider, reply_address FROM loops.inbox WHERE id = $1")
-            .bind(&later.stored.id)
-            .fetch_one(&mut *lane.database.acquire().await?)
-            .await?;
+    let copied: (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT reply_provider, reply_address FROM loops.active_turns WHERE id = $1",
+    )
+    .bind(&later.stored.id)
+    .fetch_one(&mut *lane.database.acquire().await?)
+    .await?;
     assert_eq!(
         copied,
         (Some(CONNECTOR.to_owned()), Some(THREAD.to_owned()))

@@ -301,7 +301,7 @@ async fn integration_once_schedule_timer_emits_schedule_fire_and_retires_row() {
 
 async fn assert_once_schedule_inbox(fixture: &TimerFixture, schedule_id: &Uuid7) {
     let (producer, producer_key, body): (String, String, serde_json::Value) = sqlx::query_as(
-        "SELECT producer, producer_key, request_json FROM loops.inbox WHERE fleet_id = $1",
+        "SELECT producer, producer_key, request_json FROM loops.active_turns WHERE fleet_id = $1",
     )
     .bind(&fixture.fleet)
     .fetch_one(&mut *fixture.database.acquire().await.expect("db conn"))
