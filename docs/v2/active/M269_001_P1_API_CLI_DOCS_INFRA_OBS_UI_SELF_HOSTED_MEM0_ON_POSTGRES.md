@@ -34,11 +34,11 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 ## Overview
 
-**Goal (testable):** `integration_hybrid_reconciles_add_update_delete_and_scrubs_secrets`: settling a fleet turn asynchronously extracts facts into Postgres `pgvector` + `GIN` hybrid memory (`PgHybridBackend`), immediately supersedes contradicted facts, returns semantically ranked recall on `memory_recall`, keeps pinned `identity` and `rules` in Postgres, removes the 72-hour `DAILY_RETENTION` sweep, and erases all memory rows when a fleet or workspace is deleted.
+**Goal (testable):** `integration_hybrid_reconciles_add_update_delete_and_scrubs_secrets`: settled turns extract facts into Postgres `pgvector` and `GIN` hybrid memory (`PgHybridBackend`) asynchronously. Contradicted facts supersede immediately and `memory_recall` returns ranked results. Pinned `identity` and `rules` stay in Postgres without `DAILY_RETENTION`, and fleet or workspace deletion erases all memory rows.
 
 **Problem:** Today `agentsfleet` memory (`afd_memory`) has three severe User Experience (`UX`) gaps: (1) nothing is learned automatically unless the model explicitly calls `memory_store`, (2) `daily` entries silently expire and delete after 72 hours (`DAILY_RETENTION` in `afd_memory/src/window.rs`), and (3) `memory_recall` is pure case-insensitive substring matching with zero semantic ranking or contradiction superseding.
 
-**Solution summary:** Run native Rust hybrid memory (`PgHybridBackend` in `afd_memory`) directly on our existing Postgres 19 cluster (`pgvector` extension, `GIN` `tsvector`, and isolated `memory_runtime` role; replacing the initial external Mem0 FastAPI container prototype in `40a774241a`), backed by the platform administrator workspace vault secret `memory-openai` (`playbooks/lib/platform_secret_sync.sh`) plus local `docker-compose.yml` and `deploy/self-host/compose.yaml` (`pgvector/pgvector:1.0.0-pg19`) (§1). Introduce a thin `MemoryBackend` trait in `afd_memory` with `PgHybridBackend` (HNSW + `GIN` reciprocal rank fusion and `gpt-5.4-nano` single-call fact reconciliation) and a zero-dependency `PgTextBackend` (`tsvector` + `pg_trgm`) fallback, split pinned Postgres `core` entries into `identity` and `rules`, emit `agentsfleet.memory.search_ms` and `agentsfleet.memory.ingest_ms` OpenTelemetry Protocol (`OTLP`) latency histograms, and delete the 72-hour `DAILY_RETENTION` sweep (§2). Run secret-scrubbed async ingestion via `memory.ingest_jobs` on turn settle and durable-task close, enforce workspace scoping and fleet/workspace cascade deletion (`ON DELETE CASCADE` + `23503` purge fencing), and consolidate `memory-elephant` acceptance proofs into `prime-research-chat.spec.ts` (§3).
+**Solution summary:** Run native Rust hybrid memory (`PgHybridBackend` in `afd_memory`) directly on Postgres 19 using `pgvector`, `GIN` `tsvector`, and `memory_runtime` (§1). This replaces the external Mem0 prototype (`40a774241a`) and reads `memory-openai` from the platform vault (`playbooks/lib/platform_secret_sync.sh`, `pgvector/pgvector:1.0.0-pg19`). Add a `MemoryBackend` trait for `PgHybridBackend` (`gpt-5.4-nano` reconciliation) and zero-dependency `PgTextBackend` fallback (§2). Split pinned `core` entries into `identity` and `rules`, emit `agentsfleet.memory.search_ms` and `agentsfleet.memory.ingest_ms` OpenTelemetry Protocol (`OTLP`) histograms, and remove `DAILY_RETENTION`. Enqueue secret-scrubbed turns via `memory.ingest_jobs`, enforce workspace scoping with `ON DELETE CASCADE` plus `23503` purge fencing, and verify in `prime-research-chat.spec.ts` (§3).
 
 **Design flow:**
 
@@ -176,7 +176,7 @@ Rely on Postgres `ON DELETE CASCADE` plus `23503` purge fencing on fleet or work
 
 ## Invariants
 
-1. Semantic extraction (`PgHybridBackend`) never holds authority over fleet grants or pinned `rules` — enforced by loading `identity`/`rules` strictly from `memory.entries` and `ExecutionPolicy` strictly from `afd_fleet` (where `afd_gate` folded in `40a774241a`).
+1. Semantic extraction (`PgHybridBackend`) never holds authority over fleet grants or pinned `rules`. The daemon loads `identity` and `rules` from `memory.entries`, and loads `ExecutionPolicy` from `afd_fleet` (`40a774241a`).
 2. Zero un-scrubbed turn content reaches the semantic memory backend — enforced by requiring `ScrubbedTurn` newtype as the sole input to `MemoryBackend::ingest_turn`.
 
 ## Metrics & Observability
@@ -198,7 +198,7 @@ Rely on Postgres `ON DELETE CASCADE` plus `23503` purge fencing on fleet or work
 | R2 | Role isolation, semantic recall, superseding, and delete purge pass (§1–§3) | `make test-integration` | exit 0 | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`; includes `integration_memory_pgvector_role_isolation`, `integration_hybrid*`, `integration_memory_metrics`) |
 | R3 | Graceful degrade and secret scrubbing pass (§2–§3) | `make test-unit` | exit 0 | P0 | ✅ `6,646 Rust + 6,850 TS/CLI` (`orly gate pr`, `07f1f1f7e9`; includes `should_scrub_secrets_before_backend_ingest`, `should_not_expire_memories_after_72_hours`, `default_llm_model_uses_active_nano_tier`) |
 | R4 | `memory-elephant` fixture passes acceptance (§3) | `make acceptance SUITE=all` | exit 0 | P0 | ❌ PARTIAL — `prime-research-chat.spec.ts` (`7/7`, consolidating `memory-elephant`), all `31/31` `@post-deploy` browser tests, `aiwa-tool-showcase` (`01a275c3-2cda-7dfe-b6e4-2591568a116d`), and Grafana `660/660 ok` ingests passed live on `dev` (`00f0979ba5`); full `SUITE=all` exits non-zero solely on unrelated Clerk `api-key-rotation-live` (`2` fails) |
-| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, `07f1f1f7e9`, `0.110.0`) |
+| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes, `0.110.0`) |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
 ## Dead Code Sweep
@@ -241,8 +241,8 @@ Rely on Postgres `ON DELETE CASCADE` plus `23503` purge fencing on fleet or work
 - **Architecture pivot (`40a774241a`)** — Replaced the external Mem0 container (`deploy/mem0/` deleted) with native Rust `PgHybridBackend` inside `afd_memory`. It runs on Postgres 19 `pgvector` and `GIN` under `memory_runtime`.
 - **Model reviews:**
   - Initial `M269_001` (`6d1f9963d1`, `40a774241a`): external Elephant-Goldfish Model (`EGM`) review was not run.
-  - PR #914 (`6e6e10a41f`): gstack `/review` found 3 issues (3 fixed); `orly-standards-reviewer` checked 336 rules with 0 final findings.
-  - Close-out rounds #1–#2 (`ac42623570`–`dafa79cf58`): `orly-standards-reviewer` found 6 issues (6 fixed); gstack `/review` found 4 issues (4 fixed).
+  - PR #914 (`6e6e10a41f`): gstack `/review` (`gemini-4-neon-xhigh`): 3 findings, 3 fixed, 0 declined. `orly-standards-reviewer` (`gemini-4-neon-xhigh`): 336 rules, 0 findings, 0 declined.
+  - Close-out rounds #1–#2 (`ac42623570`–`dafa79cf58`): `orly-standards-reviewer` (`gemini-4-neon-xhigh`): 6 findings, 6 fixed, 0 declined. gstack `/review` (`gemini-4-neon-xhigh`): 4 findings, 4 fixed, 0 declined.
 - **Hosted dev close-out verification, Dec 14, 2026.**
   - **Fly sizing & pooler:** `agentsfleetd-dev` (`48ee32df500958`) runs `performance-2x` / `4096 MB` (`/readyz` HTTP 200). `DATABASE_URL_API` uses PgBouncer `:6432`; `DATABASE_URL_MIGRATOR` uses direct `:5432`.
   - **OTLP latency histograms & live bug catch (PR #914 + PR #915):** `agentsfleet_memory_ingest_ms` caught 26 `bad_response` errors after OpenAI deprecated `gpt-4.1-nano`. PR #915 switched `DEFAULT_LLM_MODEL` (`afd_memory/src/backend/hybrid/mod.rs:31`, `openai.json:20`) to `"gpt-5.4-nano"`. Live ingests then rose to `955 ok` / `0 bad_response` (`p50 = 927 ms`, `p95 = 2,346 ms`).

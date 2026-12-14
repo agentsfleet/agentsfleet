@@ -212,10 +212,6 @@ async fn pending_retain_base_survives_incremental(case: &Case) {
     let pending_base_plan = plan(&tasks, case, &run_b, base_b_req)
         .await
         .expect("B allocates a distinct unfinished base");
-    let pending_base_id = id(pending_base_plan
-        .base_id
-        .as_deref()
-        .expect("pending base id"));
 
     // An Incremental plan on the same run over ready_base_id must NOT abandon
     // B's pending RetainBase or retire pending_base_id.
@@ -232,15 +228,26 @@ async fn pending_retain_base_survives_incremental(case: &Case) {
         read_plan_and_pin_state(case, &pending_base_plan).await,
         (false, false),
     );
-    let retired: bool = sqlx::query_scalar(
-        "SELECT retired_at IS NOT NULL FROM runner.checkpoint_bases WHERE id = $1",
-    )
-    .bind(&pending_base_id)
-    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-    .await
-    .expect("read pending base retirement");
-    assert!(!retired, "pending RetainBase row must remain unretired");
+    assert!(
+        !read_base_retired(
+            case,
+            pending_base_plan
+                .base_id
+                .as_deref()
+                .expect("pending base id"),
+        )
+        .await,
+        "pending RetainBase row must remain unretired"
+    );
 
     server.finish().await;
     fixture.model.finish().await.expect("fixture cleanup");
+}
+
+async fn read_base_retired(case: &Case, base_id: &str) -> bool {
+    sqlx::query_scalar("SELECT retired_at IS NOT NULL FROM runner.checkpoint_bases WHERE id = $1")
+        .bind(id(base_id))
+        .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("read pending base retirement")
 }
