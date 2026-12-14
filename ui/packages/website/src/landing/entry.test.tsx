@@ -149,7 +149,7 @@ it("pauses on tab switches and motion preference changes without restarting auto
   vi.spyOn(window, "matchMedia").mockReturnValue(motion);
   const container = await hydrateLanding();
   const page = within(container);
-  fireEvent.click(page.getByRole("link", { name: "See the team work" }));
+  fireEvent.click(page.getByRole("link", { name: "Watch the demo" }));
   act(() => vi.advanceTimersByTime(1200));
   act(() => PictureObserver.active!.notify([{ intersectionRatio: 1 }]));
   expect(page.getByText("Checking the build")).toBeVisible();
@@ -178,6 +178,9 @@ it("only swaps artwork for animation sheets that actually loaded", async () => {
   const container = await hydrateLanding();
   const release = container.querySelector(".release");
   expect(release).not.toHaveClass("guffy-flight");
+  expect(new Set(images.map(image => new URL(image.src).pathname))).toEqual(new Set(["/illustrations/guffy-flight.webp"]));
+  fireEvent.click(within(container).getByRole("button", { name: "Play" }));
+  expect(new Set(images.map(image => image.src)).size).toBe(4);
   images.reverse();
   fireEvent.load(images.find(img => img.src.endsWith("guffy-flight.webp"))!);
   fireEvent.error(images.find(img => img.src.endsWith("agent-watch-motion.webp"))!);

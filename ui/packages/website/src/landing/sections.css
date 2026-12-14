@@ -1,3 +1,10 @@
+.security-card, .more-tools article { border: 1px solid var(--soft-line); }
+.questions { padding-block: clamp(3rem, 6vw, 6rem); }
+.questions h2 { text-align: center; }
+.question-list details { border-bottom: 1px solid var(--line); }
+.question-list summary { padding-block: .55rem; }
+.question-list summary:hover, .question-list summary::after { color: var(--green); }
+
 .security {
   display: grid;
   grid-template-columns: minmax(0, .95fr) minmax(0, 1fr);
@@ -54,7 +61,7 @@
 #mode-allow:checked ~ .network-options [for="mode-allow"] {
   background: var(--green);
   border-color: var(--green);
-  color: var(--paper);
+  color: var(--forest);
 }
 #mode-restrict:focus-visible ~ .network-options [for="mode-restrict"],
 #mode-packages:focus-visible ~ .network-options [for="mode-packages"],
@@ -121,13 +128,12 @@
   margin-bottom: clamp(3rem, 6vw, 5rem);
   border-radius: 1.5rem;
   overflow: hidden;
-  color: var(--forest);
-  background: var(--mint);
+  background: radial-gradient(ellipse at 80% 96%, var(--twilight), transparent 60%), var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
 }
 .signup > div:first-child { padding-block: 2.6rem; }
-.signup .button { margin-top: 1.6rem; color: #f8f6f0; background: var(--forest); }
-.signup .button:hover { background: #06695e; }
-.signup .button:focus-visible { outline-color: var(--forest); }
+.signup .button { margin-top: 1.6rem; }
 .guffy-signup {
   width: 109%;
   aspect-ratio: 1;
@@ -146,7 +152,6 @@
   .exchange { max-width: 27rem; }
   .exchange-actor { font-size: .91rem; }
   .exchange-trips { font-size: .8rem; }
-  .question-list details + details { border-top: 1px solid var(--line); }
 }
 @media (max-width: 40rem) {
   .signup { grid-template-columns: minmax(0,1fr); text-align: center; }

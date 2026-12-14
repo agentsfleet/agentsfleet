@@ -80,7 +80,7 @@ describe("website click attribution", () => {
   });
 
   it.each([
-    ["See the team work", "hero_demo", "hero", "release_demo"],
+    ["Watch the demo", "hero_demo", "hero", "release_demo"],
     ["FAQ", "header_faq", "header", "faq"],
     ["Read the security docs", "security_tools", "security", "tools"],
     ["Review access requests", "security_approvals", "security", "approvals"],
