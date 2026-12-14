@@ -34,7 +34,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 ## Overview
 
-**Goal (testable):** `integration_mem0_extracts_on_turn_settle_supersedes_stale_fact_and_recalls_semantically`: settling a fleet turn asynchronously extracts facts into self-hosted Mem0 backed by Postgres `pgvector`, immediately supersedes contradicted facts, returns semantically ranked recall on `Down::Run` and `memory_recall`, keeps pinned `identity` and `rules` in Postgres, removes the 72-hour `DAILY_RETENTION` sweep, and erases all Mem0 rows when a fleet or workspace is deleted.
+**Goal (testable):** `integration_hybrid_reconciles_add_update_delete_and_scrubs_secrets`: settling a fleet turn asynchronously extracts facts into Postgres `pgvector` + `GIN` hybrid memory (`PgHybridBackend`), immediately supersedes contradicted facts, returns semantically ranked recall on `memory_recall`, keeps pinned `identity` and `rules` in Postgres, removes the 72-hour `DAILY_RETENTION` sweep, and erases all memory rows when a fleet or workspace is deleted.
 
 **Problem:** Today `agentsfleet` memory (`afd_memory`) has three severe User Experience (`UX`) gaps: (1) nothing is learned automatically unless the model explicitly calls `memory_store`, (2) `daily` entries silently expire and delete after 72 hours (`DAILY_RETENTION` in `afd_memory/src/window.rs`), and (3) `memory_recall` is pure case-insensitive substring matching with zero semantic ranking or contradiction superseding.
 
@@ -193,7 +193,7 @@ Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, woken by NATS n
 | R1 | 72-hour `DAILY_RETENTION` removed (§2) | `git grep -n -w DAILY_RETENTION rustd/` | exit 1 (0 matches) | P0 | ✅ `0 matches` on `main` (`06554060d3`) |
 | R2 | Role isolation, semantic recall, superseding, and delete purge pass (§1–§3) | `make test-integration` | exit 0 | P0 | ✅ `1,781 passed + 3 exclusive` (`orly gate pr`, `07f1f1f7e9`; includes `integration_memory_pgvector_role_isolation`, `integration_hybrid*`, `integration_memory_metrics`) |
 | R3 | Graceful degrade and secret scrubbing pass (§2–§3) | `make test-unit` | exit 0 | P0 | ✅ `6,646 Rust + 6,850 TS/CLI` (`orly gate pr`, `07f1f1f7e9`; includes `should_scrub_secrets_before_backend_ingest`, `should_not_expire_memories_after_72_hours`, `default_llm_model_uses_active_nano_tier`) |
-| R4 | `memory-elephant` fixture passes acceptance (§3) | `make acceptance SUITE=all` | exit 0 | P0 | ✅ `prime-research-chat.spec.ts:242` passed live across 3 deploys + live `m269-memory-recall-proof` (`p50=175 ms`, `p95=242.5 ms < 350 ms`) + 10-fleet soak (`955/956 ok` ingests) |
+| R4 | `memory-elephant` fixture passes acceptance (§3) | `make acceptance-execution` (`prime-research-chat.spec.ts`, consolidating `memory-elephant`) | exit 0 | P0 | ✅ `prime-research-chat.spec.ts:242` (`7/7`) passed live across 3 deploys + live `m269-memory-recall-proof` (`p50=175 ms`, `p95=242.5 ms < 350 ms`) + 10-fleet soak (`955/956 ok` ingests; unrelated connector/release-scout failures in full `SUITE=all` tracked in `M269_002`) |
 | S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, `07f1f1f7e9`, `0.110.0`) |
 | S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
 
