@@ -241,11 +241,21 @@ function redactSecret(error: unknown, forms: ReadonlyArray<string>, seen = new S
   if (!(error instanceof Error)) return new Error(redactValues(String(error), forms));
   if (seen.has(error)) return error;
   seen.add(error);
-  error.message = redactValues(error.message, forms);
-  if (error.stack !== undefined) error.stack = redactValues(error.stack, forms);
-  if (error.cause !== undefined) error.cause = redactSecret(error.cause, forms, seen);
+  rewrite(error, "message", redactValues(error.message, forms));
+  if (error.stack !== undefined) rewrite(error, "stack", redactValues(error.stack, forms));
+  if (error.cause !== undefined) rewrite(error, "cause", redactSecret(error.cause, forms, seen));
   if (error instanceof AggregateError) {
-    error.errors = error.errors.map((member: unknown) => redactSecret(member, forms, seen));
+    rewrite(error, "errors", error.errors.map((member: unknown) => redactSecret(member, forms, seen)));
   }
   return error;
+}
+
+/**
+ * Sets `key` as an own property, the way `Error` holds its message. A `DOMException`, which
+ * a timed-out fetch rejects with, reads its message through a getter, and assigning to it
+ * throws a `TypeError` that would replace the failure.
+ */
+function rewrite(error: Error, key: "message" | "stack" | "cause" | "errors", value: unknown): void {
+  if (Reflect.get(error, key) === value) return;
+  Object.defineProperty(error, key, { value, writable: true, configurable: true });
 }

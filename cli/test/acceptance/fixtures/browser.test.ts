@@ -290,9 +290,12 @@ describe("signInOnPortal", () => {
     ]);
   });
 
-  it("keeps the ticket out of an approval failure that quotes the ticketed page", async () => {
+  it.each([
+    ["an Error", (text: string): Error => new Error(text)],
+    ["a DOMException, whose message is read-only", (text: string): Error => new DOMException(text, "TimeoutError")],
+  ])("keeps the ticket out of %s quoting the ticketed page, and rethrows that error", async (_kind, build) => {
     installClerk();
-    const failure = new Error(`locator.waitFor: Timeout exceeded\n  - navigated to "${TICKETED_PORTAL_SIGN_IN}"`);
+    const failure = build(`locator.waitFor: Timeout exceeded\n  - navigated to "${TICKETED_PORTAL_SIGN_IN}"`);
     const caught = await errorOf(signInOnPortal(pageAt(PORTAL_SIGN_IN), PORTAL, () => Promise.reject(failure)));
     expect(caught).toBe(failure);
     expect(failure.message).toContain("[REDACTED]");

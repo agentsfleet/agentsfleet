@@ -11,6 +11,8 @@
 import crypto from "node:crypto";
 
 export const CLERK_API_BASE = "https://api.clerk.com/v1";
+/** What the teardown's Clerk session revokes may take, together. */
+export const CLERK_REVOKE_BUDGET_MS = 20_000;
 
 export const JWT_TEMPLATE = "api";
 

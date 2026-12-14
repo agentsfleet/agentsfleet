@@ -1,6 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, spyOn } from "bun:test";
 
-import { ClerkRequestError, clerkRequest, redactValues } from "./clerk-request.ts";
+import { CLERK_REQUEST_TIMEOUT_MS, ClerkRequestError, clerkRequest, redactValues } from "./clerk-request.ts";
+import { CLERK_REVOKE_BUDGET_MS } from "./constants.ts";
 
 // A fixture decides "already gone" from these codes, so a body that only looks
 // like Clerk's error must yield none rather than a code it never carried.
@@ -29,16 +30,18 @@ describe("ClerkRequestError", () => {
 
 describe("clerkRequest", () => {
   let originalFetch: typeof globalThis.fetch;
-  let signals: (AbortSignal | null | undefined)[];
 
   beforeEach(() => {
     originalFetch = globalThis.fetch;
-    signals = [];
+    // A Clerk that never answers: the request ends only when its signal aborts.
     globalThis.fetch = Object.assign(
-      async (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> => {
-        signals.push(init?.signal);
-        return new Response("{}", { headers: { "Content-Type": "application/json" } });
-      },
+      (_input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> =>
+        new Promise<Response>((_resolve, reject) => {
+          const signal = init?.signal;
+          if (!signal) return;
+          if (signal.aborted) reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason));
+        }),
       { preconnect: originalFetch.preconnect },
     );
   });
@@ -47,14 +50,20 @@ describe("clerkRequest", () => {
     globalThis.fetch = originalFetch;
   });
 
-  it("bounds every request with a live abort signal", async () => {
-    await clerkRequest("fixture-clerk-secret", "GET", "/domains");
-    await clerkRequest("fixture-clerk-secret", "POST", "/sessions", { user_id: "user_fixture" });
-    expect(signals).toHaveLength(2);
-    for (const signal of signals) {
-      expect(signal).toBeInstanceOf(AbortSignal);
-      expect(signal?.aborted).toBe(false);
+  it("ends a request Clerk never answers with the timeout's TimeoutError", async () => {
+    const timedOut = new DOMException("The operation timed out.", "TimeoutError");
+    const timeout = spyOn(AbortSignal, "timeout").mockReturnValue(AbortSignal.abort(timedOut));
+    try {
+      const caught = await clerkRequest("fixture-clerk-secret", "GET", "/domains").catch((error: unknown) => error);
+      expect(caught).toBe(timedOut);
+      expect(timeout).toHaveBeenCalledWith(CLERK_REQUEST_TIMEOUT_MS);
+    } finally {
+      timeout.mockRestore();
     }
+  });
+
+  it("times one request out inside the teardown's whole revoke budget", () => {
+    expect(CLERK_REQUEST_TIMEOUT_MS).toBeLessThan(CLERK_REVOKE_BUDGET_MS);
   });
 });
 
