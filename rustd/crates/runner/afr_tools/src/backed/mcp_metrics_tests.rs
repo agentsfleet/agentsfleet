@@ -220,7 +220,7 @@ async fn connect_servers_logs_bounded_error_code_class_and_http_status() {
         .tools_with_mcp(&[TOOL_SEARCH])
         .await
         .unwrap();
-    let _ = server.await;
+    server.await.unwrap();
 
     let expected_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
     let events = capture.events();
@@ -233,12 +233,12 @@ async fn connect_servers_logs_bounded_error_code_class_and_http_status() {
     assert_eq!(unauth.field("error_class"), Some("http_client"));
     assert_eq!(unauth.field("http_status"), Some("401"));
 
-    let slow = events
+    let timed_out = events
         .iter()
         .find(|ev| ev.field("slug") == Some("slow"))
         .unwrap();
-    assert_eq!(slow.field("event"), Some("mcp_server_connect_failed"));
-    assert_eq!(slow.field("error_code"), Some(expected_code));
-    assert_eq!(slow.field("error_class"), Some("connect_timeout"));
-    assert_eq!(slow.field("http_status"), None);
+    assert_eq!(timed_out.field("event"), Some("mcp_server_connect_failed"));
+    assert_eq!(timed_out.field("error_code"), Some(expected_code));
+    assert_eq!(timed_out.field("error_class"), Some("connect_timeout"));
+    assert_eq!(timed_out.field("http_status"), None);
 }
