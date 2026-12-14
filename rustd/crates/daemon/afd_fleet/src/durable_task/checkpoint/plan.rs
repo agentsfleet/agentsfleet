@@ -88,7 +88,7 @@ async fn allocate_plan(
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
     parent(tx, input, &owned, task).await?;
-    retire_stale_captures(tx, task, run, &owned, &scope_target).await?;
+    retire_stale_captures(tx, task, run, &owned, &scope_target, input.mode).await?;
     let id = allocate(tasks, tx, run, input, &owned, receipt, scope_target).await?;
     let plan = Plan::load(tx, &id, task).await?;
     let pin = super::pins::insert(tasks, tx, &owned, &plan, run, "writer").await?;
@@ -101,6 +101,7 @@ async fn retire_stale_captures(
     run: DurableTaskRun<'_>,
     owned: &execution::Owned,
     scope_target: &Target,
+    mode: CheckpointMode,
 ) -> Result<()> {
     let lock_scope = match scope_target {
         Target::Repository { repository, .. } => {
@@ -113,9 +114,13 @@ async fn retire_stale_captures(
         .bind(task)
         .bind(run.run_id)
         .bind(owned.current.fence)
+        .bind(mode == CheckpointMode::Incremental)
+        .bind(CheckpointMode::Incremental.as_str())
         .execute(&mut **tx)
         .await
-        .map_err(query("abandon only stale checkpoint capture ownership"))?;
+        .map_err(query(
+            "abandon stale or superseded checkpoint capture ownership",
+        ))?;
     if let Target::Repository { repository, .. } = scope_target {
         sqlx::query(include_str!("sql/retire_unfinished_base.sql"))
             .bind(&owned.current.workspace_id)

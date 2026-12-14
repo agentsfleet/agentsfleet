@@ -8,7 +8,7 @@ import { Schema } from "effect";
 
 import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
 import { GITHUB_REQUEST_TIMEOUT_MS, callGithub } from "./fixtures/github-rest.ts";
-import { accessCards } from "./fixtures/grant-ops.ts";
+import { accessCards, awaitSettledOrResumed } from "./fixtures/grant-ops.ts";
 import { DEPLOYED_DEV_ONLY, connectedWorkspace, onDeployedDev, primeFleetBeside, requireVariables } from "./fixtures/prime-connected.ts";
 import { entry, field, primeFleet as primeFixture, wake } from "./fixtures/prime-fleets.ts";
 import { isLive, primeSession } from "./fixtures/prime-session.ts";
@@ -100,12 +100,13 @@ if (!isLive) {
       const gh = await primeFleetBeside(githubSession, fixture,
         `The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`);
       githubFleetId = gh.fleet_id;
-      await awaitTurn(githubSession, githubFleetId, processed((t) => t.turn_id === gh.turn_id), "GitHub setup settles", SETUP_TIMEOUT_MS);
+      await awaitSettledOrResumed(githubSession, githubFleetId, gh.turn_id, "GitHub setup settles", SETUP_TIMEOUT_MS);
 
-      const sl = await primeFleetBeside(slackSession, fixture, `The Slack channel is ${slackChannel}.`);
+      const sl = await primeFleetBeside(slackSession, fixture,
+        `The Slack channel is ${slackChannel}. Call trigger_add now with kind "mention", source "slack", and channel "${slackChannel}".`);
       slackFleetId = sl.fleet_id;
       slackFleetName = sl.name;
-      await awaitTurn(slackSession, slackFleetId, processed((t) => t.turn_id === sl.turn_id), "Slack setup settles", SETUP_TIMEOUT_MS);
+      await awaitSettledOrResumed(slackSession, slackFleetId, sl.turn_id, "Slack setup settles", SETUP_TIMEOUT_MS);
     }, SETUP_TIMEOUT_MS);
 
     it("subscribes to GitHub with zero pending cards and wakes once on a real pull request", async () => {

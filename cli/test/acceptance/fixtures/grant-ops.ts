@@ -155,3 +155,22 @@ export async function resumedTurn(session: PrimeSession, fleetId: string, waitin
   return awaitTurn(session, fleetId,
     processed((turn) => turn.actor === `${CONTINUATION_ACTOR_PREFIX}${waiting.turn_id}`), "answered turn resuming the request");
 }
+
+/**
+ * Waits for `turnId` to settle, following the continuation turn when an
+ * auto-approved `request_access` call ends the asking turn in `waiting`.
+ */
+export async function awaitSettledOrResumed(
+  session: PrimeSession, fleetId: string, turnId: string, what: string, timeoutMs: number = TURN_TIMEOUT_MS,
+): Promise<Turn> {
+  const continuation = `${CONTINUATION_ACTOR_PREFIX}${turnId}`;
+  const first = await awaitTurn(session, fleetId, (turns) => {
+    const resumed = processed((turn) => turn.actor === continuation)(turns);
+    if (resumed !== undefined) return resumed;
+    const direct = processed((turn) => turn.turn_id === turnId)(turns);
+    if (direct !== undefined) return direct;
+    return turns.find((turn) => turn.turn_id === turnId && turn.status === TURN_WAITING);
+  }, what, timeoutMs);
+  if (first.status !== TURN_WAITING) return first;
+  return awaitTurn(session, fleetId, processed((turn) => turn.actor === continuation), `${what} (continuation)`, timeoutMs);
+}

@@ -54,7 +54,7 @@ export const READ_ONLY_COMMANDS: ReadonlyArray<ReadOnlyCommandRow> = [
   { args: ["api-keys", "list", "--json"], isList: true, itemsKey: "items" },
   { args: ["members", "list", "--json"], isList: true, itemsKey: "items" },
   { args: ["connections", "list", "--json"], label: "connections list" },
-  { args: ["mcp", "list", "--json"], isList: true, itemsKey: "items", label: "mcp list" },
+  { args: ["mcp", "list", "--json"], isList: true, label: "mcp list" },
   // Workspace-scoped, unlike `grant list`: the inbox is every fleet's cards,
   // so it needs no fixture fleet threaded into its argv and belongs here
   // rather than in the per-fleet table below.

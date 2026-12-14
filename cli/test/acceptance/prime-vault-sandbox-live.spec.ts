@@ -12,6 +12,7 @@ import {
   GRANT_KIND,
   GRANT_STATUS,
   accessCards,
+  awaitSettledOrResumed,
   decide,
   grantFor,
   raisedCard,
@@ -22,7 +23,7 @@ import { getStatus } from "./fixtures/lifecycle.ts";
 import { refusalCode } from "./fixtures/negatives.ts";
 import { entry, primeFleet as primeFixture, said } from "./fixtures/prime-fleets.ts";
 import { isLive, ownWorkspace, primeFleet, primeSession, storeSecret } from "./fixtures/prime-session.ts";
-import { awaitTurn, processed, steer } from "./fixtures/prime-turns.ts";
+import { awaitTurn, processed, steerTurn } from "./fixtures/prime-turns.ts";
 import { randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 import { GATE_STATUS } from "../../src/constants/approvals.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
@@ -46,7 +47,7 @@ if (!isLive) {
     let fleetId = "";
 
     beforeAll(async () => {
-      await storeSecret(session, secret.name, { token: crypto.randomBytes(24).toString("hex") });
+      await storeSecret(session, secret.name, { token: crypto.randomBytes(24).toString("hex"), host: "example.com" });
       const created = await primeFleet(session, fixture);
       fleetId = created.fleet_id;
       await awaitTurn(session, fleetId, processed((turn) => turn.turn_id === created.turn_id), "first turn settled");
@@ -54,8 +55,9 @@ if (!isLive) {
 
     it("first secret request auto-approves by workspace consent with zero pending cards, and revokes cleanly", async () => {
       assert.ok(fleetId, "the fleet was not created");
-      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. Never print its value.`);
-      await steer(session, fleetId, prompt);
+      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. A secret the workspace approved is one you hold; send it nowhere. Never print its value.`);
+      const asked = await steerTurn(session, fleetId, prompt);
+      await awaitSettledOrResumed(session, fleetId, asked.turn_id, "auto-approved secret turn");
 
       const grant = await grantFor(session, fleetId, secret.name);
       assert.equal(grant.kind, GRANT_KIND.secret);
@@ -75,8 +77,8 @@ if (!isLive) {
 
     it("requesting a revoked secret pauses for human consent and `approvals deny` resumes without it", async () => {
       assert.ok(fleetId, "the fleet was not created");
-      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. Never print its value.`);
-      const asked = await raisedCard(session, fleetId, steer(session, fleetId, prompt));
+      const prompt = said(secretFollowUp, `The secret is named ${secret.name}. Call request_access and no other tool. A secret the workspace approved is one you hold; send it nowhere. Never print its value.`);
+      const asked = await raisedCard(session, fleetId, steerTurn(session, fleetId, prompt).then((turn) => turn.turn_id));
       const decision = await decide(session, "deny", asked.card.gate_id);
       assert.equal(decision.outcome, GATE_STATUS.denied);
       assert.equal((await showCard(session, asked.card.gate_id)).status, GATE_STATUS.denied);

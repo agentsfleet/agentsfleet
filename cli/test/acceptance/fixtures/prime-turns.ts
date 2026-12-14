@@ -111,6 +111,19 @@ export async function awaitTurn(
   throw new Error(`fleet ${fleetId} showed no ${what} within ${timeoutMs}ms; its turns: ${JSON.stringify(turns)}`);
 }
 
+/** One message through `fleet steer --json`: its `turn_id` and terminal status, allowing `waiting`. */
+export async function steerTurn(
+  session: PrimeSession, fleet: string, message: string, timeoutMs: number = STEER_TIMEOUT_MS,
+): Promise<{ readonly turn_id: string; readonly status: string }> {
+  const result = await session.run([...STEER, fleet, message, "--json"], timeoutMs);
+  const steered = Schema.decodeUnknownSync(SteeredSchema)(trailingJson(result.stdout));
+  assert.equal(steered.kind, KIND_COMPLETE, `the steer did not wait out its turn: ${JSON.stringify(steered)}`);
+  if (steered.status === TURN_WAITING) return { turn_id: steered.turn_id, status: steered.status };
+  assert.equal(result.code, 0, `fleet steer exited ${result.code}: stdout=${result.stdout} stderr=${result.stderr}`);
+  assert.equal(steered.status, TURN_STATUS.PROCESSED, `the turn was not answered: ${JSON.stringify(steered)}`);
+  return { turn_id: steered.turn_id, status: steered.status };
+}
+
 /** One message through `fleet steer --json`: the id of its turn, which must have ended processed. */
 export async function steer(
   session: PrimeSession, fleet: string, message: string, timeoutMs: number = STEER_TIMEOUT_MS,

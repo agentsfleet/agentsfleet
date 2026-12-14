@@ -41,3 +41,10 @@ export function randomUuidv7(): string {
   const hex = bytes.toString("hex");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
+
+// Random Clerk API key ID (`ak_` + 32 hex chars) for the nonexistent-ID sweep:
+// Clerk rejects non-`ak_` strings with HTTP 400 (`bad_request`) before reaching
+// its 404 not-found path.
+export function randomClerkApiKeyId(): string {
+  return `ak_${crypto.randomBytes(16).toString("hex")}`;
+}

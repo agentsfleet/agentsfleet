@@ -24,7 +24,7 @@ async fn verify_hosted_lifecycle(round: &Round, vendor: &FakeAtlassian, provider
         .expect("read MCP connections");
     assert_eq!(rows.len(), 1);
     let server = rows.first().expect("hosted server");
-    assert!(!server.enabled);
+    assert!(server.enabled);
     assert_hosted_mutations_refused(&servers, &round.workspace, server).await;
     assert_eq!(
         server.endpoint_url.as_str(),
@@ -249,19 +249,10 @@ async fn enable_hosted_and_docs(round: &Round) -> String {
         .await
         .expect("list hosted connection");
     let notion = existing.pop().expect("new Notion server");
-    servers
-        .update(
-            &round.workspace,
-            &notion.id,
-            McpServerPatch {
-                enabled: Some(true),
-                expected_version: Some(notion.resource_version),
-                ..McpServerPatch::default()
-            },
-            NOW,
-        )
-        .await
-        .expect("make Notion available to fleets");
+    assert!(
+        notion.enabled,
+        "hosted MCP servers must start enabled for workspace fleets on connect"
+    );
     servers
         .create(
             &round.workspace,

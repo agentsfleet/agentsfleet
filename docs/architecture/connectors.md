@@ -292,7 +292,7 @@ The daemon exchanges the code for access to the provider's registered MCP resour
 One database transaction encrypts the grant in the workspace vault and registers the server.
 
 The MCP record references the vault entry by name and owns the resource endpoint URL. The vault entry stores only token fields (`access_token`, optional `refresh_token`, timestamps) and never public routing strings.
-A workspace member enables the connection for fleets.
+The connection starts enabled for workspace fleets; a workspace member can disable or re-enable it at any time.
 
 Before renewing an expired grant, each replica locks the vault entry and checks the expiry again.
 If the grant still needs renewal, the replica encrypts and saves the replacement access token and rotated refresh token.
