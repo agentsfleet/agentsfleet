@@ -3,6 +3,38 @@ import { expect } from "@playwright/test";
 import { DURABLE_TASK_IDS, detail, summary } from "@/tests/helpers/task-reads";
 import { test } from "./fixtures/chat-probe";
 
+test("Summary icon and panel share the chat grid while the transcript scrolls", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?visual=1&state=activity");
+  const summary = page.getByRole("complementary", {name: "Summary", exact: true});
+  const toggle = page.getByRole("button", {name: "Summary", exact: true});
+  const viewport = page.locator(".fleet-thread-viewport");
+  for (const width of [1440, 1024, 768, 681]) {
+    await page.setViewportSize({width, height: 740});
+    await expect(toggle.locator("svg")).toBeVisible();
+    for (const position of ["start", "end"]) {
+      await viewport.evaluate((node, target) => { node.scrollTop = target === "start" ? 0 : node.scrollHeight; }, position);
+      const [icon, panel, chat] = await Promise.all([toggle.locator("svg").boundingBox(), summary.boundingBox(), viewport.boundingBox()]);
+      if (!icon || !panel || !chat) throw new Error("Missing chat geometry");
+      expect(Math.abs(icon.x - panel.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(panel.y - chat.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(panel.height - chat.height)).toBeLessThanOrEqual(1);
+    }
+    await toggle.click();
+    await expect(summary).toBeHidden();
+    await toggle.click();
+  }
+});
+
+test("a pending approval links back to chat without duplicating its controls", async ({page, chatProbe}, info) => {
+  await page.goto(chatProbe + "?visual=1&state=completed&approvalsInChat=1");
+  const pending = page.getByRole("region", {name: "Needs a response"});
+  await expect(pending.getByRole("link", {name: "Review in chat"})).toHaveAttribute("href", "#fleet-approvals");
+  await expect(pending.getByRole("button")).toHaveCount(0);
+  await expect(pending.locator(".watch-sky")).toBeVisible();
+  await pending.scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath("pending.png"), animations: "disabled", scale: "css"});
+});
+
 test("Merge watch uses the same Summary sections in the dashboard and the design reference", async ({page, chatProbe}) => {
   const reference = await page.context().newPage();
   await Promise.all([

@@ -78,7 +78,7 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
   const canExpand = count > FILE_PREVIEW_LIMIT;
   const showAll = canExpand && expanded;
   return <WorkSection title="Changes">
-    <Section id={listId} aria-label="Changed file paths" tabIndex={showAll ? 0 : undefined} className={cn("block", showAll &&
+    <Section id={listId} data-change-paths="" aria-label="Changed file paths" tabIndex={showAll ? 0 : -1} className={cn("block", showAll &&
       "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
       <ChangeGroups groups={groups} preview={!showAll} />
     </Section>
@@ -105,7 +105,7 @@ function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolea
         {group.changes.length > 1 && <> · {group.changes.length} files{group.changes.some(change => change.running) ? "" : " changed"}
           {group.lines.kind !== "unknown" && <RecordedChangeCounts lines={group.lines} />}</>}
       </p>}
-      <RecordedChangeRows changes={files} />
+      <RecordedChangeRows changes={files} preview={preview} />
     </div>;
   });
 }

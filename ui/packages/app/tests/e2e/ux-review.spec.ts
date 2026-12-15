@@ -1,5 +1,5 @@
 import {expect, test} from "@playwright/test";
-import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases";
+import { catalogToolCases, privateToolNames } from "../../../../../tests/fixtures/fleet-tool-cases";
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 
@@ -100,7 +100,25 @@ test("the Linkwarden destinations stay in the fleet navigation and survive histo
   };
   await expect(links.locator("a")).toHaveText([
     "With a restore check", "With review evidence", "With tool examples", "With a model retry", "With MCP tools",
+    "Linkwarden · PR #41", "Linkwarden · Verified", "Tool showcase",
   ]);
+  for (const name of ["Linkwarden · PR #41", "Linkwarden · Verified", "Tool showcase"]) {
+    await follow(name);
+    await expect(links.locator("a[aria-current=page]")).toHaveText(name);
+    await expect(page.locator("#page-title")).toHaveText(name);
+  }
+  const directory = page.getByRole("region", {name: "All tools"});
+  const tools = await directory.getByRole("button").allTextContents();
+  expect(tools).toEqual(expect.arrayContaining([...catalogToolCases.map(tool => tool.name), ...privateToolNames]));
+  expect(new Set(tools).size).toBe(tools.length);
+  const search = directory.getByRole("searchbox");
+  await search.fill("notion");
+  await directory.getByRole("button", {name: /notion/}).click();
+  await expect(directory.locator(".trace-detail")).toContainText("Release notes");
+  await search.fill("memory recall");
+  await directory.getByRole("button", {name: "memory_recall"}).click();
+  await expect(directory.getByText(/Private memory runs/)).toBeVisible();
+  await expect(directory.locator(".trace-detail")).toHaveCount(0);
   await follow("With review evidence");
   await expect(page).toHaveURL(review("guffbolt-review"));
   await expect(page.locator(".recorded-task-status")).toHaveText(["Blocked", "Blocked"]);

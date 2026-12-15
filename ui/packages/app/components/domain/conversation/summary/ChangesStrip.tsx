@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo } from "react";
-import { GitDiffIcon } from "@phosphor-icons/react/ssr";
+import { use, useMemo } from "react";
+import { RevealChangesContext } from "../../shared/summary/FleetWorkSidebar";
+import { CaretRightIcon, GitDiffIcon } from "@phosphor-icons/react/ssr";
 import { useFleetDurableTaskView } from "../../tasks/FleetTaskProvider";
 import type { RecordedChange } from "./recorded-changes";
 import { recordedChanges, recordedChangeTotals } from "./recorded-changes";
@@ -19,13 +20,18 @@ export function ChangesStrip() {
 
 /** The same presentation accepts a separately recorded repository-index receipt. */
 export function ChangedFilesFlap({changes}: {changes: readonly RecordedChange[]}) {
+  const reveal = use(RevealChangesContext);
   if (!changes.length) return null;
   const lines = recordedChangeTotals(changes);
+  const style = "flex min-h-9 max-w-full items-center gap-sm rounded-md border border-border px-lg py-sm text-eyebrow text-muted-foreground";
+  const label = <>
+    <GitDiffIcon className="size-4 shrink-0" aria-hidden="true" />
+    <span className="font-medium">{changes.length} {changes.length === 1 ? "file changed" : "files changed"}</span>
+    {lines.kind !== "unknown" ? <RecordedChangeCounts lines={lines} /> : null}
+  </>;
   return <div data-changes-strip="" className="flex justify-center pb-md">
-    <div className="flex min-h-9 max-w-full items-center gap-sm rounded-md border border-border bg-muted px-lg py-sm text-eyebrow text-muted-foreground">
-      <GitDiffIcon className="size-4 shrink-0" aria-hidden="true" />
-      <span className="font-medium">{changes.length} {changes.length === 1 ? "file changed" : "files changed"}</span>
-      {lines.kind !== "unknown" ? <RecordedChangeCounts lines={lines} /> : null}
-    </div>
+    {reveal ? <button type="button" onClick={reveal} className={`${style} hover:bg-muted hover:text-pulse focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11`}>
+      {label}<CaretRightIcon className="size-4" aria-hidden="true" />
+    </button> : <div className={style}>{label}</div>}
   </div>;
 }

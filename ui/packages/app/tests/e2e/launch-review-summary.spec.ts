@@ -77,8 +77,8 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
       const card = element.getBoundingClientRect();
       return [card.top - viewport.top, viewport.bottom - card.bottom].map(Math.round);
     });
-    await expect.poll(() => insets(design)).toEqual([24, 8]);
-    await expect.poll(() => insets(summary)).toEqual([24, 8]);
+    await expect.poll(() => insets(design)).toEqual([0, 20]);
+    await expect.poll(() => insets(summary)).toEqual([0, 0]);
   }
   await page.emulateMedia({reducedMotion: "no-preference"});
   await reference.emulateMedia({reducedMotion: "no-preference"});
@@ -249,6 +249,36 @@ async function expectRepositoryColumns(sources: Locator, prototype: Locator, row
   ]);
 }
 
+test("the change count reveals paths and moving a path leaves its counts in place", async ({page, chatProbe, isMobile}) => {
+  await page.goto(chatProbe + "?visual=1&state=activity");
+  const toggle = page.getByRole("button", {name: "Summary", exact: true});
+  if (!isMobile) await toggle.click();
+  const files = page.getByRole("region", {name: "Changed file paths"});
+  const flap = page.getByRole("button", {name: /6 files changed/});
+  await flap.click();
+  await expect(files).toBeFocused();
+  const path = files.getByRole("button", {name: "src/components/LaunchPage.tsx"});
+  await expect(path).toHaveAttribute("aria-expanded", "false");
+  const count = files.getByText("+124", {exact: true});
+  const before = await count.boundingBox();
+  if (!isMobile) {
+    await page.emulateMedia({reducedMotion: "no-preference"});
+    await path.hover();
+    await expect(path.locator("span")).toHaveCSS("transition-property", "transform");
+    await expect(path.locator("span")).toHaveCSS("transition-duration", "2.6s");
+  }
+  await path.press("Enter");
+  await expect(path).toHaveAttribute("aria-expanded", "true");
+  await expect(path.locator("span")).toHaveCSS("white-space", "normal");
+  const after = await count.boundingBox();
+  expect(after?.x).toBe(before?.x);
+  expect(await path.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await path.click();
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await path.hover();
+  expect(await path.evaluate(el => el.getAnimations({subtree: true}).length)).toBe(0);
+});
+
 test("long repository names and file paths are readable without hover or horizontal scrolling", async ({page, chatProbe}) => {
   const repository = "agentsfleet/platform-images-with-a-long-workspace-repository-name";
   await page.goto(chatProbe + "?visual=1&state=activity&repositoryLabel=" + encodeURIComponent(repository));
@@ -286,6 +316,6 @@ test("32 confirmed paths expand in place and keep the conversation available", a
   await collapse.press("Enter");
   await expect(composer).toHaveValue("Keep this draft while I review the files.");
   await expect(changes.getByRole("listitem")).toHaveCount(5);
-  await expect(body).not.toHaveAttribute("tabindex");
+  await expect(body).toHaveAttribute("tabindex", "-1");
   await expect(trigger).toBeFocused();
 });

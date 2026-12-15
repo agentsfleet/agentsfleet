@@ -6,7 +6,7 @@ import { ThreadPrimitive, useAui } from "@assistant-ui/react";
 import { ArrowDownIcon, SidebarSimpleIcon } from "@phosphor-icons/react/ssr";
 import { Button, Section, cn } from "@agentsfleet/design-system";
 
-import { FleetSummaryContext, FleetWorkSidebar } from "../summary/FleetWorkSidebar";
+import { FleetSummaryContext, FleetWorkSidebar, RevealChangesContext } from "../summary/FleetWorkSidebar";
 import { SummaryProgress } from "../summary/SummaryProgress";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 
@@ -35,24 +35,26 @@ export function ChatThread({children, footer, label, testId, question, centered 
   const readAtStart = ({currentTarget}: SyntheticEvent<HTMLDivElement>) => {
     if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
   };
+  function revealSummary(changes = false) {
+    flushSync(() => setHidden(false));
+    const panel = document.getElementById(panelId);
+    const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: "start"});
+  }
   return <ThreadPrimitive.Root asChild data-testid={testId}>
-    <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col overflow-clip bg-background [container-type:size]",
+    <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
-      {summary && <div className="chat-summary-controls">
+      {summary && <div className={cn("chat-summary-controls", columns && "with-summary")}>
         <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
           <SidebarSimpleIcon aria-hidden="true" />Summary
         </Button>
-        <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => {
-          flushSync(() => setHidden(false));
-          const panel = document.getElementById(panelId);
-          panel?.focus();
-          panel?.scrollIntoView({block: "start"});
-        }}>Summary</Button>
+        <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => revealSummary()}>Summary</Button>
       </div>}
       <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" autoScroll={false} scrollToBottomOnInitialize={false}
         onScroll={readAtStart} onTouchMove={readAtStart} onWheel={event => {if (event.deltaY < 0) readAtStart(event);}}
         role="presentation" className={cn("fleet-thread-viewport flex min-h-0 flex-1 flex-col overflow-y-auto [container-type:size]", columns &&
-          "summary:grid summary:grid-cols-[minmax(0,1fr)_var(--summary-width)] summary:grid-rows-[1fr_auto] summary:gap-x-lg summary:pr-lg summary-medium:gap-x-xl summary-medium:pr-xl summary-wide:pr-2xl")}>
+          "with-summary summary:grid summary:grid-rows-[1fr_auto]")}>
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", columns && "summary:contents")}>
           <div ref={log} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
@@ -74,7 +76,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
                 <ArrowDownIcon className="size-4" aria-hidden="true" />
               </Button>
             </ThreadPrimitive.ScrollToBottom>}
-            {footer}
+            <RevealChangesContext value={summary ? () => revealSummary(true) : null}>{footer}</RevealChangesContext>
           </div>
         </div>
       </ThreadPrimitive.Viewport>

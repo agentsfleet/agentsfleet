@@ -1260,37 +1260,111 @@ body { background: radial-gradient(ellipse at 0 80%, var(--sky-tint), transparen
 [data-theme=light] .surface:has(.empty-workspace) .topbar { background: #acd8f2; }
 .surface:has(.empty-workspace) .fleet-mark { color: var(--text); }
 
-.guffy-account { --surface: var(--lake); --panel: var(--cloud); --canvas: var(--night); --line: var(--mist); min-height: 100%; display: grid; grid-template-columns: 1.04fr 1fr; background: var(--canvas); }
-.guffy-account .auth-loading-brand { position: absolute; inset: 0 auto auto 0; padding: 30px 6%; gap: 9px;
-  font-size: 19px; font-weight: 750; letter-spacing: -.045em; z-index: 1; }
-.guffy-account .auth-loading-brand svg { color: inherit; }
-.guffy-hello { position: relative; background: var(--surface); text-align: center; }
-.guffy-hello .watch-sky { height: max(380px, 65%); padding-top: 46px; }
-.guffy-hello .flight { height: auto; width: min(54%, 348px, 41vh); top: 4%; }
-
-.guffy-hello .horizon { background: color-mix(in srgb, var(--sky), var(--twilight) 60%); }
-.guffy-hello .moon { left: 14%; top: 23%; }
-.guffy-hello h1 { position: relative; margin-top: -12px; font-size: clamp(28px, 3vw, 44px); letter-spacing: -.055em; }
-.guffy-hello p { margin: 12px auto 0; padding-inline: var(--s6); max-width: 42ch; font-size: 17px;
+.guffy-account {
+  --surface: var(--lake); --panel: var(--cloud); --line: var(--mist);
+  min-height: 100%; display: grid; position: relative; overflow: clip;
+  grid-template-columns: minmax(0, 1.34fr) minmax(340px, 1fr);
+  align-items: center; padding: 80px max(4%, (100% - 1280px)/2) 52px;
+  background: var(--surface);
+}
+.guffy-account .auth-loading-brand {
+  position: absolute; inset: 0 auto auto 0; padding: 26px 4%; gap: 8px;
+  font-size: 17px; font-weight: 750; letter-spacing: -.045em; z-index: 1;
+}
+.guffy-hello { text-align: center; min-width: 0; }
+.guffy-hello .watch-sky { width: 114%; margin-inline: -7%; height: clamp(260px, 38dvh, 420px); }
+.guffy-hello .flight { width: min(42%, 30dvh, 300px); height: auto; top: 6%; }
+/* Fade the scenery alone. Guffy stays sharp all the way through the approach. */
+.guffy-hello .horizon {
+  mask-image: radial-gradient(ellipse 50% 50%, black 40%, #000c 63%, #0004 84%, transparent 100%);
+  background: radial-gradient(ellipse at 55% 60%, var(--haze), transparent 48%),
+              linear-gradient(var(--sky) 6%, var(--twilight) 41%, var(--haze) 72%);
+}
+.guffy-hello .moon { left: 25%; top: 24%; width: 6.5%; }
+.guffy-hello .watch-sky::before {
+  content: ""; position: absolute; top: 84%; width: 23%; height: 6%;
+  background: radial-gradient(ellipse, #040f2299, transparent 70%);
+}
+.guffy-account[data-arrival="first"] .watch-sky {
+  --sky: #322651; --twilight: #816196; --haze: #ffc191; --far: #996e8c;
+  --ridge: #655682; --mid: #403e65; --snow: #ffe1bc; --pine: #262d4b;
+}
+[data-theme=light] .guffy-account[data-arrival="first"] .watch-sky {
+  --sky: #dbdafa; --twilight: #ffdcc5; --haze: #ffedc9; --far: #d7acaa;
+  --ridge: #b698b1; --mid: #937d9b; --pine: #715e83;
+}
+.guffy-account[data-arrival="first"] .moon { background: #fff1cc; box-shadow: 0 0 42px 14px #ffcb8866; }
+.guffy-hello h1 { position: relative; margin: -4px 0 0; font-size: clamp(28px, 3vw, 42px); letter-spacing: -.055em; }
+.guffy-hello p { margin: 8px auto 0; padding-inline: var(--s6); max-width: 42ch; font-size: 16px;
   line-height: 1.6; text-wrap: balance; color: var(--secondary); }
-.guffy-form { display: grid; place-items: center; min-width: 0; padding: var(--s8); }
-.preview-account { display: grid; gap: 22px; width: min(100%, 372px); }
-.preview-account h2 { font-size: clamp(25px, 2.2vw, 32px); line-height: 1.25; letter-spacing: -.045em; }
+.flight-replay { display: none; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .flight-replay { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px;
+    min-height: 40px; color: var(--accent); padding-inline: 12px; margin-top: 12px; font-size: 13px; }
+  .guffy-hello .flight { animation-name: return-flight; transform-origin: 50% 82%; }
+  .guffy-account[data-arrival="first"] .flight { animation-name: first-flight; }
+  .guffy-hello .watch-sky::before { animation: touchdown 3.6s ease-in-out both; }
+  .guffy-hello .horizon::before {
+    content: ""; position: absolute; top: 23%; left: 65%; height: 2px; width: 13%;
+    background: linear-gradient(90deg, white, transparent); border-radius: 50%;
+    animation: shooting-star 1.2s .15s ease-out both;
+  }
+  .guffy-hello .horizon svg { animation: approach 3.6s ease-out both; }
+}
+@keyframes shooting-star {
+  from { transform: translate(50%, -16px) rotate(-19deg) scaleX(.1); opacity: 0; }
+  32% { opacity: 1; }
+  to { transform: translate(-180%, 52px) rotate(-19deg); opacity: 0; }
+}
+@keyframes approach { from { transform: scale(.94) translateY(3%); } }
+@keyframes touchdown {
+  0%, 36% { opacity: 0; transform: scale(.25); }
+  79% { opacity: .55; transform: scale(.78); }
+  89% { opacity: 1; transform: scale(1.08); }
+  96% { transform: scale(.96); }
+}
+@keyframes return-flight {
+  0% { transform: translate(90%,-56%) rotate(12deg) scale(.46); opacity: 0; }
+  13% { opacity: 1; }
+  43% { transform: translate(-16%,-13%) rotate(-9deg) scale(.93); }
+  68% { transform: translate(4%,-17%) rotate(4deg); }
+  89% { transform: translateY(1%) scale(1.02,.96); }
+  95% { transform: translateY(-2%); }
+  100% { transform: none; }
+}
+@keyframes first-flight {
+  0% { transform: translate(-92%,-8%) rotate(-14deg) scale(.4); opacity: 0; }
+  14% { opacity: 1; }
+  30% { transform: translate(-38%,-50%) rotate(6deg) scale(.78); }
+  59% { transform: translate(13%,-15%) rotate(10deg); }
+  74% { transform: translate(-3%,-18%) rotate(-4deg); }
+  89% { transform: translateY(1%) scale(1.03,.95); }
+  95% { transform: translateY(-3%); }
+  100% { transform: none; }
+}
+.guffy-form { display: grid; place-items: center; min-width: 0; padding: 0 4%; }
+.preview-account {
+  display: grid; gap: 22px; width: min(100%, 400px); padding: clamp(22px, 2.5vw, 36px);
+  border-radius: 24px; background: var(--panel); border: 1px solid var(--line);
+}
+.preview-account > svg { width: 44px; height: 44px; color: var(--accent); justify-self: center; }
+.preview-account h2 { font-size: clamp(22px, 1.9vw, 26px); line-height: 1.25; letter-spacing: -.045em; text-align: center; }
 .preview-account label { display: grid; gap: 10px; font-size: 14px; font-weight: 650; }
 .preview-account input, .preview-continue { width: 100%; min-height: 48px; padding: 10px 16px; border-radius: 12px; }
-.preview-account input { background: var(--panel); color: var(--secondary); font-weight: 500; }
+.preview-account input { background: var(--surface); color: var(--secondary); font-weight: 500; }
 .preview-continue { display: flex; gap: var(--s2); align-items: center; justify-content: center; }
-.preview-account p { color: var(--secondary); margin: 0; font-size: 14px; }
+.preview-account p { color: var(--secondary); margin: 0; font-size: 14px; text-align: center; }
 .preview-account a { color: var(--accent); font-weight: 700; }
 .preview-account .preview-note { color: var(--muted); padding-top: 18px; border-top: 1px solid var(--soft-line); font-size: 12px; }
 @media (max-width: 800px) {
-  .guffy-account { display: block; background: var(--surface); }
-  .guffy-account .auth-loading-brand { padding: 16px 5%; font-size: 16px; }
-  .guffy-hello .watch-sky { height: clamp(192px, 32dvh, 300px); padding-top: 30px; }
-  .guffy-hello .flight { width: min(45%, 22dvh); }
+  .guffy-account { display: block; padding: 44px 0 22px; }
+  .guffy-account .auth-loading-brand { padding: 12px 5%; font-size: 16px; }
+  .guffy-hello .watch-sky { height: clamp(164px, 25dvh, 280px); }
+  .guffy-hello .flight { width: min(41%, 20dvh); }
   .guffy-hello h1 { font-size: 26px; margin-top: -6px; }
   .guffy-hello p { margin-top: 6px; font-size: 15px; }
-  .guffy-form { padding: 26px 6%; }
+  .flight-replay { margin-top: 2px; min-height: 44px; }
+  .guffy-form { padding: 12px 5%; }
   .guffy-account .app-loading-preview { min-height: 156px; }
   .preview-account { gap: 16px; }
   .preview-account h2 { font-size: 20px; }
@@ -1301,7 +1375,7 @@ body { background: radial-gradient(ellipse at 0 80%, var(--sky-tint), transparen
   .empty-workspace .watch-sky { height: clamp(148px, 23dvh, 236px); }
   .horizon svg { width: 147%; margin-left: -24%; }
   .moon { left: 10%; }
-  .guffy-hello .moon { left: 14%; top: 27%; }
+  .guffy-hello .horizon svg { width: 100%; margin-left: 0; }
   .empty-heading { margin-bottom: var(--s4); }
 }
 @media (min-width: 801px) and (max-height: 680px) {
@@ -1715,6 +1789,280 @@ i svg[fill="none"] { fill: none; }
   25% { transform: translate(-9px, 3px); }
   50% { transform: translateX(-18px); }
   75% { transform: translate(-9px, -3px); opacity: .25; }
+}
+/* The header and both panes share one gutter and the same column width. */
+.surface:has(.workspace) {
+  --pane-width: clamp(304px,23vw,360px);
+  --pane-gap: 16px;
+  --edge: 20px;
+  --access-control: 36px;
+}
+@media (min-width:681px) {
+  .surface:has(.workspace) .topbar {
+    padding-inline: var(--edge); gap: var(--pane-gap);
+    display: grid; grid-template-columns: minmax(0,1fr) auto;
+  }
+  .surface:has(.workspace) .top-actions { gap: var(--pane-gap); }
+  #summary-toggle[aria-expanded=true] {
+    width: var(--pane-width); justify-content: start; padding: 0;
+    border: 0; color: var(--aurora); background: none;
+  }
+  #summary-toggle[aria-expanded=true]:hover { text-decoration: underline; text-underline-offset: 4px; }
+  #summary-toggle i { width: 16px; height: 16px; }
+  .surface .workspace {
+    grid-template-columns: minmax(0,1fr) var(--pane-width);
+    grid-template-rows: minmax(0,1fr);
+    gap: var(--pane-gap); padding: 0 var(--edge) var(--edge);
+  }
+  .surface .workspace:has(> #fleet-summary[hidden]) { grid-template-columns: minmax(0,1fr); }
+  .surface:has(.workspace) .topbar { border: 0; background: transparent; }
+  .workspace > .chat, .workspace > #fleet-summary {
+    min-height: 0; margin: 0; border-radius: var(--radius-lg);
+    border: 1px solid var(--mist); box-shadow: none;
+  }
+  .workspace > .chat { background: var(--lake); }
+  .workspace > #fleet-summary {
+    width: 100%; align-self: stretch; max-height: none;
+    background: var(--cloud); overscroll-behavior: contain;
+  }
+  .workspace > #fleet-summary.summary-stack { border: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
+  .workspace > .summary-stack > .summary { background: transparent; }
+  .workspace .transcript { padding: 24px; overscroll-behavior: contain; }
+  .workspace .composer-wrap { padding: 8px 24px 16px; max-width: 788px; }
+  .workspace .composer textarea { min-height: 40px; }
+  .workspace .conversation > :last-child { margin-bottom: 0; }
+  .workspace .composer-caption { display: none; }
+}
+@media (min-width:681px) and (max-width:1100px) {
+  .surface:has(.workspace) { --edge: 12px; --pane-gap: 12px; }
+  .workspace .transcript { padding: 16px; }
+  .workspace .composer-wrap { padding: 8px 16px 12px; }
+  .surface:has(.workspace) .cost { display: none; }
+}
+@media (min-width:681px) and (max-width:800px) {
+  .surface:has(.workspace) { --pane-width: 248px; }
+}
+.workspace .composer { background: var(--cloud); border-color: var(--mist); box-shadow: none; }
+.workspace .composer:focus-within, .workspace:has(#restore-journey) .composer:focus-within {
+  box-shadow: none; border-color: var(--strong-line);
+}
+.workspace .changed-files button.work-flap { cursor: pointer; border-color: var(--horizon-line); background: transparent; }
+.workspace .changed-files button.work-flap:hover { color: var(--aurora); background: var(--glow); }
+.work-flap .diff-stat { color: var(--success); }
+.work-flap .diff-stat b { color: var(--error); font-weight: 500; }
+
+/* File names stay readable while the parent path is clipped. */
+.changed-file:has(button) { align-items: center; padding: 0; }
+.changed-file:has(button) i { margin-block-start: 10px; }
+.changed-file button.file-path {
+  display: block; min-height: 36px; padding: 0; container-type: inline-size;
+  font-size: 12px; line-height: 20px; text-align: start; overflow: clip; border-radius: 4px;
+}
+.file-path > span { display: block; }
+.file-path[aria-expanded=false] > span {
+  white-space: nowrap; width: max-content; min-width: 100%;
+  transform: translateX(min(0px,100cqw - 100%));
+  mask-image: linear-gradient(to right, transparent max(0px,100% - 100cqw), black clamp(0px,(100% - 100cqw) * 2,100% - 100cqw + 14px));
+}
+.changed-file button.file-path[aria-expanded=true] { padding-block: 8px; color: var(--aurora); }
+.changed-file:has([aria-expanded=true]) .diff-stat { align-self: start; margin-top: 10px; }
+.changed-file:has(.file-path:is(:hover,:focus-visible)) { background: var(--glow); }
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+  .file-path[aria-expanded=false]:is(:hover,:focus-visible) > span {
+    mask-image: none; transform: none; transition: transform 2.6s linear .25s;
+  }
+}
+.summary .mcp-access .summary-row, .summary .summary-resource {
+  display: grid; grid-template-columns: 16px minmax(0,1fr) var(--access-control);
+  gap: 8px; align-items: start; min-height: var(--access-control);
+}
+.summary .mcp-access .summary-row { align-items: center; padding: 0; }
+.summary .mcp-chip {
+  display: inline-flex; justify-content: center; width: 100%; margin: 0; padding: 1px 0;
+  font-size: 10px; line-height: 16px; font-weight: 700; letter-spacing: .025em;
+  color: var(--secondary); border-color: var(--mist); border-radius: 5px;
+}
+.summary .summary-resource > i { margin-block-start: calc((var(--access-control) - 16px) / 2); }
+.summary .grant-caption { display: block; margin: -6px 0 6px; color: var(--secondary); font-size: 12px; line-height: 18px; }
+.summary .summary-resource details[open] + .grant-caption { display: none; }
+.summary-resource > details > .summary-row { min-height: var(--access-control); }
+.summary .mcp-access-link { gap: 6px; margin-inline-start: 24px; text-decoration: none; font-size: 12px; }
+.mcp-access-link:hover { text-decoration: underline; }
+.mcp-access-link i { width: 14px; height: 14px; }
+.tool-directory { margin-block-end: var(--s6); }
+.tool-directory header, .tool-directory h3, .tool-directory label, .tool-choices {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.tool-directory h2 { font-size: 19px; letter-spacing: -.03em; }
+.tool-directory output { font-weight: 650; font-size: 13px; color: var(--accent); }
+.tool-directory label { margin-left: auto; flex-wrap: nowrap; padding: 0 12px; background: var(--night); border: 1px solid var(--line); border-radius: 12px; }
+.tool-directory label:focus-within { outline: 2px solid var(--accent); }
+.tool-directory label input { border: 0; padding: 0; background: none; outline: none; width: 148px; height: 36px; }
+.tool-directory p { margin: 8px 0; color: var(--secondary); }
+.tool-directory > section { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--soft-line); }
+.tool-directory h3 { font-size: inherit; margin: 0 0 10px; font-weight: 700; }
+.tool-directory i { width: 16px; height: 16px; }
+.tool-directory h3 i { color: var(--accent); }
+.tool-choices { gap: 6px; }
+.tool-choices button {
+  padding: 6px 10px; border-radius: 9px; background: var(--sky-tint); max-width: 100%;
+  font: 500 12px/20px "Commit Mono", monospace; min-height: 36px; overflow-wrap: anywhere;
+}
+.tool-choices button:is(:hover,[aria-expanded=true]) { background: var(--glow); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.tool-directory .web-steps { margin-top: 8px; }
+@media (max-width: 680px) {
+  .tool-choices button, .tool-directory label input { min-height: 44px; }
+  .tool-directory label input { width: 108px; font-size: 16px; }
+}
+.run-steps i, .example-banner i, .journey-question strong i { width: 16px; height: 16px; flex: none; }
+.fleet-destinations [href="#pr41"] i { color: var(--warning); }
+.fleet-destinations [href="#tool-showcase"] i { color: var(--orchid); }
+.example-task .summary-row > .passed { color: var(--aurora); }
+.workspace .example-panel { --inset: 20px; padding: 0 var(--inset) 12px; container: example-panel / inline-size; }
+.example-panel .summary-section { padding-block: 9px; }
+.example-panel .summary-label { margin-bottom: 3px; color: var(--muted); font-weight: 650; }
+.example-panel .summary-section:first-of-type { border: none; padding-top: 12px; }
+.example-panel .example-banner {
+  margin: 0 calc(-1 * var(--inset)); padding: 0; min-height: 86px;
+  border-block-end: 1px solid var(--horizon-line); align-items: stretch;
+}
+.example-banner .watch-sky { --surface: var(--cloud); }
+.example-banner .horizon { width: 110%; inset-inline-start: 1%; }
+.example-banner .moon { left: 68%; top: 17%; }
+.example-banner button {
+  display: grid; align-content: center; justify-items: start; justify-content: start; gap: 6px;
+  width: 100%; padding-inline: var(--inset); margin: 0; border-radius: 0;
+  background: linear-gradient(95deg,var(--cloud) 4%,color-mix(in srgb,var(--cloud) 90%,transparent) 31%, transparent 72%);
+}
+.example-banner button strong, .example-banner button span { display: flex; align-items: center; gap: 7px; }
+.example-banner button strong { color: var(--text); font-size: 14px; font-weight: 750; letter-spacing: -.01em; }
+.example-banner button span { color: var(--aurora); font-size: 12px; gap: 2px; }
+.example-banner button[data-action=review-answer] strong { color: var(--warning); }
+.example-banner button:hover span { text-decoration: underline; text-underline-offset: 4px; }
+.example-banner button:focus-visible { outline-offset: -4px; }
+.example-task summary > span { overflow-wrap: anywhere; }
+.example-panel .example-task .summary-row { padding-block: 4px; }
+@container example-panel (width < 260px) {
+  .example-panel .example-task .summary-row {
+    display: grid; grid-template-columns: 16px minmax(0,1fr) 16px; gap: 0 8px; padding-block: 6px;
+  }
+  .example-task .row-state { grid-column: 2; grid-row: 2; }
+  .example-task .summary-row > i:last-child { grid-column: 3; grid-row: 1 / 3; }
+  .example-panel .example-pr .overflow-label > span {
+    width: 100%; white-space: normal; overflow-wrap: anywhere; mask-image: none;
+  }
+}
+.summary .example-task summary > .row-state { font-weight: 600; }
+.example-panel .summary-section:has(> .summary-empty) {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px;
+  padding-block: 11px;
+}
+.example-panel .summary-section:has(> .summary-empty) h2 { margin: 0; }
+.example-task[open] summary > i:last-child { transform: rotate(90deg); }
+.example-task summary > i:first-child { color: var(--info); }
+.example-panel .summary-detail { margin: 2px 0 8px; font-size: 12px; color: var(--secondary); }
+.example-panel .example-pr { text-decoration: none; }
+.example-panel .example-pr > i:first-child { color: var(--orchid); }
+.example-panel [data-icon=sentry] { color: var(--orchid); }
+.example-panel .summary-empty { color: var(--secondary); }
+.fleet-example .message-meta strong { color: var(--aurora); font-size: 13px; font-weight: 700; }
+.fleet-example .message-meta .guffy-portrait { width: 40px; height: 40px; }
+.fleet-example .message-meta .message-actions { margin: 0 0 0 auto; }
+.fleet-example .message-meta .message-actions button { width: 36px; height: 36px; }
+.fleet-example .user-turn { width: fit-content; margin-bottom: 20px; }
+.fleet-example .user-bubble { border: 1px solid var(--mist); padding: 12px 16px; }
+.fleet-example .assistant-turn:not(:last-child) { margin-bottom: 20px; }
+.fleet-example .assistant-turn:last-child { margin-bottom: 0; }
+.fleet-example .conversation p { line-height: var(--lh-reading); }
+.fleet-example .conversation code, .run-steps code { font: .94em/1.5 "Commit Mono", monospace; }
+.fleet-example p code { padding: 1px 4px; background: var(--sky-tint); color: var(--secondary); border-radius: 4px; }
+.run-steps { margin: 6px 0 16px; }
+.run-steps summary {
+  display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer;
+  color: var(--secondary); border-radius: 8px; font-size: 13px;
+}
+.run-steps summary:hover { background: var(--glow); }
+.run-steps i:first-child { color: var(--aurora); }
+.run-steps i:last-child { color: var(--muted); margin-left: auto; }
+.run-steps details[open] i:last-child { transform: rotate(180deg); }
+.run-steps code { color: var(--muted); overflow-wrap: anywhere; }
+.run-steps details p { margin: 0 0 8px 24px; color: var(--secondary); }
+.title-comparison {
+  display: grid; gap: 8px; margin-block: 14px 20px; padding: 14px 16px;
+  border: 1px solid var(--horizon-line); border-radius: 12px; background: var(--night);
+}
+.title-comparison div { display: grid; grid-template-columns: 60px minmax(0,1fr); align-items: baseline; }
+.title-comparison span { color: var(--muted); font-size: 12px; }
+.title-comparison code { overflow-wrap: anywhere; }
+.title-comparison mark { border-radius: 3px; background: var(--glow); color: var(--aurora); }
+.fleet-example .journey-question {
+  padding: 16px; border: 1px solid color-mix(in srgb,var(--warning) 38%,transparent); border-radius: 16px;
+  background: color-mix(in srgb,var(--warning) 5%,var(--lake));
+}
+.fleet-example .journey-question strong { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--warning); }
+.fleet-example .journey-question p { margin: 6px 0 0; }
+.fleet-example .reply-choices button { background: var(--cloud); border: 1px solid var(--mist); }
+.fleet-example .reply-choices button:hover { border-color: var(--aurora); color: var(--aurora); }
+@media (min-width:681px) and (max-height:920px) {
+  .fleet-example .transcript { padding-block: 16px; }
+  .fleet-example .user-turn { margin-bottom: 12px; }
+  .fleet-example .message-meta { margin-bottom: 4px; }
+  .fleet-example .run-steps { margin: 0 0 10px; }
+  .fleet-example .title-comparison { padding-block: 10px; margin: 12px 0; }
+  .fleet-example .assistant-turn > p { margin-bottom: 10px; }
+  .fleet-example .journey-question { padding-block: 12px; }
+  .fleet-example .composer-wrap { padding-block: 0 12px; }
+  .fleet-example .composer { padding-block: 10px 8px; }
+  .fleet-example .composer-footer { margin: 0; }
+  .example-panel .summary-section { padding-block: 6px; }
+  .example-panel .example-banner { min-height: 76px; }
+}
+@media (min-width:681px) and (max-height:800px) {
+  .surface:has(.fleet-example) { --edge: 14px; }
+  .surface:has(.fleet-example) .topbar { height: 52px; }
+  .fleet-example .title-comparison { gap: 4px; padding-block: 8px; }
+  .fleet-example .user-bubble { padding-block: 10px; }
+  .fleet-example .composer-wrap > .changed-files { padding-bottom: 4px; }
+  .fleet-example .example-panel .summary-section { padding-block: 5px; }
+}
+@media (min-width:681px) and (max-height:490px) {
+  .surface:has(.workspace) .topbar { height: 44px; }
+  .surface:has(.workspace) { --edge: 10px; }
+  .workspace .transcript { padding-block: 8px; }
+  .workspace .composer-wrap { padding-block: 0 8px; max-height: 84%; overflow: auto; }
+  .workspace .composer { padding-block: 6px; }
+  .workspace .composer-footer { margin-top: 0; }
+  .workspace .composer textarea#message { display: block; min-height: 24px; max-height: 7dvh; }
+  .workspace .composer-wrap > :is(.flap-wrap,.changed-files) { padding-block: 0 4px; }
+}
+@media (min-width:681px) and (max-width:800px) {
+  .workspace .example-panel { --inset: 12px; }
+  .example-banner button { background: linear-gradient(90deg,var(--cloud) 34%,transparent 95%); }
+}
+@media (max-width:680px), (pointer:coarse) {
+  .surface:has(.workspace) { --access-control: 44px; }
+  .changed-file button.file-path, .fleet-example :is(.reply-choices button,.run-steps summary), .summary .mcp-access-link { min-height: 44px; }
+  .changed-file:has(button) i, .changed-file:has([aria-expanded=true]) .diff-stat { margin-block-start: 14px; }
+  .changed-file button.file-path[aria-expanded=true] { padding-block: 12px; }
+}
+@media (max-width:680px) {
+  .workspace .example-panel { --inset: 16px; }
+  .workspace .example-panel .example-banner { min-height: 86px; }
+  .example-banner button i { display: block; }
+  .fleet-example .conversation { font-size: 16px; line-height: 26px; }
+  .fleet-example .day-marker { font-size: 12px; }
+  .fleet-example .run-steps summary { display: grid; grid-template-columns: 16px 1fr 16px; gap: 0 8px; padding-block: 8px; }
+  .run-steps code { grid-column: 2; grid-row: 2; }
+  .fleet-example .title-comparison div { grid-template-columns: 1fr; }
+  .fleet-example .title-comparison { margin-bottom: 14px; padding-block: 10px; }
+  .fleet-example .reply-choices { gap: 6px; }
+  .fleet-example .reply-choices button { padding-inline: 9px; flex: 1 1 auto; }
+  .fleet-example .composer { padding: 10px; }
+  .fleet-example .composer textarea { min-height: 48px; }
+  .fleet-example .composer-footer { margin-top: 0; }
+  .fleet-example .message-meta .message-actions button { width: 44px; height: 44px; }
+  .fleet-example .composer-wrap { position: sticky; bottom: 0; background: var(--lake); z-index: 1; }
+  .fleet-example .composer-caption { display: none; }
 }
 </style>
   <link rel="stylesheet" href="../ui/packages/app/public/orbit.css">
@@ -2350,7 +2698,13 @@ function scheduleFor(view=appState.view) { return appState.schedules[view] ||= {
 function wakeupTime(schedule) { return new Date(`1970-01-01T${schedule.wake}:00Z`).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'}); }
 let lastFocus;
 // Existing parity fixtures also load directly by hash.
+const chatExamples = {
+  'pr41': {name:'Linkwarden · PR #41', fleet:'m265-live-pr41', label:'Needs a response', glyph:'chat-circle-text'},
+  'pr41-verified': {name:'Linkwarden · Verified', fleet:'m265-live-pr41-verified', label:'Tasks completed', glyph:'checks'},
+  'tool-showcase': {name:'Tool showcase', fleet:'aiwa-tool-showcase', label:'Tools and memory', glyph:'plugs-connected'},
+};
 const fleetNames = {chief:'Chief of Staff', bob:'Bob', conversation:'Release watch', activity:'Launch review',
+  ...Object.fromEntries(Object.entries(chatExamples).map(([id, example]) => [id, example.name])),
   'curious-otter':'curious-otter', 'nosy-magpie':'nosy-magpie', failure:'Deploy monitor', scheduled:'Merge watch',
   get 'guffbolt-review'() { return this['linkwarden-restore']; },
   get 'mcp-scout'() { return this['linkwarden-restore']; },
@@ -2364,6 +2718,8 @@ const linkwardenDestinations = [
   {route:'linkwarden-tools', label:'With tool examples', glyph:'terminal-window', view:'linkwarden-restore', target:'tool-reference'},
   {route:'linkwarden-retry', label:'With a model retry', glyph:'arrow-clockwise', view:'linkwarden-restore', target:'restore-model-error'},
   {route:'mcp-scout', label:'With MCP tools', glyph:'app-grid', view:'mcp-scout', target:'main'},
+  ...Object.entries(chatExamples).map(([view,example]) =>
+    ({route:view, view, label:example.name, glyph:example.glyph, target:'main'})),
 ];
 const linkwardenRoutes = new Map([
   ...linkwardenDestinations.map(item => [item.route, item]),
@@ -2456,18 +2812,20 @@ function accountView(view, label) {
   const signup = view.startsWith('sign-up');
   const mark = `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">${brandSignal()}</svg>`;
   const form = `<section class="preview-account" aria-label="Account form preview">
+    ${mark}
     <h2>${signup ? 'Create your account' : 'Sign in to agentsfleet'}</h2>
     <label>Email address<input readonly value="alex@example.com" autocomplete="off" /></label>
     <button class="primary preview-continue" data-view="${signup ? 'sign-up-loading' : 'sign-in-loading'}">Preview loading</button>
     <p>${signup ? 'Already have an account? <a href="#sign-in">Sign in</a>' : 'New to agentsfleet? <a href="#sign-up">Sign up</a>'}</p>
     <p class="preview-note">Sample form. No account details are sent.</p>
   </section>`;
-  return `<div class="guffy-account">
+  return `<div class="guffy-account" data-arrival="${signup ? 'first' : 'return'}">
+    <div class="auth-loading-brand">${mark}agentsfleet</div>
     <div class="guffy-hello">
-      <div class="auth-loading-brand">${mark}agentsfleet</div>
       ${welcomeScene()}
       <h1>${signup ? 'Meet Guffy.' : 'Welcome back.'}</h1>
       <p>${signup ? 'Your fleet coordinator helps your agents work together.' : 'See what your agents did while you were away.'}</p>
+      <button type="button" class="flight-replay" data-action="replay-flight">${icon('arrow-clockwise')}Replay flight</button>
     </div>
     <div class="guffy-form">${view.endsWith('-loading') ? appLoadingView(label) : form}</div>
   </div>`;
@@ -2478,7 +2836,15 @@ window.FLEET_ICONS.hash = `<svg xmlns="http://www.w3.org/2000/svg" width="16" he
 function overflowLabel(name, className = "") {
   return `<span class="overflow-label ${className}" title="${esc(name)}"><span>${esc(name)}</span></span>`;
 }
-function icons(root = document) { $$('[data-icon]', root).forEach(el => { const key = el.dataset.icon + (el.closest('.rail-button.selected') ? '_bold' : ''); el.innerHTML = window.FLEET_ICONS[key] || window.FLEET_ICONS[el.dataset.icon] || ''; el.setAttribute('aria-hidden','true'); }); }
+function icons(root = document) {
+  for (const el of $$('[data-icon]', root)) {
+    const key = el.dataset.icon + (el.closest('.rail-button.selected') ? '_bold' : '');
+    if (el.dataset.drawn === key) continue;
+    el.innerHTML = window.FLEET_ICONS[key] || window.FLEET_ICONS[el.dataset.icon] || '';
+    el.dataset.drawn = key;
+    el.setAttribute('aria-hidden', 'true');
+  }
+}
 // Search the current workspace, including newly created, renamed and archived fleets.
 function openSwitcher() {
   dialog('Go to', `<div class="switcher"><label class="switch-field">${icon('find')}<input id="switch-query" type="search" autocomplete="off" aria-label="Search fleets and pages" placeholder="Search fleets and pages" /></label>
@@ -2488,6 +2854,9 @@ function openSwitcher() {
     const query = field.value.trim().toLowerCase();
     const fleets = workspaceFleets.filter(item => appState.lifecycle[item.view] !== 'deleted')
       .map(({view, address}) => [view, fleetNames[view], appState.lifecycle[view] === 'archived' ? 'archive' : 'chat-circle-text', '@' + address]);
+    if (!appState.lifecycle['linkwarden-restore']) {
+      for (const [view,example] of Object.entries(chatExamples)) fleets.push([view, example.name, example.glyph, '@' + example.fleet]);
+    }
     const pages = [
       ['empty','New fleet','new-flight'], ['connections','Apps & tools','app-grid','Connected apps connections integrations MCP servers'], ['secrets','Secrets','vault-key'],
       ['usage','Usage','chart-bar'], ['models','Models','cpu'], ['team','Team','users'], ['security','Security','shield'],
@@ -2736,6 +3105,8 @@ function previewNote(text='Preview only. These actions change sample data in thi
 function modalActions(html) { return `<div class="modal-actions"><button class="secondary" type="button" data-action="close">Cancel</button>${html}</div>`; }
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
 function showView(view, focus=false, route=view===appState.view ? (appState.route || view) : view) {
+  if (Object.hasOwn(chatExamples, view)) mcpServers = exampleServers;
+  else if (fleetNames[view]) mcpServers = workspaceServers;
   if ($('#restore-jump')) restoreScrollPort().removeEventListener('scroll',syncRestoreJump);
   const previousTask = view === appState.view ? $('.summary-task') : null;
   if (view !== appState.view) appState.approvalReceipt = null;
@@ -2755,7 +3126,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   $('#page-title').textContent=fleetNames[view] || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
   const recordedRun=view==='guffbolt-review';
-  const secondaryFleetView=recordedRun || view==='mcp-scout';
+  const secondaryFleetView=recordedRun || view==='mcp-scout' || !!chatExamples[view];
   const hasTaskStatus=view==='linkwarden-restore' || recordedRun;
   const webChat=view==='curious-otter'||view==='nosy-magpie';
   $('#fleet-more').hidden=!isChat||secondaryFleetView; $('#header-state').hidden=!isChat||webChat||hasTaskStatus; $('#run-cost').hidden=!isChat||webChat||hasTaskStatus;
@@ -2767,10 +3138,22 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     $('#header-state').textContent='Completed';
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
+  if (chatExamples[view]) {
+    $('#header-state').hidden = true;
+    $('#run-cost').hidden = view !== 'pr41';
+    $('#run-cost').textContent = '$0.0045 latest run';
+  }
   toolCalls.clear();
   $('#main').innerHTML = account ? accountView(view, loadingLabel) : appLoading ? appLoadingView(loadingLabel) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
   $('#summary-toggle').classList.remove('needs-reply');
   mountSummary();
+  if (chatExamples[view]) {
+    $('#summary-toggle').classList.toggle('needs-reply', view === 'pr41' && !questionAnswered());
+    $('.workspace').classList.add('fleet-example');
+    const reply = $('.assistant-turn');
+    reply.dataset.replyText = $$(':scope > p, .journey-question p',reply).map(p => p.textContent).join('\n\n');
+    if (view === 'pr41' && !questionAnswered()) $('#message').placeholder = 'Reply to Guffy…';
+  }
   const currentTask = $('.summary-task');
   if (previousTask && currentTask) {
     currentTask.open = previousTask.open;
@@ -2807,6 +3190,10 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   });
   $$('.rail-button').forEach(el=>{const selected=el.dataset.view===view;el.classList.toggle('selected',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
   icons();history.replaceState(null,'','#'+route); $('#main').scrollTop=0;
+  if (chatExamples[view]) {
+    const port = restoreScrollPort();
+    port.scrollTop = view === 'tool-showcase' ? 0 : port.scrollHeight;
+  }
   if (view === 'linkwarden-restore') {
     const scrollPort = restoreScrollPort();
     if (!previousTask) scrollPort.scrollTop = scrollPort.scrollHeight;
@@ -2845,6 +3232,13 @@ function summaryFact(glyph, label, body) {
   return `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary><div class="summary-detail">${body}</div></details>`;
 }
 const conversationChanges = {
+  'pr41': [{repository:'agentsfleet/linkwarden', files:[
+    {path:'linkwarden/apps/web/lib/client/unescapeString.ts', added:6, removed:1},
+  ]}],
+  'pr41-verified': [{repository:'agentsfleet/linkwarden', files:[
+    {path:'linkwarden/apps/web/lib/client/unescapeString.ts', added:6, removed:2},
+    {path:'linkwarden/CAUSE.md', added:7, removed:0},
+  ]}],
   // File-list example from agentsfleet PR #895, commit 3878295b4.
   'pr-895': [{repository: 'agentsfleet/agentsfleet', files: [
     {path: "docs/architecture/checkpoints.md", added: 7, removed: 5},
@@ -2915,7 +3309,7 @@ function changeTotals(groups) {
   };
 }
 const filePreviewLimit = 5;
-function fileGroupList(groups, preview) {
+function fileGroupList(groups, preview, interactive) {
   let offset = 0;
   return groups.map(group => {
     const start = offset;
@@ -2926,8 +3320,11 @@ function fileGroupList(groups, preview) {
     const heading = groups.length > 1 || !preview
       ? `<p class="file-group-heading"><strong>${esc(group.repository)}</strong>${groupedCount}${changeStat(changeTotals([group]))}</p>` : '';
     const rows = files.map(file => {
-      const path = file.path.split('/').map(esc).join('/<wbr>');
-      return `<li class="changed-file">${icon('file-text')}<span class="file-path">${path}</span>${changeStat(file)}</li>`;
+      const segments = file.path.split('/').map(esc).join('/<wbr>');
+      const path = interactive && file.path.includes('/')
+        ? `<button type="button" class="file-path" data-action="show-path" aria-expanded="false" title="${esc(file.path)}"><span>${segments}</span></button>`
+        : `<span class="file-path">${segments}</span>`;
+      return `<li class="changed-file">${icon('file-text')}${path}${changeStat(file)}</li>`;
     }).join('');
     return `<div class="file-group">${heading}
       <ul class="changed-file-list" aria-label="Files changed in ${esc(group.repository)}">${rows}</ul></div>`;
@@ -2936,12 +3333,18 @@ function fileGroupList(groups, preview) {
 function inlineChangedFiles(source, placement) {
   const groups = conversationChanges[source];
   const count = groups.reduce((total, group) => total + group.files.length, 0);
-  if (placement === 'composer') return `<div class="changed-files"><div class="work-flap">
-    ${icon('git-diff')}<span>${changeCount(count)}</span></div></div>`;
+  const interactive = Object.hasOwn(chatExamples,source);
+  if (placement === 'composer') {
+    const label = icon('git-diff') + `<span>${changeCount(count)}</span>`;
+    const control = interactive
+      ? `<button type="button" class="work-flap" data-action="show-changes">${label}${changeStat(changeTotals(groups))}${icon('caret-right')}</button>`
+      : `<div class="work-flap">${label}</div>`;
+    return `<div class="changed-files">${control}</div>`;
+  }
   const id = `changed-paths-${esc(source)}`;
   const toggle = count > filePreviewLimit ? `<button type="button" class="text-button file-list-action"
       data-all-changes="${esc(source)}" aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${count} files</span></button>` : '';
-  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true)}</section>` + toggle;
+  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true, source !== 'pr-895')}</section>` + toggle;
 }
 function recordedWorkSections({subagents = [], processes = []}) {
   function section(title, glyph, records) {
@@ -3039,6 +3442,7 @@ function browserConversation(view) {
     </article>${localMessages(view)}`;
 }
 function conversation(view) {
+  if (chatExamples[view]) return exampleConversation(view) + localMessages(view);
   if(view==='mcp-scout') return mcpConversation();
   if(view==='linkwarden-restore') return linkwardenLiveConversation(view) + linkwardenRestoreConversation(view)
     + toolReference() + `<div id="restore-journey">${restoreJourneyTurns(view)}</div>` + localMessages(view);
@@ -3318,14 +3722,118 @@ function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
   return `<section class="summary-section" aria-label="Network">
       <h2 class="summary-label">Network</h2>
-      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Allow all</span></label>
+      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>${chatExamples[view]?'Public internet':'Allow all'}</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
       <div class="summary-row network-option">${icon('package')}<label class="overflow-label" for="network-packages"><span>Packages</span></label>
         <button class="icon-button" data-action="package-help" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
         <input id="network-packages" type="checkbox" role="switch" data-network="packages" ${network.packages ? 'checked' : ''} ${network.public ? 'disabled' : ''}></div>
     </section>`;
 }
+// The blocked snapshot and the published patch have different deletion counts.
+function questionAnswered() {
+  return !!appState.messages.pr41?.length;
+}
+function exampleBanner(view) {
+  const blocked = view === 'pr41' && !questionAnswered();
+  const label = view === 'pr41' && !blocked ? 'Response sent' : chatExamples[view].label;
+  const sky = $('#watch-landscape').content.querySelector('.horizon').outerHTML;
+  return `<header class="summary-banner example-banner">
+    <div class="watch-sky" aria-hidden="true">${sky}</div>
+    <button type="button" data-action="${blocked?'review-answer':'back-to-chat'}">
+      <strong>${icon(blocked?'chat-circle-text':'check-circle')}${label}</strong>
+      <span>${blocked?'Review in chat':'Back to chat'} ${icon('caret-right')}</span>
+    </button>
+  </header>`;
+}
+function exampleTasks(done) {
+  const tasks = [
+    ['Write CAUSE.md · #41', done ? 'Published seven lines explaining how the title lost literal text.' : 'Waiting for the code fix before writing the cause note.'],
+    ['Fix title decoding · #41', done ? 'The title-regression check passed on the new decoder.' : 'The branch changed. The saved fix needs a new base.'],
+  ];
+  return summarySection('Durable tasks', tasks.map(([title, reason]) => `
+    <details class="example-task"><summary class="summary-row">
+      ${icon('stack')}<span>${esc(title)}</span><small class="row-state ${done?'passed':'attention'}">${done?'Done':'Blocked'}</small>${icon('caret-right')}
+    </summary><p class="summary-detail">${reason}</p></details>`).join(''), '', tasks.length);
+}
+function exampleAccess(view) {
+  const removed = appState.removed[view] || new Set();
+  const grants = [
+    ['github-api','globe','api.github.com','GitHub API requests for this fleet'],
+    ['github','key','agentsfleet/linkwarden','Read and write'],
+  ];
+  const rows = grants.filter(([key]) => !removed.has(key)).map(([key, glyph, name, scope]) => `
+    <div class="summary-resource">${icon(glyph)}
+      <div><details><summary class="summary-row">${overflowLabel(name)}${icon('caret-right')}</summary>
+        <div class="summary-detail">${scope}${key==='github'?' · This repository only':''}</div></details>
+        ${key==='github'?`<span class="grant-caption">${scope}</span>`:''}</div>
+      <button class="icon-button" data-resource="${key}" aria-label="Revoke access to ${name}" title="Revoke access to ${name}">${icon('lock-key')}</button>
+    </div>`).join('');
+  return summarySection('Can access', rows + mcpFleetAccess());
+}
+function exampleSummary(view) {
+  const tools = view === 'tool-showcase';
+  const done = view === 'pr41-verified';
+  const work = tools
+    ? summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages)}</ul>`)
+    : exampleTasks(done) + summarySection('Changes', inlineChangedFiles(view,'summary'))
+      + summarySection('Pull requests', `<a class="summary-row example-pr" href="https://github.com/agentsfleet/linkwarden/pull/41" target="_blank" rel="noopener noreferrer">
+        ${icon('git-pull-request')}${overflowLabel('#41 · agentsfleet/linkwarden')}${icon('arrow-up-right')}</a>`);
+  return `<aside class="summary compact-summary example-panel" aria-label="Fleet summary">
+    ${exampleBanner(view)}${work}
+    ${summarySection('Wakes on', '<p class="summary-empty">Messages only</p>')}
+    ${exampleAccess(view)}
+    ${summarySection('Remembers', tools ? summaryFact('note-pencil','Preferred region','eu-central-1') : '<p class="summary-empty">No pinned memories</p>')}
+    ${networkSummary(view)}
+  </aside>`;
+}
+function exampleActivity(items) {
+  return `<div class="run-steps">${items.map(([glyph, action, target, detail]) => `
+    <details><summary>${icon(glyph)}<span>${action}</span><code>${esc(target)}</code>${icon('caret-down')}</summary>
+      <p>${esc(detail)}</p></details>`).join('')}</div>`;
+}
+function titleExample() {
+  return `<div class="title-comparison" aria-label="Title preview">
+    <div><span>Before</span><code>TypeScript guide &amp; examples</code></div>
+    <div><span>After</span><code>TypeScript <mark>&lt;T&gt;</mark> guide &amp; examples</code></div>
+  </div>`;
+}
+function exampleQuestion() {
+  return `<section class="journey-question" aria-label="Question for you">
+    <strong>${icon('chat-circle-text')}Question for you</strong>
+    <p>The branch changed. Should I reapply the fix to the latest commit and update <code>CAUSE.md</code> too?</p>
+    <div class="reply-choices" ${questionAnswered()?'hidden':''}>
+      <button type="button" data-action="draft-choice" data-reply="Reapply the fix and update CAUSE.md.">Update both</button>
+      <button type="button" data-action="draft-choice" data-reply="Reapply only the code fix for now.">Fix the code only</button>
+    </div>
+  </section>`;
+}
+function exampleConversation(view) {
+  const done = view === 'pr41-verified';
+  const tools = view === 'tool-showcase';
+  const prompt = tools ? 'Check the example domain policy, then confirm which region you remember for deployments.'
+    : done ? 'Did the title check pass? Show me what changed in PR #41.'
+    : 'Fix the title-decoding bug on PR #41. Keep the change small and write a short CAUSE.md.';
+  const activity = tools ? [
+    ['magnifying-glass','Searched the web','Example domains','Found the official IANA guidance for example domains.'],
+    ['browser','Opened the page','iana.org','The reserved domains are available for use in documentation.'],
+    ['note-pencil','Recalled the region','eu-central-1','The new preference replaced ap-south-1.'],
+  ] : [
+    ['git-pull-request','Reviewed','agentsfleet/linkwarden #41','The title regression affects literal angle brackets in saved titles.'],
+    ['code','Edited','unescapeString.ts','The decoder reads HTML entities while preserving literal text.'],
+  ];
+  if (done) activity.push(['check-circle','Passed','title-regression','The GitHub check passed. The seven-line cause note was published after the fix.']);
+  const answer = tools ? '<p>IANA reserves <strong>example.com</strong> for documentation. You can use it in the guide without registering it.</p><p>Your saved deployment region is <code>eu-central-1</code>. It replaced <code>ap-south-1</code>.</p>'
+    : `<p>${done?'The title check passed.':'I found the cause.'} The old decoder read <code>&lt;T&gt;</code> as an HTML tag and dropped it. The new version keeps the literal text and still decodes entities like <code>&amp;amp;</code>.</p>
+      ${titleExample()}${done?'<p>I published the fix and a seven-line <code>CAUSE.md</code> on PR #41. The pull request is now closed.</p>':exampleQuestion()}`;
+  return `${tools ? toolDirectory() : ''}${userTurn(prompt, 'You · 10:24 AM · Sample')}
+    <article class="assistant-turn">
+      <div class="message-meta">${guffyPortrait}<strong>Guffy</strong><span>10:25 AM</span>${actions()}</div>
+      ${exampleActivity(activity)}${answer}
+    </article>`;
+}
+
 function summary(view) {
+  if (chatExamples[view]) return exampleSummary(view);
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
     ${mcpAccessSection()}
     ${networkSummary(view)}
@@ -4065,7 +4573,7 @@ const mcpAuthHints = {
   header_secret: 'Enter the header name from the server’s setup guide and select its secret.',
   oauth: 'Sign in on the provider’s website to give this workspace access.',
 };
-const mcpServers = mcpScenario === 'empty' ? [] : [
+const workspaceServers = mcpScenario === 'empty' ? [] : [
   {id:'notion', hosted:true, name:'Notion', slug:'notion', endpoint:'https://mcp.notion.com/mcp', auth:'oauth',
     enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'sentry', hosted:true, name:'Sentry', slug:'sentry', endpoint:'https://mcp.sentry.dev/mcp', auth:'oauth',
@@ -4080,6 +4588,11 @@ const mcpServers = mcpScenario === 'empty' ? [] : [
     secret:'SUPPORT_API_KEY', header:'X-API-Key', enabled:true, connected:false,
     probeError:'The endpoint timed out. Check its availability and retry.'},
 ];
+// Keep the two hosted servers from the reported run separate from the settings walkthrough.
+const exampleServers = workspaceServers.map(server => server.hosted
+  ? {...server, enabled:true, connected:true, needsSignIn:false}
+  : {...server, enabled:false});
+let mcpServers = workspaceServers;
 let mcpNewId = 0;
 let mcpStaleUpdate = mcpScenario === 'conflict';
 const mcpVaultNames = () => mcpScenario === 'empty-vault' ? [] : appState.secrets.map(secret => secret.name);
@@ -4093,8 +4606,8 @@ function mcpFleetAccess() {
   const enabled = mcpServers.filter(server => server.enabled);
   if (!enabled.length) return '';
   return `<div class="mcp-access">${enabled.map(server => `<div class="summary-row">
-    ${icon('plugs-connected')}${overflowLabel(server.name)}<small class="mcp-chip">MCP</small>
-    </div>`).join('')}<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools</a></div>`;
+    ${icon(serverGlyphs[server.id] || 'plugs-connected')}${overflowLabel(server.name)}<small class="mcp-chip">MCP</small>
+    </div>`).join('')}<a class="mcp-access-link" href="#connections">Manage in Apps &amp; tools ${icon('arrow-up-right')}</a></div>`;
 }
 function mcpCallDisclosure(label, text) {
   return `<details class="mcp-call-section"><summary class="chat-disclosure"><span>${label}</span>${icon('caret-down')}</summary>
@@ -4587,6 +5100,70 @@ function catalogExampleRow([name, , input, output, result]) {
     pages: name === 'web_search' || name === 'web_fetch' ? exampleDomainPages.slice(0, 1) : undefined,
     screenshot: name === 'screenshot' ? exampleDomainScreenshot : undefined});
 }
+// The reference lists names up front. Build only the sample the reader chooses.
+const showcaseGroups = [
+  toolGroups.find(group => group.title === 'Web and images'),
+  {title: 'MCP servers', glyph: 'plugs-connected', examples: [
+    ['mcp__notion__notion-search', 'Search Notion', {query:'Release notes'}, ['Release notes · Linkwarden'], '1 page'],
+    ['mcp__sentry__search_issues', 'Search Sentry', {query:'is:unresolved'}, ['No matching issues.'], '0 issues'],
+    ['mcp__linear__list_issues', 'List Linear issues', {project:'linkwarden'}, ['LWR-42 · Verify restored title punctuation'], '1 issue'],
+    ['mcp__linear__get_issue', 'Get Linear issue', {id:'LWR-42'}, ['Verify restored title punctuation · Open'], '1 issue'],
+  ]},
+  ...toolGroups.filter(group => group.title !== 'Web and images'),
+  {title:'Private memory', glyph:'note-pencil', examples:internalMemoryTools.map(name => [name, 'Private memory'])},
+];
+const showcaseTools = new Map(showcaseGroups.flatMap(group => group.examples.map(example => [example[0],example])));
+function toolDirectory() {
+  return `<section class="tool-directory" aria-label="All tools">
+    <header><h2>All tools</h2><output for="find-tool">${showcaseTools.size}</output>
+    <label>${icon('magnifying-glass')}<input type="search" id="find-tool" aria-label="Search tools" placeholder="Search tools"></label></header>
+    <p>Choose a tool to see a sample call. Availability depends on fleet access.</p>
+    ${showcaseGroups.map(group => `<section><h3>${icon(group.glyph)}${group.title}</h3>
+      <div class="tool-choices">${group.examples.map(([name]) =>
+        `<button type="button" data-action="sample-tool" aria-expanded="false">${esc(name)}</button>`).join('')}</div>
+      <ul class="web-steps" hidden></ul></section>`).join('')}
+    <p hidden class="empty-search">No matching tools. Try a category like “files” or “MCP”.</p>
+  </section>`;
+}
+document.addEventListener('input', event => {
+  if (event.target.id !== 'find-tool') return;
+  const directory = event.target.closest('.tool-directory');
+  const normalize = value => value.toLowerCase().replace(/[_-]+/g, ' ');
+  const query = normalize(event.target.value.trim());
+  let matches = 0;
+  for (const group of $$(':scope > section',directory)) {
+    const title = $('h3',group).textContent;
+    const before = matches;
+    for (const choice of $$('[data-action="sample-tool"]', group)) {
+      const [name,label] = showcaseTools.get(choice.textContent);
+      choice.hidden = !normalize([name,label,title].join(' ')).includes(query);
+      if (!choice.hidden) matches++;
+      else if (choice.getAttribute('aria-expanded') === 'true') selectToolSample(choice);
+    }
+    group.hidden = matches === before;
+  }
+  $('output',directory).textContent = query ? `${matches} of ${showcaseTools.size}` : matches;
+  $('.empty-search',directory).hidden = !!matches;
+});
+function selectToolSample(button) {
+  const group = button.closest('section');
+  const output = $('ul',group);
+  const previous = $('[aria-expanded=true]', group);
+  previous?.setAttribute('aria-expanded','false');
+  output.hidden = previous === button;
+  output.replaceChildren();
+  if (output.hidden) return;
+  button.setAttribute('aria-expanded','true');
+  const name = button.textContent;
+  if (internalMemoryTools.includes(name)) {
+    output.innerHTML = '<li>Private memory runs inside the agent. Its inputs and results stay out of chat.</li>';
+    return;
+  }
+  output.innerHTML = catalogExampleRow(showcaseTools.get(name));
+  $('details',output).open = true;
+  icons(output);
+}
+
 function toolReference() {
   return `<details class="tool-reference" id="tool-reference"><summary class="chat-disclosure">${icon('terminal-window')}<span>Tool examples</span>${icon('caret-down')}</summary>
     <p class="tool-case-intro">Sample calls supported by Guffbolt, the agent, and the runner. Each uses the same display as a call in this conversation.</p>
@@ -4692,8 +5269,12 @@ function syncPreviewReply(view, reply) {
   const body=$(`[data-preview-reply="${reply.id}"] .preview-reply-body`);
   if(!body)return;
   const text=$('.preview-reply-text',body);
-  if(text && reply.status==='running')text.textContent=reply.text;
-  else{body.innerHTML=previewReplyBody(reply);icons(body);}
+  if(text && reply.status==='running') {
+    text.textContent = reply.text;
+    return;
+  }
+  body.innerHTML=previewReplyBody(reply);
+  icons(body);
   syncPreviewControls(view);
 }
 function syncPreviewControls(view) {
@@ -4710,10 +5291,12 @@ function runPreviewReply(view, message) {
   const first = view.startsWith('fleet-') && reply.id===0;
   const greeting = /^(?:hello|hi|hey)[!.?]*$/i.test(message.text);
   const restore = view==='linkwarden-restore' && message.text===restoreFailedPrompt;
-  const words=(first ? PREVIEW_REPLIES.first : greeting ? PREVIEW_REPLIES.greeting : restore ? PREVIEW_REPLIES.restore : PREVIEW_REPLIES.checklist).split(' ');
+  const response = chatExamples[view] ? 'Reply saved in this preview. The live fleet hasn’t changed.'
+    : first ? PREVIEW_REPLIES.first : greeting ? PREVIEW_REPLIES.greeting : restore ? PREVIEW_REPLIES.restore : PREVIEW_REPLIES.checklist;
+  const words = response.split(' ');
   let count=0;
   function reveal() {
-    reply.text=words.slice(0,++count).join(' ');
+    reply.text += (count ? ' ' : '') + words[count++];
     reply.status=count<words.length?'running':'settled';
     syncPreviewReply(view,reply);
     if(reply.status==='running')reply.timer=setTimeout(reveal,PREVIEW_WORD_INTERVAL_MS);
@@ -4822,6 +5405,14 @@ function sendMessage() {
   messages.push(entry);
   if(view===destination){
     appendPreviewTurn(destination,entry);
+    if (view === 'pr41' && messages.length === 1) {
+      $('.reply-choices').hidden = true;
+      $('#message').placeholder = 'Message your fleet…';
+      $('.example-banner').outerHTML = exampleBanner(view);
+      icons($('.example-banner'));
+      $('#summary-toggle').classList.remove('needs-reply');
+      syncFleetList();
+    }
     $('.attached-files').replaceChildren();
     closeAddresses();
     $('#composer-status').hidden=true;
@@ -4850,7 +5441,7 @@ document.addEventListener('click', e=>{
     files.classList.toggle('all-changed-files', expand);
     if (expand) files.tabIndex = 0;
     else files.removeAttribute('tabindex');
-    files.innerHTML = fileGroupList(groups, !expand);
+    files.innerHTML = fileGroupList(groups, !expand, !expand && b.dataset.allChanges !== 'pr-895');
     icons(files);
     return;
   }
@@ -4924,7 +5515,7 @@ document.addEventListener('click', e=>{
       github: ['Revoke this access?', 'Work already in progress keeps access. The change applies to future work.', 'Revoke access'],
       memory: ['Remove this pinned memory?', 'Future work will continue without this note.', 'Remove'],
     };
-    const [title, copy, label] = choices[b.dataset.resource];
+    const [title, copy, label] = choices[b.dataset.resource === 'github-api' ? 'github' : b.dataset.resource];
     appState.pendingResource=b.dataset.resource;
     confirmLocal(title,copy,'confirm-resource',label);
     return;
@@ -4961,6 +5552,7 @@ document.addEventListener('click', e=>{
   }
   const action=b.dataset.action||b.id;
   switch(action){
+    case 'sample-tool':selectToolSample(b);break;
     case 'review-conversation':$('.review-links [data-view="conversation"]').click();break;
     case 'initial-request': {
       const first = $('.conversation .user-turn');
@@ -4971,6 +5563,20 @@ document.addEventListener('click', e=>{
     }
     case 'find-fleet':openSwitcher();break;
     case 'summary-toggle':toggleSummary();break;
+    case 'show-path':
+      b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded') !== 'true'));
+      break;
+    case 'show-changes': {
+      const panel = $('#fleet-summary');
+      if (panel?.hidden) toggleSummary();
+      const first = $('button.file-path',panel) || $('.file-path',panel);
+      if (first) {
+        if (!(first instanceof HTMLButtonElement)) first.tabIndex = -1;
+        first.focus({preventScroll:true});
+        first.closest('.summary-section').scrollIntoView({block:'nearest'});
+      }
+      break;
+    }
     case 'back-to-chat':returnToChat();break;
     case 'review-answer':showQuestion();break;
     case 'draft-choice':draftChoice(b.dataset.reply);break;
@@ -4997,7 +5603,7 @@ document.addEventListener('click', e=>{
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
     case 'replay-flight':
-      for (const animation of b.closest('.watch-sky').getAnimations({subtree: true})) {
+      for (const animation of (b.closest('.watch-sky') || $('.watch-sky', b.closest('.guffy-hello'))).getAnimations({subtree: true})) {
         animation.currentTime = 0;
         animation.play();
       }
@@ -5286,9 +5892,13 @@ function syncFleetList(){
     const current = inLinkwarden ? 'data-current-fleet' : selected === view ? 'aria-current="page"' : '';
     const button = `<button class="fleet-row" data-view="${esc(view)}" title="${esc(label)}" ${current}><span class="fleet-light" aria-hidden="true"></span>${overflowLabel(label)}</button>`;
     if (!inLinkwarden) return button;
-    const links = linkwardenDestinations.map(item =>
-      `<a href="#${item.route}"${item.route === currentRoute ? ' aria-current="page"' : ''}>${icon(item.glyph)}<span>${item.label}</span></a>`
-    ).join('');
+    const links = linkwardenDestinations.map(item => {
+      const example = chatExamples[item.view];
+      const status = item.view === 'tool-showcase' ? `All ${showcaseTools.size} tools`
+        : item.view === 'pr41' && questionAnswered() ? 'Response sent' : example?.label;
+      const title = example ? ` title="${example.fleet} · ${status}"` : '';
+      return `<a href="#${item.route}"${title}${item.route === currentRoute ? ' aria-current="page"' : ''}>${icon(item.glyph)}<span>${item.label}</span></a>`;
+    }).join('');
     return button + `<div class="fleet-destinations" role="group" aria-label="${esc(label)} views">${links}</div>`;
   };
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join('');
@@ -5296,7 +5906,7 @@ function syncFleetList(){
   $('#archived-fleets').innerHTML=archived.length?'<p class="eyebrow">Archived</p>'+archived.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join(''):'';
   $('#no-fleets').hidden=Boolean(active.length || archived.length);
   syncPlanProgress();
-  icons();
+  icons($('#fleet-list'));
 }
 
 function editChatName() {
@@ -5428,7 +6038,7 @@ phoneLayout.addEventListener('change', applySidebarViewport);
 wideSidebar.addEventListener('change', applySidebarViewport);
 applySidebarViewport();
 function openLinkedView() {
-  const view = location.hash.slice(1);
+  const view = location.hash.slice(1) || 'pr41';
   if (['app-loading-tiles', 'app-loading-full', 'guffy-loading'].includes(view)) { showView('app-loading'); return; }
   if (view === 'orbit') { showView('terminal', true, 'orbit'); return; }
   if (view === teamInviteView) {

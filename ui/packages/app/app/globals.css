@@ -172,9 +172,96 @@ code, pre, kbd { font-family: var(--ff-mono); }
 }
 .fleet-thread-log [aria-label="Question for you"] h2 { color: var(--warn); }
 .fleet-composer-surface:focus-within { box-shadow: 0 0 0 3px var(--pulse-glow); }
+.fleet-summary li:has(> .change-path) {
+  --path-pad: var(--sp-md);
+  align-items: center;
+  padding-block: 0;
+}
+.fleet-summary li:has(> .change-path) > svg,
+.fleet-summary .change-path[aria-expanded=true] + span {
+  align-self: start;
+  margin-top: calc(var(--path-pad) + 2px);
+}
+.change-path {
+  container-type: inline-size;
+  overflow: clip;
+  padding-block: var(--path-pad);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+.change-path[aria-expanded=true] { color: var(--pulse); }
+.change-path[aria-expanded=false] > span {
+  display: block;
+  white-space: nowrap;
+  width: max-content;
+  min-width: 100%;
+  transform: translateX(min(0px, 100cqw - 100%));
+  mask-image: linear-gradient(to right, transparent max(0px, 100% - 100cqw), black clamp(0px, (100% - 100cqw) * 2, 100% - 100cqw + 14px));
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .change-path[aria-expanded=false]:is(:hover, :focus-visible) > span {
+    mask-image: none;
+    transform: none;
+    transition: transform 2.6s linear .25s;
+  }
+}
+@media (max-width: 42.5rem), (pointer: coarse) {
+  .fleet-summary li:has(> .change-path) { --path-pad: var(--sp-lg); }
+}
+/* The plan or question already provides a landscape when present. */
+.response-sky { display: none; }
+.fleet-summary:not(:has(> .watch-sky)) .summary-response:first-child .response-sky {
+  display: block;
+  position: absolute;
+  inset: -1.25rem -1.25rem 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent 30%, black 85%);
+}
+.response-sky .watch-sky[data-variant="summary"] { height: 100%; border-radius: 0; margin: 0; }
+.response-sky .watch-title { display: none; }
 .fleet-summary[hidden] { display: none; }
 .chat-summary-controls { display: flex; justify-content: flex-end; padding-inline: var(--sp-lg); }
 .chat-summary-controls button { gap: var(--sp-sm); color: var(--pulse); }
+/* Reserve the same scrollbar gutter on both rows, even for a short thread. */
+@media (min-width: 42.5625rem) {
+  .chat-summary-controls { padding-block: var(--sp-sm); }
+  .with-summary {
+    --pane-edge: var(--sp-lg);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--summary-width);
+    column-gap: var(--sp-lg);
+    padding-inline: var(--pane-edge);
+    scrollbar-gutter: stable;
+  }
+  .chat-summary-controls.with-summary { overflow: hidden; }
+  .chat-summary-controls.with-summary button {
+    grid-column: 2;
+    justify-self: start;
+    padding-inline: 0;
+    border: 0;
+  }
+  .fleet-thread-viewport.with-summary { margin-bottom: var(--pane-edge); }
+  /* A sticky frame shares the log and footer's grid area without wrapping
+     them in another scroll container or changing the native turn anchor. */
+  .fleet-thread-viewport.with-summary::before {
+    content: "";
+    position: sticky;
+    top: 0;
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: start;
+    height: 100cqh;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: linear-gradient(var(--bg), transparent var(--sp-xl));
+    pointer-events: none;
+    z-index: 11;
+  }
+}
+@media (min-width: 68.8125rem) {
+  .with-summary { --pane-edge: 1.25rem; column-gap: var(--sp-xl); }
+}
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar a svg { transition: scale .18s ease-out; }
   .app-sidebar a:hover svg { scale: 1.1; }

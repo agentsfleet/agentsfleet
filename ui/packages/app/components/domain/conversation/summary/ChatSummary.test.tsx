@@ -4,6 +4,8 @@ import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { FleetConversationLayout } from "../../shared/summary/FleetWorkSidebar";
+import { ChangedFilesFlap } from "./ChangesStrip";
+import { ChangesSummary } from "./WorkContextSections";
 import { ChatThread } from "../../shared/chat/ChatThread";
 
 const NO_MESSAGES: ThreadMessageLike[] = [];
@@ -35,6 +37,25 @@ it("keeps Summary inline and preserves the composer while recorded work changes"
   expect(document.activeElement).toBe(draft);
 });
 
+it("opens the changed paths from a hidden Summary and falls back to the panel while work loads", () => {
+  const changes = [{path: "web/src/lib/long/escaped-title.ts", running: false, lines: {kind: "complete" as const, added: 6, removed: 1}}];
+  const footer = <ChangedFilesFlap changes={changes} />;
+  const view = render(<Conversation work={<ChangesSummary changes={changes} />} footer={footer} />);
+  const flap = screen.getByRole("button", {name: /1 file changed/});
+  fireEvent.click(screen.getAllByRole("button", {name: "Summary"})[0]!);
+  expect(screen.queryByRole("complementary")).toBeNull();
+  fireEvent.click(flap);
+  expect(document.activeElement).toBe(screen.getByRole("region", {name: "Changed file paths"}));
+  const path = screen.getByRole("button", {name: /escaped-title/});
+  fireEvent.click(path);
+  expect(path.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(path);
+  expect(path.getAttribute("aria-expanded")).toBe("false");
+  view.rerender(<Conversation work={<p>Loading work</p>} footer={footer} />);
+  fireEvent.click(flap);
+  expect(document.activeElement).toBe(screen.getByRole("complementary"));
+});
+
 it("omits an absent work reader without hiding the conversation", () => {
   render(<Conversation />);
   expect(screen.queryByRole("complementary")).toBeNull();
@@ -58,9 +79,9 @@ it("focuses the current plan or question without submitting a message", () => {
   expect(document.activeElement).toBe(screen.getByRole("textbox"));
 });
 
-function Conversation({work, messages = NO_MESSAGES, question}: {work?: ReactNode; messages?: ThreadMessageLike[]; question?: boolean}) {
+function Conversation({work, messages = NO_MESSAGES, question, footer}: {work?: ReactNode; footer?: ReactNode; messages?: ThreadMessageLike[]; question?: boolean}) {
   const runtime = useExternalStoreRuntime({messages, isRunning: false, convertMessage: (message: ThreadMessageLike) => message, onNew: async () => {}});
   return <AssistantRuntimeProvider runtime={runtime}><FleetConversationLayout work={work}>
-    <ChatThread question={question} label="Conversation" footer={<textarea aria-label="Draft" defaultValue="Keep my draft" />}><p>Conversation history</p><details data-run-plan><summary>Steps</summary></details><div id="fleet-approvals" /></ChatThread>
+    <ChatThread question={question} label="Conversation" footer={footer ?? <textarea aria-label="Draft" defaultValue="Keep my draft" />}><p>Conversation history</p><details data-run-plan><summary>Steps</summary></details><div id="fleet-approvals" /></ChatThread>
   </FleetConversationLayout></AssistantRuntimeProvider>;
 }
