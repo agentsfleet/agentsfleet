@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import { AssistantRuntimeProvider, useExternalStoreRuntime } from "@assistant-ui/react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { FleetConversationLayout } from "../../shared/summary/FleetWorkSidebar";
 import { ChangedFilesFlap } from "./ChangesStrip";
 import { ChangesSummary } from "./WorkContextSections";
@@ -37,6 +37,22 @@ it("keeps Summary inline and preserves the composer while recorded work changes"
   expect(screen.getByRole("textbox")).toBe(draft);
   expect(draft).toHaveProperty("value", "Keep my exact direction");
   expect(document.activeElement).toBe(draft);
+});
+
+it("returns to the saved reading position once, then to the last message after a manual scroll", () => {
+  render(<Conversation work={<p>Summary details</p>} />);
+  const viewport = document.querySelector<HTMLElement>(".fleet-thread-viewport")!;
+  const log = document.querySelector<HTMLElement>(".fleet-thread-log")!;
+  const restore = vi.spyOn(viewport, "scrollTo");
+  const latest = vi.spyOn(log, "scrollIntoView");
+  viewport.scrollTop = 125;
+  fireEvent.click(screen.getAllByRole("button", {name: "Summary"})[1]!);
+  const back = screen.getByRole("button", {name: "Back to chat"});
+  fireEvent.click(back);
+  expect(restore).toHaveBeenCalledWith({top: 125, behavior: "instant"});
+  fireEvent.click(back);
+  expect(latest).toHaveBeenCalledWith({block: "end", behavior: "instant"});
+  expect(document.activeElement).toBe(log);
 });
 
 it("opens the changed paths from a hidden Summary and falls back to the panel while work loads", () => {

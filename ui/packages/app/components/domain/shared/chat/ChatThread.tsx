@@ -28,7 +28,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
   const columns = Boolean(summary) && !hidden;
   const viewport = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
-  const chatPosition = useRef<number | null>(null);
+  const chatPosition = useRef<number | undefined>(undefined);
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
   const aui = useAui();
@@ -37,11 +37,14 @@ export function ChatThread({children, footer, label, testId, question, centered 
     if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
   };
   function returnToChat() {
-    viewport.current?.scrollTo({top: chatPosition.current ?? viewport.current.scrollHeight, behavior: "instant"});
+    // On phones the summary follows the log in the same scroll area. A manual scroll has no saved jump.
+    if (chatPosition.current === undefined) log.current?.scrollIntoView({block: "end", behavior: "instant"});
+    else viewport.current?.scrollTo({top: chatPosition.current, behavior: "instant"});
+    chatPosition.current = undefined;
     log.current?.focus({preventScroll: true});
   }
   function revealSummary(changes = false) {
-    chatPosition.current = viewport.current?.scrollTop ?? 0;
+    chatPosition.current = viewport.current?.scrollTop;
     flushSync(() => setHidden(false));
     const panel = document.getElementById(panelId);
     const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
