@@ -151,26 +151,25 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
   });
 
-  it("should say it is connecting while the redirect is being fetched", async () => {
-    // Same property on the other arm. `startConnectAction` ends in a browser
-    // navigation, so the window between click and redirect is the one a person
-    // can click through.
-    let release: (value: unknown) => void = () => {};
-    startConnectActionMock.mockReturnValue(
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-    );
-    renderConnectors([ZOHO]);
+  it("should say it is connecting with a spinner and navigate directly to the start route", async () => {
+    const original = window.location;
+    let assigned = "";
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, set href(v: string) { assigned = v; }, get href() { return assigned; } },
+    });
+    try {
+      renderConnectors([ZOHO]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Connect Zoho Desk" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect Zoho Desk" }));
 
-    const busy = await screen.findByRole("button", { name: "Connecting…" });
-    expect(busy.getAttribute("aria-busy")).toBe("true");
-    expect((busy as HTMLButtonElement).disabled).toBe(true);
-
-    release({ ok: false, error: "nope" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Connect Zoho Desk" })).toBeTruthy());
+      const busy = await screen.findByRole("button", { name: "Connecting…" });
+      expect(busy.getAttribute("aria-busy")).toBe("true");
+      expect((busy as HTMLButtonElement).disabled).toBe(true);
+      expect(assigned).toBe(`/api/connectors/zoho/start?workspace_id=${WS}`);
+    } finally {
+      Object.defineProperty(window, "location", { configurable: true, value: original });
+    }
   });
 
   it("derives status from the catalog `connected` flag for every provider (Zoho)", () => {
@@ -193,20 +192,17 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     expect(row.getByText("Two-way sync active: mention the app in public or private channels, or send it a direct message.")).toBeTruthy();
   });
 
-  it("redirects once and lets a restored page start a fresh connection", async () => {
-    const install_url = "https://github.com/apps/agentsfleet/installations/new?state=signed";
-    startConnectActionMock.mockResolvedValue({ ok: true, data: { install_url } });
+  it("redirects once to the direct start route and lets a restored page start a fresh connection", async () => {
     const original = window.location;
-    let assigned = "";
+    const assigned: string[] = [];
     Object.defineProperty(window, "location", {
       configurable: true,
-      value: { ...original, set href(v: string) { assigned = v; }, get href() { return assigned; } },
+      value: { ...original, set href(v: string) { assigned.push(v); }, get href() { return assigned.at(-1) ?? ""; } },
     });
     try {
       renderConnectors([GITHUB]);
       fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-      await waitFor(() => expect(startConnectActionMock).toHaveBeenCalledWith("github", WS));
-      await waitFor(() => expect(assigned).toBe(install_url));
+      expect(assigned).toEqual([`/api/connectors/github/start?workspace_id=${WS}`]);
       const busy = screen.getByRole("button", { name: "Connecting…" });
       fireEvent(window, new Event(PAGE_SHOW_EVENT));
       expect((busy as HTMLButtonElement).disabled).toBe(true);
@@ -214,31 +210,10 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       Object.defineProperty(restored, "persisted", { value: true });
       fireEvent(window, restored);
       fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-      await waitFor(() => expect(startConnectActionMock).toHaveBeenCalledTimes(2));
+      expect(assigned).toHaveLength(2);
     } finally {
       Object.defineProperty(window, "location", { configurable: true, value: original });
     }
-  });
-
-  it("surfaces a connect failure as an inline error, no redirect", async () => {
-    startConnectActionMock.mockResolvedValue({ ok: false, error: "boom", errorCode: "UZ-CONN-001" });
-    renderConnectors([GITHUB]);
-    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-    await waitFor(() =>
-      expect(within(screen.getByTestId("integration-github")).getByRole("alert")).toBeTruthy(),
-    );
-  });
-
-  it.each([
-    [new Error("connect threw"), "Couldn't connect GitHub. Try again, or check Activity for what blocked it."],
-    ["non-error connect failure", "Couldn't connect GitHub. Try again, or check Activity for what blocked it."],
-  ])("surfaces a thrown connect failure %#", async (cause, message) => {
-    startConnectActionMock.mockRejectedValue(cause);
-    renderConnectors([GITHUB]);
-
-    fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-
-    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it("disconnects from the row and shows Connect when the catalog refreshes", async () => {

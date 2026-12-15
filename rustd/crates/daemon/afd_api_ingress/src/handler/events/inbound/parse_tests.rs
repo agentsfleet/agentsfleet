@@ -171,6 +171,13 @@ fn zoho_multi_event_batch_parses_every_item_and_caps_amplification()
         parse_many(Provider::Zoho, &json!([]), b"[]", None),
         vec![ParsedInbound::Drop(REASON_UNREADABLE)]
     );
+    let single = json!([{"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "77", "subject": "One"}}]);
+    let raw_single = serde_json::to_vec(&single)?;
+    let parsed_single = parse_many(Provider::Zoho, &single, &raw_single, None);
+    let [ParsedInbound::Accept(only)] = parsed_single.as_slice() else {
+        return Err("expected single-item Zoho batch to produce one accepted event".into());
+    };
+    assert_eq!(only.event_id, afd_ingress::replay_id(&raw_single));
     let oversized = Value::Array(vec![
         json!({"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "1"}});
         MAX_ZOHO_BATCH_ITEMS + 5

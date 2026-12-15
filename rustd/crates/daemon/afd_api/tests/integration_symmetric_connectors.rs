@@ -464,3 +464,76 @@ async fn signed_linear_events_without_a_matching_subscription_open_no_turns() {
     assert_eq!(fixture.turns_reply_rows().await.len(), 0);
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+async fn integration_zoho_batch_truncation_and_partial_drop_accepts_valid_items() {
+    af_core::test_util::trace::install_subscriber();
+    let fixture = SymmetricFixture::create().await;
+    fixture.seed().await;
+
+    let zoho_secret = b"zoho-batch-webhook-secret";
+    let zoho_org = format!("zoho-batch-{}", mint_id());
+    let zoho_grant = format!(
+        r#"{{"integration":"zoho","refresh_token":"rt","org_id":"{zoho_org}","webhook_signing_secret":"zoho-batch-webhook-secret"}}"#
+    );
+    fixture
+        .seal(&fixture.workspace, Provider::Zoho.grant_key(), &zoho_grant)
+        .await;
+    fixture
+        .seed_install_and_trigger(Provider::Zoho, &zoho_org, &["Ticket_Add"])
+        .await;
+
+    let router = fixture.router();
+    let single_body = json!([{
+        "orgId": zoho_org,
+        "eventType": "Ticket_Add",
+        "payload": { "id": "tk-single", "subject": "Single item array" }
+    }])
+    .to_string();
+    let single_ok = post_signed(
+        &router,
+        Provider::Zoho,
+        Scheme::ZohoDesk,
+        zoho_secret,
+        &single_body,
+    )
+    .await;
+    assert_eq!(single_ok.status(), StatusCode::OK);
+
+    let mut items = vec![json!({
+        "orgId": zoho_org,
+        "eventType": "Ticket_Add",
+        "payload": { "id": "tk-mixed", "subject": "Mixed batch survivor" }
+    })];
+    items.resize_with(65, || {
+        json!({
+            "orgId": zoho_org,
+            "eventType": "Ticket_Delete",
+            "payload": { "id": "tk-ignored" }
+        })
+    });
+    let mixed_body = Value::Array(items).to_string();
+    let mixed_ok = post_signed(
+        &router,
+        Provider::Zoho,
+        Scheme::ZohoDesk,
+        zoho_secret,
+        &mixed_body,
+    )
+    .await;
+    assert_eq!(mixed_ok.status(), StatusCode::OK);
+
+    let rows = fixture.turns_reply_rows().await;
+    assert_eq!(rows.len(), 2);
+    assert!(
+        rows.first()
+            .and_then(|r| r.1.as_deref())
+            .is_some_and(|a| a.contains("tk-single"))
+    );
+    assert!(
+        rows.get(1)
+            .and_then(|r| r.1.as_deref())
+            .is_some_and(|a| a.contains("tk-mixed"))
+    );
+    fixture.cleanup().await;
+}

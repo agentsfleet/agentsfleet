@@ -110,9 +110,13 @@ pub(crate) async fn apply(
         return continue_ready(connection, &current, settlement.plan, turn, reason).await;
     }
     transition(connection, &current, state, reason).await?;
-    // Only a WAIT and a published task's stop read the head. Either waits on
-    // it while it is open there: its next settled check wakes the task once.
-    if let Some((status, target)) = settlement.plan.open_at_head() {
+    // Only a WAIT and a published task's stop with checks still in flight arm a
+    // wait on the head: an already-settled head must not re-arm on `Blocked` or
+    // `announce -> recheck` would wake it immediately in an unbounded loop.
+    if let Some((status, target)) = settlement.plan.open_at_head()
+        && (state == DurableTaskState::Waiting
+            || (state == DurableTaskState::Blocked && !status.wait_settled(target)))
+    {
         waits::arm(
             connection,
             settlement.plan.tasks.runs.entropy(),

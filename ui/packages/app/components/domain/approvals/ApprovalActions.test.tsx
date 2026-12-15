@@ -85,7 +85,7 @@ it.each([{}, {kind: "resolved", data: {gate_id: "wrong-gate", outcome: "denied"}
   expect(mocks.refresh).not.toHaveBeenCalled();
 });
 
-it("shows the exact evidence with the decision and retains the note after collapsing the row", async () => {
+it("shows the exact evidence with the decision without an optional reason input", async () => {
   mocks.list.mockResolvedValue(page([{...ACCESS, detail: "Only the release tag", evidence: {service: "sentry", image: "runner:release"}, expires_at: "2026-11-12T12:00:00Z"}]));
   mocks.approve.mockResolvedValue({ok: false, status: 403, error: "Not permitted", errorCode: "UZ-AUTH-022"});
   render(<FleetApprovalSummary {...PROPS} />);
@@ -93,14 +93,13 @@ it("shows the exact evidence with the decision and retains the note after collap
   await screen.findByText(ACCESS.proposed_action);
   expect(screen.getByText("Only the release tag")).toBeTruthy();
   expect(screen.getByText(/runner:release/)).toBeTruthy();
-  fireEvent.change(screen.getByLabelText("Reason (optional)"), {target: {value: "  release reviewed  "}});
+  expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
   fireEvent.click(screen.getByText(ACCESS.proposed_action));
   await waitFor(() => expect(screen.queryByRole("button", {name: "Approve"})).toBeNull());
   await openRequest();
-  expect(screen.getByLabelText("Reason (optional)")).toHaveProperty("value", "  release reviewed  ");
   fireEvent.click(screen.getByRole("button", {name: "Approve"}));
   await screen.findByRole("alert");
-  expect(mocks.approve).toHaveBeenCalledWith("workspace", "gate-one", "release reviewed");
+  expect(mocks.approve).toHaveBeenCalledWith("workspace", "gate-one", undefined);
   expect(screen.queryByText("Request approved.")).toBeNull();
   expect(screen.getByRole("button", {name: "Check status"})).toBeTruthy();
   expect(mocks.capture).not.toHaveBeenCalled();

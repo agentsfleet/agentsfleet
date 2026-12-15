@@ -66,12 +66,24 @@ describe("workspace connector loading", () => {
     }
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/integrations/page");
     const shell = await Page({params: Promise.resolve({workspaceId: WORKSPACE})});
-    expect(getCatalog).not.toHaveBeenCalled();
+    expect(getCatalog).toHaveBeenCalledExactlyOnceWith(WORKSPACE, "session-token");
     const markup = renderToStaticMarkup(await ConnectorStatus(shell.props.children.props));
+    expect(getCatalog).toHaveBeenCalledTimes(1);
     const wrapper = document.createElement("div");
     wrapper.innerHTML = markup;
     expect(JSON.parse(wrapper.querySelector("output")!.textContent!)).toEqual({workspace: WORKSPACE, hosted: [hosted],
       servers: available ? [{slug: "support"}] : null, secrets: available ? ["ELIGIBLE"] : null});
     expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
+  });
+
+  it.each([new Error("catalog unavailable"), new ApiError("catalog unavailable", 503, "UZ-INTERNAL-003")])("propagates parallel catalog failures from IntegrationsPage: %s", async error => {
+    getCatalog.mockRejectedValueOnce(error);
+    listMcpServers.mockResolvedValue({items: []});
+    listSecrets.mockResolvedValue({secrets: []});
+    const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/integrations/page");
+    const shell = await Page({params: Promise.resolve({workspaceId: WORKSPACE})});
+    const markup = renderToStaticMarkup(await ConnectorStatus(shell.props.children.props));
+    expect(markup).toContain('data-catalog="[]"');
+    expect(markup).toContain(error instanceof ApiError ? "UZ-INTERNAL-003:503" : "UZ-UNKNOWN:none");
   });
 });

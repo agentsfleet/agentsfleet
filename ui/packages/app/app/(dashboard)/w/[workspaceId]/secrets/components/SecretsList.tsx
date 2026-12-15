@@ -10,6 +10,7 @@ import {
 } from "@agentsfleet/design-system";
 import { KeyIcon } from "@phosphor-icons/react/ssr";
 import { deleteSecretAction } from "../actions";
+import { directJsonOrAction } from "@/lib/auth/browser-api";
 import type { Secret } from "@/lib/api/secrets";
 import { isDefiniteRefusal } from "@/lib/api/errors";
 import { presentErrorString } from "@/lib/errors";
@@ -143,7 +144,11 @@ export default function SecretsList({
       startTransition(async () => {
         try {
           hideSecret(name);
-          const result = await deleteSecretAction(workspaceId, name);
+          const result = await directJsonOrAction<void>(
+            `/v1/workspaces/${encodeURIComponent(workspaceId)}/secrets/${encodeURIComponent(name)}`,
+            { method: "DELETE" },
+            () => deleteSecretAction(workspaceId, name),
+          );
           if (!result.ok) {
             setError(
               presentErrorString({

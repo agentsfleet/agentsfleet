@@ -4,20 +4,22 @@ import { actions, button, click, notion, server, workspace } from "./helpers/mcp
 import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 import { HostedMcpConnection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/HostedMcpConnection";
 
-it("requires configuration and redirects only after a successful provider start", async () => {
+it("requires configuration, shows immediate Redirecting state, and navigates directly to the start route", async () => {
   const view = render(<HostedMcpConnection entry={{...notion, configured: false}} workspace={workspace} />);
   expect(screen.getByText("Requires platform setup")).toBeTruthy();
   view.rerender(<HostedMcpConnection entry={notion} workspace={workspace} />);
-  actions.connect.mockResolvedValueOnce({ok: false});
-  await click(button("Sign in to Notion"));
-  expect(screen.getByRole("alert").textContent).toMatch(/could not start/);
-  actions.connect.mockRejectedValueOnce(new Error("interrupted"));
-  await click(button("Sign in to Notion"));
-  expect(screen.getByRole("alert").textContent).toMatch(/interrupted/);
   const destination = vi.spyOn(window.location, "assign").mockImplementation(() => {});
-  actions.connect.mockResolvedValueOnce({ok: true, data: {install_url: "/consent"}});
   await click(button("Sign in to Notion"));
-  expect(destination).toHaveBeenCalledWith("/consent");
+  expect(destination).toHaveBeenCalledWith(`/api/connectors/${notion.id}/start?workspace_id=${workspace}`);
+  const busy = button("Redirecting…");
+  expect((busy as HTMLButtonElement).disabled).toBe(true);
+  expect(busy.getAttribute("aria-busy")).toBe("true");
+  window.dispatchEvent(new Event("pageshow"));
+  expect((busy as HTMLButtonElement).disabled).toBe(true);
+  const restored = new Event("pageshow");
+  Object.defineProperty(restored, "persisted", { value: true });
+  await act(async () => { window.dispatchEvent(restored); });
+  expect(button("Sign in to Notion")).toBeTruthy();
   destination.mockRestore();
 });
 
@@ -36,11 +38,9 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   expect(row.getAllByRole("button")).toHaveLength(3);
   await click(button("Edit Notion"));
   await screen.findByRole("dialog");
-  actions.connect.mockResolvedValueOnce({ok:true, data:{install_url:"/reauthorize"}});
   const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
   await click(button("Sign in again"));
-  expect(actions.connect).toHaveBeenCalledWith(notion.id, workspace);
-  expect(assign).toHaveBeenCalledWith("/reauthorize");
+  expect(assign).toHaveBeenCalledWith(`/api/connectors/${notion.id}/start?workspace_id=${workspace}`);
   assign.mockRestore();
   expect(actions.remove).not.toHaveBeenCalled();
   expect(actions.disconnect).not.toHaveBeenCalled();

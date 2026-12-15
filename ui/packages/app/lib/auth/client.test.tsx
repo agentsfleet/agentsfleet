@@ -296,4 +296,23 @@ describe("AuthSessionKeeper", () => {
       expect(next).toHaveBeenCalledTimes(2);
       expect(reload).toHaveBeenCalledTimes(1);
     });
+
+  it("registers the active session token reader for direct browser API calls and clears on unmount", async () => {
+    const getToken = vi.fn().mockResolvedValue("direct-jwt");
+    useSession.mockReturnValue({
+      isLoaded: true,
+      isSignedIn: true,
+      session: { id: "direct-sess", user: { id: USER_ID, reload }, getToken },
+    });
+    const fetchSpy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchSpy);
+    const { directRawFetch } = await import("./browser-api");
+    const view = render(<AuthSessionKeeper />);
+    const res = await directRawFetch("/v1/ping", { method: "GET" });
+    expect(res?.status).toBe(200);
+    expect(getToken).toHaveBeenCalledOnce();
+    view.unmount();
+    expect(await directRawFetch("/v1/ping", { method: "GET" })).toBeNull();
+    vi.unstubAllGlobals();
+  });
 });

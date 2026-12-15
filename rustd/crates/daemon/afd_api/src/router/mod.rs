@@ -46,6 +46,7 @@
 //! Stopping it per route would mean remembering `.head(refuse)` once for every
 //! route. It is one fact about the daemon, so it is one layer.
 
+mod cors;
 mod mount;
 pub(crate) mod probes;
 mod trace;
@@ -126,6 +127,7 @@ pub fn build<D: Serving>(
     let router = open.merge(limited(api, max_in_flight));
     let tabled = Route::all().count();
     tracing::info!(mounted, tabled, event = "router_built", "router built");
+    let cors_origin = cors::AllowedOrigin::new(&dependencies.dashboard().origin());
     router
         .route_layer(from_fn(refuse_head))
         .route_layer(from_fn(trace::record))
@@ -134,6 +136,11 @@ pub fn build<D: Serving>(
             crate::telemetry::record::<D>,
         ))
         .with_state(dependencies)
+        // CORS sits outside route matching so preflight `OPTIONS` requests
+        // receive `204 No Content` before hitting auth or 405 handlers, and
+        // error responses still carry `Access-Control-Allow-Origin` for the
+        // configured dashboard origin.
+        .layer(from_fn_with_state(cors_origin, cors::layer))
         // Every request, matched or not: an `x-request-id` minted here, made
         // the id every refusal under it carries, and echoed on the response.
         // Outermost last.

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { postSteer } from "./fleet-steer";
+import { registerBrowserTokenSource } from "@/lib/auth/browser-api";
 import { ERROR_CODE } from "@/lib/errors";
 
 const WORKSPACE = "ws/1";
@@ -32,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  registerBrowserTokenSource(null);
   fetchMock.mockReset();
   vi.unstubAllGlobals();
 });
@@ -123,5 +125,15 @@ describe("postSteer", () => {
     const result = await steer();
     expect(result.ok).toBe(false);
     expect(result).not.toHaveProperty("status");
+  });
+
+  it("POSTs directly to the API origin when a browser token source is active", async () => {
+    registerBrowserTokenSource(async () => "clerk-browser-jwt");
+    fetchMock.mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
+    expect(await steer()).toEqual({ ok: true, data: PARSED });
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe(`${process.env.NEXT_PUBLIC_API_URL}/v1/workspaces/ws%2F1/fleets/fleet%201/messages`);
+    expect(init.credentials).toBe("include");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer clerk-browser-jwt");
   });
 });

@@ -2,7 +2,7 @@
 
 use crate::{
     Result,
-    durable_task::{DurableTaskRefusal, DurableTasks, guard::RunRow},
+    durable_task::{DurableTasks, guard::RunRow},
     error::query,
     run::{
         Runs,
@@ -27,8 +27,9 @@ pub(super) async fn finish(
     current: &RunRow,
     input: &DurableTaskInputReceiptInput,
 ) -> Result<Option<Completion>> {
+    let source_turn_id = crate::durable_task::guard::wire(&input.source_turn_id)?;
     let rows: Vec<Option<String>> = sqlx::query_scalar(include_str!("sql/answers.sql"))
-        .bind(crate::durable_task::guard::wire(&input.source_turn_id)?)
+        .bind(&source_turn_id)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
         .fetch_all(&mut *connection)
@@ -37,17 +38,25 @@ pub(super) async fn finish(
     if rows.is_empty() || rows.iter().any(Option::is_none) {
         return Ok(None);
     }
+    let Some(source) = sqlx::query_scalar::<_, Uuid7>(include_str!("sql/source.sql"))
+        .bind(&source_turn_id)
+        .bind(&current.fleet_id)
+        .bind(&current.workspace_id)
+        .bind(af_core::turn::status::RECEIVED)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(query("lock original accepted reply source"))?
+    else {
+        // Source turn is owned by an active chat run or already settled; do not
+        // overwrite its reply or enqueue a duplicate connector delivery.
+        return Ok(None);
+    };
     let answer = rows.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
-    let closed = complete_history(tasks, connection, current, input, &answer).await?;
-    let reply = Runs::reply_destination(
-        connection,
-        &current.fleet_id,
-        &crate::durable_task::guard::wire(&input.source_turn_id)?,
-    )
-    .await?;
-    let owed = owe_reply(tasks, connection, current, input, &answer, reply.as_ref()).await?;
+    let closed = complete_history(tasks, connection, current, &source, &answer).await?;
+    let reply = Runs::reply_destination(connection, &current.fleet_id, &source).await?;
+    let owed = owe_reply(tasks, connection, current, &source, &answer, reply.as_ref()).await?;
     sqlx::query(include_str!("sql/settle_source.sql"))
-        .bind(crate::durable_task::guard::wire(&input.source_turn_id)?)
+        .bind(&source)
         .bind(&current.fleet_id)
         .bind(&current.workspace_id)
         .execute(connection)
@@ -66,22 +75,14 @@ async fn complete_history(
     tasks: &DurableTasks,
     connection: &mut PgConnection,
     current: &RunRow,
-    input: &DurableTaskInputReceiptInput,
+    source: &Uuid7,
     answer: &str,
 ) -> Result<Option<afd_turns::view::Closed>> {
-    let source: Uuid7 = sqlx::query_scalar(include_str!("sql/source.sql"))
-        .bind(crate::durable_task::guard::wire(&input.source_turn_id)?)
-        .bind(&current.fleet_id)
-        .bind(&current.workspace_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("lock original accepted reply source"))?
-        .ok_or(DurableTaskRefusal::NotFound)?;
     // Same event owner and received/terminal writers as an ordinary run report: the
     // turn keeps the instant intake gave it, so a thread page lists it in place.
     sqlx::query(afd_turns::view::sql::OPEN_FOLDED_EVENTS)
         .bind(&current.fleet_id)
-        .bind(std::slice::from_ref(&source))
+        .bind(std::slice::from_ref(source))
         .bind(&current.source_turn_id)
         .bind(af_core::turn::status::RECEIVED)
         .execute(&mut *connection)
@@ -92,7 +93,7 @@ async fn complete_history(
         .mark_terminal(
             connection,
             &current.fleet_id,
-            &crate::durable_task::guard::wire(&input.source_turn_id)?,
+            source,
             Terminal {
                 verdict: Verdict::Succeeded,
                 response_text: answer,
@@ -108,7 +109,7 @@ async fn owe_reply(
     tasks: &DurableTasks,
     connection: &mut PgConnection,
     current: &RunRow,
-    input: &DurableTaskInputReceiptInput,
+    source: &Uuid7,
     answer: &str,
     reply: Option<&ReplyDestination>,
 ) -> Result<Option<Uuid7>> {
@@ -122,7 +123,7 @@ async fn owe_reply(
                     workspace_id: &current.workspace_id,
                     provider: reply.provider,
                     destination: &reply.address,
-                    turn_id: &crate::durable_task::guard::wire(&input.source_turn_id)?,
+                    turn_id: source,
                     answer,
                 },
                 clock::now(),

@@ -9,6 +9,7 @@
 // neither, which is how the caller knows the daemon may hold the message.
 
 import { z } from "zod";
+import { directRawFetch } from "@/lib/auth/browser-api";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
 import { ERROR_CODE } from "@/lib/errors";
@@ -52,7 +53,15 @@ export async function postSteer(
   const body: SteerRequest = { message, operation_id: operationId, ...(images?.length ? {images} : {}) };
   let res: Response;
   try {
-    res = await fetch(steerMessagesUrl(workspaceId, fleetId), {
+    const directPath = `/v1/workspaces/${encodeURIComponent(workspaceId)}/fleets/${encodeURIComponent(fleetId)}/messages`;
+    const direct = await directRawFetch(directPath, {
+      method: "POST",
+      body: JSON.stringify(body),
+      signal,
+      cache: "no-store",
+      redirect: "manual",
+    });
+    res = direct ?? await fetch(steerMessagesUrl(workspaceId, fleetId), {
       method: "POST",
       headers: { "Content-Type": CONTENT_TYPE_JSON },
       body: JSON.stringify(body),

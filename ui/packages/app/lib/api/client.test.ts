@@ -58,12 +58,18 @@ describe("BASE origin selection", () => {
     expect(mod.BASE).toBe("/backend"); // happy-dom defines window
   });
 
-  it("targets the absolute API origin on the server (window undefined)", async () => {
+  it("targets the absolute API origin on the server (window undefined) and runs inside a server span", async () => {
     vi.resetModules();
     vi.stubGlobal("window", undefined);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const mod = await import("./client");
     expect(mod.BASE).toBe(mod.API_ORIGIN);
     expect(mod.BASE).not.toBe("/backend");
+    await mod.request("/v1/models?limit=10", {}, "tok");
+    await mod.request("/v1/models", {}, "tok");
+    expect(sentTraceparent(0)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(sentTraceparent(1)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
   });
 });
 

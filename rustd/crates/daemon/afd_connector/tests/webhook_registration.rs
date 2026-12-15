@@ -56,6 +56,11 @@ async fn registrations_use_vendor_specific_accounts_and_acknowledged_ids()
         Some("linear-team")
     );
     assert!(
+        register_jira(&client, pinned, "rejected", "token", CALLBACK, &signing)
+            .await
+            .is_none()
+    );
+    assert!(
         register_jira(&client, pinned, "unknown", "token", CALLBACK, &signing)
             .await
             .is_none()
@@ -147,6 +152,51 @@ async fn registrations_return_none_when_vendor_is_unreachable()
     Ok(())
 }
 
+#[tokio::test]
+async fn registrations_return_none_on_malformed_or_truncated_vendor_bodies()
+-> Result<(), Box<dyn std::error::Error>> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    af_core::test_util::trace::install_subscriber();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut buf = [0_u8; 4096];
+                let read = stream.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(buf.get(..read).unwrap_or_default());
+                let raw: &[u8] = if head.contains("/bad-json/") {
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 8\r\nConnection: close\r\n\r\nnot-json"
+                } else {
+                    b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort"
+                };
+                drop(stream.write_all(raw).await);
+                drop(stream.shutdown().await);
+            });
+        }
+    });
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "fixture requests go only to the loopback fault server"
+    )]
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let signing = SecretString::new("signing".to_owned());
+    let pinned = Some(origin.as_str());
+    assert!(
+        register_jira(&client, pinned, "bad-json", "token", CALLBACK, &signing)
+            .await
+            .is_none()
+    );
+    assert!(
+        register_jira(&client, pinned, "truncated", "token", CALLBACK, &signing)
+            .await
+            .is_none()
+    );
+    server.abort();
+    Ok(())
+}
+
 #[test]
 fn events_url_formats_encodes_and_rejects_invalid_bases() {
     assert_eq!(
@@ -196,6 +246,10 @@ fn vendor_routes(receipt: Arc<AtomicBool>) -> Router {
             body.pointer("/webhooks/0/events"),
             Some(&json!(["jira:issue_created", "comment_created"]))
         );
+        assert_eq!(
+            body.pointer("/webhooks/0/jqlFilter"),
+            Some(&json!("issuetype != \"__agentsfleet_none__\""))
+        );
         Json(json!({"webhookRegistrationResult":[{"createdWebhookId":17}]}))
     })
     .delete(async move |Json(body): Json<Value>| {
@@ -205,6 +259,12 @@ fn vendor_routes(receipt: Arc<AtomicBool>) -> Router {
     });
     Router::new()
         .route("/ex/jira/cloud/rest/api/3/webhook", jira)
+        .route(
+            "/ex/jira/rejected/rest/api/3/webhook",
+            post(async || {
+                Json(json!({"webhookRegistrationResult":[{"errors":["jqlFilter invalid"]}]}))
+            }),
+        )
         .route(
             "/ex/jira/direct/rest/api/3/webhook",
             post(async || Json(json!({"id":"direct-id"}))),
@@ -232,7 +292,10 @@ fn vendor_routes(receipt: Arc<AtomicBool>) -> Router {
             "/api/v1/webhooks",
             post(async |headers: HeaderMap, Json(body): Json<Value>| {
                 if headers.get("orgId").and_then(|h| h.to_str().ok()) == Some("99") {
-                    return (StatusCode::BAD_GATEWAY, Json(json!({})));
+                    return (
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        Json(json!({"errorCode":"UNPROCESSABLE_ENTITY","message":"bad field"})),
+                    );
                 }
                 assert_eq!(
                     headers.get("orgId").and_then(|h| h.to_str().ok()),
@@ -243,6 +306,7 @@ fn vendor_routes(receipt: Arc<AtomicBool>) -> Router {
                     Some("Zoho-oauthtoken token")
                 );
                 assert_eq!(body.get("url"), Some(&json!(CALLBACK)));
+                assert_eq!(body.get("includeEventsFrom"), Some(&json!(["AUTOMATION"])));
                 assert_eq!(body.get("secret"), Some(&json!("signing")));
                 (StatusCode::OK, Json(json!({"id":"zoho-hook"})))
             }),

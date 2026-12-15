@@ -180,7 +180,7 @@ pub(crate) struct TaskControl;
 
 #[async_trait::async_trait]
 impl Handler for TaskControl {
-    const GUIDANCE: &'static str = "Use task_control to pause, resume, or cancel one of the fleet's tasks listed under Durable tasks. On a bare stop request, pause the task or tasks the stop is about.";
+    const GUIDANCE: &'static str = "Use task_control to pause, resume, or cancel one of the fleet's tasks listed under Durable tasks. On a bare stop request, pause the task or tasks the stop is about. Never call task_control for a read-only status or progress question.";
     const ENTRY: &'static Entry = &TASK_CONTROL;
     const DESCRIPTION: &'static str = "Pause, resume, or cancel one of this fleet's durable tasks \
         under the current run's authority. Use `pause` to halt a running or waiting task without \
@@ -232,7 +232,9 @@ async fn source_turn(
         .ok_or_else(|| {
             ToolOutput::failed(
                 ToolErrorCode::InvalidArguments,
-                "No eligible source message or task report turn is available for this run.",
+                "No eligible source message or task report turn is available for this run. \
+                 Durable task steering requires a human user message or task report turn \
+                 (machine/API-key steer turns cannot start or steer tasks).",
             )
         })
 }

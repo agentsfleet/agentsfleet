@@ -3,10 +3,11 @@
 import type { ComponentProps, RefObject } from "react";
 import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useClerk, useSession, useUser, ClerkProvider, SignIn, SignUp } from "@clerk/nextjs";
+import { registerBrowserTokenSource } from "./browser-token-source";
 
-// The in-browser SDK keeps only the `__session` cookie fresh. Every dashboard
-// read and mutation resolves its bearer server-side (`credential.ts`), so
-// application code never receives a token value or builds a Bearer header.
+// The in-browser SDK keeps the `__session` cookie fresh and exposes a short-lived
+// bearer strictly through `browser-api.ts` for direct browser -> API calls over
+// CORS; application components never receive a token value or build Bearer headers.
 
 // Clerk session tokens live for roughly one minute. Refresh with enough
 // headroom that a long dashboard journey cannot submit a Server Action POST
@@ -77,7 +78,14 @@ function useBrowserSession() {
   // expiry separately so a replacement alone never restarts the keeper.
   useLayoutEffect(() => {
     live.current = current;
-    return () => { live.current = null; };
+    const reader = current && typeof current.getToken === "function"
+      ? () => current.getToken()
+      : null;
+    registerBrowserTokenSource(reader);
+    return () => {
+      live.current = null;
+      registerBrowserTokenSource(null);
+    };
   }, [current]);
   const reload = useCallback((force: boolean) => {
     const resource = live.current;

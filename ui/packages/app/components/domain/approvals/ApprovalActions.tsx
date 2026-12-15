@@ -37,7 +37,6 @@ function DecisionReceipt({receipt, onNext}: {receipt: RecordedApproval; onNext: 
 export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Props) {
   const [open, setOpen] = useState(false);
   const [receipt, setReceipt] = useState<RecordedApproval | null>(null);
-  const [reason, setReason] = useState("");
   const {pending, checking, locked, feedback, error, resolve, checkStatus} = useApprovalDecision(gate, result => {setReceipt(result); onResolved(gate.fleet_id);});
   const check = <Button variant="ghost" size="sm" onClick={() => void checkStatus()} disabled={pending} aria-busy={checking}>
     <span data-chat-loading={checking}>{checking ? "Checking status…" : "Check status"}</span></Button>;
@@ -46,16 +45,16 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
   const status = feedback.kind === "open" ? feedback.status : gate.status;
   const title = gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
-  const decide = (decision: ApprovalDecision, text: string) => {onStart(); void resolve(decision, text);};
+  const decide = (decision: ApprovalDecision) => {onStart(); void resolve(decision, "");};
   const deny = access && <Button variant="ghost" size="compact" className={DECISION_BUTTON} disabled={disabled} aria-busy={pending}
-    onClick={() => decide(APPROVAL_DECISION.DENY, reason)}><span>Deny</span></Button>;
+    onClick={() => decide(APPROVAL_DECISION.DENY)}><span>Deny</span></Button>;
   const body = <div className="space-y-md py-sm text-label leading-label">
-      <ApprovalRequestDetails gate={gate} inline={inline} pending={pending} decided={receipt !== null} reason={reason} onReasonChange={setReason} />
+      <ApprovalRequestDetails gate={gate} inline={inline} decided={receipt !== null} />
       {feedback.kind === "open" ? <output className="block text-label">This request is still awaiting a decision.</output> : null}
       {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> :
         <div className="flex flex-wrap gap-md">
           <Button variant="ghost" size="compact" className={DECISION_BUTTON} disabled={disabled} aria-busy={pending}
-            onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}><span className="approve">Approve</span></Button>
+            onClick={() => decide(APPROVAL_DECISION.APPROVE)}><span className="approve">Approve</span></Button>
           {deny}
         </div>}
       {pending && !checking ? <output data-chat-loading="true">Sending decision…</output> : null}

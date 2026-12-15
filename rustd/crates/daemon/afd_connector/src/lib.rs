@@ -56,6 +56,8 @@
 
 mod complete;
 mod complete_oauth;
+#[cfg(test)]
+mod complete_tests;
 mod endpoint;
 
 pub mod app;

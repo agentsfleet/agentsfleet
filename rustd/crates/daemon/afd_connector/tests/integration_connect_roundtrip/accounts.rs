@@ -58,7 +58,21 @@ async fn linear_and_zoho_callbacks_bind_the_verified_account_to_the_connecting_w
             );
             assert_eq!(handle.field("api_domain"), Some("https://desk.zoho.eu"));
             assert_eq!(handle.field("org_id"), Some(account.as_str()));
-            assert_eq!(handle.field("webhook_id"), Some("hook-17"));
+            let mut webhook_id = None;
+            for _ in 0..100 {
+                let current = round
+                    .grants()
+                    .grant_handle(&round.workspace, provider)
+                    .await
+                    .expect("read vault")
+                    .expect("landed grant");
+                if let Some(found) = current.field("webhook_id") {
+                    webhook_id = Some(found.to_owned());
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            assert_eq!(webhook_id.as_deref(), Some("hook-17"));
         }
     }
     server.abort();

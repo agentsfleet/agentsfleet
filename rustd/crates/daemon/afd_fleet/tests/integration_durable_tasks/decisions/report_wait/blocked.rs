@@ -145,6 +145,77 @@ async fn integration_an_unarmed_blocked_report_does_not_recheck_github() {
     .await;
 }
 
+// Value: protects=a published task that settles Blocked on a head whose checks
+// are already settled arms no wait and never triggers a self-wake loop in
+// announce -> recheck; fails_when=settle arms a wait on an already-settled
+// head or recheck wakes Blocked -> Ready without an unsettled-to-settled edge;
+// seam=production publication + Blocked report over live Postgres and GitHub fixture.
+#[tokio::test]
+async fn integration_a_blocked_publisher_with_settled_checks_arms_no_wait_and_does_not_recheck() {
+    for conclusion in ["success", "failure"] {
+        exercise(async |case| {
+            let fixture = Decisions::create(case).await;
+            let server = Server::start(vec![]).await;
+            let version = fixture.bind_goal().await;
+            let tasks = github_authority::publisher(&fixture, &server).await;
+            let input = garde::Unvalidated::new(prepared(case, version.clone()).await)
+                .validate()
+                .expect("bounded publication");
+            script(&server);
+            tasks
+                .publish_effect(case.run(), &input)
+                .await
+                .expect("native publication");
+            // Only prepare reads the published head; checks are already settled so
+            // settle must NOT arm a wait and announce must NOT send a second read.
+            settled(&server, PUBLISHED, conclusion);
+            let task = id(&version.durable_task_id);
+            assert_eq!(
+                completed(case, &tasks, stop(version, 1)).await,
+                DurableTaskState::Blocked
+            );
+            assert_eq!(status(case, &task).await, "blocked");
+            assert_eq!(generation(case, &task).await, 2);
+            let (live_waits, recheck_timers): (i64, i64) = sqlx::query_as(
+                "SELECT \
+                 (SELECT count(*) FROM fleet.tasks \
+                  WHERE id = $1 AND wait_head IS NOT NULL AND wait_cancelled_at IS NULL), \
+                 (SELECT count(*) FROM loops.timers \
+                  WHERE durable_task_id = $1 AND timer_type = 'wait_recheck' \
+                    AND cancelled_at IS NULL AND fired_at IS NULL)",
+            )
+            .bind(&task)
+            .fetch_one(&mut *observer(case).await)
+            .await
+            .expect("live waits and recheck timers");
+            assert_eq!(
+                (live_waits, recheck_timers),
+                (0, 0),
+                "already-settled Blocked publisher ({conclusion}) must arm no wait or recheck timer"
+            );
+            server.finish().await;
+            fixture.model.finish().await.expect("model cleanup");
+        })
+        .await;
+    }
+}
+
+/// The open pull request at `head`, its one check already completed with `conclusion`.
+fn settled(server: &Server, head: &str, conclusion: &str) {
+    let repository = json!({"id":101,"full_name":"example/linkwarden"});
+    server.push(
+        json!({"fixture_request":{"method":"GET","path":"/repos/example/linkwarden/pulls/101"},
+        "response":{"number":101,"state":"open","merged":false,
+        "head":{"sha":head,"ref":"repair","repo":repository},
+        "base":{"sha":OLD,"ref":"main","repo":repository}}}),
+    );
+    let runs = json!([{"id":100,"name":"test","app":{"slug":"github-actions"},
+        "head_sha":head,"status":"completed","conclusion":conclusion}]);
+    server.push(json!({"fixture_request":{"method":"GET",
+        "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "response":{"total_count":1,"check_runs":runs}}));
+}
+
 /// Binds the fixture task, publishes it to [`PUBLISHED`] and stops it, the
 /// head's checks pending at both reads of its report; and the tasks that did.
 async fn published_and_blocked(fixture: &Decisions<'_>, server: &Server) -> (Uuid7, DurableTasks) {

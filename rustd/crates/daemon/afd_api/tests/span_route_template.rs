@@ -174,3 +174,35 @@ async fn test_a_parameterised_route_reports_its_template() {
         "the secret's name reached the span: {route}"
     );
 }
+
+/// Incoming W3C `traceparent` links the server span and responses carry `Server-Timing`.
+#[tokio::test]
+async fn test_traceparent_and_server_timing_header_are_applied() {
+    let capture = Capture::install();
+    let router = Fleet::new().router();
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri("/healthz")
+        .header(
+            "traceparent",
+            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+        )
+        .body(Body::empty())
+        .expect("the test request is well formed");
+    let response = router.oneshot(request).await.expect("axum is infallible");
+    assert_eq!(response.status(), http::StatusCode::OK);
+    let timing = response
+        .headers()
+        .get("server-timing")
+        .and_then(|v| v.to_str().ok())
+        .expect("matched responses carry Server-Timing");
+    assert!(
+        timing.starts_with("afd;dur="),
+        "unexpected Server-Timing value: {timing}"
+    );
+    let spans = capture.spans();
+    assert!(
+        spans.iter().any(|span| span.name == "http.server.request"),
+        "matched request with traceparent still opens server span"
+    );
+}

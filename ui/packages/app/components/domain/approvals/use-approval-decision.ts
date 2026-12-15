@@ -4,6 +4,7 @@ import type { ApprovalDecision } from "@/lib/api/approvals-types";
 import type { ApprovalIdentity, RecordedApproval } from "@/lib/api/approval-resolution";
 import { useLayoutEffect, useRef, useState } from "react";
 import { answerApprovalAction, approveApprovalAction, checkApprovalStatusAction, denyApprovalAction } from "@/lib/actions/fleet-approvals";
+import { checkApprovalDirectOrAction, resolveApprovalDirectOrAction } from "@/lib/auth/browser-approval-api";
 import { APPROVAL_DECISION } from "@/lib/api/approvals-types";
 import { confirmedApprovalResolution } from "@/lib/api/approval-resolution";
 import { presentErrorString } from "@/lib/errors";
@@ -52,7 +53,10 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
 
   function checkStatus() {
     return run("checking", async current => {
-      const result = await checkApprovalStatusAction({workspace_id, fleet_id, gate_id, action_id});
+      const result = await checkApprovalDirectOrAction(
+        {workspace_id, fleet_id, gate_id, action_id},
+        () => checkApprovalStatusAction({workspace_id, fleet_id, gate_id, action_id}),
+      );
       if (!current()) return;
       if (!result.ok) {
         if (result.status === 401 || result.status === 403 || result.status === 404) setFeedback({kind: "inaccessible", message: INACCESSIBLE});
@@ -71,8 +75,12 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
       setFeedback({kind: "idle"});
       const trimmed = text.trim();
       const answering = decision === APPROVAL_DECISION.ANSWER;
-      const result = answering ? await answerApprovalAction(workspace_id, gate_id, trimmed)
-        : await (decision === APPROVAL_DECISION.APPROVE ? approveApprovalAction : denyApprovalAction)(workspace_id, gate_id, trimmed || undefined);
+      const fields = answering ? {answer: trimmed} : trimmed ? {reason: trimmed} : {};
+      const result = await resolveApprovalDirectOrAction(
+        workspace_id, gate_id, decision, fields,
+        () => answering ? answerApprovalAction(workspace_id, gate_id, trimmed)
+          : (decision === APPROVAL_DECISION.APPROVE ? approveApprovalAction : denyApprovalAction)(workspace_id, gate_id, trimmed || undefined),
+      );
       if (!current()) return;
       if (!result.ok) {
         if (!result.status || result.status === 408 || result.status >= 500) setFeedback({kind: "uncertain", message: UNKNOWN_DECISION});

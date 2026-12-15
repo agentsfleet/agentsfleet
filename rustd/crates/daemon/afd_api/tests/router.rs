@@ -129,3 +129,94 @@ async fn an_ownership_layer_mounted_by_hand_fails_closed() {
         );
     }
 }
+
+/// Configured dashboard origin gets CORS headers + 204 preflight; foreign or
+/// absent origins get no `Access-Control-Allow-Origin`.
+#[expect(
+    clippy::expect_used,
+    reason = "test asserts setup preconditions by panicking"
+)]
+#[tokio::test]
+async fn cors_allows_configured_dashboard_origin_and_refuses_foreign_origins() {
+    use axum::body::Body;
+    use http::{Request, header};
+    use tower::ServiceExt as _;
+
+    const ALLOWED: &str = "https://app.fixture.test";
+    let router = Fleet::new().reporting(ALL_HEALTHY).router();
+
+    let preflight = Request::builder()
+        .method(Method::OPTIONS)
+        .uri("/v1/workspaces")
+        .header(header::ORIGIN, ALLOWED)
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+        .body(Body::empty())
+        .expect("preflight request");
+    let preflight_resp = router
+        .clone()
+        .oneshot(preflight)
+        .await
+        .expect("axum is infallible");
+    assert_eq!(preflight_resp.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        preflight_resp
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+        Some(&header::HeaderValue::from_static(ALLOWED))
+    );
+    assert_eq!(
+        preflight_resp
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS),
+        Some(&header::HeaderValue::from_static("true"))
+    );
+    assert_eq!(
+        preflight_resp.headers().get(header::ACCESS_CONTROL_MAX_AGE),
+        Some(&header::HeaderValue::from_static("86400"))
+    );
+    assert!(preflight_resp.headers().get(header::VARY).is_some());
+
+    let allowed_get = Request::builder()
+        .method(Method::GET)
+        .uri("/healthz")
+        .header(header::ORIGIN, ALLOWED)
+        .body(Body::empty())
+        .expect("allowed GET");
+    let allowed_resp = router
+        .clone()
+        .oneshot(allowed_get)
+        .await
+        .expect("axum is infallible");
+    assert_eq!(allowed_resp.status(), StatusCode::OK);
+    assert_eq!(
+        allowed_resp
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+        Some(&header::HeaderValue::from_static(ALLOWED))
+    );
+    assert!(
+        allowed_resp
+            .headers()
+            .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.contains("server-timing") && v.contains("x-request-id"))
+    );
+
+    for origin in [Some("https://evil.example"), None] {
+        let mut builder = Request::builder().method(Method::GET).uri("/healthz");
+        if let Some(value) = origin {
+            builder = builder.header(header::ORIGIN, value);
+        }
+        let resp = router
+            .clone()
+            .oneshot(builder.body(Body::empty()).expect("request"))
+            .await
+            .expect("axum is infallible");
+        assert!(
+            resp.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "origin {origin:?} must not receive Access-Control-Allow-Origin"
+        );
+    }
+}

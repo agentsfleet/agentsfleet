@@ -44,6 +44,10 @@ pub(super) async fn spawn_fake_clerk(
                     }
                 }
                 let (status, json_body) = handle_clerk(&st, method, path, body);
+                if status == 0 {
+                    drop(stream.shutdown().await);
+                    return;
+                }
                 let resp = format!(
                     "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\n\
                      Content-Length: {}\r\nConnection: close\r\n\r\n{json_body}",

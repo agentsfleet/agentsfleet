@@ -1,5 +1,6 @@
 import { ApiError, HTTP_STATUS_REQUEST_TIMEOUT, RETRY_CODE_TIMEOUT, RequestCancelledError } from "./errors";
 import { recordWorkspaceFetchForAcceptance } from "../acceptance/workspace-fetch-audit";
+import { withServerSpan } from "../telemetry/otlp";
 
 // Full backend origin — used for display URLs (webhooks) and server-side fetches.
 // No fallback on purpose: a silent api-dev default once pointed env-less
@@ -39,11 +40,9 @@ export const HTTP_METHOD = {
  */
 const MS_PER_SECOND = 1000;
 
-// W3C Trace Context field widths, in hex characters. A Trace Context reader
-// accepts exactly this shape; anything else is ignored and it starts a fresh
-// root, so a malformed value here silently costs correlation rather than
-// breaking the request. agentsfleetd itself does not read the header yet:
-// nothing under rustd/crates parses `traceparent`.
+// W3C Trace Context field widths, in hex characters. `agentsfleetd` parses
+// incoming `traceparent` in `afd_api/src/router/trace.rs` and links server
+// spans directly under the originating request trace in Grafana Tempo.
 const TRACE_ID_HEX_LEN = 32;
 const SPAN_ID_HEX_LEN = 16;
 const TRACEPARENT_VERSION = "00";
@@ -187,23 +186,38 @@ function methodOf(init: RequestInit): string {
   return (init.method ?? HTTP_METHOD.GET).toUpperCase();
 }
 
-// The send: the fetch and the abort classification.
+// The send: the fetch and the abort classification. Server-side requests run
+// inside an `agentsfleet-app` OTLP span sharing `traceparent` with `agentsfleetd`.
 async function sendRequest(path: string, init: RequestInit, token: string): Promise<Response> {
-  try {
-    return await fetch(`${BASE}${path}`, {
-      ...init,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        // Placed BEFORE the caller spread so an explicit traceparent wins —
-        // a caller continuing an existing trace knows better than this default.
-        [HEADER_TRACEPARENT]: newTraceparent(),
-        ...init.headers,
-      },
-    });
-  } catch (cause) {
-    throw classifyTransportFailure(cause, path);
-  }
+  const perform = async (traceparent: string): Promise<Response> => {
+    try {
+      return await fetch(`${BASE}${path}`, {
+        ...init,
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+          // Placed BEFORE the caller spread so an explicit traceparent wins —
+          // a caller continuing an existing trace knows better than this default.
+          [HEADER_TRACEPARENT]: traceparent,
+          ...init.headers,
+        },
+      });
+    } catch (cause) {
+      throw classifyTransportFailure(cause, path);
+    }
+  };
+  if (typeof window !== "undefined") return perform(newTraceparent());
+  const q = path.indexOf("?");
+  const routePath = q === -1 ? path : path.slice(0, q);
+  return withServerSpan(
+    "afd.http.request",
+    { "http.request.method": methodOf(init), "url.path": routePath },
+    async (traceparent, recordAttr) => {
+      const response = await perform(traceparent);
+      recordAttr("http.response.status_code", response.status);
+      return response;
+    },
+  );
 }
 
 // The read: the status, the ETag, and the RFC 7807 parse.

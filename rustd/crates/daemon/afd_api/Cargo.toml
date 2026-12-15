@@ -82,6 +82,10 @@ hyper-util.workspace = true
 # One warn per shed. The daemon attaches the subscriber; until then this goes nowhere,
 # which is the correct default for a library.
 tracing.workspace = true
+# W3C `traceparent`/`tracestate` extraction linking browser/Next.js spans to server spans.
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+tracing-opentelemetry.workspace = true
 
 # Same rule as the runtime dependencies: added by the target that uses them.
 # The route table is pure, so it needs no runtime to test — the admission layer

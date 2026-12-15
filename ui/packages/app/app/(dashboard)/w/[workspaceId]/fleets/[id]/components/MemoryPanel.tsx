@@ -16,6 +16,7 @@ import { useFleetLists } from "@/components/domain/fleet/FleetListsProvider";
 import { byInstant } from "@/lib/api/decode";
 import type { MemoryEntry } from "@/lib/types";
 import { forgetMemoryAction } from "../../actions";
+import { directJsonOrAction } from "@/lib/auth/browser-api";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import { EVENTS } from "@/lib/analytics/events";
 import { presentErrorString } from "@/lib/errors";
@@ -63,7 +64,11 @@ export default function MemoryPanel({ workspaceId, fleetId, entries: initial }: 
   async function forget(entry: MemoryEntry) {
     const key = entry.key;
     setNotice(null);
-    const result = await forgetMemoryAction(workspaceId, fleetId, key);
+    const result = await directJsonOrAction<void>(
+      `/v1/workspaces/${encodeURIComponent(workspaceId)}/fleets/${encodeURIComponent(fleetId)}/memories/${encodeURIComponent(key)}`,
+      { method: "DELETE" },
+      () => forgetMemoryAction(workspaceId, fleetId, key),
+    );
     setPendingEntry(null);
     if (result.ok) {
       hiddenVersions.current.set(key, entry.updated_at);

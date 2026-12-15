@@ -16,7 +16,7 @@ const button = (label: string) => screen.getByRole("button", {name: label});
 async function loseDecision() {
   mocks.deny.mockRejectedValueOnce(new Error("Response lost"));
   await openRequest();
-  fireEvent.change(screen.getByLabelText("Reason (optional)"), {target: {value: "Review the release"}});
+  expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
   fireEvent.click(button("Deny"));
   await screen.findByText("Unconfirmed", {selector: "summary span"});
   expect(button("Deny")).toHaveProperty("disabled", true);
@@ -45,7 +45,7 @@ it("checks the original gate while another request waits, and shows the recorded
   expect(await screen.findByText("Next request")).toBeTruthy();
 });
 
-it.each(["pending", "timed_out"] as const)("returns a %s gate to the original controls with the operator’s note", async status => {
+it.each(["pending", "timed_out"] as const)("returns a %s gate to the original controls", async status => {
   mocks.list.mockResolvedValue(page([gate]));
   mocks.check.mockResolvedValue({ok: true, data: {kind: "open", status}});
   render(<FleetApprovalSummary {...PROPS} />);
@@ -54,7 +54,7 @@ it.each(["pending", "timed_out"] as const)("returns a %s gate to the original co
   await screen.findByText("This request is still awaiting a decision.");
   expect(screen.getByText(status === "pending" ? "Pending" : "Deadline passed", {selector: "summary span"})).toBeTruthy();
   expect(button("Deny")).toHaveProperty("disabled", false);
-  expect(screen.getByLabelText("Reason (optional)")).toHaveProperty("value", "Review the release");
+  expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
   expect(mocks.list).toHaveBeenCalledTimes(1);
   expect(mocks.deny).toHaveBeenCalledTimes(1);
 });

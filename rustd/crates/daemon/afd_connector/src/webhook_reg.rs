@@ -110,11 +110,14 @@ async fn send_registration_json(
         }
     };
     if !response.status().is_success() {
-        let (status, event) = (
-            response.status().as_u16(),
-            "connector_webhook_registration_skipped",
-        );
-        tracing::warn!(provider, status, event);
+        let status = response.status().as_u16();
+        let error_code = response
+            .text()
+            .await
+            .ok()
+            .and_then(|body| extract_vendor_error_code(&body));
+        let event = "connector_webhook_registration_skipped";
+        tracing::warn!(provider, status, error_code = error_code.as_deref(), event);
         return None;
     }
     let text = match response.text().await {
@@ -156,7 +159,7 @@ pub async fn register_jira(
         "url": webhook_url,
         "webhooks": [{
             "events": ["jira:issue_created", "comment_created"],
-            "jqlFilter": "project IS NOT EMPTY",
+            "jqlFilter": "issuetype != \"__agentsfleet_none__\"",
         }],
         "secret": signing_secret.expose(),
     });
@@ -246,7 +249,7 @@ pub async fn register_zoho(
             "Ticket_Add": null,
             "Ticket_Thread_Add": null,
         },
-        "includeEventsFrom": ["ALL"],
+        "includeEventsFrom": ["AUTOMATION"],
         "isEnabled": true,
         "secret": signing_secret.expose(),
     });
@@ -305,9 +308,33 @@ fn extract_jira_webhook_id(parsed: &Value) -> Option<String> {
         .get("webhookRegistrationResult")?
         .as_array()?
         .first()?;
-    entry
+    let created = entry
         .get("createdWebhookId")
         .and_then(Value::as_i64)
         .map(|id| id.to_string())
-        .or_else(|| non_empty_str(entry, "createdWebhookId").map(str::to_owned))
+        .or_else(|| non_empty_str(entry, "createdWebhookId").map(str::to_owned));
+    if created.is_none()
+        && let Some(errors) = entry.get("errors").and_then(Value::as_array)
+        && !errors.is_empty()
+    {
+        let error_count = errors.len();
+        tracing::warn!(
+            provider = "jira",
+            error_count,
+            event = "connector_webhook_registration_rejected"
+        );
+    }
+    created
+}
+
+/// Extracts a bounded, non-secret alphanumeric vendor error code (`errorCode` or `code`)
+/// from a non-2xx JSON response body for structured diagnostics.
+fn extract_vendor_error_code(body: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(body).ok()?;
+    let raw = non_empty_str(&parsed, "errorCode").or_else(|| non_empty_str(&parsed, "code"))?;
+    let valid = raw.len() <= 64
+        && raw
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
+    valid.then(|| raw.to_owned())
 }
