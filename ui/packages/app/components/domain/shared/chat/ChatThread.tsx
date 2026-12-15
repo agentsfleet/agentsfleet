@@ -10,7 +10,8 @@ import { FleetSummaryContext, FleetWorkSidebar, RevealChangesContext } from "../
 import { SummaryProgress } from "../summary/SummaryProgress";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 
-const CHAT_INSET = "px-xl narrow-phone:px-sm sm:px-chat-inset";
+// Leave room on both edges for the focus ring around deferred message rows.
+const CHAT_INSET = "px-xl narrow-phone:px-[calc(var(--sp-sm)+var(--focus-ring-reach))] summary:px-chat-inset";
 
 /**
  * The viewport owns scrolling; its capped footer keeps the composer reachable.

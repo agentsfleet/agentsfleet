@@ -214,3 +214,20 @@ test("fleet Summary retains full inline phone content and room for policy labels
     await page.screenshot({path: info.outputPath(`matched-summary-${theme}.png`), scale: "css", animations: "disabled"});
   }
 });
+
+test("running task controls stay inside Summary on either side of the layout breakpoint", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?visual=1&state=running");
+  const panel = page.getByRole("complementary", {name: "Summary", exact: true});
+  const refresh = panel.getByRole("button", {name: "Refresh progress"}).first();
+  await expect(refresh).toBeVisible();
+  for (const width of [320, 390, 680, 681, 768, 1024]) {
+    await page.setViewportSize({width, height: 740});
+    for (const container of [panel, page.locator(".fleet-thread-viewport")]) {
+      await expect.poll(() => container.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    const [box, action] = await Promise.all([panel.boundingBox(), refresh.boundingBox()]);
+    if (!box || !action) throw new Error("Missing task controls");
+    expect(action.x).toBeGreaterThanOrEqual(box.x);
+    expect(action.x + action.width).toBeLessThanOrEqual(box.x + box.width);
+  }
+});

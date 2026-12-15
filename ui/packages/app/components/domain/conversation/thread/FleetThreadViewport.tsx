@@ -3,7 +3,7 @@
 import { memo, useRef } from "react";
 import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { ArchiveIcon } from "@phosphor-icons/react/ssr";
-import { Button, Skeleton } from "@agentsfleet/design-system";
+import { Button } from "@agentsfleet/design-system";
 import { CONNECTION_STATUS, type ConnectionStatus } from "../stream/useFleetTurnStream";
 import { SteerComposer, type SteerComposerProps } from "../composer/SteerComposer";
 import { FleetConnectionNotice } from "../chrome/FleetConnectionNotice";
@@ -18,7 +18,6 @@ import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
 
 const PANEL_TITLE = "Chat";
 const EMPTY_HINT = "Message this fleet or wait for its next trigger. Activity and outcomes appear here.";
-const BACKFILL_LABEL = "Loading recent activity";
 
 type FleetThreadViewportProps = Omit<SteerComposerProps, "inputRef"> & {
   archived?: boolean;
@@ -46,26 +45,9 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
   </ChatThread>;
 });
 
-function BackfillSkeleton() {
-  return (
-    <div
-      className="flex w-full flex-col gap-md py-lg"
-      data-testid="backfill-skeleton"
-    >
-      <output className="sr-only">{BACKFILL_LABEL}</output>
-      <Skeleton className="h-12 w-full rounded-md" />
-      <Skeleton className="h-12 w-3/4 rounded-md" />
-      <Skeleton className="h-12 w-2/3 rounded-md" />
-    </div>
-  );
-}
-
 function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed }: Pick<FleetThreadViewportProps, "turnsCount" | "connectionStatus" | "bindQuestion" | "historyFailed">) {
   const readingHistory = useAuiState(s => s.thread.isLoadingEarlier);
-  const isAwaitingFirstFrames =
-    turnsCount === 0 &&
-    (connectionStatus === CONNECTION_STATUS.CONNECTING ||
-      connectionStatus === CONNECTION_STATUS.RECONNECTING);
+  // Connecting is already shown above the log, and reconnecting beside the draft.
   const isIdleEmpty = turnsCount === 0 && connectionStatus === CONNECTION_STATUS.LIVE;
   return (
     // A log is a polite live region by default, and a streamed reply rewrites
@@ -87,7 +69,6 @@ function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed
         : historyFailed ? <ThreadPrimitive.LoadEarlier asChild>
           <Button variant="ghost" size="sm" className="self-center">Retry loading history</Button>
         </ThreadPrimitive.LoadEarlier> : null}
-      {isAwaitingFirstFrames ? <BackfillSkeleton /> : null}
       {isIdleEmpty ? (
         <p className="px-sm py-lg text-sm text-muted-foreground">{EMPTY_HINT}</p>
       ) : null}

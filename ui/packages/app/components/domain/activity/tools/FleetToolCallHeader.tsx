@@ -16,10 +16,10 @@ export function ToolCallHeader({name, activity, state, expanded}: {
   const {Icon, weight} = receiptIcon(name, activity.kind);
   return <span data-command-heading="" className="inline-flex min-w-0 flex-1 items-center gap-md text-left">
     <Icon aria-hidden="true" weight={weight} data-tool-bullet="" className={cn("size-[18px] shrink-0", state === CELL_STATE.SUCCEEDED ? "text-inherit" : status.tone, activity.kind === "approved-access" && "text-muted-foreground")} />
-    <span className={cn("min-w-0 flex-1", showTarget && "sm:flex sm:items-center sm:gap-sm", state === CELL_STATE.RUNNING && "text-foreground")} data-chat-loading={state === CELL_STATE.RUNNING}>
+    <span className={cn("min-w-0 flex-1", showTarget && "summary:flex summary:items-center summary:gap-sm", state === CELL_STATE.RUNNING && "text-foreground")} data-chat-loading={state === CELL_STATE.RUNNING}>
       <span className="shrink-0">{toolActivityLabel(activity, true)}</span>
       {showTarget ? <>{" "}{name === TOOL_NAME.ASK_USER || name === TOOL_NAME.WEB_SEARCH || name === TOOL_NAME.WEB_FETCH
-        ? <span className="block wrap-anywhere sm:inline">{target}</span>
+        ? <span className="block wrap-anywhere summary:inline">{target}</span>
         : <OverflowLabel className={cn("flex-1", command && "font-mono")} title={target}>{command ? <code>{target}</code> : target}</OverflowLabel>}</> : null}
     </span>
     <span className="sr-only">{activity.sessionOpen ? " Process was still running" : ` ${status.label}`}</span>

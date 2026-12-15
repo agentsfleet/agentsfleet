@@ -105,8 +105,15 @@ code, pre, kbd { font-family: var(--ff-mono); }
 
 
 .app-shell:not(:has([data-fleet-workspace])) .app-dashboard-canvas .page-entrance { width: 100%; max-width: 65rem; margin-inline: auto; }
+/* Keep the same Guffy and the same center as the fleet header and chat code arrive. */
+.app-dashboard-canvas:has([data-fleet-opening]) .shell-route-loading {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 /* Fleet workspaces share the approved edge-to-edge chat frame. */
-.app-shell:has([data-fleet-workspace]) .app-dashboard-canvas {
+.app-shell:has([data-fleet-workspace], [data-fleet-opening]) .app-dashboard-canvas {
   padding: 0;
   scrollbar-gutter: auto;
   overflow: hidden;

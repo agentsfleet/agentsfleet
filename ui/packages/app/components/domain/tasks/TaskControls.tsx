@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
-import { Button } from "@agentsfleet/design-system";
+import { Button, cn } from "@agentsfleet/design-system";
 import { controlDurableTask, type DurableTaskChange, type DurableTaskControl, type DurableTaskDetail } from "@/lib/api/tasks";
 
 type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; onChanged: () => void};
@@ -38,8 +38,9 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
       onChanged();
     } else {setStatus({kind: "failed", message: failure(result)});}
   };
-  return <fieldset className="m-0 min-w-0 max-w-1/2 self-center border-0 p-0" aria-label={`Controls for ${detail.title}`}>
-    <div className="flex flex-wrap items-center gap-xs">
+  const needsRefresh = status.kind === "failed" || !detail.etag;
+  return <fieldset className={cn("m-0 min-w-0 max-w-full self-center border-0 p-0", needsRefresh && "basis-full")} aria-label={`Controls for ${detail.title}`}>
+    <div className="flex flex-wrap items-center justify-end gap-xs">
       {actions.map(action => {
         const Glyph = action.state === "ready" ? PlayIcon : StopIcon;
         return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
@@ -50,7 +51,7 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
         </Button>;
       })}
       {status.kind === "sending" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-eyebrow text-muted-foreground">{status.label}…</output> : null}
-      {status.kind === "failed" || !detail.etag ? <Button variant="ghost" size="sm" onClick={onChanged}>Refresh progress</Button> : null}
+      {needsRefresh ? <Button variant="ghost" size="sm" className="max-w-full whitespace-normal" onClick={onChanged}>Refresh progress</Button> : null}
     </div>
     {status.kind === "failed" ? <output className="block text-eyebrow text-muted-foreground">{status.message}</output> : null}
   </fieldset>;

@@ -55,3 +55,24 @@ test("work outcomes and command rows follow the Linkwarden conversation design",
   }
   await reference.close();
 });
+
+test("commands stack until there is room for a side-by-side Summary", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?alignment=1&toolCases=catalog");
+  await page.getByRole("button", {name: /^Tool activity:/}).click();
+  const row = page.locator('li[data-tool="shell"] button').first();
+  await expect(row.locator("code").first()).toBeVisible();
+  for (const width of [320, 640, 680, 681]) {
+    await page.setViewportSize({width, height: 740});
+    const {height, offset} = await row.evaluate(node => {
+      const label = node.querySelector("[data-chat-loading] > span")!.getBoundingClientRect();
+      const target = node.querySelector("code")!.getBoundingClientRect();
+      return {height: node.getBoundingClientRect().height, offset: target.y - label.y};
+    });
+    if (width <= 680) {
+      expect(height).toBeGreaterThanOrEqual(44);
+      expect(offset).toBeGreaterThan(10);
+    } else {
+      expect(Math.abs(offset)).toBeLessThan(5);
+    }
+  }
+});

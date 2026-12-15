@@ -53,7 +53,7 @@ export function ShellFrame({
             {children}
             {/* Next can briefly remove the outgoing route before its loader
                 mounts. CSS fills that empty slot in the same paint. */}
-            <div data-testid="shell-route-loading" className="hidden only:flex flex-1">
+            <div data-testid="shell-route-loading" className="shell-route-loading hidden only:flex flex-1">
               <RouteLoading />
             </div>
           </div>
