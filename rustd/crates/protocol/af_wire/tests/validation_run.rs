@@ -12,7 +12,7 @@ use af_wire::run::RunPayload;
 const RUN: &str = r#"{"run_id":"l","fencing_token":1,"run_expires_at":"1970-01-01T00:00:00.000Z",
         "event":{"turn_id":"e","fleet_id":"f","workspace_id":"w","actor":"a",
         "event_type":"chat","request_json":"{}","created_at":"1970-01-01T00:00:00.000Z"},
-        "policy":{"network_policy":{"allow":[]},
+        "policy":{"network_policy":{},
         "tools":[],"secrets_map":null,"mintable":[],"provider":"p","api_key":"k",
         "inference_host":"h","base_url":null,"repository_binding":null,
         "context":{"tool_window":1,"memory_checkpoint_every":1,

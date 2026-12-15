@@ -20,25 +20,22 @@ pub use http_egress::{HttpEgress, PACKAGE_MANAGER_DOMAINS};
 /// drops the base URL.
 pub const CUSTOM_PROVIDER_PREFIX: &str = "custom:";
 
-/// Allowed hosts for HTTP tools.
+/// Outbound HTTP egress posture (`Allow all`, `Packages`, or `Restrict`).
 ///
-/// Restricted mode with no allowed hosts blocks these requests. Sandbox network access also depends on the
-/// runner's network policy and registry allowlist.
+/// Restricted mode blocks public HTTPS requests unless `package_manager_domains`
+/// admits curated package registries. Sandbox network access also depends on
+/// the runner's network policy and registry allowlist.
 // Keeps the bare name: `runner::NetworkPolicy` is a different shape with the
-// same Rust name and publishes as `RunnerNetworkPolicy`, the name the
-// hand-written contract gave it.
+// same Rust name and publishes as `RunnerNetworkPolicy`.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct NetworkPolicy<'a> {
-    /// HTTP destination scope; omitted means restricted to named hosts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NetworkPolicy {
+    /// HTTP destination scope; omitted fails closed as `restricted`.
     #[serde(default)]
     pub http_egress: HttpEgress,
-    /// Admit the standard package registry hosts through HTTP tools.
+    /// Admit the curated package registry hosts through HTTP tools.
     #[serde(default)]
     pub package_manager_domains: bool,
-    /// Exact hostnames HTTP tools may reach.
-    #[serde(borrow)]
-    pub allow: Vec<Cow<'a, str>>,
 }
 
 /// An integration this run may request a short-lived credential for. Contains its identifier,
@@ -52,6 +49,10 @@ pub struct Mintable<'a> {
     /// The integration the broker mints for. The workspace is server-derived.
     #[serde(borrow)]
     pub integration: Cow<'a, str>,
+    /// Canonical API destination hosts permitted to receive this minted token.
+    /// Empty fails closed so a minted token can never be sent to an arbitrary host.
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts: Vec<Cow<'a, str>>,
 }
 
 /// Whether a bound repository may be written or only read.
@@ -144,8 +145,7 @@ pub struct McpServerPolicy<'a> {
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct ExecutionPolicy<'a> {
     /// Where the run may reach on the network.
-    #[serde(borrow)]
-    pub network_policy: NetworkPolicy<'a>,
+    pub network_policy: NetworkPolicy,
     /// Tools the run may call.
     #[serde(borrow)]
     pub tools: Vec<Cow<'a, str>>,

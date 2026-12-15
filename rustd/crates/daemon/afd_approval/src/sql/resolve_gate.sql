@@ -53,10 +53,10 @@ WITH fleet AS MATERIALIZED (
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
                      WHERE z.id = fleet.approvals.fleet_id AND z.status = $10)
     -- An aggregate reads every `grant_lock` row, so the grant is locked before any approval is
-    -- written, whatever `$12` is.
-    AND (SELECT NOT $12 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
+    -- written, whatever `$11` is.
+    AND (SELECT NOT $11 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
   RETURNING id, action_id, workspace_id, fleet_id, integration_grant_id, status, resolved_at,
-            resolution, detail, approval_type, evidence, turn_id
+            resolution, detail, approval_type, turn_id
 ), granted AS (
   -- A card's answer is what its grant becomes: Approve moves the asked scope into force,
   -- Deny revokes, and either clears the ask.
@@ -76,8 +76,6 @@ WITH fleet AS MATERIALIZED (
 
 SELECT id AS gate_id, action_id, workspace_id,
        fleet_id, status, resolved_at, resolution, detail, turn_id, approval_type,
-       CASE WHEN evidence->>'kind' = $11 THEN evidence->>'service' END AS approved_host,
-       CASE WHEN evidence->>'kind' = $11 THEN evidence->'redirect'->>'tool' END AS refused_tool,
        (SELECT COUNT(*) FROM fleet.approvals g
          WHERE g.fleet_id = resolved.fleet_id AND g.resolved_at IS NULL
            AND g.id NOT IN (SELECT id FROM resolved)) AS pending_approvals

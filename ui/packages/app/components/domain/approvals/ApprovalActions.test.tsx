@@ -171,47 +171,12 @@ it("rejects attachments, checks an uncertain answer, and unregisters the questio
   await expect(submit(answer)).rejects.toThrow();
 });
 
-it("an access card for a host names it and shows only the redirect hostnames", async () => {
-  const from = "docs.vendor.example";
-  const to = "support.vendor.example";
-  const signed = "/private/guide?signature=sensitive";
-  mocks.list.mockResolvedValue(page([{...ACCESS, proposed_action: signed, detail: signed, blast_radius: signed,
-    evidence: {kind: "host", service: to, scope: null, redirect: {tool: "web_fetch", from_host: from, to_host: to, url: signed}},
-    expires_at: "2026-11-12T12:00:00Z"}]));
-  render(<FleetApprovalSummary {...PROPS} />);
+it("omits blast radius text when an access request leaves it blank", async () => {
+  mocks.list.mockResolvedValue(page([{...ACCESS, blast_radius: ""}]));
+  const {container} = render(<FleetApprovalSummary {...PROPS} />);
   await openRequest();
-  expect(await screen.findByText(`Allow this fleet to reach ${to}?`)).toBeTruthy();
-  expect(screen.getByText(`received a redirect from ${from} to ${to}.`, {exact: false})).toBeTruthy();
-  expect(screen.getByText(/web tools reach .* on future runs until you revoke access/)).toBeTruthy();
-  expect(screen.getByText("Respond by", {exact: false})).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Deny"})).toBeTruthy();
-  expect(document.body.textContent).not.toContain(signed);
-  expect(screen.queryByText("Expires", {exact: false})).toBeNull();
-});
-
-it.each([
-  {from_host: "docs.vendor.example/secret?sig=private", to_host: "support.vendor.example"},
-  {from_host: "docs.vendor.example", to_host: "other.example"},
-])("withholds approval when redirect evidence cannot be shown safely", async redirect => {
-  mocks.list.mockResolvedValue(page([{...ACCESS, evidence: {kind: "host", service: "support.vendor.example",
-    redirect: {tool: "web_fetch", ...redirect}}}]));
-  render(<FleetApprovalSummary {...PROPS} />);
-  expect(await screen.findByText("Request details unavailable.")).toBeTruthy();
-  expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
-  expect(document.body.textContent).not.toContain("sig=private");
-});
-
-it("a direct host request can still be approved after its response date", async () => {
-  const host = "support.vendor.example";
-  mocks.list.mockResolvedValue(page([{...ACCESS, fleet_name: "release-assistant", status: "timed_out",
-    evidence: {kind: "host", service: host}, expires_at: "2026-11-12T12:00:00Z"}]));
-  mocks.approve.mockResolvedValue(receipt("gate-one", "approved"));
-  render(<FleetApprovalSummary {...PROPS} />);
-  await openRequest("Deadline passed");
-  expect(await screen.findByText(`Allow release-assistant to reach ${host}?`)).toBeTruthy();
-  expect(screen.queryByText(/received a redirect/)).toBeNull();
-  expect(screen.getByText("Respond by", {exact: false})).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", {name: "Approve"}));
-  expect(await screen.findByText("Request approved.")).toBeTruthy();
-  expect(mocks.approve).toHaveBeenCalledExactlyOnceWith("workspace", "gate-one", undefined);
+  expect(screen.getByRole("button", {name: "Approve"})).toBeTruthy();
+  expect(Array.from(container.querySelectorAll("p"), node => node.textContent)).toEqual([
+    `${ACCESS.tool_name} · ${ACCESS.action_name}`,
+  ]);
 });

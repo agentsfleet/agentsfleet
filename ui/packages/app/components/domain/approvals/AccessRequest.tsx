@@ -6,22 +6,13 @@ import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfle
 import { GITHUB_GRANT, GRANT_STATUS, githubScope } from "@/lib/api/fleet-detail";
 import { useFleetLists } from "../fleet/FleetListsProvider";
 
-/** A host grant and a credential grant can share a name. Only credentials have scopes. */
+/** Details for a pending secret or integration access request. */
 export function AccessRequest({gate}: {gate: SummaryApproval}) {
-  const host = gate.hostAccess;
-  if (!host) return <CredentialRequest gate={gate} />;
-  return <div className="space-y-md text-label leading-label">
-    {host.redirect ? <p className="wrap-anywhere"><code>web_fetch</code> received a redirect from {host.redirect.from_host} to {host.redirect.to_host}.</p> : null}
-    <p className="wrap-anywhere">Approval lets this fleet’s web tools reach {host.service} on future runs until you revoke access. Credentials require separate approval.</p>
-  </div>;
-}
-
-function CredentialRequest({gate}: {gate: SummaryApproval}) {
   const lists = useFleetLists();
   const name = typeof gate.evidence?.service === "string" ? gate.evidence.service : null;
   const grants = lists?.grants;
   const grant = grants?.kind === "ready" ? grants.items.find(item => item.name === name && item.status === GRANT_STATUS.pending &&
-    (typeof gate.evidence?.kind === "string" ? item.kind === gate.evidence.kind : item.kind !== "host")) : undefined;
+    (typeof gate.evidence?.kind !== "string" || item.kind === gate.evidence.kind)) : undefined;
   const missing = grants?.kind === "ready" && grant === undefined;
   const reload = lists?.reload;
   const asked = useRef<string | null>(null);

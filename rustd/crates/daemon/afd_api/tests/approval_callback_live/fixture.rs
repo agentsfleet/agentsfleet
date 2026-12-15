@@ -215,7 +215,6 @@ impl Fixture {
                     name: ASKED_FOR,
                     kind: GrantKind::Secret,
                     scope: None,
-                    redirect: None,
                     turn,
                     call: None,
                     connection_consent: false,

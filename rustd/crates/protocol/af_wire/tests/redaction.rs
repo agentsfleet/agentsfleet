@@ -26,10 +26,7 @@ fn policy() -> ExecutionPolicy<'static> {
     ExecutionPolicy {
         inference: None,
         model_context_tokens: 0,
-        network_policy: NetworkPolicy {
-            allow: vec![],
-            ..NetworkPolicy::default()
-        },
+        network_policy: NetworkPolicy::default(),
         tools: vec![],
         secrets_map: Some(serde_json::json!({ "github": { "token": SECRET } })),
         mintable: vec![],

@@ -103,7 +103,7 @@ pub(super) async fn park(parks: &Parks, engine: &FakeEngine) -> crate::parks::St
         fleet: Uuid7::parse(FLEET).unwrap(),
         workspace: RUN.to_owned(),
         limits: Limits::default(),
-        policy: BuiltUnder::allowing(&[]),
+        policy: BuiltUnder::with_network(af_wire::policy::NetworkPolicy::default()),
     };
     let sandbox = engine.prepare(spec).await.unwrap();
     let sandbox = sandbox.park(ParkMode::Pause).await.unwrap();

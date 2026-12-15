@@ -47,6 +47,13 @@ pub(super) async fn run_scope(
     presented: DurableTaskRun<'_>,
 ) -> Result<DurableTaskScope> {
     let mut connection = database.acquire().await?;
+    run_scope_on(&mut connection, presented).await
+}
+
+pub(super) async fn run_scope_on(
+    connection: &mut PgConnection,
+    presented: DurableTaskRun<'_>,
+) -> Result<DurableTaskScope> {
     let (fleet_id, workspace_id): (Uuid7, Uuid7) = sqlx::query_as(sql::RUN_SCOPE)
         .bind(presented.run_id)
         .bind(presented.runner_id)

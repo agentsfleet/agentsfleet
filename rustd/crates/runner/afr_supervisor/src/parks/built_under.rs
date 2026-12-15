@@ -19,7 +19,7 @@ use crate::egress::{Bound, Reach};
 /// takes the new addresses in place.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct BuiltUnder {
-    network: NetworkPolicy<'static>,
+    network: NetworkPolicy,
     repositories: Option<RepositoryBinding<'static>>,
     egress: Reach,
 }
@@ -28,13 +28,8 @@ impl BuiltUnder {
     /// What a run under `policy`, reaching what `egress` admits, builds its
     /// sandbox under.
     pub(crate) fn of(policy: &ExecutionPolicy<'_>, egress: &Bound) -> Self {
-        let network = &policy.network_policy;
         Self {
-            network: NetworkPolicy {
-                allow: owned(&network.allow),
-                http_egress: network.http_egress,
-                package_manager_domains: network.package_manager_domains,
-            },
+            network: policy.network_policy,
             repositories: policy
                 .repository_binding
                 .as_ref()
@@ -57,15 +52,12 @@ impl BuiltUnder {
         }
     }
 
-    /// A policy reaching `hosts` and binding no repository, for a suite that
+    /// A policy under `network` and binding no repository, for a suite that
     /// files parks by hand.
     #[cfg(test)]
-    pub(crate) fn allowing(hosts: &[&'static str]) -> Self {
+    pub(crate) fn with_network(network: NetworkPolicy) -> Self {
         Self {
-            network: NetworkPolicy {
-                allow: hosts.iter().copied().map(Cow::Borrowed).collect(),
-                ..NetworkPolicy::default()
-            },
+            network,
             repositories: None,
             egress: Reach::Isolated,
         }

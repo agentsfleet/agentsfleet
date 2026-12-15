@@ -156,7 +156,7 @@ async fn report_folded_wait(
             live,
             folded_turn,
             &[
-                (json!({"host": SENTRY}), &waiting),
+                (json!({"name": "other"}), &waiting),
                 (json!({"name": SENTRY}), &waiting),
             ],
         )
@@ -187,9 +187,7 @@ async fn ask_numbered_access(
     let request = garde::Unvalidated::new(AccessRequest {
         fencing_token: fence,
         call_number: Some(number),
-        name: Some(name.into()),
-        host: None,
-        evidence: None,
+        name: name.into(),
         scope: scope.and_then(Value::as_object).cloned(),
     })
     .validate()

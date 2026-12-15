@@ -124,6 +124,7 @@ fn a_mintable_credentials_handle_never_reaches_the_map() {
         [super::Mintable {
             name: "gh".into(),
             integration: "github".into(),
+            allowed_hosts: ["api.github.com".into(), "uploads.github.com".into()].into(),
         }]
     );
 }

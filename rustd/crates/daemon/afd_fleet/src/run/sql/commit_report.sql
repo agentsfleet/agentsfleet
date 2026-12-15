@@ -85,7 +85,8 @@ WITH scope AS MATERIALIZED (
                  WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token)
       OR EXISTS (SELECT 1 FROM loops.done_turns a
                  WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id
-                   AND a.run_fence = p.fencing_token AND a.status = $49))
+                   AND a.run_fence = p.fencing_token
+                   AND (a.status = $49 OR (p.durable_task_id IS NULL AND a.interpreted_at IS NOT NULL))))
 ), measured AS MATERIALIZED (
   SELECT g.*, LEAST((EXTRACT(EPOCH FROM g.metered_until - g.last_metered_at) * $3::bigint)::bigint,
                     $42::bigint) AS d_ms

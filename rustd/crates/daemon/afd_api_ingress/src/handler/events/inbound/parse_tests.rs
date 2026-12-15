@@ -3,8 +3,9 @@
 use afd_connector::Provider;
 use serde_json::{Value, json};
 
-use super::parse::{ParsedInbound, parse};
+use super::parse::{MAX_ZOHO_BATCH_ITEMS, ParsedInbound, REASON_SELF_LOOP, parse, parse_many};
 use crate::handler::events::REASON_UNREADABLE;
+use crate::handler::webhook::github::{self, Ingest, Policy};
 
 #[test]
 fn provider_events_retain_their_account_and_reply_destination()
@@ -57,7 +58,7 @@ fn provider_events_retain_their_account_and_reply_destination()
         ),
     ] {
         let raw = serde_json::to_vec(&payload)?;
-        let ParsedInbound::Accept(accepted) = parse(provider, &payload, &raw) else {
+        let ParsedInbound::Accept(accepted) = parse(provider, &payload, &raw, None) else {
             return Err(format!("expected {event} to be accepted").into());
         };
         assert_eq!(accepted.account_id, account);
@@ -96,8 +97,183 @@ fn incomplete_provider_events_have_no_reply_destination() {
         ),
     ] {
         assert_eq!(
-            parse(provider, &event, b"event"),
+            parse(provider, &event, b"event", None),
             ParsedInbound::Drop(REASON_UNREADABLE)
         );
+    }
+}
+
+#[test]
+fn zoho_array_and_jira_self_or_query_account_ids_parse() -> Result<(), Box<dyn std::error::Error>> {
+    let zoho_batch = json!([{"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "7", "subject": "Docs"}}]);
+    let raw_zoho = serde_json::to_vec(&zoho_batch)?;
+    let ParsedInbound::Accept(zoho) = parse(Provider::Zoho, &zoho_batch, &raw_zoho, None) else {
+        return Err("expected Zoho array payload to parse".into());
+    };
+    assert_eq!(zoho.account_id, "42");
+    assert_eq!(zoho.event_name, "Ticket_Add");
+
+    let jira_via_self = json!({
+        "webhookEvent": "jira:issue_created",
+        "issue": {
+            "key": "OPS-1",
+            "self": "https://api.atlassian.com/ex/jira/cloud-99/rest/api/3/issue/10001"
+        }
+    });
+    let raw_self = serde_json::to_vec(&jira_via_self)?;
+    let ParsedInbound::Accept(jira_self) = parse(Provider::Jira, &jira_via_self, &raw_self, None)
+    else {
+        return Err("expected Jira issue.self cloudId to parse".into());
+    };
+    assert_eq!(jira_self.account_id, "cloud-99");
+
+    let jira_via_query = json!({
+        "webhookEvent": "jira:issue_created",
+        "issue": { "key": "OPS-2" }
+    });
+    let raw_query = serde_json::to_vec(&jira_via_query)?;
+    let ParsedInbound::Accept(jira_query) = parse(
+        Provider::Jira,
+        &jira_via_query,
+        &raw_query,
+        Some("cloud-77"),
+    ) else {
+        return Err("expected Jira query fallback cloudId to parse".into());
+    };
+    assert_eq!(jira_query.account_id, "cloud-77");
+    Ok(())
+}
+
+#[test]
+fn zoho_multi_event_batch_parses_every_item_and_caps_amplification()
+-> Result<(), Box<dyn std::error::Error>> {
+    let marker = "Done <!-- agentsfleet:turn:01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f -->";
+    let batch = json!([
+        {"orgId": 42, "eventType": "Ticket_Thread_Add", "payload": {"ticketId": "7", "content": marker}},
+        {"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "8", "subject": "Urgent"}},
+        {"orgId": 42, "eventType": "Ticket_Thread_Add", "payload": {"ticketId": "9", "plainText": "Help"}}
+    ]);
+    let raw = serde_json::to_vec(&batch)?;
+    let parsed = parse_many(Provider::Zoho, &batch, &raw, None);
+    let [
+        ParsedInbound::SelfLoop { .. },
+        ParsedInbound::Accept(first),
+        ParsedInbound::Accept(second),
+    ] = parsed.as_slice()
+    else {
+        return Err("expected self-loop item 0 followed by two accepted items".into());
+    };
+    assert_ne!(first.event_id, second.event_id);
+    assert_eq!(first.event_name, "Ticket_Add");
+    assert_eq!(second.event_name, "Ticket_Thread_Add");
+
+    assert_eq!(
+        parse_many(Provider::Zoho, &json!([]), b"[]", None),
+        vec![ParsedInbound::Drop(REASON_UNREADABLE)]
+    );
+    let oversized = Value::Array(vec![
+        json!({"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "1"}});
+        MAX_ZOHO_BATCH_ITEMS + 5
+    ]);
+    assert_eq!(
+        parse_many(Provider::Zoho, &oversized, b"[]", None).len(),
+        MAX_ZOHO_BATCH_ITEMS
+    );
+    Ok(())
+}
+
+#[test]
+fn spoofed_jira_self_urls_do_not_yield_cloud_id() {
+    for bad_self in [
+        "https://evil.example/?q=/ex/jira/spoof-1/rest",
+        "https://api.atlassian.com/other/ex/jira/spoof-2/rest",
+        "not-a-url/ex/jira/spoof-3/rest",
+    ] {
+        let payload = json!({
+            "webhookEvent": "jira:issue_created",
+            "issue": { "key": "OPS-9", "self": bad_self }
+        });
+        assert_eq!(
+            parse(Provider::Jira, &payload, b"{}", None),
+            ParsedInbound::Drop(REASON_UNREADABLE),
+            "{bad_self}"
+        );
+    }
+}
+
+#[test]
+fn should_drop_self_authored_comment_events() {
+    let marker = "Done! <!-- agentsfleet:turn:01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f -->";
+    let cases = [
+        (
+            Provider::Linear,
+            json!({ "organizationId": "o", "type": "Comment", "action": "create", "data": { "id": "1", "issueId": "i", "body": marker } }),
+        ),
+        (
+            Provider::Jira,
+            json!({ "cloudId": "c", "webhookEvent": "comment_created", "issue": { "key": "OPS-1" }, "comment": { "body": marker } }),
+        ),
+        (
+            Provider::Zoho,
+            json!({ "orgId": "9", "eventType": "Ticket_Thread_Add", "payload": { "ticketId": "t", "content": marker } }),
+        ),
+    ];
+    for (provider, payload) in cases {
+        assert!(matches!(
+            parse(provider, &payload, b"{}", None),
+            ParsedInbound::SelfLoop { .. }
+        ));
+    }
+    let gh = serde_json::to_vec(&json!({
+        "action": "created", "repository": { "full_name": "acme/web" },
+        "issue": { "number": 12, "title": "Fix" },
+        "comment": { "id": 99, "body": marker, "user": { "login": "agentsfleet[bot]", "type": "Bot" } }
+    }))
+    .unwrap_or_default();
+    let classified = github::Delivery::read("issue_comment", &gh)
+        .map(|d| d.classify(Policy::AppIngress, jiff::Timestamp::UNIX_EPOCH));
+    assert!(matches!(classified, Ok(Ingest::Ignore(REASON_SELF_LOOP))));
+}
+
+#[test]
+fn should_drop_missing_or_unsupported_inbound_fields() {
+    let drops = [
+        (Provider::Slack, json!({})),
+        (Provider::Linear, json!({})),
+        (Provider::Linear, json!({ "organizationId": "o" })),
+        (
+            Provider::Linear,
+            json!({ "organizationId": "o", "type": "Issue" }),
+        ),
+        (
+            Provider::Linear,
+            json!({ "organizationId": "o", "type": "Other", "data": {} }),
+        ),
+        (Provider::Jira, json!({})),
+        (Provider::Jira, json!({ "cloudId": "c" })),
+        (
+            Provider::Jira,
+            json!({ "cloudId": "c", "webhookEvent": "issue_created" }),
+        ),
+        (
+            Provider::Jira,
+            json!({ "cloudId": "c", "webhookEvent": "other", "issue": { "key": "K-1" } }),
+        ),
+        (Provider::Zoho, json!({})),
+        (Provider::Zoho, json!({ "orgId": "1" })),
+        (
+            Provider::Zoho,
+            json!({ "orgId": "1", "eventType": "Ticket_Add" }),
+        ),
+        (
+            Provider::Zoho,
+            json!({ "orgId": "1", "eventType": "Other", "payload": {} }),
+        ),
+    ];
+    for (provider, payload) in drops {
+        assert!(matches!(
+            parse(provider, &payload, b"{}", None),
+            ParsedInbound::Drop(_)
+        ));
     }
 }

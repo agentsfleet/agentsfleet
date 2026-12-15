@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use af_egress::testing::{RecordingTransport, Sent, inbound};
+use async_trait::async_trait;
 use guffbolt::ToolOutput;
 use serde_json::{Value, json};
 
@@ -8,13 +9,36 @@ use crate::catalog::{HTTP_REQUEST, WEB_FETCH};
 use crate::egress::SharedTransport;
 use crate::runtime::ToolErrorCode;
 use crate::testing::{MINTED, RunFixture, call, replying, sending};
+use crate::verbs::{RunVerbs, ScheduleCall, Unanswered, WebUnanswered};
 
 const PAGE: &str = "https://demo.es.example/docs";
+
+#[derive(Debug)]
+struct LocalReadVerbs;
+
+#[async_trait]
+impl RunVerbs for LocalReadVerbs {
+    async fn schedules(&self, _: ScheduleCall<'_>) -> Result<String, Unanswered> {
+        Err(Unanswered::Unreachable)
+    }
+
+    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+        Err(Unanswered::Unreachable)
+    }
+
+    async fn web_extract(
+        &self,
+        _call_number: u64,
+        _url: &str,
+    ) -> Result<af_wire::web::ExtractResponse, WebUnanswered> {
+        Err(WebUnanswered::LocalReadPermitted)
+    }
+}
 
 async fn fetch(transport: SharedTransport, arguments: Value) -> ToolOutput {
     let run = RunFixture::new();
     let tool = sending(&WEB_FETCH, transport);
-    let run = run.run();
+    let run = run.run_reaching(&LocalReadVerbs);
     call(&tool, &run, arguments).await
 }
 
@@ -80,7 +104,7 @@ async fn should_read_a_page_as_its_text() {
 #[tokio::test]
 async fn should_mask_a_minted_token_a_page_spells_in_entities() {
     let run = RunFixture::new();
-    let run = run.run();
+    let run = run.run_reaching(&LocalReadVerbs);
     let (minting, _sent) = replying(200, "ok");
     let request = sending(&HTTP_REQUEST, minting);
     let read = json!({

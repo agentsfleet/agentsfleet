@@ -59,6 +59,8 @@ pub struct Mintable {
     /// `&dyn Connector` would tie the whole run to the registry's lifetime
     /// for a string it is about to serialize.
     pub integration: Box<str>,
+    /// Canonical destination API hosts permitted to receive minted tokens.
+    pub allowed_hosts: Box<[Box<str>]>,
 }
 
 /// Every credential a fleet declared, routed.
@@ -181,6 +183,11 @@ impl Declared {
             self.mintable.push(Mintable {
                 name: name.into_boxed_str(),
                 integration: connector.name().into(),
+                allowed_hosts: connector
+                    .allowed_hosts()
+                    .iter()
+                    .map(|host| (*host).into())
+                    .collect(),
             });
         } else {
             // A stored value the tool bridge addresses by field, so it has to
@@ -215,6 +222,12 @@ impl Declared {
                 .map(|(name, integration)| Mintable {
                     name: name.into(),
                     integration: integration.into(),
+                    allowed_hosts: Registry::SHIPPED
+                        .resolve(integration)
+                        .map_or(&[][..], Connector::allowed_hosts)
+                        .iter()
+                        .map(|host| (*host).into())
+                        .collect(),
                 })
                 .collect(),
         }

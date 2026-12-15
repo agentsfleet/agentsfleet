@@ -208,3 +208,110 @@ async fn verify_skips_cache_insert_when_evicted_mid_flight() {
     assert_eq!(state.verify_hits.load(Ordering::SeqCst), 2);
     task.abort();
 }
+
+fn live_verify_reply(id: &str, name: &str, subject: &str) -> String {
+    serde_json::json!({
+        "id": id,
+        "name": name,
+        "subject": subject,
+        "revoked": false,
+        "expired": false,
+        "created_at": 1_700_000_000_000_i64,
+    })
+    .to_string()
+}
+
+#[tokio::test]
+async fn verify_rejects_revoked_and_deleted_keys_when_verify_edge_is_stale() {
+    let state = Arc::new(FakeClerkState::default());
+    let (base, task) = spawn_fake_clerk(Arc::clone(&state)).await;
+    let client = ClerkApiKeys::new(&base, secret(), Duration::from_secs(5), &Transport::Direct)
+        .expect("clerk client");
+    let subject = Subject::new("user_stale_edge").expect("subject");
+    let created = client.create(&subject, "edge-lag").await.expect("create");
+    let presented = Presented::new(created.secret.expose()).expect("presented");
+    let stale_reply = live_verify_reply(&created.id, &created.name, subject.as_str());
+
+    let _ = client.verify_api_key(&presented).await.expect("prime");
+    *state.force_verify_response.lock().expect("lock") = Some((200, stale_reply));
+    let _ = client.revoke(&subject, &created.id).await.expect("revoke");
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("revoked"),
+        ApiKeyVerifyError::Revoked
+    );
+
+    client.delete(&subject, &created.id).await.expect("delete");
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("deleted"),
+        ApiKeyVerifyError::Invalid
+    );
+    task.abort();
+}
+
+fn confirm_fail_cases(
+    id: &str,
+    name: &str,
+    subject: &str,
+) -> [(u16, String, ApiKeyVerifyError); 4] {
+    let expired = format!(
+        r#"{{"id":"{id}","name":"{name}","subject":"{subject}","revoked":false,"expired":true,"created_at":1700000000000}}"#,
+    );
+    [
+        (
+            503,
+            r#"{"errors":[]}"#.to_owned(),
+            ApiKeyVerifyError::Unavailable,
+        ),
+        (
+            200,
+            live_verify_reply(id, name, "user_other"),
+            ApiKeyVerifyError::Invalid,
+        ),
+        (
+            200,
+            live_verify_reply("ak_other", name, subject),
+            ApiKeyVerifyError::Invalid,
+        ),
+        (200, expired, ApiKeyVerifyError::Expired),
+    ]
+}
+
+#[tokio::test]
+async fn verify_fails_closed_when_live_confirmation_errors_or_mismatches() {
+    let state = Arc::new(FakeClerkState::default());
+    let (base, task) = spawn_fake_clerk(Arc::clone(&state)).await;
+    let client = ClerkApiKeys::new(&base, secret(), Duration::from_secs(5), &Transport::Direct)
+        .expect("clerk client");
+    let subject = Subject::new("user_confirm_fail").expect("subject");
+    let created = client.create(&subject, "edge-fail").await.expect("create");
+    let presented = Presented::new(created.secret.expose()).expect("presented");
+    let stale_reply = live_verify_reply(&created.id, &created.name, subject.as_str());
+    for (status, body, expected) in confirm_fail_cases(&created.id, &created.name, subject.as_str())
+    {
+        state
+            .scripted_responses
+            .lock()
+            .expect("lock")
+            .extend([(200, stale_reply.clone()), (status, body)]);
+        assert_eq!(
+            client.verify_api_key(&presented).await.expect_err("fail"),
+            expected
+        );
+    }
+    *state.force_verify_response.lock().expect("lock") =
+        Some((200, live_verify_reply("..", "bad", subject.as_str())));
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("relative id"),
+        ApiKeyVerifyError::Invalid
+    );
+    task.abort();
+}

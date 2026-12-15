@@ -9,11 +9,10 @@ WITH RECURSIVE gate AS MATERIALIZED (
            g.call_run_id,
            g.call_number,
            g.approval_type = $5 AS access,
-           COALESCE(g.evidence->>'kind' = $6, false) AS host,
-           (g.connection_consent AND g.status = $7) AS permits_silent_call
+           (g.connection_consent AND g.status = $6) AS permits_silent_call
       FROM fleet.approvals g
      WHERE g.workspace_id = $1 AND g.fleet_id = $2 AND g.action_id = $3 AND g.turn_id = $4
-       AND g.approval_type IN ($5, $8) AND g.resolved_at IS NOT NULL
+       AND g.approval_type IN ($5, $7) AND g.resolved_at IS NOT NULL
 ), all_turns AS (
     SELECT id, fleet_id, workspace_id, sequence, actor, kind, request_json,
            NULL::text AS answer_text, resumes_turn_id
@@ -39,7 +38,7 @@ SELECT origin.sequence, origin.actor, origin.kind,
        CASE WHEN g.access THEN COALESCE(origin.answer_text, g.summary)
             ELSE g.summary END AS answer,
        g.turn_id AS call_turn_id,
-       g.access, g.host, g.service, g.call_run_id, g.call_number, g.permits_silent_call
+       g.access, g.service, g.call_run_id, g.call_number, g.permits_silent_call
   FROM gate g
   JOIN all_turns origin
     ON origin.id = (SELECT l.id FROM lineage l WHERE NOT l.is_cycle ORDER BY l.depth DESC LIMIT 1)

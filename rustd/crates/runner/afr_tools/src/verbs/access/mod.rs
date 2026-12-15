@@ -19,7 +19,7 @@
 
 use std::borrow::Cow;
 
-use af_wire::access_verb::{AccessRequest, Hostname, waiting_for_access};
+use af_wire::access_verb::{AccessRequest, waiting_for_access};
 use garde::Validate as _;
 use guffbolt::ToolOutput;
 use schemars::JsonSchema;
@@ -36,56 +36,39 @@ use crate::runtime::{ToolContext, ToolErrorCode};
 pub(crate) struct Request {
     /// The secret's key in the workspace vault, such as `sentry`, or a
     /// connected integration, such as `github`.
-    name: Option<String>,
-    /// A bare DNS hostname the fleet needs to reach while reading a page.
-    host: Option<String>,
+    name: String,
     /// For `github` only: `{"repositories": ["owner/name"], "access": "read"}`
     /// or `{"repositories": ["owner/name"], "access": "write"}` (with optional
     /// `"base"` or `"bases": {"owner/name": "branch"}`).
     scope: Option<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// Asks for one host, secret or integration for this fleet.
+/// Asks for one secret or integration for this fleet.
 #[derive(Debug)]
 pub(crate) struct RequestAccess;
 
 #[async_trait::async_trait]
 impl Handler for RequestAccess {
-    const GUIDANCE: &'static str = "Use request_access when the person's newest request needs a host, secret or \
-        integration this fleet lacks. Ask for one hostname or credential name. For GitHub include the \
+    const GUIDANCE: &'static str = "Use request_access when the person's newest request needs a secret or \
+        integration this fleet lacks. Ask for one credential name. For GitHub include the \
         repositories and read or write access. Connected integrations approve automatically and resume \
-        this run with access; secrets and web hosts wait on a person.";
+        this run with access; secrets wait on a person.";
     const ENTRY: &'static Entry = &REQUEST_ACCESS;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
-        asks for work that needs access to a secret, integration or web host you do not hold. Do not call it for \
-        a question, a greeting or an approval; answer those in plain text. Ask for one name in \
-        the workspace, such as a vault secret or `github` with its scope, or one bare DNS hostname as `host`. \
-        Connected integrations approve automatically and resume this run with access; secrets and web hosts \
+        asks for work that needs access to a secret or integration you do not hold. Do not call it for \
+        a question, a greeting, a web host, or an approval; answer those in plain text. Ask for one name in \
+        the workspace, such as a vault secret or `github` with its scope. \
+        Connected integrations approve automatically and resume this run with access; secrets \
         pause for a person to approve once on a card.";
     type Arguments = Request;
 
     async fn run(&self, arguments: Request, context: ToolContext<'_, '_>) -> ToolOutput {
         // The run's fence is the supervisor's to add: a tool never holds it.
-        let host = match arguments.host.as_deref().map(Hostname::parse).transpose() {
-            Ok(host) => host,
-            Err(error) => {
-                return ToolOutput::failed(ToolErrorCode::InvalidArguments, &error.to_string());
-            }
-        };
-        let name = host
-            .as_ref()
-            .map(Hostname::as_str)
-            .or(arguments.name.as_deref())
-            .unwrap_or_default()
-            .to_owned();
+        let name = arguments.name;
         let request = AccessRequest {
             fencing_token: 0,
             call_number: context.run.calls.of(&context.call_ref.call_id),
-            name: arguments.name.as_deref().map(Cow::Borrowed),
-            evidence: host
-                .as_ref()
-                .and_then(|host| context.run.refused_redirect(host)),
-            host,
+            name: Cow::Borrowed(&name),
             scope: arguments.scope,
         };
         if let Err(report) = request.validate() {

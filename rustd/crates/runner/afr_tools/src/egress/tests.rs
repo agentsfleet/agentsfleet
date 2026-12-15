@@ -65,6 +65,7 @@ fn should_map_every_refusal_to_its_code() {
 /// code before anything is sent.
 #[tokio::test]
 async fn should_admit_an_mcp_connection_only_to_a_host_the_policy_allows() {
+    use af_wire::policy::HttpEgress;
     use guffbolt::tools::outbound::Outbound as _;
 
     let fixture = crate::testing::RunFixture::new();
@@ -75,13 +76,18 @@ async fn should_admit_an_mcp_connection_only_to_a_host_the_policy_allows() {
         .connect("mcp", "https://demo-grafana.internal/mcp")
         .await
     else {
-        unreachable!("the policy allows the host");
+        unreachable!("a public policy allows the host");
     };
-    let Err(refused) = egressed
+
+    let mut restricted_fixture = crate::testing::RunFixture::new();
+    restricted_fixture.policy.network_policy.http_egress = HttpEgress::Restricted;
+    let restricted_run = restricted_fixture.run();
+    let restricted = super::Egressed::new(None, &restricted_run);
+    let Err(refused) = restricted
         .connect("mcp", "https://elsewhere.example/mcp")
         .await
     else {
-        unreachable!("the policy names no such host");
+        unreachable!("a restricted policy refuses an unlisted host");
     };
 
     assert_eq!(admitted.url, "https://demo-grafana.internal/mcp");

@@ -237,33 +237,34 @@ async fn an_archived_fleet_and_a_taken_name_change_nothing() {
 async fn a_network_toggle_opens_and_closes_the_fleet() {
     let f = Fixture::create().await;
     let fleet = created(&f).await;
+    assert_eq!(fleet.http_egress, HttpEgress::Public);
     let toggle = |egress| PatchFleetRequest {
         http_egress: Some(egress),
         ..patch()
     };
 
-    let opened = f
-        .creations
-        .patch(
-            f.access(),
-            &fleet.id,
-            Some(&fleet.etag),
-            &valid(toggle(HttpEgress::Public)),
-        )
-        .await
-        .expect("the owner opens the fleet");
     let closed = f
         .creations
         .patch(
             f.access(),
             &fleet.id,
-            Some(&opened.etag),
+            Some(&fleet.etag),
             &valid(toggle(HttpEgress::Restricted)),
         )
         .await
-        .expect("the owner closes it again");
+        .expect("the owner closes the fleet");
+    let opened = f
+        .creations
+        .patch(
+            f.access(),
+            &fleet.id,
+            Some(&closed.etag),
+            &valid(toggle(HttpEgress::Public)),
+        )
+        .await
+        .expect("the owner opens it again");
 
-    assert_eq!(opened.http_egress, HttpEgress::Public);
     assert_eq!(closed.http_egress, HttpEgress::Restricted);
+    assert_eq!(opened.http_egress, HttpEgress::Public);
     f.cleanup().await;
 }

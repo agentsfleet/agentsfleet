@@ -53,6 +53,9 @@ pub struct Finishing<'f> {
     pub installation_id: Option<&'f str>,
     /// The callback URI the code was minted against, echoed exactly.
     pub redirect_uri: &'f str,
+    /// This deployment's public API origin (for example `https://api.agentsfleet.net`),
+    /// used to build provider webhook event URLs instead of the dashboard `redirect_uri`.
+    pub api_base_url: &'f str,
 }
 
 /// What a completed connect answers with.
@@ -76,64 +79,92 @@ impl Connectors {
     /// refused, an answer carrying no readable grant, and a vault or datastore
     /// that would not take the write.
     pub async fn finish(&self, finishing: Finishing<'_>, now: Timestamp) -> Result<Landed> {
-        let Finishing {
-            admin,
-            provider,
-            spent,
-            code,
-            location,
-            installation_id,
-            redirect_uri,
-        } = finishing;
-        let Some(credentials) = self.app.credentials(admin, provider).await? else {
+        let Some(credentials) = self
+            .app
+            .credentials(finishing.admin, finishing.provider)
+            .await?
+        else {
             return Ok(Landed::NotConfigured);
         };
-
-        let endpoint = token_endpoint(provider, location);
+        let endpoint = token_endpoint(finishing.provider, finishing.location);
         let exchanged = self
             .exchange
             .redeem(
-                provider,
+                finishing.provider,
                 &endpoint,
                 &credentials,
-                code,
-                redirect_uri,
-                &spent.nonce,
+                finishing.code,
+                finishing.redirect_uri,
+                &finishing.spent.nonce,
             )
             .await?;
-
-        let grant = self
+        let (mut grant, pending_webhook) = self
             .read(
-                provider,
+                finishing.provider,
                 &exchanged,
-                location,
-                installation_id,
-                redirect_uri,
+                finishing.location,
+                finishing.installation_id,
+                finishing.api_base_url,
                 now,
             )
             .await?;
+        let workspace = finishing.spent.workspace();
+        let subject = Some(finishing.spent.authenticated_subject.as_str());
         self.grants
-            .land_for(
-                spent.workspace(),
-                provider,
-                &grant,
+            .land_for(workspace, finishing.provider, &grant, now, subject)
+            .await?;
+        if let Some(pending) = pending_webhook {
+            self.finish_pending_webhook(
+                finishing.spent,
+                finishing.provider,
+                &mut grant,
+                pending,
                 now,
-                Some(&spent.authenticated_subject),
             )
             .await?;
+        }
         Ok(Landed::Connected)
     }
 
-    /// The provider's answer, as the handle this daemon will seal.
+    async fn finish_pending_webhook(
+        &self,
+        spent: &Spent,
+        provider: Provider,
+        grant: &mut Grant,
+        pending: crate::complete_oauth::PendingWebhook,
+        now: Timestamp,
+    ) -> Result<()> {
+        if let Some(webhook_id) = self.register_pending_webhook(pending).await
+            && let Some(install) = grant.install.as_mut()
+        {
+            install.metadata.insert(
+                crate::webhook_reg::HANDLE_WEBHOOK_ID.into(),
+                webhook_id.into(),
+            );
+            self.grants
+                .land_for(
+                    spent.workspace(),
+                    provider,
+                    grant,
+                    now,
+                    Some(&spent.authenticated_subject),
+                )
+                .await?;
+        }
+        Ok(())
+    }
+
+    /// The provider's answer, as the handle this daemon will seal, plus any
+    /// per-workspace webhook registration to run after the secret has landed.
     async fn read(
         &self,
         provider: Provider,
         exchanged: &Exchanged,
         location: Option<&str>,
         installation_id: Option<&str>,
-        redirect_uri: &str,
+        api_base_url: &str,
         now: Timestamp,
-    ) -> Result<Grant> {
+    ) -> Result<(Grant, Option<crate::complete_oauth::PendingWebhook>)> {
         let body: Value = serde_json::from_str(exchanged.body())
             .map_err(|_unreadable| error::exchange_unreadable())?;
         let connected_at = self.grants.stamp(now);
@@ -144,11 +175,11 @@ impl Connectors {
             Provider::Slack => parse::slack(&body),
             Provider::Zoho => {
                 return self
-                    .read_zoho(&body, location, redirect_uri, connected_at)
+                    .read_zoho(&body, location, api_base_url, connected_at)
                     .await;
             }
-            Provider::Jira => return self.read_jira(&body, redirect_uri, connected_at).await,
-            Provider::Linear => return self.read_linear(&body, connected_at).await,
+            Provider::Jira => return self.read_jira(&body, api_base_url, connected_at).await,
+            Provider::Linear => return Ok((self.read_linear(&body, connected_at).await?, None)),
             Provider::NotionMcp | Provider::SentryMcp => {
                 crate::mcp::hosted::grant(provider, &body, connected_at)
             }
@@ -158,11 +189,17 @@ impl Connectors {
             // arm here that can refuse on its own terms rather than as an
             // unreadable exchange.
             Provider::GitHub => {
-                return self.read_github(&body, installation_id, connected_at).await;
+                return Ok((
+                    self.read_github(&body, installation_id, connected_at)
+                        .await?,
+                    None,
+                ));
             }
         };
 
-        grant.ok_or_else(error::exchange_unreadable)
+        grant
+            .map(|grant| (grant, None))
+            .ok_or_else(error::exchange_unreadable)
     }
 
     /// GitHub's grant: the one installation the authorized person reaches.

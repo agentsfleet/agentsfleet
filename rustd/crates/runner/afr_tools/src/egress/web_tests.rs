@@ -12,7 +12,6 @@ use crate::testing::RunFixture;
 use crate::verbs::{RunVerbs, ScheduleCall};
 use af_core::error_code;
 
-const START: &str = "https://demo.es.example/start";
 const UNKNOWN: &str = "https://docs.example.org/guide";
 const DESTINATION: &str = "https://cdn.example.org/private?sig=sentinel";
 const CALL: &str = "fetch-1";
@@ -101,9 +100,7 @@ async fn an_unlisted_host_goes_to_extract_only_on_a_public_fleet() {
                 unreachable!("the destination must be refused")
             };
             assert_eq!(why.code, NETWORK_RESTRICTED);
-            assert!(
-                why.detail.contains("request_access") && why.detail.contains("docs.example.org")
-            );
+            assert!(why.detail.contains("Allow all") && why.detail.contains("docs.example.org"));
             assert_eq!(verbs.calls.load(Ordering::SeqCst), 0);
         } else {
             let Ok((page, final_origin)) = result else {
@@ -118,8 +115,9 @@ async fn an_unlisted_host_goes_to_extract_only_on_a_public_fleet() {
 }
 
 #[tokio::test]
-async fn an_allowlisted_page_is_read_locally_through_its_redirects() {
+async fn a_package_domain_page_is_read_locally_through_its_redirects() {
     let mut fixture = RunFixture::new();
+    fixture.policy.network_policy.package_manager_domains = true;
     let verbs = Verbs::new(Ok(()));
     for mode in [HttpEgress::Restricted, HttpEgress::Public] {
         fixture.policy.network_policy.http_egress = mode;
@@ -133,7 +131,7 @@ async fn an_allowlisted_page_is_read_locally_through_its_redirects() {
             })
         });
         let result = Egressed::new(Some(&transport), &run)
-            .fetch(CALL, START)
+            .fetch(CALL, "https://api.github.com/start")
             .await;
         let visits = sent.try_iter().collect::<Vec<_>>();
         assert!(visits.iter().all(|call| call.headers.is_empty()));
@@ -141,9 +139,7 @@ async fn an_allowlisted_page_is_read_locally_through_its_redirects() {
             let Err(why) = result else {
                 unreachable!("the destination must be refused")
             };
-            assert!(
-                why.detail.contains("cdn.example.org") && why.detail.contains("request_access")
-            );
+            assert!(why.detail.contains("cdn.example.org") && why.detail.contains("Allow all"));
             assert!(!why.detail.contains("sentinel"));
             assert_eq!(visits.len(), 2);
         } else {

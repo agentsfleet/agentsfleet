@@ -7,8 +7,6 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
-use std::borrow::Cow;
-
 use af_wire::credentials::MintCredentialResponse;
 use af_wire::policy::{RepositoryAccess, RepositoryBinding};
 use af_wire::run::RunPayload;
@@ -32,8 +30,6 @@ use crate::test_support::{
 /// What the engine counts for a sandbox destroyed rather than parked, as
 /// (prepared, parked, resumed, destroyed).
 const DESTROYED_UNPARKED: (usize, usize, usize, usize) = (1, 0, 0, 1);
-/// A host the first run's sandbox was not built to reach.
-const CHANGED_HOST: &str = "api.github.com";
 /// The run line's sandbox parts a parked sandbox does and does not reach.
 const PREPARE_MS: &str = "prepare_ms";
 const CHECKOUT_MS: &str = "checkout_ms";
@@ -169,8 +165,7 @@ async fn test_a_run_under_a_changed_policy_builds_fresh_and_ends_the_park() {
     let capture = Capture::install();
     let (rig, counted) = parking_rig(healthy, FakeEngine::default(), Behaviour::Answer);
     let mut next = resumed(NEXT_RUN_ID, FLEET_ID);
-    let reached = Cow::Borrowed(CHANGED_HOST);
-    next.policy.network_policy.allow.push(reached);
+    next.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Public;
 
     rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
     rig.run(&next).await.unwrap();

@@ -56,6 +56,11 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         .map(|granted| Mintable {
             name: granted.name.as_ref().into(),
             integration: granted.integration.as_ref().into(),
+            allowed_hosts: granted
+                .allowed_hosts
+                .iter()
+                .map(|host| host.as_ref().into())
+                .collect(),
         })
         .collect();
     let repair_branch = (!inputs.durable_task)

@@ -123,7 +123,10 @@ impl Continuation {
 pub(super) async fn retire(connection: &mut sqlx::PgConnection, task: &Uuid7) -> Result<()> {
     sqlx::query(include_str!("sql/retire_continuations.sql"))
         .bind(task)
-        .bind(Producer::DurableTaskContinuation.as_str())
+        .bind([
+            Producer::DurableTaskContinuation.as_str(),
+            Producer::QuestionAnswer.as_str(),
+        ])
         .execute(connection)
         .await
         .map_err(query("retire never-issued obsolete task continuations"))?;

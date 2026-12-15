@@ -55,7 +55,6 @@ pub(crate) async fn ask(
                 name,
                 kind,
                 scope,
-                redirect: None,
                 turn,
                 call: None,
                 connection_consent: false,

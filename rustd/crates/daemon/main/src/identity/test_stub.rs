@@ -88,12 +88,7 @@ fn route_stub(state: &IdentityStubState, subject: &str, method: &str, path: &str
     }
     if method == "POST" && path == "/api_keys/verify" {
         state.verify_hits.fetch_add(1, Ordering::SeqCst);
-        return (
-            200,
-            format!(
-                r#"{{"id":"ak_1","name":"k","subject":"{subject}","revoked":false,"expired":false,"created_at":1700000000000}}"#
-            ),
-        );
+        return (200, api_key_json("ak_1", "k", subject, false));
     }
     if method == "GET" && path.starts_with("/api_keys?") {
         return if state.list_500.load(Ordering::SeqCst) {
@@ -105,23 +100,27 @@ fn route_stub(state: &IdentityStubState, subject: &str, method: &str, path: &str
     if method == "POST" && path == "/api_keys" {
         return (409, r#"{"errors":[]}"#.to_owned());
     }
-    if method == "GET" && path == "/api_keys/ak_revoked" {
-        return (
-            200,
-            format!(
-                r#"{{"id":"ak_revoked","name":"r","subject":"{subject}","revoked":true,"expired":false,"created_at":1700000000000}}"#
-            ),
-        );
-    }
-    if method == "GET" && path == "/api_keys/ak_active" {
-        return (
-            200,
-            format!(
-                r#"{{"id":"ak_active","name":"a","subject":"{subject}","revoked":false,"expired":false,"created_at":1700000000000}}"#
-            ),
-        );
+    if method == "GET"
+        && let Some(reply) = api_key_lookup_reply(subject, path)
+    {
+        return reply;
     }
     (404, "{}".to_owned())
+}
+
+fn api_key_lookup_reply(subject: &str, path: &str) -> Option<(u16, String)> {
+    match path {
+        "/api_keys/ak_1" => Some((200, api_key_json("ak_1", "k", subject, false))),
+        "/api_keys/ak_revoked" => Some((200, api_key_json("ak_revoked", "r", subject, true))),
+        "/api_keys/ak_active" => Some((200, api_key_json("ak_active", "a", subject, false))),
+        _ => None,
+    }
+}
+
+fn api_key_json(id: &str, name: &str, subject: &str, revoked: bool) -> String {
+    format!(
+        r#"{{"id":"{id}","name":"{name}","subject":"{subject}","revoked":{revoked},"expired":false,"created_at":1700000000000}}"#
+    )
 }
 
 pub(crate) fn stub_identity_config(api_base: String) -> crate::preflight::IdentityConfig {

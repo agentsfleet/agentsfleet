@@ -46,12 +46,12 @@ describe("grant (integration grant) commands", () => {
     });
   });
 
-  test("grant list shows a host grant in the table and in JSON", async () => {
+  test("grant list shows integration and secret grants in the table and in JSON", async () => {
     await authedScope(async () => {
-      const host = {id: "grant_host", kind: "host", name: "docs.vendor.example", status: "approved"};
-      const secret = {...host, id: "grant_secret", kind: "secret"};
+      const integration = {id: "grant_integration", kind: "integration", name: "github", status: "approved"};
+      const secret = {id: "grant_secret", kind: "secret", name: "sentry", status: "approved"};
       const path = `GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/integration-grants`;
-      await withMockApi({[path]: () => jsonResponse(200, {items: [host, secret]})}, async apiUrl => {
+      await withMockApi({[path]: () => jsonResponse(200, {items: [integration, secret]})}, async apiUrl => {
         for (const flags of [[], ["--json"]]) {
           const out = bufferStream();
           const code = await runCli(["fleet", "grants", "list", "--fleet", FLEET_ID, ...flags], {
@@ -59,12 +59,11 @@ describe("grant (integration grant) commands", () => {
           });
           expect(code).toBe(0);
           if (flags.length) {
-            expect(JSON.parse(out.read()).items).toEqual([host, secret]);
+            expect(JSON.parse(out.read()).items).toEqual([integration, secret]);
           } else {
-            const rows = out.read().split("\n").filter(row => row.includes(host.name));
-            expect(rows).toHaveLength(2);
-            expect(rows[0]).toContain("host");
-            expect(rows[1]).toContain("secret");
+            const text = out.read();
+            expect(text).toContain("integration");
+            expect(text).toContain("secret");
           }
         }
       });

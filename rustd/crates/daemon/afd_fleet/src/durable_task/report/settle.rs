@@ -27,6 +27,7 @@ pub(super) struct Current {
     fleet_id: Uuid7,
     workspace_id: Uuid7,
     title: String,
+    turn_id: Uuid7,
     reply_provider: Option<String>,
     reply_address: Option<String>,
     status: String,
@@ -171,6 +172,28 @@ async fn settle_missing(
     if !waiting_question {
         return stop_blocked(conn, cur, "completion_unverified").await;
     }
+    let next_generation = cur.generation.saturating_add(1);
+    let resumed: Vec<Uuid7> = sqlx::query_scalar(include_str!("sql/advance_question_answer.sql"))
+        .bind(&cur.durable_task_id)
+        .bind(&cur.fleet_id)
+        .bind(&cur.workspace_id)
+        .bind(next_generation)
+        .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(cur.generation)
+        .bind(&cur.turn_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(query("advance already-answered task approval continuation"))?;
+    if !resumed.is_empty() {
+        transition(
+            conn,
+            cur,
+            DurableTaskState::Ready,
+            Some("approval_answered"),
+        )
+        .await?;
+        return Ok(SettledTask::default());
+    }
     transition(conn, cur, DurableTaskState::Blocked, Some("question")).await?;
     Ok(SettledTask {
         notice: None,
@@ -248,7 +271,10 @@ async fn transition(
         .bind(&current.durable_task_id)
         .bind(state.as_str())
         .bind(state.is_terminal())
-        .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+        .bind([
+            afd_turns::Producer::DurableTaskContinuation.as_str(),
+            afd_turns::Producer::QuestionAnswer.as_str(),
+        ])
         .execute(&mut *connection)
         .await
         .map_err(query("commit task state before releasing ordinary run"))?;

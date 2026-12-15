@@ -258,7 +258,7 @@ async fn send_get(
     draft: Draft,
 ) -> Result<Inbound, Refused> {
     let within = transport.limits().request_timeout;
-    tokio::time::timeout(within, get_chain(tool, transport, run, draft, None))
+    tokio::time::timeout(within, get_chain(tool, transport, run, draft))
         .await
         .unwrap_or_else(|_expired| Err(read_expired(tool, run.run_id)))
         .map(|(inbound, _origin)| inbound)
@@ -282,7 +282,6 @@ async fn get_chain(
     transport: &dyn Transport,
     run: &Run<'_>,
     draft: Draft,
-    fetch_call: Option<&str>,
 ) -> Result<(Inbound, Option<String>), Refused> {
     let placement = draft.placement;
     let headers = draft.headers.clone();
@@ -299,7 +298,6 @@ async fn get_chain(
             .send(outbound.for_redirect_read())
             .await
             .map_err(|failure| redirect_refused(tool, run, &chain, &failure))?;
-        let from_host = chain.host().to_owned();
         let next = chain
             .next(&mut inbound)
             .map_err(|reason| stopped(reason, &chain, &inbound))?;
@@ -318,10 +316,9 @@ async fn get_chain(
             .prepare(draft)
             .await
             .map_err(|failure| {
-                if let Some(call_id) = fetch_call
+                if tool == crate::catalog::WEB_FETCH.name()
                     && failure.refusal() == Some(Refusal::HostNotAllowed)
                 {
-                    run.record_web_redirect(call_id, &from_host, chain.host());
                     return refused(tool, run.run_id, &failure);
                 }
                 redirect_refused(tool, run, &chain, &failure)

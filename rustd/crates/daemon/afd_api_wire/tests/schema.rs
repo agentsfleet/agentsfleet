@@ -91,7 +91,7 @@ fn the_two_network_policies_publish_under_two_names() {
 
     assert_ne!(rules, posture, "two shapes under one component name");
     assert_eq!(
-        schema_of::<policy::NetworkPolicy<'_>>()["type"],
+        schema_of::<policy::NetworkPolicy>()["type"],
         "object",
         "the egress rules are an object"
     );

@@ -37,7 +37,6 @@ async fn asked(f: &Fixture, router: &Router, bearer: &str) -> (Uuid7, Uuid7, Uui
                 name: SENTRY,
                 kind: GrantKind::Secret,
                 scope: None,
-                redirect: None,
                 turn: &turn,
                 call: None,
                 connection_consent: false,

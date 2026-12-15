@@ -13,7 +13,7 @@ const UNLISTED: &str = "https://downloads.example.net/log.txt";
 #[test]
 fn should_refuse_unlisted_host_when_restricted() -> crate::Result<()> {
     let mut policy = policy();
-    policy.network_policy.allow.clear();
+    policy.network_policy.http_egress = HttpEgress::Restricted;
     policy.network_policy.package_manager_domains = false;
     let refused = EgressPolicy::new(&policy)
         .allow(draft("GET", "https://unlisted.example/", &[], None))
@@ -38,13 +38,10 @@ fn should_refuse_unlisted_host_when_restricted() -> crate::Result<()> {
 #[test]
 fn should_admit_package_domains_only_when_toggled() -> crate::Result<()> {
     let mut policy = policy();
-    policy.network_policy.allow = vec!["extra.example.net".into()];
+    policy.network_policy.http_egress = HttpEgress::Restricted;
     policy.network_policy.package_manager_domains = true;
     let egress_policy = EgressPolicy::new(&policy);
-    for host in PACKAGE_MANAGER_DOMAINS
-        .into_iter()
-        .chain(["extra.example.net"])
-    {
+    for host in PACKAGE_MANAGER_DOMAINS {
         egress_policy.allow(draft("GET", &format!("https://{host}/simple/"), &[], None))?;
     }
     for host in [

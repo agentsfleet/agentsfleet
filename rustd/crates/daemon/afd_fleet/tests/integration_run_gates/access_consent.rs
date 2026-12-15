@@ -76,9 +76,7 @@ pub(super) async fn ask_connected(
     let request = AccessRequest {
         fencing_token: fence,
         call_number: None,
-        name: Some(Cow::Owned(name.to_owned())),
-        host: None,
-        evidence: None,
+        name: Cow::Owned(name.to_owned()),
         scope: scope.and_then(|value| value.as_object().cloned()),
     };
     let valid = garde::Unvalidated::new(request)
@@ -320,7 +318,6 @@ pub(super) async fn raise_card(
                 name: GITHUB,
                 kind: GrantKind::Integration,
                 scope: Some(scope),
-                redirect: None,
                 turn: &live.ready.turn_id,
                 call: None,
                 connection_consent: true,

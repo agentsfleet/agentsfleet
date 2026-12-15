@@ -16,7 +16,7 @@ type Props = {
 const PACKAGE_LABEL = "Packages";
 const PACKAGE_HELP = "Let the fleet download packages while its internet access is restricted.";
 
-/** The fleet's two network switches. Both start off; the caller owns what a switch is confirmed as. */
+/** The fleet's two network switches. Public internet starts on for new fleets; the caller owns what a switch is confirmed as. */
 export function FleetNetworkPolicy({publicInternet, packages, disabled, onChange}: Props) {
   const id = useId();
   return <>

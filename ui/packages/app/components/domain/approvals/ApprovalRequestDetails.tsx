@@ -17,7 +17,7 @@ export function ApprovalRequestDetails({inline, gate, pending, decided, reason, 
     {gate.blast_radius ? <p className="wrap-anywhere text-muted-foreground">{gate.blast_radius}</p> : null}
     {access ? <AccessRequest gate={gate} /> : null}
     {gate.detail ? <p className="wrap-anywhere">{gate.detail}</p> : null}
-    {!decided && gate.expires_at ? <p className="text-eyebrow text-muted-foreground">{gate.hostAccess ? "Respond by" : "Deadline"} <Time value={gate.expires_at} /></p> : null}
+    {!decided && gate.expires_at ? <p className="text-eyebrow text-muted-foreground">Deadline <Time value={gate.expires_at} /></p> : null}
     {gate.evidence && Object.keys(gate.evidence).length > 0 ? <FleetPayloadDisclosure json={JSON.stringify(gate.evidence)} inline /> : null}
     {!decided && access ? <div className="space-y-md">
       <Label htmlFor={reasonId}>Reason (optional)</Label>

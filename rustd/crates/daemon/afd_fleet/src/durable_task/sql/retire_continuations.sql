@@ -8,7 +8,7 @@ WITH instant AS MATERIALIZED (
       AND a.durable_task_id = t.id
       AND a.fleet_id = t.fleet_id
       AND a.workspace_id = t.workspace_id
-      AND a.producer = $2
+      AND a.producer = ANY($2::text[])
       AND a.durable_task_generation IS DISTINCT FROM t.generation
       AND NOT EXISTS (
           SELECT 1 FROM loops.runs l

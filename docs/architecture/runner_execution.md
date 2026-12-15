@@ -357,7 +357,7 @@ Each microVM reaches its host link through [`tap0`](../../rustd/crates/runner/af
 
 The namespace's table only translates addresses. The host decides which traffic to allow and applies each table only to its own link. A guest cannot clear those rules or change another sandbox's traffic.
 
-The allowlist starts with the runner's `registry_allowlist`, or the default package registries when that list is empty. The runner adds hosts from the fleet's allowlist, including the hosts of approved secrets.
+The allowlist uses the runner's `registry_allowlist`, or the default package registries when that list is empty.
 
 The supervisor resolves those names to IPv4 and writes them into the sandbox's `/etc/hosts`. Its `/etc/resolv.conf` names no server, so a sandbox cannot tunnel data through Domain Name System (DNS) lookups.
 
@@ -365,17 +365,19 @@ If startup fails, check for a hostname that has no IPv4 address or a failure to 
 
 At startup the runner creates and removes a test table. If that check fails, the runner exits with `nftables` before starting any sandbox. After a successful check, it takes the [host's network lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs) before removing tables left by a crash.
 
-The lock prevents a second runner from deleting another runner's tables. Within the runner's policy, two fleet settings control HTTP tools. Both start off and only a signed-in person can change them, so an API key receives `403`.
+The lock prevents a second runner from deleting another runner's tables.
 
-With `http_egress` set to `restricted`, check `network_policy.allow`. It includes approved web hosts, static secrets' `host` values, connected provider API hosts and enabled workspace Model Context Protocol (MCP) servers. Turning on **Packages** (`package_domains`) adds the package registries.
+Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Only a signed-in person can change them, so an API key receives `403`.
 
-A restricted fleet can request another web host with `request_access {host}`. It cannot search or use an external extraction service.
+When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless a person enables **Packages** (`package_domains`) to allow package registries.
 
 **Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
+Network egress does not relax credential host binding. Each minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet under **Allow all** cannot send a minted token to an arbitrary host.
+
 Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 
-For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress`, `package_domains` and `network_policy.allow`.
+For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress` and `package_domains`.
 
 By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A change of origin strips every supplied header, including credentials.
 

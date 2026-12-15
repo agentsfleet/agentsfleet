@@ -43,15 +43,6 @@ fn ready(inputs: Inputs<'_>) -> Result<ExecutionPolicy<'_>, Box<dyn std::error::
     Ok(assemble(inputs)?)
 }
 
-fn allow<'a>(policy: &'a ExecutionPolicy<'_>) -> Vec<&'a str> {
-    policy
-        .network_policy
-        .allow
-        .iter()
-        .map(Cow::as_ref)
-        .collect()
-}
-
 #[test]
 fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
@@ -65,7 +56,6 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     assert_eq!(policy.mintable, [] as [af_wire::policy::Mintable<'_>; 0]);
     assert!(policy.repository_binding.is_none());
     assert_eq!(policy.network_policy.http_egress, HttpEgress::Restricted);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 
@@ -118,7 +108,6 @@ fn an_approved_secret_ships_without_bypassing_restricted_egress() -> Outcome {
         policy.secrets_map,
         Some(json!({"sentry": {"token": "s", "host": "sentry.io"}}))
     );
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 
@@ -136,7 +125,6 @@ fn a_credential_approved_through_another_channel_is_withheld() -> Outcome {
 
     assert!(policy.secrets_map.is_none());
     assert_eq!(policy.mintable, [] as [af_wire::policy::Mintable<'_>; 0]);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 
@@ -171,7 +159,6 @@ fn an_approved_github_scope_binds_the_repository_and_its_api_host() -> Outcome {
     assert_eq!(binding.repositories, vec!["acme/widgets"]);
     assert!(binding.bases.is_empty());
     assert_eq!(binding.repair_branch, None);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 
@@ -227,7 +214,6 @@ fn should_admit_egress_by_three_postures_only() -> Outcome {
 
     assert_eq!(policy.network_policy.http_egress, HttpEgress::Public);
     assert!(policy.network_policy.package_manager_domains);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 
@@ -250,7 +236,6 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
 
     assert!(policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
     assert_eq!(policy.network_policy.http_egress, HttpEgress::Restricted);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     assert_eq!(policy.mcp_servers.len(), 1);
     assert_eq!(
         policy.secrets_map,
@@ -276,7 +261,6 @@ fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome 
 
     let names: Vec<&str> = policy.mintable.iter().map(|m| m.name.as_ref()).collect();
     assert_eq!(names, ["linear", "slack"]);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 
@@ -334,7 +318,6 @@ fn integration_static_secret_works_without_approval_card() -> Outcome {
         policy.secrets_map,
         Some(json!({"squirrel-stash": {"token": "acorn-secret", "host": "vault.squirrel.test"}}))
     );
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
 }
 

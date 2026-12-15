@@ -54,7 +54,7 @@ impl Fixture {
                 fleet: Uuid7::parse(&run.event.fleet_id)?,
                 workspace: ID.to_owned(),
                 limits: Limits::default(),
-                policy: BuiltUnder::allowing(&[]),
+                policy: BuiltUnder::with_network(af_wire::policy::NetworkPolicy::default()),
             },
             run,
             prepared: PreparedDurableTask {

@@ -79,14 +79,16 @@ fn should_refuse_unknown_field_on_minted_secret() {
         ))
         .is_ok_and(|url| url.contains(GITHUB))
     );
-    assert!(
-        allow(draft(
+    assert_eq!(
+        refused(draft(
             "GET",
             "https://demo-grafana.internal/",
             &github,
             None
-        ))
-        .is_ok_and(|url| url.contains(GRAFANA))
+        )),
+        Some(shown(&raise::credential_host_not_allowed(
+            "github", GRAFANA
+        )))
     );
     assert_eq!(
         refused(draft(

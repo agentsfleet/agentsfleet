@@ -54,12 +54,13 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_core::json::non_empty_str;
+use af_validate::{Sentences, nul_free};
 use af_webhook::Scheme;
 use afd_connector::Provider;
 use afd_connector::registry::{EventIngress, EventProducer, Handshake};
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State, rejection::QueryRejection};
 use axum::response::{IntoResponse as _, Response};
 use http::{HeaderMap, StatusCode};
 
@@ -141,11 +142,29 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
     })
 }
 
+/// Maximum length for an optional external provider `account_id` query hint
+/// (Jira cloud UUIDs and Zoho org IDs are well under 256 bytes).
+const MAX_ACCOUNT_ID_BYTES: usize = 256;
+const DETAIL_EVENTS_QUERY: &str = "Malformed connector events query parameters.";
+const DETAIL_EVENTS_ACCOUNT_ID: &str = "account_id must be a NUL-free string of at most 256 bytes.";
+const EVENTS_QUERY_BOUNDS: Sentences = Sentences::new(
+    &[("account_id", DETAIL_EVENTS_ACCOUNT_ID)],
+    DETAIL_EVENTS_QUERY,
+);
+
+/// Optional query parameters on `/v1/connectors/{provider}/events`.
+#[derive(Debug, Default, serde::Deserialize, garde::Validate)]
+pub(crate) struct EventsQuery {
+    #[serde(default)]
+    #[garde(inner(length(max = MAX_ACCOUNT_ID_BYTES), custom(nul_free)))]
+    pub(crate) account_id: Option<String>,
+}
+
 /// `POST /v1/connectors/{provider}/events`.
 ///
 /// # Errors
-/// `UZ-CONN-004` for a path naming no shipped connector, or one that delivers
-/// no events; and the wall's own
+/// `UZ-REQ-001` for a malformed query string, `UZ-CONN-004` for a path naming
+/// no shipped connector or one that delivers no events; and the wall's own
 /// refusals — `UZ-WH-020` for a deployment holding no signing secret for this
 /// connector, `UZ-WH-010` for a signature that did not match, `UZ-WH-011` for
 /// one outside its window.
@@ -164,11 +183,13 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
     request_body(content = serde_json::Value, description = afd_http::openapi::DELIVERY),
     params(
         afd_http::openapi::path::Provider,
+        ("account_id" = Option<String>, Query, description = "Optional provider account identifier for tenant-scoped webhook routing."),
         ("X-Slack-Signature" = String, Header, description = "Slack request signature. Slack supplies this value."),
         ("X-Slack-Request-Timestamp" = String, Header, description = "Delivery time in Unix seconds. Values outside 5 minutes are rejected."),
     ),
     responses(
         (status = 200, description = "A handshake echo, an ignored delivery with its reason, or an accepted mention with its event identifier", body = EventsAnswer<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 401, description = afd_http::openapi::UNVERIFIED),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         (status = 429, description = afd_http::openapi::TOO_MANY_REQUESTS),
@@ -179,9 +200,14 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
 pub(crate) async fn receive<D: IngressPlane>(
     State(services): State<Arc<D>>,
     Path(segment): Path<String>,
+    query: Result<Query<EventsQuery>, QueryRejection>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, Refusal> {
+    let Query(raw_query) = query.map_err(|_bad| Refusal::malformed(DETAIL_EVENTS_QUERY))?;
+    let query = garde::Unvalidated::new(raw_query)
+        .validate()
+        .map_err(|report| Refusal::malformed(EVENTS_QUERY_BOUNDS.pick(&report)))?;
     let provider = provider_of(&segment)?;
 
     // Before the hash and before the vault, so a path naming a connector with
@@ -209,7 +235,15 @@ pub(crate) async fn receive<D: IngressPlane>(
             mentioned(&*services, provider, &ingress, &proven.body).await
         }
         EventProducer::AppEvent => {
-            inbound::receive(&services, provider, scheme, &headers, body).await
+            inbound::receive(
+                &services,
+                provider,
+                scheme,
+                query.account_id.as_deref(),
+                &headers,
+                body,
+            )
+            .await
         }
     }
 }

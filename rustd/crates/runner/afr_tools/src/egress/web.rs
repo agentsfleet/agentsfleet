@@ -134,12 +134,11 @@ impl Egressed<'_, '_> {
             }
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
-        self.local_read(call_id, url, remaining).await
+        self.local_read(url, remaining).await
     }
 
     async fn local_read(
         &self,
-        call_id: &str,
         url: &str,
         remaining: Duration,
     ) -> Result<(Response, Option<String>), Refused> {
@@ -159,7 +158,7 @@ impl Egressed<'_, '_> {
         };
         let (page, origin) = timeout(
             remaining.min(transport.limits().request_timeout),
-            get_chain(tool, transport, self.run, draft, Some(call_id)),
+            get_chain(tool, transport, self.run, draft),
         )
         .await
         .map_err(|_elapsed| read_expired(tool, self.run.run_id))??;

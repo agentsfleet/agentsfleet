@@ -133,7 +133,11 @@ async fn should_refuse_redirect_before_transmission() {
             ToolErrorCode::CredentialPlacementNotAllowed,
         ),
     ] {
-        let run = RunFixture::new();
+        let mut run = RunFixture::new();
+        if expected == ToolErrorCode::HostNotAllowed {
+            run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Restricted;
+            run.policy.network_policy.package_manager_domains = true;
+        }
         let (transport, sent) = RecordingTransport::answering(move |request| {
             Ok(redirected(302, request.url(), target))
         });

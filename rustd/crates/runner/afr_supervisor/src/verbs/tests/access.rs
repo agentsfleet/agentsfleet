@@ -22,9 +22,7 @@ fn sentry() -> AccessRequest<'static> {
     AccessRequest {
         fencing_token: 0,
         call_number: None,
-        name: Some(Cow::Borrowed("sentry")),
-        host: None,
-        evidence: None,
+        name: Cow::Borrowed("sentry"),
         scope: None,
     }
 }

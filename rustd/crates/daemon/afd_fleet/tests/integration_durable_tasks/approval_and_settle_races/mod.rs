@@ -1,0 +1,186 @@
+//! Durable-task settlement and approval-continuation lane routing races.
+//!
+//! 1. An interpreted chat turn archived into `loops.done_turns` by `input_receipt`
+//!    while its owning chat run is still active must not prevent `commit_report`
+//!    from settling the run and releasing `loops.threads`.
+//! 2. Approval and question continuations raised by a durable-task turn must land
+//!    on the task lane with `durable_task_id` / `durable_task_generation` intact
+//!    and keep or wake the task `ready` — whether resolved before, after, or
+//!    concurrently with the waiting run's report commit.
+
+mod scoping_and_locks;
+mod steer_support;
+mod support;
+
+use af_wire::durable_task::DurableTaskState;
+use afd_approval::{Decision, Inbox, Resolution};
+use afd_fleet::run::Committed;
+use afd_turns::Producer;
+
+use super::{
+    decisions::stop_reports::report_turns_for, fixture::exercise,
+    race_edges::wait_for_blocked_waiter,
+};
+use support::{
+    approval_action_for_held_turn, archive_interpreted_chat_turn, archived_turn_answer,
+    chat_settlement_state, commit_succeeded_chat_report, continuation_row, hold_thread_lock,
+    raise_secret_card, release_task_blocked_gen_two, report_waiting, resolve_card,
+    start_and_bind_task_turn, task_state,
+};
+
+// Value: protects=a chat run whose source turn was already archived by
+// `input_receipt::answer::finish` still commits its report and releases
+// `loops.threads`; fails_when=`commit_report.sql` rejects the archived
+// interpreted turn, leaving `loops.runs` active and the chat lane wedged;
+// seam=`DurableTasks::accept_input` -> `Runs::commit_report` over Postgres.
+#[tokio::test]
+async fn chat_run_releases_thread_when_input_receipt_already_archived_interpreted_turn() {
+    exercise(async |case| {
+        let answer = "Task answered the interpreted turn.";
+        archive_interpreted_chat_turn(case, answer).await;
+        let committed = commit_succeeded_chat_report(case, "Chat run finished.").await;
+        assert!(
+            matches!(committed, Committed::Settled { .. }),
+            "archived interpreted turn must settle chat run, got {committed:?}"
+        );
+        assert_eq!(
+            chat_settlement_state(case).await,
+            ("reported".into(), None, None, "idle".into())
+        );
+        assert_eq!(
+            archived_turn_answer(case).await,
+            ("processed".to_owned(), Some(answer.to_owned()))
+        );
+    })
+    .await;
+}
+
+// Value: protects=answering a question/approval raised by a durable task routes
+// the continuation onto the task lane with the task's current generation and
+// wakes the blocked task back to `ready`; fails_when=the continuation lands on
+// the chat lane with `durable_task_id = NULL` or leaves `fleet.tasks` blocked;
+// seam=`RunService::report` (Waiting) -> `Inbox::resolve` over Postgres.
+#[tokio::test]
+async fn durable_task_human_approval_resumes_task_lane_and_wakes_blocked_task() {
+    exercise(async |case| {
+        let task_id = start_and_bind_task_turn(case, "human-approval-lane").await;
+        report_waiting(case, "Approve deploying branch fix?").await;
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Blocked.as_str().into(), 2, false)
+        );
+        let action_id = approval_action_for_held_turn(case).await;
+        let cont = resolve_card(
+            case,
+            action_id.as_str(),
+            Decision::Answered,
+            "human:rev",
+            "Yes.",
+        )
+        .await;
+        let (thread_id, dt_id, generation, resumes, _) = continuation_row(case, &cont).await;
+        assert_eq!(
+            (thread_id, dt_id, generation, resumes),
+            (
+                task_id.clone(),
+                Some(task_id.clone()),
+                Some(2),
+                Some(case.held.turn_id.clone()),
+            )
+        );
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Ready.as_str().into(), 2, true)
+        );
+    })
+    .await;
+}
+
+// Value: protects=a task approval resolved before the waiting run commits its
+// report (e.g. connection consent) keeps the task `ready` at its next
+// generation and advances the queued `QuestionAnswer` continuation rather than
+// stranding the task `blocked`; fails_when=`settle_missing` blocks the task or
+// leaves the continuation at a stale generation; seam=`Inbox::resolve` ->
+// `RunService::report` (Waiting) over Postgres.
+#[tokio::test]
+async fn durable_task_connection_consent_before_waiting_report_keeps_task_ready() {
+    exercise(async |case| {
+        let task_id = start_and_bind_task_turn(case, "consent-before-wait").await;
+        let action = raise_secret_card(case, "sentry").await;
+        let cont = resolve_card(
+            case,
+            action.as_str(),
+            Decision::Approved,
+            "connection:sentry",
+            "",
+        )
+        .await;
+        report_waiting(case, "").await;
+
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Ready.as_str().into(), 2, true)
+        );
+        let (thread_id, dt_id, generation, _, producer) = continuation_row(case, &cont).await;
+        assert_eq!(
+            (thread_id, dt_id, generation),
+            (task_id.clone(), Some(task_id.clone()), Some(2))
+        );
+        assert_eq!(producer, Producer::QuestionAnswer.as_str());
+        assert_eq!(report_turns_for(case, &task_id).await, Vec::new());
+    })
+    .await;
+}
+
+// Value: protects=concurrent `Inbox::resolve` overlapping a task lane lock and
+// generation bump never writes a stale `durable_task_generation` onto the
+// continuation turn; fails_when=`admit_one.sql` reads `fleet.tasks.generation`
+// unlocked before locking `loops.threads`, stranding the task `ready` at gen 2
+// with a gen 1 turn; seam=`Inbox::resolve` racing `loops.threads`/`fleet.tasks`
+// update over Postgres.
+#[tokio::test]
+async fn concurrent_resolve_during_task_transition_writes_matching_generation() {
+    exercise(async |case| {
+        let task_id = start_and_bind_task_turn(case, "concurrent-gen-bump").await;
+        let action = raise_secret_card(case, "linear").await;
+        let (mut blocker, pid) = hold_thread_lock(case, &task_id).await;
+        let inbox = Inbox::new(
+            case.held.fixtures.database.clone(),
+            case.held.fixtures.bus().clone(),
+            case.turns.clone(),
+        );
+        let fleet_str = case.scope.fleet_id.as_str().to_owned();
+        let resolve_handle = tokio::spawn(async move {
+            inbox
+                .resolve(
+                    action.as_str(),
+                    Decision::Approved,
+                    "human:race",
+                    "",
+                    Some(&fleet_str),
+                )
+                .await
+        });
+        wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
+        release_task_blocked_gen_two(&mut blocker, &task_id).await;
+
+        let Resolution::Resolved(resolved) = resolve_handle
+            .await
+            .expect("join resolve")
+            .expect("resolve ok")
+        else {
+            unreachable!("expected Resolved");
+        };
+        let cont = resolved.continuation_turn_id.expect("continuation id");
+        let (thread_id, dt_id, generation, _, _) = continuation_row(case, &cont).await;
+        assert_eq!(
+            (thread_id, dt_id, generation),
+            (task_id.clone(), Some(task_id.clone()), Some(2))
+        );
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Ready.as_str().into(), 2, true)
+        );
+    })
+    .await;
+}

@@ -3,16 +3,15 @@
 //!
 //! `allow_all` reaches every public address and `deny_all_egress` reaches
 //! nothing. `allow_list_egress` reaches the operator's registry baseline, or
-//! [`PACKAGE_MANAGER_DOMAINS`] when the operator named none, plus the hosts the
-//! fleet's `network.allow` names. Each host is resolved to its IPv4 addresses
-//! here, with the host's resolver, before the sandbox is built: the sandbox
-//! resolves nothing itself. A host the fleet names may not resolve to an
-//! address `af_core::net` blocks (loopback, private, the tailnet's shared
-//! range, link-local and the cloud metadata service, reserved), the
-//! predicate `http_request` and the daemon's endpoint check refuse by too; a
-//! registry host is the operator's to point at its own mirror, so it is not
-//! held to it. The inference endpoint is never in the set: models are called
-//! from the supervisor, outside every sandbox.
+//! [`PACKAGE_MANAGER_DOMAINS`] when the operator named none. Each host is
+//! resolved to its IPv4 addresses here, with the host's resolver, before the
+//! sandbox is built: the sandbox resolves nothing itself. Default public
+//! package hosts may not resolve to an address `af_core::net` blocks
+//! (loopback, private, the tailnet's shared range, link-local and the cloud
+//! metadata service, reserved), the predicate `http_request` and the daemon's
+//! endpoint check refuse by too; an operator-configured registry host may point
+//! at its own mirror, so it is not held to it. The inference endpoint is never
+//! in the set: models are called from the supervisor, outside every sandbox.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -20,8 +19,8 @@ use std::net::{IpAddr, Ipv4Addr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use af_egress::{Resolve, allowlist_host, unblocked};
-use af_wire::policy::{HttpEgress, NetworkPolicy as FleetNetwork, PACKAGE_MANAGER_DOMAINS};
+use af_egress::{Resolve, canonical_host, unblocked};
+use af_wire::policy::{HttpEgress, PACKAGE_MANAGER_DOMAINS};
 use af_wire::runner::{AssignedPolicy, NetworkPolicy};
 use afr_engine::{Allowlist, EgressPlan, Generation, Network, NetworkKind};
 use futures_util::future::try_join_all;
@@ -71,27 +70,19 @@ impl Egress {
         }
     }
 
-    /// The hosts an `allow_list_egress` run under `fleet` reaches, each with
-    /// who named it: the registry, then the fleet's own, each cut to its host
-    /// and named once, in the order first named. A host named by both is the
-    /// registry's.
-    pub(crate) fn hosts(&self, fleet: &FleetNetwork<'_>) -> Vec<(String, Named)> {
+    /// The hosts an `allow_list_egress` run reaches: the operator's registry
+    /// allowlist, or [`PACKAGE_MANAGER_DOMAINS`] when none was named, each cut
+    /// to its host and named once in order.
+    pub(crate) fn hosts(&self) -> Vec<(String, Named)> {
         let registry_source = if self.operator_registry {
             Named::Registry
         } else {
             Named::Fleet
         };
-        let registry = self
-            .registry
-            .iter()
-            .map(|host| (host.to_string(), registry_source));
-        let fleet_named = fleet
-            .allow
-            .iter()
-            .map(|entry| (host_of(entry).into_owned(), Named::Fleet));
         let mut seen = HashSet::new();
-        registry
-            .chain(fleet_named)
+        self.registry
+            .iter()
+            .map(|host| (host.to_string(), registry_source))
             .filter(|(host, _named)| seen.insert(host.clone()))
             .collect()
     }
@@ -105,23 +96,19 @@ impl Egress {
         }
     }
 
-    /// What a run under `fleet` reaches, resolved through `resolver`.
+    /// What a run reaches, resolved through `resolver`.
     ///
     /// # Errors
-    /// A host that does not resolve, or resolves to no IPv4 address, a host
-    /// the fleet names that resolves to a blocked address, and an allowlist
+    /// A host that does not resolve, or resolves to no IPv4 address, a default
+    /// public host that resolves to a blocked address, and an allowlist
     /// the sandbox engine will not take: each refuses the run before its
     /// sandbox is built.
-    pub(crate) async fn bind(
-        &self,
-        fleet: &FleetNetwork<'_>,
-        resolver: &dyn Resolve,
-    ) -> Result<Bound> {
+    pub(crate) async fn bind(&self, resolver: &dyn Resolve) -> Result<Bound> {
         match self.kind() {
             NetworkKind::Host => Ok(Bound::Host),
             NetworkKind::Isolated => Ok(Bound::Isolated),
             NetworkKind::Allowed => {
-                let hosts = self.hosts(fleet);
+                let hosts = self.hosts();
                 let addresses = try_join_all(
                     hosts
                         .iter()
@@ -232,14 +219,14 @@ async fn ipv4(resolver: &dyn Resolve, host: &str, named: Named) -> Result<Vec<(S
     Ok(admitted)
 }
 
-/// The host an allowlist entry names, read as `http_request` reads it
-/// ([`allowlist_host`]): a port, scheme or path dropped, an address literal
+/// The host a registry entry names, read as `http_request` reads it
+/// ([`canonical_host`]): a port, scheme or path dropped, an address literal
 /// without its brackets. The kernel set admits addresses alone, so only the
 /// host is resolved, and `[::1]:80` is resolved, and judged, as the address
 /// `::1`. An entry no host can be read from is resolved as written, and
 /// refuses the run naming it.
 fn host_of(entry: &str) -> Cow<'_, str> {
-    allowlist_host(entry).map_or(Cow::Borrowed(entry), Cow::Owned)
+    canonical_host(entry).map_or(Cow::Borrowed(entry), Cow::Owned)
 }
 
 #[cfg(test)]

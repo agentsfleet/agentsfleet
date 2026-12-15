@@ -81,9 +81,7 @@ impl Live {
         let request = AccessRequest {
             fencing_token: fence.expect("the run's fence"),
             call_number: None,
-            name: Some(Cow::Owned(name.to_owned())),
-            host: None,
-            evidence: None,
+            name: Cow::Owned(name.to_owned()),
             scope: scope.and_then(|scope| scope.as_object().cloned()),
         };
         let valid = garde::Unvalidated::new(request)
@@ -225,15 +223,12 @@ async fn grant(fixtures: &Fixtures, fleet: &Uuid7, name: &str) -> (String, Strin
         .expect("the fleet's grant")
 }
 
-/// Whether a delivered policy holds `name` in its secrets, and whether its
-/// host bypassed `network_policy.allow` (must always be `false` under 3-posture egress).
+/// Whether a delivered policy holds `name` in its secrets, and whether an
+/// unexpected `network_policy.allow` field is present (must always be `false`).
 pub(super) fn holds_sentry(payload: &Value) -> (bool, bool) {
     let secrets = payload.pointer("/policy/secrets_map");
     let held = secrets.and_then(|map| map.get(SENTRY)).is_some();
-    let allowed = payload
-        .pointer("/policy/network_policy/allow")
-        .and_then(Value::as_array)
-        .is_some_and(|allow| allow.iter().any(|host| host == SENTRY_HOST));
+    let allowed = payload.pointer("/policy/network_policy/allow").is_some();
     (held, allowed)
 }
 

@@ -30,7 +30,7 @@ use afd_turns::view::Cursor;
 use jiff_sqlx::ToSqlx as _;
 
 use crate::error::query;
-use crate::run::sql::history::{SELECT_CALLS_OF, SELECT_CALLS_OF_TURNS, SELECT_FINISHED_BEFORE};
+use crate::run::sql::history::{SELECT_CALLS_OF_TURNS, SELECT_FINISHED_BEFORE};
 
 #[path = "history_assignment.rs"]
 mod assignment;
@@ -73,19 +73,6 @@ pub trait Thread: Send + Sync + Debug {
         after_sequence: Option<i64>,
         limit: i64,
     ) -> crate::Result<Vec<FinishedTurn>>;
-
-    /// Every tool call `fleet`'s runs made for `turn`, in the order they
-    /// were made. A tool name narrows the read to that tool's records.
-    ///
-    /// # Errors
-    /// As [`Self::finished_before`].
-    async fn calls_of(
-        &self,
-        workspace: &Uuid7,
-        fleet: &Uuid7,
-        turn: &Uuid7,
-        tool: Option<&str>,
-    ) -> crate::Result<Vec<CallRow>>;
 
     /// Every tool call `fleet`'s runs made for `turns` (newest first), stopping
     /// after the first turn whose calls push the page past `max_bytes`.
@@ -152,24 +139,6 @@ impl Thread for Conversations {
             .fetch_all(&mut *connection)
             .await
             .map_err(query("read a fleet's finished turns"))
-    }
-
-    async fn calls_of(
-        &self,
-        workspace: &Uuid7,
-        fleet: &Uuid7,
-        turn: &Uuid7,
-        tool: Option<&str>,
-    ) -> crate::Result<Vec<CallRow>> {
-        let mut connection = self.database.acquire().await?;
-        sqlx::query_as(SELECT_CALLS_OF)
-            .bind(workspace)
-            .bind(fleet)
-            .bind(turn)
-            .bind(tool)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query("read a fleet's earlier tool calls"))
     }
 
     async fn calls_of_turns(

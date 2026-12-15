@@ -289,7 +289,7 @@ async fn insert(
         .bind(name)
         .bind(ACTIVE)
         .bind(model)
-        .bind(af_fleet_runtime::config::HttpEgress::Restricted.as_str())
+        .bind(af_fleet_runtime::config::HttpEgress::Public.as_str())
         .bind(false)
         .bind(INITIAL_VERSION)
         .bind(af_core::lane::lane_type::CHAT)

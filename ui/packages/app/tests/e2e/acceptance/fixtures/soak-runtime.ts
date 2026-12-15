@@ -6,7 +6,7 @@ import { type ApiClient } from "./api-client";
 import { PINNED_CATEGORY } from "@/lib/api/fleet-client";
 import { runtimeHistory, threadPage, type SoakTurn } from "./soak-history";
 import { SOAK, pinMessage, runtimeMessage } from "./soak-scenario";
-import { expandIfFolded, renderedReplyText, visibleReply } from "./soak-visible";
+import { expandIfFolded, normalizePinnedQuoteVariance, renderedReplyText, visibleReply } from "./soak-visible";
 import { MAX_CONSECUTIVE_FAILURES, captureFailure, classify, outageLedger, outageWatch, pendingRequests } from "./soak-outage";
 
 const TERMINAL = /^(processed|fleet_error|gate_blocked)$/;
@@ -93,7 +93,7 @@ export class SoakRuntime {
     await this.send(pinMessage(rule));
   }
 
-  /** Every rule pinned so far is one of the fleet's own `core` entries, byte for byte. */
+  /** Every rule pinned so far is present in the fleet's `core` entries (normalizing only typographic double quotes). */
   async assertPinned(rules: readonly string[]): Promise<void> {
     const pinned: string[] = [];
     let cursor: string | null = null;
@@ -106,7 +106,10 @@ export class SoakRuntime {
       cursor = result.next_cursor;
       if (!cursor) break;
     }
-    for (const rule of rules) expect(pinned.some(content => content.includes(rule)), `the fleet pinned ${rule}`).toBe(true);
+    for (const rule of rules) {
+      const target = normalizePinnedQuoteVariance(rule);
+      expect(pinned.some(content => normalizePinnedQuoteVariance(content).includes(target)), `the fleet pinned ${rule}`).toBe(true);
+    }
   }
 
   private question(name: string): string {
@@ -142,11 +145,14 @@ export class SoakRuntime {
     if (!saved || !responseText) {
       throw new Error(`runtime turn ${receipt.turn_id} settled without response_text`);
     }
-    const reply = this.page.locator(`[data-message-id="${receipt.turn_id}${REPLY_ID_SUFFIX}"] [data-role="assistant"]`);
+    const message = this.page.locator(`[data-message-id="${receipt.turn_id}${REPLY_ID_SUFFIX}"]`);
+    const reply = message.locator('[data-role="assistant"]');
     await expect(reply).toBeVisible({timeout: SOAK.turnTimeoutMs});
-    await expandIfFolded(this.page.locator(`[data-message-id="${receipt.turn_id}${REPLY_ID_SUFFIX}"]`));
     const expectedText = await visibleReply(this.page, responseText);
-    await expect.poll(() => renderedReplyText(reply), {timeout: SOAK.turnTimeoutMs}).toContain(expectedText);
+    await expect.poll(async () => {
+      await expandIfFolded(message);
+      return renderedReplyText(reply);
+    }, {timeout: SOAK.turnTimeoutMs}).toContain(expectedText);
     await expect(reply.getByRole("button", {name: "Copy reply", exact: true})).toBeVisible();
     this.turns.push({id: saved.turn_id, request, answer: responseText});
   }

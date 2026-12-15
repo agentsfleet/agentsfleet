@@ -33,23 +33,22 @@ fn test_the_published_stage_chunk_threshold_is_a_unit_fraction() {
 // fails_when=an omitted setting widens access or a misspelled mode is accepted.
 #[test]
 fn http_destination_scope_defaults_and_round_trips() {
-    let payload = serde_json::json!({"allow":[]});
+    let payload = serde_json::json!({});
     let encoded = payload.to_string();
-    let restricted: NetworkPolicy<'_> = serde_json::from_str(&encoded).expect("bare payload");
+    let restricted: NetworkPolicy = serde_json::from_str(&encoded).expect("bare payload");
     assert_eq!(restricted.http_egress, HttpEgress::Restricted);
     assert!(!restricted.package_manager_domains);
     for mode in [HttpEgress::Restricted, HttpEgress::Public] {
-        let payload = serde_json::json!({"allow":[],
-            "http_egress":mode,"package_manager_domains":true});
+        let payload = serde_json::json!({"http_egress":mode,"package_manager_domains":true});
         let encoded = payload.to_string();
-        let policy: NetworkPolicy<'_> = serde_json::from_str(&encoded).expect("HTTP policy");
+        let policy: NetworkPolicy = serde_json::from_str(&encoded).expect("HTTP policy");
         assert_eq!(policy.http_egress, mode);
         assert!(policy.package_manager_domains);
         assert_eq!(serde_json::to_value(policy).expect("round trip"), payload);
     }
-    let invalid = serde_json::json!({"allow":[],"http_egress":"unknown"});
+    let invalid = serde_json::json!({"http_egress":"unknown"});
     let encoded = invalid.to_string();
-    let error = serde_json::from_str::<NetworkPolicy<'_>>(&encoded).expect_err("unknown mode");
+    let error = serde_json::from_str::<NetworkPolicy>(&encoded).expect_err("unknown mode");
     assert_eq!(error.classify(), serde_json::error::Category::Data);
     assert_eq!(error.line(), 1);
     assert_eq!(

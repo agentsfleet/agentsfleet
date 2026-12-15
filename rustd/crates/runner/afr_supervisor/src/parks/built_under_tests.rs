@@ -66,10 +66,9 @@ fn the_same_policy_files_the_same_key() {
 
 #[test]
 fn a_change_to_any_network_field_files_another_key() {
-    let changes: [Change; 3] = [
+    let changes: [Change; 2] = [
         |policy| policy.network_policy.http_egress = af_wire::policy::HttpEgress::Public,
         |policy| policy.network_policy.package_manager_domains = true,
-        |policy| policy.network_policy.allow.push(Cow::Borrowed(HOST)),
     ];
 
     for (index, change) in changes.into_iter().enumerate() {

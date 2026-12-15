@@ -1,5 +1,5 @@
 WITH locked AS MATERIALIZED (
-    SELECT t.id AS durable_task_id, t.fleet_id, t.workspace_id, t.title,
+    SELECT t.id AS durable_task_id, t.fleet_id, t.workspace_id, t.title, l.turn_id,
            t.reply->>'provider' AS reply_provider, t.reply->>'address' AS reply_address,
            t.status, t.generation, t.stop_generation,
            l.durable_task_generation, l.durable_task_stop_generation,
@@ -11,7 +11,7 @@ WITH locked AS MATERIALIZED (
     WHERE l.id = $1 AND l.runner_id = $2
     FOR UPDATE OF t
 )
-SELECT locked.durable_task_id, locked.fleet_id, locked.workspace_id, locked.title,
+SELECT locked.durable_task_id, locked.fleet_id, locked.workspace_id, locked.title, locked.turn_id,
        locked.reply_provider, locked.reply_address, locked.status, locked.generation, locked.stop_generation,
        locked.durable_task_generation, locked.durable_task_stop_generation,
        locked.goal_digest, locked.covered_input_sequence, locked.input_sequence, locked.effect_cursor, locked.confirmed_effect_watermark,

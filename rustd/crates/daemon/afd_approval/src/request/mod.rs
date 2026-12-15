@@ -84,8 +84,6 @@ pub enum GrantKind {
     Secret,
     /// A connected integration whose token is minted per run.
     Integration,
-    /// Permission for web tools to reach a named host.
-    Host,
 }
 
 impl GrantKind {
@@ -95,19 +93,12 @@ impl GrantKind {
         match self {
             Self::Secret => grant_type::SECRET,
             Self::Integration => grant_type::INTEGRATION,
-            Self::Host => grant_type::HOST,
         }
     }
 
     /// The card's headline and blast radius for `name`.
     fn card(self, name: &str) -> (String, String) {
         match self {
-            Self::Host => (
-                format!("reach {name}"),
-                format!(
-                    "web tools on this fleet may reach {name} until a person revokes the grant"
-                ),
-            ),
             Self::Secret => (
                 format!("use the workspace secret {name}"),
                 format!("every run of this fleet holds {name}, until a person revokes the grant"),
@@ -122,7 +113,7 @@ impl GrantKind {
     }
 }
 
-/// One host or credential a fleet asks a person to approve.
+/// One credential a fleet asks a person to approve.
 #[derive(Debug, Clone, Copy)]
 pub struct Wanted<'a> {
     /// The vault key or the integration's name — `sentry`, `github` — which is
@@ -134,8 +125,6 @@ pub struct Wanted<'a> {
     /// `af_fleet_runtime::config::RepositoryBinding::recorded` writes, or
     /// `None` for a name that takes no scope.
     pub scope: Option<&'a str>,
-    /// Redirect observed by the requesting runner, when this host request followed a refusal.
-    pub redirect: Option<&'a af_wire::access_verb::RedirectEvidence>,
     /// The turn whose run asked: the card carries it, and its answer resumes it.
     pub turn: &'a Uuid7,
     /// The fenced run and call number that raised this card, when supplied.
@@ -162,9 +151,6 @@ impl Wanted<'_> {
             (EVIDENCE_KIND.to_owned(), self.kind.as_str().into()),
             (EVIDENCE_SCOPE.to_owned(), scope.unwrap_or_default()),
         ]);
-        if let Some(redirect) = self.redirect {
-            evidence.insert("redirect".to_owned(), serde_json::json!(redirect));
-        }
         if let Some((run, number)) = self.call {
             evidence.insert("run_id".to_owned(), run.as_str().into());
             evidence.insert("call_number".to_owned(), number.into());

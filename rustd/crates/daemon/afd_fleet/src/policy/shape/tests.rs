@@ -1,7 +1,5 @@
 //! What a fleet's toggles and approved grants become on the wire.
 
-use std::borrow::Cow;
-
 use af_fleet_runtime::config::{HttpEgress as Stored, RepositoryBinding as Approved};
 use af_wire::policy::{HttpEgress, RepositoryAccess};
 
@@ -9,21 +7,16 @@ use super::{Network, network, wire_binding};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
-fn allow<'a>(policy: &'a af_wire::policy::NetworkPolicy<'_>) -> Vec<&'a str> {
-    policy.allow.iter().map(Cow::as_ref).collect()
-}
-
 #[test]
 fn restricted_fleet_blocks_all_public_hosts_and_packages() {
     let policy = network(Network::default());
 
-    assert_eq!(allow(&policy), [] as [&str; 0]);
     assert_eq!(policy.http_egress, HttpEgress::Restricted);
     assert!(!policy.package_manager_domains);
 }
 
 #[test]
-fn packages_posture_keeps_restricted_and_empty_per_host_allow() {
+fn packages_posture_keeps_restricted_and_enables_packages() {
     let policy = network(Network {
         http_egress: Stored::Restricted,
         package_domains: true,
@@ -31,7 +24,6 @@ fn packages_posture_keeps_restricted_and_empty_per_host_allow() {
 
     assert_eq!(policy.http_egress, HttpEgress::Restricted);
     assert!(policy.package_manager_domains);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
 }
 
 #[test]
@@ -43,7 +35,6 @@ fn allow_all_posture_opens_public_egress() {
 
     assert_eq!(policy.http_egress, HttpEgress::Public);
     assert!(!policy.package_manager_domains);
-    assert_eq!(allow(&policy), [] as [&str; 0]);
 }
 
 #[test]

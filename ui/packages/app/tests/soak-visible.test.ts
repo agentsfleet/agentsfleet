@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { CodeHeader } from "@/components/assistant-ui/CodeHeader";
 import {
   type EvaluableNode,
+  normalizePinnedQuoteVariance,
   normalizeVisibleText,
   renderedReplyText,
 } from "./e2e/acceptance/fixtures/soak-visible";
@@ -68,5 +69,13 @@ describe("soak-visible helpers", () => {
     const text = await renderedReplyText(stubLocator(multiHost));
     expect(text).toBe("echo café printf naïve");
     expect(multiHost.querySelectorAll('[data-code-header="true"]')).toHaveLength(2);
+  });
+
+  it("normalizes curly double quotes without relaxing non-ASCII characters in pinned rules", () => {
+    const rule = "Keep names such as Zoë, Søren, François and Łukasz spelled exactly, and write units as “ms”, “µs” and “°C”.";
+    const asciiQuotes = 'Keep names such as Zoë, Søren, François and Łukasz spelled exactly, and write units as "ms", "µs" and "°C".';
+    const corruptedDiacritic = 'Keep names such as Zoe, Soren, Francois and Lukasz spelled exactly, and write units as "ms", "µs" and "°C".';
+    expect(normalizePinnedQuoteVariance(asciiQuotes)).toBe(normalizePinnedQuoteVariance(rule));
+    expect(normalizePinnedQuoteVariance(corruptedDiacritic)).not.toBe(normalizePinnedQuoteVariance(rule));
   });
 });
