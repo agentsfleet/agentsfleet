@@ -26,13 +26,18 @@ pub const SMALL_MEMORY: u64 = 256 * 1024 * 1024;
 /// Starts `sleep 600` in a session of its own, so only the sandbox's own
 /// mechanism can end it, keeps its identifier in the workspace's
 /// `.background`, where a later command finds it on whatever the sandbox
-/// kept, and prints `started` once it
-/// leads that session: the guest agent ends what is left in a command's group as
-/// its shell exits, and `setsid` is in that group until it has made its own.
-pub(super) const START_BACKGROUND: &str = "setsid sleep 600 >/dev/null 2>&1 </dev/null & \
-     pid=$!; echo $pid > .background; tries=0; \
-     until [ \"$(cut -d' ' -f6 /proc/$pid/stat 2>/dev/null)\" = \"$pid\" ] || [ \"$tries\" -ge 3000 ]; \
-     do sleep 0.01; tries=$((tries + 1)); done; echo started";
+/// kept, and prints `started` once it leads that session: the guest agent ends
+/// what is left in a command's group as its shell exits.
+///
+/// The process records its own identifier from inside the new session, so the
+/// file names the session's leader whether or not `setsid` forked to make it;
+/// `$!` would name the `setsid` that may have exited, and a wait on it could
+/// outlast the command's deadline. `spawned` is printed before the wait, so a
+/// start that never reports `started` shows whether its output arrived at all.
+pub(super) const START_BACKGROUND: &str = "echo spawned; rm -f .background; \
+     setsid sh -c 'echo $$ > .background; exec sleep 600' >/dev/null 2>&1 </dev/null & \
+     until [ -s .background ] && kill -0 \"$(cat .background)\" 2>/dev/null; \
+     do sleep 0.02; done; echo started";
 /// What [`START_BACKGROUND`] prints once its process runs.
 pub(super) const STARTED: &str = "started";
 /// Prints `alive` while the process [`START_BACKGROUND`] started still runs,
@@ -188,13 +193,16 @@ pub(super) async fn start_background(sandbox: &dyn Sandbox) -> Result<Process, F
                 ProcessEvent::Ended { .. } => break,
             }
         }
-        let started = String::from_utf8_lossy(&output).trim().to_owned();
+        let printed = String::from_utf8_lossy(&output).trim().to_owned();
         expect(
-            started == STARTED,
-            format!("the background process starts, got {started:?}"),
+            printed.lines().any(|line| line.trim() == STARTED),
+            format!("the background process starts, got {printed:?}"),
         )
     })
     .await;
-    ready.map_err(|_elapsed| Failed::from("the command hung"))??;
+    ready.map_err(|_elapsed| {
+        let printed = String::from_utf8_lossy(&output).trim().to_owned();
+        Failed::from(format!("the command hung, having printed {printed:?}"))
+    })??;
     Ok(process)
 }
