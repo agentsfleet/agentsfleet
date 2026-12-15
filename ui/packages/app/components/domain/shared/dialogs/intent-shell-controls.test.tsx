@@ -33,9 +33,11 @@ it("expands and collapses navigation without replacing the draft", async () => {
   expect((draft as HTMLInputElement).value).toBe("Keep my draft");
 });
 
-it("links home without a workspace and shows the unframed theme-colored mark", () => {
+it("links home without a workspace and keeps the collapsed mark in its brand color", () => {
   render(<ShellControls workspaceId={null} collapsed />);
   const home = screen.getByRole("link", {name: "agentsfleet home"});
   expect(home.getAttribute("href")).toBe("/");
-  expect(home.querySelector("svg")?.classList.contains("text-primary")).toBe(true);
+  const mark = home.querySelector('[data-brand-mark="signal"]');
+  expect(mark?.classList.contains("text-brand-ray")).toBe(true);
+  expect(mark?.classList.contains("text-primary")).toBe(false);
 });
