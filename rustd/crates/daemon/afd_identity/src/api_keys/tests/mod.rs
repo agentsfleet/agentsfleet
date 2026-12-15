@@ -254,6 +254,34 @@ async fn verify_rejects_revoked_and_deleted_keys_when_verify_edge_is_stale() {
     task.abort();
 }
 
+fn confirm_fail_cases(
+    id: &str,
+    name: &str,
+    subject: &str,
+) -> [(u16, String, ApiKeyVerifyError); 4] {
+    let expired = format!(
+        r#"{{"id":"{id}","name":"{name}","subject":"{subject}","revoked":false,"expired":true,"created_at":1700000000000}}"#,
+    );
+    [
+        (
+            503,
+            r#"{"errors":[]}"#.to_owned(),
+            ApiKeyVerifyError::Unavailable,
+        ),
+        (
+            200,
+            live_verify_reply(id, name, "user_other"),
+            ApiKeyVerifyError::Invalid,
+        ),
+        (
+            200,
+            live_verify_reply("ak_other", name, subject),
+            ApiKeyVerifyError::Invalid,
+        ),
+        (200, expired, ApiKeyVerifyError::Expired),
+    ]
+}
+
 #[tokio::test]
 async fn verify_fails_closed_when_live_confirmation_errors_or_mismatches() {
     let state = Arc::new(FakeClerkState::default());
@@ -264,39 +292,15 @@ async fn verify_fails_closed_when_live_confirmation_errors_or_mismatches() {
     let created = client.create(&subject, "edge-fail").await.expect("create");
     let presented = Presented::new(created.secret.expose()).expect("presented");
     let stale_reply = live_verify_reply(&created.id, &created.name, subject.as_str());
-    let expired_reply = format!(
-        r#"{{"id":"{}","name":"{}","subject":"{}","revoked":false,"expired":true,"created_at":1700000000000}}"#,
-        created.id, created.name, subject
-    );
-    let cases = [
-        (
-            503,
-            r#"{"errors":[]}"#.to_owned(),
-            ApiKeyVerifyError::Unavailable,
-        ),
-        (
-            200,
-            live_verify_reply(&created.id, &created.name, "user_other"),
-            ApiKeyVerifyError::Invalid,
-        ),
-        (
-            200,
-            live_verify_reply("ak_other", &created.name, subject.as_str()),
-            ApiKeyVerifyError::Invalid,
-        ),
-        (200, expired_reply, ApiKeyVerifyError::Expired),
-    ];
-    for (status, body, expected) in cases {
+    for (status, body, expected) in confirm_fail_cases(&created.id, &created.name, subject.as_str())
+    {
         state
             .scripted_responses
             .lock()
             .expect("lock")
             .extend([(200, stale_reply.clone()), (status, body)]);
         assert_eq!(
-            client
-                .verify_api_key(&presented)
-                .await
-                .expect_err("must fail closed"),
+            client.verify_api_key(&presented).await.expect_err("fail"),
             expected
         );
     }

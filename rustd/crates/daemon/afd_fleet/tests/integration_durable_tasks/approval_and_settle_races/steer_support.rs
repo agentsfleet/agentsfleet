@@ -12,14 +12,20 @@ use sqlx::pool::PoolConnection;
 
 use super::super::{fixture::Case, task_tools::valid};
 
-pub(super) async fn set_task_blocked_at_generation(case: &Case, task_id: &Uuid7, generation: i64) {
+pub(super) async fn set_task_status_at_generation(
+    case: &Case,
+    task_id: &Uuid7,
+    status: af_wire::durable_task::DurableTaskState,
+    generation: i64,
+) {
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
-    sqlx::query("UPDATE fleet.tasks SET status = 'blocked', generation = $2 WHERE id = $1")
+    sqlx::query("UPDATE fleet.tasks SET status = $2, generation = $3 WHERE id = $1")
         .bind(task_id)
+        .bind(status.as_str())
         .bind(generation)
         .execute(&mut *db)
         .await
-        .expect("advance task generation");
+        .expect("advance task status and generation");
     sqlx::query(
         "UPDATE loops.threads SET active_run_id = NULL, active_connection_id = NULL, \
          run_expires_at = now() - interval '1 second', ready_at = NULL WHERE id = $1",
@@ -131,7 +137,7 @@ pub(super) async fn seed_queued_question_answer(
             actor, kind, status, request_json, resumes_turn_id, \
             durable_task_id, durable_task_generation, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, repeat('b', 64), 'continuation:seed', \
-            'continuation', 'queued', '{}'::jsonb, $7, $2, $8, now(), now())",
+            $9, $10, '{}'::jsonb, $7, $2, $8, now(), now())",
     )
     .bind(&id)
     .bind(task_id)
@@ -141,6 +147,8 @@ pub(super) async fn seed_queued_question_answer(
     .bind(id.as_str())
     .bind(resumes_turn_id)
     .bind(generation)
+    .bind(af_wire::turn::TurnKind::Continuation.as_str())
+    .bind(af_core::turn::status::QUEUED)
     .execute(&mut *db)
     .await
     .expect("seed queued question answer");

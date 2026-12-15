@@ -12,7 +12,7 @@ use super::super::{
 };
 use super::steer_support::{
     answered_receipt_input, assert_thread_unlocked_nowait, bind_task_run_with_idle_chat_lane,
-    seed_queued_question_answer, seed_steered_chat_item, set_task_blocked_at_generation,
+    seed_queued_question_answer, seed_steered_chat_item, set_task_status_at_generation,
     steer_input,
 };
 use super::support::{
@@ -30,7 +30,7 @@ async fn stale_approval_from_earlier_generation_does_not_wake_or_hijack_newer_wa
     exercise(async |case| {
         let task_id = start_and_bind_task_turn(case, "stale-card-guard").await;
         let stale_action = raise_secret_card(case, "jira").await;
-        set_task_blocked_at_generation(case, &task_id, 4).await;
+        set_task_status_at_generation(case, &task_id, DurableTaskState::Blocked, 4).await;
 
         let cont = resolve_card(
             case,
@@ -48,6 +48,27 @@ async fn stale_approval_from_earlier_generation_does_not_wake_or_hijack_newer_wa
         assert_eq!(
             task_state(case, &task_id).await,
             (DurableTaskState::Blocked.as_str().into(), 4, false)
+        );
+    })
+    .await;
+}
+
+// Value: protects=resolving a generation-1 approval card after an operator
+// paused the task at generation 2 keeps the task `paused` and leaves
+// `loops.threads.ready_at` unset; fails_when=`admit_one.sql`'s `ready_lane`
+// omits `et.status IN ($21, $22)`; seam=`Inbox::resolve` -> `admit_one.sql`
+// over Postgres.
+#[tokio::test]
+async fn paused_task_approval_resolution_leaves_task_paused_and_lane_unarmed() {
+    exercise(async |case| {
+        let task_id = start_and_bind_task_turn(case, "paused-card-guard").await;
+        let action = raise_secret_card(case, "jira").await;
+        set_task_status_at_generation(case, &task_id, DurableTaskState::Paused, 2).await;
+
+        let _cont = resolve_card(case, action.as_str(), Decision::Approved, "human:late", "").await;
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Paused.as_str().into(), 2, false)
         );
     })
     .await;
