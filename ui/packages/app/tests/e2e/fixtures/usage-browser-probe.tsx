@@ -1,4 +1,4 @@
-import {Suspense, useEffect, useState} from "react";
+import {useEffect, useState} from "react";
 import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
 import {PathnameContext, SearchParamsContext} from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {TooltipProvider, UnavailableState} from "@agentsfleet/design-system";
@@ -11,7 +11,7 @@ import {modelLabelsOf} from "@/lib/model-labels";
 import {BILLING_CATALOGUE} from "@/tests/helpers/billing-report";
 import {OWN_ACCOUNT} from "@/tests/helpers/workspace-fixtures";
 import {WORKSPACE} from "@/tests/helpers/fleet-fixtures";
-import {RouteLoading} from "@/components/layout/RouteLoading";
+import DashboardLoading from "@/app/(dashboard)/loading";
 
 /** Real report decoder, loader and presentation; browser tests supply HTTP responses and the layout's labels come from the fixture catalogue. */
 const LABELS = modelLabelsOf(BILLING_CATALOGUE.models);
@@ -32,12 +32,11 @@ export function UsageBrowserFixture() {
     push(url: string) {setQuery(new URL(url, location.origin).searchParams);}, replace() {}, async prefetch() {}};
   const workspaces = [{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}];
   return <AppRouterContext value={router}><PathnameContext value="/settings/billing"><SearchParamsContext value={query}><TooltipProvider>
-    <ShellFrame workspaces={workspaces}><ModelLabelsProvider labels={LABELS} pending={pendingLabels}><UsageLayout>
-      <Suspense fallback={<RouteLoading />}>
-      {loaded === null ? <RouteLoading /> : loaded.ok
+    <ShellFrame workspaces={workspaces}><ModelLabelsProvider labels={LABELS} pending={pendingLabels}>
+      {loaded === null ? <DashboardLoading /> : <UsageLayout>{loaded.ok
         ? <BillingReportView report={loaded.report} />
         : <UnavailableState title="Billing report unavailable" description="The simulated report request failed." />}
-      </Suspense>
-    </UsageLayout></ModelLabelsProvider></ShellFrame>
+      </UsageLayout>}
+    </ModelLabelsProvider></ShellFrame>
   </TooltipProvider></SearchParamsContext></PathnameContext></AppRouterContext>;
 }

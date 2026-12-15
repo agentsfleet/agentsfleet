@@ -1,0 +1,100 @@
+/* Account scenery follows the approved sign-in and sign-up views in human_app.html. */
+[data-surface="auth"] > header {
+  position: absolute;
+  z-index: 1;
+  padding: 26px 4%;
+  font-size: 17px;
+}
+.guffy-account {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1.34fr) minmax(340px, 1fr);
+  align-items: center;
+  padding: 80px max(4%, (100% - 1280px)/2) 52px;
+}
+.guffy-hello { text-align: center; min-width: 0; }
+.guffy-hello .watch-sky[data-variant="account"] { width: 114%; margin-inline: -7%; height: clamp(260px, 38dvh, 420px); }
+.guffy-hello .flight { width: min(37%, 30dvh, 300px); height: auto; top: 6%; }
+/* Fade the scenery alone. Guffy stays sharp all the way through the approach. */
+.guffy-hello .watch-sky .horizon {
+  mask-image: radial-gradient(ellipse 50% 50%, black 40%, #000c 63%, #0004 84%, transparent 100%);
+  background: radial-gradient(ellipse at 55% 60%, var(--haze), transparent 48%),
+              linear-gradient(var(--sky) 6%, var(--twilight) 41%, var(--haze) 72%);
+}
+.guffy-hello .moon { left: 25%; top: 24%; width: 6.5%; }
+.guffy-hello .watch-sky::before {
+  content: ""; position: absolute; top: 84%; width: 23%; height: 6%;
+  background: radial-gradient(ellipse, #040f2299, transparent 70%);
+}
+.guffy-account[data-arrival="first"] .watch-sky {
+  --sky: #322651; --twilight: #816196; --haze: #ffc191; --far: #996e8c;
+  --ridge: #655682; --mid: #403e65; --snow: #ffe1bc; --pine: #262d4b;
+}
+[data-theme=light] .guffy-account[data-arrival="first"] .watch-sky {
+  --sky: #dbdafa; --twilight: #ffdcc5; --haze: #ffedc9; --far: #d7acaa;
+  --ridge: #b698b1; --mid: #937d9b; --pine: #715e83;
+}
+.guffy-account[data-arrival="first"] .moon { background: #fff1cc; box-shadow: 0 0 42px 14px #ffcb8866; }
+.guffy-hello h1 { position: relative; margin: -4px 0 0; font-size: clamp(28px, 3vw, 42px); line-height: 1.25; letter-spacing: -.055em; }
+.guffy-hello p { margin: 8px auto 0; padding-inline: var(--sp-2xl); max-width: 42ch; font-size: 16px;
+  line-height: 1.6; text-wrap: balance; color: var(--text-muted); }
+.guffy-hello .flight-replay { display: none; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .guffy-hello .flight-replay { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px;
+    min-height: 40px; color: var(--pulse); padding-inline: 12px; margin-top: 12px; font-size: 13px; }
+  .guffy-hello .flight-art { animation-name: return-flight; transform-origin: 50% 82%; }
+  .guffy-account[data-arrival="first"] .flight-art { animation-name: first-flight; }
+  .guffy-hello .watch-sky::before { animation: touchdown 3.6s ease-in-out both; }
+  .guffy-hello .horizon::before {
+    content: ""; position: absolute; top: 23%; left: 65%; height: 2px; width: 13%;
+    background: linear-gradient(90deg, white, transparent); border-radius: 50%;
+    animation: shooting-star 1.2s .15s ease-out both;
+  }
+  .guffy-hello .horizon svg { animation: approach 3.6s ease-out both; }
+}
+@keyframes shooting-star {
+  from { transform: translate(50%, -16px) rotate(-19deg) scaleX(.1); opacity: 0; }
+  32% { opacity: 1; }
+  to { transform: translate(-180%, 52px) rotate(-19deg); opacity: 0; }
+}
+@keyframes approach { from { transform: scale(.94) translateY(3%); } }
+@keyframes touchdown {
+  0%, 36% { opacity: 0; transform: scale(.25); }
+  79% { opacity: .55; transform: scale(.78); }
+  89% { opacity: 1; transform: scale(1.08); }
+  96% { transform: scale(.96); }
+}
+@keyframes return-flight {
+  0% { transform: translate(90%,-56%) rotate(12deg) scale(.46); opacity: 0; }
+  13% { opacity: 1; }
+  43% { transform: translate(-16%,-13%) rotate(-9deg) scale(.93); }
+  68% { transform: translate(4%,-17%) rotate(4deg); }
+  89% { transform: translateY(1%) scale(1.02,.96); }
+  95% { transform: translateY(-2%); }
+  100% { transform: none; }
+}
+@keyframes first-flight {
+  0% { transform: translate(-92%,-8%) rotate(-14deg) scale(.4); opacity: 0; }
+  14% { opacity: 1; }
+  30% { transform: translate(-38%,-50%) rotate(6deg) scale(.78); }
+  59% { transform: translate(13%,-15%) rotate(10deg); }
+  74% { transform: translate(-3%,-18%) rotate(-4deg); }
+  89% { transform: translateY(1%) scale(1.03,.95); }
+  95% { transform: translateY(-3%); }
+  100% { transform: none; }
+}
+.guffy-form { display: grid; place-items: center; min-width: 0; padding: 0 4%; position: relative; }
+@media (max-width: 800px) {
+  .guffy-account { display: block; padding: 44px 0 22px; }
+  [data-surface="auth"] > header { padding: 12px 5%; font-size: 16px; }
+  .guffy-hello .watch-sky[data-variant="account"] { height: clamp(164px, 25dvh, 280px); }
+  .guffy-hello .flight { width: min(41%, 20dvh); }
+  .guffy-hello h1 { font-size: 26px; margin-top: -6px; }
+  .guffy-hello p { margin-top: 6px; font-size: 15px; }
+  .guffy-hello .flight-replay { margin-top: 2px; min-height: 44px; }
+  .guffy-form { padding: 12px 5%; }
+}
+@media (min-width: 801px) and (max-height: 680px) {
+  .guffy-hello { padding-bottom: var(--sp-3xl); }
+  .guffy-hello .watch-sky[data-variant="account"] { height: 320px; }
+}

@@ -1,18 +1,24 @@
-import { PageTitle, WatchSky } from "@agentsfleet/design-system";
+"use client";
 
-type Props = { title: string; description: string; children: React.ReactNode };
+import { useState, type ReactNode } from "react";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/ssr";
+import { Button, PageTitle, WatchSky } from "@agentsfleet/design-system";
 
-export function AccountPanel({ title, description, children }: Props) {
+type Props = { arrival: "first" | "return"; title: string; description: string; children: ReactNode };
+
+export function AccountPanel({ arrival, title, description, children }: Props) {
+  const [flight, setFlight] = useState(0);
   return (
-    <div className="mx-auto grid w-full max-w-content flex-1 content-center items-center gap-xl px-lg pb-3xl lg:grid-cols-2 lg:gap-5xl lg:px-3xl">
-      <div className="flex flex-col items-center text-center">
-        <WatchSky variant="account" />
-        <div className="max-w-narrow space-y-sm lg:space-y-md">
-          <PageTitle>{title}</PageTitle>
-          <p className="text-body text-muted-foreground lg:text-body-lg">{description}</p>
-        </div>
+    <div className="guffy-account" data-arrival={arrival}>
+      <div className="guffy-hello">
+        <WatchSky key={flight} variant="account" />
+        <PageTitle>{title}</PageTitle>
+        <p>{description}</p>
+        <Button variant="ghost" size="compact" className="flight-replay" onClick={() => setFlight(value => value + 1)}>
+          <ArrowClockwiseIcon size={16} aria-hidden="true" />Replay flight
+        </Button>
       </div>
-      <div className="flex min-w-0 flex-col items-center justify-center">{children}</div>
+      <div className="guffy-form">{children}</div>
     </div>
   );
 }

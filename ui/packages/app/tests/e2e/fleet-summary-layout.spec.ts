@@ -30,13 +30,23 @@ test("a pending approval links back to chat without duplicating its controls", a
   const pending = page.getByRole("region", {name: "Needs a response"});
   await expect(pending.getByRole("link", {name: "Review in chat"})).toHaveAttribute("href", "#fleet-approvals");
   await expect(pending.getByRole("button")).toHaveCount(0);
-  await expect(pending.locator(".watch-sky")).toBeVisible();
-  const bounds = await pending.evaluate(node => {
-    const card = node.closest("aside")!.getBoundingClientRect();
+  const summary = page.getByRole("complementary", {name: "Summary", exact: true});
+  await expect(summary.locator(".watch-sky")).toHaveCount(1);
+  await expect(summary.locator(".watch-title")).toHaveText("Summary");
+  const bounds = await summary.evaluate(node => {
+    const card = node.getBoundingClientRect();
     const sky = node.querySelector(".watch-sky")!.getBoundingClientRect();
     return [sky.top - card.top, card.right - sky.right];
   });
   expect(bounds).toEqual([1, 1]);
+  if (info.project.name === "mobile-chromium") {
+    const viewport = page.locator(".fleet-thread-viewport");
+    await page.getByRole("button", {name: "Summary", exact: true}).click();
+    await expect(summary.locator(".watch-sky")).toBeInViewport();
+    await summary.getByRole("button", {name: "Back to chat"}).click();
+    await expect(page.locator(".fleet-thread-log")).toBeFocused();
+    await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  }
   await pending.scrollIntoViewIfNeeded();
   await page.screenshot({path: info.outputPath("pending.png"), animations: "disabled", scale: "css"});
 });

@@ -5,6 +5,7 @@ import { AuthFormLoading } from "@/app/(auth)/AuthFormLoading";
 export default function SignInPage() {
   return (
     <AccountPanel
+      arrival="return"
       title="Welcome back."
       description="See what your agents did while you were away."
     >

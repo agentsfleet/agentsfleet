@@ -100,25 +100,7 @@ test("the Linkwarden destinations stay in the fleet navigation and survive histo
   };
   await expect(links.locator("a")).toHaveText([
     "With a restore check", "With review evidence", "With tool examples", "With a model retry", "With MCP tools",
-    "Linkwarden · PR #41", "Linkwarden · Verified", "Tool showcase",
   ]);
-  for (const name of ["Linkwarden · PR #41", "Linkwarden · Verified", "Tool showcase"]) {
-    await follow(name);
-    await expect(links.locator("a[aria-current=page]")).toHaveText(name);
-    await expect(page.locator("#page-title")).toHaveText(name);
-  }
-  const directory = page.getByRole("region", {name: "All tools"});
-  const tools = await directory.getByRole("button").allTextContents();
-  expect(tools).toEqual(expect.arrayContaining([...catalogToolCases.map(tool => tool.name), ...privateToolNames]));
-  expect(new Set(tools).size).toBe(tools.length);
-  const search = directory.getByRole("searchbox");
-  await search.fill("notion");
-  await directory.getByRole("button", {name: /notion/}).click();
-  await expect(directory.locator(".trace-detail")).toContainText("Release notes");
-  await search.fill("memory recall");
-  await directory.getByRole("button", {name: "memory_recall"}).click();
-  await expect(directory.getByText(/Private memory runs/)).toBeVisible();
-  await expect(directory.locator(".trace-detail")).toHaveCount(0);
   await follow("With review evidence");
   await expect(page).toHaveURL(review("guffbolt-review"));
   await expect(page.locator(".recorded-task-status")).toHaveText(["Blocked", "Blocked"]);
@@ -142,6 +124,72 @@ test("the Linkwarden destinations stay in the fleet navigation and survive histo
   await expect(page.getByText("With MCP tools · Sample conversation")).toBeVisible();
   await expect(links.locator("a[aria-current=page]")).toHaveText("With MCP tools");
   await expect(page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Conversation"})).toHaveAttribute("aria-current", "page");
+});
+
+test("Restore and verify filters the original tool examples without losing open results", async ({page, isMobile}) => {
+  if (!isMobile) await page.setViewportSize({width: 1480, height: 1210});
+  await page.goto(review("guffbolt-review"));
+  await expect(page.locator("#tool-reference")).toHaveCount(0);
+  await page.getByRole("link", {name: "Tool examples", exact: true}).click();
+  await expect(page).toHaveURL(review("linkwarden-tools"));
+  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
+  const reference = page.locator("#tool-reference");
+  const search = reference.getByRole("searchbox", {name: "Search tool examples"});
+  await expect(search).toBeInViewport();
+  if (!isMobile) {
+    const gap = await reference.evaluate(el => el.getBoundingClientRect().top - el.closest("#transcript")!.getBoundingClientRect().top);
+    expect(Math.abs(gap)).toBeLessThan(24);
+  }
+  const names = reference.locator(".tool-names code:visible");
+  const tools = catalogToolCases.map(tool => tool.name);
+  await expect(names).toHaveText(tools);
+  await expect(reference.locator("output")).toHaveText(`${tools.length} tools`);
+  const files = reference.getByRole("group", {name: "Files and patches", exact: true});
+  await files.locator(":scope > summary").click();
+  const read = reference.locator("#tool-case-file_read");
+  await read.locator(":scope > summary").click();
+  await expect(read.locator(".trace-detail")).toBeVisible();
+  await search.fill("MCP");
+  await expect(names).toHaveText(tools.filter(tool => tool === "tool_search" || tool.includes("mcp")));
+  await expect(reference.locator("#tool-case-mcp__docs__lookup")).toBeVisible();
+  await search.fill("read file");
+  await expect(names).toHaveText(["file_read"]);
+  await expect(read.locator(".trace-detail")).toBeVisible();
+  await expect(reference.locator(".large-file-example")).toBeHidden();
+  await search.fill("memory recall");
+  await expect(reference.locator(".tool-coverage code:visible")).toHaveText([...privateToolNames]);
+  await expect(reference.locator("[data-tool^=memory_]")).toHaveCount(0);
+  await search.fill("nonexistent");
+  await expect(reference.getByText(/No matching examples/)).toBeVisible();
+  await search.clear();
+  await expect(names).toHaveText(tools);
+  await expect(reference.locator(".tool-example-group[open]")).toHaveCount(1);
+  await expect(read.locator(".trace-detail")).toBeVisible();
+  await expect(reference.locator(".large-file-example")).toBeVisible();
+});
+
+test("compact approval choices keep their tap targets and keyboard denial leaves access read only", async ({page, isMobile}) => {
+  await page.goto(review("linkwarden-tools"));
+  const access = page.getByRole("region", {name: "Can access"});
+  await access.getByRole("button", {name: "Review write access request"}).click();
+  const request = page.getByRole("region", {name: "GitHub write access"});
+  await expect(request).toBeFocused();
+  for (const name of ["Approve", "Deny"]) {
+    const button = request.getByRole("button", {name, exact: true});
+    await page.keyboard.press("Tab");
+    await expect(button).toBeFocused();
+    const size = await button.evaluate(el => ({
+      target: el.getBoundingClientRect().height,
+      visible: el.querySelector("span")!.getBoundingClientRect().height,
+    }));
+    expect(size.visible).toBeLessThanOrEqual(30);
+    expect(size.target).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
+  }
+  await page.keyboard.press("Enter");
+  await expect(request).toHaveText("GitHub write access denied");
+  await expect(request.getByRole("button")).toHaveCount(0);
+  await expect(request).toBeFocused();
+  await expect(access).toContainText("agentsfleet/linkwarden · Read only");
 });
 
 test("the Goal and checks header is centered between its dividers", async ({ page }) => {

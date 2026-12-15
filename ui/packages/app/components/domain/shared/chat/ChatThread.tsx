@@ -4,7 +4,7 @@ import { use, useId, useRef, useState, type ReactNode, type SyntheticEvent } fro
 import { flushSync } from "react-dom";
 import { ThreadPrimitive, useAui } from "@assistant-ui/react";
 import { ArrowDownIcon, SidebarSimpleIcon } from "@phosphor-icons/react/ssr";
-import { Button, Section, cn } from "@agentsfleet/design-system";
+import { Button, Section, WatchSky, cn } from "@agentsfleet/design-system";
 
 import { FleetSummaryContext, FleetWorkSidebar, RevealChangesContext } from "../summary/FleetWorkSidebar";
 import { SummaryProgress } from "../summary/SummaryProgress";
@@ -28,6 +28,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
   const columns = Boolean(summary) && !hidden;
   const viewport = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
+  const chatPosition = useRef<number | null>(null);
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
   const aui = useAui();
@@ -35,7 +36,12 @@ export function ChatThread({children, footer, label, testId, question, centered 
   const readAtStart = ({currentTarget}: SyntheticEvent<HTMLDivElement>) => {
     if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
   };
+  function returnToChat() {
+    viewport.current?.scrollTo({top: chatPosition.current ?? viewport.current.scrollHeight, behavior: "instant"});
+    log.current?.focus({preventScroll: true});
+  }
   function revealSummary(changes = false) {
+    chatPosition.current = viewport.current?.scrollTop ?? 0;
     flushSync(() => setHidden(false));
     const panel = document.getElementById(panelId);
     const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
@@ -57,10 +63,14 @@ export function ChatThread({children, footer, label, testId, question, centered 
           "with-summary summary:grid summary:grid-rows-[1fr_auto]")}>
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", columns && "summary:contents")}>
-          <div ref={log} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
+          <div ref={log} tabIndex={-1} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
             centered ? "px-0" : cn(CHAT_INSET, "pt-xl sm:pt-2xl"),
             columns && "summary:col-start-1 summary:row-start-1")}>{children}</div>
           {summary && <FleetWorkSidebar id={panelId} hidden={hidden}>
+            <div className="fleet-summary-banner">
+              <WatchSky variant="summary" />
+              <Button size="sm" variant="secondary" className="absolute right-xl top-md summary:hidden" onClick={returnToChat}>Back to chat</Button>
+            </div>
             <SummaryProgress question={Boolean(question)} />
             {summary}
           </FleetWorkSidebar>}

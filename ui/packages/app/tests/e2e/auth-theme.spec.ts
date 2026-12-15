@@ -16,9 +16,9 @@ async function tokenColor(page: Page, token: string) {
   }, token);
 }
 
-async function visibleGradients(page: Page) {
+async function gradientsOutsideScenery(page: Page) {
   return page.evaluate(() => [...document.querySelectorAll("body *")]
-    .filter(element => element.checkVisibility())
+    .filter(element => element.checkVisibility() && !element.closest('.watch-sky[data-variant="account"]'))
     .flatMap(element => [null, "::before", "::after"].flatMap(pseudo => {
       const style = getComputedStyle(element, pseudo);
       return style.backgroundImage.includes("gradient") && (!pseudo || style.content !== "none")
@@ -81,7 +81,12 @@ for (const route of AUTH_ROUTES) {
     await expect(button).toHaveCSS("border-radius", radius);
     const controlHeight = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--control-height").trim());
     await expect(button).toHaveCSS("min-height", controlHeight);
-    expect(await visibleGradients(page)).toEqual([]);
+    expect(await gradientsOutsideScenery(page)).toEqual([]);
+    await expect(page.locator(".watch-sky .horizon")).toHaveCSS("mask-image", /radial-gradient/);
+    await expect(page.locator(".flight-art")).toHaveCSS("animation-name", route === "/sign-up" ? "first-flight" : "return-flight");
+    await page.emulateMedia({reducedMotion: "reduce"});
+    await expect(page.getByRole("button", {name: "Replay flight"})).toBeHidden();
+    await expect(page.locator(".flight-art")).toHaveCSS("animation-name", "none");
     const card = await page.locator(".cl-cardBox").boundingBox();
     expect(card).not.toBeNull();
     expect(card!.x).toBeGreaterThanOrEqual(0);

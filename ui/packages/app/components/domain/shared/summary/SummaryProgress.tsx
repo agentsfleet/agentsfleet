@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuiState } from "@assistant-ui/react";
-import { Button, WatchSky } from "@agentsfleet/design-system";
+import { Button } from "@agentsfleet/design-system";
 import { ChatCircleTextIcon, ListBulletsIcon } from "@phosphor-icons/react/ssr";
 import { readRunProgress } from "@/components/domain/activity/tools/presentation/run-progress";
 
@@ -11,7 +11,6 @@ export function SummaryProgress({question}: {question: boolean}) {
   const plan = latest?.role === "assistant" && readRunProgress(latest.content).plan;
   const completed = plan && plan.steps.filter(step => step.status === "completed").length;
   return <>
-    {(plan || question) && <WatchSky variant="summary" />}
     {plan && <Button type="button" variant="ghost" className="my-md grid h-auto min-h-11 w-full justify-stretch gap-sm rounded-sm text-label text-pulse" onClick={event => {
       const plans = event.currentTarget.closest(".fleet-thread-viewport")?.querySelectorAll<HTMLDetailsElement>(".fleet-thread-log [data-run-plan]");
       const details = plans?.[plans.length - 1];

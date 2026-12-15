@@ -132,6 +132,8 @@ test("the Linkwarden file row matches the recorded path and line delta in the pr
   ]);
   const app = page.getByRole("complementary", {name: "Summary"}), design = reference.locator("aside.summary");
   const changes = (panel: Locator) => panel.getByRole("region", {name: "Changes", exact: true});
+  const landscape = reference.locator(".summary-stack .summary-banner");
+  await expect(app.locator(".fleet-summary-banner")).toHaveCSS("height", await landscape.evaluate(node => getComputedStyle(node).height));
   for (const panel of [app, design]) {
     await expect(changes(panel).getByRole("listitem")).toHaveText("CAUSE.md+2");
     await expectSummaryFonts(panel);

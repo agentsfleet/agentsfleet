@@ -29,6 +29,8 @@ it("keeps Summary inline and preserves the composer while recorded work changes"
   fireEvent.click(toggle);
   fireEvent.click(jump);
   expect(document.activeElement).toBe(screen.getByRole("complementary"));
+  fireEvent.click(screen.getByRole("button", {name: "Back to chat"}));
+  expect(document.activeElement).toBe(document.querySelector(".fleet-thread-log"));
   draft.focus();
   view.rerender(workspace("Checks passed"));
   expect(screen.getAllByRole("complementary")).toHaveLength(1);

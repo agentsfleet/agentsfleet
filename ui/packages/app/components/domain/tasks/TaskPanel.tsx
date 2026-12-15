@@ -10,7 +10,7 @@ import type { DurableTaskResource } from "./use-task-read";
 import type { DurableTaskDetails } from "./use-task-details";
 import type { FleetDurableTaskProps } from "./FleetTaskProvider";
 import { useMemo, useState } from "react";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, WatchSky, cn } from "@agentsfleet/design-system";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
 import { ArchiveBoxIcon, CaretRightIcon, CheckCircleIcon, ClockIcon, DotOutlineIcon, PauseCircleIcon, StackIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react/ssr";
 import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
 import { DurableTaskControls } from "./TaskControls";
@@ -83,8 +83,7 @@ function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
       </SummaryDisclosure>
     </WorkSection> : null}
     {(!read || !accessLost(read.resource)) ? approvalsInChat
-      ? approvals && approvals.count > 0 ? <WorkSection title="Needs a response" count={approvals.count} attention className="summary-response relative isolate">
-        <div className="response-sky" aria-hidden="true"><WatchSky variant="summary" /></div>
+      ? approvals && approvals.count > 0 ? <WorkSection title="Needs a response" count={approvals.count} attention>
         <a href="#fleet-approvals" className="inline-flex items-center gap-sm text-label text-pulse hover:underline">
           Review in chat<CaretRightIcon size={14} aria-hidden="true" />
         </a>

@@ -1,15 +1,27 @@
 "use client";
 
+import {Suspense} from "react";
 import type {BillingFleetBreakdown} from "@/lib/api/billing_report";
 import {DataTable, List, ListItem, type DataTableColumn} from "@agentsfleet/design-system";
 import {useModelLabels} from "@/components/domain/models/ModelLabels";
-import {modelLabel, type ModelLabels} from "@/lib/model-labels";
+import {modelLabel, NO_MODEL_LABELS, type ModelLabels} from "@/lib/model-labels";
 import {formatBalance} from "@/lib/money";
 import {formatCount} from "@/lib/turns/run-figures-format";
 
-/** Only the named table waits for labels; totals and daily bars need just the report. */
-export function BillingFleetTable({rows}: {rows: BillingFleetBreakdown[]}) {
-  const labels = useModelLabels();
+type Props = {rows: BillingFleetBreakdown[]};
+
+/** Show the recorded identifiers immediately, then substitute model names without another loader. */
+export function BillingFleetTable({rows}: Props) {
+  return <Suspense fallback={<FleetRows rows={rows} labels={NO_MODEL_LABELS} />}>
+    <NamedFleetRows rows={rows} />
+  </Suspense>;
+}
+
+function NamedFleetRows({rows}: Props) {
+  return <FleetRows rows={rows} labels={useModelLabels()} />;
+}
+
+function FleetRows({rows, labels}: Props & {labels: ModelLabels}) {
   return <DataTable columns={fleetColumns(labels)} rows={rows} rowKey={row => row.key ?? "setup"}
     caption="Spending by fleet" pagination={false} />;
 }

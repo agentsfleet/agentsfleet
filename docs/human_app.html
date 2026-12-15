@@ -15,7 +15,7 @@
 [data-theme=light]{color-scheme:light;--canvas:#e3eef3;--surface:#f5fafc;--panel:#fff;--raised:#e4f0f4;--text:#20242b;--secondary:#495361;--muted:#5e6876;--activity-caption:#66707b;--line:#b7cbd7;--soft-line:#d4e4eb;--accent:#24593d;--accent-text:#fff;--warning:#765017;--error:#a42938;--error-bg:#fff0f1;--success:#286644}
 *{box-sizing:border-box} [hidden]{display:none!important}html,body{margin:0;height:100%;overflow:hidden}body{font:500 14px/1.5 Manrope,sans-serif;letter-spacing:0;background:var(--canvas);color:var(--text)}button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;font-weight:650}button,a,input,textarea,select,summary{outline-offset:4px}button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent)}button:disabled{cursor:not-allowed;opacity:1;background:var(--raised);color:var(--muted);border-color:var(--soft-line)}button:hover:not(:disabled){background:var(--raised)}a{color:inherit;text-underline-offset:4px}button,i{flex-shrink:0}i{width:var(--icon-control);height:var(--icon-control);display:inline-flex;vertical-align:middle}i svg{width:100%;height:100%;fill:currentColor}p{margin:0 0 var(--s4)}h1,h2,h3{margin:0;font-weight:750;line-height:1.3}h2{font-size:20px}h3{font-size:15px}small{font-size:12px}strong{font-weight:750}code,pre{font-family:"Commit Mono",ui-monospace,SFMono-Regular,Consolas,monospace;font-size:13px}pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}textarea,input,select{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm)}input,select{min-height:44px;padding:var(--s2) var(--s3)}input[type=checkbox]{min-height:auto;width:18px;height:18px;accent-color:var(--accent)}.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.skip{position:fixed;top:-100px;left:16px;z-index:99;padding:12px;background:var(--accent);color:var(--accent-text)}.skip:focus{top:8px}
 .review-bar{height:46px;padding:0 var(--s5);display:flex;align-items:center;justify-content:space-between;gap:var(--s4);color:var(--secondary);font-size:12px;white-space:nowrap}.review-bar strong{color:var(--text)}.review-links{display:flex;align-items:center;gap:var(--s1)}.review-links button{font-size:12px;padding:var(--s2) var(--s3);border-radius:var(--radius-sm)}.review-links button.active{background:var(--raised);color:var(--text)}.review-links .icon-button{width:32px;height:32px;padding:6px}.app{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);height:calc(100dvh - 46px);padding:0 var(--s2) var(--s2) 0}.rail{padding:var(--s3) var(--s2);display:flex;align-items:center;flex-direction:column;gap:var(--s4);min-height:0}.brand{height:44px;display:flex;align-items:center;gap:var(--s3);padding:var(--s2);border-radius:var(--radius-sm)}.rail-group,.rail-bottom{display:flex;flex-direction:column;gap:var(--s2);align-items:center;width:100%}.rail-bottom{margin-top:auto}.rail-button,.avatar-button{width:48px;height:48px;display:flex;align-items:center;justify-content:center;border-radius:var(--radius);position:relative;color:var(--secondary)}.rail-button i{width:var(--icon-rail);height:var(--icon-rail)}.rail-button.selected{background:var(--raised);color:var(--text)}.avatar{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:#d5d0e9;color:#302744;font-size:13px;font-weight:800}.nav-label{display:none;white-space:nowrap}.expanded{--rail:220px}.expanded .nav-label{display:block}.expanded .rail-button,.expanded .avatar-button{width:100%;justify-content:flex-start;padding-left:var(--s4);gap:var(--s3)}.expanded .brand{width:100%;padding-left:var(--s4)}.surface{min-width:0;min-height:0;background:var(--surface);border:1px solid var(--soft-line);border-radius:var(--radius-lg);overflow:hidden;display:flex;flex-direction:column}.topbar{height:64px;flex-shrink:0;padding:0 var(--s6);border-bottom:1px solid var(--soft-line);display:flex;align-items:center;justify-content:space-between;gap:var(--s4)}.title-group,.top-actions{display:flex;align-items:center;gap:var(--s3);min-width:0}.title-group h1{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fleet-mark{color:var(--secondary)}.icon-button{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;border-radius:var(--radius-sm)}.status-chip{display:inline-flex;align-items:center;gap:var(--s2);font-size:12px;color:var(--warning);white-space:nowrap}.status-chip::before{content:'';width:6px;height:6px;background:currentColor;border-radius:50%}.status-chip.neutral{color:var(--secondary)}.text-button{color:var(--secondary);padding:var(--s2);border-radius:var(--radius-sm);font-size:13px}.primary,.secondary,.danger-button{min-height:40px;padding:var(--s2) var(--s4);display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);border-radius:var(--radius-sm);font-size:13px}.primary{background:var(--accent);color:var(--accent-text)}button.primary:hover{background:var(--accent);filter:brightness(.94)}.secondary{border:1px solid var(--line);background:var(--panel)}.danger-button{background:var(--error);color:#3c1118}.danger-text{color:var(--error)!important}.wide{width:100%}.subtle{color:var(--secondary)}.muted{color:var(--muted)}.eyebrow{font-size:12px;font-weight:750;letter-spacing:0;text-transform:none;color:var(--muted)}.badge{background:var(--raised);color:var(--warning);min-width:22px;height:22px;padding:2px 6px;border-radius:8px;text-align:center;font-size:12px}#main{min-height:0;flex:1;overflow:auto;outline:none}
-.workspace{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:var(--s8);height:100%;padding-right:var(--s6);overflow:hidden}.chat{min-width:0;display:flex;flex-direction:column;overflow:hidden}.transcript{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:var(--s8) var(--s8) var(--s6)}.conversation{max-width:740px;margin:0 auto;font-size:16px;font-weight:500;line-height:1.7}.conversation p{margin-bottom:var(--s4)}.day-marker{display:flex;justify-content:center;font-size:12px;font-weight:650;color:var(--muted);margin-bottom:var(--s6)}.user-turn{margin-left:auto;max-width:90%;margin-bottom:var(--s8)}.user-bubble{background:var(--raised);border:1px solid var(--line);padding:var(--s4) var(--s5);border-radius:var(--radius-lg);border-bottom-right-radius:6px}.user-bubble p:last-child{margin:0}.message-meta{display:flex;align-items:center;gap:var(--s2);font-size:12px;color:var(--muted);margin-bottom:var(--s3);font-weight:600;line-height:1.4}.message-meta img{width:18px;height:18px}.message-meta strong{color:var(--secondary);font-weight:700}.user-turn .message-meta{justify-content:flex-end;margin:var(--s2) var(--s1) 0}.mention{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--success);font-weight:650;border-radius:6px;padding:0 4px;white-space:nowrap}.file-chip{display:inline-flex;align-items:center;gap:var(--s2);font-size:12px;line-height:1.5;padding:var(--s2) var(--s3);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm);margin-bottom:var(--s3)}.assistant-turn{margin-bottom:var(--s6)}.assistant-turn h2{font-size:19px;margin:var(--s5) 0 var(--s2)}.work-group{border-top:1px solid var(--soft-line);border-bottom:1px solid var(--soft-line);margin:var(--s5) 0}.work-group>summary{padding:var(--s3) 0;display:flex;align-items:center;gap:var(--s2);color:var(--secondary);font-size:13px;cursor:pointer;list-style:none}.work-group>summary::-webkit-details-marker{display:none}.work-group>summary>i:last-child{margin-left:auto;width:16px}.work-group[open]>summary>i:last-child{transform:rotate(180deg)}.work-content{padding:0 0 var(--s4)}.tool-row{display:flex;gap:var(--s2);align-items:center;font-size:13px;padding:var(--s2) 0;color:var(--secondary)}.tool-row .result{margin-left:auto;color:var(--success);font-size:12px}.tool-output{background:var(--canvas);border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden;margin-top:var(--s2)}.tool-output header{padding:var(--s2) var(--s3);border-bottom:1px solid var(--line);font-size:12px;display:flex;align-items:center;gap:var(--s2)}.tool-output pre{padding:var(--s3);color:var(--secondary);line-height:1.65}.diff-add{color:var(--success)}.diff-remove{color:var(--error)}.artifact{display:flex;align-items:center;gap:var(--s3);width:100%;text-align:left;padding:var(--s4);border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin:var(--s4) 0}.artifact strong{font-size:14px;display:block}.artifact small{color:var(--secondary);display:block;margin-top:4px}.artifact>i:last-child{margin-left:auto;color:var(--muted)}.event-line{display:flex;align-items:flex-start;gap:var(--s2);color:var(--secondary);font-size:13px;line-height:1.6;margin:var(--s5) 0}.event-line i{width:var(--icon-control);height:var(--icon-control);margin-top:2px}.event-line time{color:var(--muted);white-space:nowrap;margin-left:auto;font-size:12px;padding-top:2px}.event-line strong{font-weight:650}.message-actions{display:flex;gap:var(--s1);margin-top:var(--s3);color:var(--muted)}.message-actions button{width:32px;height:32px}.message-actions i{width:16px;height:16px}.inline-status{font-size:13px;color:var(--success);padding:var(--s3) 0;margin:0}.composer-wrap{padding:var(--s3) var(--s8) var(--s5);width:100%;max-width:804px;align-self:center}.composer{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel);padding:var(--s4) var(--s4) var(--s3);box-shadow:0 4px 24px #0000000a}.composer:focus-within{border-color:var(--secondary)}.composer textarea{border:0;background:transparent;width:100%;resize:none;padding:0 var(--s1);font-size:16px;font-weight:500;line-height:1.65;min-height:60px;max-height:180px;outline:none}.composer textarea::placeholder{color:var(--muted);opacity:1}.composer-footer{display:flex;flex-wrap:wrap;align-items:center;margin-top:var(--s2)}.composer-footer .icon-button{color:var(--secondary);width:36px;height:36px}.composer-footer .model-control{font-size:12px;color:var(--secondary);padding:var(--s2);border-radius:var(--radius-sm);display:flex;align-items:center;gap:var(--s2)}.composer-footer .model-control i{width:14px;height:14px}.send{background:var(--accent);color:var(--accent-text);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center}.send:hover{background:var(--accent)!important;filter:brightness(.95)}.composer-caption{font-size:12px;color:var(--muted);padding:var(--s2) var(--s1) 0;display:flex;justify-content:space-between;gap:var(--s2)}.wake-strip{display:flex;align-items:center;gap:var(--s2);border:1px solid var(--line);background:var(--raised);padding:var(--s2) var(--s3);margin:0 var(--s5) var(--s2);border-radius:var(--radius);font-size:12px;min-height:44px}.wake-strip>span{container-type:inline-size;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wake-strip>i,.wake-strip .icon-button{flex:none}.wake-actions{display:flex;align-items:center;gap:inherit}.wake-strip .icon-button{width:28px;height:28px}.wake-strip i{width:16px;height:16px}.attached-files{display:flex;gap:var(--s2);flex-wrap:wrap}.attached-files:empty{display:none}.attachment-remove{margin-left:8px;font-size:15px}.summary{align-self:start;position:relative;margin-top:var(--s6);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--s4);font-size:12px;max-height:calc(100% - 48px);overflow:auto;scrollbar-width:thin}.summary h2{font-size:14px;display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--s4)}.summary h2 i{width:var(--icon-control);height:var(--icon-control);color:var(--secondary)}.summary-section{padding:var(--s3) 0;border-top:1px solid var(--line)}.summary-section:last-child{padding-bottom:0}.summary-label{font-size:12px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--s2);font-weight:650}.summary p{font-size:12px;color:var(--secondary);margin:var(--s2) 0;line-height:1.6}.summary strong{font-size:12px}.summary-row{display:flex;align-items:center;gap:var(--s2);width:100%;text-align:left;padding:var(--s1) 0;border-radius:6px}.summary-row i{width:16px;height:16px;color:var(--secondary)}.summary-row>span{flex:1;min-width:0}.summary-row small{font-size:12px;color:var(--muted);display:block;margin-top:2px}.summary .approval-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--s2);margin-top:var(--s2)}.summary .approval-actions button{padding:var(--s1) var(--s3);font-size:12px;min-height:36px;white-space:nowrap}.summary .attention{color:var(--warning)}.summary .text-button{padding:var(--s1) 0;min-height:28px;font-size:12px}.summary .diff-stat{font-size:12px;color:var(--success);white-space:nowrap}.summary .diff-stat b{color:var(--error);font-weight:500}.summary-empty{color:var(--muted)}
+.workspace{display:grid;grid-template-columns:minmax(0,1fr) 248px;gap:var(--s8);height:100%;padding-right:var(--s6);overflow:hidden}.chat{min-width:0;display:flex;flex-direction:column;overflow:hidden}.transcript{flex:1;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--line) transparent;padding:var(--s8) var(--s8) var(--s6)}.conversation{max-width:740px;margin:0 auto;font-size:16px;font-weight:500;line-height:1.7}.conversation p{margin-bottom:var(--s4)}.day-marker{display:flex;justify-content:center;font-size:12px;font-weight:650;color:var(--muted);margin-bottom:var(--s6)}.user-turn{margin-left:auto;max-width:90%;margin-bottom:var(--s8)}.user-bubble{background:var(--raised);border:1px solid var(--line);padding:var(--s4) var(--s5);border-radius:var(--radius-lg);border-bottom-right-radius:6px}.user-bubble p:last-child{margin:0}.message-meta{display:flex;align-items:center;gap:var(--s2);font-size:12px;color:var(--muted);margin-bottom:var(--s3);font-weight:600;line-height:1.4}.message-meta img{width:18px;height:18px}.message-meta strong{color:var(--secondary);font-weight:700}.user-turn .message-meta{justify-content:flex-end;margin:var(--s2) var(--s1) 0}.mention{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--success);font-weight:650;border-radius:6px;padding:0 4px;white-space:nowrap}.file-chip{display:inline-flex;align-items:center;gap:var(--s2);font-size:12px;line-height:1.5;padding:var(--s2) var(--s3);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-sm);margin-bottom:var(--s3)}.assistant-turn{margin-bottom:var(--s6)}.assistant-turn h2{font-size:19px;margin:var(--s5) 0 var(--s2)}.work-group{border-top:1px solid var(--soft-line);border-bottom:1px solid var(--soft-line);margin:var(--s5) 0}.work-group>summary{padding:var(--s3) 0;display:flex;align-items:center;gap:var(--s2);color:var(--secondary);font-size:13px;cursor:pointer;list-style:none}.work-group>summary::-webkit-details-marker{display:none}.work-group>summary>i:last-child{margin-left:auto;width:16px}.work-group[open]>summary>i:last-child{transform:rotate(180deg)}.work-content{padding:0 0 var(--s4)}.tool-row{display:flex;gap:var(--s2);align-items:center;font-size:13px;padding:var(--s2) 0;color:var(--secondary)}.tool-row .result{margin-left:auto;color:var(--success);font-size:12px}.tool-output{background:var(--canvas);border:1px solid var(--line);border-radius:var(--radius-sm);overflow:hidden;margin-top:var(--s2)}.tool-output header{padding:var(--s2) var(--s3);border-bottom:1px solid var(--line);font-size:12px;display:flex;align-items:center;gap:var(--s2)}.tool-output pre{padding:var(--s3);color:var(--secondary);line-height:1.65}.diff-add{color:var(--success)}.diff-remove{color:var(--error)}.artifact{display:flex;align-items:center;gap:var(--s3);width:100%;text-align:left;padding:var(--s4);border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin:var(--s4) 0}.artifact strong{font-size:14px;display:block}.artifact small{color:var(--secondary);display:block;margin-top:4px}.artifact>i:last-child{margin-left:auto;color:var(--muted)}.event-line{display:flex;align-items:flex-start;gap:var(--s2);color:var(--secondary);font-size:13px;line-height:1.6;margin:var(--s5) 0}.event-line i{width:var(--icon-control);height:var(--icon-control);margin-top:2px}.event-line time{color:var(--muted);white-space:nowrap;margin-left:auto;font-size:12px;padding-top:2px}.event-line strong{font-weight:650}.message-actions{display:flex;gap:var(--s1);margin-top:var(--s3);color:var(--muted)}.message-actions button{width:32px;height:32px}.message-actions i{width:16px;height:16px}.inline-status{font-size:13px;color:var(--success);padding:var(--s3) 0;margin:0}.composer-wrap{padding:var(--s3) var(--s8) var(--s5);width:100%;max-width:804px;align-self:center}.composer{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--panel);padding:var(--s4) var(--s4) var(--s3);box-shadow:0 4px 24px #0000000a}.composer:focus-within{border-color:var(--secondary)}.composer textarea{border:0;background:transparent;width:100%;resize:none;padding:0 var(--s1);font-size:16px;font-weight:500;line-height:1.65;min-height:60px;max-height:180px;outline:none}.composer textarea::placeholder{color:var(--muted);opacity:1}.composer-footer{display:flex;flex-wrap:wrap;align-items:center;margin-top:var(--s2)}.composer-footer .icon-button{color:var(--secondary);width:36px;height:36px}.composer-footer .model-control{font-size:12px;color:var(--secondary);padding:var(--s2);border-radius:var(--radius-sm);display:flex;align-items:center;gap:var(--s2)}.composer-footer .model-control i{width:14px;height:14px}.send{background:var(--accent);color:var(--accent-text);width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center}.send:hover{background:var(--accent)!important;filter:brightness(.95)}.composer-caption{font-size:12px;color:var(--muted);padding:var(--s2) var(--s1) 0;display:flex;justify-content:space-between;gap:var(--s2)}.wake-strip{display:flex;align-items:center;gap:var(--s2);border:1px solid var(--line);background:var(--raised);padding:var(--s2) var(--s3);margin:0 var(--s5) var(--s2);border-radius:var(--radius);font-size:12px;min-height:44px}.wake-strip>span{container-type:inline-size;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.wake-strip>i,.wake-strip .icon-button{flex:none}.wake-actions{display:flex;align-items:center;gap:inherit}.wake-strip .icon-button{width:28px;height:28px}.wake-strip i{width:16px;height:16px}.attached-files{display:flex;gap:var(--s2);flex-wrap:wrap}.attached-files:empty{display:none}.attachment-remove{margin-left:8px;font-size:15px}.summary{align-self:start;position:relative;margin-top:var(--s6);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius-lg);padding:var(--s4);font-size:12px;max-height:calc(100% - 48px);overflow:auto;scrollbar-width:thin}.summary h2{font-size:14px;display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--s4)}.summary h2 i{width:var(--icon-control);height:var(--icon-control);color:var(--secondary)}.summary-section{padding:var(--s3) 0;border-top:1px solid var(--line)}.summary-section:last-child{padding-bottom:0}.summary-label{font-size:12px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--s2);font-weight:650}.summary p{font-size:12px;color:var(--secondary);margin:var(--s2) 0;line-height:1.6}.summary strong{font-size:12px}.summary-row{display:flex;align-items:center;gap:var(--s2);width:100%;text-align:left;padding:var(--s1) 0;border-radius:6px}.summary-row i{width:16px;height:16px;color:var(--secondary)}.summary-row>span{flex:1;min-width:0}.summary-row small{font-size:12px;color:var(--muted);display:block;margin-top:2px}.summary .attention{color:var(--warning)}.summary .text-button{padding:var(--s1) 0;min-height:28px;font-size:12px}.summary .diff-stat{font-size:12px;color:var(--success);white-space:nowrap}.summary .diff-stat b{color:var(--error);font-weight:500}.summary-empty{color:var(--muted)}
 .empty-workspace{height:100%;display:flex;align-items:center;justify-content:center;padding:var(--s8)}.empty-content{width:100%;max-width:760px;margin-top:-32px}.empty-heading{text-align:center;margin-bottom:var(--s8)}.empty-heading h2{font-size:34px;letter-spacing:-.035em;margin-bottom:var(--s3)}.empty-heading p{color:var(--secondary);font-size:15px}.empty-workspace .composer-wrap{padding:0;max-width:none}.empty-workspace .composer textarea{min-height:100px}.empty-suggestions{display:flex;gap:var(--s3);justify-content:center;margin-top:var(--s5);flex-wrap:wrap}.empty-suggestions button{font-size:12px;font-weight:600;color:var(--secondary);border:1px solid var(--line);border-radius:30px;padding:var(--s2) var(--s4);display:flex;align-items:center;gap:var(--s2)}.empty-suggestions i{width:16px;height:16px}.empty-caption{text-align:center;color:var(--muted);font-size:12px;margin-top:var(--s5)}
 .page{max-width:1120px;padding:var(--s12) var(--s10);margin:0 auto}.page-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s6);margin-bottom:var(--s8)}.page-heading h2{font-size:32px;letter-spacing:-.03em;margin-bottom:var(--s3)}.page-heading p{color:var(--secondary);font-size:14px;margin:0;max-width:640px;line-height:1.7}.page .eyebrow{margin-bottom:var(--s3)}.section-title{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);margin:var(--s8) 0 var(--s4)}.section-title h3{font-size:16px}.section-title p{font-size:13px;color:var(--secondary);margin:var(--s1) 0 0}.panel{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--panel)}.resource-row{display:flex;align-items:center;gap:var(--s4);padding:var(--s5);border-bottom:1px solid var(--line)}.resource-row:last-child{border:0}.resource-row>.resource-icon{width:40px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid var(--line);border-radius:var(--radius-sm)}.resource-row .resource-copy{flex:1;min-width:0}.resource-row strong{font-size:14px}.resource-row p{color:var(--secondary);font-size:13px;margin:var(--s1) 0 0}.resource-row small{color:var(--muted)}.label-chip{font-size:12px;padding:var(--s1) var(--s2);border:1px solid var(--line);border-radius:6px;margin-left:var(--s2);font-weight:600;color:var(--secondary);white-space:nowrap}.toolbar{display:flex;gap:var(--s3);align-items:center;flex-wrap:wrap;margin-bottom:var(--s6)}.toolbar label{display:flex;gap:var(--s2);align-items:center;font-size:12px;color:var(--secondary)}.toolbar select{font-size:13px;min-height:40px;padding:var(--s2) var(--s3)}.toolbar .range-note{font-size:12px;color:var(--muted);margin-left:auto}.metric-strip{display:grid;grid-template-columns:2fr 1fr 1fr;border:1px solid var(--line);border-radius:var(--radius);background:var(--panel);margin-bottom:var(--s6)}.metric{padding:var(--s6);border-right:1px solid var(--line)}.metric:last-child{border:0}.metric label{display:block;font-size:12px;color:var(--secondary);font-weight:600;margin-bottom:var(--s2)}.metric strong{font-size:32px;letter-spacing:-.04em;font-weight:750}.metric:first-child strong{color:var(--success)}.metric small{display:block;color:var(--muted);margin-top:var(--s2)}.usage-chart{padding:var(--s5) var(--s6);border:1px solid var(--line);border-radius:var(--radius);margin-bottom:var(--s8)}.chart-title{display:flex;justify-content:space-between;font-size:12px;color:var(--secondary);margin-bottom:var(--s4)}.bar-chart{display:flex;align-items:flex-end;height:100px;gap:var(--s2);border-bottom:1px solid var(--line)}.bar-chart span{flex:1;background:var(--accent);border-radius:4px 4px 0 0;opacity:.8;min-height:2px}.bar-chart span:last-child{opacity:1}.chart-axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:var(--s2)}.table-scroll{overflow:auto}.data-table{border-collapse:collapse;width:100%;font-size:13px;text-align:left;white-space:nowrap}.data-table th{font-size:12px;font-weight:600;color:var(--muted);padding:var(--s3) var(--s5);border-bottom:1px solid var(--line)}.data-table td{padding:var(--s4) var(--s5);border-bottom:1px solid var(--soft-line)}.data-table tr:last-child td{border:0}.data-table td small{display:block;font-size:12px;color:var(--muted);margin-top:var(--s1)}.data-table th:last-child,.data-table td:last-child{text-align:right}.page-note{font-size:12px;color:var(--muted);line-height:1.7;margin-top:var(--s4)}.review-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:var(--s8)}.review-list{list-style:none;padding:0;margin:0}.review-list li{display:flex;align-items:flex-start;gap:var(--s3);border-bottom:1px solid var(--line);padding:var(--s4) 0}.review-list li:first-child{padding-top:0}.review-list i{color:var(--success);margin-top:2px}.review-list p{font-size:13px;color:var(--secondary);margin:var(--s1) 0 0}.review-list strong{font-size:14px}.signoff-panel{align-self:start;padding:var(--s5);border:1px solid var(--line);border-radius:var(--radius);background:var(--panel)}.signoff-panel h3{font-size:17px;margin-bottom:var(--s3)}.signoff-panel p{font-size:13px;color:var(--secondary);line-height:1.7}.signoff-state{display:flex;gap:var(--s2);font-size:12px;color:var(--warning);margin:var(--s4) 0}.font-specimen{font-size:20px;font-weight:650;line-height:1.7;border-top:1px solid var(--line);padding-top:var(--s5);margin-top:var(--s6)}.runtime-note{margin-top:var(--s8);border-top:1px solid var(--line);padding-top:var(--s6)}.runtime-note p{font-size:14px;color:var(--secondary);line-height:1.8;margin-top:var(--s3)}
 .popover{position:fixed;z-index:20;border:1px solid var(--line);border-radius:var(--radius);padding:var(--s2);background:var(--panel);box-shadow:0 12px 40px #0005}.popover button{display:flex;align-items:center;gap:var(--s3);width:100%;text-align:left;min-height:40px;padding:var(--s2) var(--s3);border-radius:var(--radius-sm);font-size:13px}.popover button i{width:var(--icon-control);height:var(--icon-control);color:var(--secondary)}.rule{border-top:1px solid var(--line);margin:var(--s2) 0}.account-menu{bottom:var(--s4);left:calc(var(--rail) + 8px);width:244px}.account-heading{padding:var(--s3);display:flex;align-items:center;gap:var(--s3);margin-bottom:var(--s2)}.account-heading small{display:block;color:var(--muted);margin-top:2px}.fleet-list{top:118px;left:calc(var(--rail) + 8px);width:310px}.popover-heading{display:flex;align-items:center;justify-content:space-between;padding-left:var(--s3)}.popover-heading .icon-button{width:40px}.search{display:flex;align-items:center;gap:var(--s2);border:1px solid var(--line);padding:0 var(--s3);border-radius:var(--radius-sm);margin:var(--s2) 0 var(--s5)}.search input{width:100%;border:0;background:none;padding:var(--s2) 0}.search i{color:var(--muted);width:var(--icon-control);height:var(--icon-control)}.fleet-list .eyebrow{margin:var(--s4) var(--s3) var(--s1)}.fleet-row{justify-content:space-between}.fleet-row strong,.fleet-row small{display:block}.fleet-row small{color:var(--muted);font-size:12px;margin-top:4px}.fleet-list>.wide{justify-content:center;margin-top:var(--s5);border:1px solid var(--line)}
@@ -57,10 +57,9 @@ dialog{color:var(--text);background:var(--panel);border:1px solid var(--line);bo
 
 /* Approved reading sizes; keep essential labels out of the metadata scale. */
 .primary,.secondary,.danger-button,.field,.data-table,.event-line,.work-group>summary{font-size:14px}
-.summary .approval-actions button,.summary .text-button{font-size:14px}
-.summary .approval-actions button{min-height:40px}
+.summary .text-button{font-size:14px}
 .resource-row p{font-size:14px}
-@media(max-width:680px){.summary .approval-actions button,.primary,.secondary,.danger-button{min-height:44px}.empty-workspace .composer-footer .primary{font-size:14px}.credential-tabs label{font-size:14px}}
+@media(max-width:680px){.primary,.secondary,.danger-button{min-height:44px}.empty-workspace .composer-footer .primary{font-size:14px}.credential-tabs label{font-size:14px}}
 
 input::placeholder{color:var(--muted);opacity:1}
 
@@ -130,12 +129,12 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .popover-heading strong,.section-title h3,.team-page .section-title h3{font-size:13px;line-height:20px;font-weight:600}
 .fleet-row small,.message-meta,.day-marker,.summary-label,.summary-row small,.summary .diff-stat,.popover .eyebrow,.label-chip,.team-date,.team-you,.page-note,.preview-note,.composer-caption,.composer-footer .model-control,.wake-strip,.account-heading small,.field small,.model-form small,.team-modal .preview-note{font-size:var(--fs-meta);line-height:var(--lh-meta);font-weight:400;letter-spacing:0}
 .message-meta strong{font-weight:600}.summary-label{font-weight:500}
-.summary,.summary p,.summary strong,.summary-row>span:not(.diff-stat),.summary .approval-actions button,.summary .text-button{font-size:var(--fs-control);line-height:var(--lh-control)}.summary strong{font-weight:500}.summary h2{font-size:13px;line-height:20px;font-weight:600}
+.summary,.summary p,.summary strong,.summary-row>span:not(.diff-stat),.summary .text-button{font-size:var(--fs-control);line-height:var(--lh-control)}.summary strong{font-weight:500}.summary h2{font-size:13px;line-height:20px;font-weight:600}
 .page-heading p,.resource-row p,.model-description,.team-row,.team-scope p,.team-person strong,.team-person>span,.team-role,.team-empty,.team-notice,.team-feedback,.team-modal>div>p,.team-modal form>p,.team-invite-scope p,.team-delivery-error p,.team-delivery-error strong,.team-form-error{font-size:var(--fs-control);line-height:var(--lh-control);letter-spacing:0}
 .team-scope strong,.team-invite-scope strong,.team-person strong{font-size:13px;line-height:20px;font-weight:600}
 .search input,.team-toolbar input{font-size:13px;line-height:20px;font-weight:400;border:0;border-radius:0;box-shadow:none}
 .search:focus-within{outline:2px solid var(--accent);outline-offset:2px}.search input:focus,.search input:focus-visible{outline:none;box-shadow:none}
-@media(max-width:680px){:root{--fs-reading:1rem;--lh-reading:1.625rem}.composer textarea,.search input,.field input:not([type=checkbox],[type=radio]),.field textarea,.model-form select,.team-toolbar input{font-size:16px;line-height:24px}.empty-workspace .composer-footer .primary{font-size:13px;line-height:20px}.team-row .icon-button,.summary .approval-actions button,.primary,.secondary,.danger-button{min-height:44px}}
+@media(max-width:680px){:root{--fs-reading:1rem;--lh-reading:1.625rem}.composer textarea,.search input,.field input:not([type=checkbox],[type=radio]),.field textarea,.model-form select,.team-toolbar input{font-size:16px;line-height:24px}.empty-workspace .composer-footer .primary{font-size:13px;line-height:20px}.team-row .icon-button,.primary,.secondary,.danger-button{min-height:44px}}
 @media(pointer:coarse){.composer textarea,.search input,.field input:not([type=checkbox],[type=radio]),.field textarea,.model-form select{font-size:16px;line-height:24px}}
 
 /* Keep composer symbols legible without enlarging the surrounding controls. */
@@ -179,7 +178,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .review-links{overflow-x:auto;scrollbar-width:thin;min-width:0}.review-bar>span{display:flex;align-items:center;flex-shrink:0}.review-caption{font-size:11px}.review-bar{gap:8px}
 .summary-row>i{flex:none;width:16px;height:16px;color:var(--secondary)}
 .summary-row:has(>span>small)>i:first-child{align-self:start;margin-top:2px}
-.summary-detail > .approval-actions { margin-inline-start: calc(-16px - var(--s2)); }
+.summary-detail > .approval-actions { margin-block-start: var(--s2); }
 .access-details{display:grid;gap:var(--s2);margin:var(--s2) 0}
 .access-details dt,.summary-resource small{color:var(--muted);font-size:var(--fs-meta);line-height:var(--lh-meta)}
 .access-details dd{margin:0;overflow-wrap:anywhere}
@@ -678,21 +677,43 @@ button.completion-question:hover { text-decoration: underline; }
 .inline-chat-label { display: flex; align-items: center; gap: var(--s2); color: var(--secondary); }
 .inline-chat-label i { width: 16px; height: 16px; flex: none; }
 .inline-chat-label i[data-icon="check-circle"] { color: var(--success); }
-#restore-write-request { display: grid; justify-items: start; gap: var(--s2); padding-block: var(--s2); }
+#restore-write-request { display: grid; justify-items: start; gap: var(--s1); padding-block-start: var(--s2); }
 #restore-write-request .inline-chat-label { color: var(--text); font-weight: 600; }
-#restore-write-request .inline-chat-label i { color: var(--secondary); }
+#restore-write-request .inline-chat-label i[data-icon="key"] { color: var(--secondary); }
 #restore-write-request .request-purpose { color: var(--secondary); overflow-wrap: anywhere; }
 #restore-write-request .request-purpose code { font: .95em "Commit Mono", monospace; }
-#restore-write-request .approval-actions button { min-height: 40px; padding-inline: var(--s4); }
-@media (pointer: coarse) { #restore-write-request .approval-actions button { min-height: 44px; } }
+#restore-write-request > p { margin: 0; }
+
+/* Keep the decision compact while leaving room to tap either choice. */
+.approval-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.approval-actions button {
+  display: inline-flex; align-items: center; min-height: 36px; padding: 0;
+  font-size: var(--fs-control); line-height: var(--lh-control); font-weight: 600;
+  color: var(--secondary); border-radius: 99px;
+}
+.approval-actions button:hover:not(:disabled) { background: transparent; }
+.approval-actions button > span {
+  padding: var(--s1) 11px; border-radius: inherit; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.approval-actions .approve > span {
+  color: var(--aurora); background: var(--glow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--aurora) 32%, transparent);
+}
+.approval-actions button:focus-visible { outline: none; }
+.approval-actions button:focus-visible > span { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (hover: hover) {
+  .approval-actions button:hover > span { box-shadow: inset 0 0 0 1px currentColor; }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  .approval-actions button { min-height: 44px; }
+}
 .connector-events { list-style: none; margin: var(--s3) 0; padding: 0; }
 .connector-events .event-line { margin: 0; padding-block: var(--s3); }
 .connector-events li + li { border-top: 1px solid var(--soft-line); }
 .connector-events .event-line > i { flex: none; }
 .connector-events .event-line p { margin: 0; color: var(--text); }
 
-#restore-write-request > p { margin: 0; }
-#restore-write-request .approval-actions { display: flex; flex-wrap: wrap; gap: var(--s2); margin: 0; }
 .workspace:has(.compact-summary) .wake-strip { margin-inline: 0; }
 .inline-chat-detail { margin-block: var(--s3); }
 .inline-chat-detail .tool-output { margin-top: 0; }
@@ -852,8 +873,7 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .tool-example-row[data-state="Failed"] .chat-log footer { color: var(--error); }
 .tool-coverage { margin-top: var(--s5); }
 .tool-coverage > summary { cursor: pointer; font-weight: 600; }
-.tool-coverage .table-wrap { overflow: auto; }
-.tool-coverage :is(th, td) { vertical-align: top; }
+.tool-coverage code { overflow-wrap: anywhere; }
 .summary-scope { color: var(--muted); font-size: var(--fs-meta); font-weight: 400; }
 .summary .summary-empty { color: var(--muted); }
 .changed-files { min-width: 0; }
@@ -876,7 +896,49 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .large-file-example > p { margin: var(--s1) 0 var(--s2); }
 .all-changed-files { max-height: min(55dvh,32rem); overflow-y: auto; overscroll-behavior: contain; }
 @media (max-width:680px), (pointer:coarse) { .summary-section > .file-list-action, .large-file-example > .file-list-action { min-height: 44px; } }
-.tool-reference { margin-block: var(--s4); border-top: 1px solid var(--soft-line); }
+.tool-reference { margin-block: var(--s4); }
+.tool-reference, #fleet-capture { scroll-margin-block-start: var(--s3); }
+.tool-reference > .chat-disclosure {
+  min-height: 40px; color: var(--text); font-size: 1rem; font-weight: 700;
+  border-radius: 8px; outline-offset: 2px;
+}
+.tool-reference > .chat-disclosure > i:first-child { width: 20px; height: 20px; color: var(--accent); }
+.tool-filter {
+  display: flex; align-items: center; gap: var(--s2); margin-block: var(--s2) var(--s3);
+  padding-inline: var(--s3); background: var(--panel); color: var(--secondary);
+  border: 1px solid var(--line); border-radius: 12px;
+}
+.tool-filter > i { width: 16px; height: 16px; flex: none; }
+.tool-filter input {
+  min-width: 0; flex: 1; min-height: 40px; background: transparent; color: var(--text);
+  border: 0; box-shadow: none; padding: 0; font: inherit; font-size: var(--fs-control);
+}
+.tool-filter input:focus { outline: none; }
+.tool-filter input::placeholder { color: var(--muted); }
+.tool-filter:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tool-filter output, .tool-count { font-size: var(--fs-meta); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tool-reference-body > .tool-example-group { margin: 0; border-top: 0; }
+.tool-reference-body > .tool-example-group > summary { color: var(--text); gap: var(--s3); padding-block: 10px; }
+.tool-reference-body > .tool-example-group > summary > i:first-child { color: var(--accent); }
+.tool-reference-body > .tool-example-group > summary > i:last-child { color: var(--muted); flex: none; }
+.tool-heading { min-width: 0; flex: 1; }
+.tool-heading strong { font-weight: 650; }
+.tool-names { display: flex; flex-wrap: wrap; column-gap: var(--s3); margin-block-start: 2px; color: var(--muted); }
+.tool-names code { font: var(--fs-meta)/1.5 "Commit Mono", monospace; overflow-wrap: anywhere; }
+.tool-count {
+  min-width: 24px; padding: 0 var(--s1); border-radius: 6px; text-align: center; line-height: 20px;
+  color: var(--secondary); background: var(--raised); font-weight: 600;
+}
+.tool-reference-body > .tool-example-group > summary:is(:hover, :focus-visible) strong,
+.tool-reference-body > .tool-example-group[open] > summary strong { color: var(--accent); }
+@media (max-width: 680px), (pointer: coarse) {
+  .tool-filter input { min-height: 44px; font-size: 1rem; }
+  .tool-reference-body > .tool-example-group > summary:has(.tool-heading) {
+    display: grid; grid-template-columns: 18px minmax(0, 1fr) auto 16px; gap: 2px var(--s2);
+  }
+  .tool-heading { display: contents; }
+  .tool-names { grid-area: 2 / 2 / auto / -1; margin: 0; }
+}
 .tool-example-row .tool-target { color: inherit; }
 .tool-example-group > summary > .overflow-label { flex: 1; }
 .conversation .tool-example-row > summary > i:first-child,
@@ -899,7 +961,6 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .chat-log .log-meta { margin: 0; padding: var(--s2) var(--s3) 0; color: var(--muted); }
 .chat-log .recorded-command { padding-block-end: 0; color: var(--text); }
 .chat-log :is(.log-meta, .recorded-command) + pre { padding-block-start: var(--s1); }
-.tool-case-intro { color: var(--muted); }
 @media (pointer: coarse) {
   .compact-summary .summary-row > :is(.text-button, .icon-button) { min-width: 44px; min-height: 44px; }
   .tool-reference > summary { min-height: 44px; }
@@ -1846,11 +1907,6 @@ i svg[fill="none"] { fill: none; }
 .workspace .composer:focus-within, .workspace:has(#restore-journey) .composer:focus-within {
   box-shadow: none; border-color: var(--strong-line);
 }
-.workspace .changed-files button.work-flap { cursor: pointer; border-color: var(--horizon-line); background: transparent; }
-.workspace .changed-files button.work-flap:hover { color: var(--aurora); background: var(--glow); }
-.work-flap .diff-stat { color: var(--success); }
-.work-flap .diff-stat b { color: var(--error); font-weight: 500; }
-
 /* File names stay readable while the parent path is clipped. */
 .changed-file:has(button) { align-items: center; padding: 0; }
 .changed-file:has(button) i { margin-block-start: 10px; }
@@ -1883,148 +1939,10 @@ i svg[fill="none"] { fill: none; }
   color: var(--secondary); border-color: var(--mist); border-radius: 5px;
 }
 .summary .summary-resource > i { margin-block-start: calc((var(--access-control) - 16px) / 2); }
-.summary .grant-caption { display: block; margin: -6px 0 6px; color: var(--secondary); font-size: 12px; line-height: 18px; }
-.summary .summary-resource details[open] + .grant-caption { display: none; }
 .summary-resource > details > .summary-row { min-height: var(--access-control); }
 .summary .mcp-access-link { gap: 6px; margin-inline-start: 24px; text-decoration: none; font-size: 12px; }
 .mcp-access-link:hover { text-decoration: underline; }
 .mcp-access-link i { width: 14px; height: 14px; }
-.tool-directory { margin-block-end: var(--s6); }
-.tool-directory header, .tool-directory h3, .tool-directory label, .tool-choices {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-}
-.tool-directory h2 { font-size: 19px; letter-spacing: -.03em; }
-.tool-directory output { font-weight: 650; font-size: 13px; color: var(--accent); }
-.tool-directory label { margin-left: auto; flex-wrap: nowrap; padding: 0 12px; background: var(--night); border: 1px solid var(--line); border-radius: 12px; }
-.tool-directory label:focus-within { outline: 2px solid var(--accent); }
-.tool-directory label input { border: 0; padding: 0; background: none; outline: none; width: 148px; height: 36px; }
-.tool-directory p { margin: 8px 0; color: var(--secondary); }
-.tool-directory > section { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--soft-line); }
-.tool-directory h3 { font-size: inherit; margin: 0 0 10px; font-weight: 700; }
-.tool-directory i { width: 16px; height: 16px; }
-.tool-directory h3 i { color: var(--accent); }
-.tool-choices { gap: 6px; }
-.tool-choices button {
-  padding: 6px 10px; border-radius: 9px; background: var(--sky-tint); max-width: 100%;
-  font: 500 12px/20px "Commit Mono", monospace; min-height: 36px; overflow-wrap: anywhere;
-}
-.tool-choices button:is(:hover,[aria-expanded=true]) { background: var(--glow); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.tool-directory .web-steps { margin-top: 8px; }
-@media (max-width: 680px) {
-  .tool-choices button, .tool-directory label input { min-height: 44px; }
-  .tool-directory label input { width: 108px; font-size: 16px; }
-}
-.run-steps i, .example-banner i, .journey-question strong i { width: 16px; height: 16px; flex: none; }
-.fleet-destinations [href="#pr41"] i { color: var(--warning); }
-.fleet-destinations [href="#tool-showcase"] i { color: var(--orchid); }
-.example-task .summary-row > .passed { color: var(--aurora); }
-.workspace .example-panel { --inset: 20px; padding: 0 var(--inset) 12px; container: example-panel / inline-size; }
-.example-panel .summary-section { padding-block: 9px; }
-.example-panel .summary-label { margin-bottom: 3px; color: var(--muted); font-weight: 650; }
-.example-panel .summary-section:first-of-type { border: none; padding-top: 12px; }
-.example-panel .example-banner {
-  margin: 0 calc(-1 * var(--inset)); padding: 0; min-height: 86px;
-  border-block-end: 1px solid var(--horizon-line); align-items: stretch;
-}
-.example-banner .watch-sky { --surface: var(--cloud); }
-.example-banner .horizon { width: 110%; inset-inline-start: 1%; }
-.example-banner .moon { left: 68%; top: 17%; }
-.example-banner button {
-  display: grid; align-content: center; justify-items: start; justify-content: start; gap: 6px;
-  width: 100%; padding-inline: var(--inset); margin: 0; border-radius: 0;
-  background: linear-gradient(95deg,var(--cloud) 4%,color-mix(in srgb,var(--cloud) 90%,transparent) 31%, transparent 72%);
-}
-.example-banner button strong, .example-banner button span { display: flex; align-items: center; gap: 7px; }
-.example-banner button strong { color: var(--text); font-size: 14px; font-weight: 750; letter-spacing: -.01em; }
-.example-banner button span { color: var(--aurora); font-size: 12px; gap: 2px; }
-.example-banner button[data-action=review-answer] strong { color: var(--warning); }
-.example-banner button:hover span { text-decoration: underline; text-underline-offset: 4px; }
-.example-banner button:focus-visible { outline-offset: -4px; }
-.example-task summary > span { overflow-wrap: anywhere; }
-.example-panel .example-task .summary-row { padding-block: 4px; }
-@container example-panel (width < 260px) {
-  .example-panel .example-task .summary-row {
-    display: grid; grid-template-columns: 16px minmax(0,1fr) 16px; gap: 0 8px; padding-block: 6px;
-  }
-  .example-task .row-state { grid-column: 2; grid-row: 2; }
-  .example-task .summary-row > i:last-child { grid-column: 3; grid-row: 1 / 3; }
-  .example-panel .example-pr .overflow-label > span {
-    width: 100%; white-space: normal; overflow-wrap: anywhere; mask-image: none;
-  }
-}
-.summary .example-task summary > .row-state { font-weight: 600; }
-.example-panel .summary-section:has(> .summary-empty) {
-  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px;
-  padding-block: 11px;
-}
-.example-panel .summary-section:has(> .summary-empty) h2 { margin: 0; }
-.example-task[open] summary > i:last-child { transform: rotate(90deg); }
-.example-task summary > i:first-child { color: var(--info); }
-.example-panel .summary-detail { margin: 2px 0 8px; font-size: 12px; color: var(--secondary); }
-.example-panel .example-pr { text-decoration: none; }
-.example-panel .example-pr > i:first-child { color: var(--orchid); }
-.example-panel [data-icon=sentry] { color: var(--orchid); }
-.example-panel .summary-empty { color: var(--secondary); }
-.fleet-example .message-meta strong { color: var(--aurora); font-size: 13px; font-weight: 700; }
-.fleet-example .message-meta .guffy-portrait { width: 40px; height: 40px; }
-.fleet-example .message-meta .message-actions { margin: 0 0 0 auto; }
-.fleet-example .message-meta .message-actions button { width: 36px; height: 36px; }
-.fleet-example .user-turn { width: fit-content; margin-bottom: 20px; }
-.fleet-example .user-bubble { border: 1px solid var(--mist); padding: 12px 16px; }
-.fleet-example .assistant-turn:not(:last-child) { margin-bottom: 20px; }
-.fleet-example .assistant-turn:last-child { margin-bottom: 0; }
-.fleet-example .conversation p { line-height: var(--lh-reading); }
-.fleet-example .conversation code, .run-steps code { font: .94em/1.5 "Commit Mono", monospace; }
-.fleet-example p code { padding: 1px 4px; background: var(--sky-tint); color: var(--secondary); border-radius: 4px; }
-.run-steps { margin: 6px 0 16px; }
-.run-steps summary {
-  display: flex; align-items: center; gap: 8px; min-height: 36px; cursor: pointer;
-  color: var(--secondary); border-radius: 8px; font-size: 13px;
-}
-.run-steps summary:hover { background: var(--glow); }
-.run-steps i:first-child { color: var(--aurora); }
-.run-steps i:last-child { color: var(--muted); margin-left: auto; }
-.run-steps details[open] i:last-child { transform: rotate(180deg); }
-.run-steps code { color: var(--muted); overflow-wrap: anywhere; }
-.run-steps details p { margin: 0 0 8px 24px; color: var(--secondary); }
-.title-comparison {
-  display: grid; gap: 8px; margin-block: 14px 20px; padding: 14px 16px;
-  border: 1px solid var(--horizon-line); border-radius: 12px; background: var(--night);
-}
-.title-comparison div { display: grid; grid-template-columns: 60px minmax(0,1fr); align-items: baseline; }
-.title-comparison span { color: var(--muted); font-size: 12px; }
-.title-comparison code { overflow-wrap: anywhere; }
-.title-comparison mark { border-radius: 3px; background: var(--glow); color: var(--aurora); }
-.fleet-example .journey-question {
-  padding: 16px; border: 1px solid color-mix(in srgb,var(--warning) 38%,transparent); border-radius: 16px;
-  background: color-mix(in srgb,var(--warning) 5%,var(--lake));
-}
-.fleet-example .journey-question strong { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--warning); }
-.fleet-example .journey-question p { margin: 6px 0 0; }
-.fleet-example .reply-choices button { background: var(--cloud); border: 1px solid var(--mist); }
-.fleet-example .reply-choices button:hover { border-color: var(--aurora); color: var(--aurora); }
-@media (min-width:681px) and (max-height:920px) {
-  .fleet-example .transcript { padding-block: 16px; }
-  .fleet-example .user-turn { margin-bottom: 12px; }
-  .fleet-example .message-meta { margin-bottom: 4px; }
-  .fleet-example .run-steps { margin: 0 0 10px; }
-  .fleet-example .title-comparison { padding-block: 10px; margin: 12px 0; }
-  .fleet-example .assistant-turn > p { margin-bottom: 10px; }
-  .fleet-example .journey-question { padding-block: 12px; }
-  .fleet-example .composer-wrap { padding-block: 0 12px; }
-  .fleet-example .composer { padding-block: 10px 8px; }
-  .fleet-example .composer-footer { margin: 0; }
-  .example-panel .summary-section { padding-block: 6px; }
-  .example-panel .example-banner { min-height: 76px; }
-}
-@media (min-width:681px) and (max-height:800px) {
-  .surface:has(.fleet-example) { --edge: 14px; }
-  .surface:has(.fleet-example) .topbar { height: 52px; }
-  .fleet-example .title-comparison { gap: 4px; padding-block: 8px; }
-  .fleet-example .user-bubble { padding-block: 10px; }
-  .fleet-example .composer-wrap > .changed-files { padding-bottom: 4px; }
-  .fleet-example .example-panel .summary-section { padding-block: 5px; }
-}
 @media (min-width:681px) and (max-height:490px) {
   .surface:has(.workspace) .topbar { height: 44px; }
   .surface:has(.workspace) { --edge: 10px; }
@@ -2035,34 +1953,11 @@ i svg[fill="none"] { fill: none; }
   .workspace .composer textarea#message { display: block; min-height: 24px; max-height: 7dvh; }
   .workspace .composer-wrap > :is(.flap-wrap,.changed-files) { padding-block: 0 4px; }
 }
-@media (min-width:681px) and (max-width:800px) {
-  .workspace .example-panel { --inset: 12px; }
-  .example-banner button { background: linear-gradient(90deg,var(--cloud) 34%,transparent 95%); }
-}
 @media (max-width:680px), (pointer:coarse) {
   .surface:has(.workspace) { --access-control: 44px; }
-  .changed-file button.file-path, .fleet-example :is(.reply-choices button,.run-steps summary), .summary .mcp-access-link { min-height: 44px; }
+  .changed-file button.file-path, .summary .mcp-access-link { min-height: 44px; }
   .changed-file:has(button) i, .changed-file:has([aria-expanded=true]) .diff-stat { margin-block-start: 14px; }
   .changed-file button.file-path[aria-expanded=true] { padding-block: 12px; }
-}
-@media (max-width:680px) {
-  .workspace .example-panel { --inset: 16px; }
-  .workspace .example-panel .example-banner { min-height: 86px; }
-  .example-banner button i { display: block; }
-  .fleet-example .conversation { font-size: 16px; line-height: 26px; }
-  .fleet-example .day-marker { font-size: 12px; }
-  .fleet-example .run-steps summary { display: grid; grid-template-columns: 16px 1fr 16px; gap: 0 8px; padding-block: 8px; }
-  .run-steps code { grid-column: 2; grid-row: 2; }
-  .fleet-example .title-comparison div { grid-template-columns: 1fr; }
-  .fleet-example .title-comparison { margin-bottom: 14px; padding-block: 10px; }
-  .fleet-example .reply-choices { gap: 6px; }
-  .fleet-example .reply-choices button { padding-inline: 9px; flex: 1 1 auto; }
-  .fleet-example .composer { padding: 10px; }
-  .fleet-example .composer textarea { min-height: 48px; }
-  .fleet-example .composer-footer { margin-top: 0; }
-  .fleet-example .message-meta .message-actions button { width: 44px; height: 44px; }
-  .fleet-example .composer-wrap { position: sticky; bottom: 0; background: var(--lake); z-index: 1; }
-  .fleet-example .composer-caption { display: none; }
 }
 </style>
   <link rel="stylesheet" href="../ui/packages/app/public/orbit.css">
@@ -2698,13 +2593,7 @@ function scheduleFor(view=appState.view) { return appState.schedules[view] ||= {
 function wakeupTime(schedule) { return new Date(`1970-01-01T${schedule.wake}:00Z`).toLocaleTimeString('en-US',{timeZone:'UTC',hour:'numeric',minute:'2-digit'}); }
 let lastFocus;
 // Existing parity fixtures also load directly by hash.
-const chatExamples = {
-  'pr41': {name:'Linkwarden · PR #41', fleet:'m265-live-pr41', label:'Needs a response', glyph:'chat-circle-text'},
-  'pr41-verified': {name:'Linkwarden · Verified', fleet:'m265-live-pr41-verified', label:'Tasks completed', glyph:'checks'},
-  'tool-showcase': {name:'Tool showcase', fleet:'aiwa-tool-showcase', label:'Tools and memory', glyph:'plugs-connected'},
-};
 const fleetNames = {chief:'Chief of Staff', bob:'Bob', conversation:'Release watch', activity:'Launch review',
-  ...Object.fromEntries(Object.entries(chatExamples).map(([id, example]) => [id, example.name])),
   'curious-otter':'curious-otter', 'nosy-magpie':'nosy-magpie', failure:'Deploy monitor', scheduled:'Merge watch',
   get 'guffbolt-review'() { return this['linkwarden-restore']; },
   get 'mcp-scout'() { return this['linkwarden-restore']; },
@@ -2718,12 +2607,9 @@ const linkwardenDestinations = [
   {route:'linkwarden-tools', label:'With tool examples', glyph:'terminal-window', view:'linkwarden-restore', target:'tool-reference'},
   {route:'linkwarden-retry', label:'With a model retry', glyph:'arrow-clockwise', view:'linkwarden-restore', target:'restore-model-error'},
   {route:'mcp-scout', label:'With MCP tools', glyph:'app-grid', view:'mcp-scout', target:'main'},
-  ...Object.entries(chatExamples).map(([view,example]) =>
-    ({route:view, view, label:example.name, glyph:example.glyph, target:'main'})),
 ];
 const linkwardenRoutes = new Map([
   ...linkwardenDestinations.map(item => [item.route, item]),
-  ['guffbolt-tools', {route:'linkwarden-tools', view:'guffbolt-review', target:'tool-reference'}],
   ['linkwarden-live', {route:'guffbolt-review', view:'linkwarden-restore', target:'fleet-capture'}],
 ]);
 for (const fleet of workspaceFleets) fleetNames[fleet.view] = fleet.name;
@@ -2854,9 +2740,6 @@ function openSwitcher() {
     const query = field.value.trim().toLowerCase();
     const fleets = workspaceFleets.filter(item => appState.lifecycle[item.view] !== 'deleted')
       .map(({view, address}) => [view, fleetNames[view], appState.lifecycle[view] === 'archived' ? 'archive' : 'chat-circle-text', '@' + address]);
-    if (!appState.lifecycle['linkwarden-restore']) {
-      for (const [view,example] of Object.entries(chatExamples)) fleets.push([view, example.name, example.glyph, '@' + example.fleet]);
-    }
     const pages = [
       ['empty','New fleet','new-flight'], ['connections','Apps & tools','app-grid','Connected apps connections integrations MCP servers'], ['secrets','Secrets','vault-key'],
       ['usage','Usage','chart-bar'], ['models','Models','cpu'], ['team','Team','users'], ['security','Security','shield'],
@@ -3105,8 +2988,6 @@ function previewNote(text='Preview only. These actions change sample data in thi
 function modalActions(html) { return `<div class="modal-actions"><button class="secondary" type="button" data-action="close">Cancel</button>${html}</div>`; }
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
 function showView(view, focus=false, route=view===appState.view ? (appState.route || view) : view) {
-  if (Object.hasOwn(chatExamples, view)) mcpServers = exampleServers;
-  else if (fleetNames[view]) mcpServers = workspaceServers;
   if ($('#restore-jump')) restoreScrollPort().removeEventListener('scroll',syncRestoreJump);
   const previousTask = view === appState.view ? $('.summary-task') : null;
   if (view !== appState.view) appState.approvalReceipt = null;
@@ -3126,7 +3007,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   $('#page-title').textContent=fleetNames[view] || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
   const recordedRun=view==='guffbolt-review';
-  const secondaryFleetView=recordedRun || view==='mcp-scout' || !!chatExamples[view];
+  const secondaryFleetView=recordedRun || view==='mcp-scout';
   const hasTaskStatus=view==='linkwarden-restore' || recordedRun;
   const webChat=view==='curious-otter'||view==='nosy-magpie';
   $('#fleet-more').hidden=!isChat||secondaryFleetView; $('#header-state').hidden=!isChat||webChat||hasTaskStatus; $('#run-cost').hidden=!isChat||webChat||hasTaskStatus;
@@ -3138,22 +3019,10 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     $('#header-state').textContent='Completed';
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
-  if (chatExamples[view]) {
-    $('#header-state').hidden = true;
-    $('#run-cost').hidden = view !== 'pr41';
-    $('#run-cost').textContent = '$0.0045 latest run';
-  }
   toolCalls.clear();
   $('#main').innerHTML = account ? accountView(view, loadingLabel) : appLoading ? appLoadingView(loadingLabel) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
   $('#summary-toggle').classList.remove('needs-reply');
   mountSummary();
-  if (chatExamples[view]) {
-    $('#summary-toggle').classList.toggle('needs-reply', view === 'pr41' && !questionAnswered());
-    $('.workspace').classList.add('fleet-example');
-    const reply = $('.assistant-turn');
-    reply.dataset.replyText = $$(':scope > p, .journey-question p',reply).map(p => p.textContent).join('\n\n');
-    if (view === 'pr41' && !questionAnswered()) $('#message').placeholder = 'Reply to Guffy…';
-  }
   const currentTask = $('.summary-task');
   if (previousTask && currentTask) {
     currentTask.open = previousTask.open;
@@ -3190,10 +3059,6 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   });
   $$('.rail-button').forEach(el=>{const selected=el.dataset.view===view;el.classList.toggle('selected',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
   icons();history.replaceState(null,'','#'+route); $('#main').scrollTop=0;
-  if (chatExamples[view]) {
-    const port = restoreScrollPort();
-    port.scrollTop = view === 'tool-showcase' ? 0 : port.scrollHeight;
-  }
   if (view === 'linkwarden-restore') {
     const scrollPort = restoreScrollPort();
     if (!previousTask) scrollPort.scrollTop = scrollPort.scrollHeight;
@@ -3232,13 +3097,6 @@ function summaryFact(glyph, label, body) {
   return `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary><div class="summary-detail">${body}</div></details>`;
 }
 const conversationChanges = {
-  'pr41': [{repository:'agentsfleet/linkwarden', files:[
-    {path:'linkwarden/apps/web/lib/client/unescapeString.ts', added:6, removed:1},
-  ]}],
-  'pr41-verified': [{repository:'agentsfleet/linkwarden', files:[
-    {path:'linkwarden/apps/web/lib/client/unescapeString.ts', added:6, removed:2},
-    {path:'linkwarden/CAUSE.md', added:7, removed:0},
-  ]}],
   // File-list example from agentsfleet PR #895, commit 3878295b4.
   'pr-895': [{repository: 'agentsfleet/agentsfleet', files: [
     {path: "docs/architecture/checkpoints.md", added: 7, removed: 5},
@@ -3333,14 +3191,8 @@ function fileGroupList(groups, preview, interactive) {
 function inlineChangedFiles(source, placement) {
   const groups = conversationChanges[source];
   const count = groups.reduce((total, group) => total + group.files.length, 0);
-  const interactive = Object.hasOwn(chatExamples,source);
-  if (placement === 'composer') {
-    const label = icon('git-diff') + `<span>${changeCount(count)}</span>`;
-    const control = interactive
-      ? `<button type="button" class="work-flap" data-action="show-changes">${label}${changeStat(changeTotals(groups))}${icon('caret-right')}</button>`
-      : `<div class="work-flap">${label}</div>`;
-    return `<div class="changed-files">${control}</div>`;
-  }
+  if (placement === 'composer') return `<div class="changed-files"><div class="work-flap">
+    ${icon('git-diff')}<span>${changeCount(count)}</span></div></div>`;
   const id = `changed-paths-${esc(source)}`;
   const toggle = count > filePreviewLimit ? `<button type="button" class="text-button file-list-action"
       data-all-changes="${esc(source)}" aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${count} files</span></button>` : '';
@@ -3442,7 +3294,6 @@ function browserConversation(view) {
     </article>${localMessages(view)}`;
 }
 function conversation(view) {
-  if (chatExamples[view]) return exampleConversation(view) + localMessages(view);
   if(view==='mcp-scout') return mcpConversation();
   if(view==='linkwarden-restore') return linkwardenLiveConversation(view) + linkwardenRestoreConversation(view)
     + toolReference() + `<div id="restore-journey">${restoreJourneyTurns(view)}</div>` + localMessages(view);
@@ -3604,6 +3455,14 @@ function closeCompletion(accept, restoreFocus=false) {
   check.hidden = false;
   if (restoreFocus) check.focus({preventScroll:true});
 }
+function approvalActions(context) {
+  const restore = context === 'restore';
+  return `<div class="approval-actions">
+    <button type="button" class="approve" ${restore ? 'data-restore-decision="approved"' : 'data-action="approve"'}><span>Approve</span></button>
+    <button type="button" ${restore ? 'data-restore-decision="denied"' : 'data-action="deny"'}><span>Deny</span></button>
+  </div>`;
+}
+
 function accessRequest() {
   const receipt = appState.approvalReceipt;
   if (!receipt && (appState.approved || appState.accessDenied)) return '';
@@ -3614,7 +3473,7 @@ function accessRequest() {
       <div><dt>Permissions</dt><dd>Read and write</dd></div>
     </dl>${receipt
       ? `<output>Request ${receipt.status.toLowerCase()}.</output><p>Decided <time datetime="${receipt.at.toISOString()}">${esc(receipt.at.toLocaleTimeString([], {hour:'numeric', minute:'2-digit'}))}</time> by you.</p><button class="text-button" data-action="check-requests">Check remaining requests</button>`
-      : '<div class="approval-actions"><button class="primary" data-action="approve">Approve</button><button class="secondary" data-action="deny">Deny</button></div>'}</div></details>`;
+      : approvalActions('summary')}</div></details>`;
   return receipt ? summarySection('Approval decision', request) : summarySection('Needs your approval', request, 'attention', '1');
 }
 function fleetList(title, resources, empty) {
@@ -3722,118 +3581,14 @@ function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
   return `<section class="summary-section" aria-label="Network">
       <h2 class="summary-label">Network</h2>
-      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>${chatExamples[view]?'Public internet':'Allow all'}</span></label>
+      <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Allow all</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
       <div class="summary-row network-option">${icon('package')}<label class="overflow-label" for="network-packages"><span>Packages</span></label>
         <button class="icon-button" data-action="package-help" aria-label="About package downloads" title="About package downloads"><span aria-hidden="true">ⓘ</span></button>
         <input id="network-packages" type="checkbox" role="switch" data-network="packages" ${network.packages ? 'checked' : ''} ${network.public ? 'disabled' : ''}></div>
     </section>`;
 }
-// The blocked snapshot and the published patch have different deletion counts.
-function questionAnswered() {
-  return !!appState.messages.pr41?.length;
-}
-function exampleBanner(view) {
-  const blocked = view === 'pr41' && !questionAnswered();
-  const label = view === 'pr41' && !blocked ? 'Response sent' : chatExamples[view].label;
-  const sky = $('#watch-landscape').content.querySelector('.horizon').outerHTML;
-  return `<header class="summary-banner example-banner">
-    <div class="watch-sky" aria-hidden="true">${sky}</div>
-    <button type="button" data-action="${blocked?'review-answer':'back-to-chat'}">
-      <strong>${icon(blocked?'chat-circle-text':'check-circle')}${label}</strong>
-      <span>${blocked?'Review in chat':'Back to chat'} ${icon('caret-right')}</span>
-    </button>
-  </header>`;
-}
-function exampleTasks(done) {
-  const tasks = [
-    ['Write CAUSE.md · #41', done ? 'Published seven lines explaining how the title lost literal text.' : 'Waiting for the code fix before writing the cause note.'],
-    ['Fix title decoding · #41', done ? 'The title-regression check passed on the new decoder.' : 'The branch changed. The saved fix needs a new base.'],
-  ];
-  return summarySection('Durable tasks', tasks.map(([title, reason]) => `
-    <details class="example-task"><summary class="summary-row">
-      ${icon('stack')}<span>${esc(title)}</span><small class="row-state ${done?'passed':'attention'}">${done?'Done':'Blocked'}</small>${icon('caret-right')}
-    </summary><p class="summary-detail">${reason}</p></details>`).join(''), '', tasks.length);
-}
-function exampleAccess(view) {
-  const removed = appState.removed[view] || new Set();
-  const grants = [
-    ['github-api','globe','api.github.com','GitHub API requests for this fleet'],
-    ['github','key','agentsfleet/linkwarden','Read and write'],
-  ];
-  const rows = grants.filter(([key]) => !removed.has(key)).map(([key, glyph, name, scope]) => `
-    <div class="summary-resource">${icon(glyph)}
-      <div><details><summary class="summary-row">${overflowLabel(name)}${icon('caret-right')}</summary>
-        <div class="summary-detail">${scope}${key==='github'?' · This repository only':''}</div></details>
-        ${key==='github'?`<span class="grant-caption">${scope}</span>`:''}</div>
-      <button class="icon-button" data-resource="${key}" aria-label="Revoke access to ${name}" title="Revoke access to ${name}">${icon('lock-key')}</button>
-    </div>`).join('');
-  return summarySection('Can access', rows + mcpFleetAccess());
-}
-function exampleSummary(view) {
-  const tools = view === 'tool-showcase';
-  const done = view === 'pr41-verified';
-  const work = tools
-    ? summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages)}</ul>`)
-    : exampleTasks(done) + summarySection('Changes', inlineChangedFiles(view,'summary'))
-      + summarySection('Pull requests', `<a class="summary-row example-pr" href="https://github.com/agentsfleet/linkwarden/pull/41" target="_blank" rel="noopener noreferrer">
-        ${icon('git-pull-request')}${overflowLabel('#41 · agentsfleet/linkwarden')}${icon('arrow-up-right')}</a>`);
-  return `<aside class="summary compact-summary example-panel" aria-label="Fleet summary">
-    ${exampleBanner(view)}${work}
-    ${summarySection('Wakes on', '<p class="summary-empty">Messages only</p>')}
-    ${exampleAccess(view)}
-    ${summarySection('Remembers', tools ? summaryFact('note-pencil','Preferred region','eu-central-1') : '<p class="summary-empty">No pinned memories</p>')}
-    ${networkSummary(view)}
-  </aside>`;
-}
-function exampleActivity(items) {
-  return `<div class="run-steps">${items.map(([glyph, action, target, detail]) => `
-    <details><summary>${icon(glyph)}<span>${action}</span><code>${esc(target)}</code>${icon('caret-down')}</summary>
-      <p>${esc(detail)}</p></details>`).join('')}</div>`;
-}
-function titleExample() {
-  return `<div class="title-comparison" aria-label="Title preview">
-    <div><span>Before</span><code>TypeScript guide &amp; examples</code></div>
-    <div><span>After</span><code>TypeScript <mark>&lt;T&gt;</mark> guide &amp; examples</code></div>
-  </div>`;
-}
-function exampleQuestion() {
-  return `<section class="journey-question" aria-label="Question for you">
-    <strong>${icon('chat-circle-text')}Question for you</strong>
-    <p>The branch changed. Should I reapply the fix to the latest commit and update <code>CAUSE.md</code> too?</p>
-    <div class="reply-choices" ${questionAnswered()?'hidden':''}>
-      <button type="button" data-action="draft-choice" data-reply="Reapply the fix and update CAUSE.md.">Update both</button>
-      <button type="button" data-action="draft-choice" data-reply="Reapply only the code fix for now.">Fix the code only</button>
-    </div>
-  </section>`;
-}
-function exampleConversation(view) {
-  const done = view === 'pr41-verified';
-  const tools = view === 'tool-showcase';
-  const prompt = tools ? 'Check the example domain policy, then confirm which region you remember for deployments.'
-    : done ? 'Did the title check pass? Show me what changed in PR #41.'
-    : 'Fix the title-decoding bug on PR #41. Keep the change small and write a short CAUSE.md.';
-  const activity = tools ? [
-    ['magnifying-glass','Searched the web','Example domains','Found the official IANA guidance for example domains.'],
-    ['browser','Opened the page','iana.org','The reserved domains are available for use in documentation.'],
-    ['note-pencil','Recalled the region','eu-central-1','The new preference replaced ap-south-1.'],
-  ] : [
-    ['git-pull-request','Reviewed','agentsfleet/linkwarden #41','The title regression affects literal angle brackets in saved titles.'],
-    ['code','Edited','unescapeString.ts','The decoder reads HTML entities while preserving literal text.'],
-  ];
-  if (done) activity.push(['check-circle','Passed','title-regression','The GitHub check passed. The seven-line cause note was published after the fix.']);
-  const answer = tools ? '<p>IANA reserves <strong>example.com</strong> for documentation. You can use it in the guide without registering it.</p><p>Your saved deployment region is <code>eu-central-1</code>. It replaced <code>ap-south-1</code>.</p>'
-    : `<p>${done?'The title check passed.':'I found the cause.'} The old decoder read <code>&lt;T&gt;</code> as an HTML tag and dropped it. The new version keeps the literal text and still decodes entities like <code>&amp;amp;</code>.</p>
-      ${titleExample()}${done?'<p>I published the fix and a seven-line <code>CAUSE.md</code> on PR #41. The pull request is now closed.</p>':exampleQuestion()}`;
-  return `${tools ? toolDirectory() : ''}${userTurn(prompt, 'You · 10:24 AM · Sample')}
-    <article class="assistant-turn">
-      <div class="message-meta">${guffyPortrait}<strong>Guffy</strong><span>10:25 AM</span>${actions()}</div>
-      ${exampleActivity(activity)}${answer}
-    </article>`;
-}
-
 function summary(view) {
-  if (chatExamples[view]) return exampleSummary(view);
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
     ${mcpAccessSection()}
     ${networkSummary(view)}
@@ -4257,16 +4012,21 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
     + inputDetail;
 }
 
+function mountToolReference(reference) {
+  const body = $('.tool-reference-body', reference);
+  if (body.childElementCount) return;
+  body.innerHTML = toolReferenceGroups();
+  icons(body);
+  bindToolSearch(reference);
+}
+
 // Mount detailed tool output on its first expansion.
 document.addEventListener('toggle', event => {
   const disclosure = event.target;
   if (!(disclosure instanceof HTMLDetailsElement) || !disclosure.open) return;
   if (disclosure.id === 'tool-reference') {
-    const body = disclosure.querySelector('.tool-reference-body');
-    if (!body.childElementCount) {
-      body.innerHTML = toolReferenceGroups();
-      icons(body);
-    }
+    mountToolReference(disclosure);
+    syncRestoreJump();
   } else if (disclosure.matches('.tool-example-row')) {
     const body = disclosure.querySelector('.trace-detail');
     const call = toolCalls.get(disclosure.id);
@@ -4277,9 +4037,13 @@ document.addEventListener('toggle', event => {
   }
 }, true);
 
-function toolExampleGroup(label, glyph, rows, open = false, afterRows = '') {
+function toolExampleGroup(label, glyph, rows, open = false, afterRows = '', examples) {
+  const heading = examples
+    ? `<span class="tool-heading"><strong>${esc(label)}</strong><span class="tool-names">${examples.map(([name]) =>
+        `<code>${esc(name)}</code>`).join(' ')}</span></span><small class="tool-count">${examples.length}</small>`
+    : overflowLabel(label);
   return `<details class="work-group tool-example-group" aria-label="${esc(label)}"${open ? ' open' : ''}>
-    <summary>${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary>
+    <summary>${icon(glyph)}${heading}${icon('caret-down')}</summary>
     <ul class="work-content web-steps" aria-label="Tool activity">${rows.join('')}</ul>${afterRows}
   </details>`;
 }
@@ -4306,9 +4070,8 @@ function restoreApprovalBody() {
     return `<p class="inline-chat-label">${icon(approved ? 'check-circle' : 'x')}GitHub write access ${appState.restoreWriteDecision}</p>`;
   }
   return `<p class="inline-chat-label">${icon('key')}Allow GitHub write access?</p>
-    <p class="request-purpose">The fleet needs to push the fix for PR #11 to <code>agentsfleet/linkwarden</code>.</p>
-    <div class="approval-actions"><button class="primary" data-restore-decision="approved">Approve</button>
-      <button class="secondary" data-restore-decision="denied">Deny</button></div>`;
+    <p class="request-purpose">The fleet needs to push the fix for PR&nbsp;#11 to <code>agentsfleet/linkwarden</code>.</p>
+    ${approvalActions('restore')}`;
 }
 
 function linkwardenRestoreConversation(view) {
@@ -4446,7 +4209,8 @@ function linkwardenSummary(view) {
     subagents: [['Workspace verifier', 'Done', exampleChildReport]],
     processes: [['Title regression', 'Exit 0', 'Session 67 · pnpm test -- title-regression\nPASS  title regression\n1 test passed']],
   });
-  const access = appState.removed[view]?.has('github') ? '' : summarySection('Can access', restoreAccessRow());
+  const accessRows = (appState.removed[view]?.has('github') ? '' : restoreAccessRow()) + mcpFleetAccess();
+  const access = accessRows ? summarySection('Can access', accessRows) : '';
   const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `<a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
@@ -4544,7 +4308,7 @@ function recordedPrWorkspace() {
       <div class="day-marker">5 Dec 2026 · App-dev rerun</div>${evidence}
       <p><a class="reply-citation" href="https://github.com/agentsfleet/linkwarden/actions/runs/47550105486">Check run</a> · <a class="reply-citation" href="${report}">Rerun notes</a></p>
       ${recordedTitleComparison()}
-      ${toolReference()}
+      <a class="reply-citation" href="#linkwarden-tools">${icon('terminal-window')} Tool examples</a>
     </div></div>
     <div class="composer-wrap recorded-footer"><span>Captured activity and rerun notes</span><a class="reply-citation" href="${restoreDevFleet}">Open live fleet ${icon('arrow-up-right')}</a></div>
   </section><aside class="summary compact-summary" aria-label="Fleet summary">
@@ -4573,7 +4337,7 @@ const mcpAuthHints = {
   header_secret: 'Enter the header name from the server’s setup guide and select its secret.',
   oauth: 'Sign in on the provider’s website to give this workspace access.',
 };
-const workspaceServers = mcpScenario === 'empty' ? [] : [
+const mcpServers = mcpScenario === 'empty' ? [] : [
   {id:'notion', hosted:true, name:'Notion', slug:'notion', endpoint:'https://mcp.notion.com/mcp', auth:'oauth',
     enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'sentry', hosted:true, name:'Sentry', slug:'sentry', endpoint:'https://mcp.sentry.dev/mcp', auth:'oauth',
@@ -4588,11 +4352,6 @@ const workspaceServers = mcpScenario === 'empty' ? [] : [
     secret:'SUPPORT_API_KEY', header:'X-API-Key', enabled:true, connected:false,
     probeError:'The endpoint timed out. Check its availability and retry.'},
 ];
-// Keep the two hosted servers from the reported run separate from the settings walkthrough.
-const exampleServers = workspaceServers.map(server => server.hosted
-  ? {...server, enabled:true, connected:true, needsSignIn:false}
-  : {...server, enabled:false});
-let mcpServers = workspaceServers;
 let mcpNewId = 0;
 let mcpStaleUpdate = mcpScenario === 'conflict';
 const mcpVaultNames = () => mcpScenario === 'empty-vault' ? [] : appState.secrets.map(secret => secret.name);
@@ -5072,6 +4831,7 @@ const configuredToolExamples = {title: 'Configured tools and resources', glyph: 
 ]};
 const internalMemoryTools = ['memory_store', 'memory_recall', 'memory_list', 'memory_forget'];
 const toolGroups = [...catalogToolExamples, configuredToolExamples];
+const toolCount = toolGroups.reduce((count, group) => count + group.examples.length, 0);
 const toolPresentation = new Map(toolGroups.flatMap(group => group.examples.map(([name, label]) =>
   [name, {label, glyph: group.glyph, panel: group.panel}])));
 // The capture identifies a command without naming its execution tool.
@@ -5100,74 +4860,59 @@ function catalogExampleRow([name, , input, output, result]) {
     pages: name === 'web_search' || name === 'web_fetch' ? exampleDomainPages.slice(0, 1) : undefined,
     screenshot: name === 'screenshot' ? exampleDomainScreenshot : undefined});
 }
-// The reference lists names up front. Build only the sample the reader chooses.
-const showcaseGroups = [
-  toolGroups.find(group => group.title === 'Web and images'),
-  {title: 'MCP servers', glyph: 'plugs-connected', examples: [
-    ['mcp__notion__notion-search', 'Search Notion', {query:'Release notes'}, ['Release notes · Linkwarden'], '1 page'],
-    ['mcp__sentry__search_issues', 'Search Sentry', {query:'is:unresolved'}, ['No matching issues.'], '0 issues'],
-    ['mcp__linear__list_issues', 'List Linear issues', {project:'linkwarden'}, ['LWR-42 · Verify restored title punctuation'], '1 issue'],
-    ['mcp__linear__get_issue', 'Get Linear issue', {id:'LWR-42'}, ['Verify restored title punctuation · Open'], '1 issue'],
-  ]},
-  ...toolGroups.filter(group => group.title !== 'Web and images'),
-  {title:'Private memory', glyph:'note-pencil', examples:internalMemoryTools.map(name => [name, 'Private memory'])},
-];
-const showcaseTools = new Map(showcaseGroups.flatMap(group => group.examples.map(example => [example[0],example])));
-function toolDirectory() {
-  return `<section class="tool-directory" aria-label="All tools">
-    <header><h2>All tools</h2><output for="find-tool">${showcaseTools.size}</output>
-    <label>${icon('magnifying-glass')}<input type="search" id="find-tool" aria-label="Search tools" placeholder="Search tools"></label></header>
-    <p>Choose a tool to see a sample call. Availability depends on fleet access.</p>
-    ${showcaseGroups.map(group => `<section><h3>${icon(group.glyph)}${group.title}</h3>
-      <div class="tool-choices">${group.examples.map(([name]) =>
-        `<button type="button" data-action="sample-tool" aria-expanded="false">${esc(name)}</button>`).join('')}</div>
-      <ul class="web-steps" hidden></ul></section>`).join('')}
-    <p hidden class="empty-search">No matching tools. Try a category like “files” or “MCP”.</p>
-  </section>`;
-}
-document.addEventListener('input', event => {
-  if (event.target.id !== 'find-tool') return;
-  const directory = event.target.closest('.tool-directory');
-  const normalize = value => value.toLowerCase().replace(/[_-]+/g, ' ');
-  const query = normalize(event.target.value.trim());
-  let matches = 0;
-  for (const group of $$(':scope > section',directory)) {
-    const title = $('h3',group).textContent;
-    const before = matches;
-    for (const choice of $$('[data-action="sample-tool"]', group)) {
-      const [name,label] = showcaseTools.get(choice.textContent);
-      choice.hidden = !normalize([name,label,title].join(' ')).includes(query);
-      if (!choice.hidden) matches++;
-      else if (choice.getAttribute('aria-expanded') === 'true') selectToolSample(choice);
-    }
-    group.hidden = matches === before;
-  }
-  $('output',directory).textContent = query ? `${matches} of ${showcaseTools.size}` : matches;
-  $('.empty-search',directory).hidden = !!matches;
-});
-function selectToolSample(button) {
-  const group = button.closest('section');
-  const output = $('ul',group);
-  const previous = $('[aria-expanded=true]', group);
-  previous?.setAttribute('aria-expanded','false');
-  output.hidden = previous === button;
-  output.replaceChildren();
-  if (output.hidden) return;
-  button.setAttribute('aria-expanded','true');
-  const name = button.textContent;
-  if (internalMemoryTools.includes(name)) {
-    output.innerHTML = '<li>Private memory runs inside the agent. Its inputs and results stay out of chat.</li>';
-    return;
-  }
-  output.innerHTML = catalogExampleRow(showcaseTools.get(name));
-  $('details',output).open = true;
-  icons(output);
+function toolReference() {
+  return `<details class="tool-reference" id="tool-reference">
+    <summary class="chat-disclosure">${icon('terminal-window')}<span>Tool examples</span>${icon('caret-down')}</summary>
+    <div class="tool-filter">${icon('magnifying-glass')}
+      <input type="search" id="tool-search" aria-label="Search tool examples" placeholder="Search tools" autocomplete="off">
+      <output for="tool-search">${toolCount} tools</output>
+    </div>
+    <p class="no-tools" hidden>No matching examples. Try a tool name or a group.</p>
+    <div class="tool-reference-body"></div></details>`;
 }
 
-function toolReference() {
-  return `<details class="tool-reference" id="tool-reference"><summary class="chat-disclosure">${icon('terminal-window')}<span>Tool examples</span>${icon('caret-down')}</summary>
-    <p class="tool-case-intro">Sample calls supported by Guffbolt, the agent, and the runner. Each uses the same display as a call in this conversation.</p>
-    <div class="tool-reference-body"></div></details>`;
+function bindToolSearch(reference) {
+  const normalize = text => text.trim().toLowerCase().replace(/[\s_-]+/g, ' ');
+  const groups = $$('.tool-example-group', reference).map(group => {
+    const names = $$('.tool-names code', group);
+    const title = group.getAttribute('aria-label');
+    const category = title === configuredToolExamples.title ? title + ' MCP' : title;
+    const rows = $$('details[id^="tool-case-"]', group).map((call, index) => ({
+      row: call.parentElement, name: names[index],
+      text: normalize([category, call.dataset.tool, toolPresentation.get(call.dataset.tool).label].join(' ')),
+    }));
+    return {group, rows, count: $('.tool-count', group)};
+  });
+  const coverage = $('.tool-coverage', reference);
+  const files = $('.large-file-example', reference);
+  let expanded;
+  $('#tool-search', reference).addEventListener('input', event => {
+    const query = normalize(event.target.value);
+    // Filter the existing calls without resetting any expanded tool output.
+    if (query && !expanded) expanded = new Set($$('.tool-example-group[open], .tool-coverage[open]', reference));
+    let matches = 0;
+    for (const {group, rows, count} of groups) {
+      let shown = 0;
+      for (const {row, name, text} of rows) {
+        row.hidden = name.hidden = !text.includes(query);
+        if (!row.hidden) shown++;
+      }
+      if (count) count.textContent = shown;
+      group.hidden = !!query && !shown;
+      if (expanded) group.open = query ? !!shown : expanded.has(group);
+      matches += shown;
+    }
+    files.hidden = !!query;
+    const privateMatch = query && internalMemoryTools.some(name => normalize(name).includes(query));
+    coverage.hidden = !!query && !privateMatch;
+    if (expanded) coverage.open = query ? !!privateMatch : expanded.has(coverage);
+    if (!query) expanded = null;
+    $('.no-tools', reference).hidden = !!(matches || privateMatch);
+    $('output', reference).textContent = query
+      ? (privateMatch && !matches ? 'Private' : matches + ' of ' + toolCount)
+      : toolCount + ' tools';
+    syncRestoreJump();
+  });
 }
 function toolReferenceGroups() {
   const files = `<section class="large-file-example" aria-labelledby="large-file-example-title">
@@ -5175,7 +4920,7 @@ function toolReferenceGroups() {
     <p><a class="reply-citation" href="https://github.com/agentsfleet/agentsfleet/pull/895/files">agentsfleet PR #895</a> · 32 files</p>
     ${inlineChangedFiles('pr-895', 'summary')}</section>`;
   return toolGroups.map(group => toolExampleGroup(group.title, group.glyph, group.examples.map(catalogExampleRow),
-    false, group.title === 'Files and patches' ? files : '')).join('')
+    false, group.title === 'Files and patches' ? files : '', group.examples)).join('')
     + toolExampleGroup('Command outcome examples', 'terminal-window', [
       chatToolCall('tool-running', 'shell', {label: 'Running command', input: {command: 'bun run test'}, current:true, state: 'Running', output: ['Starting tests…'], result: 'Running'}),
       chatToolCall('tool-failed', 'shell', {input: {command: 'bun run test'}, state: 'Failed', output: ['1 test failed'], result: 'Exit 1'}),
@@ -5185,15 +4930,9 @@ function toolReferenceGroups() {
     ]) + toolCoverageReview();
 }
 function toolCoverageReview() {
-  const names = catalogToolExamples.flatMap(group => group.examples.map(([name]) => name));
   return `<details class="tool-coverage"><summary class="chat-disclosure"><span>Fleet tool coverage</span>${icon('caret-down')}</summary>
-    <p>The catalogs have ${names.length + internalMemoryTools.length} distinct tools, including agent publication. Chat can display ${names.length}. The run’s settings and permissions determine availability.</p>
-    <div class="table-wrap" role="region" aria-label="Tool names by activity" tabindex="0"><table class="data-table" aria-label="Fleet tool coverage"><thead><tr>
-      <th scope="col">Activity</th><th scope="col">Tools shown</th></tr></thead>
-      <tbody>${[...catalogToolExamples, configuredToolExamples].map(group => `<tr><th scope="row">${group.title}</th>
-        <td>${group.examples.map(([name]) => `<code>${esc(name)}</code>`).join(', ')}</td></tr>`).join('')}</tbody>
-    </table></div>
-    <p>Four tools handle private memory inside the runner. Chat omits their calls, inputs and results.
+    <p>Chat shows examples of ${toolCount} tools across ${toolGroups.length} groups. Each run’s settings and permissions determine which tools are available.</p>
+    <p>These tools handle private memory inside the runner. Chat omits their calls, inputs and results.
       <span>${internalMemoryTools.map(name => `<code>${name}</code>`).join(', ')}</span></p>
     <p>The Model Context Protocol examples show discovery, resource reads, and one example server tool.</p>
     <p>
@@ -5291,8 +5030,7 @@ function runPreviewReply(view, message) {
   const first = view.startsWith('fleet-') && reply.id===0;
   const greeting = /^(?:hello|hi|hey)[!.?]*$/i.test(message.text);
   const restore = view==='linkwarden-restore' && message.text===restoreFailedPrompt;
-  const response = chatExamples[view] ? 'Reply saved in this preview. The live fleet hasn’t changed.'
-    : first ? PREVIEW_REPLIES.first : greeting ? PREVIEW_REPLIES.greeting : restore ? PREVIEW_REPLIES.restore : PREVIEW_REPLIES.checklist;
+  const response = first ? PREVIEW_REPLIES.first : greeting ? PREVIEW_REPLIES.greeting : restore ? PREVIEW_REPLIES.restore : PREVIEW_REPLIES.checklist;
   const words = response.split(' ');
   let count=0;
   function reveal() {
@@ -5405,14 +5143,6 @@ function sendMessage() {
   messages.push(entry);
   if(view===destination){
     appendPreviewTurn(destination,entry);
-    if (view === 'pr41' && messages.length === 1) {
-      $('.reply-choices').hidden = true;
-      $('#message').placeholder = 'Message your fleet…';
-      $('.example-banner').outerHTML = exampleBanner(view);
-      icons($('.example-banner'));
-      $('#summary-toggle').classList.remove('needs-reply');
-      syncFleetList();
-    }
     $('.attached-files').replaceChildren();
     closeAddresses();
     $('#composer-status').hidden=true;
@@ -5515,7 +5245,7 @@ document.addEventListener('click', e=>{
       github: ['Revoke this access?', 'Work already in progress keeps access. The change applies to future work.', 'Revoke access'],
       memory: ['Remove this pinned memory?', 'Future work will continue without this note.', 'Remove'],
     };
-    const [title, copy, label] = choices[b.dataset.resource === 'github-api' ? 'github' : b.dataset.resource];
+    const [title, copy, label] = choices[b.dataset.resource];
     appState.pendingResource=b.dataset.resource;
     confirmLocal(title,copy,'confirm-resource',label);
     return;
@@ -5552,7 +5282,6 @@ document.addEventListener('click', e=>{
   }
   const action=b.dataset.action||b.id;
   switch(action){
-    case 'sample-tool':selectToolSample(b);break;
     case 'review-conversation':$('.review-links [data-view="conversation"]').click();break;
     case 'initial-request': {
       const first = $('.conversation .user-turn');
@@ -5566,17 +5295,6 @@ document.addEventListener('click', e=>{
     case 'show-path':
       b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded') !== 'true'));
       break;
-    case 'show-changes': {
-      const panel = $('#fleet-summary');
-      if (panel?.hidden) toggleSummary();
-      const first = $('button.file-path',panel) || $('.file-path',panel);
-      if (first) {
-        if (!(first instanceof HTMLButtonElement)) first.tabIndex = -1;
-        first.focus({preventScroll:true});
-        first.closest('.summary-section').scrollIntoView({block:'nearest'});
-      }
-      break;
-    }
     case 'back-to-chat':returnToChat();break;
     case 'review-answer':showQuestion();break;
     case 'draft-choice':draftChoice(b.dataset.reply);break;
@@ -5892,13 +5610,9 @@ function syncFleetList(){
     const current = inLinkwarden ? 'data-current-fleet' : selected === view ? 'aria-current="page"' : '';
     const button = `<button class="fleet-row" data-view="${esc(view)}" title="${esc(label)}" ${current}><span class="fleet-light" aria-hidden="true"></span>${overflowLabel(label)}</button>`;
     if (!inLinkwarden) return button;
-    const links = linkwardenDestinations.map(item => {
-      const example = chatExamples[item.view];
-      const status = item.view === 'tool-showcase' ? `All ${showcaseTools.size} tools`
-        : item.view === 'pr41' && questionAnswered() ? 'Response sent' : example?.label;
-      const title = example ? ` title="${example.fleet} · ${status}"` : '';
-      return `<a href="#${item.route}"${title}${item.route === currentRoute ? ' aria-current="page"' : ''}>${icon(item.glyph)}<span>${item.label}</span></a>`;
-    }).join('');
+    const links = linkwardenDestinations.map(item =>
+      `<a href="#${item.route}"${item.route === currentRoute ? ' aria-current="page"' : ''}>${icon(item.glyph)}<span>${item.label}</span></a>`
+    ).join('');
     return button + `<div class="fleet-destinations" role="group" aria-label="${esc(label)} views">${links}</div>`;
   };
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join('');
@@ -6038,7 +5752,8 @@ phoneLayout.addEventListener('change', applySidebarViewport);
 wideSidebar.addEventListener('change', applySidebarViewport);
 applySidebarViewport();
 function openLinkedView() {
-  const view = location.hash.slice(1) || 'pr41';
+  const requested = location.hash.slice(1);
+  const view = !requested || requested === 'guffbolt-tools' ? 'linkwarden-tools' : requested;
   if (['app-loading-tiles', 'app-loading-full', 'guffy-loading'].includes(view)) { showView('app-loading'); return; }
   if (view === 'orbit') { showView('terminal', true, 'orbit'); return; }
   if (view === teamInviteView) {
@@ -6072,6 +5787,8 @@ function openLinkedView() {
     if (!section) return;
     const isDetails = section instanceof HTMLDetailsElement;
     if (isDetails) section.open = true;
+    // Size the reference before scrolling. The native toggle event runs later.
+    if (section.id === 'tool-reference') mountToolReference(section);
     const focus = isDetails ? section.querySelector('summary')
       : section.querySelector('#restore-task-details > summary, .retry-action') || section;
     if (focus === section) focus.tabIndex = -1;
