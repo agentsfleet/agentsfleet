@@ -49,7 +49,7 @@ impl Runs {
         if abandoned.is_none() {
             return Ok(());
         }
-        let fleets = self.reap_expired_runs().await?;
+        let fleets = self.reap_expired_run(report.run_key).await?;
         let freed = fleets.len();
         for fleet_id in fleets {
             wake::publish(&self.streams(), fleet_id).await;

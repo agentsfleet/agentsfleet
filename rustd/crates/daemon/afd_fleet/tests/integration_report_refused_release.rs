@@ -22,7 +22,7 @@ use afd_db::config::DbRole;
 use afd_fleet::run::Committed;
 
 use crate::report_commit::{RESPONSE_ACCEPTED, report};
-use crate::report_seed::{Held, held, held_in};
+use crate::report_seed::{Held, held, held_in, hold_another};
 use crate::rows::{LAPSE, Row};
 use crate::support::Fixtures;
 
@@ -229,5 +229,59 @@ async fn test_a_failed_lane_release_still_answers_the_refusal_and_leaves_the_run
         "a release that failed ends nothing"
     );
     owner.close().await;
+    held.fixtures.cleanup().await;
+}
+
+// Value: protects=a refusal frees its own run's lane and no other fleet's; fails_when=the
+// release sweeps every overdue attempt instead of the refused run, so a fleet
+// whose holder merely lapsed is expired by a report that was never its own;
+// why_new=the release reuses the reaper, whose batch spans the whole
+// database; seam=commit_report over live Postgres, a neighbour's overdue run beside it.
+#[tokio::test]
+async fn test_a_refused_report_frees_only_its_own_run() {
+    let held = held_in(Fixtures::create_isolated().await).await;
+    let run_id = &held.issued.run_id;
+    let (neighbour_run, neighbour_fleet) = hold_another(&held).await;
+    let runs = held.fixtures.runs_with_dead_bus();
+    let run = runs
+        .load_for_report(run_id, &held.runner)
+        .await
+        .expect("the run load must reach the datastore")
+        .expect("the seeded run belongs to the seeded runner");
+    settle_ahead_of_report(&held, &held.turn_id).await;
+    held.fixtures
+        .lapse_holder(&neighbour_run, &neighbour_fleet)
+        .await;
+
+    let refused = runs
+        .commit_report(report(
+            run_id,
+            &held.runner,
+            &run,
+            (&held.run_key, &held.pricing),
+            RESPONSE_ACCEPTED,
+            held.now,
+        ))
+        .await
+        .expect("a refused report is an answer, not a fault");
+
+    assert!(matches!(refused, Committed::Fenced { .. }));
+    assert_eq!(
+        held.fixtures.text(Row::Run(run_id), "status").await,
+        Some(EXPIRED.to_owned()),
+        "the refused run ends"
+    );
+    assert_eq!(
+        held.fixtures.text(Row::Run(&neighbour_run), "status").await,
+        Some(afd_state::sql::RUN_STATUS_ACTIVE.to_owned()),
+        "a neighbour's overdue run is not this report's to end"
+    );
+    assert_eq!(
+        held.fixtures
+            .text(Row::Thread(&neighbour_fleet), "active_run_id")
+            .await,
+        Some(neighbour_run.to_string()),
+        "the neighbour's lane is still held by its own run"
+    );
     held.fixtures.cleanup().await;
 }
