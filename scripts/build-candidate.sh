@@ -37,13 +37,6 @@ linux() {
   fi
 }
 
-macos() {
-  : "${GIT_COMMIT:?}"
-  (cd rustd && cargo build --profile dist --no-default-features -p agentsfleetd --bin agentsfleetd)
-  mkdir -p dist/candidate/bin
-  install -m 755 rustd/target/dist/agentsfleetd dist/candidate/bin/agentsfleetd-darwin-arm64
-}
-
 image() {
   : "${CANDIDATE_ARCH:?}" "${CANDIDATE_FILENAME:?}"
   mkdir -p dist/candidate/images
@@ -62,7 +55,6 @@ image() {
 
 case "${1:-}" in
   linux) linux ;;
-  macos) macos ;;
   image) image ;;
-  *) echo 'usage: build-candidate.sh linux|macos|image' >&2; exit 2 ;;
+  *) echo 'usage: build-candidate.sh linux|image' >&2; exit 2 ;;
 esac

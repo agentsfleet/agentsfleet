@@ -35,7 +35,7 @@ flowchart LR
 | Fact | Value | Where |
 |---|---|---|
 | Entry points | `make` targets | `make/release-candidate.mk` |
-| Candidate builds | Linux daemon for amd64 and arm64, macOS daemon for arm64, amd64 runner and guest agent, toolbox and guest images | `.github/workflows/build-candidate.yml` |
+| Candidate builds | Linux daemon for amd64 and arm64, amd64 runner and guest agent, toolbox and guest images | `.github/workflows/build-candidate.yml` |
 | Toolbox size limit | [The cap](./runner_execution.md#toolbox), checked on cache hits too | `.github/actions/build-toolbox/action.yml` |
 | Candidate retention | 90 days; intermediate uploads 3 days | `build-candidate.yml`, `deploy-dev-build.yml` |
 | Offline proofs | `make check-release-candidate`, inside `make check-gh-actions-valid` | `make/check-safety-gates.mk` |
@@ -52,7 +52,7 @@ Promoting the same files lets you trace a production failure back to the exact b
 | Workflow | Job | What it does |
 |---|---|---|
 | `test.yml` | `build-daemon-musl` | Calls `build-candidate.yml`. The overall `test` job requires that build to pass. |
-| `build-candidate.yml` | `linux`, `macos`, `toolbox`, `guest`, `assemble` | Builds the native binaries and unsigned images, checks the files and records the source revision and checksums |
+| `build-candidate.yml` | `linux`, `toolbox`, `guest`, `assemble` | Builds the native binaries and unsigned images, checks the files and records the source revision and checksums |
 | `deploy-dev-build.yml` | `promote`, `result` | picks the matching pull request candidate, verifies, rescans, signs and publishes its images |
 | `deploy-dev.yml` | `qualify-candidate` and the deploy jobs | deploys, runs acceptance, then records the passing results and keeps the candidate |
 | `deploy-dev-fly.yml` | deploy | Deploys the exact image identified by the digest from the promotion job. |
@@ -60,7 +60,7 @@ Promoting the same files lets you trace a production failure back to the exact b
 | `deploy-dev-verify.yml` | verify | requires health to report the candidate's version and build revision |
 | `release.yml` | `prepare-artifacts`, `push-ghcr` and the publish jobs | Verifies the development candidate, signatures and fresh scans, then publishes the same native outputs |
 
-All native builds use the pinned musl builder or the native macOS toolchain with the `dist` profile.
+All native builds use the pinned musl builder with the `dist` profile.
 The build packs `agentsfleet-guest` inside `guest.cpio`. It ships only inside that image.
 
 The workflow builds and tests runtime images on each Linux architecture. It stores them in the candidate and pushes them after merge.

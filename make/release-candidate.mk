@@ -1,5 +1,5 @@
 # The workflows orchestrate these same local build and promotion commands.
-.PHONY: candidate-native-linux candidate-native-macos candidate-image
+.PHONY: candidate-native-linux candidate-image
 .PHONY: candidate-identity candidate-create candidate-select candidate-verify
 .PHONY: candidate-package candidate-publish-runtime candidate-qualify
 .PHONY: candidate-select-development candidate-verify-development candidate-promote-runtime
@@ -7,9 +7,6 @@
 
 candidate-native-linux:  ## Build CANDIDATE_PACKAGE for linux/CANDIDATE_ARCH inside BUILDER_IMAGE and prove the binary static (CI)
 	@CANDIDATE_BUILDER="$(BUILDER_IMAGE)" bash scripts/build-candidate.sh linux
-
-candidate-native-macos:  ## Build the darwin-arm64 daemon at the dist profile (CI)
-	@bash scripts/build-candidate.sh macos
 
 candidate-image:  ## Build the daemon's runtime image from the candidate binary, prove it loads, save it (CI)
 	@bash scripts/build-candidate.sh image
