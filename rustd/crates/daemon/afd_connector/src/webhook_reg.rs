@@ -316,11 +316,9 @@ fn extract_jira_webhook_id(parsed: &Value) -> Option<String> {
         && !errors.is_empty()
     {
         let error_count = errors.len();
-        tracing::warn!(
-            provider = "jira",
-            error_count,
-            event = "connector_webhook_registration_rejected"
-        );
+        let provider = "jira";
+        let event = "connector_webhook_registration_rejected";
+        tracing::warn!(provider, error_count, event);
     }
     created
 }

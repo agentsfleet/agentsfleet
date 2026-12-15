@@ -87,7 +87,7 @@ impl Connectors {
         else {
             return Ok(Landed::NotConfigured);
         };
-        let provider_id = finishing.provider.id();
+        let provider = finishing.provider.id();
         let endpoint = token_endpoint(finishing.provider, finishing.location);
         let exchanged = self
             .exchange
@@ -99,10 +99,7 @@ impl Connectors {
                 finishing.redirect_uri,
                 &finishing.spent.nonce,
             )
-            .instrument(tracing::info_span!(
-                "oauth.exchange",
-                provider = provider_id
-            ))
+            .instrument(tracing::info_span!("oauth.exchange", provider))
             .await?;
         let (grant, pending_webhook) = self
             .read(
@@ -113,22 +110,19 @@ impl Connectors {
                 finishing.api_base_url,
                 now,
             )
-            .instrument(tracing::info_span!(
-                "oauth.discover",
-                provider = provider_id
-            ))
+            .instrument(tracing::info_span!("oauth.discover", provider))
             .await?;
         let workspace = finishing.spent.workspace();
         let subject = Some(finishing.spent.authenticated_subject.as_str());
         self.grants
             .land_for(workspace, finishing.provider, &grant, now, subject)
-            .instrument(tracing::info_span!("vault.land", provider = provider_id))
+            .instrument(tracing::info_span!("vault.land", provider))
             .await?;
         if let Some(pending) = pending_webhook {
             let connectors = self.clone();
             let workspace = workspace.clone();
+            let span = tracing::info_span!("webhook.register", provider);
             let provider = finishing.provider;
-            let span = tracing::info_span!("webhook.register", provider = provider_id);
             self.webhook_tasks.spawn(
                 async move {
                     connectors

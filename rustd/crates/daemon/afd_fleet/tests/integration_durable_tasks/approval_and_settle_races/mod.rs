@@ -19,9 +19,10 @@ use afd_fleet::run::Committed;
 use afd_turns::Producer;
 
 use super::{
-    decisions::stop_reports::{report_turns_for, start_one_task},
-    fixture::exercise,
+    decisions::stop_reports::report_turns_for,
+    fixture::{GOALS, exercise},
     race_edges::wait_for_blocked_waiter,
+    task_tools::{statement, task_start, valid},
 };
 use steer_support::{answered_receipt_input, seed_steered_chat_item};
 use support::{
@@ -264,11 +265,45 @@ async fn seed_concurrent_active_task_run(
     (task_run_id, task_fence)
 }
 
+async fn start_task_on_separate_turn(
+    case: &crate::integration_durable_tasks::fixture::Case,
+) -> af_core::id::Uuid7 {
+    let init_turn = case
+        .source(
+            Producer::Steer,
+            &afd_turns::view::steer_actor("task_init_owner"),
+        )
+        .await;
+    case.assign(&init_turn).await;
+    let op = afd_db::test_util::mint_id();
+    let input = task_start(
+        case,
+        &init_turn,
+        &op,
+        GOALS[0],
+        GOALS[0],
+        vec![statement("fixed")],
+    );
+    let id = case
+        .tasks
+        .interpret(case.run(), &valid(input))
+        .await
+        .expect("start task on separate turn")
+        .items
+        .first()
+        .expect("started item")
+        .durable_task_id
+        .clone()
+        .expect("task id");
+    af_core::id::Uuid7::parse(&id).expect("task uuid")
+}
+
 // seam=`DurableTasks::accept_input` racing an active chat run over Postgres.
 #[tokio::test]
 async fn input_receipt_answered_does_not_overwrite_active_chat_run_reply() {
+    let capture = af_core::test_util::trace::Capture::install();
     exercise(async |case| {
-        let task_id = start_one_task(case, "active-chat-owner").await;
+        let task_id = start_task_on_separate_turn(case).await;
         let item_id = seed_steered_chat_item(case, &task_id, &case.held.turn_id).await;
         let (task_run_id, task_fence) = seed_concurrent_active_task_run(case, &task_id).await;
 
@@ -290,6 +325,13 @@ async fn input_receipt_answered_does_not_overwrite_active_chat_run_reply() {
             .await
             .expect("task accepts input receipt");
         assert_eq!(accepted.mode, DurableTaskInputMode::Answered);
+        assert!(
+            capture
+                .events()
+                .iter()
+                .any(|e| e.field("event") == Some("input_receipt_source_skipped")),
+            "must reach lock_unowned_source and skip the active-run-owned chat turn"
+        );
 
         // Active chat turn MUST still be live in `loops.active_turns`, not overwritten.
         let mut db = case.held.fixtures.database.acquire().await.expect("db");

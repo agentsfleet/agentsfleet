@@ -26,8 +26,9 @@ const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 pub(super) fn layer(origin: &str) -> CorsLayer {
     let allow_origin = HeaderValue::from_str(origin).map_or_else(
         |_| {
+            let event = "cors_origin_invalid";
             tracing::warn!(
-                event = "cors_origin_invalid",
+                event,
                 "configured dashboard origin is not a valid HTTP header value; CORS closed"
             );
             AllowOrigin::list(std::iter::empty::<HeaderValue>())
@@ -64,6 +65,7 @@ mod tests {
 
     #[tokio::test]
     async fn invalid_origin_fails_closed_without_allowing_any_origin() {
+        let capture = af_core::test_util::trace::Capture::install();
         let app = Router::new()
             .route("/ping", get(async || StatusCode::OK))
             .layer(super::layer("https://bad\r\norigin.example"));
@@ -76,5 +78,11 @@ mod tests {
         let headers = resp.map_or_default(|r| r.headers().clone());
         assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
         assert!(headers.get(header::VARY).is_some());
+        assert!(
+            capture
+                .events()
+                .iter()
+                .any(|e| e.field("event") == Some("cors_origin_invalid"))
+        );
     }
 }

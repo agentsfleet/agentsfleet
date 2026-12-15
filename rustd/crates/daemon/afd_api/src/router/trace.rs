@@ -83,15 +83,19 @@ pub async fn record(request: Request, next: Next) -> Response {
     let mut response = next.run(request).instrument(span.clone()).await;
 
     let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
-    if let Ok(timing) = HeaderValue::from_str(&format!("afd;dur={elapsed_ms:.1}")) {
-        response.headers_mut().append(SERVER_TIMING, timing);
-    }
+    append_server_timing(response.headers_mut(), &format!("afd;dur={elapsed_ms:.1}"));
     observed.response(response.status().as_u16());
     span.record(
         semconv::ATTR_HTTP_RESPONSE_STATUS_CODE,
         response.status().as_u16(),
     );
     response
+}
+
+fn append_server_timing(headers: &mut HeaderMap, value: &str) {
+    if let Ok(timing) = HeaderValue::from_str(value) {
+        headers.append(SERVER_TIMING, timing);
+    }
 }
 
 /// Opens `http.server.request` with valid incoming W3C `traceparent` attached
@@ -123,7 +127,7 @@ mod tests {
     use http::{HeaderMap, HeaderValue};
     use opentelemetry::propagation::Extractor as _;
 
-    use super::HeaderExtractor;
+    use super::{HeaderExtractor, SERVER_TIMING, append_server_timing};
 
     #[test]
     fn header_extractor_exposes_keys_and_values() {
@@ -135,5 +139,18 @@ mod tests {
         let extractor = HeaderExtractor(&headers);
         assert_eq!(extractor.keys(), vec!["traceparent"]);
         assert!(extractor.get("traceparent").is_some());
+    }
+
+    #[test]
+    fn append_server_timing_ignores_invalid_header_values() {
+        let mut headers = HeaderMap::new();
+        append_server_timing(&mut headers, "afd;dur=1.5");
+        assert_eq!(
+            headers.get(SERVER_TIMING).and_then(|v| v.to_str().ok()),
+            Some("afd;dur=1.5")
+        );
+        let mut bad = HeaderMap::new();
+        append_server_timing(&mut bad, "afd;dur=\n");
+        assert!(bad.get(SERVER_TIMING).is_none());
     }
 }

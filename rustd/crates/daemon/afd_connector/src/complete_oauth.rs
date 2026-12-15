@@ -199,10 +199,9 @@ impl Connectors {
                 .await;
             }
             PendingWebhook::Zoho { .. } => {
-                tracing::warn!(
-                    provider = "zoho",
-                    event = "connector_webhook_orphan_uncleaned"
-                );
+                let provider = "zoho";
+                let event = "connector_webhook_orphan_uncleaned";
+                tracing::warn!(provider, event);
             }
         }
     }
