@@ -115,13 +115,26 @@ async fn refused(held: &Assigned, path: &str, body: &Value) -> (u16, Value) {
     (status, problem["error_code"].clone())
 }
 
-/// A request for a workspace secret sets its grant pending and raises one card;
-/// a repeat while that card is open answers it and raises no second.
+/// A request for a revoked workspace secret sets its grant pending and raises
+/// one card (withholding connection auto-approval); a repeat while that card is
+/// open answers it and raises no second.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
+    let now = af_core::clock::now();
+    crate::e2e_seed::approve_secret(&held.scene.booted, &held.scene.fleet, SENTRY, now).await;
+    sqlx::query(
+        "UPDATE connector.integration_grants SET status = $3 \
+         WHERE fleet_id = $1 AND service = $2",
+    )
+    .bind(&held.scene.fleet)
+    .bind(SENTRY)
+    .bind(afd_api_wire::grant::status::REVOKED)
+    .execute(&mut *held.connection().await)
+    .await
+    .expect("revoke seeded grant so human approval is required");
     let request = asking(&held, SENTRY);
 
     let (status, raised) = held
