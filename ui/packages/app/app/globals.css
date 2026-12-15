@@ -123,7 +123,7 @@ code, pre, kbd { font-family: var(--ff-mono); }
   min-height: 0;
 }
 /* Current work can finish loading with no rows before the configuration sections. */
-.fleet-summary > section:nth-child(1 of :not(:empty, [hidden])) {
+.fleet-summary > section:nth-child(1 of :not(:empty, [hidden], .fleet-summary-banner)) {
   border-block-start-width: 0;
   padding-block-start: 0;
 }
@@ -179,7 +179,6 @@ code, pre, kbd { font-family: var(--ff-mono); }
   background: color-mix(in srgb, var(--warn) 6%, transparent);
 }
 .fleet-thread-log [aria-label="Question for you"] h2 { color: var(--warn); }
-.fleet-composer-surface:focus-within { box-shadow: 0 0 0 3px var(--pulse-glow); }
 .fleet-summary li:has(> .change-path) {
   --path-pad: var(--sp-md);
   align-items: center;
@@ -265,7 +264,7 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-summary[hidden] { display: none; }
 .chat-summary-controls { display: flex; justify-content: flex-end; padding-inline: var(--sp-lg); }
 .chat-summary-controls button { gap: var(--sp-sm); color: var(--pulse); }
-/* Reserve the same scrollbar gutter on both rows, even for a short thread. */
+/* Keep the chat centered and the Summary toggle aligned on either kind of scrollbar. */
 @media (min-width: 42.5625rem) {
   .chat-summary-controls { padding-block: var(--sp-sm); }
   .with-summary {
@@ -274,7 +273,7 @@ code, pre, kbd { font-family: var(--ff-mono); }
     grid-template-columns: minmax(0, 1fr) var(--summary-width);
     column-gap: var(--sp-lg);
     padding-inline: var(--pane-edge);
-    scrollbar-gutter: stable;
+    scrollbar-gutter: stable both-edges;
   }
   .chat-summary-controls.with-summary { overflow: hidden; }
   .chat-summary-controls.with-summary button {

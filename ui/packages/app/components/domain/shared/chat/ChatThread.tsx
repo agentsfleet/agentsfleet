@@ -10,8 +10,11 @@ import { FleetSummaryContext, FleetWorkSidebar, RevealChangesContext } from "../
 import { SummaryProgress } from "../summary/SummaryProgress";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 
-// Leave room on both edges for the focus ring around deferred message rows.
-const CHAT_INSET = "px-xl narrow-phone:px-[calc(var(--sp-sm)+var(--focus-ring-reach))] summary:px-chat-inset";
+// Deferred message rows need extra room for the offset Copy button's ring.
+// The composer only needs the ring itself, leaving five touch targets at 320px.
+const CHAT_INSET = "px-xl summary:px-chat-inset";
+const LOG_INSET = "narrow-phone:px-[calc(var(--sp-sm)+var(--focus-ring-reach))]";
+const COMPOSER_INSET = "narrow-phone:px-[var(--focus-ring-reach)]";
 
 /**
  * The viewport owns scrolling; its capped footer keeps the composer reachable.
@@ -48,7 +51,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", columns && "summary:contents")}>
           <div ref={log} tabIndex={-1} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
-            centered ? "px-0" : cn(CHAT_INSET, "pt-xl sm:pt-2xl"),
+            centered ? "px-0" : cn(CHAT_INSET, LOG_INSET, "pt-xl sm:pt-2xl"),
             columns && "summary:col-start-1 summary:row-start-1")}>{children}</div>
           {summary && <FleetWorkSidebar id={panelId} hidden={hidden}>
             <div className="fleet-summary-banner">
@@ -61,7 +64,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
         <div data-testid="fleet-chat-footer" data-conversation-footer={centered ? undefined : ""} className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
-          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, "sticky bottom-0 pb-5 pt-lg"),
+          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, COMPOSER_INSET, "sticky bottom-0 pb-5 pt-lg"),
           columns && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]",
           archived && "static px-lg py-0 summary:px-0")}>
           <div className={cn("@container/composer relative mx-auto flex w-full max-w-chat flex-col", archived && "max-w-none")}>
