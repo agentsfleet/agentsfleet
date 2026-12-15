@@ -25,5 +25,7 @@ pub(crate) const LOCK_TURN: &str = include_str!("run/lock_turn.sql");
 pub(crate) const SETTLE_TERMINAL: &str = include_str!("run/settle_terminal.sql");
 /// Reap overdue active attempts, meter their tail runtime, and stamp `billed_at`.
 pub(crate) const REAP_EXPIRED_RUNS: &str = include_str!("run/reap_expired_runs.sql");
+/// Hand a refused report's run, while it still holds its lane, to `reap_expired_runs`.
+pub(crate) const ABANDON_REFUSED_RUN: &str = include_str!("run/abandon_refused_run.sql");
 /// Earliest expiry among active unsettled attempts eligible for `reap_expired_runs`.
 pub(crate) const NEXT_REAP_EXPIRY: &str = include_str!("run/next_reap_expiry.sql");
