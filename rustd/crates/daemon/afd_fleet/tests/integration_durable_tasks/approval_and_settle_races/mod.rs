@@ -19,12 +19,13 @@ use afd_fleet::run::Committed;
 use afd_turns::Producer;
 
 use super::{
-    decisions::stop_reports::report_turns_for,
-    fixture::{GOALS, exercise},
+    decisions::stop_reports::report_turns_for, fixture::exercise,
     race_edges::wait_for_blocked_waiter,
-    task_tools::{statement, task_start, valid},
 };
-use steer_support::{answered_receipt_input, seed_steered_chat_item};
+use steer_support::{
+    active_turn_exists, answered_receipt_for_fence, seed_concurrent_active_task_run,
+    seed_steered_chat_item, start_task_on_separate_turn,
+};
 use support::{
     approval_action_for_held_turn, archive_interpreted_chat_turn, archived_turn_answer,
     chat_settlement_state, commit_succeeded_chat_report, continuation_row, hold_thread_lock,
@@ -193,111 +194,6 @@ async fn concurrent_resolve_during_task_transition_writes_matching_generation() 
 // overwrites or archives a chat turn owned by an active chat run in
 // `loops.runs`; fails_when=`input_receipt::answer::finish` archives the live
 // chat turn with canned text and discards the chat model's grounded reply;
-async fn insert_active_task_run(
-    db: &mut sqlx::PgConnection,
-    task_run_id: &af_core::id::Uuid7,
-    task_id: &af_core::id::Uuid7,
-    task_turn: &af_core::id::Uuid7,
-    task_fence: i64,
-    chat_run_id: &af_core::id::Uuid7,
-) {
-    let sql = "INSERT INTO loops.runs (id, workspace_id, tenant_id, fleet_id, thread_id, \
-        turn_id, turn_created_at, posture, provider, model, last_metered_at, runner_id, \
-        active_connection_id, fencing_token, status, durable_task_id, durable_task_generation, \
-        durable_task_stop_generation, run_expires_at, created_at, updated_at) \
-        SELECT $1, workspace_id, tenant_id, fleet_id, $2, $3, turn_created_at, posture, provider, \
-        model, last_metered_at, runner_id, active_connection_id, $4, 'active', $2, 1, 0, \
-        run_expires_at, now(), now() FROM loops.runs WHERE id = $5";
-    sqlx::query(sql)
-        .bind(task_run_id)
-        .bind(task_id)
-        .bind(task_turn)
-        .bind(task_fence)
-        .bind(chat_run_id)
-        .execute(&mut *db)
-        .await
-        .expect("insert concurrent active task run");
-}
-
-async fn seed_concurrent_active_task_run(
-    case: &crate::integration_durable_tasks::fixture::Case,
-    task_id: &af_core::id::Uuid7,
-) -> (af_core::id::Uuid7, i64) {
-    let (task_run_id, task_fence) = (afd_db::test_util::mint_id(), 99_i64);
-    let mut db = case.held.fixtures.database.acquire().await.expect("db");
-    let task_turn: af_core::id::Uuid7 =
-        sqlx::query_scalar("SELECT id FROM loops.active_turns WHERE durable_task_id = $1 LIMIT 1")
-            .bind(task_id)
-            .fetch_one(&mut *db)
-            .await
-            .expect("task turn");
-    insert_active_task_run(
-        &mut db,
-        &task_run_id,
-        task_id,
-        &task_turn,
-        task_fence,
-        &case.held.run_key,
-    )
-    .await;
-    let upsert_thread = "INSERT INTO loops.threads (id, workspace_id, fleet_id, tenant_id, \
-        thread_type, status, fencing_token, active_run_id, last_runner_id, active_connection_id, \
-        run_expires_at, created_at, updated_at) \
-        SELECT $1, workspace_id, fleet_id, tenant_id, 'durable_task', 'running', $4, $2, \
-        runner_id, active_connection_id, now() + interval '5 minutes', now(), now() \
-        FROM loops.runs WHERE id = $3 ON CONFLICT (id) DO UPDATE SET status = 'running', \
-        fencing_token = EXCLUDED.fencing_token, active_run_id = EXCLUDED.active_run_id, \
-        last_runner_id = EXCLUDED.last_runner_id, active_connection_id = EXCLUDED.active_connection_id, \
-        run_expires_at = EXCLUDED.run_expires_at";
-    sqlx::query(upsert_thread)
-        .bind(task_id)
-        .bind(&task_run_id)
-        .bind(&case.held.run_key)
-        .bind(task_fence)
-        .execute(&mut *db)
-        .await
-        .expect("bind task lane to concurrent run");
-    sqlx::query("UPDATE fleet.tasks SET status = 'running' WHERE id = $1")
-        .bind(task_id)
-        .execute(&mut *db)
-        .await
-        .expect("mark task running");
-    (task_run_id, task_fence)
-}
-
-async fn start_task_on_separate_turn(
-    case: &crate::integration_durable_tasks::fixture::Case,
-) -> af_core::id::Uuid7 {
-    let init_turn = case
-        .source(
-            Producer::Steer,
-            &afd_turns::view::steer_actor("task_init_owner"),
-        )
-        .await;
-    case.assign(&init_turn).await;
-    let op = afd_db::test_util::mint_id();
-    let input = task_start(
-        case,
-        &init_turn,
-        &op,
-        GOALS[0],
-        GOALS[0],
-        vec![statement("fixed")],
-    );
-    let id = case
-        .tasks
-        .interpret(case.run(), &valid(input))
-        .await
-        .expect("start task on separate turn")
-        .items
-        .first()
-        .expect("started item")
-        .durable_task_id
-        .clone()
-        .expect("task id");
-    af_core::id::Uuid7::parse(&id).expect("task uuid")
-}
-
 // seam=`DurableTasks::accept_input` racing an active chat run over Postgres.
 #[tokio::test]
 async fn input_receipt_answered_does_not_overwrite_active_chat_run_reply() {
@@ -306,18 +202,18 @@ async fn input_receipt_answered_does_not_overwrite_active_chat_run_reply() {
         let task_id = start_task_on_separate_turn(case).await;
         let item_id = seed_steered_chat_item(case, &task_id, &case.held.turn_id).await;
         let (task_run_id, task_fence) = seed_concurrent_active_task_run(case, &task_id).await;
-
-        let mut receipt = answered_receipt_input(case, &task_id, &case.held.turn_id, &item_id);
         let task_run = DurableTaskRun {
             run_id: &task_run_id,
             runner_id: &case.held.runner,
             fencing_token: u64::try_from(task_fence).expect("positive fence"),
         };
-        let mut raw = receipt.into_inner();
-        raw.fencing_token = task_run.fencing_token;
-        receipt = garde::Unvalidated::new(raw)
-            .validate()
-            .expect("valid task-run receipt");
+        let receipt = answered_receipt_for_fence(
+            case,
+            &task_id,
+            &case.held.turn_id,
+            &item_id,
+            task_run.fencing_token,
+        );
 
         let accepted = case
             .tasks
@@ -332,18 +228,8 @@ async fn input_receipt_answered_does_not_overwrite_active_chat_run_reply() {
                 .any(|e| e.field("event") == Some("input_receipt_source_skipped")),
             "must reach lock_unowned_source and skip the active-run-owned chat turn"
         );
-
-        // Active chat turn MUST still be live in `loops.active_turns`, not overwritten.
-        let mut db = case.held.fixtures.database.acquire().await.expect("db");
-        let still_active: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.active_turns WHERE id = $1)")
-                .bind(&case.held.turn_id)
-                .fetch_one(&mut *db)
-                .await
-                .expect("active check");
-        drop(db);
         assert!(
-            still_active,
+            active_turn_exists(case, &case.held.turn_id).await,
             "active chat turn must remain live for its own chat run to answer"
         );
 
