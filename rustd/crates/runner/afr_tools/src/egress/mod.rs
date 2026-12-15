@@ -316,7 +316,9 @@ async fn get_chain(
             .prepare(draft)
             .await
             .map_err(|failure| {
-                if failure.refusal() == Some(Refusal::HostNotAllowed) {
+                if tool == crate::catalog::WEB_FETCH.name()
+                    && failure.refusal() == Some(Refusal::HostNotAllowed)
+                {
                     return refused(tool, run.run_id, &failure);
                 }
                 redirect_refused(tool, run, &chain, &failure)

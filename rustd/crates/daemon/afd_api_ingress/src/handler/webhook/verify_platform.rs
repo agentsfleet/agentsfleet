@@ -196,16 +196,17 @@ impl ProvenEvent {
     }
 }
 
-/// Proves an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`).
+/// Verifies an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`).
 ///
-/// For platform-wide apps (`Linear`), verifies against the admin workspace's
-/// `<provider>-app` signing secret. For tenant-registered webhooks (`Jira`,
-/// `Zoho`), resolves the workspace's vaulted webhook secret via `account_hint`
-/// first, falling back to the platform `<provider>-app` signing secret if set.
-/// Verification always happens over untouched raw bytes before routing.
+/// Uses per-workspace webhook secrets (`Jira`, `Zoho`) when the account maps to
+/// a workspace, or the platform `<provider>-app` signing secret for
+/// platform-wide providers (`Linear`). Verification always runs over untouched
+/// raw bytes before routing; unmapped tenant webhooks fail closed with uniform
+/// `401 UZ-WH-010` without probing platform `<provider>-app` vault bags.
 ///
 /// # Errors
-/// `UZ-WH-020` when no signing secret is configured, `UZ-WH-010` on mismatch.
+/// `UZ-WH-020` when a platform provider holds no signing secret, `UZ-WH-010` on
+/// mismatch or unmapped tenant webhook.
 pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
@@ -243,10 +244,9 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
 
     // Tenant-registered webhook providers (Jira, Zoho) hold per-workspace signing
     // secrets rather than a platform-wide `<provider>-app` signing_secret. Fail
-    // closed without probing the platform bag (which would emit a false
-    // `connector_app_unusable` warning for every unknown/forged probe).
+    // closed with uniform `401 UZ-WH-010` without probing platform vault bags.
     if afd_connector::webhook_reg::webhook_secret_key(provider).is_some() {
-        return Err(wall(WallRefusal::Unconfigured));
+        return Err(wall(WallRefusal::Signature));
     }
 
     let proof = verified_connector_events(services, provider, scheme, headers, body).await?;

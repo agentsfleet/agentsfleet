@@ -34,6 +34,10 @@ impl Operator {
                 axum::routing::post(async |body| {
                     crate::e2e_seed_keys::verify_clerk_api_key(body)
                 }),
+            )
+            .route(
+                "/api_keys/{id}",
+                axum::routing::get(async |id| crate::e2e_seed_keys::get_clerk_api_key(id)),
             );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let provider = format!("http://{}", listener.local_addr()?);

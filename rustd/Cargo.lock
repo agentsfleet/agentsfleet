@@ -540,6 +540,7 @@ dependencies = [
  "af_crypto",
  "af_fleet_runtime",
  "af_observability",
+ "af_validate",
  "af_webhook",
  "afd_api_wire",
  "afd_approval",
@@ -553,11 +554,13 @@ dependencies = [
  "afd_tenant",
  "afd_vault",
  "axum",
+ "garde",
  "http",
  "jiff 1.1.1",
  "serde",
  "serde_json",
  "tracing",
+ "url",
  "utoipa",
 ]
 

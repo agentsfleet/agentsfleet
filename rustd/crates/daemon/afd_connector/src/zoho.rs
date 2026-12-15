@@ -70,6 +70,18 @@ impl DataCentre {
             Self::Canada => ca,
         }
     }
+    /// This centre's Zoho Desk API base URL.
+    const fn desk_base(self) -> &'static str {
+        match self {
+            Self::UnitedStates => "https://desk.zoho.com",
+            Self::Europe => "https://desk.zoho.eu",
+            Self::India => "https://desk.zoho.in",
+            Self::Australia => "https://desk.zoho.com.au",
+            Self::China => "https://desk.zoho.com.cn",
+            Self::Japan => "https://desk.zoho.jp",
+            Self::Canada => "https://desk.zohocloud.ca",
+        }
+    }
 }
 
 /// The accounts server a callback's `location` names.
@@ -81,6 +93,30 @@ pub fn accounts_base(location: Option<&str>) -> &'static str {
     DataCentre::named(location).accounts_base()
 }
 
+/// The Zoho Desk API base URL for `location`.
+#[must_use]
+pub fn desk_base(location: Option<&str>) -> &'static str {
+    DataCentre::named(location).desk_base()
+}
+
+/// Resolves the Zoho Desk API base from OAuth `api_domain` and `location`.
+///
+/// Live Zoho OAuth returns `https://www.zohoapis.<tld>` in `api_domain`,
+/// whereas Zoho Desk serves `/api/v1/{organizations,webhooks}` on
+/// `https://desk.zoho.<tld>` (`desk.zohocloud.ca` for Canada). An explicit Desk
+/// or test host is kept unchanged.
+#[must_use]
+pub fn resolve_desk_base<'a>(api_domain: Option<&'a str>, location: Option<&str>) -> &'a str {
+    api_domain
+        .filter(|domain| {
+            !reqwest::Url::parse(domain)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+                .is_some_and(|host| host.starts_with("www.zohoapis."))
+        })
+        .unwrap_or_else(|| desk_base(location))
+}
+
 /// The token endpoint a callback's `location` names.
 #[must_use]
 pub fn token_endpoint(location: Option<&str>) -> String {
@@ -89,7 +125,31 @@ pub fn token_endpoint(location: Option<&str>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{US_TOKEN_ENDPOINT, accounts_base, token_endpoint};
+    use super::{US_TOKEN_ENDPOINT, accounts_base, desk_base, resolve_desk_base, token_endpoint};
+
+    #[test]
+    fn zoho_desk_base_maps_generic_zohoapis_domains_to_regional_desk_host() {
+        assert_eq!(desk_base(Some("us")), "https://desk.zoho.com");
+        assert_eq!(desk_base(Some("eu")), "https://desk.zoho.eu");
+        assert_eq!(desk_base(Some("in")), "https://desk.zoho.in");
+        assert_eq!(desk_base(Some("au")), "https://desk.zoho.com.au");
+        assert_eq!(desk_base(Some("cn")), "https://desk.zoho.com.cn");
+        assert_eq!(desk_base(Some("jp")), "https://desk.zoho.jp");
+        assert_eq!(desk_base(Some("ca")), "https://desk.zohocloud.ca");
+        assert_eq!(
+            resolve_desk_base(Some("https://www.zohoapis.com"), Some("us")),
+            "https://desk.zoho.com"
+        );
+        assert_eq!(
+            resolve_desk_base(Some("https://www.zohoapis.in"), Some("in")),
+            "https://desk.zoho.in"
+        );
+        assert_eq!(
+            resolve_desk_base(Some("https://desk.zoho.eu"), Some("eu")),
+            "https://desk.zoho.eu"
+        );
+        assert_eq!(resolve_desk_base(None, Some("eu")), "https://desk.zoho.eu");
+    }
 
     /// Each documented centre resolves to its own accounts server.
     #[test]

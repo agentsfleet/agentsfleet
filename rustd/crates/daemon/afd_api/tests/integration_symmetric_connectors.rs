@@ -320,6 +320,17 @@ async fn integration_linear_inbound_event_and_replay() {
     fixture.cleanup().await;
 }
 
+async fn post_jira_signed(
+    router: &axum::Router,
+    path: &str,
+    secret: &[u8],
+    body: &str,
+) -> axum::response::Response {
+    let sig = signature(Scheme::JiraHub, secret, body.as_bytes());
+    let header = (name(Scheme::JiraHub.signature_header()), sig.as_str());
+    send_with_headers(router, Method::POST, path, None, body, &[header]).await
+}
+
 /// Dimension 1.2: signed Jira and Zoho events verified against per-workspace
 /// vault secrets wake subscribed fleets with `reply_provider` and
 /// `reply_address` populated; forged signatures return 401.
@@ -330,14 +341,11 @@ async fn integration_jira_and_zoho_inbound_events() {
 
     let jira_secret = b"jira-workspace-webhook-secret";
     let jira_cloud = format!("cloud-jira-{}", mint_id());
+    let jira_grant = format!(
+        r#"{{"integration":"jira","refresh_token":"rt","cloud_id":"{jira_cloud}","webhook_signing_secret":"jira-workspace-webhook-secret"}}"#
+    );
     fixture
-        .seal(
-            &fixture.workspace,
-            Provider::Jira.grant_key(),
-            &format!(
-                r#"{{"integration":"jira","refresh_token":"rt","cloud_id":"{jira_cloud}","webhook_signing_secret":"jira-workspace-webhook-secret"}}"#
-            ),
-        )
+        .seal(&fixture.workspace, Provider::Jira.grant_key(), &jira_grant)
         .await;
     fixture
         .seed_install_and_trigger(Provider::Jira, &jira_cloud, &["issue_created"])
@@ -345,14 +353,11 @@ async fn integration_jira_and_zoho_inbound_events() {
 
     let zoho_secret = b"zoho-workspace-webhook-secret";
     let zoho_org = format!("zoho-org-{}", mint_id());
+    let zoho_grant = format!(
+        r#"{{"integration":"zoho","refresh_token":"rt","org_id":"{zoho_org}","webhook_signing_secret":"zoho-workspace-webhook-secret"}}"#
+    );
     fixture
-        .seal(
-            &fixture.workspace,
-            Provider::Zoho.grant_key(),
-            &format!(
-                r#"{{"integration":"zoho","refresh_token":"rt","org_id":"{zoho_org}","webhook_signing_secret":"zoho-workspace-webhook-secret"}}"#
-            ),
-        )
+        .seal(&fixture.workspace, Provider::Zoho.grant_key(), &zoho_grant)
         .await;
     fixture
         .seed_install_and_trigger(Provider::Zoho, &zoho_org, &["Ticket_Add"])
@@ -360,36 +365,33 @@ async fn integration_jira_and_zoho_inbound_events() {
 
     let router = fixture.router();
     let jira_body = json!({
-        "cloudId": jira_cloud,
         "webhookEvent": "jira:issue_created",
         "issue": { "key": "OPS-99", "fields": { "summary": "DB failover" } }
     })
     .to_string();
-    let forged_jira = post_signed(
-        &router,
-        Provider::Jira,
-        Scheme::JiraHub,
-        b"wrong",
-        &jira_body,
-    )
-    .await;
-    assert_eq!(forged_jira.status(), StatusCode::UNAUTHORIZED);
+    let jira_path = format!("/v1/connectors/jira/events?account_id={jira_cloud}");
+    let forged = post_jira_signed(&router, &jira_path, b"wrong", &jira_body).await;
+    assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
 
-    let ok_jira = post_signed(
-        &router,
-        Provider::Jira,
-        Scheme::JiraHub,
-        jira_secret,
-        &jira_body,
-    )
-    .await;
+    let unknown_path = "/v1/connectors/jira/events?account_id=unmapped-cloud";
+    let unknown = post_jira_signed(&router, unknown_path, b"wrong", &jira_body).await;
+    assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
+
+    let ok_jira = post_jira_signed(&router, &jira_path, jira_secret, &jira_body).await;
     assert_eq!(ok_jira.status(), StatusCode::OK);
 
-    let zoho_body = json!({
-        "orgId": zoho_org,
-        "eventType": "Ticket_Add",
-        "payload": { "id": "tk-501", "subject": "Billing question" }
-    })
+    let zoho_body = json!([
+        {
+            "orgId": zoho_org,
+            "eventType": "Ticket_Add",
+            "payload": { "id": "tk-501", "subject": "Billing question" }
+        },
+        {
+            "orgId": zoho_org,
+            "eventType": "Ticket_Add",
+            "payload": { "id": "tk-502", "subject": "Second batched ticket" }
+        }
+    ])
     .to_string();
     let ok_zoho = post_signed(
         &router,
@@ -402,13 +404,12 @@ async fn integration_jira_and_zoho_inbound_events() {
     assert_eq!(ok_zoho.status(), StatusCode::OK);
 
     let rows = fixture.turns_reply_rows().await;
-    assert_eq!(rows.len(), 2);
-    let jira_row = rows.first().expect("jira turn");
-    let zoho_row = rows.get(1).expect("zoho turn");
-    assert_eq!(jira_row.0.as_deref(), Some("jira"));
-    assert!(jira_row.1.as_deref().is_some_and(|a| a.contains("OPS-99")));
-    assert_eq!(zoho_row.0.as_deref(), Some("zoho"));
-    assert!(zoho_row.1.as_deref().is_some_and(|a| a.contains("tk-501")));
+    assert_eq!(rows.len(), 3);
+    let expected = [("jira", "OPS-99"), ("zoho", "tk-501"), ("zoho", "tk-502")];
+    for ((provider, needle), row) in expected.into_iter().zip(rows.iter()) {
+        assert_eq!(row.0.as_deref(), Some(provider));
+        assert!(row.1.as_deref().is_some_and(|a| a.contains(needle)));
+    }
 
     fixture.cleanup().await;
 }

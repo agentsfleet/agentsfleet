@@ -93,7 +93,7 @@ export class SoakRuntime {
     await this.send(pinMessage(rule));
   }
 
-  /** Every rule pinned so far is one of the fleet's own `core` entries, byte for byte. */
+  /** Every rule pinned so far is present in the fleet's `core` entries (normalizing only typographic double quotes). */
   async assertPinned(rules: readonly string[]): Promise<void> {
     const pinned: string[] = [];
     let cursor: string | null = null;

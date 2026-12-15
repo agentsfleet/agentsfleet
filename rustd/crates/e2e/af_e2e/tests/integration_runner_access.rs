@@ -227,7 +227,7 @@ async fn test_access_refuses_a_run_that_is_not_held() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn legacy_host_request_payloads_are_refused() {
+async fn unknown_host_and_evidence_fields_are_refused() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = access(&held);

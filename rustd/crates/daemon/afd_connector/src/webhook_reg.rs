@@ -94,6 +94,33 @@ pub fn events_url(
     Some(url.into())
 }
 
+/// Sends a best-effort vendor webhook/org request and parses its JSON body,
+/// logging a structured warning (without secrets) on transport or non-2xx failure.
+async fn send_registration_json(
+    request: reqwest::RequestBuilder,
+    provider: &'static str,
+    transport_reason: &'static str,
+) -> Option<Value> {
+    let response = match request.timeout(REGISTRATION_TIMEOUT).send().await {
+        Ok(response) => response,
+        Err(_transport) => {
+            let event = "connector_webhook_registration_skipped";
+            tracing::warn!(provider, reason = transport_reason, event);
+            return None;
+        }
+    };
+    if !response.status().is_success() {
+        let (status, event) = (
+            response.status().as_u16(),
+            "connector_webhook_registration_skipped",
+        );
+        tracing::warn!(provider, status, event);
+        return None;
+    }
+    let text = response.text().await.ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 /// Best-effort Jira Cloud webhook registration (`POST /ex/jira/{cloud_id}/rest/api/3/webhook`).
 pub async fn register_jira(
     client: &reqwest::Client,
@@ -114,38 +141,13 @@ pub async fn register_jira(
         "secret": signing_secret.expose(),
     });
     let body = serde_json::to_vec(&payload).ok()?;
-    let response = match client
+    let request = client
         .post(target)
         .bearer_auth(access_token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
-        .timeout(REGISTRATION_TIMEOUT)
-        .body(body)
-        .send()
-        .await
-    {
-        Ok(response) => response,
-        Err(_transport) => {
-            let (provider, reason, event) = (
-                "jira",
-                "transport_error",
-                "connector_webhook_registration_skipped",
-            );
-            tracing::warn!(provider, reason, event);
-            return None;
-        }
-    };
-    if !response.status().is_success() {
-        let (provider, status, event) = (
-            "jira",
-            response.status().as_u16(),
-            "connector_webhook_registration_skipped",
-        );
-        tracing::warn!(provider, status, event);
-        return None;
-    }
-    let text = response.text().await.ok()?;
-    let parsed: Value = serde_json::from_str(&text).ok()?;
+        .body(body);
+    let parsed = send_registration_json(request, "jira", "transport_error").await?;
     extract_jira_webhook_id(&parsed)
 }
 
@@ -186,39 +188,14 @@ pub async fn resolve_zoho_org_id(
 ) -> Option<String> {
     let raw = format!("{}/api/v1/organizations", api_base.trim_end_matches('/'));
     let target = endpoint::redirected(&raw, pinned)?;
-    let response = match client
+    let request = client
         .get(target)
         .header(
             reqwest::header::AUTHORIZATION,
             format!("Zoho-oauthtoken {access_token}"),
         )
-        .header(reqwest::header::ACCEPT, "application/json")
-        .timeout(REGISTRATION_TIMEOUT)
-        .send()
-        .await
-    {
-        Ok(response) => response,
-        Err(_transport) => {
-            let (provider, reason, event) = (
-                "zoho",
-                "org_lookup_transport_error",
-                "connector_webhook_registration_skipped",
-            );
-            tracing::warn!(provider, reason, event);
-            return None;
-        }
-    };
-    if !response.status().is_success() {
-        let (provider, status, event) = (
-            "zoho",
-            response.status().as_u16(),
-            "connector_webhook_registration_skipped",
-        );
-        tracing::warn!(provider, status, event);
-        return None;
-    }
-    let text = response.text().await.ok()?;
-    let parsed: Value = serde_json::from_str(&text).ok()?;
+        .header(reqwest::header::ACCEPT, "application/json");
+    let parsed = send_registration_json(request, "zoho", "org_lookup_transport_error").await?;
     parsed
         .get("data")
         .and_then(Value::as_array)
@@ -254,7 +231,7 @@ pub async fn register_zoho(
         "secret": signing_secret.expose(),
     });
     let body = serde_json::to_vec(&payload).ok()?;
-    let response = match client
+    let request = client
         .post(target)
         .header(
             reqwest::header::AUTHORIZATION,
@@ -262,33 +239,8 @@ pub async fn register_zoho(
         )
         .header("orgId", org_id)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .timeout(REGISTRATION_TIMEOUT)
-        .body(body)
-        .send()
-        .await
-    {
-        Ok(response) => response,
-        Err(_transport) => {
-            let (provider, reason, event) = (
-                "zoho",
-                "transport_error",
-                "connector_webhook_registration_skipped",
-            );
-            tracing::warn!(provider, reason, event);
-            return None;
-        }
-    };
-    if !response.status().is_success() {
-        let (provider, status, event) = (
-            "zoho",
-            response.status().as_u16(),
-            "connector_webhook_registration_skipped",
-        );
-        tracing::warn!(provider, status, event);
-        return None;
-    }
-    let text = response.text().await.ok()?;
-    let parsed: Value = serde_json::from_str(&text).ok()?;
+        .body(body);
+    let parsed = send_registration_json(request, "zoho", "transport_error").await?;
     non_empty_str(&parsed, "id").map(str::to_owned)
 }
 

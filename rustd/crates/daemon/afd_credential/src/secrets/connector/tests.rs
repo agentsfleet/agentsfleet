@@ -65,6 +65,7 @@ fn a_test_registry_answers_where_the_shipped_one_does_not() {
         Exchange::OAuthRefresh {
             token_url: "https://accounts.example.test/oauth/token",
         },
+        &["api.acme.example"],
     ));
 
     assert!(mintable(&Registry, &json!({"integration": "acme"})).is_none());

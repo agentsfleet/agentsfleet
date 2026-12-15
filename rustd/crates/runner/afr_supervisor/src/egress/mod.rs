@@ -3,16 +3,15 @@
 //!
 //! `allow_all` reaches every public address and `deny_all_egress` reaches
 //! nothing. `allow_list_egress` reaches the operator's registry baseline, or
-//! [`PACKAGE_MANAGER_DOMAINS`] when the operator named none, plus the hosts the
-//! fleet's `network.allow` names. Each host is resolved to its IPv4 addresses
-//! here, with the host's resolver, before the sandbox is built: the sandbox
-//! resolves nothing itself. A host the fleet names may not resolve to an
-//! address `af_core::net` blocks (loopback, private, the tailnet's shared
-//! range, link-local and the cloud metadata service, reserved), the
-//! predicate `http_request` and the daemon's endpoint check refuse by too; a
-//! registry host is the operator's to point at its own mirror, so it is not
-//! held to it. The inference endpoint is never in the set: models are called
-//! from the supervisor, outside every sandbox.
+//! [`PACKAGE_MANAGER_DOMAINS`] when the operator named none. Each host is
+//! resolved to its IPv4 addresses here, with the host's resolver, before the
+//! sandbox is built: the sandbox resolves nothing itself. Default public
+//! package hosts may not resolve to an address `af_core::net` blocks
+//! (loopback, private, the tailnet's shared range, link-local and the cloud
+//! metadata service, reserved), the predicate `http_request` and the daemon's
+//! endpoint check refuse by too; an operator-configured registry host may point
+//! at its own mirror, so it is not held to it. The inference endpoint is never
+//! in the set: models are called from the supervisor, outside every sandbox.
 
 use std::borrow::Cow;
 use std::collections::HashSet;

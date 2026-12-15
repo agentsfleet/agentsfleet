@@ -88,6 +88,42 @@ pub(crate) fn verify_clerk_api_key(Json(body): Json<VerifyApiKeyRequest>) -> imp
     )
 }
 
+/// Mock Clerk `GET /api_keys/{id}` handler confirming live key status.
+pub(crate) fn get_clerk_api_key(
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> impl IntoResponse {
+    let sub = id.strip_prefix("ak_e2e_").and_then(|candidate| {
+        let guard = REGISTERED_KEYS.lock().expect("api key registry lock");
+        guard
+            .values()
+            .any(|v| v == candidate)
+            .then(|| candidate.to_owned())
+    });
+    sub.map_or_else(
+        || {
+            (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "errors": [{ "code": "api_key_not_found" }] })),
+            )
+                .into_response()
+        },
+        |subject| {
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "id": id,
+                    "name": TENANT_KEY_NAME,
+                    "subject": subject,
+                    "revoked": false,
+                    "expired": false,
+                    "created_at": 1_760_000_000_000_i64,
+                })),
+            )
+                .into_response()
+        },
+    )
+}
+
 /// Seeds a user for `tenant` and registers `token` in the mock Clerk key store.
 pub(crate) async fn seed_tenant_key(booted: &Booted, tenant: &Uuid7, token: &str, now: Timestamp) {
     let _presented =

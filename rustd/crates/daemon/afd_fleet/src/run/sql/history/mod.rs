@@ -8,11 +8,6 @@
 /// two finished statuses, `$7` the page size.
 pub const SELECT_FINISHED_BEFORE: &str = include_str!("select_finished_before.sql");
 
-/// The tool calls one turn holds, in the order made.
-///
-/// `$1` workspace, `$2` fleet, `$3` the turn, `$4` a tool filter.
-pub const SELECT_CALLS_OF: &str = include_str!("select_calls_of.sql");
-
 /// The tool calls one page of non-task turns holds, in page and call order,
 /// bounded by the remaining frame bytes.
 ///

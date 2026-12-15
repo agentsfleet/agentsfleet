@@ -236,9 +236,9 @@ impl ClerkApiKeys {
     /// Confirms live status via Clerk's strongly-consistent `GET /v1/api_keys/{id}`
     /// on a verification cache miss so stale `POST /v1/api_keys/verify` edge
     /// answers cannot re-admit a revoked or deleted key.
-    async fn confirm_live(&self, key_id: &str) -> Result<(), ApiKeyVerifyError> {
+    async fn confirm_live(&self, verified: &VerifiedApiKey) -> Result<(), ApiKeyVerifyError> {
         let url = self
-            .key_url(key_id, &[])
+            .key_url(verified.id.as_ref(), &[])
             .ok_or(ApiKeyVerifyError::Invalid)?;
         let (status, body) = self
             .send(self.client.get(url))
@@ -251,7 +251,10 @@ impl ClerkApiKeys {
             tracing::warn!(status, event = "clerk_api_keys_confirm_unavailable");
             return Err(ApiKeyVerifyError::Unavailable);
         }
-        let _live = decode_verified(&body)?;
+        let live = decode_verified(&body)?;
+        if live.id != verified.id || live.subject != verified.subject {
+            return Err(ApiKeyVerifyError::Invalid);
+        }
         Ok(())
     }
 }
@@ -279,7 +282,7 @@ impl ApiKeyVerifier for ClerkApiKeys {
             return Err(err);
         }
         let verified = decode_verified(&body)?;
-        self.confirm_live(verified.id.as_ref()).await?;
+        self.confirm_live(&verified).await?;
         if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
             self.cache.insert(digest.clone(), verified.clone()).await;
             if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {

@@ -214,12 +214,15 @@ impl<'p> EgressPolicy<'p> {
     }
 
     /// Whether `secret` may be sent to `host`: a minted integration token is
-    /// governed by the run's network posture (`Allow all` or `Packages`); a
-    /// static secret is bound to its own `host` field.
+    /// bound to its connector's server-derived `allowed_hosts` (empty fails
+    /// closed); a static secret is bound to its own `host` field.
     fn bound(self, secret: SecretRef<'_>, host: &str) -> Result<()> {
         let sent_here = match self.mints(secret.name) {
             Some(_minted) if secret.field != FIELD_TOKEN => return Err(self.unknown(secret)),
-            Some(_minted) => true,
+            Some(minted) => minted
+                .allowed_hosts
+                .iter()
+                .any(|bound| host::names_host(bound, host)),
             None => {
                 self.statics
                     .field(secret.name, secret.field)

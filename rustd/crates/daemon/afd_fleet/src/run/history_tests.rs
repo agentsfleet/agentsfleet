@@ -147,23 +147,6 @@ impl Thread for Fake {
         Ok(before)
     }
 
-    async fn calls_of(
-        &self,
-        _workspace: &Uuid7,
-        _fleet: &Uuid7,
-        turn: &Uuid7,
-        tool: Option<&str>,
-    ) -> crate::Result<Vec<CallRow>> {
-        self.asked.lock().unwrap().push(turn.clone());
-        Ok(self
-            .calls
-            .iter()
-            .filter(|call| call.turn_id == *turn)
-            .filter(|call| tool.is_none_or(|name| call.tool == name))
-            .cloned()
-            .collect())
-    }
-
     async fn calls_of_turns(
         &self,
         _workspace: &Uuid7,
@@ -684,8 +667,8 @@ async fn a_task_turn_names_its_task_and_carries_no_call() {
 }
 
 // Value: protects=history tool calls are read in one batched statement per page
-// rather than N separate per-turn queries; fails_when=read calls calls_of once
-// per turn again; why_new=T2 batches calls_of_turns per page; seam=turns_before.
+// rather than N separate per-turn queries; fails_when=read issues one query
+// per turn instead of batching; why_new=T2 batches calls_of_turns per page; seam=turns_before.
 #[tokio::test]
 async fn test_history_batches_calls_per_page() {
     let page = u64::try_from(HISTORY_PAGE_TURNS).unwrap();

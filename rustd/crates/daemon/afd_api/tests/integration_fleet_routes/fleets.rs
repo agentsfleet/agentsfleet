@@ -82,7 +82,7 @@ async fn a_second_member_reads_a_new_fleet_at_once() {
     f.cleanup().await;
 }
 
-/// A signed-in person opens the fleet's network in one change, and the row
+/// A signed-in person changes the fleet's network in one change, and the row
 /// the next run's policy reads holds it.
 #[tokio::test]
 async fn a_person_opens_a_fleets_network() {
@@ -91,17 +91,17 @@ async fn a_person_opens_a_fleets_network() {
     let (fleet, etag) = created(&f.create_fleet(&person, SESSION).await);
     assert_eq!(
         network(&f, &fleet).await,
-        ("restricted".to_owned(), false),
-        "a new fleet is private"
+        ("public".to_owned(), false),
+        "a new fleet defaults to Allow all"
     );
 
-    let body = json!({"http_egress": "public", "package_domains": true});
-    let opened = patch(&f, &person, SESSION, &fleet, &etag, &body).await;
-    assert_eq!(opened.status(), StatusCode::OK);
-    let opened = json_body(opened).await;
-    assert_eq!(opened["http_egress"], "public");
-    assert_eq!(opened["package_domains"], true);
-    assert_eq!(network(&f, &fleet).await, ("public".to_owned(), true));
+    let body = json!({"http_egress": "restricted", "package_domains": true});
+    let updated = patch(&f, &person, SESSION, &fleet, &etag, &body).await;
+    assert_eq!(updated.status(), StatusCode::OK);
+    let updated = json_body(updated).await;
+    assert_eq!(updated["http_egress"], "restricted");
+    assert_eq!(updated["package_domains"], true);
+    assert_eq!(network(&f, &fleet).await, ("restricted".to_owned(), true));
     f.cleanup().await;
 }
 
@@ -114,9 +114,9 @@ async fn an_api_key_cannot_open_a_fleets_network() {
     let (fleet, etag) = created(&f.create_fleet(&key, &f.token).await);
 
     for body in [
-        json!({"http_egress": "public"}),
+        json!({"http_egress": "restricted"}),
         json!({"package_domains": true}),
-        json!({"name": "renamed-by-key", "http_egress": "public"}),
+        json!({"name": "renamed-by-key", "http_egress": "restricted"}),
     ] {
         let refused = patch(&f, &key, &f.token, &fleet, &etag, &body).await;
         assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{body}");
@@ -125,7 +125,7 @@ async fn an_api_key_cannot_open_a_fleets_network() {
             error_code::AUTH_FORBIDDEN.as_str()
         );
     }
-    assert_eq!(network(&f, &fleet).await, ("restricted".to_owned(), false));
+    assert_eq!(network(&f, &fleet).await, ("public".to_owned(), false));
 
     let renamed = patch(
         &f,

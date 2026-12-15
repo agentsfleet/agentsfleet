@@ -105,6 +105,14 @@ fn route_stub(state: &IdentityStubState, subject: &str, method: &str, path: &str
     if method == "POST" && path == "/api_keys" {
         return (409, r#"{"errors":[]}"#.to_owned());
     }
+    if method == "GET" && path == "/api_keys/ak_1" {
+        return (
+            200,
+            format!(
+                r#"{{"id":"ak_1","name":"k","subject":"{subject}","revoked":false,"expired":false,"created_at":1700000000000}}"#
+            ),
+        );
+    }
     if method == "GET" && path == "/api_keys/ak_revoked" {
         return (
             200,

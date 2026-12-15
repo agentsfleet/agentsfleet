@@ -223,8 +223,8 @@ async fn grant(fixtures: &Fixtures, fleet: &Uuid7, name: &str) -> (String, Strin
         .expect("the fleet's grant")
 }
 
-/// Whether a delivered policy holds `name` in its secrets, and whether its
-/// legacy `network_policy.allow` field is present (must always be `false`).
+/// Whether a delivered policy holds `name` in its secrets, and whether an
+/// unexpected `network_policy.allow` field is present (must always be `false`).
 pub(super) fn holds_sentry(payload: &Value) -> (bool, bool) {
     let secrets = payload.pointer("/policy/secrets_map");
     let held = secrets.and_then(|map| map.get(SENTRY)).is_some();

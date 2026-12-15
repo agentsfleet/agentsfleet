@@ -1,9 +1,10 @@
 //! Provider-specific OAuth completion helpers for Jira, Zoho, and Linear
-//! (`M269_002` §1): site/organization discovery plus best-effort webhook
-//! registration and per-workspace signing secret creation.
+//! (`M269_002` §1): site/organization discovery plus best-effort post-persist
+//! webhook registration and per-workspace signing secret creation.
 
 use af_core::credential::FIELD_ACCOUNTS_BASE;
 use af_core::json::non_empty_str;
+use af_crypto::secret::SecretString;
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 
@@ -15,49 +16,55 @@ use crate::{jira, webhook_reg, zoho};
 
 const WIRE_API_DOMAIN: &str = "api_domain";
 
+/// Vendor webhook registration executed after the grant and signing secret have
+/// landed in Postgres so synchronous vendor callbacks can verify immediately.
+pub(super) enum PendingWebhook {
+    Jira {
+        cloud_id: String,
+        access_token: SecretString,
+        webhook_url: String,
+        secret: SecretString,
+    },
+    Zoho {
+        desk_base: String,
+        org_id: String,
+        access_token: SecretString,
+        webhook_url: String,
+        secret: SecretString,
+    },
+}
+
 impl Connectors {
-    /// Jira's grant, with the site it is scoped to resolved first and its
-    /// per-workspace webhook registered best-effort (`M269_002` §1).
+    /// Jira's grant, with site resolved and signing secret sealed before
+    /// webhook registration (`M269_002` §1).
     pub(super) async fn read_jira(
         &self,
         body: &Value,
         api_base_url: &str,
         connected_at: Timestamp,
-    ) -> Result<Grant> {
+    ) -> Result<(Grant, Option<PendingWebhook>)> {
         let access_token =
             non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
         let site =
             jira::resolve(&self.client, self.exchange.pinned_endpoint(), access_token).await?;
         let secret = webhook_reg::generate_secret(&self.entropy)?;
-        let webhook_id =
-            match webhook_reg::events_url(api_base_url, Provider::Jira, Some(&site.cloud_id)) {
-                Some(url) => {
-                    webhook_reg::register_jira(
-                        &self.client,
-                        self.exchange.pinned_endpoint(),
-                        &site.cloud_id,
-                        access_token,
-                        &url,
-                        &secret,
-                    )
-                    .await
-                }
-                None => None,
-            };
 
         let mut extras = Map::new();
         extras.insert(
             webhook_reg::HANDLE_WEBHOOK_SECRET.into(),
             secret.expose().into(),
         );
-
         let mut metadata = Map::new();
         metadata.insert(parse::HANDLE_LABEL.into(), site.name.into());
         metadata.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
-        if let Some(id) = webhook_id {
-            metadata.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
-        }
 
+        let pending = webhook_reg::events_url(api_base_url, Provider::Jira, Some(&site.cloud_id))
+            .map(|webhook_url| PendingWebhook::Jira {
+                cloud_id: site.cloud_id.clone(),
+                access_token: SecretString::new(access_token.to_owned()),
+                webhook_url,
+                secret,
+            });
         let mut grant = parse::refresh_triple(Provider::Jira, body, None, connected_at, extras)
             .ok_or_else(error::exchange_unreadable)?;
         grant.install = Some(Install {
@@ -65,49 +72,30 @@ impl Connectors {
             claim: InstallClaim::Repoint,
             metadata,
         });
-        Ok(grant)
+        Ok((grant, pending))
     }
 
-    /// Zoho Desk's grant with regional accounts base, organization discovery,
-    /// and best-effort per-workspace webhook registration (`M269_002` §1).
+    /// Zoho Desk's grant with regional Desk API host, organization discovery,
+    /// and deferred webhook registration after `land_for` (`M269_002` §1).
     pub(super) async fn read_zoho(
         &self,
         body: &Value,
         location: Option<&str>,
         api_base_url: &str,
         connected_at: Timestamp,
-    ) -> Result<Grant> {
+    ) -> Result<(Grant, Option<PendingWebhook>)> {
         let access_token =
             non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
         let base = zoho::accounts_base(location);
-        let api_domain =
-            non_empty_str(body, WIRE_API_DOMAIN).unwrap_or(webhook_reg::ZOHO_DEFAULT_API_BASE);
+        let desk_base = zoho::resolve_desk_base(non_empty_str(body, WIRE_API_DOMAIN), location);
         let org_id = webhook_reg::resolve_zoho_org_id(
             &self.client,
             self.exchange.pinned_endpoint(),
-            api_domain,
+            desk_base,
             access_token,
         )
         .await;
         let secret = webhook_reg::generate_secret(&self.entropy)?;
-        let webhook_id = match (
-            org_id.as_deref(),
-            webhook_reg::events_url(api_base_url, Provider::Zoho, org_id.as_deref()),
-        ) {
-            (Some(org), Some(url)) => {
-                webhook_reg::register_zoho(
-                    &self.client,
-                    self.exchange.pinned_endpoint(),
-                    api_domain,
-                    org,
-                    access_token,
-                    &url,
-                    &secret,
-                )
-                .await
-            }
-            _ => None,
-        };
 
         let mut extras = Map::new();
         extras.insert(FIELD_ACCOUNTS_BASE.into(), base.into());
@@ -115,14 +103,67 @@ impl Connectors {
             webhook_reg::HANDLE_WEBHOOK_SECRET.into(),
             secret.expose().into(),
         );
+        let pending = org_id
+            .as_deref()
+            .zip(webhook_reg::events_url(
+                api_base_url,
+                Provider::Zoho,
+                org_id.as_deref(),
+            ))
+            .map(|(org, webhook_url)| PendingWebhook::Zoho {
+                desk_base: desk_base.to_owned(),
+                org_id: org.to_owned(),
+                access_token: SecretString::new(access_token.to_owned()),
+                webhook_url,
+                secret,
+            });
         let label = non_empty_str(body, WIRE_API_DOMAIN).unwrap_or(base);
-        let (vault_label, install) =
-            zoho_install(org_id, label, api_domain, webhook_id, &mut extras);
+        let (vault_label, install) = zoho_install(org_id, label, desk_base, &mut extras);
         let mut grant =
             parse::refresh_triple(Provider::Zoho, body, vault_label, connected_at, extras)
                 .ok_or_else(error::exchange_unreadable)?;
         grant.install = install;
-        Ok(grant)
+        Ok((grant, pending))
+    }
+
+    /// Executes a deferred per-workspace webhook registration after `land_for`.
+    pub(super) async fn register_pending_webhook(&self, pending: PendingWebhook) -> Option<String> {
+        match pending {
+            PendingWebhook::Jira {
+                cloud_id,
+                access_token,
+                webhook_url,
+                secret,
+            } => {
+                webhook_reg::register_jira(
+                    &self.client,
+                    self.exchange.pinned_endpoint(),
+                    &cloud_id,
+                    access_token.expose(),
+                    &webhook_url,
+                    &secret,
+                )
+                .await
+            }
+            PendingWebhook::Zoho {
+                desk_base,
+                org_id,
+                access_token,
+                webhook_url,
+                secret,
+            } => {
+                webhook_reg::register_zoho(
+                    &self.client,
+                    self.exchange.pinned_endpoint(),
+                    &desk_base,
+                    &org_id,
+                    access_token.expose(),
+                    &webhook_url,
+                    &secret,
+                )
+                .await
+            }
+        }
     }
 
     /// Linear's grant with best-effort organization discovery for inbound
@@ -171,22 +212,15 @@ fn zoho_install<'a>(
     org_id: Option<String>,
     label: &'a str,
     api_domain: &str,
-    webhook_id: Option<String>,
     extras: &mut Map<String, Value>,
 ) -> (Option<&'a str>, Option<Install>) {
     let Some(org) = org_id else {
         extras.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
-        if let Some(id) = webhook_id {
-            extras.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
-        }
         return (Some(label), None);
     };
     let mut metadata = Map::new();
     metadata.insert(parse::HANDLE_LABEL.into(), label.into());
     metadata.insert(webhook_reg::HANDLE_API_DOMAIN.into(), api_domain.into());
-    if let Some(id) = webhook_id {
-        metadata.insert(webhook_reg::HANDLE_WEBHOOK_ID.into(), id.into());
-    }
     (
         None,
         Some(Install {

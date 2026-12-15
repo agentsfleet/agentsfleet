@@ -86,3 +86,37 @@ async fn an_unsigned_handshake_is_not_echoed() {
         "the challenge value must not appear in a refusal either: {document}"
     );
 }
+
+#[tokio::test]
+async fn malformed_or_overlong_account_id_query_returns_problem_400() {
+    let router = Fleet::new().router();
+    let overlong = format!("/v1/connectors/jira/events?account_id={}", "a".repeat(257));
+    for uri in [
+        "/v1/connectors/jira/events?account_id=a&account_id=b",
+        "/v1/connectors/jira/events?account_id=bad%00id",
+        overlong.as_str(),
+    ] {
+        let response = harness::send(&router, Method::POST, uri, None, "{}").await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+        let body = harness::json_body(response).await;
+        assert_eq!(
+            body.get("error_code").and_then(serde_json::Value::as_str),
+            Some(error_code::INVALID_REQUEST.as_str())
+        );
+    }
+}
+
+#[tokio::test]
+async fn unmapped_tenant_webhook_providers_fail_closed_with_401() {
+    let router = Fleet::new().router();
+    for uri in ["/v1/connectors/jira/events", "/v1/connectors/zoho/events"] {
+        let response = harness::send(&router, Method::POST, uri, None, "{}").await;
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{uri}");
+        let body = harness::json_body(response).await;
+        assert_eq!(
+            body.get("error_code").and_then(serde_json::Value::as_str),
+            Some(error_code::WEBHOOK_SIGNATURE_INVALID.as_str()),
+            "{uri}"
+        );
+    }
+}

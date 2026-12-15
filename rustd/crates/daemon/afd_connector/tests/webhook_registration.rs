@@ -144,6 +144,11 @@ async fn registrations_return_none_when_vendor_is_unreachable()
         afd_connector::webhook_reg::webhook_secret_key(Provider::Zoho),
         Some("zoho-webhook-secret")
     );
+    Ok(())
+}
+
+#[test]
+fn events_url_formats_encodes_and_rejects_invalid_bases() {
     assert_eq!(
         events_url(
             "https://api-dev.agentsfleet.net/",
@@ -154,10 +159,27 @@ async fn registrations_return_none_when_vendor_is_unreachable()
         Some("https://api-dev.agentsfleet.net/v1/connectors/jira/events?account_id=cloud-123")
     );
     assert_eq!(
+        events_url(
+            "https://api-dev.agentsfleet.net:8443",
+            Provider::Zoho,
+            Some("org a&b")
+        )
+        .as_deref(),
+        Some("https://api-dev.agentsfleet.net:8443/v1/connectors/zoho/events?account_id=org+a%26b")
+    );
+    assert_eq!(
+        events_url("https://api-dev.agentsfleet.net", Provider::Zoho, Some("")).as_deref(),
+        Some("https://api-dev.agentsfleet.net/v1/connectors/zoho/events")
+    );
+    assert_eq!(
         events_url("https://api-dev.agentsfleet.net", Provider::Zoho, None).as_deref(),
         Some("https://api-dev.agentsfleet.net/v1/connectors/zoho/events")
     );
-    Ok(())
+    assert_eq!(events_url("not-a-url", Provider::Jira, Some("c")), None);
+    assert_eq!(
+        events_url("mailto:ops@example.com", Provider::Jira, None),
+        None
+    );
 }
 
 const CALLBACK: &str = "https://app.example.com/events";

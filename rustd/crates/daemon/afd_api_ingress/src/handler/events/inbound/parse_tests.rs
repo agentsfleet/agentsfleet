@@ -3,7 +3,7 @@
 use afd_connector::Provider;
 use serde_json::{Value, json};
 
-use super::parse::{ParsedInbound, REASON_SELF_LOOP, parse};
+use super::parse::{MAX_ZOHO_BATCH_ITEMS, ParsedInbound, REASON_SELF_LOOP, parse, parse_many};
 use crate::handler::events::REASON_UNREADABLE;
 use crate::handler::webhook::github::{self, Ingest, Policy};
 
@@ -142,6 +142,63 @@ fn zoho_array_and_jira_self_or_query_account_ids_parse() -> Result<(), Box<dyn s
     };
     assert_eq!(jira_query.account_id, "cloud-77");
     Ok(())
+}
+
+#[test]
+fn zoho_multi_event_batch_parses_every_item_and_caps_amplification()
+-> Result<(), Box<dyn std::error::Error>> {
+    let marker = "Done <!-- agentsfleet:turn:01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f -->";
+    let batch = json!([
+        {"orgId": 42, "eventType": "Ticket_Thread_Add", "payload": {"ticketId": "7", "content": marker}},
+        {"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "8", "subject": "Urgent"}},
+        {"orgId": 42, "eventType": "Ticket_Thread_Add", "payload": {"ticketId": "9", "plainText": "Help"}}
+    ]);
+    let raw = serde_json::to_vec(&batch)?;
+    let parsed = parse_many(Provider::Zoho, &batch, &raw, None);
+    let [
+        ParsedInbound::SelfLoop { .. },
+        ParsedInbound::Accept(first),
+        ParsedInbound::Accept(second),
+    ] = parsed.as_slice()
+    else {
+        return Err("expected self-loop item 0 followed by two accepted items".into());
+    };
+    assert_ne!(first.event_id, second.event_id);
+    assert_eq!(first.event_name, "Ticket_Add");
+    assert_eq!(second.event_name, "Ticket_Thread_Add");
+
+    assert_eq!(
+        parse_many(Provider::Zoho, &json!([]), b"[]", None),
+        vec![ParsedInbound::Drop(REASON_UNREADABLE)]
+    );
+    let oversized = Value::Array(vec![
+        json!({"orgId": 42, "eventType": "Ticket_Add", "payload": {"id": "1"}});
+        MAX_ZOHO_BATCH_ITEMS + 5
+    ]);
+    assert_eq!(
+        parse_many(Provider::Zoho, &oversized, b"[]", None).len(),
+        MAX_ZOHO_BATCH_ITEMS
+    );
+    Ok(())
+}
+
+#[test]
+fn spoofed_jira_self_urls_do_not_yield_cloud_id() {
+    for bad_self in [
+        "https://evil.example/?q=/ex/jira/spoof-1/rest",
+        "https://api.atlassian.com/other/ex/jira/spoof-2/rest",
+        "not-a-url/ex/jira/spoof-3/rest",
+    ] {
+        let payload = json!({
+            "webhookEvent": "jira:issue_created",
+            "issue": { "key": "OPS-9", "self": bad_self }
+        });
+        assert_eq!(
+            parse(Provider::Jira, &payload, b"{}", None),
+            ParsedInbound::Drop(REASON_UNREADABLE),
+            "{bad_self}"
+        );
+    }
 }
 
 #[test]

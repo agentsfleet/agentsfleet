@@ -357,7 +357,7 @@ Each microVM reaches its host link through [`tap0`](../../rustd/crates/runner/af
 
 The namespace's table only translates addresses. The host decides which traffic to allow and applies each table only to its own link. A guest cannot clear those rules or change another sandbox's traffic.
 
-The allowlist starts with the runner's `registry_allowlist`, or the default package registries when that list is empty. The runner adds hosts from the fleet's allowlist, including the hosts of approved secrets.
+The allowlist uses the runner's `registry_allowlist`, or the default package registries when that list is empty.
 
 The supervisor resolves those names to IPv4 and writes them into the sandbox's `/etc/hosts`. Its `/etc/resolv.conf` names no server, so a sandbox cannot tunnel data through Domain Name System (DNS) lookups.
 
@@ -369,7 +369,7 @@ The lock prevents a second runner from deleting another runner's tables.
 
 Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Only a signed-in person can change them, so an API key receives `403`.
 
-With `http_egress` set to `restricted`, outbound HTTP tools are blocked unless **Packages** (`package_domains`) is enabled, which permits package registries.
+When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless a person enables **Packages** (`package_domains`) to allow package registries.
 
 **Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 

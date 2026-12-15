@@ -77,6 +77,10 @@ pub(crate) async fn provider_granting(scopes: &'static str) -> String {
         .route(
             "/api_keys/verify",
             axum::routing::post(async |body| crate::e2e_seed_keys::verify_clerk_api_key(body)),
+        )
+        .route(
+            "/api_keys/{id}",
+            axum::routing::get(async |id| crate::e2e_seed_keys::get_clerk_api_key(id)),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await

@@ -1,4 +1,4 @@
-//! A run requesting access to a host, a workspace secret, or an integration.
+//! A run requesting access to a workspace secret or an integration.
 //!
 //! The run must be live and hold its fleet at the fence it presents. The name
 //! is a workspace vault entry; its stored shape decides the grant's kind, as

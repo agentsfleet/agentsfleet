@@ -2571,6 +2571,15 @@
             }
           },
           {
+            "name": "account_id",
+            "in": "query",
+            "description": "Optional provider account identifier for tenant-scoped webhook routing.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "X-Slack-Signature",
             "in": "header",
             "description": "Slack request signature. Slack supplies this value.",
@@ -2605,6 +2614,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/EventsAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
                 }
               }
             }
@@ -27226,6 +27245,13 @@
           "integration"
         ],
         "properties": {
+          "allowed_hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Canonical API destination hosts permitted to receive this minted token.\nEmpty fails closed so a minted token can never be sent to an arbitrary host."
+          },
           "integration": {
             "type": "string",
             "description": "The integration the broker mints for. The workspace is server-derived."

@@ -49,6 +49,10 @@ pub struct Mintable<'a> {
     /// The integration the broker mints for. The workspace is server-derived.
     #[serde(borrow)]
     pub integration: Cow<'a, str>,
+    /// Canonical API destination hosts permitted to receive this minted token.
+    /// Empty fails closed so a minted token can never be sent to an arbitrary host.
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_hosts: Vec<Cow<'a, str>>,
 }
 
 /// Whether a bound repository may be written or only read.

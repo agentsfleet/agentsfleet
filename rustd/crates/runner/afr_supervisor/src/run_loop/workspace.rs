@@ -50,11 +50,9 @@ pub(super) const EVENT_BUILD_OUTLASTED: &str = "sandbox_build_outlasted_turn";
 /// that does not resolve, resolves to IPv6 alone, or an allowlist past its cap.
 const DETAIL_EGRESS: &str =
     "the egress allowlist could not be resolved into addresses this runner can admit";
-/// What a run reports when a host the fleet's own `network.allow` names
-/// resolves to a private or reserved address: the fleet's owner fixes this,
-/// so it is told apart from the runner-side failures above.
-const DETAIL_EGRESS_BLOCKED: &str =
-    "the fleet allows an egress host at a private or reserved address";
+/// What a run reports when a default public egress host resolves to a private
+/// or reserved address, separated from runner-side DNS failures above.
+const DETAIL_EGRESS_BLOCKED: &str = "an egress host resolves to a private or reserved address";
 const EVENT_EGRESS_REFUSED: &str = "egress_bind_refused";
 
 /// What a run proved before its first model request: the limits its sandbox

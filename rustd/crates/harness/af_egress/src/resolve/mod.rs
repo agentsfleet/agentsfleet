@@ -1,12 +1,12 @@
 //! How egress resolves a name, and the one rule every egress path holds the
 //! answer to: a name any of whose addresses is blocked is refused whole.
 //!
-//! Two paths read it. The supervisor resolves `network.allow` into the kernel
-//! set a run's sandbox reaches (`afr_supervisor` `egress.rs`), and the
-//! guarded client resolves each connection `http_request` or a model provider
-//! makes ([`crate::guarded`]). Both resolve through [`Resolve`] and judge the
-//! answer with [`unblocked`], so a host one path refuses is never a host the
-//! other reaches.
+//! Two paths read it. The supervisor resolves the sandbox's egress host list
+//! into the kernel set a run's sandbox reaches (`afr_supervisor` `egress.rs`),
+//! and the guarded client resolves each connection `http_request` or a model
+//! provider makes ([`crate::guarded`]). Both resolve through [`Resolve`] and
+//! judge the answer with [`unblocked`], so a host one path refuses is never a
+//! host the other reaches.
 
 use std::fmt;
 use std::io;

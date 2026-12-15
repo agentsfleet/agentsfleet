@@ -1,5 +1,5 @@
 //! Select the conversation an assignment carries. A gate answer without a checkpoint
-//! carries the asking turn. A host card also carries its refused reads.
+//! carries the asking turn.
 
 use std::borrow::Cow;
 

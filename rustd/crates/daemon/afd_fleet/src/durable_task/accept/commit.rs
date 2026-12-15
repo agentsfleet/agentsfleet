@@ -52,6 +52,14 @@ pub(super) async fn commit(
             .await
             .map_err(query("mark source turn interpreted"))?;
     }
+    lock_steered_task_lanes(
+        &mut tx,
+        &current.fleet_id,
+        &current.workspace_id,
+        plan,
+        &identities,
+    )
+    .await?;
     let Written { bound, queued } = Writer {
         tasks,
         current: &current,
@@ -76,4 +84,38 @@ pub(super) async fn commit(
         },
         queued,
     })
+}
+
+/// Locks every steered task's `loops.threads` row in ascending id order before
+/// `input::accept` locks `fleet.tasks`, preserving the daemon's global
+/// `loops.threads -> fleet.tasks -> seed-3` lock order.
+async fn lock_steered_task_lanes(
+    connection: &mut sqlx::PgConnection,
+    fleet_id: &af_core::id::Uuid7,
+    workspace_id: &af_core::id::Uuid7,
+    plan: &PreparedPlan,
+    identities: &[DurableTaskBinding],
+) -> Result<()> {
+    let mut task_ids: Vec<af_core::id::Uuid7> = plan
+        .items
+        .iter()
+        .zip(identities.iter())
+        .filter_map(|(item, binding)| match item {
+            super::super::PreparedItem::Steer { .. } => binding.durable_task_id.clone(),
+            super::super::PreparedItem::New { .. } => None,
+        })
+        .collect();
+    task_ids.sort();
+    task_ids.dedup();
+    if task_ids.is_empty() {
+        return Ok(());
+    }
+    sqlx::query(include_str!("sql/lock_task_lanes.sql"))
+        .bind(&task_ids)
+        .bind(fleet_id)
+        .bind(workspace_id)
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(query("lock steered task lanes"))?;
+    Ok(())
 }

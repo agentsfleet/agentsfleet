@@ -271,7 +271,7 @@ pub(crate) enum ErrorKind {
         host: String,
     },
 
-    /// A host the fleet's `network.allow` names resolved to an address in
+    /// A default public egress host resolved to an address in
     /// `af_core::net`'s blocked ranges: loopback, private, shared,
     /// link-local or reserved. The address stays out of the text, as it does
     /// out of every egress log.

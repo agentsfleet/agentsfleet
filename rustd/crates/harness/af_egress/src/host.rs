@@ -60,3 +60,39 @@ fn spelled(host: &Host<&str>) -> String {
         Host::Ipv6(address) => address.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{canonical_host, names_host};
+
+    #[test]
+    fn canonical_host_normalizes_bare_hosts_urls_and_literals() {
+        let cases = [
+            ("API.Stripe.com", Some("api.stripe.com")),
+            ("api.stripe.com.", Some("api.stripe.com")),
+            ("https://API.Stripe.com:443/v1?x=1", Some("api.stripe.com")),
+            ("https://api.github.com./repos", Some("api.github.com")),
+            ("127.0.0.1:8080", Some("127.0.0.1")),
+            ("[::1]:80", Some("::1")),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(canonical_host(input).as_deref(), expected, "{input}");
+        }
+        assert!(names_host("API.GitHub.com.", "api.github.com"));
+        assert!(!names_host("api.github.com", "evil.example"));
+    }
+
+    #[test]
+    fn canonical_host_rejects_empty_and_malformed_inputs() {
+        for bad in [
+            "",
+            "https://",
+            "https://.",
+            "example.com..",
+            "https://example.com:badport",
+            "https://user:pass@",
+        ] {
+            assert_eq!(canonical_host(bad), None, "{bad}");
+        }
+    }
+}
