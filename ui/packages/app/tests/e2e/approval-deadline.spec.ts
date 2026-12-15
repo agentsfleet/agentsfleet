@@ -45,7 +45,7 @@ test("a deadline-passed gate remains actionable and recovers its recorded decisi
   for (const gateView of [inline, card]) {
     const choice = gateView.getByRole("button", {name: "Approve", exact: true});
     const dimensions = await choice.evaluate(button => ({
-      height: button.clientHeight, width: button.clientWidth, label: button.querySelector("span")!.clientHeight,
+      height: button.clientHeight, width: button.clientWidth, label: button.querySelector("span")?.clientHeight,
     }));
     expect(dimensions.height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
     expect(dimensions.width).toBeLessThan(90);

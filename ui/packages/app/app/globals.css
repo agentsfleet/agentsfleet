@@ -49,7 +49,7 @@ body {
   scrollbar-gutter: stable both-edges;
 }
 
-.app-dashboard-canvas:has(#fleet-chat-transcript) {
+.app-dashboard-canvas:has([data-fleet-chat-transcript]) {
   --app-canvas-gutter: 0px;
   --app-canvas-block: 0px;
   scrollbar-gutter: auto;
@@ -306,4 +306,16 @@ code, pre, kbd { font-family: var(--ff-mono); }
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar a svg { transition: scale .18s ease-out; }
   .app-sidebar a:hover svg { scale: 1.1; }
+}
+
+/* Short landscape windows still need room for a message above the file count and retry notice. */
+@media (max-height: 30.625rem) {
+  [data-conversation-footer] {
+    --chat-input-height: 1.5rem;
+    padding-block: var(--sp-xs);
+  }
+  [data-conversation-footer] .fleet-composer-surface { padding-block: var(--sp-sm); }
+  [data-conversation-footer] .fleet-composer-surface > :last-child { margin-top: 0; }
+  [data-conversation-footer] textarea { max-height: 2rem; }
+  [data-conversation-footer] [data-composer-part="hint"] { display: none; }
 }

@@ -24,12 +24,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
   children: ReactNode; footer: ReactNode; label: string; testId?: string; question?: boolean; centered?: boolean; archived?: boolean;
 }) {
   const summary = use(FleetSummaryContext);
-  const panelId = useId();
-  const [hidden, setHidden] = useState(false);
-  const columns = Boolean(summary) && !hidden;
-  const viewport = useRef<HTMLDivElement>(null);
-  const log = useRef<HTMLDivElement>(null);
-  const chatPosition = useRef<number | undefined>(undefined);
+  const {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary} = useSummaryNavigation(summary);
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
   const aui = useAui();
@@ -37,21 +32,6 @@ export function ChatThread({children, footer, label, testId, question, centered 
   const readAtStart = ({currentTarget}: SyntheticEvent<HTMLDivElement>) => {
     if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
   };
-  function returnToChat() {
-    // On phones the summary follows the log in the same scroll area. A manual scroll has no saved jump.
-    if (chatPosition.current === undefined) log.current?.scrollIntoView({block: "end", behavior: "instant"});
-    else viewport.current?.scrollTo({top: chatPosition.current, behavior: "instant"});
-    chatPosition.current = undefined;
-    log.current?.focus({preventScroll: true});
-  }
-  function revealSummary(changes = false) {
-    chatPosition.current = viewport.current?.scrollTop;
-    flushSync(() => setHidden(false));
-    const panel = document.getElementById(panelId);
-    const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
-    target?.focus({preventScroll: true});
-    target?.scrollIntoView({block: "start"});
-  }
   return <ThreadPrimitive.Root asChild data-testid={testId}>
     <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
@@ -80,7 +60,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
           </FleetWorkSidebar>}
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
-        <div data-testid="fleet-chat-footer" className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
+        <div data-testid="fleet-chat-footer" data-conversation-footer={centered ? undefined : ""} className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
           centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, "sticky bottom-0 pb-5 pt-lg"),
           columns && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]",
           archived && "static px-lg py-0 summary:px-0")}>
@@ -96,4 +76,30 @@ export function ChatThread({children, footer, label, testId, question, centered 
       </ThreadPrimitive.Viewport>
     </Section>
   </ThreadPrimitive.Root>;
+}
+
+function useSummaryNavigation(summary: ReactNode) {
+  const panelId = useId();
+  const [hidden, setHidden] = useState(false);
+  const columns = Boolean(summary) && !hidden;
+  const viewport = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const chatPosition = useRef<number | undefined>(undefined);
+  function returnToChat() {
+    // The sticky composer covers the end of the log. Scroll the entire viewport on a manual return.
+    const top = chatPosition.current === undefined ? viewport.current?.scrollHeight : (log.current?.offsetTop || 0) + chatPosition.current;
+    viewport.current?.scrollTo({top, behavior: "instant"});
+    chatPosition.current = undefined;
+    log.current?.focus({preventScroll: true});
+  }
+  function revealSummary(changes = false) {
+    // Summary precedes the log on phones. Its height can change while reading the file list.
+    chatPosition.current ??= (viewport.current?.scrollTop || 0) - (log.current?.offsetTop || 0);
+    flushSync(() => setHidden(false));
+    const panel = document.getElementById(panelId);
+    const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: "start"});
+  }
+  return {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary};
 }

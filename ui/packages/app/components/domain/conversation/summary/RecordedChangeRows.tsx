@@ -1,18 +1,8 @@
 import type { ChangeTotals, RecordedChange } from "./recorded-changes";
 import { Fragment, use, useState } from "react";
-import { CurrentWorkSummaryContext } from "../../shared/summary/FleetWorkSidebar";
-import { List, ListItem } from "@agentsfleet/design-system";
+import { CurrentWorkSummaryContext } from "@/components/domain/shared/summary/FleetWorkSidebar";
+import { Button, List, ListItem } from "@agentsfleet/design-system";
 import { FileTextIcon } from "@phosphor-icons/react/ssr";
-
-/** Only the five-row preview gets interactive paths. The full list wraps
- * normally so a large change set stays one keyboard stop. */
-function PreviewPath({path}: {path: string}) {
-  const [expanded, setExpanded] = useState(false);
-  return <button type="button" className="change-path min-w-0 flex-1 rounded-sm text-left font-mono font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
-    title={path} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-    <span>{path}</span>
-  </button>;
-}
 
 export function RecordedChangeRows({changes, preview}: {changes: readonly RecordedChange[]; preview?: boolean}) {
   const compact = use(CurrentWorkSummaryContext) && preview;
@@ -40,4 +30,14 @@ export function RecordedChangeCounts({lines}: {lines: ChangeTotals}) {
     {lines.added > 0 || lines.removed === 0 ? <span className="text-success">+{lines.added}</span> : null}
     {lines.removed > 0 ? <>{lines.added > 0 && " "}<span className="font-medium text-destructive">−{lines.removed}</span></> : null}
   </span>;
+}
+
+/** Only the five-row preview gets interactive paths. The full list wraps
+ * normally so a large change set stays one keyboard stop. */
+function PreviewPath({path}: {path: string}) {
+  const [expanded, setExpanded] = useState(false);
+  return <Button variant="ghost" size="compact" wrap className="change-path motion-reduce:transition-none block min-w-0 flex-1 px-0 text-inherit rounded-sm text-left font-mono font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-ring"
+    title={path} aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+    <span>{path}</span>
+  </Button>;
 }

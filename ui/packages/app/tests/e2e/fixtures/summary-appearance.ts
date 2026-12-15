@@ -3,7 +3,8 @@ import {expect, type Locator} from "@playwright/test";
 /** Compare the rendered rows in their panel's own coordinates; each page has different chrome. */
 async function appearance(scope: Locator, selector: string) {
   return scope.locator(selector).evaluateAll(elements => elements.map(element => {
-    const panel = element.closest("aside")!;
+    const panel = element.closest("aside");
+    if (!panel) throw new Error("Missing Summary panel");
     const origin = panel.getBoundingClientRect();
     // The prototype places the landscape above the aside. Compare rows from the same content origin.
     const landscape = panel.querySelector(":scope > .fleet-summary-banner")?.getBoundingClientRect().height ?? 0;

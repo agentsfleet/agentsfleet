@@ -2,6 +2,10 @@ import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
 
+import FleetRouteLoading from "@/app/(dashboard)/w/[workspaceId]/fleets/[id]/loading";
+
+const loading = vi.hoisted(() => vi.fn());
+
 // Stub the heavy inner component (it pulls in @assistant-ui/react) so the
 // dynamic import factory resolves to a light module.
 vi.mock("@/components/domain/conversation/thread/FleetThread", () => ({
@@ -28,7 +32,10 @@ vi.mock("next/dynamic", () => {
           void loader();
           setReady(true);
         }, []);
-        if (!ready && opts.loading) return opts.loading();
+        if (!ready && opts.loading) {
+          loading(opts.loading);
+          return opts.loading();
+        }
         return React.createElement(
           "div",
           { "data-testid": "mounted-inner", ...props },
@@ -55,6 +62,7 @@ describe("FleetThreadDynamic", () => {
         senderNames: [],
       }),
     );
+    expect(loading).toHaveBeenCalledWith(FleetRouteLoading);
     await waitFor(async () => {
       expect(await findByTestId("mounted-inner")).toBeTruthy();
     });

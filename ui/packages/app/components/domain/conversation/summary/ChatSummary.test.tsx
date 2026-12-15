@@ -41,17 +41,22 @@ it("keeps Summary inline and preserves the composer while recorded work changes"
 
 it("returns to the saved reading position once, then to the last message after a manual scroll", () => {
   render(<Conversation work={<p>Summary details</p>} />);
-  const viewport = document.querySelector<HTMLElement>(".fleet-thread-viewport")!;
-  const log = document.querySelector<HTMLElement>(".fleet-thread-log")!;
+  const viewport = document.querySelector<HTMLElement>(".fleet-thread-viewport");
+  const log = document.querySelector<HTMLElement>(".fleet-thread-log");
+  const [, jump] = screen.getAllByRole("button", {name: "Summary"});
+  if (!viewport || !log || !jump) throw new Error("Missing chat navigation");
   const restore = vi.spyOn(viewport, "scrollTo");
-  const latest = vi.spyOn(log, "scrollIntoView");
+  Object.defineProperty(viewport, "scrollHeight", {value: 800});
   viewport.scrollTop = 125;
-  fireEvent.click(screen.getAllByRole("button", {name: "Summary"})[1]!);
+  fireEvent.click(jump);
+  viewport.scrollTop = 0;
+  fireEvent.click(jump);
+  Object.defineProperty(log, "offsetTop", {value: 216});
   const back = screen.getByRole("button", {name: "Back to chat"});
   fireEvent.click(back);
-  expect(restore).toHaveBeenCalledWith({top: 125, behavior: "instant"});
+  expect(restore).toHaveBeenCalledWith({top: 341, behavior: "instant"});
   fireEvent.click(back);
-  expect(latest).toHaveBeenCalledWith({block: "end", behavior: "instant"});
+  expect(restore).toHaveBeenLastCalledWith({top: 800, behavior: "instant"});
   expect(document.activeElement).toBe(log);
 });
 
@@ -60,7 +65,9 @@ it("opens the changed paths from a hidden Summary and falls back to the panel wh
   const footer = <ChangedFilesFlap changes={changes} />;
   const view = render(<Conversation work={<ChangesSummary changes={changes} />} footer={footer} />);
   const flap = screen.getByRole("button", {name: /1 file changed/});
-  fireEvent.click(screen.getAllByRole("button", {name: "Summary"})[0]!);
+  const [toggle] = screen.getAllByRole("button", {name: "Summary"});
+  if (!toggle) throw new Error("Missing Summary toggle");
+  fireEvent.click(toggle);
   expect(screen.queryByRole("complementary")).toBeNull();
   fireEvent.click(flap);
   expect(document.activeElement).toBe(screen.getByRole("region", {name: "Changed file paths"}));

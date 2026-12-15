@@ -1,7 +1,8 @@
 "use client";
 
 import { use, useMemo } from "react";
-import { RevealChangesContext } from "../../shared/summary/FleetWorkSidebar";
+import { Button } from "@agentsfleet/design-system";
+import { RevealChangesContext } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { CaretRightIcon, GitDiffIcon } from "@phosphor-icons/react/ssr";
 import { useFleetDurableTaskView } from "../../tasks/FleetTaskProvider";
 import type { RecordedChange } from "./recorded-changes";
@@ -30,8 +31,8 @@ export function ChangedFilesFlap({changes}: {changes: readonly RecordedChange[]}
     {lines.kind !== "unknown" ? <RecordedChangeCounts lines={lines} /> : null}
   </>;
   return <div data-changes-strip="" className="flex justify-center pb-md">
-    {reveal ? <button type="button" onClick={reveal} className={`${style} hover:bg-muted hover:text-pulse focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11`}>
+    {reveal ? <Button variant="ghost" size="compact" onClick={reveal} className={`${style} border font-normal hover:bg-muted hover:text-pulse focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11`}>
       {label}<CaretRightIcon className="size-4" aria-hidden="true" />
-    </button> : <div className={style}>{label}</div>}
+    </Button> : <div className={style}>{label}</div>}
   </div>;
 }

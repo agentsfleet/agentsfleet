@@ -41,7 +41,8 @@ test("Usage keeps one centered loader and a stable navigation header until the r
     await expect(heading).toHaveCount(0);
     const center = await spinner.evaluate(el => {
       const loader = el.getBoundingClientRect();
-      const port = el.closest("main")!.querySelector(":scope > div:not([data-resource-header])")!.getBoundingClientRect();
+      const port = el.closest("main")?.querySelector(":scope > div:not([data-resource-header])")?.getBoundingClientRect();
+      if (!port) throw new Error("Missing usage viewport");
       return Math.abs(loader.y + loader.height / 2 - port.y - port.height / 2);
     });
     expect(center).toBeLessThanOrEqual(1);

@@ -30,7 +30,7 @@ describe("shared page loading", () => {
     });
   }
 
-  it("delegates the fleet route and the client chunk to the persistent shell loader", async () => {
+  it("delegates the fleet route to the persistent shell loader", async () => {
     const { default: Loading } = await import("../app/(dashboard)/w/[workspaceId]/fleets/[id]/loading");
     const { FleetOpening } = await import("../components/domain/conversation/thread/FleetOpening");
     expect(Loading).toBe(FleetOpening);

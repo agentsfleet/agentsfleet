@@ -64,8 +64,9 @@ test("commands stack until there is room for a side-by-side Summary", async ({pa
   for (const width of [320, 640, 680, 681]) {
     await page.setViewportSize({width, height: 740});
     const {height, offset} = await row.evaluate(node => {
-      const label = node.querySelector("[data-chat-loading] > span")!.getBoundingClientRect();
-      const target = node.querySelector("code")!.getBoundingClientRect();
+      const label = node.querySelector("[data-chat-loading] > span")?.getBoundingClientRect();
+      const target = node.querySelector("code")?.getBoundingClientRect();
+      if (!label || !target) throw new Error("Missing command label or target");
       return {height: node.getBoundingClientRect().height, offset: target.y - label.y};
     });
     if (width <= 680) {

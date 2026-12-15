@@ -35,7 +35,8 @@ test("a pending approval links back to chat without duplicating its controls", a
   await expect(summary.locator(".watch-title")).toHaveText("Summary");
   const bounds = await summary.evaluate(node => {
     const card = node.getBoundingClientRect();
-    const sky = node.querySelector(".watch-sky")!.getBoundingClientRect();
+    const sky = node.querySelector(".watch-sky")?.getBoundingClientRect();
+    if (!sky) throw new Error("Missing Summary landscape");
     return [sky.top - card.top, card.right - sky.right];
   });
   expect(bounds).toEqual([1, 1]);
@@ -230,4 +231,40 @@ test("running task controls stay inside Summary on either side of the layout bre
     expect(action.x).toBeGreaterThanOrEqual(box.x);
     expect(action.x + action.width).toBeLessThanOrEqual(box.x + box.width);
   }
+});
+
+test("Back to chat preserves a phone reading position after repeated jumps and growing Summary content", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
+  const viewport = page.locator(".fleet-thread-viewport");
+  const summary = page.getByRole("button", {name: "Summary", exact: true});
+  const back = page.getByRole("button", {name: "Back to chat"});
+  const distance = () => viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await summary.click();
+  await summary.click();
+  await back.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await summary.click();
+  await page.getByRole("button", {name: "View all 32 files"}).click();
+  await back.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await viewport.evaluate(node => {node.scrollTop = 0;});
+  await back.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+});
+
+test("a landscape phone shows a message above the changed files and reconnect controls", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 812, height: 360});
+  await page.goto(chatProbe + "?visual=1&state=activity&reconnecting=1");
+  // The fixture reserves 46px for its review toolbar. Use the app's actual landscape viewport.
+  await page.addStyleTag({content: "[data-visual-controls]{display:none}.app-shell.app-surface{top:0;height:100dvh}"});
+  const shortcut = page.locator("[data-changes-strip] button");
+  await expect(shortcut).toBeInViewport({ratio: 1});
+  const frame = await page.locator(".fleet-thread-viewport").boundingBox();
+  const action = await shortcut.boundingBox();
+  if (!frame || !action) throw new Error("Missing landscape chat controls");
+  expect(action.y - frame.y).toBeGreaterThanOrEqual(20);
+  await expect(page.getByRole("button", {name: "Reconnecting…"})).toBeInViewport();
+  await expect(page.getByRole("button", {name: "Send", exact: true})).toBeInViewport();
 });
