@@ -167,15 +167,12 @@ pub(super) async fn in_sandbox_pair(
     .await
 }
 
-/// Starts the background process in `sandbox` as a detached daemon and waits
+/// Starts the background process through `agent` as a detached daemon and waits
 /// for its readiness line without waiting for the long-lived child inside its
 /// per-process sub-cgroup to exit. Callers must hold the returned [`Process`]
 /// for as long as the background process is expected to stay alive.
-pub(super) async fn start_background(sandbox: &dyn Sandbox) -> Result<Process, Failed> {
-    let mut process = sandbox
-        .agent()
-        .spawn(&shell(START_BACKGROUND).daemon())
-        .await?;
+pub(super) async fn start_background(agent: &dyn GuestAgent) -> Result<Process, Failed> {
+    let mut process = agent.spawn(&shell(START_BACKGROUND).daemon()).await?;
     let mut output = Vec::new();
     let ready = tokio::time::timeout(COMMAND_TIMEOUT, async {
         while let Some(event) = process.events.recv().await {

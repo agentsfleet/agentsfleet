@@ -289,3 +289,20 @@ async fn test_a_command_that_hangs_or_ends_unsaid_fails_with_its_own_sentence() 
         );
     }
 }
+
+/// A background start that never reports `started` is called hung and says
+/// what it had printed, so a hang shows whether any of its output arrived.
+#[tokio::test(start_paused = true)]
+async fn test_a_background_start_that_hangs_says_what_it_printed() {
+    let agent = Unfinished {
+        hangs: true,
+        held: Mutex::default(),
+    };
+
+    let failure = super::run::start_background(&agent).await.err();
+
+    assert_eq!(
+        failure.as_ref().and_then(Failed::message),
+        Some("the command hung, having printed \"\""),
+    );
+}
