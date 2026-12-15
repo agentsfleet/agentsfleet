@@ -19,15 +19,18 @@ type Fallible<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 /// A client and server over one self-signed certificate, on the provider
 /// rustls installs by default.
 fn pair() -> Fallible<(ClientConnection, ServerConnection)> {
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let issued = rcgen::generate_simple_self_signed(vec!["localhost".to_owned()])?;
     let certificate = issued.cert.der().clone();
     let key = PrivateKeyDer::Pkcs8(issued.signing_key.serialize_der().into());
-    let server = ServerConfig::builder()
+    let server = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_safe_default_protocol_versions()?
         .with_no_client_auth()
         .with_single_cert(vec![certificate.clone()], key)?;
     let mut roots = RootCertStore::empty();
     roots.add(certificate)?;
-    let client = ClientConfig::builder()
+    let client = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()?
         .with_root_certificates(roots)
         .with_no_client_auth();
     Ok((
