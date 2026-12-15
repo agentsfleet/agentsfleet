@@ -85,6 +85,8 @@ mod integration_report_owes_destination;
 mod integration_report_pricing;
 #[path = "integration_report_question.rs"]
 mod integration_report_question;
+#[path = "integration_report_refused_release.rs"]
+mod integration_report_refused_release;
 #[path = "integration_report_statement.rs"]
 mod integration_report_statement;
 #[path = "integration_report_uncached.rs"]
