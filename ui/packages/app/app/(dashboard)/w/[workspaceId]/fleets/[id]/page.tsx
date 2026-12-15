@@ -66,7 +66,7 @@ export default async function FleetDetailPage({
     <FleetWorkspace account={account} workspace={workspaceId} fleet={{...fields, ...lists}} models={models} viewer={viewer}>
       <FleetHeader workspaceId={workspaceId} fleet={fleet} canGrant={scopes.has(SCOPE.FLEET_WRITE)} latestRun={latestRun}
         exhaustedAt={billing?.is_exhausted ? billing.exhausted_at : undefined} />
-      <div className="page-entrance flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip">{content}</div>
+      <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-clip">{content}</div>
     </FleetWorkspace>
   </div>;
 }

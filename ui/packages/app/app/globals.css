@@ -5,6 +5,7 @@
 @import "@agentsfleet/design-system/app-tokens.css";
 @import "../components/shared/overflow-label.css";
 @import "@agentsfleet/design-system/night-watch.css";
+@import "./(auth)/account-scene.css";
 
 /* Tailwind scans the sibling design-system package for utility classes used
  * in shared primitives. Without this, Button/Card/etc. ship unstyled. */
@@ -48,7 +49,7 @@ body {
   scrollbar-gutter: stable both-edges;
 }
 
-.app-dashboard-canvas:has(#fleet-chat-transcript) {
+.app-dashboard-canvas:has([data-fleet-chat-transcript]) {
   --app-canvas-gutter: 0px;
   --app-canvas-block: 0px;
   scrollbar-gutter: auto;
@@ -104,8 +105,15 @@ code, pre, kbd { font-family: var(--ff-mono); }
 
 
 .app-shell:not(:has([data-fleet-workspace])) .app-dashboard-canvas .page-entrance { width: 100%; max-width: 65rem; margin-inline: auto; }
+/* Keep the same Guffy and the same center as the fleet header and chat code arrive. */
+.app-dashboard-canvas:has([data-fleet-opening]) .shell-route-loading {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 /* Fleet workspaces share the approved edge-to-edge chat frame. */
-.app-shell:has([data-fleet-workspace]) .app-dashboard-canvas {
+.app-shell:has([data-fleet-workspace], [data-fleet-opening]) .app-dashboard-canvas {
   padding: 0;
   scrollbar-gutter: auto;
   overflow: hidden;
@@ -115,7 +123,7 @@ code, pre, kbd { font-family: var(--ff-mono); }
   min-height: 0;
 }
 /* Current work can finish loading with no rows before the configuration sections. */
-.fleet-summary > section:nth-child(1 of :not(:empty, [hidden])) {
+.fleet-summary > section:nth-child(1 of :not(:empty, [hidden], .fleet-summary-banner)) {
   border-block-start-width: 0;
   padding-block-start: 0;
 }
@@ -171,11 +179,142 @@ code, pre, kbd { font-family: var(--ff-mono); }
   background: color-mix(in srgb, var(--warn) 6%, transparent);
 }
 .fleet-thread-log [aria-label="Question for you"] h2 { color: var(--warn); }
-.fleet-composer-surface:focus-within { box-shadow: 0 0 0 3px var(--pulse-glow); }
+.fleet-summary li:has(> .change-path) {
+  --path-pad: var(--sp-md);
+  align-items: center;
+  padding-block: 0;
+}
+.fleet-summary li:has(> .change-path) > svg,
+.fleet-summary .change-path[aria-expanded=true] + span {
+  align-self: start;
+  margin-top: calc(var(--path-pad) + 2px);
+}
+.change-path {
+  container-type: inline-size;
+  overflow: clip;
+  padding-block: var(--path-pad);
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+.change-path[aria-expanded=true] { color: var(--pulse); }
+.change-path[aria-expanded=false] > span {
+  display: block;
+  white-space: nowrap;
+  width: max-content;
+  min-width: 100%;
+  transform: translateX(min(0px, 100cqw - 100%));
+  mask-image: linear-gradient(to right, transparent max(0px, 100% - 100cqw), black clamp(0px, (100% - 100cqw) * 2, 100% - 100cqw + 14px));
+}
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .change-path[aria-expanded=false]:is(:hover, :focus-visible) > span {
+    mask-image: none;
+    transform: none;
+    transition: transform 2.6s linear .25s;
+  }
+}
+@media (max-width: 42.5rem), (pointer: coarse) {
+  .fleet-summary li:has(> .change-path) { --path-pad: var(--sp-lg); }
+}
+/* Keep the visible decision compact inside the full keyboard and touch target. */
+.approval-choice {
+  padding: 0;
+  font-weight: 600;
+  border-radius: 999px;
+  color: var(--text-muted);
+}
+.approval-choice:hover { background: transparent; }
+.approval-choice > span {
+  padding: var(--sp-sm) 11px;
+  border-radius: inherit;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.approval-choice:enabled > .approve {
+  color: var(--pulse);
+  background: var(--pulse-glow);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pulse) 32%, transparent);
+}
+.approval-choice:disabled > span { color: var(--text-dim); }
+@media (hover: hover) {
+  .approval-choice:enabled:hover > span { box-shadow: inset 0 0 0 1px currentColor; }
+}
+/* Keep a single landscape flush with the Summary frame as work changes. */
+.fleet-summary-banner {
+  position: relative;
+  margin: calc(-1 * var(--summary-inset)) calc(-1 * var(--summary-inset)) var(--summary-inset);
+}
+.fleet-summary-banner .watch-sky[data-variant="summary"] {
+  height: 104px;
+  margin: 0;
+  border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
+}
+.fleet-summary-banner .watch-title {
+  padding: 14px var(--summary-inset);
+  font-size: 18px;
+  line-height: 1.3;
+  letter-spacing: -.035em;
+  font-weight: 750;
+}
+.fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 65%; width: 14px; top: 15%; }
+.fleet-summary-banner .clouds { animation: none; }
+@media (max-width: 42.5rem) {
+  .fleet-summary-banner .watch-sky[data-variant="summary"] { height: 128px; }
+  .fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 43%; top: 34%; width: 13px; }
+}
 .fleet-summary[hidden] { display: none; }
 .chat-summary-controls { display: flex; justify-content: flex-end; padding-inline: var(--sp-lg); }
 .chat-summary-controls button { gap: var(--sp-sm); color: var(--pulse); }
+/* Keep the chat centered and the Summary toggle aligned on either kind of scrollbar. */
+@media (min-width: 42.5625rem) {
+  .chat-summary-controls { padding-block: var(--sp-sm); }
+  .with-summary {
+    --pane-edge: var(--sp-lg);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--summary-width);
+    column-gap: var(--sp-lg);
+    padding-inline: var(--pane-edge);
+    scrollbar-gutter: stable both-edges;
+  }
+  .chat-summary-controls.with-summary { overflow: hidden; }
+  .chat-summary-controls.with-summary button {
+    grid-column: 2;
+    justify-self: start;
+    padding-inline: 0;
+    border: 0;
+  }
+  .fleet-thread-viewport.with-summary { margin-bottom: var(--pane-edge); }
+  /* A sticky frame shares the log and footer's grid area without wrapping
+     them in another scroll container or changing the native turn anchor. */
+  .fleet-thread-viewport.with-summary::before {
+    content: "";
+    position: sticky;
+    top: 0;
+    grid-area: 1 / 1 / 3 / 2;
+    align-self: start;
+    height: 100cqh;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    background: linear-gradient(var(--bg), transparent var(--sp-xl));
+    pointer-events: none;
+    z-index: 11;
+  }
+}
+@media (min-width: 68.8125rem) {
+  .with-summary { --pane-edge: 1.25rem; column-gap: var(--sp-xl); }
+}
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar a svg { transition: scale .18s ease-out; }
   .app-sidebar a:hover svg { scale: 1.1; }
+}
+
+/* Short landscape windows still need room for a message above the file count and retry notice. */
+@media (max-height: 30.625rem) {
+  [data-conversation-footer] {
+    --chat-input-height: 1.5rem;
+    padding-block: var(--sp-xs);
+  }
+  [data-conversation-footer] .fleet-composer-surface { padding-block: var(--sp-sm); }
+  [data-conversation-footer] .fleet-composer-surface > :last-child { margin-top: 0; }
+  [data-conversation-footer] textarea { max-height: 2rem; }
+  [data-conversation-footer] [data-composer-part="hint"] { display: none; }
 }

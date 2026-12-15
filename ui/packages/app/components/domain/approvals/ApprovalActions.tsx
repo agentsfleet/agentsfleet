@@ -22,8 +22,7 @@ const REQUEST_STATUS: Record<ApprovalStatus, string> = {
   denied: "Denied", answered: "Answered", archived: "Archived",
 };
 
-const BUTTON = "min-h-11 summary:min-h-10";
-const SECONDARY_BUTTON = `${BUTTON} border-border`;
+const DECISION_BUTTON = "approval-choice px-0 py-0 max-summary:min-h-11";
 
 function DecisionReceipt({receipt, onNext}: {receipt: RecordedApproval; onNext: () => void}) {
   return <><output className="block text-label">Request {receipt.outcome.replaceAll("_", " ")}.</output>
@@ -48,15 +47,15 @@ export function ApprovalActions({inline, gate, onStart, onNext, onResolved}: Pro
   const title = gate.proposed_action || `${gate.tool_name}:${gate.action_name}`;
   const access = gate.gate_type === APPROVAL_GATE_TYPE.ACCESS;
   const decide = (decision: ApprovalDecision, text: string) => {onStart(); void resolve(decision, text);};
-  const deny = access && <Button variant="outline" className={SECONDARY_BUTTON} disabled={disabled} aria-busy={pending}
-    onClick={() => decide(APPROVAL_DECISION.DENY, reason)}>Deny</Button>;
+  const deny = access && <Button variant="ghost" size="compact" className={DECISION_BUTTON} disabled={disabled} aria-busy={pending}
+    onClick={() => decide(APPROVAL_DECISION.DENY, reason)}><span>Deny</span></Button>;
   const body = <div className="space-y-md py-sm text-label leading-label">
       <ApprovalRequestDetails gate={gate} inline={inline} pending={pending} decided={receipt !== null} reason={reason} onReasonChange={setReason} />
       {feedback.kind === "open" ? <output className="block text-label">This request is still awaiting a decision.</output> : null}
       {receipt ? <DecisionReceipt receipt={receipt} onNext={onNext} /> :
-        <div className={cn("grid gap-md", access && "grid-cols-2")}>
-          <Button className={BUTTON} disabled={disabled} aria-busy={pending}
-            onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}>Approve</Button>
+        <div className="flex flex-wrap gap-md">
+          <Button variant="ghost" size="compact" className={DECISION_BUTTON} disabled={disabled} aria-busy={pending}
+            onClick={() => decide(APPROVAL_DECISION.APPROVE, reason)}><span className="approve">Approve</span></Button>
           {deny}
         </div>}
       {pending && !checking ? <output data-chat-loading="true">Sending decision…</output> : null}

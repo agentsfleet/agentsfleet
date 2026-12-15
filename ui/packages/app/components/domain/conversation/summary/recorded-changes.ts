@@ -40,10 +40,12 @@ export function recordedChangeTotals(changes: readonly RecordedChange[]): Change
 /** Repository identity comes only from explicit bindings; equal short names stay distinguishable. */
 export function groupRecordedChanges(changes: readonly RecordedChange[]): ChangeGroup[] {
   const groups = new Map<string | undefined, ChangeGroup>();
+  // Keep repositories in first-seen order, then restore newest-first paths
+  // once per group. Prepending each file repeatedly shifts the whole group.
   for (const change of changes.toReversed()) {
     const id = change.repository?.id;
     const group: ChangeGroup = groups.get(id) ?? {repository: change.repository, label: change.repository?.label, changes: [], lines: UNKNOWN};
-    group.changes.unshift(change);
+    group.changes.push(change);
     groups.set(id, group);
   }
   const rows = [...groups.values()];
@@ -51,6 +53,7 @@ export function groupRecordedChanges(changes: readonly RecordedChange[]): Change
   for (const group of rows) if (group.repository) labels.set(group.repository.label, (labels.get(group.repository.label) ?? 0) + 1);
   for (const group of rows) {
     if (group.repository && labels.get(group.repository.label) !== 1) group.label = group.repository.fullName;
+    group.changes.reverse();
     group.lines = recordedChangeTotals(group.changes);
   }
   return rows;

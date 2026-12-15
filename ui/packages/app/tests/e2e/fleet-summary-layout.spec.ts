@@ -3,6 +3,55 @@ import { expect } from "@playwright/test";
 import { DURABLE_TASK_IDS, detail, summary } from "@/tests/helpers/task-reads";
 import { test } from "./fixtures/chat-probe";
 
+test("Summary icon and panel share the chat grid while the transcript scrolls", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?visual=1&state=activity");
+  const summary = page.getByRole("complementary", {name: "Summary", exact: true});
+  const toggle = page.getByRole("button", {name: "Summary", exact: true});
+  const viewport = page.locator(".fleet-thread-viewport");
+  for (const width of [1440, 1024, 768, 681]) {
+    await page.setViewportSize({width, height: 740});
+    await expect(toggle.locator("svg")).toBeVisible();
+    for (const position of ["start", "end"]) {
+      await viewport.evaluate((node, target) => { node.scrollTop = target === "start" ? 0 : node.scrollHeight; }, position);
+      const [icon, panel, chat] = await Promise.all([toggle.locator("svg").boundingBox(), summary.boundingBox(), viewport.boundingBox()]);
+      if (!icon || !panel || !chat) throw new Error("Missing chat geometry");
+      expect(Math.abs(icon.x - panel.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(panel.y - chat.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(panel.height - chat.height)).toBeLessThanOrEqual(1);
+    }
+    await toggle.click();
+    await expect(summary).toBeHidden();
+    await toggle.click();
+  }
+});
+
+test("a pending approval links back to chat without duplicating its controls", async ({page, chatProbe}, info) => {
+  await page.goto(chatProbe + "?visual=1&state=completed&approvalsInChat=1");
+  const pending = page.getByRole("region", {name: "Needs a response"});
+  await expect(pending.getByRole("link", {name: "Review in chat"})).toHaveAttribute("href", "#fleet-approvals");
+  await expect(pending.getByRole("button")).toHaveCount(0);
+  const summary = page.getByRole("complementary", {name: "Summary", exact: true});
+  await expect(summary.locator(".watch-sky")).toHaveCount(1);
+  await expect(summary.locator(".watch-title")).toHaveText("Summary");
+  const bounds = await summary.evaluate(node => {
+    const card = node.getBoundingClientRect();
+    const sky = node.querySelector(".watch-sky")?.getBoundingClientRect();
+    if (!sky) throw new Error("Missing Summary landscape");
+    return [sky.top - card.top, card.right - sky.right];
+  });
+  expect(bounds).toEqual([1, 1]);
+  if (info.project.name === "mobile-chromium") {
+    const viewport = page.locator(".fleet-thread-viewport");
+    await page.getByRole("button", {name: "Summary", exact: true}).click();
+    await expect(summary.locator(".watch-sky")).toBeInViewport();
+    await summary.getByRole("button", {name: "Back to chat"}).click();
+    await expect(page.locator(".fleet-thread-log")).toBeFocused();
+    await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  }
+  await pending.scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath("pending.png"), animations: "disabled", scale: "css"});
+});
+
 test("Merge watch uses the same Summary sections in the dashboard and the design reference", async ({page, chatProbe}) => {
   const reference = await page.context().newPage();
   await Promise.all([
@@ -165,4 +214,64 @@ test("fleet Summary retains full inline phone content and room for policy labels
     })).toBeLessThanOrEqual(1);
     await page.screenshot({path: info.outputPath(`matched-summary-${theme}.png`), scale: "css", animations: "disabled"});
   }
+});
+
+test("running task controls stay inside Summary on either side of the layout breakpoint", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?visual=1&state=running");
+  const panel = page.getByRole("complementary", {name: "Summary", exact: true});
+  const refresh = panel.getByRole("button", {name: "Refresh progress"}).first();
+  await expect(refresh).toBeVisible();
+  for (const width of [320, 390, 680, 681, 768, 1024]) {
+    await page.setViewportSize({width, height: 740});
+    for (const container of [panel, page.locator(".fleet-thread-viewport")]) {
+      await expect.poll(() => container.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
+    }
+    const [box, action] = await Promise.all([panel.boundingBox(), refresh.boundingBox()]);
+    if (!box || !action) throw new Error("Missing task controls");
+    expect(action.x).toBeGreaterThanOrEqual(box.x);
+    expect(action.x + action.width).toBeLessThanOrEqual(box.x + box.width);
+  }
+});
+
+test("Back to chat preserves a phone reading position after repeated jumps and growing Summary content", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
+  const viewport = page.locator(".fleet-thread-viewport");
+  const summary = page.getByRole("button", {name: "Summary", exact: true});
+  const back = page.getByRole("button", {name: "Back to chat"});
+  const distance = () => viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+  await expect(page.getByRole("button", {name: "View all 32 files"})).toBeVisible();
+  await viewport.evaluate(node => {node.scrollTop = node.scrollHeight;});
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await summary.click();
+  await summary.click();
+  await back.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await summary.click();
+  await page.getByRole("button", {name: "View all 32 files"}).click();
+  await back.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+  await summary.click();
+  await viewport.evaluate(node => {node.scrollTop = node.scrollHeight - node.clientHeight - 65;});
+  await summary.click();
+  await back.click();
+  await expect.poll(distance).toBeCloseTo(65, 0);
+  await viewport.evaluate(node => {node.scrollTop = 0;});
+  await back.click();
+  await expect.poll(distance).toBeLessThanOrEqual(1);
+});
+
+test("a landscape phone shows a message above the changed files and reconnect controls", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 812, height: 360});
+  await page.goto(chatProbe + "?visual=1&state=activity&reconnecting=1");
+  // The fixture reserves 46px for its review toolbar. Use the app's actual landscape viewport.
+  await page.addStyleTag({content: "[data-visual-controls]{display:none}.app-shell.app-surface{top:0;height:100dvh}"});
+  const shortcut = page.locator("[data-changes-strip] button");
+  await expect(shortcut).toBeInViewport({ratio: 1});
+  const frame = await page.locator(".fleet-thread-viewport").boundingBox();
+  const action = await shortcut.boundingBox();
+  if (!frame || !action) throw new Error("Missing landscape chat controls");
+  expect(action.y - frame.y).toBeGreaterThanOrEqual(20);
+  await expect(page.getByRole("button", {name: "Reconnecting…"})).toBeInViewport();
+  await expect(page.getByRole("button", {name: "Send", exact: true})).toBeInViewport();
 });

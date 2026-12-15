@@ -1,7 +1,7 @@
 "use client";
 
 import nextDynamic from "next/dynamic";
-import { RouteLoading } from "@/components/layout/RouteLoading";
+import { FleetOpening } from "./FleetOpening";
 
 // Client-Component shim around `next/dynamic` so the parent Server
 // Component (`app/(dashboard)/w/[workspaceId]/fleets/[id]/page.tsx`) can opt the chat
@@ -10,7 +10,7 @@ import { RouteLoading } from "@/components/layout/RouteLoading";
 
 const FleetThreadDynamic = nextDynamic(() => import("./FleetThread").then(module => module.FleetThread), {
   ssr: false,
-  loading: () => <RouteLoading label="Loading fleet chat" />,
+  loading: FleetOpening,
 });
 
 export default FleetThreadDynamic;

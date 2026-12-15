@@ -1,8 +1,7 @@
 "use client";
 
-import { Suspense, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { DashboardPanel, Section, SectionHeader, TimeRange, cn } from "@agentsfleet/design-system";
-import { RouteLoading } from "@/components/layout/RouteLoading";
 import type { BillingReport } from "@/lib/api/billing_report";
 import { formatCompactCount, formatCount } from "@/lib/turns/run-figures-format";
 import { formatBalance } from "@/lib/money";
@@ -10,7 +9,6 @@ import { BillingDailySpend } from "./BillingDailySpend";
 import { BillingFilters } from "./BillingFilters";
 import { BillingFleetTable } from "./BillingFleetTable";
 
-/** The fleet table can wait for model labels while the report remains visible. */
 export function BillingReportView({report}: {report: BillingReport}) {
   const range = <TimeRange from={report.from_at} through={report.through_at} />;
   return (
@@ -26,7 +24,7 @@ export function BillingReportView({report}: {report: BillingReport}) {
       <BillingDailySpend report={report} />
       <Section aria-label="By fleet">
         <SectionHeader actions={<span className="block text-eyebrow text-text-dim">{range}</span>}>By fleet</SectionHeader>
-        <Suspense fallback={<RouteLoading />}><BillingFleetTable rows={report.spending.by_fleet} /></Suspense>
+        <BillingFleetTable rows={report.spending.by_fleet} />
       </Section>
       <p className="text-eyebrow leading-eyebrow text-text-dim">
         Totals exclude pending or unavailable provider usage, which can arrive later. Billing history includes deleted fleets.

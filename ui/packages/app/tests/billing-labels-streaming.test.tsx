@@ -18,14 +18,14 @@ async function renderUsage() {
   return renderToReadableStream(<TooltipProvider>{await BillingLayout({children: content})}</TooltipProvider>);
 }
 
-it("streams Usage totals and daily spending while the fleet table waits for model names", async () => {
+it("streams totals, daily spending and recorded models together without a second spinner", async () => {
   const labels = Promise.withResolvers<ModelLabels>();
   modelLabelsCached.mockReturnValue(labels.promise);
   const stream = await renderUsage();
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let prefix = "";
-  while (!prefix.includes("Daily spend") || !prefix.includes("Loading page")) {
+  while (!prefix.includes("Daily spend") || !prefix.includes(BILLING_MODEL)) {
     const chunk = await reader.read();
     if (chunk.done) break;
     prefix += decoder.decode(chunk.value);
@@ -33,8 +33,8 @@ it("streams Usage totals and daily spending while the fleet table waits for mode
   expect(prefix).toContain("Usage");
   expect(prefix).toContain("Settled charges");
   expect(prefix).toContain("Daily spend");
-  expect(prefix).toContain("Loading page");
-  expect(prefix).not.toContain(BILLING_MODEL);
+  expect(prefix).not.toContain("Loading page");
+  expect(prefix).toContain(BILLING_MODEL);
   labels.resolve({[BILLING_MODEL]: BILLING_MODEL_NAME});
   let table = "";
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) table += decoder.decode(chunk.value);

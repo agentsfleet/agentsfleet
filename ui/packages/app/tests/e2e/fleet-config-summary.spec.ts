@@ -85,11 +85,13 @@ test("configuration starts with the first visible heading after work finishes lo
     await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBe(0);
     const heading = wakes.getByRole("heading");
     await expect(heading).toBeInViewport({ratio: 1});
+    await expect(rail.locator(".fleet-summary-banner")).toBeVisible();
     expect(await heading.evaluate(el => {
-      const sidebar = el.closest("aside")!;
-      const style = getComputedStyle(sidebar);
-      return Math.round(el.getBoundingClientRect().top - sidebar.getBoundingClientRect().top
-        - parseFloat(style.paddingTop) - parseFloat(style.borderTopWidth));
+      const sidebar = el.closest("aside");
+      const banner = sidebar?.querySelector(".fleet-summary-banner");
+      if (!sidebar || !banner) throw new Error("Missing Summary panel or landscape");
+      return Math.round(el.getBoundingClientRect().top - banner.getBoundingClientRect().bottom
+        - parseFloat(getComputedStyle(sidebar).paddingTop));
     })).toBe(0);
   }
   await page.screenshot({path: info.outputPath("config-only-summary.png"), animations: "disabled", scale: "css"});
