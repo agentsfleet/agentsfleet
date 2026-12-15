@@ -23,7 +23,7 @@ pub(super) async fn kill_leaves_nothing(
     _context: &Context<'_>,
 ) -> Result<(), Failed> {
     let (before, killed, after) = within(build(engine, Limits::DEFAULT).await?, async |sandbox| {
-        let _background = start_background(sandbox).await?;
+        let _background = start_background(sandbox.agent()).await?;
         let before = sandbox.quiesce().await?;
         let killed = sandbox.kill().await;
         Ok((before, killed, sandbox.quiesce().await?))
@@ -67,7 +67,7 @@ async fn parked(engine: &dyn Engine, mode: ParkMode, process: &str) -> Result<()
             .agent()
             .write_file(NOTE_FILE, Bytes::from_static(NOTE))
             .await?;
-        start_background(&*sandbox).await
+        start_background(sandbox.agent()).await
     }
     .await;
     let _background = match prepared {
