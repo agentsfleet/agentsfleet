@@ -78,6 +78,7 @@
   --color-foreground: var(--foreground);
   --color-brand-tile: var(--brand-tile, var(--card));
   --color-brand-ray: var(--brand-ray, var(--primary));
+  --color-brand-wordmark: var(--brand-wordmark, var(--foreground));
   --color-avatar: var(--avatar-bg, var(--muted));
   --color-avatar-foreground: var(--avatar-text, var(--foreground));
   --color-card: var(--card);
