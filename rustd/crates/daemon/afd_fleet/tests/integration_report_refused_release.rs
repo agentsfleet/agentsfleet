@@ -18,14 +18,25 @@
 
 use af_core::id::Uuid7;
 use af_core::turn::status::PROCESSED;
+use afd_db::config::DbRole;
 use afd_fleet::run::Committed;
 
 use crate::report_commit::{RESPONSE_ACCEPTED, report};
-use crate::report_seed::{Held, held};
+use crate::report_seed::{Held, held, held_in};
 use crate::rows::{LAPSE, Row};
+use crate::support::Fixtures;
 
 /// The status the reaper leaves a run it ended.
 const EXPIRED: &str = "expired";
+
+/// Refuses the one write that dates a run's expiry in the past, which is how a
+/// refusal hands its run to the reaper, so freeing the lane fails while every
+/// other write to a run still lands.
+const FAIL_DETACH: &str = "CREATE FUNCTION fleet.refuse_run_detach() RETURNS trigger \
+    LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected detach failure'; END $$; \
+    CREATE TRIGGER refuse_run_detach BEFORE UPDATE ON loops.runs \
+    FOR EACH ROW WHEN (NEW.run_expires_at < now()) \
+    EXECUTE FUNCTION fleet.refuse_run_detach()";
 
 /// Moves `turn` out of `loops.active_turns` into `loops.done_turns` under a
 /// status the report's guard does not accept, as a write that settled the turn
@@ -167,5 +178,56 @@ async fn test_a_superseded_report_leaves_the_lane_as_it_found_it() {
         "the displaced holder's refusal must not touch the lane its successor took"
     );
 
+    held.fixtures.cleanup().await;
+}
+
+// Value: protects=the runner is still told its report was refused when the
+// refusal's own lane release fails; fails_when=a failed release replaces the
+// refusal with a fault, or leaves the run half-detached; why_new=the release
+// is best effort and its failure arm had no case; seam=commit_report over live
+// Postgres, the detach write refused by an injected trigger.
+#[tokio::test]
+async fn test_a_failed_lane_release_still_answers_the_refusal_and_leaves_the_run() {
+    let held = held_in(Fixtures::create_isolated().await).await;
+    let run_id = &held.issued.run_id;
+    let runs = held.fixtures.runs_with_dead_bus();
+    let run = runs
+        .load_for_report(run_id, &held.runner)
+        .await
+        .expect("the run load must reach the datastore")
+        .expect("the seeded run belongs to the seeded runner");
+    settle_ahead_of_report(&held, &held.turn_id).await;
+    let owner = held.fixtures.open(DbRole::Migrator).await;
+    sqlx::raw_sql(FAIL_DETACH)
+        .execute(&mut *owner.acquire().await.expect("owner"))
+        .await
+        .expect("the detach fault installs");
+
+    let refused = runs
+        .commit_report(report(
+            run_id,
+            &held.runner,
+            &run,
+            (&held.run_key, &held.pricing),
+            RESPONSE_ACCEPTED,
+            held.now,
+        ))
+        .await
+        .expect("a failed release must not turn the refusal into a fault");
+
+    assert!(matches!(refused, Committed::Fenced { .. }));
+    assert_eq!(
+        held.fixtures
+            .text(Row::Thread(&held.fleet), "active_run_id")
+            .await,
+        Some(run_id.to_string()),
+        "a release that failed leaves the run holding the lane, as before"
+    );
+    assert_eq!(
+        held.fixtures.text(Row::Run(run_id), "status").await,
+        Some(afd_state::sql::RUN_STATUS_ACTIVE.to_owned()),
+        "a release that failed ends nothing"
+    );
+    owner.close().await;
     held.fixtures.cleanup().await;
 }
