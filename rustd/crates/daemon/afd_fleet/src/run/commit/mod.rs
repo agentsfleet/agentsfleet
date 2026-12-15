@@ -23,6 +23,7 @@ use crate::run::verdict::Terminal;
 
 mod after;
 mod question;
+mod refused;
 mod steps;
 
 use self::steps::{Step, next_step, warn_unknown_reply};
@@ -171,6 +172,7 @@ impl Runs {
                             report.now,
                         )
                         .await?;
+                    self.free_refused_lane(&report).await;
                     return Ok(Committed::Fenced {
                         settlement: settlement.map(Box::new),
                     });

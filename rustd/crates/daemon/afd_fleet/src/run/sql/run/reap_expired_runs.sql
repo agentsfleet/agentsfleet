@@ -2,7 +2,8 @@
 -- or durable-task attempts past their slice deadline; meters tail runtime, stamps `billed_at`,
 -- releases owning `loops.threads`, and restores `ready_at` when `loops.active_turns` holds waiting work.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
--- $5 runtime line kind · $6 max runtime ms · $7 batch limit · $8 lane status 'idle'
+-- $5 runtime line kind · $6 max runtime ms · $7 batch limit · $8 lane status 'idle' ·
+-- $9 one run to reap, or NULL for every overdue attempt
 WITH instant AS MATERIALIZED (
     SELECT statement_timestamp() AS checked_at
 ), candidates AS MATERIALIZED (
@@ -20,6 +21,7 @@ WITH instant AS MATERIALIZED (
     LEFT JOIN runner.connections c ON c.id = l.active_connection_id
     WHERE l.status = $1
       AND l.settled_at IS NULL
+      AND ($9::uuid IS NULL OR l.id = $9)
       AND (
         (l.active_connection_id IS NULL AND l.run_expires_at <= statement_timestamp())
         OR (l.active_connection_id IS NOT NULL AND (

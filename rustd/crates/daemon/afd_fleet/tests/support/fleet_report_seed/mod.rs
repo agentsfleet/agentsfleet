@@ -125,6 +125,23 @@ pub(crate) async fn held_turn(fixtures: Fixtures, actor: &str, request_json: &st
     }
 }
 
+/// A second fleet on `held`'s database with an active run of its own, held by
+/// a runner of its own: the neighbour a sweep scoped too wide would also take.
+pub(crate) async fn hold_another(held: &Held) -> (Uuid7, Uuid7) {
+    let Seeded {
+        runners: [runner],
+        fleet,
+        tenant,
+        ..
+    } = seeded_for::<1>(&held.fixtures, ACTOR, REQUEST_JSON).await;
+    held.fixtures.seed_wallet(&tenant, DEEP_POOL).await;
+    let acquired = crate::seed::select_fleet(&held.runs, &runner, &fleet)
+        .await
+        .expect("the neighbour's fleet is leasable");
+    let issued = issue_received(&held.runs, &runner, &acquired, &tenant, held.now).await;
+    (issued.run_id, fleet)
+}
+
 async fn issue_received(
     runs: &Runs,
     runner: &Uuid7,

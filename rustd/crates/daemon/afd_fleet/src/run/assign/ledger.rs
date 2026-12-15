@@ -155,6 +155,20 @@ impl Runs {
     /// # Errors
     /// Propagates datastore failures.
     pub async fn reap_expired_runs(&self) -> Result<Vec<Uuid7>> {
+        self.reap(None).await
+    }
+
+    /// Reaps `run` alone when it is overdue, leaving every other attempt as it
+    /// is, and returns the fleets it freed. A refused report ends only its own
+    /// run, so it must not take another fleet's overdue attempt with it.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn reap_expired_run(&self, run: &Uuid7) -> Result<Vec<Uuid7>> {
+        self.reap(Some(run)).await
+    }
+
+    async fn reap(&self, only: Option<&Uuid7>) -> Result<Vec<Uuid7>> {
         const REAP_BATCH_LIMIT: i64 = 64;
         const CONTEXT_REAP: &str = "reap expired runs";
         let mut connection = self.pool().acquire().await?;
@@ -167,6 +181,7 @@ impl Runs {
             .bind(i64::from(u32::MAX))
             .bind(REAP_BATCH_LIMIT)
             .bind(af_core::lane::status::IDLE)
+            .bind(only)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP))?;
