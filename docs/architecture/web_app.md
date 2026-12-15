@@ -14,7 +14,7 @@ executable: false
 ## What it is
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
-The server keeps backend tokens out of browser state.
+Server Components and SSE handlers resolve tokens on the server; interactive tenant mutations and chat steers on canonical dashboard origins call `agentsfleetd` directly over tenant-scoped CORS through the single centralized `lib/auth/browser-api.ts` boundary (keeping UI components free of bearer tokens, enforced by `app-client-credential.yml`).
 Each fleet has one conversation, which starts when you send your first message on **New fleet**.
 
 | Fact | Value | Where |
@@ -36,15 +36,13 @@ Each fleet has one conversation, which starts when you send your first message o
                            │  props: plain data only
 ┌──────────────────────────▼───── CLIENT (leaves) ───┐
 │  RecentFleetList · SecretsList · menus · composer  │  ← useTransition, useOptimistic,
-│  cookie-only /live transport; no bearer, no key    │     subscriptions
+│  no tokens in UI; direct CORS via lib/auth/ only   │     subscriptions
 └────────────────────────────────────────────────────┘
 ```
 
 ## Why it exists
 
-Any script on a page can read a token that the app puts in browser code.
-The dashboard makes backend calls on the server or through handlers on the dashboard's own origin.
-Keeping client components small reduces the JavaScript the browser downloads and lets the page frame appear while data loads.
+Isolating short-lived Clerk browser JWT reads inside the single `lib/auth/browser-api.ts` + `AuthSessionKeeper` boundary (with strict tenant-route CORS on `agentsfleetd`, zero cookies on the API origin, and `app-client-credential.yml` blocking token access in all UI components) eliminates the redundant Next.js server hop for interactive writes while keeping client components small and letting SSR page frames appear while data loads. Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...`.
 
 ## How it behaves
 

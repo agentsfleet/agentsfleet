@@ -117,7 +117,8 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `rustd/crates/runner/main/` | EDIT | Update kernel lane supervisor plane example |
 | `rustd/crates/daemon/afd_credential/` | EDIT | `Declared::keep_access_token` vault confinement and `RepositoryBinding` re-export |
 | `tests/fixtures/fleets/` | EDIT | Wave fixtures (`mcp-scout`, `watch-dog`, `chatty-parrot`, `night-owl`, `ticket-hound`) |
-| `docs/AUTH.md` | EDIT | Indy-approved `0.120.0` (`4.2`, ADR-0010): document strongly-consistent Clerk API-key verification on `moka` cache miss |
+| `docs/AUTH.md` | EDIT | Indy-approved `0.120.0`/`0.125.0`: document strongly-consistent Clerk API-key verification on `moka` cache miss and centralized `lib/auth/browser-api.ts` direct tenant-CORS flow |
+| `docs/architecture/web_app.md` | EDIT | Indy-approved `0.125.0` (`1A`): document centralized `lib/auth/browser-api.ts` tenant-CORS boundary and non-canonical origin fallback |
 | `rustd/crates/daemon/afd_identity/` | EDIT | Indy-approved `0.120.0` (`4.2`, ADR-0010): confirm live Clerk API-key status via `GET /v1/api_keys/{id}` on `moka` cache miss (single cache, no tombstone) |
 | `rustd/crates/daemon/afd_approval/` | EDIT | Indy-approved `0.120.0`: remove dead `GrantKind::Host` / redirect approval variants |
 | `rustd/crates/daemon/afd_api_tenant/` | EDIT | Indy-approved `0.120.0`: remove dead host grant wire path and pass `services.deployment()` API URL to Jira/Zoho webhook registration |
@@ -229,8 +230,8 @@ Executed **after** the single combined PR (`M268_001`–`M268_003` + `M269_001`�
 | R3 | Updated Integrations hints render cleanly (§3) | `make dry-app` | exit 0 | P0 | ✅ CI `dry-app` passed (`151230898097`, `151266905920`) |
 | R4 | All prime fixtures (`watch-dog`, `chatty-parrot`, `mcp-scout`, `memory-elephant`, `ticket-hound`) pass | `make acceptance SUITE=all` | exit 0 | P0 | ❌ PARTIAL — `0.120.0` live Act 4 (`01a279ed-a14f-7e58-9737-97f51e27a428`) verified GitHub, Linear (`AGE-6`, `01a279f2-abb3-7b51-b063-5de797f0e8cf`, outbound marker + zero self-loop), Slack public (`01a279f2-eb43-71f7-9bd7-7da9cfb41841`), and Slack private (`01a279f2-fe44-7b7c-95f6-1c90c3e56da0`) end-to-end; remaining live blockers: Slack DM (`D0BQHQED9CZ` `restricted_action_read_only_channel`) and Jira/Zoho vendor dynamic-webhook auth limitations (Jira OAuth 2.0 dynamic webhooks do not accept a `secret` and expire after 30 days; Zoho Desk signs webhooks via RSA-SHA256 JWT + JWKS rather than HMAC) |
 | R5 | Post-deploy 181/1,810-message soak and `M233_002` checks `0.3`–`4.3` recorded (§4) | `manual_dev_soak_1810_messages` | 3-part PASS report | P0 | ❌ PARTIAL — `0.120.0` Act 5 10-fleet soak `49554861241` (`15.3 min`) delivered `1,052` accepted turns and `1,063/1,063` succeeded runs (`0` API 4xx/5xx, `0` outages, `event_to_complete` `p50=1.83 s / p95=4.73 s / p99=6.68 s`; API `p95=23.7 ms`; DB pool max used `2/128`, `0` waiting; daemon RSS peak `136.2 MiB / 4,096 MiB`); `9/10` fleets passed (`soak-marathon-1b734e3a-6` timed out 10 s on sidebar link lookup); `CHECK 0.3` waived by owner (`"I A, 2A"`), `CHECK 2.3/2.7/3.4/4.3` PASS |
-| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes, `0.110.0`) |
-| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`) |
+| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | ✅ passed (`orly gate pr`, PR Session Notes, `0.125.0`) |
+| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `no leaks found` (`orly gate pr` + CI `gitleaks`, `0.125.0`) |
 
 ## Dead Code Sweep
 

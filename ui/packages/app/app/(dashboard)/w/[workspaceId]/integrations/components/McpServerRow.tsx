@@ -4,11 +4,26 @@ import { ServiceMark, Button, ConfirmDialog } from "@agentsfleet/design-system";
 import { PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react/ssr";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import type { ActionResult } from "@/lib/actions/with-token";
 import type { McpServer } from "@/lib/api/mcp-servers";
-import { directJsonOrAction, probeMcpDirectOrAction } from "@/lib/auth/browser-api";
+import { directJsonOrAction, directRequestOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
 import { removeMcpServer, testMcpServer } from "../mcp-actions";
 import { disconnectConnectorAction } from "../connector-actions";
 import { failure } from "./mcp-errors";
+
+export function probeMcpDirectOrAction(
+  workspaceId: string,
+  serverId: string,
+  fallback: () => Promise<ActionResult<{ connected: boolean }>>,
+): Promise<ActionResult<{ connected: boolean }>> {
+  const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/mcp-servers/${encodeURIComponent(serverId)}/probe`;
+  return directRequestOrAction(path, { method: "POST" }, fallback, async (res) => {
+    if (!res.ok) return parseDirectProblem(res);
+    const raw: unknown = await res.json().catch(() => null);
+    const connected = isPlainObject(raw) && raw.ok === true;
+    return { ok: true, data: { connected } };
+  });
+}
 
 export function McpServerRow({server, workspace, edit, provider, remove, actionId}: {actionId: string; server: McpServer; workspace: string; edit: () => void;
   provider?: string; remove: () => void}) {

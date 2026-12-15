@@ -181,7 +181,8 @@ impl Grants {
     }
 
     /// Persists a vendor webhook identifier into `connector.installs.metadata`
-    /// after background registration without re-sealing the vaulted grant.
+    /// for the matching workspace, provider, and external account without
+    /// re-sealing the vaulted grant. Returns the updated row count.
     ///
     /// # Errors
     /// Reports a datastore failure while updating the install row.
@@ -189,17 +190,19 @@ impl Grants {
         &self,
         workspace: &Uuid7,
         provider: Provider,
+        external_account_id: &str,
         webhook_id: &str,
-    ) -> Result<()> {
+    ) -> Result<u64> {
         let mut conn = self.database.acquire().await?;
-        sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
+        let done = sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
             .bind(workspace)
             .bind(provider.id())
             .bind(webhook_id)
+            .bind(external_account_id)
             .execute(&mut *conn)
             .await
             .map_err(query(CONTEXT_INSTALL))?;
-        Ok(())
+        Ok(done.rows_affected())
     }
 
     async fn sync_install_in(

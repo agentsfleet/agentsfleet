@@ -14,7 +14,7 @@
  */
 import { expect, type Page } from "@playwright/test";
 import { z } from "zod";
-import { steerMessagesUrl } from "@/lib/api/fleets-types";
+import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 import type { TurnDetail } from "@/lib/api/turns";
 import { FIXTURE_KEY } from "./constants";
 import {
@@ -61,9 +61,11 @@ export async function messageFleet(
   const composer = page.getByLabel(COMPOSER_LABEL);
   await expect(composer).toBeVisible({ timeout: RENDER_TIMEOUT_MS });
   await composer.getByPlaceholder(/message your fleet/i).fill(body);
-  const path = steerMessagesUrl(workspaceId, fleetId);
   const [response] = await Promise.all([
-    page.waitForResponse(reply => reply.request().method() === "POST" && new URL(reply.url()).pathname === path, {timeout: SEND_ACK_TIMEOUT_MS}),
+    page.waitForResponse(
+      reply => reply.request().method() === "POST" && isSteerMessagesPathname(new URL(reply.url()).pathname, workspaceId, fleetId),
+      {timeout: SEND_ACK_TIMEOUT_MS},
+    ),
     composer.getByRole("button", { name: /send/i }).click(),
   ]);
   expect(response.status(), "the fleet accepted the composer's message").toBe(202);

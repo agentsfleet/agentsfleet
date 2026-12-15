@@ -78,13 +78,8 @@ function useBrowserSession() {
   // expiry separately so a replacement alone never restarts the keeper.
   useLayoutEffect(() => {
     live.current = current;
-    const reader = current && typeof current.getToken === "function"
-      ? () => current.getToken()
-      : null;
-    registerBrowserTokenSource(reader);
     return () => {
       live.current = null;
-      registerBrowserTokenSource(null);
     };
   }, [current]);
   const reload = useCallback((force: boolean) => {
@@ -93,7 +88,7 @@ function useBrowserSession() {
       ? refreshCookie(active, resource, force)
       : Promise.resolve(Date.now() + EXPIRY_HEADROOM_MS);
   }, [active]);
-  return { sessionId: current?.id, signedInUserId: current?.user.id ?? null,
+  return { session: current, sessionId: current?.id, signedInUserId: current?.user.id ?? null,
     expiresAt: current?.lastActiveToken?.jwt?.claims.exp, reload };
 }
 
@@ -105,7 +100,20 @@ export function useSessionRefresh(): { signedInUserId: string | null; refresh: (
 }
 
 export function AuthSessionKeeper(): null {
-  const { signedInUserId, sessionId, expiresAt, reload } = useBrowserSession();
+  const { session, signedInUserId, sessionId, expiresAt, reload } = useBrowserSession();
+
+  // Sole root-mounted owner of the direct browser API token source; keeping
+  // registration here ensures onboarding unmounts (`useSessionRefresh`) never
+  // clear the active session reader.
+  useLayoutEffect(() => {
+    const reader = session && typeof session.getToken === "function"
+      ? () => session.getToken()
+      : null;
+    registerBrowserTokenSource(reader);
+    return () => {
+      registerBrowserTokenSource(null);
+    };
+  }, [session]);
 
   useEffect(() => {
     if (!signedInUserId) return;

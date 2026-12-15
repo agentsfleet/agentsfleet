@@ -71,7 +71,7 @@ tower = { workspace = true, features = ["limit", "load-shed", "util"] }
 # `x-request-id` stamped on every request and echoed on its response, and
 # `timeout`'s `RequestBodyDeadline`: the request body's share of
 # `[server] read_timeout_seconds`, which never times a response.
-tower-http = { workspace = true, features = ["timeout"] }
+tower-http = { workspace = true, features = ["cors", "timeout"] }
 http.workspace = true
 # The HTTP/1 connection policy: `axum::serve` cannot express a header bound, so
 # the builder is configured here and boot serves connections with it.
@@ -181,6 +181,8 @@ sqlx.workspace = true
 bytes.workspace = true
 # Live SSE tests consume one body chunk without waiting for the infinite stream.
 futures-util.workspace = true
+# Reload-layer OpenTelemetry span linking test mirrors production subscriber wiring.
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

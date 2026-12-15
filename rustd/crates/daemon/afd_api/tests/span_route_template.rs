@@ -175,34 +175,94 @@ async fn test_a_parameterised_route_reports_its_template() {
     );
 }
 
-/// Incoming W3C `traceparent` links the server span and responses carry `Server-Timing`.
+#[derive(Clone, Debug, Default)]
+struct RecordingExporter(std::sync::Arc<std::sync::Mutex<Vec<opentelemetry_sdk::trace::SpanData>>>);
+
+impl opentelemetry_sdk::trace::SpanExporter for RecordingExporter {
+    fn export(
+        &self,
+        batch: Vec<opentelemetry_sdk::trace::SpanData>,
+    ) -> impl Future<Output = opentelemetry_sdk::error::OTelSdkResult> + Send {
+        self.0.lock().expect("lock").extend(batch);
+        std::future::ready(Ok(()))
+    }
+}
+
+fn reloaded_otel_provider() -> (
+    RecordingExporter,
+    opentelemetry_sdk::trace::SdkTracerProvider,
+    tracing::subscriber::DefaultGuard,
+) {
+    use opentelemetry::trace::TracerProvider as _;
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::reload;
+
+    let exported = RecordingExporter::default();
+    let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder()
+        .with_simple_exporter(exported.clone())
+        .build();
+    let otel_layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));
+    let (reloaded, _handle) = reload::Layer::new(otel_layer);
+    let subscriber = tracing_subscriber::Registry::default().with(reloaded);
+    let guard = tracing::subscriber::set_default(subscriber);
+    (exported, provider, guard)
+}
+
+/// Incoming W3C `traceparent` links the exported server span even when
+/// `OpenTelemetryLayer` sits inside `tracing_subscriber::reload::Layer`
+/// (production daemon wiring), and malformed `traceparent` opens a fresh root.
 #[tokio::test]
-async fn test_traceparent_and_server_timing_header_are_applied() {
-    let capture = Capture::install();
+async fn test_traceparent_links_through_reload_layer_and_emits_server_timing() {
+    const TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+    const PARENT_SPAN_ID: &str = "00f067aa0ba902b7";
+
+    let (exported, provider, _guard) = reloaded_otel_provider();
     let router = Fleet::new().router();
-    let request = Request::builder()
+    let valid_req = Request::builder()
         .method(Method::GET)
         .uri("/healthz")
-        .header(
-            "traceparent",
-            "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
-        )
+        .header("traceparent", format!("00-{TRACE_ID}-{PARENT_SPAN_ID}-01"))
         .body(Body::empty())
-        .expect("the test request is well formed");
-    let response = router.oneshot(request).await.expect("axum is infallible");
+        .expect("valid request");
+    let response = router.clone().oneshot(valid_req).await.expect("infallible");
     assert_eq!(response.status(), http::StatusCode::OK);
     let timing = response
         .headers()
         .get("server-timing")
         .and_then(|v| v.to_str().ok())
-        .expect("matched responses carry Server-Timing");
-    assert!(
-        timing.starts_with("afd;dur="),
-        "unexpected Server-Timing value: {timing}"
+        .expect("Server-Timing header");
+    assert!(timing.starts_with("afd;dur="), "unexpected: {timing}");
+
+    let malformed_req = Request::builder()
+        .method(Method::GET)
+        .uri("/healthz")
+        .header("traceparent", "not-a-valid-traceparent")
+        .body(Body::empty())
+        .expect("malformed request");
+    assert_eq!(
+        router
+            .oneshot(malformed_req)
+            .await
+            .expect("infallible")
+            .status(),
+        http::StatusCode::OK
     );
-    let spans = capture.spans();
-    assert!(
-        spans.iter().any(|span| span.name == "http.server.request"),
-        "matched request with traceparent still opens server span"
+
+    provider.force_flush().expect("flush spans");
+    let spans = exported.0.lock().expect("lock");
+    let http_spans: Vec<_> = spans
+        .iter()
+        .filter(|s| s.name == "http.server.request")
+        .collect();
+    assert_eq!(http_spans.len(), 2);
+    let mut iter = http_spans.into_iter();
+    let linked = iter.next().expect("linked span");
+    let fallback = iter.next().expect("fallback span");
+    assert_eq!(linked.span_context.trace_id().to_string(), TRACE_ID);
+    assert_eq!(linked.parent_span_id.to_string(), PARENT_SPAN_ID);
+    assert_ne!(fallback.span_context.trace_id().to_string(), TRACE_ID);
+    assert_eq!(
+        fallback.parent_span_id,
+        opentelemetry::trace::SpanId::INVALID
     );
 }

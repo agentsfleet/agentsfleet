@@ -21,19 +21,19 @@ use crate::harness;
 use crate::harness::webhook::{name, signature};
 use crate::harness::{json_body, send_with_headers};
 
-struct SymmetricFixture {
+pub(super) struct SymmetricFixture {
     lane: TestDatabase,
     database: Db,
     tenant: Uuid7,
     admin: Uuid7,
-    workspace: Uuid7,
+    pub(super) workspace: Uuid7,
     user: Uuid7,
     fleet: Uuid7,
     subject: String,
 }
 
 impl SymmetricFixture {
-    async fn create() -> Self {
+    pub(super) async fn create() -> Self {
         let lane = TestDatabase::shared();
         Self {
             database: lane.open(DbRole::Api, &[]).await,
@@ -47,7 +47,7 @@ impl SymmetricFixture {
         }
     }
 
-    async fn seed(&self) {
+    pub(super) async fn seed(&self) {
         let mut conn = self.database.acquire().await.expect("db conn");
         TenantSeed::new(&self.tenant)
             .name("Symmetric connectors")
@@ -75,7 +75,7 @@ impl SymmetricFixture {
             .expect("fleet seeds");
     }
 
-    async fn seal(&self, workspace: &Uuid7, key: &str, body: &str) {
+    pub(super) async fn seal(&self, workspace: &Uuid7, key: &str, body: &str) {
         let raw = serde_json::value::RawValue::from_string(body.to_owned()).expect("json body");
         let vault = harness::vault(self.database.clone());
         vault
@@ -89,7 +89,7 @@ impl SymmetricFixture {
             .expect("vault seals");
     }
 
-    async fn seed_install_and_trigger(
+    pub(super) async fn seed_install_and_trigger(
         &self,
         provider: Provider,
         account_id: &str,
@@ -146,7 +146,7 @@ impl SymmetricFixture {
         .expect("shadow trigger inserts");
     }
 
-    async fn turns_reply_rows(&self) -> Vec<(Option<String>, Option<String>)> {
+    pub(super) async fn turns_reply_rows(&self) -> Vec<(Option<String>, Option<String>)> {
         let mut conn = self.database.acquire().await.expect("db conn");
         sqlx::query_as(
             "SELECT reply_provider, reply_address FROM loops.active_turns WHERE fleet_id = $1 ORDER BY created_at ASC",
@@ -157,7 +157,7 @@ impl SymmetricFixture {
         .expect("inbox rows")
     }
 
-    fn router(&self) -> axum::Router {
+    pub(super) fn router(&self) -> axum::Router {
         harness::Fleet::live(
             self.database.clone(),
             &self.subject,
@@ -167,7 +167,7 @@ impl SymmetricFixture {
         .router()
     }
 
-    async fn cleanup(self) {
+    pub(super) async fn cleanup(self) {
         let mut conn = self.database.acquire().await.expect("db conn");
         sqlx::query("DELETE FROM vault.secrets WHERE workspace_id IN ($1, $2)")
             .bind(&self.admin)
@@ -186,7 +186,7 @@ impl SymmetricFixture {
     }
 }
 
-async fn post_signed(
+pub(super) async fn post_signed(
     router: &axum::Router,
     provider: Provider,
     scheme: Scheme,
@@ -462,78 +462,5 @@ async fn signed_linear_events_without_a_matching_subscription_open_no_turns() {
         );
     }
     assert_eq!(fixture.turns_reply_rows().await.len(), 0);
-    fixture.cleanup().await;
-}
-
-#[tokio::test]
-async fn integration_zoho_batch_truncation_and_partial_drop_accepts_valid_items() {
-    af_core::test_util::trace::install_subscriber();
-    let fixture = SymmetricFixture::create().await;
-    fixture.seed().await;
-
-    let zoho_secret = b"zoho-batch-webhook-secret";
-    let zoho_org = format!("zoho-batch-{}", mint_id());
-    let zoho_grant = format!(
-        r#"{{"integration":"zoho","refresh_token":"rt","org_id":"{zoho_org}","webhook_signing_secret":"zoho-batch-webhook-secret"}}"#
-    );
-    fixture
-        .seal(&fixture.workspace, Provider::Zoho.grant_key(), &zoho_grant)
-        .await;
-    fixture
-        .seed_install_and_trigger(Provider::Zoho, &zoho_org, &["Ticket_Add"])
-        .await;
-
-    let router = fixture.router();
-    let single_body = json!([{
-        "orgId": zoho_org,
-        "eventType": "Ticket_Add",
-        "payload": { "id": "tk-single", "subject": "Single item array" }
-    }])
-    .to_string();
-    let single_ok = post_signed(
-        &router,
-        Provider::Zoho,
-        Scheme::ZohoDesk,
-        zoho_secret,
-        &single_body,
-    )
-    .await;
-    assert_eq!(single_ok.status(), StatusCode::OK);
-
-    let mut items = vec![json!({
-        "orgId": zoho_org,
-        "eventType": "Ticket_Add",
-        "payload": { "id": "tk-mixed", "subject": "Mixed batch survivor" }
-    })];
-    items.resize_with(65, || {
-        json!({
-            "orgId": zoho_org,
-            "eventType": "Ticket_Delete",
-            "payload": { "id": "tk-ignored" }
-        })
-    });
-    let mixed_body = Value::Array(items).to_string();
-    let mixed_ok = post_signed(
-        &router,
-        Provider::Zoho,
-        Scheme::ZohoDesk,
-        zoho_secret,
-        &mixed_body,
-    )
-    .await;
-    assert_eq!(mixed_ok.status(), StatusCode::OK);
-
-    let rows = fixture.turns_reply_rows().await;
-    assert_eq!(rows.len(), 2);
-    assert!(
-        rows.first()
-            .and_then(|r| r.1.as_deref())
-            .is_some_and(|a| a.contains("tk-single"))
-    );
-    assert!(
-        rows.get(1)
-            .and_then(|r| r.1.as_deref())
-            .is_some_and(|a| a.contains("tk-mixed"))
-    );
     fixture.cleanup().await;
 }

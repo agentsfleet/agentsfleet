@@ -54,21 +54,10 @@ pub(crate) async fn apply(
     waiting_question: bool,
     answer_text: &str,
 ) -> Result<SettledTask> {
-    let current: Option<Current> = sqlx::query_as(include_str!("row.sql"))
-        .bind(run)
-        .bind(runner)
-        .bind(DurableTaskEffectState::Confirmed.as_str())
-        .bind(DurableTaskEffectState::Refused.as_str())
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("read final native task authority after accounting"))?;
-    let Some(current) = current else {
+    let Some(current) = read_current(connection, run, runner).await? else {
         return Ok(SettledTask::default());
     };
-    if current.durable_task_generation != Some(current.generation)
-        || current.durable_task_stop_generation != Some(current.stop_generation)
-        || current.status != DurableTaskState::Running.as_str()
-    {
+    if is_stale(&current) {
         return Ok(SettledTask {
             notice: Some(STALE),
             stop_report: None,
@@ -77,14 +66,7 @@ pub(crate) async fn apply(
     let Some(settlement) = settlement else {
         return settle_missing(connection, &current, waiting_question, answer_text).await;
     };
-    let moved_restart = settlement.plan.restart_on_moved_head
-        || (current.head_moved
-            && settlement
-                .plan
-                .input
-                .as_ref()
-                .is_none_or(|input| input.disposition != DurableTaskDisposition::Complete));
-    if moved_restart {
+    if is_moved_restart(&current, &settlement) {
         if let Some((expected_head, moved)) = &settlement.plan.moved_head {
             head::advance_on(connection, &current.durable_task_id, expected_head, moved).await?;
         }
@@ -93,34 +75,80 @@ pub(crate) async fn apply(
     if !current.matches_snapshot(&settlement) {
         return stop_blocked(connection, &current, "goal_evidence_changed").await;
     }
+    settle_with_evidence(
+        connection,
+        &current,
+        settlement,
+        waiting_question,
+        answer_text,
+    )
+    .await
+}
+
+async fn read_current(
+    connection: &mut PgConnection,
+    run: &Uuid7,
+    runner: &Uuid7,
+) -> Result<Option<Current>> {
+    sqlx::query_as(include_str!("row.sql"))
+        .bind(run)
+        .bind(runner)
+        .bind(DurableTaskEffectState::Confirmed.as_str())
+        .bind(DurableTaskEffectState::Refused.as_str())
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(query("read final native task authority after accounting"))
+}
+
+fn is_stale(current: &Current) -> bool {
+    current.durable_task_generation != Some(current.generation)
+        || current.durable_task_stop_generation != Some(current.stop_generation)
+        || current.status != DurableTaskState::Running.as_str()
+}
+
+fn is_moved_restart(current: &Current, settlement: &DurableTaskSettlement<'_>) -> bool {
+    settlement.plan.restart_on_moved_head
+        || (current.head_moved
+            && settlement
+                .plan
+                .input
+                .as_ref()
+                .is_none_or(|input| input.disposition != DurableTaskDisposition::Complete))
+}
+
+async fn settle_with_evidence(
+    connection: &mut PgConnection,
+    current: &Current,
+    settlement: DurableTaskSettlement<'_>,
+    waiting_question: bool,
+    answer_text: &str,
+) -> Result<SettledTask> {
     if current.input_sequence > current.covered_input_sequence {
-        return settle_ready(connection, &current, settlement, "unread_input").await;
+        return settle_ready(connection, current, settlement, "unread_input").await;
     }
-    // A Ready verdict comes only from a disposition that prepared its
-    // continuation turn; without one the task is blocked rather than stranded.
-    let decided = evidence::decide(connection, &current, &settlement)
+    let decided = evidence::decide(connection, current, &settlement)
         .await?
         .filter(|(state, _)| *state != DurableTaskState::Ready || settlement.turn.is_some());
     let Some((state, reason)) = decided else {
-        return stop_blocked(connection, &current, "recovery_or_completion_unverified").await;
+        return stop_blocked(connection, current, "recovery_or_completion_unverified").await;
     };
     if state == DurableTaskState::Ready
         && let Some(turn) = settlement.turn
     {
-        return continue_ready(connection, &current, settlement.plan, turn, reason).await;
+        return continue_ready(connection, current, settlement.plan, turn, reason).await;
     }
-    transition(connection, &current, state, reason).await?;
-    // Only a WAIT and a published task's stop with checks still in flight arm a
-    // wait on the head: an already-settled head must not re-arm on `Blocked` or
-    // `announce -> recheck` would wake it immediately in an unbounded loop.
+    transition(connection, current, state, reason).await?;
+    // Only Waiting and Blocked with unsettled checks arm a head wait; an
+    // already-settled Blocked head must not re-arm and self-wake in a loop.
     if let Some((status, target)) = settlement.plan.open_at_head()
         && (state == DurableTaskState::Waiting
             || (state == DurableTaskState::Blocked && !status.wait_settled(target)))
     {
+        let p = settlement.plan;
         waits::arm(
             connection,
-            settlement.plan.tasks.runs.entropy(),
-            &settlement.plan.scope,
+            p.tasks.runs.entropy(),
+            &p.scope,
             &current.durable_task_id,
             target,
             status,
@@ -129,7 +157,7 @@ pub(crate) async fn apply(
     }
     Ok(SettledTask {
         notice: None,
-        stop_report: report_for(&current, state, reason, waiting_question, answer_text),
+        stop_report: report_for(current, state, reason, waiting_question, answer_text),
     })
 }
 
@@ -150,20 +178,14 @@ async fn stop_blocked(
     cur: &Current,
     reason: &'static str,
 ) -> Result<SettledTask> {
-    stop_terminal(conn, cur, DurableTaskState::Blocked, reason, UNVERIFIED).await
-}
-
-async fn stop_terminal(
-    conn: &mut PgConnection,
-    cur: &Current,
-    state: DurableTaskState,
-    reason: &'static str,
-    notice: &'static str,
-) -> Result<SettledTask> {
-    transition(conn, cur, state, Some(reason)).await?;
+    transition(conn, cur, DurableTaskState::Blocked, Some(reason)).await?;
     Ok(SettledTask {
-        notice: Some(notice),
-        stop_report: Some(cur.stop_report(state.as_str(), Some(reason), Some(notice))),
+        notice: Some(UNVERIFIED),
+        stop_report: Some(cur.stop_report(
+            DurableTaskState::Blocked.as_str(),
+            Some(reason),
+            Some(UNVERIFIED),
+        )),
     })
 }
 

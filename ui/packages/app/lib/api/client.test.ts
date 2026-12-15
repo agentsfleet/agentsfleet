@@ -273,14 +273,33 @@ describe("test_library_trace_and_stage_schema — traceparent propagation", () =
     expect(first).not.toBe(second);
   });
 
-  it("lets an explicit caller traceparent win", async () => {
+  it("lets an explicit caller traceparent win across record, Headers, and tuple formats", async () => {
     const spy = fetchMock;
-    spy.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    spy.mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
 
     const explicit = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
     await request("/v1/models", { headers: { traceparent: explicit } }, "tok");
+    await request("/v1/models", { headers: new Headers({ traceparent: explicit }) }, "tok");
+    await request("/v1/models", { headers: [["traceparent", explicit]] }, "tok");
+    await request("/v1/models", { headers: { "X-Other": "1" } }, "tok");
 
-    // A caller continuing an existing trace knows better than the default.
     expect(sentTraceparent(0)).toBe(explicit);
+    expect(sentTraceparent(1)).toBe(explicit);
+    expect(sentTraceparent(2)).toBe(explicit);
+    expect(sentTraceparent(3)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  });
+
+  it("templatizes concrete UUIDs and resource names before exporting OTLP http.route attributes", async () => {
+    const { templatizeApiRoute } = await import("./client");
+    expect(
+      templatizeApiRoute("/v1/workspaces/01900000-0000-7000-8000-00000000beef/secrets/stripe-live-key?raw=1"),
+    ).toBe("/v1/workspaces/{id}/secrets/{param}");
+    expect(
+      templatizeApiRoute("/v1/workspaces/ws_1/fleets/fl_2/memories/secret-mem-key"),
+    ).toBe("/v1/workspaces/{param}/fleets/{param}/memories/{param}");
+    expect(
+      templatizeApiRoute("/v1/workspaces/ws_1/connectors/jira/connect"),
+    ).toBe("/v1/workspaces/{param}/connectors/{param}/connect");
+    expect(templatizeApiRoute("/v1/models/default")).toBe("/v1/models/default");
   });
 });

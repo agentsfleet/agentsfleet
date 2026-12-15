@@ -79,8 +79,13 @@ function useConnect(entry: ConnectorCatalogEntry, workspaceId: string, setError:
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) setConnecting(false);
     };
+    const recoverFocus = () => setConnecting(false);
     window.addEventListener(PAGE_SHOW_EVENT, restore);
-    return () => window.removeEventListener(PAGE_SHOW_EVENT, restore);
+    window.addEventListener("focus", recoverFocus);
+    return () => {
+      window.removeEventListener(PAGE_SHOW_EVENT, restore);
+      window.removeEventListener("focus", recoverFocus);
+    };
   }, []);
 
   function connect() {

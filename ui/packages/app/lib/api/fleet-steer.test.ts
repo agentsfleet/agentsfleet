@@ -127,13 +127,31 @@ describe("postSteer", () => {
     expect(result).not.toHaveProperty("status");
   });
 
-  it("POSTs directly to the API origin when a browser token source is active", async () => {
-    registerBrowserTokenSource(async () => "clerk-browser-jwt");
-    fetchMock.mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
-    expect(await steer()).toEqual({ ok: true, data: PARSED });
-    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe(`${process.env.NEXT_PUBLIC_API_URL}/v1/workspaces/ws%2F1/fleets/fleet%201/messages`);
-    expect(init.credentials).toBe("include");
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer clerk-browser-jwt");
+  it("POSTs directly to the API origin when a browser token source is active on a canonical origin", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    try {
+      registerBrowserTokenSource(async () => "clerk-browser-jwt");
+      fetchMock.mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
+      expect(await steer()).toEqual({ ok: true, data: PARSED });
+      const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+      expect(url).toBe(`${process.env.NEXT_PUBLIC_API_URL}/v1/workspaces/ws%2F1/fleets/fleet%201/messages`);
+      expect(init.credentials).toBeUndefined();
+      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer clerk-browser-jwt");
+
+      // Preserves curated user_message and title on direct refusals.
+      fetchMock.mockResolvedValueOnce(answer(409, { user_message: "Curated refusal", detail: "raw", error_code: "UZ-TEST-1" }));
+      expect(await steer()).toEqual({ ok: false, error: "Curated refusal", status: 409, errorCode: "UZ-TEST-1" });
+      fetchMock.mockResolvedValueOnce(answer(403, { title: "Forbidden title" }));
+      expect(await steer()).toEqual({ ok: false, error: "Forbidden title", status: 403, errorCode: undefined });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("matches both same-origin proxy and direct steer pathnames", async () => {
+    const { isSteerMessagesPathname } = await import("./fleets-types");
+    expect(isSteerMessagesPathname("/live/v1/workspaces/ws_1/fleets/fl_1/messages", "ws_1", "fl_1")).toBe(true);
+    expect(isSteerMessagesPathname("/v1/workspaces/ws_1/fleets/fl_1/messages", "ws_1", "fl_1")).toBe(true);
+    expect(isSteerMessagesPathname("/v1/workspaces/ws_1/fleets/fl_2/messages", "ws_1", "fl_1")).toBe(false);
   });
 });

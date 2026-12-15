@@ -44,6 +44,11 @@ function useApprovalOperation(onFailure: (kind: Operation) => void) {
 const unconfirmedRead = (previous: Feedback): Feedback =>
   previous.kind === "inaccessible" ? previous : {kind: "uncertain", message: UNKNOWN_STATUS};
 
+function fallbackApprovalAction(workspaceId: string, gateId: string, decision: ApprovalDecision, trimmed: string) {
+  if (decision === APPROVAL_DECISION.ANSWER) return answerApprovalAction(workspaceId, gateId, trimmed);
+  return (decision === APPROVAL_DECISION.APPROVE ? approveApprovalAction : denyApprovalAction)(workspaceId, gateId, trimmed || undefined);
+}
+
 /** The caller keys the component by its signed-in scope and gate. Reads and writes share one in-flight slot. */
 export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (receipt: RecordedApproval) => void) {
   const {workspace_id, fleet_id, gate_id, action_id} = identity;
@@ -59,8 +64,7 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
       );
       if (!current()) return;
       if (!result.ok) {
-        if (result.status === 401 || result.status === 403 || result.status === 404) setFeedback({kind: "inaccessible", message: INACCESSIBLE});
-        else setFeedback(unconfirmedRead);
+        setFeedback(result.status === 401 || result.status === 403 || result.status === 404 ? {kind: "inaccessible", message: INACCESSIBLE} : unconfirmedRead);
         return;
       }
       if (result.data.kind === "open") setFeedback({kind: "open", status: result.data.status});
@@ -78,20 +82,18 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
       const fields = answering ? {answer: trimmed} : trimmed ? {reason: trimmed} : {};
       const result = await resolveApprovalDirectOrAction(
         workspace_id, gate_id, decision, fields,
-        () => answering ? answerApprovalAction(workspace_id, gate_id, trimmed)
-          : (decision === APPROVAL_DECISION.APPROVE ? approveApprovalAction : denyApprovalAction)(workspace_id, gate_id, trimmed || undefined),
+        () => fallbackApprovalAction(workspace_id, gate_id, decision, trimmed),
       );
       if (!current()) return;
       if (!result.ok) {
-        if (!result.status || result.status === 408 || result.status >= 500) setFeedback({kind: "uncertain", message: UNKNOWN_DECISION});
-        else setFeedback({kind: "refused", message: presentErrorString({errorCode: result.errorCode, message: result.error, action: `${decision} this request`})});
+        setFeedback(!result.status || result.status === 408 || result.status >= 500
+          ? {kind: "uncertain", message: UNKNOWN_DECISION}
+          : {kind: "refused", message: presentErrorString({errorCode: result.errorCode, message: result.error, action: `${decision} this request`})});
         return;
       }
       const outcome = confirmedApprovalResolution(result.data, gate_id, decision);
       if (!outcome || (action_id !== undefined && outcome.data.action_id !== action_id)) throw new Error("Unconfirmed approval decision");
-      if (outcome.kind === "resolved") captureProductEvent(EVENTS.approval_resolved, {
-        gate_id, decision, has_reason: !answering && trimmed.length > 0,
-      });
+      if (outcome.kind === "resolved") captureProductEvent(EVENTS.approval_resolved, {gate_id, decision, has_reason: !answering && trimmed.length > 0});
       confirmed = outcome.data;
       onResolved(confirmed);
     });

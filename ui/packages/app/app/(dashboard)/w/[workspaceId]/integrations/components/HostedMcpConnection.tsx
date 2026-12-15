@@ -28,8 +28,13 @@ export function HostedSignIn({workspace, provider, label}: {workspace: string; p
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) setPending(false);
     };
+    const recoverFocus = () => setPending(false);
     window.addEventListener(PAGE_SHOW_EVENT, restore);
-    return () => window.removeEventListener(PAGE_SHOW_EVENT, restore);
+    window.addEventListener("focus", recoverFocus);
+    return () => {
+      window.removeEventListener(PAGE_SHOW_EVENT, restore);
+      window.removeEventListener("focus", recoverFocus);
+    };
   }, []);
   function connect() {
     setPending(true);

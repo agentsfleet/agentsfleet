@@ -196,8 +196,7 @@ async fn seed_concurrent_active_task_run(
     case: &crate::integration_durable_tasks::fixture::Case,
     task_id: &af_core::id::Uuid7,
 ) -> (af_core::id::Uuid7, i64) {
-    let task_run_id = afd_db::test_util::mint_id();
-    let task_fence = 99_i64;
+    let (task_run_id, task_fence) = (afd_db::test_util::mint_id(), 99_i64);
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     let task_turn: af_core::id::Uuid7 =
         sqlx::query_scalar("SELECT id FROM loops.active_turns WHERE durable_task_id = $1 LIMIT 1")
@@ -205,50 +204,39 @@ async fn seed_concurrent_active_task_run(
             .fetch_one(&mut *db)
             .await
             .expect("task turn");
-    sqlx::query(
-        "INSERT INTO loops.runs \
-           (id, workspace_id, tenant_id, fleet_id, thread_id, turn_id, \
-            turn_created_at, posture, provider, model, last_metered_at, \
-            runner_id, active_connection_id, fencing_token, status, \
-            durable_task_id, durable_task_generation, \
-            durable_task_stop_generation, run_expires_at, created_at, updated_at) \
-         SELECT $1, workspace_id, tenant_id, fleet_id, $2, $3, \
-                turn_created_at, posture, provider, model, last_metered_at, \
-                runner_id, active_connection_id, $4, 'active', $2, 1, 0, \
-                run_expires_at, now(), now() \
-         FROM loops.runs WHERE id = $5",
-    )
-    .bind(&task_run_id)
-    .bind(task_id)
-    .bind(&task_turn)
-    .bind(task_fence)
-    .bind(&case.held.run_key)
-    .execute(&mut *db)
-    .await
-    .expect("insert concurrent active task run");
-    sqlx::query(
-        "INSERT INTO loops.threads \
-           (id, workspace_id, fleet_id, tenant_id, thread_type, status, \
-            fencing_token, active_run_id, last_runner_id, active_connection_id, \
-            run_expires_at, created_at, updated_at) \
-         SELECT $1, workspace_id, fleet_id, tenant_id, 'durable_task', 'running', \
-                $4, $2, runner_id, active_connection_id, \
-                now() + interval '5 minutes', now(), now() \
-         FROM loops.runs WHERE id = $3 \
-         ON CONFLICT (id) DO UPDATE SET \
-            status = 'running', fencing_token = EXCLUDED.fencing_token, \
-            active_run_id = EXCLUDED.active_run_id, \
-            last_runner_id = EXCLUDED.last_runner_id, \
-            active_connection_id = EXCLUDED.active_connection_id, \
-            run_expires_at = EXCLUDED.run_expires_at",
-    )
-    .bind(task_id)
-    .bind(&task_run_id)
-    .bind(&case.held.run_key)
-    .bind(task_fence)
-    .execute(&mut *db)
-    .await
-    .expect("bind task lane to concurrent run");
+    let insert_run = "INSERT INTO loops.runs (id, workspace_id, tenant_id, fleet_id, thread_id, \
+        turn_id, turn_created_at, posture, provider, model, last_metered_at, runner_id, \
+        active_connection_id, fencing_token, status, durable_task_id, durable_task_generation, \
+        durable_task_stop_generation, run_expires_at, created_at, updated_at) \
+        SELECT $1, workspace_id, tenant_id, fleet_id, $2, $3, turn_created_at, posture, provider, \
+        model, last_metered_at, runner_id, active_connection_id, $4, 'active', $2, 1, 0, \
+        run_expires_at, now(), now() FROM loops.runs WHERE id = $5";
+    sqlx::query(insert_run)
+        .bind(&task_run_id)
+        .bind(task_id)
+        .bind(&task_turn)
+        .bind(task_fence)
+        .bind(&case.held.run_key)
+        .execute(&mut *db)
+        .await
+        .expect("insert concurrent active task run");
+    let upsert_thread = "INSERT INTO loops.threads (id, workspace_id, fleet_id, tenant_id, \
+        thread_type, status, fencing_token, active_run_id, last_runner_id, active_connection_id, \
+        run_expires_at, created_at, updated_at) \
+        SELECT $1, workspace_id, fleet_id, tenant_id, 'durable_task', 'running', $4, $2, \
+        runner_id, active_connection_id, now() + interval '5 minutes', now(), now() \
+        FROM loops.runs WHERE id = $3 ON CONFLICT (id) DO UPDATE SET status = 'running', \
+        fencing_token = EXCLUDED.fencing_token, active_run_id = EXCLUDED.active_run_id, \
+        last_runner_id = EXCLUDED.last_runner_id, active_connection_id = EXCLUDED.active_connection_id, \
+        run_expires_at = EXCLUDED.run_expires_at";
+    sqlx::query(upsert_thread)
+        .bind(task_id)
+        .bind(&task_run_id)
+        .bind(&case.held.run_key)
+        .bind(task_fence)
+        .execute(&mut *db)
+        .await
+        .expect("bind task lane to concurrent run");
     sqlx::query("UPDATE fleet.tasks SET status = 'running' WHERE id = $1")
         .bind(task_id)
         .execute(&mut *db)

@@ -277,10 +277,51 @@ async fn integration_one_message_reaches_two_tasks() {
     .await;
 }
 
-#[tokio::test]
-async fn a_steer_refuses_stale_state_when_waiting_task_moves_before_lock() {
+async fn lock_and_advance_waiting_task(
+    case: &Case,
+    task: &Uuid7,
+    steer: impl Future<
+        Output = afd_fleet::Result<af_wire::durable_task::DurableTaskBindingsResponse<'static>>,
+    >,
+) -> afd_fleet::Result<af_wire::durable_task::DurableTaskBindingsResponse<'static>> {
     use sqlx::Connection as _;
 
+    let mut blocker = case
+        .held
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("blocker connection");
+    let mut tx = blocker.begin().await.expect("blocker tx");
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *tx)
+        .await
+        .expect("blocker backend pid");
+    let _locked: Uuid7 = sqlx::query_scalar("SELECT id FROM fleet.tasks WHERE id = $1 FOR UPDATE")
+        .bind(task)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lock waiting task");
+
+    let db = case.held.fixtures.database.clone();
+    let release = async move {
+        super::race_edges::wait_for_blocked_waiter(&db, blocker_pid).await;
+        sqlx::query(
+            "UPDATE fleet.tasks SET status = 'ready', generation = generation + 1 WHERE id = $1",
+        )
+        .bind(task)
+        .execute(&mut *tx)
+        .await
+        .expect("advance task while locked");
+        tx.commit().await.expect("commit advanced task");
+    };
+    let (result, ()) = tokio::join!(steer, release);
+    result
+}
+
+#[tokio::test]
+async fn a_steer_refuses_stale_state_when_waiting_task_moves_before_lock() {
     exercise(async |case| {
         let task = started(case).await;
         parked(
@@ -293,54 +334,9 @@ async fn a_steer_refuses_stale_state_when_waiting_task_moves_before_lock() {
         let source = later_message(case, Producer::Steer, &person).await;
         let input = valid(task_input(case, &source, task.as_str(), "Late steer"));
 
-        let mut blocker = case
-            .held
-            .fixtures
-            .database
-            .acquire()
-            .await
-            .expect("blocker connection");
-        let mut tx = blocker.begin().await.expect("blocker tx");
-        let _locked: Uuid7 =
-            sqlx::query_scalar("SELECT id FROM fleet.tasks WHERE id = $1 FOR UPDATE")
-                .bind(&task)
-                .fetch_one(&mut *tx)
-                .await
-                .expect("lock waiting task");
-
-        let steer = case.tasks.interpret(case.run(), &input);
-        let release = async move {
-            let mut waited = false;
-            for _ in 0..200 {
-                let blocking: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity \
-                     WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
-                )
-                .fetch_one(&mut *tx)
-                .await
-                .expect("poll blocking pids");
-                if blocking {
-                    waited = true;
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-            assert!(
-                waited,
-                "steer must reach LOCK_DURABLE_TASK while row locked"
-            );
-            sqlx::query(
-                "UPDATE fleet.tasks SET status = 'ready', generation = generation + 1 \
-                 WHERE id = $1",
-            )
-            .bind(&task)
-            .execute(&mut *tx)
-            .await
-            .expect("advance task while locked");
-            tx.commit().await.expect("commit advanced task");
-        };
-
-        let (result, ()) = tokio::join!(steer, release);
+        let result =
+            lock_and_advance_waiting_task(case, &task, case.tasks.interpret(case.run(), &input))
+                .await;
         let refusal = result.expect_err("stale wake must be refused");
         assert_eq!(refusal.code(), error_code::DURABLE_TASK_STALE_STATE);
     })

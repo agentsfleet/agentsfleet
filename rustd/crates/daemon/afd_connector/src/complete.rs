@@ -15,10 +15,49 @@
 //! spend it — see [`crate::jira`]. The call happens BEFORE the vault write, so
 //! a site listing that fails leaves nothing half-connected.
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use af_core::id::Uuid7;
 use jiff::Timestamp;
 use serde_json::Value;
+use tokio::sync::Notify;
 use tracing::Instrument as _;
+
+/// Tracks in-flight background webhook registrations so shutdown and tests can
+/// await completion deterministically without polling sleeps.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct PendingWebhooks {
+    in_flight: Arc<AtomicUsize>,
+    done: Arc<Notify>,
+}
+
+struct PendingWebhookGuard(PendingWebhooks);
+
+impl Drop for PendingWebhookGuard {
+    fn drop(&mut self) {
+        if self.0.in_flight.fetch_sub(1, Ordering::AcqRel) == 1 {
+            self.0.done.notify_waiters();
+        }
+    }
+}
+
+impl PendingWebhooks {
+    fn enter(&self) -> PendingWebhookGuard {
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        PendingWebhookGuard(self.clone())
+    }
+
+    pub(crate) async fn drain(&self) {
+        loop {
+            let notified = self.done.notified();
+            if self.in_flight.load(Ordering::Acquire) == 0 {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
 
 use crate::connect::{Connectors, Spent};
 use crate::error::{self, Result};
@@ -128,9 +167,11 @@ impl Connectors {
             let connectors = self.clone();
             let workspace = workspace.clone();
             let provider = finishing.provider;
+            let guard = self.pending_webhooks.enter();
             let span = tracing::info_span!("webhook.register", provider = provider_id);
             drop(tokio::spawn(
                 async move {
+                    let _guard = guard;
                     connectors
                         .finish_pending_webhook(&workspace, provider, pending)
                         .await;
@@ -147,16 +188,30 @@ impl Connectors {
         provider: Provider,
         pending: crate::complete_oauth::PendingWebhook,
     ) {
-        let Some(webhook_id) = self.register_pending_webhook(pending).await else {
+        let Some(webhook_id) = self.register_pending_webhook(&pending).await else {
             return;
         };
-        if let Err(fault) = self
+        let account_id = pending.external_account_id();
+        let provider_id = provider.id();
+        match self
             .grants
-            .set_install_webhook_id(workspace, provider, &webhook_id)
+            .set_install_webhook_id(workspace, provider, account_id, &webhook_id)
             .await
         {
-            let (provider_id, code) = (provider.id(), fault.code());
-            tracing::warn!(provider = provider_id, error_code = %code, event = "connector_webhook_id_persist_failed");
+            Ok(0) => {
+                let event = "connector_webhook_id_orphaned";
+                tracing::warn!(provider = provider_id, event);
+                self.cleanup_orphaned_webhook(&pending, &webhook_id).await;
+            }
+            Ok(_) => {
+                let event = "connector_webhook_registered";
+                tracing::info!(provider = provider_id, event);
+            }
+            Err(fault) => {
+                let code = fault.code();
+                let event = "connector_webhook_id_persist_failed";
+                tracing::warn!(provider = provider_id, error_code = %code, event);
+            }
         }
     }
 
@@ -243,6 +298,11 @@ impl Connectors {
                 Err(error::installation_unresolved(reason))
             }
         }
+    }
+
+    /// Waits for all in-flight background webhook registrations to finish.
+    pub async fn drain_pending_webhooks(&self) {
+        self.pending_webhooks.drain().await;
     }
 }
 

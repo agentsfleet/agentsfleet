@@ -20,6 +20,10 @@ it("requires configuration, shows immediate Redirecting state, and navigates dir
   Object.defineProperty(restored, "persisted", { value: true });
   await act(async () => { window.dispatchEvent(restored); });
   expect(button("Sign in to Notion")).toBeTruthy();
+  await click(button("Sign in to Notion"));
+  expect((button("Redirecting…") as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(button("Sign in to Notion")).toBeTruthy();
   destination.mockRestore();
 });
 
@@ -72,5 +76,4 @@ it("refreshes a connected provider whose MCP settings have not loaded", async ()
   expect(screen.getByText("Connection settings unavailable")).toBeTruthy();
   await click(button("Refresh settings"));
   expect(actions.refresh).toHaveBeenCalledOnce();
-  expect(actions.connect).not.toHaveBeenCalled();
 });

@@ -186,6 +186,51 @@ function methodOf(init: RequestInit): string {
   return (init.method ?? HTTP_METHOD.GET).toUpperCase();
 }
 
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PARAMETERIZED_PARENTS = new Set([
+  "workspaces",
+  "fleets",
+  "secrets",
+  "memories",
+  "api-keys",
+  "approvals",
+  "turns",
+  "schedules",
+  "mcp-servers",
+  "durable_tasks",
+  "connectors",
+  "members",
+  "invites",
+  "models",
+]);
+const FIXED_CHILD_SEGMENTS = new Set(["connect", "callback", "events", "default", "stream"]);
+
+/**
+ * Replaces concrete UUIDs and dynamic resource names with low-cardinality
+ * templates before exporting `http.route` on third-party OTLP spans so tenant
+ * identifiers and secret names never leave the process.
+ */
+export function templatizeApiRoute(path: string): string {
+  const q = path.indexOf("?");
+  const clean = q === -1 ? path : path.slice(0, q);
+  const parts = clean.split("/");
+  return parts
+    .map((segment, index) => {
+      if (!segment) return segment;
+      if (UUID_SEGMENT.test(segment)) return "{id}";
+      const prev = parts[index - 1];
+      if (prev && PARAMETERIZED_PARENTS.has(prev) && !FIXED_CHILD_SEGMENTS.has(segment)) {
+        return "{param}";
+      }
+      return segment;
+    })
+    .join("/");
+}
+
+function explicitTraceparentOf(headers: HeadersInit | undefined): string | undefined {
+  return headers ? new Headers(headers).get(HEADER_TRACEPARENT) ?? undefined : undefined;
+}
+
 // The send: the fetch and the abort classification. Server-side requests run
 // inside an `agentsfleet-app` OTLP span sharing `traceparent` with `agentsfleetd`.
 async function sendRequest(path: string, init: RequestInit, token: string): Promise<Response> {
@@ -196,8 +241,6 @@ async function sendRequest(path: string, init: RequestInit, token: string): Prom
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
-          // Placed BEFORE the caller spread so an explicit traceparent wins —
-          // a caller continuing an existing trace knows better than this default.
           [HEADER_TRACEPARENT]: traceparent,
           ...init.headers,
         },
@@ -206,17 +249,17 @@ async function sendRequest(path: string, init: RequestInit, token: string): Prom
       throw classifyTransportFailure(cause, path);
     }
   };
-  if (typeof window !== "undefined") return perform(newTraceparent());
-  const q = path.indexOf("?");
-  const routePath = q === -1 ? path : path.slice(0, q);
+  if (typeof window !== "undefined") return perform(explicitTraceparentOf(init.headers) ?? newTraceparent());
+  const parentTraceparent = explicitTraceparentOf(init.headers);
   return withServerSpan(
     "afd.http.request",
-    { "http.request.method": methodOf(init), "url.path": routePath },
+    { "http.request.method": methodOf(init), "http.route": templatizeApiRoute(path) },
     async (traceparent, recordAttr) => {
       const response = await perform(traceparent);
       recordAttr("http.response.status_code", response.status);
       return response;
     },
+    parentTraceparent,
   );
 }
 

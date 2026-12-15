@@ -5,7 +5,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import type { TurnsPage } from "@/lib/api/turns";
-import { STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted } from "@/lib/api/fleets-types";
+import { isSteerMessagesPathname, STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { fixtureSubject, signInAs } from "./auth";
 import { FIXTURE_KEY } from "./constants";
@@ -63,7 +63,7 @@ export async function withReplyPage(
     await expect(chat).toBeVisible();
     await stream.connected;
     const ownActor = `${ACTOR.STEER_PREFIX}${fixtureSubject(FIXTURE_KEY.regular)}`;
-    const sendOwn = (text: string, turnId: string) => sendFromComposer(page, steerMessagesUrl(workspaceId, fleet.id), text, turnId);
+    const sendOwn = (text: string, turnId: string) => sendFromComposer(page, workspaceId, fleet.id, text, turnId);
     await body({ workspaceId, fleetId: fleet.id, chat, stream, ownActor, sendOwn });
     expect(errors).toEqual([]);
   } finally {
@@ -76,17 +76,30 @@ export async function withReplyPage(
 
 // The steer never reaches the daemon: the test writes every frame of the turn,
 // so the 202 is answered here and resolves once the page has been given it.
-async function sendFromComposer(page: Page, steerPath: string, text: string, turnId: string): Promise<void> {
+async function sendFromComposer(page: Page, workspaceId: string, fleetId: string, text: string, turnId: string): Promise<void> {
   const admitted = Promise.withResolvers<void>();
   const receipt: SteerAccepted = { status: STEER_ACCEPTED, turn_id: turnId, replayed: false, disposition: STEER_DISPOSITION.STARTED, folded_into_turn_id: null };
-  await page.route((url) => url.pathname === steerPath, async (route) => {
-    await route.fulfill({ status: HTTP_ACCEPTED, json: receipt });
+  let handled = false;
+  const matcher = (url: URL) => isSteerMessagesPathname(url.pathname, workspaceId, fleetId);
+  await page.route(matcher, async (route) => {
+    if (handled || route.request().method() !== "POST") return route.fallback();
+    handled = true;
+    const origin = route.request().headers()["origin"];
+    await route.fulfill({
+      status: HTTP_ACCEPTED,
+      json: receipt,
+      ...(origin ? { headers: { "access-control-allow-origin": origin } } : {}),
+    });
     admitted.resolve();
-  }, { times: 1 });
-  const composer = page.getByLabel(COMPOSER_LABEL);
-  await composer.getByRole("textbox").fill(text);
-  await composer.getByRole("button", { name: SEND_LABEL, exact: true }).click();
-  await admitted.promise;
+  });
+  try {
+    const composer = page.getByLabel(COMPOSER_LABEL);
+    await composer.getByRole("textbox").fill(text);
+    await composer.getByRole("button", { name: SEND_LABEL, exact: true }).click();
+    await admitted.promise;
+  } finally {
+    await page.unroute(matcher);
+  }
   // The transcript alone: the composer mirrors its draft into its own text.
   const transcript = page.getByLabel(CHAT_LABEL, { exact: true }).getByRole("log", { name: TRANSCRIPT_LABEL });
   await expect(transcript.getByText(text, { exact: true })).toBeVisible();

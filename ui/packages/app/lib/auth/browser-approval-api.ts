@@ -2,10 +2,9 @@ import type { ActionResult } from "@/lib/actions/with-token";
 import type { ApprovalDecision } from "@/lib/api/approvals-types";
 import type { ResolveOutcome } from "@/lib/api/approvals";
 import type { ApprovalIdentity, CheckedApproval } from "@/lib/api/approval-resolution";
-import type { DirectProblemBody } from "./browser-api";
 import { checkedApproval, confirmedApprovalResolution } from "@/lib/api/approval-resolution";
 import { approvalReadTimeoutMs, proxyWriteTimeoutMs } from "@/lib/api/timeouts";
-import { directRequestOrAction, parseDirectProblem } from "./browser-api";
+import { directRequestOrAction, parseDirectProblem, readProblemFields } from "./browser-api";
 
 /** Direct browser -> API approval status check with Server Action fallback. */
 export function checkApprovalDirectOrAction(
@@ -51,7 +50,7 @@ export function resolveApprovalDirectOrAction(
     },
     fallback,
     async (res) => {
-      const body: unknown = await res.json().catch(() => ({}));
+      const body = await readJsonOrRethrowInterrupt(res);
       if (res.status === 200 || res.status === 409) {
         const outcome = confirmedApprovalResolution(
           { kind: res.status === 200 ? "resolved" : "already_resolved", data: body },
@@ -68,7 +67,7 @@ export function resolveApprovalDirectOrAction(
           };
         }
       }
-      const err = body as DirectProblemBody;
+      const err = readProblemFields(body);
       return {
         ok: false,
         error: err.user_message ?? err.detail ?? err.title ?? `Resolve failed: HTTP ${res.status}`,
@@ -77,4 +76,15 @@ export function resolveApprovalDirectOrAction(
       };
     },
   );
+}
+
+async function readJsonOrRethrowInterrupt(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch (cause) {
+    if (cause instanceof Error && (cause.name === "AbortError" || cause.name === "TimeoutError")) {
+      throw cause;
+    }
+    return null;
+  }
 }

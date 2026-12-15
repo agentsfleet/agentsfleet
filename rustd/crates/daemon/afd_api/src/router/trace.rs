@@ -77,16 +77,25 @@ pub async fn record(request: Request, next: Next) -> Response {
     let started = Instant::now();
     let mut observed = af_observability::producers::http::Request::begin(&template, &method);
 
-    let span = tracing::info_span!(
-        "http.server.request",
-        "http.route" = template,
-        "http.request.method" = method,
-        // Declared empty and filled once the handler answers, so the field
-        // belongs to the span from the moment it opens rather than appearing
-        // on it late.
-        "http.response.status_code" = tracing::field::Empty,
-    );
-    if parent_cx.span().span_context().is_valid() {
+    // Attach valid parent context synchronously around span creation so
+    // `OpenTelemetryLayer::on_new_span` reads `OtelContext::current()` even
+    // when mounted inside `tracing_subscriber::reload::Layer` (where
+    // `Span::set_parent`'s `downcast_ref` returns `LayerNotFound`). Guard drops
+    // before `.await` so the future remains `Send`.
+    let has_valid_parent = parent_cx.span().span_context().is_valid();
+    let span = {
+        let _otel_parent = has_valid_parent.then(|| parent_cx.clone().attach());
+        tracing::info_span!(
+            "http.server.request",
+            "http.route" = template,
+            "http.request.method" = method,
+            // Declared empty and filled once the handler answers, so the field
+            // belongs to the span from the moment it opens rather than appearing
+            // on it late.
+            "http.response.status_code" = tracing::field::Empty,
+        )
+    };
+    if has_valid_parent {
         let _attached = span.set_parent(parent_cx);
     }
 

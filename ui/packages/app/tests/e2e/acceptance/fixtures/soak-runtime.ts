@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { z } from "zod";
-import { steerMessagesUrl } from "@/lib/api/fleets-types";
+import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { type ApiClient } from "./api-client";
 import { PINNED_CATEGORY } from "@/lib/api/fleet-client";
@@ -121,7 +121,7 @@ export class SoakRuntime {
     this.pendingInput = request;
     this.pendingTurn = null;
     const accepted = this.page.waitForResponse(response => response.request().method() === "POST" &&
-      new URL(response.url()).pathname === steerMessagesUrl(this.workspace, this.fleetId));
+      isSteerMessagesPathname(new URL(response.url()).pathname, this.workspace, this.fleetId));
     await this.page.getByRole("textbox", {name: "Message your fleet…", exact: true}).fill(request);
     await this.page.getByRole("button", {name: "Send", exact: true}).click();
     const response = await accepted;

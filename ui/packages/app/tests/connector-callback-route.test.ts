@@ -53,6 +53,7 @@ describe("connector callback recovery", () => {
     const [url, options] = fetchMock.mock.calls[0]!;
     expect(String(url)).toBe(`${API_ORIGIN}/v1/connectors/${provider}/callback${QUERY}`);
     expect(options).toMatchObject({ headers: { Authorization: `Bearer ${TOKEN}` }, method: "POST", redirect: "manual" });
+    expect((options.headers as Record<string, string>).traceparent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
     expect(options.signal).toBeInstanceOf(AbortSignal);
     expect(cookieDelete).toHaveBeenCalledWith(`connector_return_${provider}`);
   });

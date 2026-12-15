@@ -9,16 +9,14 @@ import { routerRefresh } from "./helpers/dashboard-mocks";
 // connectors are OAuth/app_install (api-key providers are custom secrets, not
 // connectors). The connect action is mocked; the real security boundary is the
 // backend, proven by its own suite.
-const { disconnectConnectorActionMock, startConnectActionMock, captureProductEventMock } = vi.hoisted(() => ({
+const { disconnectConnectorActionMock, captureProductEventMock } = vi.hoisted(() => ({
   disconnectConnectorActionMock: vi.fn(),
-  startConnectActionMock: vi.fn(),
   captureProductEventMock: vi.fn(),
 }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: captureProductEventMock }));
 vi.mock("next/navigation", async () => (await import("./helpers/dashboard-mocks")).nextNavigationMock());
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({
   disconnectConnectorAction: disconnectConnectorActionMock,
-  startConnectAction: startConnectActionMock,
 }));
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
 import { type ConnectorCatalogEntry } from "@/lib/api/connectors";
@@ -57,7 +55,6 @@ function renderConnectors(
 afterEach(() => {
   cleanup();
   disconnectConnectorActionMock.mockReset();
-  startConnectActionMock.mockReset();
   routerRefresh.mockReset();
   captureProductEventMock.mockReset();
 });
@@ -167,6 +164,8 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       expect(busy.getAttribute("aria-busy")).toBe("true");
       expect((busy as HTMLButtonElement).disabled).toBe(true);
       expect(assigned).toBe(`/api/connectors/zoho/start?workspace_id=${WS}`);
+      fireEvent(window, new Event("focus"));
+      expect(await screen.findByRole("button", { name: "Connect Zoho Desk" })).toBeTruthy();
     } finally {
       Object.defineProperty(window, "location", { configurable: true, value: original });
     }
@@ -286,7 +285,6 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     expect(screen.getByTestId("workspace-toast").textContent).toBe("Requested");
     expect(screen.getByTestId("workspace-toast").getAttribute("aria-hidden")).toBe("false");
     expect(window.location.href).toBe(currentUrl);
-    expect(startConnectActionMock).not.toHaveBeenCalled();
     expect(disconnectConnectorActionMock).not.toHaveBeenCalled();
     expect(routerRefresh).not.toHaveBeenCalled();
   });

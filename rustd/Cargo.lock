@@ -532,6 +532,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-opentelemetry",
+ "tracing-subscriber",
  "utoipa",
 ]
 

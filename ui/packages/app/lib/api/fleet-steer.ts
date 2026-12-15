@@ -11,7 +11,7 @@
 import { z } from "zod";
 import { directRawFetch } from "@/lib/auth/browser-api";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
-import { STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
+import { directSteerMessagesPath, STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
 import { ERROR_CODE } from "@/lib/errors";
 import type { MessageImage } from "./message-images";
 
@@ -39,8 +39,13 @@ const AcceptedSchema = z.object({
     .default(STEER_DISPOSITION.STARTED),
   folded_into_turn_id: z.string().nullish().transform((runTurnId) => runTurnId ?? null),
 });
-// The route answers a refusal as the daemon's problem body does.
-const RefusalSchema = z.object({ detail: z.string().optional(), error_code: z.string().optional() });
+// The route answers a refusal as the daemon's RFC 7807 problem body does.
+const RefusalSchema = z.object({
+  user_message: z.string().optional(),
+  detail: z.string().optional(),
+  title: z.string().optional(),
+  error_code: z.string().optional(),
+});
 
 export async function postSteer(
   workspaceId: string,
@@ -53,8 +58,7 @@ export async function postSteer(
   const body: SteerRequest = { message, operation_id: operationId, ...(images?.length ? {images} : {}) };
   let res: Response;
   try {
-    const directPath = `/v1/workspaces/${encodeURIComponent(workspaceId)}/fleets/${encodeURIComponent(fleetId)}/messages`;
-    const direct = await directRawFetch(directPath, {
+    const direct = await directRawFetch(directSteerMessagesPath(workspaceId, fleetId), {
       method: "POST",
       body: JSON.stringify(body),
       signal,
@@ -90,6 +94,6 @@ async function answerOf(res: Response): Promise<SteerResult> {
     return accepted.success ? { ok: true, data: accepted.data } : { ok: false, error: NO_RECEIPT };
   }
   const refusal = RefusalSchema.safeParse(body);
-  const { detail, error_code: errorCode } = refusal.success ? refusal.data : {};
-  return { ok: false, error: detail ?? res.statusText, status: res.status, errorCode };
+  const { user_message: userMessage, detail, title, error_code: errorCode } = refusal.success ? refusal.data : {};
+  return { ok: false, error: userMessage ?? detail ?? title ?? res.statusText, status: res.status, errorCode };
 }

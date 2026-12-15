@@ -28,7 +28,8 @@ pub(in crate::durable_task) fn is_failing_conclusion(conclusion: Option<&str>) -
 
 impl Snapshot {
     /// Whether the bound head shows check runs and every one has finished,
-    /// whatever its conclusion: the moment a waiting task wakes.
+    /// whatever its conclusion.
+    #[cfg(test)]
     pub(in crate::durable_task) fn checks_finished(&self, target: &BoundPr) -> bool {
         self.open
             && self.head == target.head

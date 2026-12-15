@@ -198,16 +198,16 @@ impl PreparedReport {
     /// was delivered while no wait was armed, so this read stands in for that
     /// delivery and wakes the task once the head's checks settle.
     async fn recheck(&self, generation: u64) {
-        let (Some(github), Some(reader), Some((saved, target))) = (
+        let (Some(github), Some(reader), Some(target)) = (
             self.tasks.dependencies.github.as_ref(),
             self.reader.clone(),
-            self.open_at_head(),
+            self.target.as_ref(),
         ) else {
             return;
         };
         let id = &self.durable_task_id;
         let woke = match github.resumed_read(reader).status(target).await {
-            Ok(status) if !saved.wait_settled(target) && status.wait_settled(target) => {
+            Ok(status) if status.wait_settled(target) => {
                 super::waits::on_recheck(&self.tasks, &self.scope, id, target, generation).await
             }
             Ok(_) => Ok(false),

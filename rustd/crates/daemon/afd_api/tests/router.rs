@@ -130,14 +130,15 @@ async fn an_ownership_layer_mounted_by_hand_fails_closed() {
     }
 }
 
-/// Configured dashboard origin gets CORS headers + 204 preflight; foreign or
-/// absent origins get no `Access-Control-Allow-Origin`.
+/// Configured dashboard origin gets tenant CORS headers and preflight without
+/// `Access-Control-Allow-Credentials`; foreign preflights get no `ACAO` and
+/// do not hit auth (`401`).
 #[expect(
     clippy::expect_used,
     reason = "test asserts setup preconditions by panicking"
 )]
 #[tokio::test]
-async fn cors_allows_configured_dashboard_origin_and_refuses_foreign_origins() {
+async fn cors_allows_dashboard_origin_on_tenant_routes_without_credentials() {
     use axum::body::Body;
     use http::{Request, header};
     use tower::ServiceExt as _;
@@ -152,50 +153,76 @@ async fn cors_allows_configured_dashboard_origin_and_refuses_foreign_origins() {
         .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
         .body(Body::empty())
         .expect("preflight request");
-    let preflight_resp = router
-        .clone()
-        .oneshot(preflight)
-        .await
-        .expect("axum is infallible");
-    assert_eq!(preflight_resp.status(), StatusCode::NO_CONTENT);
+    let resp = router.clone().oneshot(preflight).await.expect("infallible");
+    assert!(resp.status().is_success());
     assert_eq!(
-        preflight_resp
-            .headers()
-            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+        resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
         Some(&header::HeaderValue::from_static(ALLOWED))
     );
-    assert_eq!(
-        preflight_resp
-            .headers()
-            .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS),
-        Some(&header::HeaderValue::from_static("true"))
+    assert!(
+        resp.headers()
+            .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+            .is_none()
     );
     assert_eq!(
-        preflight_resp.headers().get(header::ACCESS_CONTROL_MAX_AGE),
+        resp.headers().get(header::ACCESS_CONTROL_MAX_AGE),
         Some(&header::HeaderValue::from_static("86400"))
     );
-    assert!(preflight_resp.headers().get(header::VARY).is_some());
+    assert!(resp.headers().get(header::VARY).is_some());
 
-    let allowed_get = Request::builder()
+    let foreign = Request::builder()
+        .method(Method::OPTIONS)
+        .uri("/v1/workspaces")
+        .header(header::ORIGIN, "https://evil.example")
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+        .body(Body::empty())
+        .expect("foreign preflight");
+    let foreign_resp = router.oneshot(foreign).await.expect("infallible");
+    assert_ne!(foreign_resp.status(), StatusCode::UNAUTHORIZED);
+    assert!(
+        foreign_resp
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_none()
+    );
+    assert!(foreign_resp.headers().get(header::VARY).is_some());
+}
+
+/// Tenant responses expose timing/ETag headers only to the dashboard origin,
+/// emit `Vary: Origin` for foreign/originless callers, and non-tenant planes
+/// (`/healthz`, `/v1/admin/*`, `/v1/runners/*`, webhooks) emit no CORS headers.
+#[expect(
+    clippy::expect_used,
+    reason = "test asserts setup preconditions by panicking"
+)]
+#[tokio::test]
+async fn cors_scopes_headers_to_tenant_routes_and_sets_vary() {
+    use axum::body::Body;
+    use http::{Request, header};
+    use tower::ServiceExt as _;
+
+    const ALLOWED: &str = "https://app.fixture.test";
+    let router = Fleet::new().reporting(ALL_HEALTHY).router();
+
+    let tenant_get = Request::builder()
         .method(Method::GET)
-        .uri("/healthz")
+        .uri("/v1/workspaces")
         .header(header::ORIGIN, ALLOWED)
         .body(Body::empty())
-        .expect("allowed GET");
-    let allowed_resp = router
+        .expect("tenant GET");
+    let tenant_resp = router
         .clone()
-        .oneshot(allowed_get)
+        .oneshot(tenant_get)
         .await
-        .expect("axum is infallible");
-    assert_eq!(allowed_resp.status(), StatusCode::OK);
+        .expect("infallible");
     assert_eq!(
-        allowed_resp
+        tenant_resp
             .headers()
             .get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
         Some(&header::HeaderValue::from_static(ALLOWED))
     );
     assert!(
-        allowed_resp
+        tenant_resp
             .headers()
             .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
             .and_then(|v| v.to_str().ok())
@@ -203,20 +230,41 @@ async fn cors_allows_configured_dashboard_origin_and_refuses_foreign_origins() {
     );
 
     for origin in [Some("https://evil.example"), None] {
-        let mut builder = Request::builder().method(Method::GET).uri("/healthz");
+        let mut req = Request::builder().method(Method::GET).uri("/v1/workspaces");
         if let Some(value) = origin {
-            builder = builder.header(header::ORIGIN, value);
+            req = req.header(header::ORIGIN, value);
         }
         let resp = router
             .clone()
-            .oneshot(builder.body(Body::empty()).expect("request"))
+            .oneshot(req.body(Body::empty()).expect("req"))
             .await
-            .expect("axum is infallible");
+            .expect("infallible");
+        assert!(
+            resp.headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none()
+        );
+        assert!(resp.headers().get(header::VARY).is_some());
+    }
+
+    for path in [
+        "/healthz",
+        "/v1/admin/runners",
+        "/v1/runners/me/heartbeat",
+        "/v1/connectors/github/events",
+    ] {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri(path)
+            .header(header::ORIGIN, ALLOWED)
+            .body(Body::empty())
+            .expect("non-tenant req");
+        let resp = router.clone().oneshot(req).await.expect("infallible");
         assert!(
             resp.headers()
                 .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
                 .is_none(),
-            "origin {origin:?} must not receive Access-Control-Allow-Origin"
+            "{path} must not emit Access-Control-Allow-Origin"
         );
     }
 }

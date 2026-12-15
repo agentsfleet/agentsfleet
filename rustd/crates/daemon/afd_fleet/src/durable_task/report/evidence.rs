@@ -109,7 +109,7 @@ async fn resumed(
         return Ok(Some((DurableTaskState::Ready, None)));
     }
     Ok(plan.open_at_head().map(|(status, target)| {
-        if status.checks_finished(target) {
+        if status.wait_settled(target) {
             (DurableTaskState::Ready, Some("validation_changed"))
         } else {
             (DurableTaskState::Waiting, Some("validation_pending"))

@@ -297,7 +297,8 @@ describe("AuthSessionKeeper", () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
-  it("registers the active session token reader for direct browser API calls and clears on unmount", async () => {
+  it("registers the active session token reader exclusively from AuthSessionKeeper so onboarding unmounts never clear it", async () => {
+    vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
     const getToken = vi.fn().mockResolvedValue("direct-jwt");
     useSession.mockReturnValue({
       isLoaded: true,
@@ -307,12 +308,16 @@ describe("AuthSessionKeeper", () => {
     const fetchSpy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
     const { directRawFetch } = await import("./browser-api");
+    const OnboardingProbe = () => { useSessionRefresh(); return null; };
     const view = render(<AuthSessionKeeper />);
+    const onboarding = render(<OnboardingProbe />);
+    onboarding.unmount();
     const res = await directRawFetch("/v1/ping", { method: "GET" });
     expect(res?.status).toBe(200);
     expect(getToken).toHaveBeenCalledOnce();
     view.unmount();
     expect(await directRawFetch("/v1/ping", { method: "GET" })).toBeNull();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
 });
