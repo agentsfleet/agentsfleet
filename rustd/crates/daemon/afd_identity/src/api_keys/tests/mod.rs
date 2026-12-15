@@ -265,14 +265,25 @@ async fn verify_fails_closed_when_live_confirmation_errors_or_mismatches() {
     let presented = Presented::new(created.secret.expose()).expect("presented");
     let stale_reply = live_verify_reply(&created.id, &created.name, subject.as_str());
 
+    let expired_reply = format!(
+        r#"{{"id":"{}","name":"{}","subject":"{}","revoked":false,"expired":true,"created_at":1700000000000}}"#,
+        created.id, created.name, subject
+    );
     state.scripted_responses.lock().expect("lock").extend([
         (200, stale_reply.clone()),
         (503, r#"{"errors":[]}"#.to_owned()),
-        (200, stale_reply),
+        (200, stale_reply.clone()),
         (
             200,
             live_verify_reply(&created.id, &created.name, "user_other"),
         ),
+        (200, stale_reply.clone()),
+        (
+            200,
+            live_verify_reply("ak_other", &created.name, subject.as_str()),
+        ),
+        (200, stale_reply),
+        (200, expired_reply),
     ]);
     assert_eq!(
         client
@@ -287,6 +298,20 @@ async fn verify_fails_closed_when_live_confirmation_errors_or_mismatches() {
             .await
             .expect_err("subject mismatch fails closed"),
         ApiKeyVerifyError::Invalid
+    );
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("id mismatch fails closed"),
+        ApiKeyVerifyError::Invalid
+    );
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("expired live lookup fails closed"),
+        ApiKeyVerifyError::Expired
     );
 
     *state.force_verify_response.lock().expect("lock") =

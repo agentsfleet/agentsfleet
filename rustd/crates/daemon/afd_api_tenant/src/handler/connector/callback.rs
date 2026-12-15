@@ -131,81 +131,21 @@ pub(crate) async fn complete<D: TenantPlane>(
     RawQuery(query): RawQuery,
 ) -> Result<Response, Refusal> {
     let provider = provider_of(&provider_segment)?;
-    let query = query.unwrap_or_default();
-
-    let presented = optional(&query, PARAM_STATE)?
-        .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_STATE))?;
-    let code = optional(&query, PARAM_CODE)?
-        .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_CODE))?;
-    let location = optional(&query, PARAM_LOCATION)?;
-    // Shape-checked here and PROBED in the finish: a claimed id is what
-    // GitHub's install return carries, and it is taken only once the person's
-    // token has been shown to open it.
-    let installation_id = optional(&query, PARAM_INSTALLATION_ID)?;
-    if installation_id
-        .as_deref()
-        .is_some_and(|claimed| !github::is_installation_id(claimed))
-    {
-        return Err(Refusal::coded(
-            error_code::INVALID_REQUEST,
-            DETAIL_MALFORMED_INSTALLATION,
-        ));
-    }
-
+    let params = parse_callback_params(query.as_deref().unwrap_or_default())?;
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
-    let secret = state_secret(&services, admin).await?;
+    let (workspace, spent) = verify_and_spend_callback(
+        &services,
+        admin,
+        provider,
+        &principal,
+        &person,
+        method.as_str(),
+        &params.state,
+    )
+    .await?;
     let redirect_uri = callback::relay_uri(services.dashboard(), provider);
-
-    // Step 1 — the signature, the window, and whether this is the person who
-    // started it. Touches no store, which is what keeps a replayed callback
-    // costing a hash rather than a round trip.
-    let verified = services
-        .connectors()
-        .verify(
-            provider,
-            &secret,
-            &presented,
-            person.subject(),
-            services.now(),
-        )
-        .map_err(|rejected| state_refused(provider, rejected.reason()))?;
-
-    // Step 2 — the workspace, re-authorised BEFORE the nonce is spent. A state
-    // this daemon signed carrying an unparseable workspace is this build's
-    // fault, so it refuses as an invalid state rather than telling a person
-    // their workspace is not theirs.
-    let workspace = Uuid7::parse(verified.workspace())
-        .map_err(|_unparseable| state_refused(provider, Rejected::Malformed.reason()))?;
-    // No member role check here, and none is needed: a connect is started on
-    // a workspace route the ownership layer withholds from members, and the
-    // state is bound to the identity that started it. No member ever holds a
-    // state to finish, so what is left to ask is whether the starter still
-    // holds the workspace.
-    let access = services
-        .workspaces()
-        .authorize(&principal, &workspace)
-        .await
-        .map_err(Refusal::at(EVENT_OWNERSHIP))?
-        .ok_or_else(|| Refusal::coded(error_code::AUTH_FORBIDDEN, DETAIL_FOREIGN_WORKSPACE))?;
-    // This check runs outside the ownership layer, so the crossing record the
-    // layer leaves for every other workspace write is left here, before the
-    // grant lands.
-    crossing::audit(&principal, &access, &workspace, method.as_str());
-
-    // Step 3 — the single-use slot, spent last and exactly once. A slot already
-    // spent or expired answers exactly as a forged state does: both mean start
-    // the connect again.
-    let Some(spent) = services
-        .connectors()
-        .spend(provider, &verified)
-        .await
-        .map_err(Refusal::at(EVENT_WRITE))?
-    else {
-        return Err(state_refused(provider, REASON_SLOT_SPENT));
-    };
-
     let landed = services
         .connectors()
         .finish(
@@ -213,9 +153,9 @@ pub(crate) async fn complete<D: TenantPlane>(
                 admin,
                 provider,
                 spent: &spent,
-                code: &code,
-                location: location.as_deref(),
-                installation_id: installation_id.as_deref(),
+                code: &params.code,
+                location: params.location.as_deref(),
+                installation_id: params.installation_id.as_deref(),
                 redirect_uri: &redirect_uri,
                 api_base_url: services.deployment(),
             },
@@ -228,6 +168,81 @@ pub(crate) async fn complete<D: TenantPlane>(
         Landed::Connected => Ok(connected(services.as_ref(), &workspace)),
         Landed::NotConfigured => Err(unconfigured()),
     }
+}
+
+struct CallbackParams {
+    state: String,
+    code: String,
+    location: Option<String>,
+    installation_id: Option<String>,
+}
+
+fn parse_callback_params(query: &str) -> Result<CallbackParams, Refusal> {
+    let state = optional(query, PARAM_STATE)?
+        .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_STATE))?;
+    let code = optional(query, PARAM_CODE)?
+        .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_CODE))?;
+    let location = optional(query, PARAM_LOCATION)?;
+    // Shape-checked here and PROBED in the finish: a claimed id is what
+    // GitHub's install return carries, and it is taken only once the person's
+    // token has been shown to open it.
+    let installation_id = optional(query, PARAM_INSTALLATION_ID)?;
+    if installation_id
+        .as_deref()
+        .is_some_and(|claimed| !github::is_installation_id(claimed))
+    {
+        return Err(Refusal::coded(
+            error_code::INVALID_REQUEST,
+            DETAIL_MALFORMED_INSTALLATION,
+        ));
+    }
+    Ok(CallbackParams {
+        state,
+        code,
+        location,
+        installation_id,
+    })
+}
+
+async fn verify_and_spend_callback<D: TenantPlane>(
+    services: &Arc<D>,
+    admin: &Uuid7,
+    provider: Provider,
+    principal: &afd_auth::Principal,
+    person: &PersonIdentity,
+    method: &str,
+    presented: &str,
+) -> Result<(Uuid7, afd_connector::Spent), Refusal> {
+    let secret = state_secret(services, admin).await?;
+    // Step 1 — the signature, the window, and whether this is the person who started it.
+    let verified = services
+        .connectors()
+        .verify(
+            provider,
+            &secret,
+            presented,
+            person.subject(),
+            services.now(),
+        )
+        .map_err(|rejected| state_refused(provider, rejected.reason()))?;
+    // Step 2 — re-authorise the workspace BEFORE spending the single-use nonce.
+    let workspace = Uuid7::parse(verified.workspace())
+        .map_err(|_unparseable| state_refused(provider, Rejected::Malformed.reason()))?;
+    let access = services
+        .workspaces()
+        .authorize(principal, &workspace)
+        .await
+        .map_err(Refusal::at(EVENT_OWNERSHIP))?
+        .ok_or_else(|| Refusal::coded(error_code::AUTH_FORBIDDEN, DETAIL_FOREIGN_WORKSPACE))?;
+    crossing::audit(principal, &access, &workspace, method);
+    // Step 3 — spend the single-use slot last and exactly once.
+    let spent = services
+        .connectors()
+        .spend(provider, &verified)
+        .await
+        .map_err(Refusal::at(EVENT_WRITE))?
+        .ok_or_else(|| state_refused(provider, REASON_SLOT_SPENT))?;
+    Ok((workspace, spent))
 }
 
 /// One optional query parameter, decoded.

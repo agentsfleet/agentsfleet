@@ -1,6 +1,6 @@
-//! Provider-specific OAuth completion helpers for Jira, Zoho, and Linear
-//! (`M269_002` §1): site/organization discovery plus best-effort post-persist
-//! webhook registration and per-workspace signing secret creation.
+//! Provider-specific OAuth completion helpers for Jira, Zoho, and Linear:
+//! site/organization discovery plus best-effort post-persist webhook
+//! registration and per-workspace signing secret creation.
 
 use af_core::credential::FIELD_ACCOUNTS_BASE;
 use af_core::json::non_empty_str;
@@ -36,7 +36,7 @@ pub(super) enum PendingWebhook {
 
 impl Connectors {
     /// Jira's grant, with site resolved and signing secret sealed before
-    /// webhook registration (`M269_002` §1).
+    /// webhook registration.
     pub(super) async fn read_jira(
         &self,
         body: &Value,
@@ -76,7 +76,7 @@ impl Connectors {
     }
 
     /// Zoho Desk's grant with regional Desk API host, organization discovery,
-    /// and deferred webhook registration after `land_for` (`M269_002` §1).
+    /// and deferred webhook registration after `land_for`.
     pub(super) async fn read_zoho(
         &self,
         body: &Value,
@@ -167,7 +167,7 @@ impl Connectors {
     }
 
     /// Linear's grant with best-effort organization discovery for inbound
-    /// webhook routing (`M269_002` §1).
+    /// webhook routing.
     pub(super) async fn read_linear(&self, body: &Value, connected_at: Timestamp) -> Result<Grant> {
         let access_token =
             non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;

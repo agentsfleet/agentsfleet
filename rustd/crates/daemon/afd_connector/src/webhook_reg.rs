@@ -117,8 +117,28 @@ async fn send_registration_json(
         tracing::warn!(provider, status, event);
         return None;
     }
-    let text = response.text().await.ok()?;
-    serde_json::from_str(&text).ok()
+    let text = match response.text().await {
+        Ok(text) => text,
+        Err(_read) => {
+            tracing::warn!(
+                provider,
+                reason = "body_read_failed",
+                event = "connector_webhook_registration_skipped"
+            );
+            return None;
+        }
+    };
+    match serde_json::from_str(&text) {
+        Ok(value) => Some(value),
+        Err(_decode) => {
+            tracing::warn!(
+                provider,
+                reason = "json_decode_failed",
+                event = "connector_webhook_registration_skipped"
+            );
+            None
+        }
+    }
 }
 
 /// Best-effort Jira Cloud webhook registration (`POST /ex/jira/{cloud_id}/rest/api/3/webhook`).

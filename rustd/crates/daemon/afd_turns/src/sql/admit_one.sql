@@ -15,15 +15,17 @@
 -- 1. When inheriting from an earlier turn (`$14`), read its reply destination and any
 --    durable-task ownership on this fleet so continuations land on the asking task's lane.
 WITH earlier_turn AS MATERIALIZED (
-    SELECT r.reply_provider, r.reply_address, r.durable_task_id
+    SELECT r.reply_provider, r.reply_address, r.durable_task_id, r.durable_task_generation
     FROM (
         SELECT a.reply_provider, a.reply_address,
-               CASE WHEN a.fleet_id = $2 THEN a.durable_task_id END AS durable_task_id
+               CASE WHEN a.fleet_id = $2 THEN a.durable_task_id END AS durable_task_id,
+               CASE WHEN a.fleet_id = $2 THEN a.durable_task_generation END AS durable_task_generation
         FROM loops.active_turns a
         WHERE $14::uuid IS NOT NULL AND a.id = $14 AND a.workspace_id = $3
         UNION ALL
         SELECT m.reply_provider, m.reply_address,
-               CASE WHEN m.fleet_id = $2 THEN m.durable_task_id END AS durable_task_id
+               CASE WHEN m.fleet_id = $2 THEN m.durable_task_id END AS durable_task_id,
+               CASE WHEN m.fleet_id = $2 THEN m.durable_task_generation END AS durable_task_generation
         FROM loops.done_turns m
         WHERE $14::uuid IS NOT NULL AND m.id = $14 AND m.workspace_id = $3
     ) r
@@ -78,8 +80,10 @@ already_sent AS MATERIALIZED (
     ) prev
 ),
 -- 5. Insert into hot `loops.active_turns` only when every check passes.
---    Durable-task continuations carry no direct reply destination (`M265_001` §5) and
---    keep empty default `durable_task_activity`.
+--    Durable-task continuations carry no direct reply destination and keep empty default
+--    `durable_task_activity`. Stamp `et.generation` only when the asking turn's generation
+--    still matches the active or just-blocked wait (`G` or `G + 1`); stale approvals keep
+--    `earlier.durable_task_generation` so they stay non-claimable and cannot hijack later waits.
 new_message AS (
     INSERT INTO loops.active_turns
       (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
@@ -90,7 +94,14 @@ new_message AS (
     SELECT $1, fleet_row.target_lane_id, fleet_row.id, $3, $4, $5, $6, $7, $8, $16, $9::jsonb,
            CASE WHEN et.id IS NULL THEN COALESCE($12::text, earlier.reply_provider) END,
            CASE WHEN et.id IS NULL THEN COALESCE($13::text, earlier.reply_address) END,
-           et.id, et.generation,
+           et.id,
+           CASE WHEN et.id IS NOT NULL
+                     AND et.terminal_at IS NULL
+                     AND earlier.durable_task_generation IS NOT NULL
+                     AND (et.generation = earlier.durable_task_generation
+                          OR et.generation = earlier.durable_task_generation + 1)
+                THEN et.generation
+                ELSE earlier.durable_task_generation END,
            now(), now()
     FROM fleet_row
     LEFT JOIN earlier_turn earlier ON true
@@ -119,12 +130,23 @@ ready_lane AS (
       AND (l.ready_at IS NULL
            OR EXISTS (SELECT 1 FROM locked_task_lane lt WHERE lt.id = l.id AND lt.ready_at IS NULL))
       AND (NOT EXISTS (SELECT 1 FROM earlier_task)
-           OR EXISTS (SELECT 1 FROM earlier_task WHERE terminal_at IS NULL))
+           OR EXISTS (
+               SELECT 1
+               FROM earlier_task et
+               JOIN earlier_turn e ON true
+               WHERE et.terminal_at IS NULL
+                 AND e.durable_task_generation IS NOT NULL
+                 AND et.generation = e.durable_task_generation + 1
+                 AND NOT EXISTS (
+                     SELECT 1 FROM fleet.approvals g
+                     WHERE g.fleet_id = $2 AND g.turn_id = $14 AND g.resolved_at IS NULL
+                 )
+           ))
     RETURNING l.id
 ),
--- 7. Wake a blocked durable task (already locked in step 2) so the continuation is claimable.
---    Filter on `et.status` and `et.terminal_at` (EPQ-refreshed under `FOR UPDATE` in step 2)
---    rather than `t`'s pre-lock MVCC snapshot so a concurrent transition into `blocked` wakes.
+-- 7. Wake a blocked durable task (already locked in step 2) when this continuation answers
+--    its current wait (`et.generation = earlier.durable_task_generation + 1`) and no sibling
+--    approval on `$14` remains open. Filter on EPQ-refreshed `et.status`/`et.terminal_at`.
 woken_task AS (
     UPDATE fleet.tasks t
     SET status = $21,
@@ -136,6 +158,16 @@ woken_task AS (
       AND t.id = et.id
       AND et.status = $22
       AND et.terminal_at IS NULL
+      AND EXISTS (
+          SELECT 1
+          FROM earlier_turn e
+          WHERE e.durable_task_generation IS NOT NULL
+            AND et.generation = e.durable_task_generation + 1
+      )
+      AND NOT EXISTS (
+          SELECT 1 FROM fleet.approvals g
+          WHERE g.fleet_id = $2 AND g.turn_id = $14 AND g.resolved_at IS NULL
+      )
     RETURNING t.id
 ),
 -- 8. Atomically cancel armed timers matching this newly admitted turn.

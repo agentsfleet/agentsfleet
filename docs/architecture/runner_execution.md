@@ -373,6 +373,8 @@ When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless
 
 **Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
+Network egress does not relax credential host binding. Every static secret stays bound to its own `host` field, and every minted integration token (`ExecutionPolicy.mintable[].allowed_hosts`) carries server-derived canonical API destination hosts from the daemon's connector registry. An empty `allowed_hosts` list fails closed, so a prompt-injected fleet under **Allow all** cannot send a minted token to an arbitrary host.
+
 Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 
 For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress` and `package_domains`.

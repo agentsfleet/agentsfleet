@@ -76,31 +76,8 @@ pub(super) async fn accept(
     let Some(id) = &binding.durable_task_id else {
         return Ok(false);
     };
-    let locked: Locked = sqlx::query_as(super::super::sql::LOCK_DURABLE_TASK)
-        .bind(id)
-        .bind(&current.fleet_id)
-        .bind(&current.workspace_id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("lock accepted input target"))?
-        .ok_or(DurableTaskRefusal::NotFound)?;
-    let state = row::state(&locked.state)?;
-    // A finished task takes no more input: it is no longer one a run may name.
-    if state.is_terminal() {
-        return Err(DurableTaskRefusal::NotFound.into());
-    }
+    let state = lock_and_check_steer_state(connection, id, current, wake).await?;
     let queue = wake.is_some();
-    if let Some(wake) = wake {
-        if row::counter(locked.generation, "generation")? != wake.generation
-            || !matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
-        {
-            return Err(DurableTaskRefusal::StaleState.into());
-        }
-    } else if matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
-        && !has_queued_continuation(connection, id, locked.generation).await?
-    {
-        return Err(DurableTaskRefusal::StaleState.into());
-    }
     let ordinal = row::sql_small_counter(ordinal, "ordinal")?;
     let (sequence, generation): (i64, i64) = sqlx::query_as(include_str!("sql/accept_steer.sql"))
         .bind(id)
@@ -128,6 +105,39 @@ pub(super) async fn accept(
     binding.input_sequence = Some(row::counter(sequence, "input sequence")?);
     binding.durable_task_generation = Some(row::counter(generation, "generation")?);
     Ok(queue)
+}
+
+async fn lock_and_check_steer_state(
+    connection: &mut PgConnection,
+    id: &Uuid7,
+    current: &guard::RunRow,
+    wake: Option<&Wake>,
+) -> Result<DurableTaskState> {
+    let locked: Locked = sqlx::query_as(super::super::sql::LOCK_DURABLE_TASK)
+        .bind(id)
+        .bind(&current.fleet_id)
+        .bind(&current.workspace_id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(query("lock accepted input target"))?
+        .ok_or(DurableTaskRefusal::NotFound)?;
+    let state = row::state(&locked.state)?;
+    // A finished task takes no more input: it is no longer one a run may name.
+    if state.is_terminal() {
+        return Err(DurableTaskRefusal::NotFound.into());
+    }
+    if let Some(wake) = wake {
+        if row::counter(locked.generation, "generation")? != wake.generation
+            || !matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
+        {
+            return Err(DurableTaskRefusal::StaleState.into());
+        }
+    } else if matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
+        && !has_queued_continuation(connection, id, locked.generation).await?
+    {
+        return Err(DurableTaskRefusal::StaleState.into());
+    }
+    Ok(state)
 }
 
 async fn has_queued_continuation(

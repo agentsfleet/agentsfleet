@@ -1,3 +1,4 @@
+agentsfleetd 0.120.0
 {
   "openapi": "3.1.0",
   "info": {
@@ -27250,7 +27251,8 @@
             "items": {
               "type": "string"
             },
-            "description": "Canonical API destination hosts permitted to receive this minted token.\nEmpty fails closed so a minted token can never be sent to an arbitrary host."
+            "description": "Canonical API destination hosts permitted to receive this minted token.\nEmpty fails closed so a minted token can never be sent to an arbitrary host. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "integration": {
             "type": "string",

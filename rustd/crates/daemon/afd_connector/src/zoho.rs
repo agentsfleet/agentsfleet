@@ -109,10 +109,10 @@ pub fn desk_base(location: Option<&str>) -> &'static str {
 pub fn resolve_desk_base<'a>(api_domain: Option<&'a str>, location: Option<&str>) -> &'a str {
     api_domain
         .filter(|domain| {
-            !reqwest::Url::parse(domain)
+            reqwest::Url::parse(domain)
                 .ok()
                 .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-                .is_some_and(|host| host.starts_with("www.zohoapis."))
+                .is_some_and(|host| !host.starts_with("www.zohoapis."))
         })
         .unwrap_or_else(|| desk_base(location))
 }
@@ -145,10 +145,30 @@ mod tests {
             "https://desk.zoho.in"
         );
         assert_eq!(
+            resolve_desk_base(Some("https://WWW.ZOHOAPIS.COM"), Some("us")),
+            "https://desk.zoho.com"
+        );
+        assert_eq!(
             resolve_desk_base(Some("https://desk.zoho.eu"), Some("eu")),
             "https://desk.zoho.eu"
         );
+        assert_eq!(
+            resolve_desk_base(Some("http://127.0.0.1:41234"), Some("us")),
+            "http://127.0.0.1:41234"
+        );
         assert_eq!(resolve_desk_base(None, Some("eu")), "https://desk.zoho.eu");
+        assert_eq!(
+            resolve_desk_base(Some(""), Some("in")),
+            "https://desk.zoho.in"
+        );
+        assert_eq!(
+            resolve_desk_base(Some("not-a-url"), Some("eu")),
+            "https://desk.zoho.eu"
+        );
+        assert_eq!(
+            resolve_desk_base(Some("mailto:ops@example.com"), Some("us")),
+            "https://desk.zoho.com"
+        );
     }
 
     /// Each documented centre resolves to its own accounts server.

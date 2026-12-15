@@ -668,7 +668,7 @@ async fn a_task_turn_names_its_task_and_carries_no_call() {
 
 // Value: protects=history tool calls are read in one batched statement per page
 // rather than N separate per-turn queries; fails_when=read issues one query
-// per turn instead of batching; why_new=T2 batches calls_of_turns per page; seam=turns_before.
+// per turn instead of batching; why_new=batches calls_of_turns per page; seam=turns_before.
 #[tokio::test]
 async fn test_history_batches_calls_per_page() {
     let page = u64::try_from(HISTORY_PAGE_TURNS).unwrap();

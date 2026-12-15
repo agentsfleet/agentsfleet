@@ -39,27 +39,7 @@ pub(super) async fn commit(
             queued: Vec::new(),
         });
     }
-    source::check(
-        &source,
-        plan.items.iter().map(super::super::PreparedItem::action),
-    )?;
-    if !source.interpreted {
-        sqlx::query(include_str!("sql/mark_interpreted.sql"))
-            .bind(&plan.source_turn_id)
-            .bind(&current.fleet_id)
-            .bind(&current.workspace_id)
-            .execute(&mut *tx)
-            .await
-            .map_err(query("mark source turn interpreted"))?;
-    }
-    lock_steered_task_lanes(
-        &mut tx,
-        &current.fleet_id,
-        &current.workspace_id,
-        plan,
-        &identities,
-    )
-    .await?;
+    prepare_write(&mut tx, &current, &source, plan, &identities).await?;
     let Written { bound, queued } = Writer {
         tasks,
         current: &current,
@@ -68,21 +48,63 @@ pub(super) async fn commit(
     }
     .apply(&mut tx, &mut identities, continuations, prepared)
     .await?;
-    let current_durable_task = match bound {
-        Some(id) => Some(super::super::read::on(&mut tx, scope, &id).await?.context),
-        None => None,
-    };
-    let execution_deadline = crate::run::deadline::read(&mut tx, run.run_id).await?;
+    let bindings = finalize_bindings(&mut tx, scope, run, bound, identities).await?;
     tx.commit().await.map_err(query(CONTEXT))?;
     transaction::recycle(connection);
-    Ok(Committed {
-        bindings: DurableTaskBindings {
-            items: identities,
-            current_durable_task,
-            execution_deadline,
-            replayed: false,
-        },
-        queued,
+    Ok(Committed { bindings, queued })
+}
+
+async fn prepare_write(
+    connection: &mut sqlx::PgConnection,
+    current: &guard::RunRow,
+    source: &source::Source,
+    plan: &PreparedPlan,
+    identities: &[DurableTaskBinding],
+) -> Result<()> {
+    source::check(
+        source,
+        plan.items.iter().map(super::super::PreparedItem::action),
+    )?;
+    if !source.interpreted {
+        sqlx::query(include_str!("sql/mark_interpreted.sql"))
+            .bind(&plan.source_turn_id)
+            .bind(&current.fleet_id)
+            .bind(&current.workspace_id)
+            .execute(&mut *connection)
+            .await
+            .map_err(query("mark source turn interpreted"))?;
+    }
+    lock_steered_task_lanes(
+        connection,
+        &current.fleet_id,
+        &current.workspace_id,
+        plan,
+        identities,
+    )
+    .await
+}
+
+async fn finalize_bindings(
+    connection: &mut sqlx::PgConnection,
+    scope: &DurableTaskScope,
+    run: DurableTaskRun<'_>,
+    bound: Option<af_core::id::Uuid7>,
+    items: Vec<DurableTaskBinding>,
+) -> Result<DurableTaskBindings> {
+    let current_durable_task = match bound {
+        Some(id) => Some(
+            super::super::read::on(connection, scope, &id)
+                .await?
+                .context,
+        ),
+        None => None,
+    };
+    let execution_deadline = crate::run::deadline::read(connection, run.run_id).await?;
+    Ok(DurableTaskBindings {
+        items,
+        current_durable_task,
+        execution_deadline,
+        replayed: false,
     })
 }
 

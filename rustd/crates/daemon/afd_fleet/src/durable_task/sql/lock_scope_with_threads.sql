@@ -15,4 +15,4 @@ WITH workspace AS MATERIALIZED (
 )
 SELECT f.id
 FROM fleet f
-LEFT JOIN LATERAL (SELECT count(*) FROM threads) locked ON true
+WHERE (SELECT count(*) FROM threads) >= 0

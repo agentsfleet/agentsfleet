@@ -85,6 +85,15 @@ pub(super) fn parse_many(
         if items.is_empty() {
             return vec![ParsedInbound::Drop(REASON_UNREADABLE)];
         }
+        if items.len() > MAX_ZOHO_BATCH_ITEMS {
+            tracing::warn!(
+                provider = provider.id(),
+                total_items = items.len(),
+                processed_items = MAX_ZOHO_BATCH_ITEMS,
+                dropped_items = items.len().saturating_sub(MAX_ZOHO_BATCH_ITEMS),
+                event = "webhook_batch_truncated"
+            );
+        }
         let base_id = afd_ingress::replay_id(raw);
         let single = items.len() == 1;
         return items

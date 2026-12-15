@@ -12,15 +12,20 @@ mod support;
 
 use af_wire::durable_task::DurableTaskState;
 use afd_approval::{Decision, Inbox, Resolution};
+use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use afd_fleet::run::Committed;
 use afd_turns::Producer;
 
-use super::{decisions::stop_reports::report_turns_for, fixture::exercise};
+use super::{
+    decisions::stop_reports::report_turns_for, fixture::exercise,
+    race_edges::wait_for_blocked_waiter,
+};
 use support::{
-    approval_action_for_held_turn, archive_interpreted_chat_turn, archived_turn_answer,
-    chat_settlement_state, commit_succeeded_chat_report, continuation_row, hold_task_thread_lock,
-    raise_secret_card, release_task_blocked_gen_two, report_waiting, resolve_card,
-    start_and_bind_task_turn, task_state, wait_for_blocked_thread_lock,
+    answered_receipt_input, approval_action_for_held_turn, archive_interpreted_chat_turn,
+    archived_turn_answer, bind_task_run_with_idle_chat_lane, chat_settlement_state,
+    commit_succeeded_chat_report, commit_tx, continuation_row, hold_thread_lock, raise_secret_card,
+    release_task_blocked_gen_two, report_waiting, resolve_card, seed_steered_chat_item,
+    set_task_blocked_at_generation, start_and_bind_task_turn, steer_input, task_state,
 };
 
 // Value: protects=a chat run whose source turn was already archived by
@@ -138,7 +143,7 @@ async fn concurrent_resolve_during_task_transition_writes_matching_generation() 
     exercise(async |case| {
         let task_id = start_and_bind_task_turn(case, "concurrent-gen-bump").await;
         let action = raise_secret_card(case, "linear").await;
-        let mut blocker = hold_task_thread_lock(case, &task_id).await;
+        let (mut blocker, pid) = hold_thread_lock(case, &task_id).await;
         let inbox = Inbox::new(
             case.held.fixtures.database.clone(),
             case.held.fixtures.bus().clone(),
@@ -156,7 +161,7 @@ async fn concurrent_resolve_during_task_transition_writes_matching_generation() 
                 )
                 .await
         });
-        wait_for_blocked_thread_lock(&case.held.fixtures.database).await;
+        wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
         release_task_blocked_gen_two(&mut blocker, &task_id).await;
 
         let Resolution::Resolved(resolved) = resolve_handle
@@ -176,6 +181,140 @@ async fn concurrent_resolve_during_task_transition_writes_matching_generation() 
             task_state(case, &task_id).await,
             (DurableTaskState::Ready.as_str().into(), 2, true)
         );
+    })
+    .await;
+}
+
+// Value: protects=answering a stale approval card from an earlier task
+// generation after steers/resumes advanced the task never stamps the current
+// generation, arms `ready_at`, or wakes a newer blocked wait; fails_when=
+// `admit_one.sql` ignores `earlier_turn.durable_task_generation` and hijacks
+// the newer wait; seam=`Inbox::resolve` -> `admit_one.sql` over Postgres.
+#[tokio::test]
+async fn stale_approval_from_earlier_generation_does_not_wake_or_hijack_newer_wait() {
+    exercise(async |case| {
+        let task_id = start_and_bind_task_turn(case, "stale-card-guard").await;
+        let stale_action = raise_secret_card(case, "jira").await;
+        set_task_blocked_at_generation(case, &task_id, 4).await;
+
+        let cont = resolve_card(
+            case,
+            stale_action.as_str(),
+            Decision::Approved,
+            "human:late",
+            "",
+        )
+        .await;
+        let (thread_id, dt_id, generation, _, _) = continuation_row(case, &cont).await;
+        assert_eq!(
+            (thread_id, dt_id, generation),
+            (task_id.clone(), Some(task_id.clone()), Some(1))
+        );
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Blocked.as_str().into(), 4, false)
+        );
+    })
+    .await;
+}
+
+// Value: protects=when one task turn raises both an auto-approved connection
+// consent card and a sibling human approval card, `settle_missing` keeps the
+// task `blocked` with a stop report until the human card is also resolved;
+// fails_when=`advance_question_answer.sql` advances the auto-approved
+// continuation while an open `fleet.approvals` row remains on the same turn;
+// seam=`Inbox::resolve` + `RunService::report` (Waiting) over Postgres.
+#[tokio::test]
+async fn same_turn_mixed_auto_and_open_human_approval_blocks_until_all_resolved() {
+    exercise(async |case| {
+        let task_id = start_and_bind_task_turn(case, "mixed-parallel-cards").await;
+        let auto_action = raise_secret_card(case, "github").await;
+        let human_action = raise_secret_card(case, "sentry").await;
+        let _auto_cont = resolve_card(
+            case,
+            auto_action.as_str(),
+            Decision::Approved,
+            "connection:github",
+            "",
+        )
+        .await;
+        report_waiting(case, "Approve Sentry access?").await;
+
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Blocked.as_str().into(), 2, false)
+        );
+        assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
+
+        let human_cont = resolve_card(
+            case,
+            human_action.as_str(),
+            Decision::Approved,
+            "human:sentry",
+            "",
+        )
+        .await;
+        let (_, _, generation, _, _) = continuation_row(case, &human_cont).await;
+        assert_eq!(generation, Some(2));
+        assert_eq!(
+            task_state(case, &task_id).await,
+            (DurableTaskState::Ready.as_str().into(), 2, true)
+        );
+    })
+    .await;
+}
+
+// Value: protects=`DurableTasks::interpret` locks steered task threads in
+// canonical `loops.threads -> fleet.tasks` order so steering never deadlocks
+// against concurrent task-lane writers; fails_when=`commit.rs` locks
+// `fleet.tasks` without first locking `loops.threads(task_id)`; seam=
+// `DurableTasks::interpret` vs `loops.threads` lock over Postgres.
+#[tokio::test]
+async fn concurrent_steer_serializes_behind_task_thread_lock_without_deadlock() {
+    exercise(async |case| {
+        let task_id = super::task_tools::started(case).await;
+        let person = afd_turns::view::steer_actor("steer_lock_owner");
+        let source = case.source(Producer::Steer, &person).await;
+        case.assign(&source).await;
+        let (mut blocker, pid) = hold_thread_lock(case, &task_id).await;
+        let input = steer_input(case, &task_id, &source);
+        let steer_fut = case.tasks.interpret(case.run(), &input);
+        let release = async {
+            wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
+            commit_tx(&mut blocker).await;
+        };
+        let (res, ()) = tokio::join!(steer_fut, release);
+        let out = res.expect("steer succeeds after task thread lock releases");
+        assert_eq!(out.items.len(), 1);
+    })
+    .await;
+}
+
+// Value: protects=`DurableTasks::accept_input(Answered)` acquires fleet thread
+// scope locks in ascending `loops.threads.id` order before locking the task
+// thread, preventing AB-BA deadlocks when `update_turn_result.sql` updates an
+// idle chat lane; fails_when=`input_receipt::accept` locks `loops.threads(T)`
+// before `loops.threads(F)`; seam=`DurableTasks::accept_input` vs chat lane
+// lock over Postgres.
+#[tokio::test]
+async fn input_receipt_answered_acquires_fleet_scope_before_task_thread_lock() {
+    exercise(async |case| {
+        let task_id = super::task_tools::started(case).await;
+        let person = afd_turns::view::steer_actor("receipt_lock_owner");
+        let source = case.source(Producer::Steer, &person).await;
+        case.assign(&source).await;
+        let item_id = seed_steered_chat_item(case, &task_id, &source).await;
+        bind_task_run_with_idle_chat_lane(case, &task_id).await;
+
+        let (mut blocker, pid) = hold_thread_lock(case, &case.scope.fleet_id).await;
+        let receipt_input = answered_receipt_input(case, &task_id, &source, &item_id);
+        let receipt_fut = case.tasks.accept_input(case.run(), &receipt_input);
+        let release = async {
+            wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
+            commit_tx(&mut blocker).await;
+        };
+        let (res, ()) = tokio::join!(receipt_fut, release);
+        let _ = res.expect("answered receipt must serialize cleanly");
     })
     .await;
 }

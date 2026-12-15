@@ -27,6 +27,7 @@ pub(super) struct Current {
     fleet_id: Uuid7,
     workspace_id: Uuid7,
     title: String,
+    turn_id: Uuid7,
     reply_provider: Option<String>,
     reply_address: Option<String>,
     status: String,
@@ -178,6 +179,8 @@ async fn settle_missing(
         .bind(&cur.workspace_id)
         .bind(next_generation)
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(cur.generation)
+        .bind(&cur.turn_id)
         .fetch_all(&mut *conn)
         .await
         .map_err(query("advance already-answered task approval continuation"))?;

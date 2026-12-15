@@ -15,18 +15,16 @@ pub(super) async fn accept(
     run: DurableTaskRun<'_>,
     input: &garde::Valid<DurableTaskInputReceiptInput>,
 ) -> Result<DurableTaskInputReceiptResult> {
-    let digest = af_core::etag::sha256_hex(
-        &serde_json::to_vec(&(
-            &input.source_turn_id,
-            &input.item_id,
-            &input.durable_task,
-            input.mode,
-            &input.response_text,
-        ))
-        .map_err(af_core::json::Unreadable::from)?,
-    );
+    let digest = receipt_digest(input)?;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
+    if input.mode != DurableTaskInputMode::ApplyHere {
+        // Lock workspace -> fleet -> all fleet threads in canonical `id` order before
+        // `guard::run` locks this task thread, preventing AB-BA deadlocks when
+        // `answer::finish` updates the fleet chat thread in `update_turn_result.sql`.
+        let scope = guard::run_scope_on(&mut tx, run).await?;
+        guard::scope(&mut tx, &scope).await?;
+    }
     let current = guard::run(&mut tx, run).await?;
     let mut item = row::item(&mut tx, &current, input).await?;
     if let Some(saved) = row::replay(&mut tx, &current, input).await? {
@@ -45,6 +43,41 @@ pub(super) async fn accept(
     if response.is_some() && row::has_answer(&mut tx, input).await? {
         return Err(DurableTaskRefusal::ReplayConflict.into());
     }
+    persist_outcome(&mut tx, &current, input, &digest, response.as_deref()).await?;
+    let completion = if input.source_turn_id != current.source_turn_id && response.is_some() {
+        answer::finish(tasks, &mut tx, &current, input).await?
+    } else {
+        None
+    };
+    let result = row::result(input, &item, false)?;
+    tx.commit()
+        .await
+        .map_err(query("commit accepted input and reply delivery"))?;
+    transaction::recycle(connection);
+    announce_after_commit(tasks, &current, &item, completion).await;
+    Ok(result)
+}
+
+fn receipt_digest(input: &DurableTaskInputReceiptInput) -> Result<String> {
+    Ok(af_core::etag::sha256_hex(
+        &serde_json::to_vec(&(
+            &input.source_turn_id,
+            &input.item_id,
+            &input.durable_task,
+            input.mode,
+            &input.response_text,
+        ))
+        .map_err(af_core::json::Unreadable::from)?,
+    ))
+}
+
+async fn persist_outcome(
+    connection: &mut sqlx::PgConnection,
+    current: &guard::RunRow,
+    input: &DurableTaskInputReceiptInput,
+    digest: &str,
+    response: Option<&str>,
+) -> Result<()> {
     // An apply is the input's own receipt and carries no reply; a reply is the item's.
     let written = if input.mode == DurableTaskInputMode::ApplyHere {
         sqlx::query_scalar::<_, Uuid7>(include_str!("sql/applied.sql"))
@@ -61,35 +94,33 @@ pub(super) async fn accept(
             .bind(input.mode.as_str())
             .bind(guard::wire(&input.operation_id)?)
             .bind(digest)
-            .bind(&response)
+            .bind(response)
     };
     written
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *connection)
         .await
         .map_err(query("retain immutable input outcome"))?;
-    let completion = if input.source_turn_id != current.source_turn_id && response.is_some() {
-        answer::finish(tasks, &mut tx, &current, input).await?
-    } else {
-        None
-    };
-    let result = row::result(input, &item, false)?;
-    tx.commit()
-        .await
-        .map_err(query("commit accepted input and reply delivery"))?;
-    transaction::recycle(connection);
+    Ok(())
+}
+
+async fn announce_after_commit(
+    tasks: &DurableTasks,
+    current: &guard::RunRow,
+    item: &row::Item,
+    completion: Option<answer::Completion>,
+) {
     if let Some(completion) = completion {
         completion.announce(tasks).await;
     }
-    if let Some(task) = item.durable_task_id
+    if let Some(task) = &item.durable_task_id
         && let Some(version) = item.resource_version.and_then(|v| u64::try_from(v).ok())
     {
         let scope = super::DurableTaskScope {
             fleet_id: current.fleet_id.clone(),
             workspace_id: current.workspace_id.clone(),
         };
-        tasks.publish_changed(&scope, &task, version).await;
+        tasks.publish_changed(&scope, task, version).await;
     }
-    Ok(result)
 }
 
 async fn response(

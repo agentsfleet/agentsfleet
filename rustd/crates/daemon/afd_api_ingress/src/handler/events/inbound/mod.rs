@@ -63,6 +63,7 @@ pub(crate) async fn receive<D: IngressPlane>(
     };
     let mut first_accepted: Option<Accepted<'static>> = None;
     let mut last_drop: Option<&'static str> = None;
+    let mut dropped_items = 0_usize;
     for parsed in parse_many(provider, &envelope, &proven.body, hint.as_deref()) {
         match dispatch_one(services, provider, parsed, &proven).await? {
             ItemOutcome::Accepted(accepted) => {
@@ -70,10 +71,28 @@ pub(crate) async fn receive<D: IngressPlane>(
                     first_accepted = Some(accepted);
                 }
             }
-            ItemOutcome::Dropped(reason) => last_drop = Some(reason),
+            ItemOutcome::Dropped(reason) => {
+                dropped_items = dropped_items.saturating_add(1);
+                if reason != REASON_SELF_LOOP {
+                    tracing::debug!(
+                        provider = provider.id(),
+                        reason,
+                        event = "connector_batch_item_dropped"
+                    );
+                }
+                last_drop = Some(reason);
+            }
         }
     }
     if let Some(accepted) = first_accepted {
+        if dropped_items > 0 {
+            tracing::info!(
+                provider = provider.id(),
+                dropped_items,
+                last_reason = last_drop.unwrap_or(REASON_UNREADABLE),
+                event = "connector_batch_partial_drop"
+            );
+        }
         return Ok((StatusCode::OK, Json(EventsAnswer::Accepted(accepted))).into_response());
     }
     Ok(dropped(
