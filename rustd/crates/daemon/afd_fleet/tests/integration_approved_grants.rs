@@ -158,21 +158,3 @@ async fn only_an_approved_grant_is_held() {
         );
     }
 }
-
-#[tokio::test(flavor = "multi_thread")]
-async fn a_host_only_grant_cannot_authorize_publication() {
-    let lane = Lane::seed().await;
-    lane.grant(&lane.fleet, "github", grant_type::HOST, status::APPROVED)
-        .await;
-    let mut connection = lane.database.acquire().await.expect("a connection");
-    assert!(
-        !hold_approved_on(
-            &mut connection,
-            &lane.fleet,
-            "github",
-            grant_type::INTEGRATION
-        )
-        .await
-        .expect("the hold reads")
-    );
-}

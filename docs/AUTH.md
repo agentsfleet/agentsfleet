@@ -221,8 +221,8 @@ The gate is scoped to the person. Keeping an automation out of the approval surf
 Both CLI OAuth `id_token` sessions (Flow 1) and user-scoped Clerk `ak_` API keys (Flow 3) delegate storage and revocation to Clerk. Both `identity.api_keys` and `identity.cli_credentials` are deleted, so Postgres stores zero hashes or session rows for people.
 
 ```
-Bearer ak_…   → Clerk /v1/api_keys/verify (moka cached 60 s by SHA-256(key),
-                invalidated immediately on revoke/delete)
+Bearer ak_…   → Clerk /v1/api_keys/verify + GET /v1/api_keys/{id} live check
+                (moka cached 60 s by SHA-256(key), invalidated immediately on revoke/delete)
               → subject (user_xxx) → identity.users.home_tenant_id
               → live Clerk public_metadata.scopes (cached 60 s)
               → Principal::Person { TenantApiKey, scopes }

@@ -73,7 +73,6 @@ impl Inbox {
             .bind(GRANT_REVOKED)
             .bind(KIND_INTEGRATION_GRANT)
             .bind(afd_state::FleetStatus::Archived.as_str())
-            .bind(afd_api_wire::grant::grant_type::HOST)
             .bind(forbid_revoked)
             .fetch_optional(&mut *connection)
             .await
@@ -88,7 +87,6 @@ impl Inbox {
         let existing = sqlx::query_as::<_, StoredLoss>(sql::SELECT_GATE_BY_ACTION)
             .bind(action)
             .bind(scope)
-            .bind(afd_api_wire::grant::grant_type::HOST)
             .fetch_optional(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_RESOLVE))?;

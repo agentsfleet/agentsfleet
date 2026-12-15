@@ -51,7 +51,7 @@ fn kept(fixture: &Fixture, sandbox: Box<dyn Sandbox>) -> Result<Kept> {
             fleet: Uuid7::parse(&fixture.run.event.fleet_id)?,
             workspace: ID.to_owned(),
             limits: Limits::default(),
-            policy: BuiltUnder::allowing(&[]),
+            policy: BuiltUnder::with_network(af_wire::policy::NetworkPolicy::default()),
         },
     })
 }

@@ -12,10 +12,7 @@ use af_wire::{
     tool_detail::ItemStatus,
     turn::{QuestionAnswer, TurnKind, message_of},
 };
-use afd_api_wire::{
-    approval::{GATE_TYPE_QUESTION, status},
-    grant::grant_type,
-};
+use afd_api_wire::approval::{GATE_TYPE_QUESTION, status};
 use afd_turns::view::Cursor;
 use sqlx::PgConnection;
 
@@ -39,7 +36,6 @@ struct AskingTurn {
     answer: String,
     call_turn_id: Uuid7,
     access: bool,
-    host: bool,
     service: Option<String>,
     call_run_id: Option<Uuid7>,
     call_number: Option<i64>,
@@ -94,7 +90,6 @@ impl RunService {
             .bind(&action)
             .bind(&asked)
             .bind(afd_approval::KIND_INTEGRATION_GRANT)
-            .bind(grant_type::HOST)
             .bind(status::APPROVED)
             .bind(GATE_TYPE_QUESTION)
             .fetch_optional(&mut *connection)
@@ -103,13 +98,10 @@ impl RunService {
         let Some(asking) = asking else {
             return Ok(Vec::new());
         };
-        let calls = if !asking.access {
-            Ok(Vec::new())
-        } else if asking.host {
-            drop(connection);
-            self.host_calls(acquired, &asking.call_turn_id).await
-        } else {
+        let calls = if asking.access {
             credential_call(&mut connection, acquired, &asking).await
+        } else {
+            Ok(Vec::new())
         }
         .unwrap_or_else(|failure| unavailable(&failure, &acquired.fleet_id, &acquired.turn_id));
         let event_type = TurnKind::parse(&asking.kind);
@@ -127,26 +119,6 @@ impl RunService {
             answer: Cow::Owned(asking.answer),
             task: None,
         }])
-    }
-
-    async fn host_calls(
-        &self,
-        acquired: &Acquired,
-        turn: &Uuid7,
-    ) -> Result<Vec<EarlierCall<'static>>> {
-        Ok(self
-            .thread
-            .calls_of(
-                &acquired.workspace_id,
-                &acquired.fleet_id,
-                turn,
-                Some("web_fetch"),
-            )
-            .await?
-            .into_iter()
-            .filter(|call| call.status == ItemStatus::Failed.as_str())
-            .filter_map(super::call)
-            .collect())
     }
 }
 

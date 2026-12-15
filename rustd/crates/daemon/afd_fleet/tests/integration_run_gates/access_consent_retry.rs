@@ -246,9 +246,7 @@ fn github_write_request(fence: u64) -> garde::Valid<af_wire::access_verb::Access
     garde::Unvalidated::new(af_wire::access_verb::AccessRequest {
         fencing_token: fence,
         call_number: None,
-        name: Some(std::borrow::Cow::Borrowed(GITHUB)),
-        host: None,
-        evidence: None,
+        name: std::borrow::Cow::Borrowed(GITHUB),
         scope,
     })
     .validate()

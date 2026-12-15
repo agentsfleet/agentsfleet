@@ -84,6 +84,9 @@ const SUBJECT: &str = "user_roundtrip";
 /// Where the provider sends the browser back.
 const REDIRECT_URI: &str = "https://fixture.invalid/connect/jira/callback";
 
+/// The deployment's API base URL used for webhook registrations.
+const API_BASE_URL: &str = "https://api.fixture.invalid";
+
 /// The authorization code the callback carried.
 const CODE: &str = "a-fixture-authorization-code";
 

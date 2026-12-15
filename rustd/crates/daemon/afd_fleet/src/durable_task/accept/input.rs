@@ -114,7 +114,10 @@ pub(super) async fn accept(
         .bind(DurableTaskInputAction::Steer.as_str())
         .bind(queue)
         .bind(DurableTaskState::Ready.as_str())
-        .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+        .bind([
+            afd_turns::Producer::DurableTaskContinuation.as_str(),
+            afd_turns::Producer::QuestionAnswer.as_str(),
+        ])
         .bind(text)
         .bind(NO_INTERPRETATION)
         .fetch_one(&mut *connection)

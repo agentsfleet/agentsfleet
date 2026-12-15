@@ -69,7 +69,7 @@ Content-Type: application/json
     "name": "fleet-000000000003",
     "status": "active",
     "model_ref": "<varies>",
-    "http_egress": "restricted",
+    "http_egress": "public",
     "package_domains": false,
     "schedules": [], "triggers": [], "grants": [],
     …
@@ -112,8 +112,8 @@ The runner receives the run and its text in one frame of at most 32 MiB.
 
 `public/openapi.json` lists all fields and allowed values for `Fleet`, `Grant`, `Trigger` and `Schedule`.
 
-Both network switches start off.
-The daemon sets `http_egress` to `restricted` and `package_domains` to `false`.
+New fleets start with public internet access enabled.
+The daemon sets `http_egress` to `public` and `package_domains` to `false`.
 `budget_used_nanos` tracks [spending](./billing.md) across runs and sets no limit.
 
 Choose a fleet name unique in its workspace.

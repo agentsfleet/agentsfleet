@@ -115,18 +115,14 @@ async fn refused(held: &Assigned, path: &str, body: &Value) -> (u16, Value) {
     (status, problem["error_code"].clone())
 }
 
-/// A request for a new host sets its grant pending and raises one card;
+/// A request for a workspace secret sets its grant pending and raises one card;
 /// a repeat while that card is open answers it and raises no second.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
-    let host = "support.vendor.example";
-    let request = json!({
-        "fencing_token": held.fence,
-        "host": host,
-        "evidence": {"tool": "web_fetch", "from_host": "docs.vendor.example", "to_host": host}
-    });
+    store_sentry(&held).await;
+    let request = asking(&held, SENTRY);
 
     let (status, raised) = held
         .call(Method::POST, &access(&held), Some(&request))
@@ -142,8 +138,8 @@ async fn test_a_request_raises_one_card_and_a_repeat_finds_it_open() {
     assert_eq!(open["state"], "pending");
     assert_eq!(open["grant_id"], raised["grant_id"]);
     assert_eq!(open["gate_id"], raised["gate_id"]);
-    let expected = (GrantKind::Host.as_str().to_owned(), "pending".to_owned());
-    assert_eq!(grant(&held, host).await, expected);
+    let expected = (GrantKind::Secret.as_str().to_owned(), "pending".to_owned());
+    assert_eq!(grant(&held, SENTRY).await, expected);
     assert_eq!(rows(&held).await, (1, 1));
     held.finish(supervisor).await;
 }
@@ -231,7 +227,7 @@ async fn test_access_refuses_a_run_that_is_not_held() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_host_request_for_an_address_is_refused() {
+async fn legacy_host_request_payloads_are_refused() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = access(&held);

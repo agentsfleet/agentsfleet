@@ -44,7 +44,7 @@ pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
 }
 
 /// Renders the per-run runtime environment without duplicating MCP server listings.
-pub(super) fn environment(network: &NetworkPolicy<'_>, sandbox: bool, image_input: bool) -> String {
+pub(super) fn environment(network: NetworkPolicy, sandbox: bool, image_input: bool) -> String {
     let network_line = match (network.http_egress, network.package_manager_domains) {
         (HttpEgress::Public, _) => "Network policy allows public web search.",
         (HttpEgress::Restricted, true) => {

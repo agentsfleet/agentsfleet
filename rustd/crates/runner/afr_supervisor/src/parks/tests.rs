@@ -24,9 +24,6 @@ const FLEET_C: &str = "01890a5d-ac96-774b-bcce-b302099a80a3";
 const FLEET_D: &str = "01890a5d-ac96-774b-bcce-b302099a80a4";
 pub(super) const RUN: &str = "01890a5d-ac96-774b-bcce-b302099a80b1";
 const WORKSPACE: &str = "01890a5d-ac96-774b-bcce-b302099a80c1";
-/// The host the filed park's policy reaches, and one it does not.
-const GITHUB: &str = "api.github.com";
-const GITLAB: &str = "gitlab.com";
 const RELEASED: &str = "sandbox_park_released";
 /// How long a test waits for something that should already have happened.
 const PROMPT: Duration = Duration::from_secs(1);
@@ -40,7 +37,10 @@ pub(super) fn key(fleet: &str) -> ParkKey {
         fleet: id(fleet),
         workspace: WORKSPACE.to_owned(),
         limits: Limits::default(),
-        policy: BuiltUnder::allowing(&[GITHUB]),
+        policy: BuiltUnder::with_network(af_wire::policy::NetworkPolicy {
+            http_egress: af_wire::policy::HttpEgress::Public,
+            package_manager_domains: false,
+        }),
     }
 }
 
@@ -139,7 +139,12 @@ async fn test_mismatch_destroys_the_park() {
     let changes: [fn(&mut ParkKey); 3] = [
         |key| key.workspace = FLEET_D.to_owned(),
         |key| key.limits.memory_bytes /= 2,
-        |key| key.policy = BuiltUnder::allowing(&[GITLAB]),
+        |key| {
+            key.policy = BuiltUnder::with_network(af_wire::policy::NetworkPolicy {
+                http_egress: af_wire::policy::HttpEgress::Restricted,
+                package_manager_domains: true,
+            });
+        },
     ];
 
     for change in changes {

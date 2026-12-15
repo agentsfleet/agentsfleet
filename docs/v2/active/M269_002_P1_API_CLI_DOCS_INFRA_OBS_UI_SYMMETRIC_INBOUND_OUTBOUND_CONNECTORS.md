@@ -117,6 +117,18 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `rustd/crates/runner/main/` | EDIT | Update kernel lane supervisor plane example |
 | `rustd/crates/daemon/afd_credential/` | EDIT | `Declared::keep_access_token` vault confinement and `RepositoryBinding` re-export |
 | `tests/fixtures/fleets/` | EDIT | Wave fixtures (`mcp-scout`, `watch-dog`, `chatty-parrot`, `night-owl`, `ticket-hound`) |
+| `docs/AUTH.md` | EDIT | Indy-approved `0.120.0` (`4.2`, ADR-0010): document strongly-consistent Clerk API-key verification on `moka` cache miss |
+| `rustd/crates/daemon/afd_identity/` | EDIT | Indy-approved `0.120.0` (`4.2`, ADR-0010): confirm live Clerk API-key status via `GET /v1/api_keys/{id}` on `moka` cache miss (single cache, no tombstone) |
+| `rustd/crates/daemon/afd_approval/` | EDIT | Indy-approved `0.120.0`: remove dead `GrantKind::Host` / redirect approval variants |
+| `rustd/crates/daemon/afd_api_tenant/` | EDIT | Indy-approved `0.120.0`: remove dead host grant wire path and pass `services.deployment()` API URL to Jira/Zoho webhook registration |
+| `rustd/crates/daemon/afd_fleet/` | EDIT, CREATE | Indy-approved `0.120.0`: remove dead host grants, fix chat-lane wedge (`commit_report.sql`), and fix durable-task approval continuation routing (`admit_one.sql`, `settle.rs`, `advance_question_answer.sql`) |
+| `rustd/crates/runner/afr_tools/` | EDIT | Indy-approved `0.120.0`: remove dead `GrantKind::Host` / `NetworkPolicy.allow` redirect approval code |
+| `rustd/crates/runner/afr_agent/` | EDIT | Indy-approved `0.120.0`: update prompt rendering and golden offered tools for simplified `NetworkPolicy` |
+| `rustd/crates/runner/afr_supervisor/` | EDIT | Indy-approved `0.120.0`: remove dead `NetworkPolicy.allow` host allowlist and host-grant verb handling |
+| `./VERSION` | EDIT | Indy-approved `0.120.0` release version bump |
+| `rustd/Cargo.toml` | EDIT | Indy-approved `0.120.0` release version bump |
+| `rustd/Cargo.lock` | EDIT | Indy-approved `0.120.0` release version bump |
+| `cli/package.json` | EDIT | Indy-approved `0.120.0` release version bump |
 
 ## Applicable Rules
 

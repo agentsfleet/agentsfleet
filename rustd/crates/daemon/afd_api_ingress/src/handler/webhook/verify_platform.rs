@@ -241,6 +241,14 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
         });
     }
 
+    // Tenant-registered webhook providers (Jira, Zoho) hold per-workspace signing
+    // secrets rather than a platform-wide `<provider>-app` signing_secret. Fail
+    // closed without probing the platform bag (which would emit a false
+    // `connector_app_unusable` warning for every unknown/forged probe).
+    if afd_connector::webhook_reg::webhook_secret_key(provider).is_some() {
+        return Err(wall(WallRefusal::Unconfigured));
+    }
+
     let proof = verified_connector_events(services, provider, scheme, headers, body).await?;
     Ok(ProvenEvent {
         body: proof.body,

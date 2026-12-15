@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import type { ListResource, Removal } from "./FleetListsProvider";
 import { Fragment, useState } from "react";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
-import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
+import { BrainIcon, CaretRightIcon, ClockIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope, type FleetGrant, type FleetTrigger, type GithubScope } from "@/lib/api/fleet-detail";
 import { isGithubRepository } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
@@ -125,10 +125,6 @@ function triggerRow(trigger: FleetTrigger): Row {
 }
 
 function grantRow(grant: FleetGrant): Row {
-  if (grant.kind === "host") {
-    return {key: grant.id, icon: <GlobeIcon className={SUMMARY_ICON} aria-hidden="true" />, label: grant.name,
-      detail: "Web host for future runs", removal: {kind: "grant", grant}, removeLabel: `Revoke web access: ${grant.name}`};
-  }
   return {key: grant.id, icon: <KeyIcon className={SUMMARY_ICON} aria-hidden="true" />, label: grant.name,
     scope: githubGrantScope(grant) ?? undefined,
     removal: {kind: "grant", grant}, removeLabel: `Revoke access: ${grant.name}`};

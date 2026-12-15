@@ -7,7 +7,7 @@
     reason = "test module: a tool the run does not build should fail the test loudly"
 )]
 
-use af_egress::fixture::{PUSHOVER, PUSHOVER_TOKEN, PUSHOVER_USER};
+use af_egress::fixture::{PUSHOVER_TOKEN, PUSHOVER_USER};
 use af_egress::testing::Sent;
 use guffbolt::ToolOutput;
 use serde_json::{Value, json};
@@ -67,12 +67,9 @@ async fn pushover_backend_sends_through_the_egress_guard() {
 /// A run whose policy does not list Pushover's host cannot notify: the guard
 /// refuses before anything leaves.
 #[tokio::test]
-async fn a_run_whose_policy_lacks_pushover_cannot_notify() {
+async fn a_run_whose_policy_is_restricted_cannot_notify() {
     let mut run = RunFixture::new();
-    run.policy
-        .network_policy
-        .allow
-        .retain(|host| host.as_ref() != PUSHOVER);
+    run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Restricted;
 
     let (output, sent) = notify(&run, 200, json!({"message": "x"})).await;
 

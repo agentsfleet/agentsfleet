@@ -244,10 +244,9 @@ impl Run<'_> {
     /// The run's egress, resolved, or the startup failure that ends the
     /// run when a host it names cannot be admitted.
     async fn bind(&self) -> Result<Bound, Box<Ending>> {
-        let fleet = &self.payload.policy.network_policy;
         let resolver = self.lessee.resolver.as_ref();
         self.egress
-            .bind(fleet, resolver)
+            .bind(resolver)
             .await
             .map_err(|failure| Box::new(self.egress_refused(&failure)))
     }
@@ -260,7 +259,7 @@ impl Run<'_> {
         let blocked = failure.is_egress_blocked();
         let Logged { error_code, reason } = failure.logged();
         let run_id = self.ids.run.as_str();
-        let hosts = self.egress.hosts(&self.payload.policy.network_policy).len();
+        let hosts = self.egress.hosts().len();
         let event = EVENT_EGRESS_REFUSED;
         let detail = if blocked {
             DETAIL_EGRESS_BLOCKED

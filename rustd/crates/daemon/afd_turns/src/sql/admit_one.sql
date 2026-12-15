@@ -9,19 +9,55 @@
 -- $15 runnable status, or NULL for any · $16 the status a new turn waits in ·
 -- $17 optional sender id for `cancel_condition = 'sender'` early-cancel ·
 -- $18 `cancel_condition` spelling for `any` · $19 `cancel_condition` spelling for `sender` ·
--- $20 optional target lane id (defaults to `$2` fleet chat lane).
+-- $20 optional target lane id (defaults to inherited task lane, else `$2` fleet chat lane) ·
+-- $21 durable task ready status · $22 durable task blocked status.
 
--- 1. Read the fleet row without locking `fleet.fleets` so concurrent intake never contends
+-- 1. When inheriting from an earlier turn (`$14`), read its reply destination and any
+--    durable-task ownership on this fleet so continuations land on the asking task's lane.
+WITH earlier_turn AS MATERIALIZED (
+    SELECT r.reply_provider, r.reply_address, r.durable_task_id,
+           r.durable_task_activity, r.durable_task_activity_sequence
+    FROM (
+        SELECT a.reply_provider, a.reply_address,
+               CASE WHEN a.fleet_id = $2 THEN a.durable_task_id END AS durable_task_id,
+               CASE WHEN a.fleet_id = $2 THEN a.durable_task_activity END AS durable_task_activity,
+               CASE WHEN a.fleet_id = $2 THEN a.durable_task_activity_sequence END
+                   AS durable_task_activity_sequence
+        FROM loops.active_turns a
+        WHERE $14::uuid IS NOT NULL AND a.id = $14 AND a.workspace_id = $3
+        UNION ALL
+        SELECT m.reply_provider, m.reply_address,
+               CASE WHEN m.fleet_id = $2 THEN m.durable_task_id END AS durable_task_id,
+               CASE WHEN m.fleet_id = $2 THEN m.durable_task_activity END AS durable_task_activity,
+               CASE WHEN m.fleet_id = $2 THEN m.durable_task_activity_sequence END
+                   AS durable_task_activity_sequence
+        FROM loops.done_turns m
+        WHERE $14::uuid IS NOT NULL AND m.id = $14 AND m.workspace_id = $3
+    ) r
+    LIMIT 1
+),
+earlier_task AS MATERIALIZED (
+    SELECT t.id, t.generation, t.terminal_at
+    FROM fleet.tasks t
+    JOIN earlier_turn et ON et.durable_task_id = t.id
+    WHERE $20::uuid IS NULL AND t.fleet_id = $2 AND t.workspace_id = $3
+),
+-- 2. Read the fleet row without locking `fleet.fleets` so concurrent intake never contends
 --    with fleet metadata updates or locks, while taking a per-lane intake advisory lock
 --    (seed 3) to serialize concurrent admissions and dedupe checks on the same lane.
-WITH fleet_row AS MATERIALIZED (
+fleet_row AS MATERIALIZED (
     SELECT f.id, f.status,
-           pg_advisory_xact_lock(hashtextextended(COALESCE($20::uuid, f.id)::text, 3))
-               AS _intake_lock
+           COALESCE($20::uuid, (SELECT id FROM earlier_task), f.id) AS target_lane_id,
+           pg_advisory_xact_lock(
+               hashtextextended(
+                   COALESCE($20::uuid, (SELECT id FROM earlier_task), f.id)::text,
+                   3
+               )
+           ) AS _intake_lock
     FROM fleet.fleets f
     WHERE f.id = $2 AND f.workspace_id = $3
 ),
--- 2. Was this key sent before? Check both hot `loops.active_turns` and cold `loops.done_turns` so
+-- 3. Was this key sent before? Check both hot `loops.active_turns` and cold `loops.done_turns` so
 --    replays after settlement still dedup and cross-fleet / altered-digest replays still refuse 409.
 already_sent AS MATERIALIZED (
     SELECT prev.id, prev.digest, prev.fleet, prev.created_at
@@ -37,33 +73,25 @@ already_sent AS MATERIALIZED (
         LIMIT 1
     ) prev
 ),
-earlier_reply AS MATERIALIZED (
-    SELECT r.reply_provider, r.reply_address
-    FROM (
-        SELECT a.reply_provider, a.reply_address
-        FROM loops.active_turns a
-        WHERE $14::uuid IS NOT NULL AND a.id = $14 AND a.workspace_id = $3
-          AND a.reply_provider IS NOT NULL
-        UNION ALL
-        SELECT m.reply_provider, m.reply_address
-        FROM loops.done_turns m
-        WHERE $14::uuid IS NOT NULL AND m.id = $14 AND m.workspace_id = $3
-          AND m.reply_provider IS NOT NULL
-    ) r
-    LIMIT 1
-),
--- 3. Insert into hot `loops.active_turns` only when every check passes.
+-- 4. Insert into hot `loops.active_turns` only when every check passes.
 new_message AS (
     INSERT INTO loops.active_turns
       (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
        actor, kind, status, request_json,
-       reply_provider, reply_address, created_at, updated_at)
-    SELECT $1, COALESCE($20::uuid, fleet_row.id), fleet_row.id, $3, $4, $5, $6, $7, $8, $16, $9::jsonb,
+       reply_provider, reply_address,
+       durable_task_id, durable_task_generation,
+       durable_task_activity, durable_task_activity_sequence,
+       created_at, updated_at)
+    SELECT $1, fleet_row.target_lane_id, fleet_row.id, $3, $4, $5, $6, $7, $8, $16, $9::jsonb,
            COALESCE($12::text, earlier.reply_provider),
            COALESCE($13::text, earlier.reply_address),
+           et.id, et.generation,
+           CASE WHEN et.id IS NOT NULL THEN earlier.durable_task_activity END,
+           CASE WHEN et.id IS NOT NULL THEN earlier.durable_task_activity_sequence END,
            now(), now()
     FROM fleet_row
-    LEFT JOIN earlier_reply earlier ON true
+    LEFT JOIN earlier_turn earlier ON true
+    LEFT JOIN earlier_task et ON true
     WHERE NOT EXISTS (SELECT 1 FROM already_sent)
       AND ($15::text IS NULL OR fleet_row.status = $15::text)
       AND $11::bigint < $10::bigint
@@ -72,7 +100,7 @@ new_message AS (
     RETURNING (xmax = 0) AS inserted, id, payload_digest AS digest,
               fleet_id AS fleet, created_at
 ),
--- 4. Mark the lane ready for `SKIP LOCKED` claims when `ready_at` is NULL
+-- 5. Mark the lane ready for `SKIP LOCKED` claims when `ready_at` is NULL
 --    (avoids locking `loops.threads` while an earlier queued turn is being assigned, while
 --    serializing via Postgres EPQ with a concurrent `commit_report` releasing the lane).
 ready_lane AS (
@@ -84,17 +112,35 @@ ready_lane AS (
                         ELSE l.ready_at END,
         updated_at = now()
     WHERE EXISTS (SELECT 1 FROM new_message WHERE inserted)
-      AND l.id = COALESCE($20::uuid, $2)
+      AND l.id = (SELECT target_lane_id FROM fleet_row)
       AND l.ready_at IS NULL
+      AND (NOT EXISTS (SELECT 1 FROM earlier_task)
+           OR EXISTS (SELECT 1 FROM earlier_task WHERE terminal_at IS NULL))
     RETURNING l.id
 ),
--- 5. Atomically cancel armed timers matching this newly admitted turn.
+-- 6. Wake a blocked durable task after locking its thread (`loops.threads` -> `fleet.tasks`,
+--    matching `commit_report.sql` lock order) so the continuation turn is immediately claimable.
+woken_task AS (
+    UPDATE fleet.tasks t
+    SET status = $21,
+        resource_version = t.resource_version + 1,
+        updated_at = now()
+    FROM earlier_task et
+    WHERE EXISTS (SELECT 1 FROM new_message WHERE inserted)
+      AND (SELECT count(*) FROM ready_lane) >= 0
+      AND t.id = et.id
+      AND t.status = $22
+      AND t.terminal_at IS NULL
+    RETURNING t.id
+),
+-- 7. Atomically cancel armed timers matching this newly admitted turn.
 cancelled_timers AS (
     UPDATE loops.timers t
     SET cancelled_at = statement_timestamp(),
         updated_at = statement_timestamp()
     WHERE EXISTS (SELECT 1 FROM new_message WHERE inserted)
-      AND t.thread_id = COALESCE($20::uuid, $2)
+      AND (SELECT count(*) FROM woken_task) >= 0
+      AND t.thread_id = (SELECT target_lane_id FROM fleet_row)
       AND t.cancelled_at IS NULL
       AND t.fired_at IS NULL
       AND (

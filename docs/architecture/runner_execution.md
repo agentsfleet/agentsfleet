@@ -365,17 +365,17 @@ If startup fails, check for a hostname that has no IPv4 address or a failure to 
 
 At startup the runner creates and removes a test table. If that check fails, the runner exits with `nftables` before starting any sandbox. After a successful check, it takes the [host's network lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs) before removing tables left by a crash.
 
-The lock prevents a second runner from deleting another runner's tables. Within the runner's policy, two fleet settings control HTTP tools. Both start off and only a signed-in person can change them, so an API key receives `403`.
+The lock prevents a second runner from deleting another runner's tables.
 
-With `http_egress` set to `restricted`, check `network_policy.allow`. It includes approved web hosts, static secrets' `host` values, connected provider API hosts and enabled workspace Model Context Protocol (MCP) servers. Turning on **Packages** (`package_domains`) adds the package registries.
+Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Only a signed-in person can change them, so an API key receives `403`.
 
-A restricted fleet can request another web host with `request_access {host}`. It cannot search or use an external extraction service.
+With `http_egress` set to `restricted`, outbound HTTP tools are blocked unless **Packages** (`package_domains`) is enabled, which permits package registries.
 
 **Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
 Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 
-For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress`, `package_domains` and `network_policy.allow`.
+For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress` and `package_domains`.
 
 By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A change of origin strips every supplied header, including credentials.
 

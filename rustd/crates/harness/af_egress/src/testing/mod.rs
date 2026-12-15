@@ -242,10 +242,7 @@ pub fn redirected(status: u16, from: &reqwest::Url, target: &str) -> Inbound {
 static CLOSED: LazyLock<ExecutionPolicy<'static>> = LazyLock::new(|| ExecutionPolicy {
     inference: None,
     model_context_tokens: 0,
-    network_policy: NetworkPolicy {
-        allow: Vec::new(),
-        ..NetworkPolicy::default()
-    },
+    network_policy: NetworkPolicy::default(),
     tools: Vec::new(),
     secrets_map: None,
     mintable: Vec::new(),

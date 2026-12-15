@@ -41,6 +41,15 @@ export async function renderedReplyText(reply: EvaluableNode): Promise<string> {
   return normalizeVisibleText(raw);
 }
 
+/**
+ * Normalizes curly double quotes (`“` / `”`) to ASCII `"` when comparing pinned
+ * memory rules so model typographic-quote variance does not flake soak checks
+ * while preserving every diacritic, CJK, Hangul, emoji, astral, and Arabic byte.
+ */
+export function normalizePinnedQuoteVariance(text: string): string {
+  return text.replace(/[\u201c\u201d]/g, '"');
+}
+
 /** Long settled replies fold behind "Show more" (MessageExpansion); a reader expands them before reading. */
 export async function expandIfFolded(message: Locator): Promise<void> {
   const more = message.getByRole("button", {name: "Show more"});

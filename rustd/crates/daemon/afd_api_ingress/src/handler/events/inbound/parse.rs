@@ -40,18 +40,23 @@ pub(super) struct InboundEvent {
 /// Unverified account lookup key used strictly to fetch the workspace's HMAC secret.
 pub(super) fn account_hint(
     provider: Provider,
+    query_account_id: Option<&str>,
     headers: &HeaderMap,
     body: &Bytes,
 ) -> Option<String> {
+    let from_query = query_account_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
     match provider {
-        Provider::Jira => webhook::text(headers, "x-jira-cloud-id")
-            .map(str::to_owned)
+        Provider::Jira => from_query
+            .or_else(|| webhook::text(headers, "x-jira-cloud-id").map(str::to_owned))
             .or_else(|| {
                 let raw: Value = serde_json::from_slice(body).ok()?;
-                first_str(&raw, &["cloudId", "cloud_id"]).map(str::to_owned)
+                jira_cloud_id(&raw).map(str::to_owned)
             }),
-        Provider::Zoho => webhook::text(headers, "x-zoho-org-id")
-            .map(str::to_owned)
+        Provider::Zoho => from_query
+            .or_else(|| webhook::text(headers, "x-zoho-org-id").map(str::to_owned))
             .or_else(|| {
                 let raw: Value = serde_json::from_slice(body).ok()?;
                 zoho_org_id(&raw)
@@ -60,11 +65,16 @@ pub(super) fn account_hint(
     }
 }
 
-pub(super) fn parse(provider: Provider, env: &Value, raw: &[u8]) -> ParsedInbound {
+pub(super) fn parse(
+    provider: Provider,
+    env: &Value,
+    raw: &[u8],
+    fallback_account_id: Option<&str>,
+) -> ParsedInbound {
     match provider {
         Provider::Linear => parse_linear(env, raw),
-        Provider::Jira => parse_jira(env, raw),
-        Provider::Zoho => parse_zoho(env, raw),
+        Provider::Jira => parse_jira(env, raw, fallback_account_id),
+        Provider::Zoho => parse_zoho(env, raw, fallback_account_id),
         _ => ParsedInbound::Drop(webhook::REASON_UNSUPPORTED_EVENT),
     }
 }
@@ -128,8 +138,8 @@ fn parse_linear(env: &Value, raw: &[u8]) -> ParsedInbound {
     }
 }
 
-fn parse_jira(env: &Value, raw: &[u8]) -> ParsedInbound {
-    let Some(cloud) = first_str(env, &["cloudId", "cloud_id"]) else {
+fn parse_jira(env: &Value, raw: &[u8], fallback_account_id: Option<&str>) -> ParsedInbound {
+    let Some(cloud) = jira_cloud_id(env).or(fallback_account_id) else {
         return ParsedInbound::Drop(REASON_UNREADABLE);
     };
     let Some(kind) = non_empty_str(env, "webhookEvent") else {
@@ -182,14 +192,15 @@ fn parse_jira(env: &Value, raw: &[u8]) -> ParsedInbound {
     }
 }
 
-fn parse_zoho(env: &Value, raw: &[u8]) -> ParsedInbound {
-    let Some(org) = zoho_org_id(env) else {
+fn parse_zoho(env: &Value, raw: &[u8], fallback_account_id: Option<&str>) -> ParsedInbound {
+    let item = zoho_item(env);
+    let Some(org) = zoho_org_id(item).or_else(|| fallback_account_id.map(str::to_owned)) else {
         return ParsedInbound::Drop(REASON_UNREADABLE);
     };
-    let Some(kind) = non_empty_str(env, "eventType") else {
+    let Some(kind) = non_empty_str(item, "eventType") else {
         return ParsedInbound::Drop(webhook::REASON_UNSUPPORTED_EVENT);
     };
-    let Some(payload) = env.get("payload") else {
+    let Some(payload) = item.get("payload") else {
         return ParsedInbound::Drop(REASON_UNREADABLE);
     };
     let event_id = afd_ingress::replay_id(raw);
@@ -254,97 +265,30 @@ fn first_str<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| non_empty_str(value, key))
 }
 
+fn jira_cloud_id(env: &Value) -> Option<&str> {
+    first_str(env, &["cloudId", "cloud_id"]).or_else(|| {
+        let self_url = env
+            .get("issue")
+            .and_then(|issue| non_empty_str(issue, "self"))?;
+        let rest = self_url.split("/ex/jira/").nth(1)?;
+        let id = rest.split('/').next()?;
+        (!id.is_empty()).then_some(id)
+    })
+}
+
+fn zoho_item(env: &Value) -> &Value {
+    env.as_array()
+        .and_then(|items| items.first())
+        .unwrap_or(env)
+}
+
 fn zoho_org_id(env: &Value) -> Option<String> {
-    first_str(env, &["orgId", "org_id"])
+    let item = zoho_item(env);
+    first_str(item, &["orgId", "org_id"])
         .map(str::to_owned)
         .or_else(|| {
-            env.get("orgId")
+            item.get("orgId")
                 .and_then(Value::as_i64)
                 .map(|id| id.to_string())
         })
-}
-
-#[cfg(test)]
-mod tests {
-    use afd_connector::Provider;
-    use serde_json::json;
-
-    use super::{ParsedInbound, REASON_SELF_LOOP, parse};
-    use crate::handler::webhook::github::{self, Ingest, Policy};
-
-    #[test]
-    fn should_drop_self_authored_comment_events() {
-        let marker = "Done! <!-- agentsfleet:turn:01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f -->";
-        let cases = [
-            (
-                Provider::Linear,
-                json!({ "organizationId": "o", "type": "Comment", "action": "create", "data": { "id": "1", "issueId": "i", "body": marker } }),
-            ),
-            (
-                Provider::Jira,
-                json!({ "cloudId": "c", "webhookEvent": "comment_created", "issue": { "key": "OPS-1" }, "comment": { "body": marker } }),
-            ),
-            (
-                Provider::Zoho,
-                json!({ "orgId": "9", "eventType": "Ticket_Thread_Add", "payload": { "ticketId": "t", "content": marker } }),
-            ),
-        ];
-        for (provider, payload) in cases {
-            assert!(matches!(
-                parse(provider, &payload, b"{}"),
-                ParsedInbound::SelfLoop { .. }
-            ));
-        }
-        let gh = serde_json::to_vec(&json!({
-            "action": "created", "repository": { "full_name": "acme/web" },
-            "issue": { "number": 12, "title": "Fix" },
-            "comment": { "id": 99, "body": marker, "user": { "login": "agentsfleet[bot]", "type": "Bot" } }
-        })).unwrap_or_default();
-        let classified = github::Delivery::read("issue_comment", &gh)
-            .map(|d| d.classify(Policy::AppIngress, jiff::Timestamp::UNIX_EPOCH));
-        assert!(matches!(classified, Ok(Ingest::Ignore(REASON_SELF_LOOP))));
-    }
-
-    #[test]
-    fn should_drop_missing_or_unsupported_inbound_fields() {
-        let drops = [
-            (Provider::Slack, json!({})),
-            (Provider::Linear, json!({})),
-            (Provider::Linear, json!({ "organizationId": "o" })),
-            (
-                Provider::Linear,
-                json!({ "organizationId": "o", "type": "Issue" }),
-            ),
-            (
-                Provider::Linear,
-                json!({ "organizationId": "o", "type": "Other", "data": {} }),
-            ),
-            (Provider::Jira, json!({})),
-            (Provider::Jira, json!({ "cloudId": "c" })),
-            (
-                Provider::Jira,
-                json!({ "cloudId": "c", "webhookEvent": "issue_created" }),
-            ),
-            (
-                Provider::Jira,
-                json!({ "cloudId": "c", "webhookEvent": "other", "issue": { "key": "K-1" } }),
-            ),
-            (Provider::Zoho, json!({})),
-            (Provider::Zoho, json!({ "orgId": "1" })),
-            (
-                Provider::Zoho,
-                json!({ "orgId": "1", "eventType": "Ticket_Add" }),
-            ),
-            (
-                Provider::Zoho,
-                json!({ "orgId": "1", "eventType": "Other", "payload": {} }),
-            ),
-        ];
-        for (provider, payload) in drops {
-            assert!(matches!(
-                parse(provider, &payload, b"{}"),
-                ParsedInbound::Drop(_)
-            ));
-        }
-    }
 }

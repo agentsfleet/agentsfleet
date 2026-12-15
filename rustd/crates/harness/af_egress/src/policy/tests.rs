@@ -46,9 +46,15 @@ fn should_send_only_the_listed_methods_in_any_case() {
 }
 
 #[test]
-fn should_refuse_an_unlisted_host_and_any_scheme_but_https() {
+fn should_refuse_an_unlisted_host_when_restricted_and_any_scheme_but_https() {
+    let mut restricted = policy();
+    restricted.network_policy.http_egress = af_wire::policy::HttpEgress::Restricted;
     assert_eq!(
-        refused(draft("GET", "https://evil.example/x", &[], None)),
+        EgressPolicy::new(&restricted)
+            .allow(draft("GET", "https://evil.example/x", &[], None))
+            .err()
+            .as_ref()
+            .map(shown),
         Some(shown(&raise::host_not_allowed("evil.example")))
     );
     assert_eq!(
@@ -175,18 +181,15 @@ fn should_allow_a_read_to_a_listed_host() {
     );
 }
 
-// `::1`, and the metadata address spelt IPv4-mapped; the allowlist names
-// each as the URL parser normalises it.
+// `::1`, and the metadata address spelt IPv4-mapped must still fail closed under public egress.
 #[test]
-fn should_refuse_an_allowlisted_v6_literal_in_a_private_range() {
+fn should_refuse_a_v6_literal_in_a_private_range() {
     let literals = [
         ("[::1]", "[::1]"),
         ("[::ffff:169.254.169.254]", "[::ffff:a9fe:a9fe]"),
     ];
     for (written, host) in literals {
-        let mut policy = policy();
-        policy.network_policy.allow.push(host.into());
-
+        let policy = policy();
         let url = format!("https://{written}/admin");
         let refusal = EgressPolicy::new(&policy)
             .allow(draft("GET", &url, &[], None))

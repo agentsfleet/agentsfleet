@@ -41,13 +41,9 @@ async fn a_new_fleets_run_holds_the_catalog_and_no_secret() {
             .and_then(Value::as_str),
         Some("restricted")
     );
-    assert_eq!(
-        policy
-            .pointer("/network_policy/allow")
-            .and_then(Value::as_array)
-            .map(Vec::len),
-        Some(0),
-        "a restricted network with nothing approved allows nothing"
+    assert!(
+        policy.pointer("/network_policy/allow").is_none(),
+        "network policy carries no per-host allowlist"
     );
     fixtures.cleanup().await;
 }

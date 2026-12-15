@@ -59,7 +59,7 @@ use afd_connector::Provider;
 use afd_connector::registry::{EventIngress, EventProducer, Handshake};
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse as _, Response};
 use http::{HeaderMap, StatusCode};
 
@@ -141,6 +141,13 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
     })
 }
 
+/// Optional query parameters on `/v1/connectors/{provider}/events`.
+#[derive(Debug, Default, serde::Deserialize)]
+pub(crate) struct EventsQuery {
+    #[serde(default)]
+    pub(crate) account_id: Option<String>,
+}
+
 /// `POST /v1/connectors/{provider}/events`.
 ///
 /// # Errors
@@ -179,6 +186,7 @@ fn decide<'e>(ingress: &EventIngress, envelope: &'e serde_json::Value) -> Answer
 pub(crate) async fn receive<D: IngressPlane>(
     State(services): State<Arc<D>>,
     Path(segment): Path<String>,
+    Query(query): Query<EventsQuery>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, Refusal> {
@@ -209,7 +217,15 @@ pub(crate) async fn receive<D: IngressPlane>(
             mentioned(&*services, provider, &ingress, &proven.body).await
         }
         EventProducer::AppEvent => {
-            inbound::receive(&services, provider, scheme, &headers, body).await
+            inbound::receive(
+                &services,
+                provider,
+                scheme,
+                query.account_id.as_deref(),
+                &headers,
+                body,
+            )
+            .await
         }
     }
 }

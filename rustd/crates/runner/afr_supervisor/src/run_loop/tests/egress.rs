@@ -28,15 +28,10 @@ const REGISTRY: &str = "registry.example";
 const REGISTRY_ADDRESS: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 7);
 /// A registry host the resolver has never heard of.
 const UNKNOWN: &str = "unknown.example";
-/// A host a fleet may name that resolves to the cloud metadata service.
-const INSIDE: &str = "inside.example";
 const METADATA_ADDRESS: Ipv4Addr = Ipv4Addr::new(169, 254, 169, 254);
 
 fn rig(engine: FakeEngine) -> Rig {
-    let resolver = FakeResolver::answering(&[
-        (REGISTRY, &[IpAddr::V4(REGISTRY_ADDRESS)]),
-        (INSIDE, &[IpAddr::V4(METADATA_ADDRESS)]),
-    ]);
+    let resolver = FakeResolver::answering(&[(REGISTRY, &[IpAddr::V4(REGISTRY_ADDRESS)])]);
     Rig::resolving(
         daemon(|_call| None),
         engine,
@@ -82,6 +77,7 @@ fn assert_refused_at_bind(
     detail: &str,
     host: &str,
     address: Ipv4Addr,
+    expected_hosts: &str,
 ) {
     let report = reported(&rig.calls());
     assert_eq!(report[FAILURE_REASON], STARTUP_POSTURE);
@@ -95,7 +91,7 @@ fn assert_refused_at_bind(
     let refused = capture.only(EVENT_EGRESS_REFUSED);
     assert_eq!(refused.field("run_id"), Some(RUN_ID));
     assert_eq!(refused.field("detail"), Some(detail));
-    assert_eq!(refused.field("hosts"), Some("2"));
+    assert_eq!(refused.field("hosts"), Some(expected_hosts));
     let reason = refused.field("reason").unwrap();
     assert!(reason.contains(host), "{reason}");
     assert!(
@@ -117,28 +113,41 @@ async fn an_unresolvable_egress_host_ends_the_run_at_startup() {
         .await
         .unwrap();
 
-    assert_refused_at_bind(&mut rig, &capture, DETAIL_EGRESS, UNKNOWN, REGISTRY_ADDRESS);
+    assert_refused_at_bind(
+        &mut rig,
+        &capture,
+        DETAIL_EGRESS,
+        UNKNOWN,
+        REGISTRY_ADDRESS,
+        "2",
+    );
 }
 
-/// A host the fleet allows that resolves to an address no fleet may reach
-/// ends the run at startup with its own sentence, which the fleet's owner
-/// acts on, before any sandbox is built. The log names the host, never the
-/// address.
+/// A default public package domain that resolves to a blocked address ends the
+/// run at startup before any sandbox is built. The log names the host, never
+/// the address.
 #[tokio::test(start_paused = true)]
-async fn a_fleet_host_at_a_blocked_address_ends_the_run_at_startup() {
+async fn a_default_package_host_at_a_blocked_address_ends_the_run_at_startup() {
     let capture = Capture::install();
-    let mut rig = rig(FakeEngine::default());
-    let egress = assigned(NetworkPolicy::AllowListEgress, &[REGISTRY]);
-    let mut payload = payload(RUN_ID, FLEET_ID);
-    payload.policy.network_policy.allow.push(INSIDE.into());
+    let blocked_pkg = af_wire::policy::PACKAGE_MANAGER_DOMAINS[0];
+    let mut rig = Rig::resolving(
+        daemon(|_call| None),
+        FakeEngine::default(),
+        FakeAgent::new(Behaviour::Answer),
+        FakeResolver::answering(&[(blocked_pkg, &[IpAddr::V4(METADATA_ADDRESS)])]),
+    );
+    let egress = assigned(NetworkPolicy::AllowListEgress, &[]);
+    let payload = payload(RUN_ID, FLEET_ID);
 
     rig.run_under(&payload, &egress).await.unwrap();
 
+    let expected_hosts = af_wire::policy::PACKAGE_MANAGER_DOMAINS.len().to_string();
     assert_refused_at_bind(
         &mut rig,
         &capture,
         DETAIL_EGRESS_BLOCKED,
-        INSIDE,
+        blocked_pkg,
         METADATA_ADDRESS,
+        &expected_hosts,
     );
 }

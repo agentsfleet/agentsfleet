@@ -44,10 +44,11 @@ pub(crate) async fn receive<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
     scheme: Scheme,
+    query_account_id: Option<&str>,
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<Response, Refusal> {
-    let hint = account_hint(provider, headers, &body);
+    let hint = account_hint(provider, query_account_id, headers, &body);
     let proven = webhook::verified_app_event_delivery(
         services,
         provider,
@@ -60,7 +61,7 @@ pub(crate) async fn receive<D: IngressPlane>(
     let Ok(envelope) = serde_json::from_slice::<Value>(&proven.body) else {
         return Ok(dropped(provider, &proven.body, REASON_UNREADABLE));
     };
-    let event = match parse(provider, &envelope, &proven.body) {
+    let event = match parse(provider, &envelope, &proven.body, hint.as_deref()) {
         ParsedInbound::Accept(event) => event,
         ParsedInbound::SelfLoop { account_id } => {
             let label = resolve_workspace(services, provider, &account_id, &proven)

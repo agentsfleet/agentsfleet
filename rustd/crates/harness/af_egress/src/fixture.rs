@@ -5,12 +5,12 @@
 //! reads for itself. Built from the wire's own types, so a renamed field fails
 //! to compile rather than to parse.
 
-use std::borrow::Cow;
 use std::time::Duration;
 
 use af_secrets::{FIELD_HOST, FIELD_TOKEN};
 use af_wire::policy::{
-    ContextBudget, ExecutionPolicy, Mintable, NetworkPolicy, RepositoryAccess, RepositoryBinding,
+    ContextBudget, ExecutionPolicy, HttpEgress, Mintable, NetworkPolicy, RepositoryAccess,
+    RepositoryBinding,
 };
 use jiff::Timestamp;
 use serde_json::{Map, Value};
@@ -47,8 +47,6 @@ pub const PUSHOVER_USER: &str = "po_user_key";
 
 /// The minted credential, and the integration it is minted for.
 const GITHUB_CREDENTIAL: &str = "github";
-/// An address literal the allowlist lists, which the egress policy still refuses.
-const LOOPBACK: &str = "127.0.0.1";
 
 /// The policy every suite checks requests under.
 #[must_use]
@@ -57,10 +55,8 @@ pub fn policy() -> ExecutionPolicy<'static> {
         inference: None,
         model_context_tokens: 0,
         network_policy: NetworkPolicy {
-            allow: [GITHUB, GRAFANA, ELASTIC, PUSHOVER, LOOPBACK]
-                .map(Cow::Borrowed)
-                .into(),
-            ..NetworkPolicy::default()
+            http_egress: HttpEgress::Public,
+            package_manager_domains: false,
         },
         tools: Vec::new(),
         secrets_map: Some(secrets()),

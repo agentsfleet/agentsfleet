@@ -53,7 +53,7 @@ async fn the_browser_refuses_a_private_address() {
 async fn the_browser_refuses_a_host_a_private_fleet_lacks() {
     let mut policy = policy();
     policy.network_policy.http_egress = HttpEgress::Restricted;
-    policy.network_policy.allow = vec![ORIGIN.into()];
+    policy.network_policy.package_manager_domains = true;
     let mint = CountingMint::never();
     let mut guard = Egress::new("run", &policy, &mint, &SystemClock);
     let refused = check_browser_request(
@@ -66,18 +66,18 @@ async fn the_browser_refuses_a_host_a_private_fleet_lacks() {
     .await
     .unwrap_err();
     assert_eq!(refused.code.as_str(), "host_not_allowed");
-    assert!(refused.detail.contains("request_access"));
+    assert!(refused.detail.contains("Allow all"));
     let allowed = check_browser_request(
         &mut guard,
         &FixtureResolver,
         "GET".into(),
-        "https://example.org/".into(),
+        "https://registry.npmjs.org/".into(),
         None,
     )
     .await
     .unwrap()
     .unwrap();
-    assert_eq!(allowed.name, ORIGIN);
+    assert_eq!(allowed.name, "registry.npmjs.org");
     assert_eq!(allowed.addresses, [PUBLIC]);
     assert_eq!(mint.asked(), 0);
 }

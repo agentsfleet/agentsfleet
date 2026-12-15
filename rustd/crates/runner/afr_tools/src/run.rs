@@ -13,7 +13,6 @@ use dashmap::DashMap;
 
 use af_egress::Egress;
 use af_guest_wire::Sizes;
-use af_wire::access_verb::{Hostname, RedirectEvidence, RefusedTool};
 use af_wire::policy::McpServerPolicy;
 use af_wire::run::TaskSource;
 use afr_memory::Loaded;
@@ -76,8 +75,6 @@ pub struct Run<'run> {
 #[derive(Debug, Default)]
 pub struct CallNumbers {
     numbers: DashMap<String, u64>,
-    /// Destination-indexed evidence from calls in this run, retained after those calls close.
-    refused_redirects: DashMap<String, RedirectEvidence>,
 }
 
 impl CallNumbers {
@@ -121,31 +118,6 @@ impl<'run> Run<'run> {
             mcp_servers: &[],
             mcp_connector: &HTTP_MCP_CONNECTOR,
         }
-    }
-
-    /// Record the adjacent hosts of a refused web-fetch redirect for this run.
-    /// Discard calls that have already closed and inputs that cannot be host grants.
-    pub(crate) fn record_web_redirect(&self, call_id: &str, from_host: &str, to_host: &str) {
-        if self.calls.of(call_id).is_some()
-            && let (Ok(from_host), Ok(to_host)) =
-                (Hostname::parse(from_host), Hostname::parse(to_host))
-        {
-            self.calls.refused_redirects.insert(
-                to_host.as_str().to_owned(),
-                RedirectEvidence {
-                    tool: RefusedTool::WebFetch,
-                    from_host,
-                    to_host,
-                },
-            );
-        }
-    }
-
-    pub(crate) fn refused_redirect(&self, host: &Hostname) -> Option<RedirectEvidence> {
-        self.calls
-            .refused_redirects
-            .get(host.as_str())
-            .map(|entry| entry.clone())
     }
 
     /// The same run, whose workspace holds `checkouts`.

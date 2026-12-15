@@ -43,8 +43,6 @@ pub mod status {
 /// The spellings `connector.integration_grants.grant_type` stores: which channel the
 /// approved credential reaches a run through.
 pub mod grant_type {
-    /// A DNS host the fleet can access through its web tools.
-    pub const HOST: &str = "host";
     /// A workspace vault entry the run's tools address by field.
     pub const SECRET: &str = "secret";
     /// A connected integration whose token is minted per run, such as GitHub.
@@ -57,7 +55,7 @@ pub mod grant_type {
 pub struct Grant<'a> {
     /// The grant's own row id — what a revoke addresses it by.
     pub id: Cow<'a, str>,
-    /// `secret`, `integration` or `host`, from [`grant_type`].
+    /// `secret` or `integration`, from [`grant_type`].
     pub kind: Cow<'a, str>,
     /// The vault key or integration the fleet asked for.
     pub name: Cow<'a, str>,

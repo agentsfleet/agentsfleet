@@ -81,25 +81,10 @@ impl Continues {
     /// The answer turn's body, for the gate `resolved` that kept `turn_id`
     /// waiting.
     fn body(self, resolved: &Resolved, turn_id: &Uuid7) -> serde_json::Value {
-        let message = match (self, resolved.approved_host.as_deref()) {
-            (Self::Answer, _) => Cow::Borrowed(resolved.detail.as_str()),
-            (Self::Access { approved }, Some(host)) => {
-                let tool = resolved
-                    .refused_tool
-                    .as_deref()
-                    .unwrap_or("the original web read");
-                if approved {
-                    Cow::Owned(format!(
-                        "Access to {host} approved. Retry {tool} under the current network policy."
-                    ))
-                } else {
-                    Cow::Owned(format!(
-                        "Access to {host} denied. Explain why {tool} could not proceed."
-                    ))
-                }
-            }
-            (Self::Access { approved: true }, None) => Cow::Borrowed(ACCESS_APPROVED),
-            (Self::Access { approved: false }, None) => Cow::Borrowed(ACCESS_DENIED),
+        let message = match self {
+            Self::Answer => Cow::Borrowed(resolved.detail.as_str()),
+            Self::Access { approved: true } => Cow::Borrowed(ACCESS_APPROVED),
+            Self::Access { approved: false } => Cow::Borrowed(ACCESS_DENIED),
         };
         serde_json::json!(af_wire::turn::QuestionAnswer {
             message,

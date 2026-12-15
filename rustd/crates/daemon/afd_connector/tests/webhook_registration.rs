@@ -5,8 +5,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use af_crypto::secret::SecretString;
+use afd_connector::Provider;
 use afd_connector::webhook_reg::{
-    register_jira, register_zoho, resolve_linear_org_id, resolve_zoho_org_id, unregister_jira,
+    events_url, register_jira, register_zoho, resolve_linear_org_id, resolve_zoho_org_id,
+    unregister_jira,
 };
 use axum::{
     Json, Router,
@@ -139,8 +141,21 @@ async fn registrations_return_none_when_vendor_is_unreachable()
         .is_none()
     );
     assert_eq!(
-        afd_connector::webhook_reg::webhook_secret_key(afd_connector::Provider::Zoho),
+        afd_connector::webhook_reg::webhook_secret_key(Provider::Zoho),
         Some("zoho-webhook-secret")
+    );
+    assert_eq!(
+        events_url(
+            "https://api-dev.agentsfleet.net/",
+            Provider::Jira,
+            Some("cloud-123")
+        )
+        .as_deref(),
+        Some("https://api-dev.agentsfleet.net/v1/connectors/jira/events?account_id=cloud-123")
+    );
+    assert_eq!(
+        events_url("https://api-dev.agentsfleet.net", Provider::Zoho, None).as_deref(),
+        Some("https://api-dev.agentsfleet.net/v1/connectors/zoho/events")
     );
     Ok(())
 }

@@ -183,7 +183,10 @@ async fn mark_blocked_on(
         .bind(durable_task_id)
         .bind(DurableTaskState::Blocked.as_str())
         .bind(false)
-        .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+        .bind([
+            afd_turns::Producer::DurableTaskContinuation.as_str(),
+            afd_turns::Producer::QuestionAnswer.as_str(),
+        ])
         .execute(&mut **tx)
         .await
         .map_err(query(CONTEXT))?;

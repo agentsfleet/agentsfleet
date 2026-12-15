@@ -56,7 +56,7 @@ Reference a workspace vault secret by name.
 The server record never stores plaintext tokens.
 
 Remote hosts follow the same three network settings as other destinations and require **Allow all**.
-Adding a server does not add an exception to `network_policy.allow`.
+Enabling a server does not bypass **Restrict** or **Packages** egress rules.
 
 When you enable at least one server, the following steps apply.
 

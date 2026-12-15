@@ -53,6 +53,9 @@ pub struct Finishing<'f> {
     pub installation_id: Option<&'f str>,
     /// The callback URI the code was minted against, echoed exactly.
     pub redirect_uri: &'f str,
+    /// This deployment's public API origin (for example `https://api.agentsfleet.net`),
+    /// used to build provider webhook event URLs instead of the dashboard `redirect_uri`.
+    pub api_base_url: &'f str,
 }
 
 /// What a completed connect answers with.
@@ -84,6 +87,7 @@ impl Connectors {
             location,
             installation_id,
             redirect_uri,
+            api_base_url,
         } = finishing;
         let Some(credentials) = self.app.credentials(admin, provider).await? else {
             return Ok(Landed::NotConfigured);
@@ -108,7 +112,7 @@ impl Connectors {
                 &exchanged,
                 location,
                 installation_id,
-                redirect_uri,
+                api_base_url,
                 now,
             )
             .await?;
@@ -131,7 +135,7 @@ impl Connectors {
         exchanged: &Exchanged,
         location: Option<&str>,
         installation_id: Option<&str>,
-        redirect_uri: &str,
+        api_base_url: &str,
         now: Timestamp,
     ) -> Result<Grant> {
         let body: Value = serde_json::from_str(exchanged.body())
@@ -144,10 +148,10 @@ impl Connectors {
             Provider::Slack => parse::slack(&body),
             Provider::Zoho => {
                 return self
-                    .read_zoho(&body, location, redirect_uri, connected_at)
+                    .read_zoho(&body, location, api_base_url, connected_at)
                     .await;
             }
-            Provider::Jira => return self.read_jira(&body, redirect_uri, connected_at).await,
+            Provider::Jira => return self.read_jira(&body, api_base_url, connected_at).await,
             Provider::Linear => return self.read_linear(&body, connected_at).await,
             Provider::NotionMcp | Provider::SentryMcp => {
                 crate::mcp::hosted::grant(provider, &body, connected_at)

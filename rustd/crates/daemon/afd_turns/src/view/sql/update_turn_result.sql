@@ -28,14 +28,13 @@ WITH removed AS (
             resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
 ), refreshed_lanes AS (
   UPDATE loops.threads l
-  SET ready_at = CASE WHEN l.active_run_id IS NULL
-                           AND l.active_connection_id IS NULL
-                           AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM loops.active_turns i
-                             WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
-                      ELSE l.ready_at END,
+  SET ready_at = (SELECT MIN(i.created_at) FROM loops.active_turns i
+                   WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed)),
       updated_at = now()
   WHERE l.id IN (SELECT DISTINCT thread_id FROM removed)
+    AND l.active_run_id IS NULL
+    AND l.active_connection_id IS NULL
+    AND l.run_expires_at <= clock_timestamp()
 )
 SELECT c.fleet_id, c.turn_id, c.workspace_id,
        c.actor, c.event_type, c.status, c.token_count, c.wall_ms,

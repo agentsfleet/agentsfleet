@@ -18,8 +18,8 @@ use af_wire::policy::{
 use reqwest::header::{AUTHORIZATION, HOST};
 use reqwest::{Method, Url};
 
-use crate::allowlist::{self, allowlist_host};
 use crate::error::{Error, Result, raise};
+use crate::host;
 use crate::placeholder::{self, SecretRef};
 use crate::resolve::blocked_literal;
 
@@ -87,7 +87,7 @@ pub(crate) struct Allowed {
 /// One run's network policy, read where each request consults it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EgressPolicy<'p> {
-    network: &'p NetworkPolicy<'p>,
+    network: &'p NetworkPolicy,
     mintable: &'p [Mintable<'p>],
     statics: StaticSecrets<'p>,
 }
@@ -138,7 +138,7 @@ impl<'p> EgressPolicy<'p> {
         let url = self.locate(&draft.url, draft.placement)?;
         let host = url.host_str().unwrap_or_default();
         let credentials = placed(&draft)?;
-        self.listed(&url, host)?;
+        self.listed(host)?;
         reachable(&url, host)?;
         credentials
             .into_iter()
@@ -175,11 +175,11 @@ impl<'p> EgressPolicy<'p> {
             return Err(raise::placement_not_allowed(IN_URL));
         }
         let url = Url::parse(&resolved)
-            .and_then(allowlist::canonical_url)
+            .and_then(host::canonical_url)
             .map_err(raise::invalid_url)?;
         let host_kept = host.is_none_or(|host| {
             url.host_str()
-                .is_some_and(|parsed| allowlist::names_host(host, parsed))
+                .is_some_and(|parsed| host::names_host(host, parsed))
         });
         if url.scheme() != HTTPS {
             Err(raise::https_required())
@@ -190,44 +190,32 @@ impl<'p> EgressPolicy<'p> {
         }
     }
 
-    /// Whether `url`'s host is one an allowlist entry names, each entry read
-    /// as the sandbox's kernel set reads it ([`allowlist_host`]). An entry no
-    /// host can be read from names none.
-    fn listed(self, url: &Url, host: &str) -> Result<()> {
-        (self.is_public() || self.names(url, host))
+    /// Whether `host` is admitted by the run's egress posture (`Allow all` or `Packages`).
+    fn listed(self, host: &str) -> Result<()> {
+        (self.is_public() || self.is_package_domain(host))
             .then_some(())
             .ok_or_else(|| raise::host_not_allowed(host))
     }
 
-    pub(crate) fn is_public(self) -> bool {
-        self.network.http_egress == HttpEgress::Public
+    pub(crate) const fn is_public(self) -> bool {
+        matches!(self.network.http_egress, HttpEgress::Public)
     }
 
-    fn names(self, url: &Url, host: &str) -> bool {
-        let wanted = url.host().map(|named| allowlist::spelled(&named));
-        let named = wanted.is_some_and(|wanted| {
-            self.network
-                .allow
-                .iter()
-                .filter_map(|entry| allowlist_host(entry))
-                .any(|allowed| allowed == wanted)
-        });
-        let package =
-            self.network.package_manager_domains && PACKAGE_MANAGER_DOMAINS.contains(&host);
-        package || named
+    fn is_package_domain(self, host: &str) -> bool {
+        self.network.package_manager_domains && PACKAGE_MANAGER_DOMAINS.contains(&host)
     }
 
     pub(crate) fn fetch_locally(self, text: &str) -> Result<bool> {
         let url = self.locate(text, Placement::Nowhere)?;
         let host = url.host_str().unwrap_or_default();
         reachable(&url, host)?;
-        self.listed(&url, host)?;
-        Ok(self.names(&url, host))
+        self.listed(host)?;
+        Ok(self.is_package_domain(host))
     }
 
     /// Whether `secret` may be sent to `host`: a minted integration token is
-    /// governed by the run's network policy (`Allow all`, `Packages`, or
-    /// `allow[]`); a static secret is bound to its own `host` field.
+    /// governed by the run's network posture (`Allow all` or `Packages`); a
+    /// static secret is bound to its own `host` field.
     fn bound(self, secret: SecretRef<'_>, host: &str) -> Result<()> {
         let sent_here = match self.mints(secret.name) {
             Some(_minted) if secret.field != FIELD_TOKEN => return Err(self.unknown(secret)),
@@ -238,7 +226,7 @@ impl<'p> EgressPolicy<'p> {
                     .ok_or_else(|| self.unknown(secret))?;
                 self.statics
                     .host(secret.name)
-                    .is_some_and(|bound| allowlist::names_host(bound, host))
+                    .is_some_and(|bound| host::names_host(bound, host))
             }
         };
         sent_here
@@ -299,9 +287,6 @@ mod tests;
 
 #[cfg(test)]
 mod credential_tests;
-
-#[cfg(test)]
-mod allowlist_tests;
 
 #[cfg(test)]
 #[path = "http_egress/tests.rs"]

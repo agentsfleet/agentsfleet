@@ -217,6 +217,7 @@ pub(crate) async fn complete<D: TenantPlane>(
                 location: location.as_deref(),
                 installation_id: installation_id.as_deref(),
                 redirect_uri: &redirect_uri,
+                api_base_url: services.deployment(),
             },
             services.now(),
         )

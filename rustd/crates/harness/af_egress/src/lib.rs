@@ -19,8 +19,8 @@ pub mod fixture;
 #[cfg(any(test, feature = "test-util"))]
 pub mod testing;
 
-mod allowlist;
 mod egress;
+mod host;
 mod mint;
 mod network;
 mod placeholder;
@@ -31,9 +31,9 @@ mod resolve;
 mod transport;
 mod vault;
 
-pub use self::allowlist::allowlist_host;
 pub use self::egress::Egress;
 pub use self::error::{Error, Result};
+pub use self::host::canonical_host;
 pub use self::mint::{Mint, Minted};
 pub use self::network::{
     Limits, Network, REQUEST_TIMEOUT, RESPONSE_MAX_BYTES, blocked_address, guarded, guarded_by,

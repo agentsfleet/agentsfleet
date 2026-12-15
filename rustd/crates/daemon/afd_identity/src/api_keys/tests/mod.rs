@@ -208,3 +208,85 @@ async fn verify_skips_cache_insert_when_evicted_mid_flight() {
     assert_eq!(state.verify_hits.load(Ordering::SeqCst), 2);
     task.abort();
 }
+
+#[tokio::test]
+async fn verify_confirms_live_status_when_clerk_verify_edge_is_stale() {
+    let state = Arc::new(FakeClerkState::default());
+    let (base, task) = spawn_fake_clerk(Arc::clone(&state)).await;
+    let client = ClerkApiKeys::new(&base, secret(), Duration::from_secs(5), &Transport::Direct)
+        .expect("clerk client");
+    let subject = Subject::new("user_stale_edge").expect("subject");
+    let created = client.create(&subject, "edge-lag").await.expect("create");
+    let presented = Presented::new(created.secret.expose()).expect("presented");
+
+    let stale_live_reply = serde_json::json!({
+        "id": created.id.as_ref(),
+        "name": created.name.as_ref(),
+        "subject": subject.as_str(),
+        "revoked": false,
+        "expired": false,
+        "created_at": 1_700_000_000_000_i64,
+    })
+    .to_string();
+
+    // Prime cache while live, then revoke while Clerk's /verify edge keeps returning stale live JSON.
+    let _ = client.verify_api_key(&presented).await.expect("prime");
+    *state.force_verify_response.lock().expect("lock") = Some((200, stale_live_reply.clone()));
+    let _ = client.revoke(&subject, &created.id).await.expect("revoke");
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("stale /verify must not re-admit revoked key"),
+        ApiKeyVerifyError::Revoked
+    );
+
+    // Delete the revoked key while /verify still returns stale live JSON: GET /{id} 404 => Invalid.
+    client.delete(&subject, &created.id).await.expect("delete");
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("stale /verify must not re-admit deleted key"),
+        ApiKeyVerifyError::Invalid
+    );
+
+    // Transient 5xx on GET /{id} confirmation fails closed with Unavailable.
+    state
+        .scripted_responses
+        .lock()
+        .expect("lock")
+        .push_back((200, stale_live_reply));
+    state
+        .scripted_responses
+        .lock()
+        .expect("lock")
+        .push_back((503, r#"{"errors":[]}"#.to_owned()));
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("confirm 503 fails closed"),
+        ApiKeyVerifyError::Unavailable
+    );
+
+    // Malformed dot-segment id from /verify cannot build GET path => Invalid.
+    let bad_id_reply = serde_json::json!({
+        "id": "..",
+        "name": "bad",
+        "subject": subject.as_str(),
+        "revoked": false,
+        "expired": false,
+        "created_at": 1_700_000_000_000_i64,
+    })
+    .to_string();
+    *state.force_verify_response.lock().expect("lock") = Some((200, bad_id_reply));
+    assert_eq!(
+        client
+            .verify_api_key(&presented)
+            .await
+            .expect_err("relative id fails closed"),
+        ApiKeyVerifyError::Invalid
+    );
+    task.abort();
+}

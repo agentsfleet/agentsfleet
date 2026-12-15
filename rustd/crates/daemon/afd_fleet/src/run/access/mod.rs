@@ -91,7 +91,6 @@ impl RunService {
                     name,
                     kind: asked.kind,
                     scope: asked.scope.as_deref(),
-                    redirect: request.evidence.as_ref(),
                     turn: &standing.turn_id,
                     call: request.call_number.map(|number| (&standing.run_id, number)),
                     connection_consent,
@@ -139,30 +138,17 @@ impl RunService {
         standing: &Standing,
         request: &'a AccessRequest<'a>,
     ) -> Result<(&'a str, Asked, bool)> {
-        match (&request.host, &request.name) {
-            (Some(host), None) => Ok((
-                host.as_str(),
-                Asked {
-                    kind: GrantKind::Host,
-                    scope: None,
-                    connected: false,
-                },
-                false,
-            )),
-            (None, Some(name)) => {
-                // One connection serves every read before the ask so name/scope
-                // refusals outrank an origin-turn datastore error.
-                let mut connection = self.runs.pool().acquire().await?;
-                let asked = self
-                    .asked(&mut connection, standing, name, request.scope.as_ref())
-                    .await?;
-                let fleet_origin = self
-                    .fleet_origin_for_consent(&mut connection, standing)
-                    .await?;
-                Ok((name.as_ref(), asked, fleet_origin))
-            }
-            _ => Err(rejected("provide one credential name or one host")),
-        }
+        let name = request.name.as_ref();
+        // One connection serves every read before the ask so name/scope
+        // refusals outrank an origin-turn datastore error.
+        let mut connection = self.runs.pool().acquire().await?;
+        let asked = self
+            .asked(&mut connection, standing, name, request.scope.as_ref())
+            .await?;
+        let fleet_origin = self
+            .fleet_origin_for_consent(&mut connection, standing)
+            .await?;
+        Ok((name, asked, fleet_origin))
     }
 
     /// Resolves `is_fleet_origin` only when connection consent is wired, so
@@ -243,7 +229,7 @@ fn readable_host(stored: &Value) -> Result<()> {
         || Ok(()),
         |host| {
             host.as_str()
-                .and_then(af_egress::allowlist_host)
+                .and_then(af_egress::canonical_host)
                 .map(drop)
                 .ok_or_else(|| rejected(DETAIL_HOST_UNREAD))
         },

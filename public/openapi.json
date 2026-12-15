@@ -19902,7 +19902,8 @@
             "type": "object",
             "description": "`POST /v1/runners/me/runs/{run_id}/access` request.",
             "required": [
-              "fencing_token"
+              "fencing_token",
+              "name"
             ],
             "properties": {
               "call_number": {
@@ -19915,39 +19916,14 @@
                 "maximum": 9223372036854775807,
                 "minimum": 1
               },
-              "evidence": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/RedirectEvidence",
-                    "description": "Redirect evidence recorded by the runner, present only for a matching host."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "fencing_token": {
                 "type": "integer",
                 "format": "int64",
                 "description": "The run's fencing token; a holder the fleet has superseded is refused.",
                 "minimum": 0
               },
-              "host": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Hostname",
-                    "description": "A host grant, mutually exclusive with a credential name."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
               "name": {
-                "type": [
-                  "string",
-                  "null"
-                ],
+                "type": "string",
                 "description": "The workspace vault key or connected integration, such as `sentry` or\n`github`."
               },
               "scope": {
@@ -26339,7 +26315,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`secret`, `integration` or `host`, from [`grant_type`]."
+            "description": "`secret` or `integration`, from [`grant_type`]."
           },
           "name": {
             "type": "string",
@@ -26417,10 +26393,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Hostname": {
-        "type": "string",
-        "description": "A DNS hostname for a web-host grant, canonicalized before any lookup or recording."
       },
       "HttpEgress": {
         "type": "string",
@@ -27538,30 +27510,20 @@
       },
       "NetworkPolicy": {
         "type": "object",
-        "description": "Allowed hosts for HTTP tools.\n\nRestricted mode with no allowed hosts blocks these requests. Sandbox network access also depends on the\nrunner's network policy and registry allowlist.",
-        "required": [
-          "allow"
-        ],
+        "description": "Outbound HTTP egress posture (`Allow all`, `Packages`, or `Restrict`).\n\nRestricted mode blocks public HTTPS requests unless `package_manager_domains`\nadmits curated package registries. Sandbox network access also depends on\nthe runner's network policy and registry allowlist.",
         "properties": {
-          "allow": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Exact hostnames HTTP tools may reach."
-          },
           "http_egress": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/HttpEgress"
               }
             ],
-            "description": "HTTP destination scope; omitted means restricted to named hosts. Beta: this field may change shape before it is stable.",
+            "description": "HTTP destination scope; omitted fails closed as `restricted`. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
           },
           "package_manager_domains": {
             "type": "boolean",
-            "description": "Admit the standard package registry hosts through HTTP tools. Beta: this field may change shape before it is stable.",
+            "description": "Admit the curated package registry hosts through HTTP tools. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
           }
         }
@@ -28452,37 +28414,6 @@
             "description": "`true` only when every dependency answered. Mirrors the status code:\n`true` with a 200, `false` with a 503."
           }
         }
-      },
-      "RedirectEvidence": {
-        "type": "object",
-        "description": "The adjacent hosts observed on a refused redirect during this run.",
-        "required": [
-          "tool",
-          "from_host",
-          "to_host"
-        ],
-        "properties": {
-          "from_host": {
-            "$ref": "#/components/schemas/Hostname",
-            "description": "The host that returned the redirect."
-          },
-          "to_host": {
-            "$ref": "#/components/schemas/Hostname",
-            "description": "The destination refused before connection."
-          },
-          "tool": {
-            "$ref": "#/components/schemas/RefusedTool",
-            "description": "The tool that encountered the refused redirect."
-          }
-        },
-        "additionalProperties": false
-      },
-      "RefusedTool": {
-        "type": "string",
-        "description": "The tool whose actual network refusal supplied the redirect evidence.",
-        "enum": [
-          "web_fetch"
-        ]
       },
       "RegisterRequest": {
         "type": "object",

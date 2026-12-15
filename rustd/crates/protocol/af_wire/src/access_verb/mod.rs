@@ -6,9 +6,6 @@
 //! other sets the grant pending and raises a card carrying the asking turn,
 //! and the run ends waiting for the person's answer.
 
-mod host;
-pub use host::{Hostname, RedirectEvidence, RefusedTool};
-
 use std::borrow::Cow;
 
 use af_validate::nul_free;
@@ -41,17 +38,9 @@ pub struct AccessRequest<'a> {
     pub call_number: Option<u64>,
     /// The workspace vault key or connected integration, such as `sentry` or
     /// `github`.
-    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
-    #[garde(custom(valid_target(self.valid_target())), inner(length(bytes, min = 1), custom(nul_free)))]
-    pub name: Option<Cow<'a, str>>,
-    /// A host grant, mutually exclusive with a credential name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[garde(skip)]
-    pub host: Option<Hostname>,
-    /// Redirect evidence recorded by the runner, present only for a matching host.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[garde(skip)]
-    pub evidence: Option<RedirectEvidence>,
+    #[serde(borrow)]
+    #[garde(length(bytes, min = 1), custom(nul_free))]
+    pub name: Cow<'a, str>,
     /// The GitHub scope, `{repositories, access, base? | bases?}`; required for
     /// `github` and refused for any other name. The daemon reads it through
     /// `af_fleet_runtime::config::RepositoryBinding::parse`.
@@ -59,34 +48,6 @@ pub struct AccessRequest<'a> {
     #[serde(default)]
     #[garde(skip)]
     pub scope: Option<serde_json::Map<String, serde_json::Value>>,
-}
-
-impl AccessRequest<'_> {
-    fn valid_target(&self) -> bool {
-        match (&self.name, &self.host) {
-            (Some(_), None) => self.evidence.is_none(),
-            (None, Some(host)) => {
-                self.scope.is_none()
-                    && self
-                        .evidence
-                        .as_ref()
-                        .is_none_or(|redirect| redirect.to_host == *host)
-            }
-            _ => false,
-        }
-    }
-}
-
-fn valid_target(valid: bool) -> impl Fn(&Option<Cow<'_, str>>, &()) -> garde::Result {
-    move |_, ()| {
-        if valid {
-            Ok(())
-        } else {
-            Err(garde::Error::new(
-                "provide a credential name or one host with matching evidence",
-            ))
-        }
-    }
 }
 
 /// Which run owns the decision card, or whether the grant already covers this request.

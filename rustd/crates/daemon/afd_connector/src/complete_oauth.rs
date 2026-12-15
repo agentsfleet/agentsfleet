@@ -21,7 +21,7 @@ impl Connectors {
     pub(super) async fn read_jira(
         &self,
         body: &Value,
-        redirect_uri: &str,
+        api_base_url: &str,
         connected_at: Timestamp,
     ) -> Result<Grant> {
         let access_token =
@@ -29,20 +29,21 @@ impl Connectors {
         let site =
             jira::resolve(&self.client, self.exchange.pinned_endpoint(), access_token).await?;
         let secret = webhook_reg::generate_secret(&self.entropy)?;
-        let webhook_id = match webhook_reg::events_url_from_redirect(redirect_uri, Provider::Jira) {
-            Some(url) => {
-                webhook_reg::register_jira(
-                    &self.client,
-                    self.exchange.pinned_endpoint(),
-                    &site.cloud_id,
-                    access_token,
-                    &url,
-                    &secret,
-                )
-                .await
-            }
-            None => None,
-        };
+        let webhook_id =
+            match webhook_reg::events_url(api_base_url, Provider::Jira, Some(&site.cloud_id)) {
+                Some(url) => {
+                    webhook_reg::register_jira(
+                        &self.client,
+                        self.exchange.pinned_endpoint(),
+                        &site.cloud_id,
+                        access_token,
+                        &url,
+                        &secret,
+                    )
+                    .await
+                }
+                None => None,
+            };
 
         let mut extras = Map::new();
         extras.insert(
@@ -73,7 +74,7 @@ impl Connectors {
         &self,
         body: &Value,
         location: Option<&str>,
-        redirect_uri: &str,
+        api_base_url: &str,
         connected_at: Timestamp,
     ) -> Result<Grant> {
         let access_token =
@@ -91,7 +92,7 @@ impl Connectors {
         let secret = webhook_reg::generate_secret(&self.entropy)?;
         let webhook_id = match (
             org_id.as_deref(),
-            webhook_reg::events_url_from_redirect(redirect_uri, Provider::Zoho),
+            webhook_reg::events_url(api_base_url, Provider::Zoho, org_id.as_deref()),
         ) {
             (Some(org), Some(url)) => {
                 webhook_reg::register_zoho(

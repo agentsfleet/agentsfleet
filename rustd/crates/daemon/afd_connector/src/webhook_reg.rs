@@ -67,20 +67,31 @@ pub fn generate_secret(entropy: &Entropy) -> Result<SecretString> {
     Ok(SecretString::new(hex::encode(bytes)))
 }
 
-/// Derives the public connector events URL from the OAuth callback URL when an
-/// explicit API base is not provided.
+/// Builds the public connector events URL from the deployment's API base URL.
+///
+/// Optionally attaches `account_id` so tenant-scoped webhook deliveries identify
+/// their workspace even when a provider omits the account ID from its JSON body.
 #[must_use]
-pub fn events_url_from_redirect(redirect_uri: &str, provider: Provider) -> Option<String> {
-    let parsed = reqwest::Url::parse(redirect_uri).ok()?;
+pub fn events_url(
+    api_base_url: &str,
+    provider: Provider,
+    account_id: Option<&str>,
+) -> Option<String> {
+    let parsed = reqwest::Url::parse(api_base_url).ok()?;
     let host = parsed.host_str()?;
     let port = parsed
         .port()
         .map_or_else(String::new, |port| format!(":{port}"));
-    Some(format!(
+    let mut url = reqwest::Url::parse(&format!(
         "{}://{host}{port}/v1/connectors/{}/events",
         parsed.scheme(),
         provider.id()
     ))
+    .ok()?;
+    if let Some(account) = account_id.filter(|value| !value.is_empty()) {
+        url.query_pairs_mut().append_pair("account_id", account);
+    }
+    Some(url.into())
 }
 
 /// Best-effort Jira Cloud webhook registration (`POST /ex/jira/{cloud_id}/rest/api/3/webhook`).
@@ -103,7 +114,7 @@ pub async fn register_jira(
         "secret": signing_secret.expose(),
     });
     let body = serde_json::to_vec(&payload).ok()?;
-    let response = client
+    let response = match client
         .post(target)
         .bearer_auth(access_token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
@@ -112,14 +123,25 @@ pub async fn register_jira(
         .body(body)
         .send()
         .await
-        .ok()?;
+    {
+        Ok(response) => response,
+        Err(_transport) => {
+            let (provider, reason, event) = (
+                "jira",
+                "transport_error",
+                "connector_webhook_registration_skipped",
+            );
+            tracing::warn!(provider, reason, event);
+            return None;
+        }
+    };
     if !response.status().is_success() {
         let (provider, status, event) = (
             "jira",
             response.status().as_u16(),
             "connector_webhook_registration_skipped",
         );
-        tracing::debug!(provider, status, event);
+        tracing::warn!(provider, status, event);
         return None;
     }
     let text = response.text().await.ok()?;
@@ -164,7 +186,7 @@ pub async fn resolve_zoho_org_id(
 ) -> Option<String> {
     let raw = format!("{}/api/v1/organizations", api_base.trim_end_matches('/'));
     let target = endpoint::redirected(&raw, pinned)?;
-    let response = client
+    let response = match client
         .get(target)
         .header(
             reqwest::header::AUTHORIZATION,
@@ -174,8 +196,25 @@ pub async fn resolve_zoho_org_id(
         .timeout(REGISTRATION_TIMEOUT)
         .send()
         .await
-        .ok()?;
+    {
+        Ok(response) => response,
+        Err(_transport) => {
+            let (provider, reason, event) = (
+                "zoho",
+                "org_lookup_transport_error",
+                "connector_webhook_registration_skipped",
+            );
+            tracing::warn!(provider, reason, event);
+            return None;
+        }
+    };
     if !response.status().is_success() {
+        let (provider, status, event) = (
+            "zoho",
+            response.status().as_u16(),
+            "connector_webhook_registration_skipped",
+        );
+        tracing::warn!(provider, status, event);
         return None;
     }
     let text = response.text().await.ok()?;
@@ -215,7 +254,7 @@ pub async fn register_zoho(
         "secret": signing_secret.expose(),
     });
     let body = serde_json::to_vec(&payload).ok()?;
-    let response = client
+    let response = match client
         .post(target)
         .header(
             reqwest::header::AUTHORIZATION,
@@ -227,14 +266,25 @@ pub async fn register_zoho(
         .body(body)
         .send()
         .await
-        .ok()?;
+    {
+        Ok(response) => response,
+        Err(_transport) => {
+            let (provider, reason, event) = (
+                "zoho",
+                "transport_error",
+                "connector_webhook_registration_skipped",
+            );
+            tracing::warn!(provider, reason, event);
+            return None;
+        }
+    };
     if !response.status().is_success() {
         let (provider, status, event) = (
             "zoho",
             response.status().as_u16(),
             "connector_webhook_registration_skipped",
         );
-        tracing::debug!(provider, status, event);
+        tracing::warn!(provider, status, event);
         return None;
     }
     let text = response.text().await.ok()?;

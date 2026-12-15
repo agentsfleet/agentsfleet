@@ -42,7 +42,7 @@ mod report_wait;
 mod reservation_refusals;
 mod shared_pr;
 mod steps;
-mod stop_reports;
+pub(in crate::integration_durable_tasks) mod stop_reports;
 mod stop_reports_delivery;
 mod timeouts;
 mod unpriced;

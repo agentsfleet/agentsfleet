@@ -24,17 +24,13 @@ pub struct Network {
 }
 
 /// Maps the fleet's two network toggles onto [`NetworkPolicy`].
-///
-/// `allow` stays empty: neither MCP server hosts, connected integrations, nor
-/// static secret hosts bypass `HttpEgress::Restricted`.
-pub(super) const fn network(toggles: Network) -> NetworkPolicy<'static> {
+pub(super) const fn network(toggles: Network) -> NetworkPolicy {
     NetworkPolicy {
         http_egress: match toggles.http_egress {
             Stored::Restricted => HttpEgress::Restricted,
             Stored::Public => HttpEgress::Public,
         },
         package_manager_domains: toggles.package_domains,
-        allow: Vec::new(),
     }
 }
 

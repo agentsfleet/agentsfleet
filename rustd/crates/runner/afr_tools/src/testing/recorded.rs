@@ -291,9 +291,7 @@ impl RunVerbs for RecordingVerbs {
         self.record(Asked::Access(AccessRequest {
             fencing_token: request.fencing_token,
             call_number: request.call_number,
-            name: request.name.map(|name| Cow::Owned(name.into_owned())),
-            host: request.host,
-            evidence: request.evidence,
+            name: Cow::Owned(request.name.into_owned()),
             scope: request.scope,
         }));
         self.access

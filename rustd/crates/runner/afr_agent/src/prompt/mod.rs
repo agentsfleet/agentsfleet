@@ -98,11 +98,7 @@ impl Prompt {
             run.subagent.as_ref().map(subagent_block),
             tool_guidance(&run.policy.tools),
             memory_blocks.render_pinned(),
-            Some(environment(
-                &run.policy.network_policy,
-                sandbox,
-                image_input,
-            )),
+            Some(environment(run.policy.network_policy, sandbox, image_input)),
             integrations_block(run.workspace_capabilities.as_ref(), &run.policy.mcp_servers),
             Workspace::of(&run.policy).map(|workspace| workspace.to_string()),
             RepairContext::of(&run.policy).map(|context| context.to_string()),

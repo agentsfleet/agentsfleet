@@ -226,7 +226,7 @@ fn run(
         inference.max_output_tokens = MODEL_OUTPUT_TOKENS;
     }
     run.policy.api_key = PROVIDER_TOKEN.into();
-    run.policy.network_policy.allow = vec![GRAFANA.into(), "other.example.test".into()];
+    run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Public;
     run.policy.secrets_map = Some(json!({ "grafana": { "host": GRAFANA, "token": TOKEN } }));
     if repository {
         run.policy.repository_binding = Some(RepositoryBinding {

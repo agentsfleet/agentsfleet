@@ -87,6 +87,7 @@ async fn finish_jira_connect(round: &Round) -> Landed {
                 location: None,
                 installation_id: None,
                 redirect_uri: REDIRECT_URI,
+                api_base_url: API_BASE_URL,
             },
             NOW,
         )
@@ -242,6 +243,7 @@ pub(super) async fn reconnect_provider(
         location,
         installation_id: None,
         redirect_uri: REDIRECT_URI,
+        api_base_url: API_BASE_URL,
     };
     round.connectors.finish(finishing, NOW).await.expect("land");
     url::Url::parse(&consent).expect("consent URL")

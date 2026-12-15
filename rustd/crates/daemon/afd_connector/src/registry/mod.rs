@@ -204,7 +204,7 @@ impl Provider {
                 // Space-delimited, which is Atlassian's spelling rather than a
                 // mistake: the exchange form percent-encodes whichever the
                 // provider uses.
-                scopes: "read:jira-work read:jira-user write:jira-work \
+                scopes: "read:jira-work read:jira-user write:jira-work manage:jira-webhook \
                          read:servicedesk-request write:servicedesk-request offline_access",
                 extra_query: &[
                     ("audience", "api.atlassian.com"),

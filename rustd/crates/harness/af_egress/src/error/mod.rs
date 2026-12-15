@@ -66,9 +66,9 @@ pub(crate) enum ErrorKind {
         method: String,
     },
 
-    /// The host is not in the fleet's network allowlist.
+    /// The host is blocked by the fleet's restricted egress posture.
     #[error(
-        "{host} is not in this fleet's network allowlist. Use request_access to ask for this host"
+        "{host} is blocked by this fleet's restricted network policy. Enable Allow all in Network settings to reach external hosts"
     )]
     HostNotAllowed {
         /// The URL's host.
