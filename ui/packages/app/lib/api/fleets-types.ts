@@ -48,8 +48,17 @@ export const STEER_DISPOSITION = {
 } as const;
 export type SteerDisposition = (typeof STEER_DISPOSITION)[keyof typeof STEER_DISPOSITION];
 
-/** The same-origin route a browser steer is POSTed to: it mints the bearer the
- * browser does not hold (`app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/messages`). */
+/** The same-origin route a browser steer is POSTed to when direct CORS is inactive. */
 export function steerMessagesUrl(workspaceId: string, fleetId: string): string {
   return `/live/v1/workspaces/${encodeURIComponent(workspaceId)}/fleets/${encodeURIComponent(fleetId)}/messages`;
+}
+
+/** The direct API route a signed-in browser steer is POSTed to over CORS. */
+export function directSteerMessagesPath(workspaceId: string, fleetId: string): string {
+  return `/v1/workspaces/${encodeURIComponent(workspaceId)}/fleets/${encodeURIComponent(fleetId)}/messages`;
+}
+
+/** Matches either the same-origin proxy steer path or the direct API steer path. */
+export function isSteerMessagesPathname(pathname: string, workspaceId: string, fleetId: string): boolean {
+  return pathname === steerMessagesUrl(workspaceId, fleetId) || pathname === directSteerMessagesPath(workspaceId, fleetId);
 }

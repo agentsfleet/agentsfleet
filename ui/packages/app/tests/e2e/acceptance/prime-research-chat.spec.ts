@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
-import { steerMessagesUrl } from "@/lib/api/fleets-types";
+import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
@@ -226,9 +226,9 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await composer.getByRole("textbox").fill(question);
     // The fleet's model may refuse images at admission (409); the reply says so,
     // where waiting for a run that never starts would blame the runner.
-    const steerPath = steerMessagesUrl(workspaceId, named.id);
+    const fleetId = named.id;
     const [sent] = await Promise.all([
-      page.waitForResponse((reply) => reply.request().method() === "POST" && new URL(reply.url()).pathname === steerPath),
+      page.waitForResponse((reply) => reply.request().method() === "POST" && isSteerMessagesPathname(new URL(reply.url()).pathname, workspaceId, fleetId)),
       composer.getByRole("button", {name: "Send", exact: true}).click(),
     ]);
     expect(sent.status(), `the fleet accepted the image message: ${await sent.text()}`).toBe(202);

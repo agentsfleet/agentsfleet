@@ -120,7 +120,7 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.120.0"
+version = "0.125.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
@@ -541,8 +541,8 @@ base64 = { version = "0.23.1", default-features = false, features = ["std"] }
 # Bounded YAML decoding for native GitHub validation-workflow inspection.
 # Immutable private checkpoint objects and native SigV4 transfer authorizations.
 object_store = { version = "0.14.2", default-features = false, features = ["aws"] }
-aws-sigv4 = "=1.7.0"
-aws-credential-types = "=1.3.2"
+aws-sigv4 = "=1.7.1"
+aws-credential-types = "=1.4.0"
 
 # The ONE cryptographic backend this workspace links. `af_crypto` seals,
 # authenticates, digests, compares in constant time, verifies signatures and
@@ -579,7 +579,7 @@ aws-credential-types = "=1.3.2"
 # question askable at all. Enabling them because a build failed — rather than
 # reading which call site failed and why — is how a compatibility shim becomes
 # permanent.
-aws-lc-rs = { version = "1.19.0", default-features = false, features = [
+aws-lc-rs = { version = "1.20.0", default-features = false, features = [
     "aws-lc-sys",
     "alloc",
 ] }
@@ -590,7 +590,7 @@ rustls-pki-types = { version = "1.16.0", default-features = false, features = ["
 
 # Product analytics: the official SDK's async client only. It still compiles
 # chrono, brotli and zstd, which nothing here calls.
-posthog = { version = "1.20.2", default-features = false, features = ["async-client"] }
+posthog = { version = "1.21.1", default-features = false, features = ["async-client"] }
 # The workspace's first-run naming. Declared here like every other dependency:
 # a version in a member manifest is the one place drift can start.
 petname = { version = "3.2.0", default-features = false, features = ["default-words"] }
@@ -662,7 +662,7 @@ image = { version = "=0.25.10", default-features = false, features = ["gif", "jp
 # the official SDK. Client side only; a stdio server
 # runs through the harness's own `Env`, so the SDK's child-process transport is
 # left out, and a remote one speaks streamable HTTP over the `reqwest` above.
-rmcp = { version = "3.13.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+rmcp = { version = "3.15.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
 
 # The model providers' wire: Anthropic Messages, OpenAI Responses and every
 # OpenAI-compatible chat dialect, streamed, with tool calls assembled, usage
@@ -677,7 +677,7 @@ rig-core = { version = "=0.47.2", default-features = false }
 
 # A provider's `Retry-After` in its HTTP-date form (RFC 9110, `Retry-After`). Already in
 # the lock through hyper, which parses the same header family with it.
-httpdate = { version = "1.0.3", default-features = false }
+httpdate = { version = "1.0.4", default-features = false }
 
 # Postgres. `migrate` is on: SQLx's `Migrator` applies the schema slots from the
 # explicit list in `afd_db`, under `afd_db`'s own bounded advisory lock (SQLx's
@@ -707,7 +707,7 @@ sqlx = { version = "0.9.1", default-features = false, features = [
 # through sqlx's own feature set — naming it here makes three
 # existing call sites (`hub.rs`, `jwks/cache.rs`) depend on a stated feature
 # rather than on unification holding.
-tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync", "time", "macros"] }
+tokio = { version = "1.54.2", default-features = false, features = ["rt", "sync", "time", "macros"] }
 # Multi-threaded global allocator for `agentsfleetd` and `agentsfleet-runner`.
 # Both binaries ship statically linked against musl (`mallocng` has no per-thread
 # cache and serializes cross-thread frees under Tokio work-stealing). `mimalloc`
@@ -782,8 +782,8 @@ tower = { version = "0.5.3", default-features = false, features = ["util"] }
 # is no other way to prove the auto builder serves both.
 h2 = { version = "0.4.21", default-features = false }
 # Both runner carriers use the same BoringSSL implementation and verified identity.
-boring = { version = "5.6.1", default-features = false }
-tokio-boring = { version = "5.6.1", default-features = false }
+boring = { version = "5.7.2", default-features = false }
+tokio-boring = { version = "5.7.2", default-features = false }
 tokio-quiche = { version = "=0.23.0", default-features = false }
 # Core NATS only: default features off keeps JetStream, KV and the object store
 # out of the build, so no signal can come to depend on broker-side state.
@@ -814,7 +814,7 @@ rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"
 # X25519MLKEM768 last. With it, every rustls connection (sqlx, reqwest,
 # async-nats, lettre, object_store) offers the hybrid first, as `af_stream`
 # does on BoringSSL, so no client of ours is the classical-only one.
-rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 # The HTTP vocabulary types, shared with axum rather than re-exported through
 # it: `route_meta` names methods and statuses and has no business depending on
@@ -945,7 +945,7 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
 tokio-util = { version = "0.7.20", default-features = false }
 # Deterministic cross-platform hashing for jittered native cron firing and
 # content-addressed workspace checkpoint manifests (`M266_001`, `M266_003`).
-blake3 = { version = "1.8.3", default-features = false, features = ["pure"] }
+blake3 = { version = "1.8.9", default-features = false, features = ["pure"] }
 
 # Stream combinators for the pub/sub pump. `std` only — no executor, no
 # thread pool; the runtime is tokio's.
@@ -969,7 +969,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 # fields are hoisted as before. No logging feature or coverage filter changes.
 # The structured reproduction and native measurements are recorded in
 # docs/v2/evidence/M249_RUST_COVERAGE_VALIDATION.md.
-tracing = { version = "0.1.44", default-features = false, features = ["std", "attributes"] }
+tracing = { version = "0.1.45", default-features = false, features = ["std", "attributes"] }
 # The email templates. Variables are checked against a Rust struct at compile
 # time, and HTML escaping is on by default for `.html` templates, so a display
 # name carrying markup renders as text. Only `derive` and `std`: no runtime
@@ -1007,7 +1007,7 @@ insta = { version = "1.49.0", default-features = false }
 # on every interactive start. It survived because the panic needs a terminal on
 # standard error, which is exactly what a service manager and a container never
 # give it, so the deployed paths were the ones that could not reach it.
-tracing-subscriber = { version = "0.3.23", default-features = false, features = [
+tracing-subscriber = { version = "0.3.24", default-features = false, features = [
     "ansi",
     "fmt",
     "std",
@@ -1036,7 +1036,7 @@ tempfile = { version = "3.27.0", default-features = false }
 # The kernel's own numbers and the system calls rustix has no wrapper for.
 # tokio-quiche 0.23.0 and quiche 0.30.1 still cap this below 0.2.190; retain the published
 # transport. parking_lot 0.13 waits on the same cap: its parking_lot_core 0.10 needs 0.2.191.
-# gix 0.91 waits on it too: its gix-hashtable 0.19 takes parking_lot 0.13.
+# gix 0.91 and object_store 0.14.3 wait on it too: both take parking_lot 0.13.
 libc = { version = "=0.2.189", default-features = false }
 # The sandbox's egress scope speaks netlink itself: route netlink for the veth
 # pair, its addresses and its route, nf_tables for the host-side rules. Pure
@@ -1044,6 +1044,7 @@ libc = { version = "=0.2.189", default-features = false }
 # and starts no `ip` or `nft` program. MIT, the rust-netlink project; the route
 # and netfilter packet crates share one `netlink-packet-core`.
 netlink-sys = { version = "0.9.0", default-features = false }
+# netlink-packet-route 0.34.0 and netlink-packet-netfilter 0.4.0 still require ^0.9.0.
 netlink-packet-core = { version = "0.9.0", default-features = false }
 netlink-packet-route = { version = "0.34.0", default-features = false }
 netlink-packet-netfilter = { version = "0.4.0", default-features = false }
@@ -1064,7 +1065,7 @@ procfs-core = { version = "0.18.0", default-features = false }
 cap-std = { version = "4.0.3", default-features = false }
 # A tree crosses the guest agent's link as a tar stream: the reader and writer
 # every Rust archiver uses, rather than a hand-written header parser.
-tar = { version = "0.4.46", default-features = false }
+tar = { version = "0.4.47", default-features = false }
 # A Firecracker guest's agent listens on vsock, the device its host dials
 # through the monitor's Unix socket; the async listener over the kernel's
 # `AF_VSOCK`, rather than hand-written socket calls.
@@ -1079,7 +1080,7 @@ quick-xml = { version = "=0.41.0", features = ["serialize"] }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.120.0"
+version = "0.125.0"
 default-features = false
 
 [workspace.lints.rust]

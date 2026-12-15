@@ -78,6 +78,12 @@ impl Dashboard {
         self.0.as_str()
     }
 
+    /// The RFC 6454 origin (`scheme://host[:port]`) for browser CORS matching.
+    #[must_use]
+    pub fn origin(&self) -> String {
+        self.0.origin().ascii_serialization()
+    }
+
     /// The page at `segments` under the base, each one encoded as one segment.
     #[must_use]
     pub fn page<'s>(&self, segments: impl IntoIterator<Item = &'s str>) -> Url {

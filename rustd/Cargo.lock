@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "af_cgroup"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "backon",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "af_chunk_store"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "af_config"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "garde",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "af_context"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "af_core"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_validate",
  "aws-lc-rs",
@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "af_crypto"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "aws-lc-rs",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "af_e2e"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "aes-gcm",
  "af_context",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "af_egress"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "af_fleet_runtime"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "af_guest_wire"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "base64 0.23.1",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "af_observability"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "af_otlp"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "af_providers"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "af_secrets"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "af_stream"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "af_validate"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "garde",
  "serde",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "af_webhook"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "af_wire"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_validate",
  "const_format",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "afd_admin"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -519,6 +519,8 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jiff 1.1.1",
+ "opentelemetry 0.33.1",
+ "opentelemetry_sdk 0.33.1",
  "reqwest",
  "serde",
  "serde_json",
@@ -529,12 +531,14 @@ dependencies = [
  "tower",
  "tower-http 0.7.1",
  "tracing",
+ "tracing-opentelemetry",
+ "tracing-subscriber",
  "utoipa",
 ]
 
 [[package]]
 name = "afd_api_ingress"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -566,7 +570,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_operator"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -590,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_runner"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -624,7 +628,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_tenant"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -669,7 +673,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_wire"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_validate",
  "af_wire",
@@ -682,7 +686,7 @@ dependencies = [
 
 [[package]]
 name = "afd_approval"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -705,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "afd_auth"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -717,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "afd_billing"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -738,7 +742,7 @@ dependencies = [
 
 [[package]]
 name = "afd_bus"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -759,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "afd_connector"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -782,13 +786,14 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tracing",
  "url",
 ]
 
 [[package]]
 name = "afd_credential"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -822,7 +827,7 @@ dependencies = [
 
 [[package]]
 name = "afd_cron"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -851,7 +856,7 @@ dependencies = [
 
 [[package]]
 name = "afd_db"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_fleet_runtime",
@@ -871,7 +876,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_chunk_store",
  "af_context",
@@ -939,7 +944,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_lifecycle"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -969,7 +974,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_ops"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -984,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "afd_gateway"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1030,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "afd_http"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1077,7 +1082,7 @@ dependencies = [
 
 [[package]]
 name = "afd_identity"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1097,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "afd_ingress"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1125,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "afd_mail"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1144,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "afd_memory"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1173,7 +1178,7 @@ dependencies = [
 
 [[package]]
 name = "afd_outbound"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1200,7 +1205,7 @@ dependencies = [
 
 [[package]]
 name = "afd_runner"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1228,7 +1233,7 @@ dependencies = [
 
 [[package]]
 name = "afd_sse"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1246,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "afd_state"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -1260,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "afd_tenant"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1285,7 +1290,7 @@ dependencies = [
 
 [[package]]
 name = "afd_turns"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1312,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "afd_vault"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1332,7 +1337,7 @@ dependencies = [
 
 [[package]]
 name = "afg_agent"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1361,7 +1366,7 @@ dependencies = [
 
 [[package]]
 name = "afg_entry"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1388,7 +1393,7 @@ dependencies = [
 
 [[package]]
 name = "afr_agent"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1434,7 +1439,7 @@ dependencies = [
 
 [[package]]
 name = "afr_cgroup"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1448,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1472,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine_firecracker"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1502,7 +1507,7 @@ dependencies = [
 
 [[package]]
 name = "afr_firewall"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "afr_engine",
@@ -1519,7 +1524,7 @@ dependencies = [
 
 [[package]]
 name = "afr_guest_client"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1543,7 +1548,7 @@ dependencies = [
 
 [[package]]
 name = "afr_image"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1567,7 +1572,7 @@ dependencies = [
 
 [[package]]
 name = "afr_memory"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -1586,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "afr_supervisor"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1646,7 +1651,7 @@ dependencies = [
 
 [[package]]
 name = "afr_telemetry"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1668,7 +1673,7 @@ dependencies = [
 
 [[package]]
 name = "afr_tools"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_core",
  "af_egress",
@@ -1700,7 +1705,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleet_runner"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1751,7 +1756,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleetd"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "af_config",
  "af_core",
@@ -2135,15 +2140,15 @@ checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
 
 [[package]]
 name = "autocfg"
-version = "1.5.1"
+version = "1.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
+checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "aws-credential-types"
-version = "1.3.2"
+version = "1.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d13ca97060325a6f08feaad87d4a65c850192fd7b10372cd1f79d1f7d5a569e5"
+checksum = "60b269bb580b71471e58925320df40a5d1ab49d2f07ba4dd48ba003c0843de1e"
 dependencies = [
  "aws-smithy-async",
  "aws-smithy-runtime-api",
@@ -2153,9 +2158,9 @@ dependencies = [
 
 [[package]]
 name = "aws-lc-rs"
-version = "1.19.0"
+version = "1.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "048006790404103c488e6c5616b3e7e702a71292aadda08e8f7698a9e0d2eb53"
+checksum = "2dbbdc8722ddc7f6da71858a981715a41419aec33c97fee383567cece1b67ba8"
 dependencies = [
  "aws-lc-sys",
  "untrusted 0.7.1",
@@ -2164,22 +2169,21 @@ dependencies = [
 
 [[package]]
 name = "aws-lc-sys"
-version = "0.47.0"
+version = "0.48.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8bfbe32ac36b3c428696ce315464181bc4029d689fd58e3f2a4e58c252242f52"
+checksum = "82ec955e13eec806cd038e664fd67b891ed5df90d973b525ce6b61464f0e2563"
 dependencies = [
  "cc",
  "cmake",
  "dunce",
- "fs_extra",
  "pkg-config",
 ]
 
 [[package]]
 name = "aws-sigv4"
-version = "1.7.0"
+version = "1.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "662b23f91d63437d26325d075a7415106cc5d92f5ae9a0352bbf76bf72dfd73c"
+checksum = "cc0965153de30a2a1e07b331cc1b2007cb420dafbdf94ce92dd2faf9d18e8e5b"
 dependencies = [
  "aws-credential-types",
  "aws-smithy-http",
@@ -2229,9 +2233,9 @@ dependencies = [
 
 [[package]]
 name = "aws-smithy-runtime-api"
-version = "1.22.3"
+version = "1.23.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "66d0dc6ba8fc5ca371d32aad38f77f2affef1577c1eaf9c6af56cd350b26036d"
+checksum = "621798e52e307bd2496e53042ef6958fa58889dccb4486288159b1d0fa85e8e8"
 dependencies = [
  "aws-smithy-async",
  "aws-smithy-runtime-api-macros",
@@ -2267,7 +2271,7 @@ dependencies = [
  "http",
  "http-body",
  "http-body-util",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "itoa",
  "pin-project-lite",
  "ryu",
@@ -2384,20 +2388,19 @@ dependencies = [
 
 [[package]]
 name = "bindgen"
-version = "0.72.1"
+version = "0.73.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "993776b509cfb49c750f11b8f07a46fa23e0a1386ffc01fb1e7d343efc387895"
+checksum = "787ef8ef523575546b106a58213d6e6b06198a05c2f757258c68a74273670cfa"
 dependencies = [
  "bitflags 2.13.2",
  "cexpr",
  "clang-sys",
- "itertools 0.13.0",
  "proc-macro2",
  "quote",
  "regex",
  "rustc-hash",
- "shlex 1.3.0",
- "syn 2.0.119",
+ "shlex",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -2466,22 +2469,21 @@ dependencies = [
 
 [[package]]
 name = "boring"
-version = "5.6.1"
+version = "5.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "093fe0c9f8d2f593cca339fe6cc5a86121bfad806c6430c0d07293f46af00141"
+checksum = "7463da3a4fe514f29f0e1ec6475ae54840742580a6fa21a0fa59a16f8a118d24"
 dependencies = [
  "bitflags 2.13.2",
  "boring-sys",
  "foreign-types",
- "libc",
  "openssl-macros",
 ]
 
 [[package]]
 name = "boring-sys"
-version = "5.6.1"
+version = "5.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3be6e18ffdb4eb2bed4ecafb8cea7bdce3eae02350814035ba62c560ddb959f"
+checksum = "2b7257387f6239f52b7eabeaf426e655f20a6e3def6e3825a55fbe2a1618e965"
 dependencies = [
  "bindgen",
  "cmake",
@@ -2614,14 +2616,14 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.13.0"
+version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
+checksum = "e2c83b047f9bcb5587644e37662f4d130495e397921920a78a9f7508bb9f9fc9"
 dependencies = [
  "find-msvc-tools",
  "jobserver",
  "libc",
- "shlex 2.0.1",
+ "shlex",
 ]
 
 [[package]]
@@ -2842,16 +2844,6 @@ name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
-
-[[package]]
-name = "combine"
-version = "4.6.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22"
-dependencies = [
- "bytes",
- "memchr",
-]
 
 [[package]]
 name = "compact_str"
@@ -3621,9 +3613,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.17"
+version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
+checksum = "4bdf85a5bc8b49a7a104626cda0d7687a65acf630529b5486b88f92a0d1160c1"
 
 [[package]]
 name = "flate2"
@@ -3710,7 +3702,7 @@ dependencies = [
  "futures-util",
  "governor",
  "http",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "libc",
  "opentelemetry-proto 0.31.0",
  "parking_lot",
@@ -3960,9 +3952,9 @@ dependencies = [
 
 [[package]]
 name = "getset"
-version = "0.1.7"
+version = "0.1.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cf442baaabe4213ce7d1239afc26c039180b6456da2cededa316ae2c8a77a77"
+checksum = "f44bc5025378c345a2ac9b9522255226fa256ddf005b2670cac0e4304ea4dda7"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -3991,9 +3983,9 @@ dependencies = [
 
 [[package]]
 name = "gimli"
-version = "0.34.0"
+version = "0.34.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
+checksum = "2b83c778dfa203a4d6e56e6669997027f9ff599f84068cb77b1384f4f2a6628b"
 
 [[package]]
 name = "gix"
@@ -4998,7 +4990,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "axum",
  "bytes",
@@ -5030,7 +5022,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt-ai"
-version = "0.120.0"
+version = "0.125.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -5068,7 +5060,7 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "http",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "slab",
  "tokio",
  "tokio-util",
@@ -5281,9 +5273,9 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "httpdate"
-version = "1.0.3"
+version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df3b46402a9d5adb4c86a0cf463f42e19994e3ee891101b1841f30a545cb49a9"
+checksum = "62d75c6c4b2ce8385bdbe2bd2355b3df6a50f75d42b18d460d05c6e094c025b3"
 
 [[package]]
 name = "humantime"
@@ -5324,9 +5316,9 @@ dependencies = [
 
 [[package]]
 name = "hyper-rustls"
-version = "0.27.10"
+version = "0.27.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dfa8e654703247911e29c23fbeaa261834bd9bb74efba2f9acddc37bfb127f53"
+checksum = "9c0534eaceb2efbacd90cfc1e9263d6b58a94340cafa4f0c3f093181ff5826a1"
 dependencies = [
  "http",
  "hyper",
@@ -5566,9 +5558,9 @@ dependencies = [
 
 [[package]]
 name = "indexmap"
-version = "2.14.2"
+version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
+checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown 0.17.2",
@@ -5662,15 +5654,6 @@ name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6cb138bb79a146c1bd460005623e142ef0181e3d0219cb493e02f7d08a35695"
-
-[[package]]
-name = "itertools"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "413ee7dfc52ee1a4949ceeb7dbc8a33f2d6c088194d9f922fb8318faf1f01186"
-dependencies = [
- "either",
-]
 
 [[package]]
 name = "itertools"
@@ -5803,32 +5786,31 @@ dependencies = [
 
 [[package]]
 name = "jni"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5efd9a482cf3a427f00d6b35f14332adc7902ce91efb778580e180ff90fa3498"
+checksum = "4248e6ad2d64f22d2571c2797765524dd5b54edb4fa77179bdee2130d85baf34"
 dependencies = [
+ "android_system_properties",
  "cfg-if",
- "combine",
  "jni-macros",
  "jni-sys",
  "log",
  "simd_cesu8",
  "thiserror 2.0.21",
- "walkdir",
- "windows-link 0.2.1",
+ "windows-link 0.100.0",
 ]
 
 [[package]]
 name = "jni-macros"
-version = "0.22.4"
+version = "0.22.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a00109accc170f0bdb141fed3e393c565b6f5e072365c3bd58f5b062591560a3"
+checksum = "672258ce91341391d5c8d2cea722d54890592df5f63c388d8316d01814fb38f9"
 dependencies = [
  "proc-macro2",
  "quote",
  "rustc_version",
  "simd_cesu8",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6223,9 +6205,9 @@ dependencies = [
 
 [[package]]
 name = "moxcms"
-version = "0.8.1"
+version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bb85c154ba489f01b25c0d36ae69a87e4a1c73a72631fc6c0eb6dde34a73e44b"
+checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
 dependencies = [
  "num-traits",
  "pxfm",
@@ -6600,7 +6582,7 @@ dependencies = [
  "http-body-util",
  "humantime",
  "hyper",
- "itertools 0.15.0",
+ "itertools",
  "md-5",
  "parking_lot",
  "percent-encoding",
@@ -6648,13 +6630,13 @@ checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
 
 [[package]]
 name = "openssl-macros"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a948666b637a0f465e8564c73e89d4dde00d72d4d473cc972f390fc3dcee7d9c"
+checksum = "69b95b14a57dba1226deefbd9a1199f14bd1e8fbe47f87166ce2af627c8f7842"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
@@ -6859,9 +6841,9 @@ dependencies = [
 
 [[package]]
 name = "pem"
-version = "4.0.0"
+version = "4.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d354a98a3d1251555de99e8fdd8afda05573c31b82f59063a7b0a29b5527f120"
+checksum = "2562f7914a879222f3cd7641f89ed8f7f0d9784cd17252fb6ca092e7eab03560"
 dependencies = [
  "base64 0.23.1",
  "serde_core",
@@ -7013,9 +6995,9 @@ dependencies = [
 
 [[package]]
 name = "posthog"
-version = "1.20.2"
+version = "1.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64f28ab165cf711b05b965254009a5c89dbabedb2ca2a519c51286c94c7f2408"
+checksum = "44cbc55529ed8adf67a80533a7653e6d345d6e1a0aad15c276318062c5710380"
 dependencies = [
  "brotli",
  "bytes",
@@ -7201,7 +7183,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1ad9c5423459fa2f729b8d9235fab810aa29628b171467744fc86d21460ad70d"
 dependencies = [
  "anyhow",
- "itertools 0.15.0",
+ "itertools",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -7229,9 +7211,9 @@ dependencies = [
 
 [[package]]
 name = "pxfm"
-version = "0.1.30"
+version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
 name = "qlog"
@@ -7592,7 +7574,7 @@ dependencies = [
  "glob",
  "http",
  "httpdate",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "mime",
  "mime_guess",
  "ordered-float",
@@ -7641,15 +7623,15 @@ dependencies = [
 
 [[package]]
 name = "rmcp"
-version = "3.13.0"
+version = "3.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3649431065fbd379791432dfdf5568c27223f07b1ee12f3f911242c8766f2fe7"
+checksum = "1bc956cc52c2f4e749a22e0f8f88749ced0622a9743ea897dedc1ecf182c5036"
 dependencies = [
  "base64 0.23.1",
  "bytes",
  "futures",
  "http",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "jiff 1.1.1",
  "libc",
  "percent-encoding",
@@ -7657,7 +7639,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
- "sha2 0.11.3",
+ "serde_path_to_error",
  "sse-stream",
  "thiserror 2.0.21",
  "tokio",
@@ -7736,9 +7718,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.48"
+version = "0.23.49"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
+checksum = "4f50569e424c72a5b49c9f321ca3ecde65f8eb362d4e4c97d651575eb6bec11f"
 dependencies = [
  "aws-lc-rs",
  "log",
@@ -7973,7 +7955,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "itoa",
  "memchr",
  "serde",
@@ -8035,7 +8017,7 @@ dependencies = [
  "chrono",
  "hex",
  "indexmap 1.9.3",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "jiff 0.2.46",
  "jiff 1.1.1",
  "schemars 0.9.0",
@@ -8128,12 +8110,6 @@ checksum = "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6"
 dependencies = [
  "lazy_static",
 ]
-
-[[package]]
-name = "shlex"
-version = "1.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 
 [[package]]
 name = "shlex"
@@ -8358,7 +8334,7 @@ dependencies = [
  "futures-util",
  "hashbrown 0.16.1",
  "hashlink 0.11.1",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "log",
  "memchr",
  "percent-encoding",
@@ -8673,9 +8649,9 @@ checksum = "f764005d11ee5f36500a149ace24e00e3da98b0158b3e2d53a7495660d3f4d60"
 
 [[package]]
 name = "tar"
-version = "0.4.46"
+version = "0.4.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3f6221d9a6003c78398e3b239969f352578258df48c8eb051caadae0015bc840"
+checksum = "371538b942cd836601a670383ddda29bd103594ebfeec5b0aa66e3de8365287c"
 dependencies = [
  "filetime",
  "libc",
@@ -8830,9 +8806,9 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.1"
+version = "1.54.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
 dependencies = [
  "bytes",
  "libc",
@@ -8846,9 +8822,9 @@ dependencies = [
 
 [[package]]
 name = "tokio-boring"
-version = "5.6.1"
+version = "5.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "790ec3d868b9d31b41d8f1cfa51f852d6c083ddd9a6345e1fb08ebcb95a2dbb7"
+checksum = "d8ecdb4184ad889b0b3d9b0c1c017ddb7fa5bfaf984206ffa1a8441e504c1bbe"
 dependencies = [
  "antidote",
  "boring",
@@ -8963,7 +8939,7 @@ version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
 dependencies = [
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "serde_core",
  "serde_spanned",
  "toml_datetime",
@@ -9043,7 +9019,7 @@ checksum = "ebe5ef63511595f1344e2d5cfa636d973292adc0eec1f0ad45fae9f0851ab1d4"
 dependencies = [
  "futures-core",
  "futures-util",
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "pin-project-lite",
  "slab",
  "sync_wrapper",
@@ -9104,9 +9080,9 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 
 [[package]]
 name = "tracing"
-version = "0.1.44"
+version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "63e71662fa4b2a2c3a26f570f037eb95bb1f85397f3cd8076caed2f026a6d100"
+checksum = "9261c4c33832b1ab2d4467efefbcb48b616461db0bc85dbbb398ef8058d71e77"
 dependencies = [
  "log",
  "pin-project-lite",
@@ -9116,22 +9092,21 @@ dependencies = [
 
 [[package]]
 name = "tracing-attributes"
-version = "0.1.31"
+version = "0.1.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7490cfa5ec963746568740651ac6781f701c9c5ea257c58e057f3ba8cf69e8da"
+checksum = "a1bf18edb3c3149ac77584ae2b04ad490ff938f9acf35a61296cf105509fef64"
 dependencies = [
  "proc-macro2",
  "quote",
- "syn 2.0.119",
+ "syn 3.0.10",
 ]
 
 [[package]]
 name = "tracing-core"
-version = "0.1.36"
+version = "0.1.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
+checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 dependencies = [
- "once_cell",
  "valuable",
 ]
 
@@ -9162,9 +9137,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-serde"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "704b1aeb7be0d0a84fc9828cae51dab5970fee5088f83d1dd7ee6f6246fc6ff1"
+checksum = "9ce3ac3b993e76bff41d19cde2460435c03546dccdbf77255452bacf9e768bba"
 dependencies = [
  "serde",
  "tracing-core",
@@ -9172,9 +9147,9 @@ dependencies = [
 
 [[package]]
 name = "tracing-subscriber"
-version = "0.3.23"
+version = "0.3.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319"
+checksum = "9e98ad6ef3fc67ef03a0d0907ced80cb96de58862a9bcca4cb7b97405178c213"
 dependencies = [
  "nu-ansi-term",
  "serde",
@@ -9364,7 +9339,7 @@ version = "6.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8765fe27aeff71012a3f90fa474cf1df863a7d0dd81ed25de4e63fff2544994f"
 dependencies = [
- "indexmap 2.14.2",
+ "indexmap 2.15.0",
  "serde",
  "serde_json",
  "utoipa-gen",
@@ -9668,6 +9643,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.100.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b39de7c7fe78858b0144c50c3fc000bab3be17d5e9b85b1053871693c7f7415"
 
 [[package]]
 name = "windows-link"

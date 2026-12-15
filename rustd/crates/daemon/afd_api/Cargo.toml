@@ -71,7 +71,7 @@ tower = { workspace = true, features = ["limit", "load-shed", "util"] }
 # `x-request-id` stamped on every request and echoed on its response, and
 # `timeout`'s `RequestBodyDeadline`: the request body's share of
 # `[server] read_timeout_seconds`, which never times a response.
-tower-http = { workspace = true, features = ["timeout"] }
+tower-http = { workspace = true, features = ["cors", "timeout"] }
 http.workspace = true
 # The HTTP/1 connection policy: `axum::serve` cannot express a header bound, so
 # the builder is configured here and boot serves connections with it.
@@ -82,6 +82,10 @@ hyper-util.workspace = true
 # One warn per shed. The daemon attaches the subscriber; until then this goes nowhere,
 # which is the correct default for a library.
 tracing.workspace = true
+# W3C `traceparent`/`tracestate` extraction linking browser/Next.js spans to server spans.
+opentelemetry.workspace = true
+opentelemetry_sdk.workspace = true
+tracing-opentelemetry.workspace = true
 
 # Same rule as the runtime dependencies: added by the target that uses them.
 # The route table is pure, so it needs no runtime to test — the admission layer
@@ -177,6 +181,8 @@ sqlx.workspace = true
 bytes.workspace = true
 # Live SSE tests consume one body chunk without waiting for the infinite stream.
 futures-util.workspace = true
+# Reload-layer OpenTelemetry span linking test mirrors production subscriber wiring.
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true

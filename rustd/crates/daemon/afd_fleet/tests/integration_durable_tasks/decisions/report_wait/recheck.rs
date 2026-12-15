@@ -62,3 +62,78 @@ async fn finished_while_arming(case: &Case, finished: Observation) {
     server.finish().await;
     fixture.model.finish().await.expect("model cleanup");
 }
+
+// Value: protects=a published task that settles Blocked on a head whose checks
+// are already settled arms no wait and never triggers a self-wake loop in
+// announce -> recheck; fails_when=settle arms a wait on an already-settled
+// head; seam=production publication + Blocked report over live Postgres and GitHub fixture.
+#[tokio::test]
+async fn integration_a_blocked_publisher_with_settled_checks_arms_no_wait_and_does_not_recheck() {
+    for conclusion in ["success", "failure"] {
+        exercise(async |case| {
+            Box::pin(assert_settled_blocked_arms_nothing(case, conclusion)).await;
+        })
+        .await;
+    }
+}
+
+async fn assert_settled_blocked_arms_nothing(case: &Case, conclusion: &str) {
+    use super::super::{publication_refusal::prepared, publication_transport::script};
+    use af_wire::durable_task::{DurableTaskDisposition, DurableTaskReport};
+    use afd_fleet::durable_task::DurableTaskLifecycle as _;
+
+    const OLD: &str = "0000000000000000000000000000000000000000";
+    const PUBLISHED: &str = "3333333333333333333333333333333333333333";
+
+    let fixture = Decisions::create(case).await;
+    let server = Server::start(vec![]).await;
+    let version = fixture.bind_goal().await;
+    let tasks = github_authority::publisher(&fixture, &server).await;
+    let input = garde::Unvalidated::new(prepared(case, version.clone()).await)
+        .validate()
+        .expect("bounded publication");
+    script(&server);
+    tasks
+        .publish_effect(case.run(), &input)
+        .await
+        .expect("native publication");
+    push_settled_head(&server, OLD, PUBLISHED, conclusion);
+    let task = id(&version.durable_task_id);
+    let report = DurableTaskReport {
+        durable_task: version,
+        disposition: DurableTaskDisposition::Blocked,
+        decision_call_id: None,
+        checkpoint_id: None,
+        covered_input_sequence: 0,
+        effect_watermark: 1,
+    };
+    assert_eq!(
+        completed(case, &tasks, report).await,
+        DurableTaskState::Blocked
+    );
+    let (continuations, cont_gen, live_waits, _, _) = counts(case, &task).await;
+    assert_eq!(
+        (continuations, cont_gen, live_waits),
+        (0, 0, 0),
+        "conclusion={conclusion}: no continuation staged and no live wait armed"
+    );
+    server.finish().await;
+    fixture.model.finish().await.expect("model cleanup");
+}
+
+fn push_settled_head(server: &Server, base: &str, head: &str, conclusion: &str) {
+    let repository = serde_json::json!({"id":101,"full_name":"example/linkwarden"});
+    server.push(serde_json::json!({
+        "fixture_request":{"method":"GET","path":"/repos/example/linkwarden/pulls/101"},
+        "response":{"number":101,"state":"open","merged":false,
+            "head":{"sha":head,"ref":"repair","repo":repository},
+            "base":{"sha":base,"ref":"main","repo":repository}}
+    }));
+    let runs = serde_json::json!([{"id":100,"name":"test","app":{"slug":"github-actions"},
+        "head_sha":head,"status":"completed","conclusion":conclusion}]);
+    server.push(serde_json::json!({
+        "fixture_request":{"method":"GET",
+            "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "response":{"total_count":1,"check_runs":runs}
+    }));
+}

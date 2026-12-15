@@ -58,12 +58,18 @@ describe("BASE origin selection", () => {
     expect(mod.BASE).toBe("/backend"); // happy-dom defines window
   });
 
-  it("targets the absolute API origin on the server (window undefined)", async () => {
+  it("targets the absolute API origin on the server (window undefined) and runs inside a server span", async () => {
     vi.resetModules();
     vi.stubGlobal("window", undefined);
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     const mod = await import("./client");
     expect(mod.BASE).toBe(mod.API_ORIGIN);
     expect(mod.BASE).not.toBe("/backend");
+    await mod.request("/v1/models?limit=10", {}, "tok");
+    await mod.request("/v1/models", {}, "tok");
+    expect(sentTraceparent(0)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect(sentTraceparent(1)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
   });
 });
 
@@ -267,14 +273,59 @@ describe("test_library_trace_and_stage_schema — traceparent propagation", () =
     expect(first).not.toBe(second);
   });
 
-  it("lets an explicit caller traceparent win", async () => {
+  it("preserves caller headers across record, Headers, and tuple formats without numeric keys and links server child spans", async () => {
     const spy = fetchMock;
-    spy.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
+    spy.mockImplementation(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
 
     const explicit = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01";
-    await request("/v1/models", { headers: { traceparent: explicit } }, "tok");
+    await request("/v1/models", { headers: { traceparent: explicit, "If-Match": '"etag-1"' } }, "tok");
+    await request("/v1/models", { headers: new Headers({ traceparent: explicit, "If-Match": '"etag-2"', "Content-Type": "text/plain" }) }, "tok");
+    await request("/v1/models", { headers: [["traceparent", explicit], ["If-Match", '"etag-3"']] }, "tok");
+    await request("/v1/models", { headers: { "X-Other": "1", Authorization: "Bearer spoof" } }, "tok");
 
-    // A caller continuing an existing trace knows better than the default.
     expect(sentTraceparent(0)).toBe(explicit);
+    expect(sentTraceparent(1)).toBe(explicit);
+    expect(sentTraceparent(2)).toBe(explicit);
+    expect(sentTraceparent(3)).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    const h0 = fetchMock.mock.calls[0]?.[1]?.headers as Record<string, string>;
+    const h1 = fetchMock.mock.calls[1]?.[1]?.headers as Record<string, string>;
+    const h2 = fetchMock.mock.calls[2]?.[1]?.headers as Record<string, string>;
+    const h3 = fetchMock.mock.calls[3]?.[1]?.headers as Record<string, string>;
+    expect(h0["If-Match"]).toBe('"etag-1"');
+    expect(h1["if-match"] ?? h1["If-Match"]).toBe('"etag-2"');
+    expect(h1["content-type"] ?? h1["Content-Type"]).toBe("text/plain");
+    expect(h2["If-Match"]).toBe('"etag-3"');
+    expect(h2["0"]).toBeUndefined();
+    expect(h3["X-Other"]).toBe("1");
+    expect(h3.Authorization).toBe("Bearer tok");
+
+    // Server-side (`window === undefined`): `afd.http.request` creates a child span
+    // sharing the parent's `traceId` with a fresh child `spanId` (never overwritten by parent).
+    const savedWindow = globalThis.window;
+    Object.defineProperty(globalThis, "window", { value: undefined, configurable: true });
+    try {
+      await request("/v1/models", { headers: { traceparent: explicit, "If-Match": '"srv"' } }, "tok");
+      const childTp = sentTraceparent(4);
+      expect(childTp).toMatch(/^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/);
+      expect(childTp).not.toBe(explicit);
+      const h4 = fetchMock.mock.calls[4]?.[1]?.headers as Record<string, string>;
+      expect(h4["If-Match"]).toBe('"srv"');
+    } finally {
+      Object.defineProperty(globalThis, "window", { value: savedWindow, configurable: true });
+    }
+  });
+
+  it("templatizes concrete UUIDs and resource names before exporting OTLP http.route attributes", async () => {
+    const { templatizeApiRoute } = await import("./client");
+    expect(
+      templatizeApiRoute("/v1/workspaces/01900000-0000-7000-8000-00000000beef/secrets/stripe-live-key?raw=1"),
+    ).toBe("/v1/workspaces/{id}/secrets/{param}");
+    expect(
+      templatizeApiRoute("/v1/workspaces/ws_1/fleets/fl_2/memories/secret-mem-key"),
+    ).toBe("/v1/workspaces/{param}/fleets/{param}/memories/{param}");
+    expect(
+      templatizeApiRoute("/v1/workspaces/ws_1/connectors/jira/connect"),
+    ).toBe("/v1/workspaces/{param}/connectors/{param}/connect");
+    expect(templatizeApiRoute("/v1/models/default")).toBe("/v1/models/default");
   });
 });

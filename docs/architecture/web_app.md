@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
-product_version: 0.99.0
+verified: 2026-12-15
+product_version: 0.125.0
 executable: false
 ---
 
@@ -14,7 +14,10 @@ executable: false
 ## What it is
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
-The server keeps backend tokens out of browser state.
+Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
+Canonical dashboard origins call nine declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
+
+All dashboard components stay free of bearer tokens, enforced by `app-client-credential.yml`.
 Each fleet has one conversation, which starts when you send your first message on **New fleet**.
 
 | Fact | Value | Where |
@@ -36,15 +39,18 @@ Each fleet has one conversation, which starts when you send your first message o
                            │  props: plain data only
 ┌──────────────────────────▼───── CLIENT (leaves) ───┐
 │  RecentFleetList · SecretsList · menus · composer  │  ← useTransition, useOptimistic,
-│  cookie-only /live transport; no bearer, no key    │     subscriptions
+│  no tokens in UI; direct CORS via lib/auth/ only   │     subscriptions
 └────────────────────────────────────────────────────┘
 ```
 
 ## Why it exists
 
-Any script on a page can read a token that the app puts in browser code.
-The dashboard makes backend calls on the server or through handlers on the dashboard's own origin.
-Keeping client components small reduces the JavaScript the browser downloads and lets the page frame appear while data loads.
+Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKeeper` and `lib/auth/browser-api.ts`.
+`agentsfleetd` enables strict single-origin CORS with no cookies on only nine browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
+
+This design removes the extra Next.js server hop for interactive mutations and steers.
+Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
+Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...`.
 
 ## How it behaves
 

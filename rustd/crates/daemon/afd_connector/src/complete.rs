@@ -18,6 +18,7 @@
 use af_core::id::Uuid7;
 use jiff::Timestamp;
 use serde_json::Value;
+use tracing::Instrument as _;
 
 use crate::connect::{Connectors, Spent};
 use crate::error::{self, Result};
@@ -86,6 +87,7 @@ impl Connectors {
         else {
             return Ok(Landed::NotConfigured);
         };
+        let provider = finishing.provider.id();
         let endpoint = token_endpoint(finishing.provider, finishing.location);
         let exchanged = self
             .exchange
@@ -97,8 +99,9 @@ impl Connectors {
                 finishing.redirect_uri,
                 &finishing.spent.nonce,
             )
+            .instrument(tracing::info_span!("oauth.exchange", provider))
             .await?;
-        let (mut grant, pending_webhook) = self
+        let (grant, pending_webhook) = self
             .read(
                 finishing.provider,
                 &exchanged,
@@ -107,51 +110,62 @@ impl Connectors {
                 finishing.api_base_url,
                 now,
             )
+            .instrument(tracing::info_span!("oauth.discover", provider))
             .await?;
         let workspace = finishing.spent.workspace();
         let subject = Some(finishing.spent.authenticated_subject.as_str());
         self.grants
             .land_for(workspace, finishing.provider, &grant, now, subject)
+            .instrument(tracing::info_span!("vault.land", provider))
             .await?;
         if let Some(pending) = pending_webhook {
-            self.finish_pending_webhook(
-                finishing.spent,
-                finishing.provider,
-                &mut grant,
-                pending,
-                now,
-            )
-            .await?;
+            let connectors = self.clone();
+            let workspace = workspace.clone();
+            let span = tracing::info_span!("webhook.register", provider);
+            let provider = finishing.provider;
+            self.webhook_tasks.spawn(
+                async move {
+                    connectors
+                        .finish_pending_webhook(&workspace, provider, pending)
+                        .await;
+                }
+                .instrument(span),
+            );
         }
         Ok(Landed::Connected)
     }
 
     async fn finish_pending_webhook(
         &self,
-        spent: &Spent,
+        workspace: &Uuid7,
         provider: Provider,
-        grant: &mut Grant,
         pending: crate::complete_oauth::PendingWebhook,
-        now: Timestamp,
-    ) -> Result<()> {
-        if let Some(webhook_id) = self.register_pending_webhook(pending).await
-            && let Some(install) = grant.install.as_mut()
+    ) {
+        let Some(webhook_id) = self.register_pending_webhook(&pending).await else {
+            return;
+        };
+        let account_id = pending.external_account_id();
+        let provider_id = provider.id();
+        match self
+            .grants
+            .set_install_webhook_id(workspace, provider, account_id, &webhook_id)
+            .await
         {
-            install.metadata.insert(
-                crate::webhook_reg::HANDLE_WEBHOOK_ID.into(),
-                webhook_id.into(),
-            );
-            self.grants
-                .land_for(
-                    spent.workspace(),
-                    provider,
-                    grant,
-                    now,
-                    Some(&spent.authenticated_subject),
-                )
-                .await?;
+            Ok(0) => {
+                let event = "connector_webhook_id_orphaned";
+                tracing::warn!(provider = provider_id, event);
+                self.cleanup_orphaned_webhook(&pending, &webhook_id).await;
+            }
+            Ok(_) => {
+                let event = "connector_webhook_registered";
+                tracing::info!(provider = provider_id, event);
+            }
+            Err(fault) => {
+                let code = fault.code();
+                let event = "connector_webhook_id_persist_failed";
+                tracing::warn!(provider = provider_id, error_code = %code, event);
+            }
         }
-        Ok(())
     }
 
     /// The provider's answer, as the handle this daemon will seal, plus any
@@ -238,6 +252,13 @@ impl Connectors {
             }
         }
     }
+
+    /// Closes background webhook tracking and waits for in-flight registrations
+    /// to finish during graceful daemon shutdown.
+    pub async fn shutdown_webhooks(&self) {
+        self.webhook_tasks.close();
+        self.webhook_tasks.wait().await;
+    }
 }
 
 /// Where this provider's code is redeemable.
@@ -254,43 +275,5 @@ fn token_endpoint(provider: Provider, location: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::token_endpoint;
-    use crate::provider::Provider;
-
-    /// Zoho's endpoint follows the callback's data centre; nobody else's does.
-    ///
-    /// The load-bearing half is the second assertion: a code issued in Europe
-    /// and redeemed at the US accounts server fails `invalid_grant`, and the
-    /// person sees a connect that simply does not work in one region.
-    #[test]
-    fn only_zoho_redeems_at_a_per_callback_endpoint() {
-        assert_eq!(
-            token_endpoint(Provider::Zoho, Some("eu")),
-            "https://accounts.zoho.eu/oauth/v2/token",
-        );
-        assert_eq!(
-            token_endpoint(Provider::Zoho, None),
-            "https://accounts.zoho.com/oauth/v2/token",
-        );
-
-        for provider in [Provider::Slack, Provider::Jira, Provider::Linear] {
-            assert_eq!(
-                token_endpoint(provider, Some("eu")),
-                token_endpoint(provider, None),
-                "`{provider}` has one token endpoint",
-            );
-        }
-    }
-
-    /// Every provider resolves to an endpoint that is a URL.
-    #[test]
-    fn every_provider_redeems_somewhere() {
-        for provider in Provider::ALL.iter().copied() {
-            assert!(
-                token_endpoint(provider, None).starts_with("https://"),
-                "`{provider}` redeems nowhere",
-            );
-        }
-    }
-}
+#[path = "complete_tests.rs"]
+mod tests;

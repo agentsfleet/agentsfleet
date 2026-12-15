@@ -26,6 +26,12 @@ pub const UPSERT_INSTALL: &str = include_str!("sql/upsert_install.sql");
 /// metadata JSON object, the binds both install statements share.
 pub const CLAIM_INSTALL: &str = include_str!("sql/claim_install.sql");
 
+/// Stores the vendor-returned webhook identifier into an install row's public
+/// metadata without re-sealing the workspace's vaulted grant.
+///
+/// `$1` workspace · `$2` provider · `$3` webhook id · `$4` external account id.
+pub const SET_INSTALL_WEBHOOK_ID: &str = include_str!("sql/set_install_webhook_id.sql");
+
 /// Lists every provider installation owned by one workspace with its public
 /// metadata.
 ///

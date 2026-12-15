@@ -6,11 +6,11 @@ import { sampleMcpServer } from "../e2e/fixtures/mcp-browser-actions";
 export const server = sampleMcpServer;
 export const workspace = "review-workspace";
 export const notion: ConnectorCatalogEntry = {id: "notion-mcp", archetype: "oauth2", display_name: "Notion", connected: false, configured: true, label: null};
-const actionMocks = vi.hoisted(() => ({refresh: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn(), probe: vi.fn(), connect: vi.fn(), disconnect: vi.fn()}));
+const actionMocks = vi.hoisted(() => ({refresh: vi.fn(), add: vi.fn(), edit: vi.fn(), remove: vi.fn(), probe: vi.fn(), disconnect: vi.fn()}));
 export const actions = actionMocks;
 vi.mock("next/navigation", () => ({useRouter: () => ({refresh: actions.refresh})}));
 vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/mcp-actions", () => ({addMcpServer: actions.add, editMcpServer: actions.edit, removeMcpServer: actions.remove, testMcpServer: actions.probe}));
-vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({startConnectAction: actions.connect, disconnectConnectorAction: actions.disconnect}));
+vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () => ({disconnectConnectorAction: actions.disconnect}));
 beforeEach(() => {
   vi.resetAllMocks();
   actions.add.mockResolvedValue({ok: true, data: server});

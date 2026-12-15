@@ -198,10 +198,10 @@ impl PreparedReport {
     /// was delivered while no wait was armed, so this read stands in for that
     /// delivery and wakes the task once the head's checks settle.
     async fn recheck(&self, generation: u64) {
-        let (Some(github), Some(reader), Some((_saved, target))) = (
+        let (Some(github), Some(reader), Some(target)) = (
             self.tasks.dependencies.github.as_ref(),
             self.reader.clone(),
-            self.open_at_head(),
+            self.target.as_ref(),
         ) else {
             return;
         };

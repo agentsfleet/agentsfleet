@@ -2,6 +2,14 @@
 // environment overrides. Keeps every proxy and upstream fetch bounded without
 // forcing a redeploy when an operator tunes hosting timeouts.
 
+import {
+  DEFAULT_APPROVAL_READ_TIMEOUT_MS,
+  DEFAULT_PROXY_READ_TIMEOUT_MS,
+  DEFAULT_PROXY_WRITE_TIMEOUT_MS,
+  DEFAULT_STREAM_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_STREAM_ROTATION_MS,
+} from "./timeout-defaults";
+
 export interface ApiTimeouts {
   readonly streamHandshakeMs: number;
   readonly streamRotationMs: number;
@@ -10,14 +18,16 @@ export interface ApiTimeouts {
   readonly proxyWriteMs: number;
 }
 
-export const DEFAULT_STREAM_HANDSHAKE_TIMEOUT_MS = 30_000;
-export const DEFAULT_STREAM_ROTATION_MS = 240_000;
-export const DEFAULT_APPROVAL_READ_TIMEOUT_MS = 10_000;
-export const DEFAULT_PROXY_READ_TIMEOUT_MS = 30_000;
-export const DEFAULT_PROXY_WRITE_TIMEOUT_MS = 60_000;
-
 // Node timers and AbortSignal.timeout clamp or throw past signed 32-bit ms.
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+export {
+  DEFAULT_APPROVAL_READ_TIMEOUT_MS,
+  DEFAULT_PROXY_READ_TIMEOUT_MS,
+  DEFAULT_PROXY_WRITE_TIMEOUT_MS,
+  DEFAULT_STREAM_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_STREAM_ROTATION_MS,
+};
 
 export function resolveApiTimeouts(env: Record<string, string | undefined>): ApiTimeouts {
   return Object.freeze({

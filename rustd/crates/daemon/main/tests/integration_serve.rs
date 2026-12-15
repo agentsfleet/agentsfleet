@@ -152,6 +152,7 @@ fn assert_supervises_every_task(supervisor: &Supervisor) {
             agentsfleetd::inventory::TIMER_DISPATCHER,
             agentsfleetd::inventory::CHECKPOINT_MAINTENANCE,
             agentsfleetd::inventory::MEMORY_INGEST,
+            agentsfleetd::inventory::CONNECTOR_WEBHOOK_DRAIN,
             "runner_stream_scheduler",
             "runner_stream_listener",
             agentsfleetd::serve::ACCEPT_LOOP,

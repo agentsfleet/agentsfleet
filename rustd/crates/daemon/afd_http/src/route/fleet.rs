@@ -110,7 +110,12 @@ impl FleetRoute {
     /// The route's guard, class, template and scope rungs, as one table row.
     #[must_use]
     pub const fn meta(self) -> RouteMeta {
-        RouteMeta::new(Guard::Bearer, self.class(), self.template(), self.scopes())
+        let meta = RouteMeta::new(Guard::Bearer, self.class(), self.template(), self.scopes());
+        if matches!(self, Self::Messages | Self::Memory) {
+            meta.with_browser_cors()
+        } else {
+            meta
+        }
     }
 
     /// The turn tail streams; everything else answers once. Exhaustive

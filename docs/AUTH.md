@@ -591,11 +591,20 @@ That reference also states the browser checks and their compatibility limits.
 
 ## Flow 2: UI (browser dashboard)
 
-> The dashboard uses one customized session token, resolved server-side through `credential()` with no template argument.
-> Reads run in Server Components, mutations in Server Actions, and live proxies resolve the same credential.
+> The dashboard uses one customized Clerk session token with no template argument.
+> Server Components, Server Actions, and live Server-Sent Events (SSE) routes resolve it server-side through `credential()`.
 > [Web app architecture](architecture/web_app.md) owns the dashboard boundary.
 
-On mount, focus and reconnect, `AuthSessionKeeper` checks the active session's expiry. While the page is visible, it requests renewal 15 seconds before expiry. When expiry is unavailable, it renews on a 45-second cadence. The keeper and account setup share an in-flight renewal for the same session. Account setup can request fresh claims immediately after signup. The browser SDK refreshes the `__session` cookie without exposing token bytes to the dashboard.
+Canonical dashboard origins (`app-dev.agentsfleet.net`, `app.agentsfleet.net`) send selected interactive writes directly to `agentsfleetd` over Cross-Origin Resource Sharing (CORS).
+All browser bearer access stays inside `lib/auth/browser-api.ts`, while `app-client-credential.yml` blocks `getToken()` and `Authorization: Bearer` in components.
+Non-canonical origins (`localhost`, preview URLs) fall back synchronously to same-origin Server Actions and `/live/v1/...`.
+
+On mount, focus and reconnect, `AuthSessionKeeper` checks the active session's expiry.
+While the page is visible, it requests renewal 15 seconds before expiry, or every 45 seconds when expiry is absent.
+The keeper and account setup share one in-flight renewal, and account setup can request fresh claims right after signup.
+
+`AuthSessionKeeper` is the sole root-mounted owner that registers Clerk's `session.getToken` reader with `lib/auth/browser-token-source.ts`.
+`lib/auth/browser-api.ts` sends short-lived (~60 s) Clerk session JWTs directly to nine browser-declared `RouteMeta.browser_cors` routes without exposing tokens to components.
 
 The root layout (`ui/packages/app/app/layout.tsx`) keeps `ClerkProvider` and
 `AuthSessionKeeper`. `ShellFrame` owns persistent markup on the server.
@@ -724,7 +733,13 @@ sequenceDiagram
     Note over Browser,API: For the lifetime of the connection<br/>Next pipes server-sent events from API to Browser
 ```
 
-The browser never holds the bearer in this flow. It only ever exists between Next and the Rust backend.
+The browser never holds the bearer in this SSE streaming flow; it only exists between Next.js and the Rust backend.
+
+For interactive writes on canonical origins, `lib/auth/browser-api.ts` sends the short-lived Clerk JWT directly as `Authorization: Bearer` over CORS.
+`afd_api/src/router/cors.rs` allows only `Dashboard::origin()`, omits `Access-Control-Allow-Credentials`, and emits `Vary: Origin`.
+
+Only nine `RouteMeta.browser_cors` routes opt in: `TenantRoute::ApiKey`, `WorkspaceRoute::{Secret,Approval,ApprovalResolve}`, `FleetRoute::{Messages,Memory}`, and `ConnectorRoute::{Status,McpServer,McpServerProbe}`.
+Server-only tenant routes (such as billing, connect, and callback) and `/healthz`, `/v1/admin/*`, `/v1/runners/*`, and webhooks emit no CORS headers.
 
 > **Cookie clarification:** `clerkMiddleware` in `proxy.ts` is what makes the Route Handler's `auth()` call work. It runs on every request to Next.js and reads the `__session` cookie, which exists on the dashboard's app domain because the Clerk SDK in the browser writes it there after sign-in. The middleware verifies the cookie's token, decodes `sub`, and gates the page render. For the bearer sent to `agentsfleetd`, `credential()` then calls `getToken()` for that session. The cookie is the input; the bearer is the output.
 
@@ -1142,12 +1157,13 @@ Cookie handling stays inside Clerk and Next.js. The Rust backend is a stateless 
 
 ## Security model: who can mint Token B and where the secrets live
 
-Three paths mint a token `agentsfleetd` accepts, with different authorization surfaces:
+Four paths mint a token `agentsfleetd` accepts, with different authorization surfaces:
 
 | Mint path | Caller | Authorization | Used by |
 |---|---|---|---|
 | Clerk OAuth 2.0 public client (`PKCE` / `RFC 8628`) | `agentsfleet` CLI + `/oauth/{consent,device}` facade | User consent in Clerk + PKCE verifier or device code | Standard OAuth 2.0 `id_token` (`aud == [identity] client_id`) + rotating `refresh_token`, accepted directly on tenant routes via JWKS |
-| Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: every dashboard read, write and stream |
+| Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: server-side rendering (SSR) reads, OAuth routes, SSE streams, and non-canonical fallback mutations |
+| Centralized Browser Auth Boundary (`lib/auth/browser-api.ts`) | Root-mounted `AuthSessionKeeper` (`lib/auth/client.ts`) | Active Clerk browser session (~60 s JWT, no secret key) | Direct canonical-origin browser → `agentsfleetd` calls on nine `RouteMeta.browser_cors` routes (`Authorization: Bearer`, no cookies) |
 | Backend admin API | Trusted servers / Continuous Integration (CI) | `CLERK_SECRET_KEY` only | e2e fixture mint, admin tooling |
 
 **Browser-path mints don't touch the secret key**. The publishable key (`pk_test_…` / `pk_live_…`) IS sent, but it's an instance identifier, not a credential. It says "talk to Clerk instance X".
@@ -1239,9 +1255,9 @@ Clerk's session-token claim customization ends the split. The session token now
 carries `aud`, `metadata.tenant_id`, and a `scopes` claim, so one JWT satisfies
 `clerkMiddleware()` and the audience check together.
 
-The dashboard mints it with server-side `credential()` and no template argument.
-Server Components, Server Actions and authenticated `/live/*` handlers attach it
-to backend calls.
+Server-side `credential()` mints it for SSR reads, SSE streams, OAuth routes, and non-canonical fallbacks.
+On canonical origins, `lib/auth/client.ts` and `lib/auth/browser-api.ts` send it directly to nine `RouteMeta.browser_cors` routes.
+`.ast-grep/rules/app/app-client-credential.yml` keeps all components and other modules barred from reading or storing tokens.
 
 Workspace requests carry the browser's same-origin cookie to the narrow
 workspace proxy; the proxy resolves the backend bearer on the server. The

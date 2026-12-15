@@ -27,15 +27,6 @@ pub(in crate::durable_task) fn is_failing_conclusion(conclusion: Option<&str>) -
 }
 
 impl Snapshot {
-    /// Whether the bound head shows check runs and every one has finished,
-    /// whatever its conclusion: the moment a waiting task wakes.
-    pub(in crate::durable_task) fn checks_finished(&self, target: &BoundPr) -> bool {
-        self.open
-            && self.head == target.head
-            && !self.checks.is_empty()
-            && self.checks.iter().all(|check| check.status == "completed")
-    }
-
     /// Whether the bound head's wait has settled: either at least one completed check
     /// failed (immediate wake) or every tracked check on the head has completed (`M266_001` §4).
     pub(in crate::durable_task) fn wait_settled(&self, target: &BoundPr) -> bool {
@@ -48,22 +39,6 @@ impl Snapshot {
             .any(|c| c.status == "completed" && is_failing_conclusion(c.conclusion.as_deref()));
         let all_completed = self.checks.iter().all(|c| c.status == "completed");
         any_failed || all_completed
-    }
-
-    /// Whether a check on the bound head finished after `saved` was read: one
-    /// `saved` lacked or showed unfinished. Its delivery came while no wait was
-    /// armed, and a delivery wakes on any finished check, so this read does too.
-    #[cfg(test)]
-    pub(in crate::durable_task) fn finished_since(&self, saved: &Self, target: &BoundPr) -> bool {
-        self.open
-            && self.head == target.head
-            && self.checks.iter().any(|check| {
-                check.status == "completed"
-                    && !saved
-                        .checks
-                        .iter()
-                        .any(|before| before.id == check.id && before.status == "completed")
-            })
     }
 }
 

@@ -61,7 +61,7 @@ pub use self::verb::Verb;
 pub use self::webhook::WebhookRoute;
 pub use self::workspace::WorkspaceRoute;
 
-/// The five facts every route declares once.
+/// The six facts every route declares once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RouteMeta {
     /// What must be presented before a handler runs.
@@ -77,6 +77,9 @@ pub struct RouteMeta {
     pub scopes: Scopes,
     /// Which object in the path must belong to the caller before a handler runs.
     pub ownership: Ownership,
+    /// Whether the dashboard calls this tenant route directly from the browser
+    /// over Cross-Origin Resource Sharing (CORS) (`AUTH-CORS`).
+    pub browser_cors: bool,
 }
 
 impl RouteMeta {
@@ -94,7 +97,15 @@ impl RouteMeta {
             template,
             scopes,
             ownership: Ownership::of(template),
+            browser_cors: false,
         }
+    }
+
+    /// Marks this route as directly callable from the configured dashboard origin.
+    #[must_use]
+    pub const fn with_browser_cors(mut self) -> Self {
+        self.browser_cors = true;
+        self
     }
 }
 

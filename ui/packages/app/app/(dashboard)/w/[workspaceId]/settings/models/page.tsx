@@ -55,14 +55,17 @@ export async function ModelsRegistryData({ workspaceId }: { workspaceId: string 
   // offers retry.
   let page = null;
   let error: LibraryError | null = null;
-  try {
-    page = await listTenantModelEntriesCached(token);
-  } catch (cause) {
-    error = libraryErrorFromCause(cause);
-  }
-  // Reuse the shell's per-request read for display labels only. Every write
-  // uses the workspace persisted on the model, regardless of these labels.
-  const list = await dashboardWorkspaces(token);
+  const [entriesResult, list] = await Promise.all([
+    listTenantModelEntriesCached(token).then(
+      (value) => ({ ok: true as const, value }),
+      (cause: unknown) => ({ ok: false as const, cause }),
+    ),
+    // Reuse the shell's per-request read for display labels only. Every write
+    // uses the workspace persisted on the model, regardless of these labels.
+    dashboardWorkspaces(token),
+  ]);
+  if (entriesResult.ok) page = entriesResult.value;
+  else error = libraryErrorFromCause(entriesResult.cause);
   if (list.kind === "rejected") return <RejectedSession sessionId={list.sessionId} />;
   const workspaces = list.items?.map(({id, name}) => ({id, name})) ?? [];
 

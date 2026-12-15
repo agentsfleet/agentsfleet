@@ -84,17 +84,26 @@ fn refusal<T>(result: Result<T>) -> Option<DurableTaskRefusal> {
 }
 
 #[test]
-fn checks_finish_when_every_run_on_the_open_head_completed_whatever_its_conclusion() {
+fn wait_settles_on_all_completed_or_any_failed_check_on_open_bound_head() {
     let target = target();
-    let finished = snapshot(
+    let all_done = snapshot(
+        true,
+        HEAD,
+        vec![
+            check(1, "github-actions", "completed", Some("success")),
+            check(2, "vercel", "completed", Some("success")),
+        ],
+    );
+    let fail_fast = snapshot(
         true,
         HEAD,
         vec![
             check(1, "github-actions", "completed", Some("failure")),
-            check(2, "vercel", "completed", Some("success")),
+            check(2, "greptile-apps", "in_progress", None),
         ],
     );
-    assert!(finished.checks_finished(&target));
+    assert!(all_done.wait_settled(&target));
+    assert!(fail_fast.wait_settled(&target));
 
     for waiting in [
         snapshot(
@@ -105,59 +114,15 @@ fn checks_finish_when_every_run_on_the_open_head_completed_whatever_its_conclusi
                 check(2, "greptile-apps", "in_progress", None),
             ],
         ),
-        snapshot(false, HEAD, finished.checks.clone()),
+        snapshot(false, HEAD, all_done.checks.clone()),
         snapshot(
             true,
             "4444444444444444444444444444444444444444",
-            finished.checks,
+            all_done.checks,
         ),
         snapshot(true, HEAD, Vec::new()),
     ] {
-        assert!(!waiting.checks_finished(&target), "{waiting:?}");
-    }
-}
-
-#[test]
-fn a_check_that_finished_since_the_saved_read_wakes_whatever_still_runs() {
-    let target = target();
-    let saved = snapshot(
-        true,
-        HEAD,
-        vec![
-            check(1, "github-actions", "in_progress", None),
-            check(2, "vercel", "in_progress", None),
-            check(3, "greptile-apps", "completed", Some("success")),
-        ],
-    );
-    let vercel_done = snapshot(
-        true,
-        HEAD,
-        vec![
-            check(1, "github-actions", "in_progress", None),
-            check(2, "vercel", "completed", Some("success")),
-            check(3, "greptile-apps", "completed", Some("success")),
-        ],
-    );
-    assert!(vercel_done.finished_since(&saved, &target));
-    let mut arrived = saved.clone();
-    arrived
-        .checks
-        .push(check(4, "github-actions", "completed", Some("failure")));
-    assert!(
-        arrived.finished_since(&saved, &target),
-        "a new run that already finished"
-    );
-
-    for unchanged in [
-        saved.clone(),
-        snapshot(false, HEAD, vercel_done.checks.clone()),
-        snapshot(
-            true,
-            "4444444444444444444444444444444444444444",
-            vercel_done.checks,
-        ),
-    ] {
-        assert!(!unchanged.finished_since(&saved, &target), "{unchanged:?}");
+        assert!(!waiting.wait_settled(&target), "{waiting:?}");
     }
 }
 

@@ -1,10 +1,12 @@
 "use client";
 
-import { ServiceMark, Button } from "@agentsfleet/design-system";
+import { ServiceMark, Button, Spinner } from "@agentsfleet/design-system";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useState } from "react";
 import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
-import { startConnectAction } from "../connector-actions";
+
+const PAGE_SHOW_EVENT = "pageshow";
+const REDIRECTING_LABEL = "Redirecting…";
 
 export function HostedMcpConnection({workspace, entry}: {workspace: string; entry: ConnectorCatalogEntry}) {
   const router = useRouter();
@@ -21,20 +23,27 @@ export function HostedMcpConnection({workspace, entry}: {workspace: string; entr
 }
 
 export function HostedSignIn({workspace, provider, label}: {workspace: string; provider: string; label: string}) {
-  const [error, setError] = useState("");
-  const [pending, start] = useTransition();
+  const [pending, setPending] = useState(false);
+  useEffect(() => {
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(false);
+    };
+    const recoverFocus = () => setPending(false);
+    window.addEventListener(PAGE_SHOW_EVENT, restore);
+    window.addEventListener("focus", recoverFocus);
+    return () => {
+      window.removeEventListener(PAGE_SHOW_EVENT, restore);
+      window.removeEventListener("focus", recoverFocus);
+    };
+  }, []);
   function connect() {
-    setError("");
-    start(async () => {
-      try {
-        const result = await startConnectAction(provider, workspace);
-        if (result.ok) window.location.assign(result.data.install_url);
-        else setError("Sign-in could not start. Try again.");
-      } catch {setError("Connection request interrupted. Try again.");}
-    });
+    setPending(true);
+    window.location.assign(`/api/connectors/${encodeURIComponent(provider)}/start?workspace_id=${encodeURIComponent(workspace)}`);
   }
-  return <>
-    <Button type="button" variant="outline" disabled={pending} onClick={connect}>{label}</Button>
-    {error && <p role="alert" className="basis-full text-label text-destructive">{error}</p>}
-  </>;
+  return (
+    <Button type="button" variant="outline" disabled={pending} aria-busy={pending || undefined} onClick={connect}>
+      {pending ? <Spinner size="sm" aria-hidden="true" /> : null}
+      {pending ? REDIRECTING_LABEL : label}
+    </Button>
+  );
 }

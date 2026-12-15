@@ -174,3 +174,90 @@ async fn test_a_parameterised_route_reports_its_template() {
         "the secret's name reached the span: {route}"
     );
 }
+
+#[derive(Clone, Debug, Default)]
+struct RecordingExporter(std::sync::Arc<std::sync::Mutex<Vec<opentelemetry_sdk::trace::SpanData>>>);
+
+impl opentelemetry_sdk::trace::SpanExporter for RecordingExporter {
+    fn export(
+        &self,
+        batch: Vec<opentelemetry_sdk::trace::SpanData>,
+    ) -> impl Future<Output = opentelemetry_sdk::error::OTelSdkResult> + Send {
+        self.0.lock().expect("lock").extend(batch);
+        std::future::ready(Ok(()))
+    }
+}
+
+fn reloaded_otel_provider() -> (
+    RecordingExporter,
+    opentelemetry_sdk::trace::SdkTracerProvider,
+    tracing::subscriber::DefaultGuard,
+) {
+    use opentelemetry::trace::TracerProvider as _;
+    use tracing_subscriber::layer::SubscriberExt as _;
+    use tracing_subscriber::reload;
+
+    let exported = RecordingExporter::default();
+    let provider = opentelemetry_sdk::trace::SdkTracerProvider::builder()
+        .with_simple_exporter(exported.clone())
+        .build();
+    let otel_layer = tracing_opentelemetry::layer().with_tracer(provider.tracer("test"));
+    let (reloaded, _handle) = reload::Layer::new(otel_layer);
+    let subscriber = tracing_subscriber::Registry::default().with(reloaded);
+    let guard = tracing::subscriber::set_default(subscriber);
+    (exported, provider, guard)
+}
+
+fn healthz_with_traceparent(traceparent: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::GET)
+        .uri("/healthz")
+        .header("traceparent", traceparent)
+        .body(Body::empty())
+        .expect("healthz request")
+}
+
+/// Incoming W3C `traceparent` links the exported server span even when
+/// `OpenTelemetryLayer` sits inside `tracing_subscriber::reload::Layer`
+/// (production daemon wiring), and malformed `traceparent` opens a fresh root.
+#[tokio::test]
+async fn test_traceparent_links_through_reload_layer_and_emits_server_timing() {
+    const TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+    const PARENT_SPAN_ID: &str = "00f067aa0ba902b7";
+
+    let (exported, provider, _guard) = reloaded_otel_provider();
+    let router = Fleet::new().router();
+    let valid = healthz_with_traceparent(&format!("00-{TRACE_ID}-{PARENT_SPAN_ID}-01"));
+    let response = router.clone().oneshot(valid).await.expect("infallible");
+    assert_eq!(response.status(), http::StatusCode::OK);
+    let timing = response
+        .headers()
+        .get("server-timing")
+        .and_then(|v| v.to_str().ok())
+        .expect("Server-Timing header");
+    assert!(timing.starts_with("afd;dur="), "unexpected: {timing}");
+
+    let malformed = healthz_with_traceparent("not-a-valid-traceparent");
+    assert_eq!(
+        router
+            .oneshot(malformed)
+            .await
+            .expect("infallible")
+            .status(),
+        http::StatusCode::OK
+    );
+
+    provider.force_flush().expect("flush spans");
+    let spans = exported.0.lock().expect("lock");
+    let mut http_spans = spans.iter().filter(|s| s.name == "http.server.request");
+    let linked = http_spans.next().expect("linked span");
+    let fallback = http_spans.next().expect("fallback span");
+    assert!(http_spans.next().is_none());
+    assert_eq!(linked.span_context.trace_id().to_string(), TRACE_ID);
+    assert_eq!(linked.parent_span_id.to_string(), PARENT_SPAN_ID);
+    assert_ne!(fallback.span_context.trace_id().to_string(), TRACE_ID);
+    assert_eq!(
+        fallback.parent_span_id,
+        opentelemetry::trace::SpanId::INVALID
+    );
+}

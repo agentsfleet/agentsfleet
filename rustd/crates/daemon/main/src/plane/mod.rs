@@ -102,6 +102,12 @@ impl ServingPlane {
         &self.activity.approvals
     }
 
+    /// The connector plane whose in-flight background webhook registrations drain on shutdown.
+    #[must_use]
+    pub const fn connectors(&self) -> &afd_connector::Connectors {
+        &self.outbound.connectors
+    }
+
     /// Keeps a daemon integration lane's connector calls on its local vendor.
     #[cfg(feature = "test-util")]
     #[must_use]

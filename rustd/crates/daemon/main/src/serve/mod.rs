@@ -310,8 +310,16 @@ async fn start_workers(
             worker.run_with_wake(Some(memory_wake), token)
         });
     }
+    spawn_webhook_drain(supervisor, runtime.plane.connectors().clone());
     report_workers(supervisor, analytics);
     Ok(())
+}
+
+fn spawn_webhook_drain(supervisor: &mut Supervisor, connectors: afd_connector::Connectors) {
+    supervisor.spawn(crate::CONNECTOR_WEBHOOK_DRAIN, async move |token| {
+        token.cancelled().await;
+        connectors.shutdown_webhooks().await;
+    });
 }
 
 /// Reports the serving port, then hands `analytics` to a supervised flush that

@@ -278,12 +278,13 @@ for (const [label, provider] of [["Notion", "notion-mcp"], ["Sentry", "sentry-mc
   test(`${label} starts the workspace provider flow from its MCP row`, async ({page, chatProbe}) => {
     const consent = new URL("/fixture/consent", chatProbe).href;
     await page.route(consent, route => route.fulfill({contentType: "text/plain", body: "Provider consent fixture"}));
-    const action = `/fixture/hosted/${WORKSPACE}/${provider}`;
-    await page.route("**" + action, route => route.fulfill({json: {ok: true, data: {install_url: consent}}}));
+    const startUrl = `/api/connectors/${provider}/start?workspace_id=${WORKSPACE}`;
+    await page.route(`**/api/connectors/${provider}/start*`, route =>
+      route.fulfill({status: 302, headers: {location: consent}}));
     await page.goto(chatProbe + path + "&hosted=available&hostedTransport");
     const row = page.getByRole("listitem", {name: label, exact: true});
     await expect(row.getByRole("switch")).toHaveCount(0);
-    const request = page.waitForRequest(req => req.url().endsWith(action) && req.method() === "POST");
+    const request = page.waitForRequest(req => req.url().endsWith(startUrl) && req.method() === "GET");
     await row.getByRole("button", {name: `Sign in to ${label}`}).click();
     await request;
     await expect(page).toHaveURL(consent);

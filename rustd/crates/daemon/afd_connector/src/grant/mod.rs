@@ -180,6 +180,31 @@ impl Grants {
         Ok(())
     }
 
+    /// Persists a vendor webhook identifier into `connector.installs.metadata`
+    /// for the matching workspace, provider, and external account without
+    /// re-sealing the vaulted grant. Returns the updated row count.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while updating the install row.
+    pub(crate) async fn set_install_webhook_id(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+        external_account_id: &str,
+        webhook_id: &str,
+    ) -> Result<u64> {
+        let mut conn = self.database.acquire().await?;
+        let done = sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
+            .bind(workspace)
+            .bind(provider.id())
+            .bind(webhook_id)
+            .bind(external_account_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(query(CONTEXT_INSTALL))?;
+        Ok(done.rows_affected())
+    }
+
     async fn sync_install_in(
         &self,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -270,14 +295,8 @@ impl Grants {
         }
     }
 
-    /// Points this provider account's inbound events at `workspace`.
-    ///
-    /// Takes the caller's transaction rather than acquiring its own, because
-    /// this row and the vaulted grant have to land together — see [`Self::land`]
-    /// on why either ordering alone leaves a state a reader cannot detect.
-    /// Associated rather than a method so the borrow of `self.vault` in `seal`
-    /// does not collide with a `&self` held across this call. `now` mints the
-    /// row's identifier; its stamps are the database clock's.
+    /// Points this provider account's inbound events at `workspace` in the
+    /// caller's transaction so the row and vaulted grant land together.
     async fn route_in(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         workspace: &Uuid7,

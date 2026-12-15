@@ -135,6 +135,7 @@ pub struct Connectors {
     pub(crate) entropy: Entropy,
     /// How long a connect's state verifies and a thread read may take.
     pub(crate) timing: Timing,
+    pub(crate) webhook_tasks: tokio_util::task::TaskTracker,
 }
 
 /// A deployment's connect-flow and thread-read bounds.
@@ -211,6 +212,7 @@ impl Connectors {
             entropy,
             platform_admin: None,
             timing: Timing::default(),
+            webhook_tasks: tokio_util::task::TaskTracker::new(),
         }
     }
 
@@ -355,27 +357,19 @@ impl Connectors {
 
 #[cfg(test)]
 mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
-
+    #![expect(clippy::expect_used, reason = "test asserts invariants")]
+    use super::Spent;
     use af_core::id::Uuid7;
 
-    use super::Spent;
-
-    /// A spent round-trip reaches logs by its workspace, never by the person
-    /// who completed it.
+    /// A spent round-trip reaches logs by its workspace, never by the person who completed it.
     #[test]
     fn a_spent_round_trip_debugs_without_its_subject() {
-        let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f")
-            .expect("a fixture identifier is a canonical UUIDv7");
+        let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("UUIDv7");
         let spent = Spent {
             nonce: String::new(),
             authenticated_subject: "user_who_finished_it".to_owned(),
             workspace,
         };
-
         assert_eq!(
             format!("{spent:?}"),
             r#"Spent { workspace: Uuid7("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f"), .. }"#

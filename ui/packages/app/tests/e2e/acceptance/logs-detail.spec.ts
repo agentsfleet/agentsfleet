@@ -1,5 +1,6 @@
 /** Fleet detail acceptance: an operator can create and inspect a turn. */
 import { expect, test } from "@playwright/test";
+import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 import { clientFor } from "./fixtures/api-client";
 import { signInAs } from "./fixtures/auth";
 import { getDefaultWorkspaceId, seedFleet } from "./fixtures/seed";
@@ -37,7 +38,7 @@ test.describe("fleet detail logs", () => {
     const persisted = page.waitForResponse((response) => {
       const request = response.request();
       return request.method() === "POST"
-        && new URL(response.url()).pathname === `/live/v1/workspaces/${ws}/fleets/${seeded.id}/messages`;
+        && isSteerMessagesPathname(new URL(response.url()).pathname, ws, seeded.id);
     });
     await composer.getByRole("button", { name: /send/i }).click();
     await expect(page.getByLabel("Fleet chat").getByText(message)).toBeVisible();

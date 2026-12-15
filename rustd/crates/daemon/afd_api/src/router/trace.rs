@@ -25,11 +25,18 @@
 //! constant placeholder buys a dimension where every unmatched request looks
 //! like every other.
 
+use std::time::Instant;
+
 use af_observability::semconv;
 use axum::extract::{MatchedPath, Request};
 use axum::middleware::Next;
 use axum::response::Response;
+use http::{HeaderMap, HeaderName, HeaderValue};
+use opentelemetry::propagation::{Extractor, TextMapPropagator as _};
+use opentelemetry::trace::TraceContextExt as _;
+use opentelemetry_sdk::propagation::TraceContextPropagator;
 use tracing::Instrument as _;
+use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 /// The template for a request that matched nothing.
 ///
@@ -38,21 +45,24 @@ use tracing::Instrument as _;
 /// the raw path so that even the unreachable arm cannot leak one.
 const UNMATCHED: &str = "unmatched";
 
-/// Wraps one matched request in a server span.
-///
-/// Public because the property it carries — a template, never a path — is only
-/// PROVABLE against a route that has parameters, and this binary mounts none
-/// yet. A test mounts it over `/v1/workspaces/{workspace_id}` and reads the
-/// span back; without that, every assertion about templates would be satisfied
-/// just as well by emitting the raw path, since for a static route the two
-/// strings are equal. It is also what the daemon mounts.
-///
-/// The names in the macro are string literals because `tracing`'s macros take
-/// field names as SYNTAX, not as values — a constant cannot be substituted
-/// there. [`tracing::Span::record`] does take a value, so the status field
-/// below names its constant directly; the other two are pinned by
-/// `test_span_fields_are_the_semconv_keys` instead, which is the closest a test
-/// can get to the guarantee the compiler gives that one.
+/// Standard W3C `Server-Timing` header exposing daemon processing duration.
+const SERVER_TIMING: HeaderName = HeaderName::from_static("server-timing");
+
+struct HeaderExtractor<'a>(&'a HeaderMap);
+
+impl Extractor for HeaderExtractor<'_> {
+    fn get(&self, key: &str) -> Option<&str> {
+        let value = self.0.get(key)?;
+        value.to_str().ok()
+    }
+
+    fn keys(&self) -> Vec<&str> {
+        self.0.keys().map(HeaderName::as_str).collect()
+    }
+}
+
+/// Wraps one matched request in a server span, linking any valid incoming W3C
+/// `traceparent` parent context and appending `Server-Timing: afd;dur=<ms>`.
 pub async fn record(request: Request, next: Next) -> Response {
     // Read before the request is moved. `MatchedPath` is present because this
     // layer only runs on a matched route; the fallback keeps the read total
@@ -63,27 +73,69 @@ pub async fn record(request: Request, next: Next) -> Response {
         .map_or(UNMATCHED, MatchedPath::as_str)
         .to_owned();
     let method = request.method().to_string();
+    let started = Instant::now();
     let mut observed = af_observability::producers::http::Request::begin(&template, &method);
-
-    let span = tracing::info_span!(
-        "http.server.request",
-        "http.route" = template,
-        "http.request.method" = method,
-        // Declared empty and filled once the handler answers, so the field
-        // belongs to the span from the moment it opens rather than appearing
-        // on it late.
-        "http.response.status_code" = tracing::field::Empty,
-    );
+    let span = open_request_span(&template, &method, request.headers());
 
     // `Instrument` rather than an entered guard: the inner future crosses await
     // points, and a guard held across one attributes another task's work to
     // this span.
-    let response = next.run(request).instrument(span.clone()).await;
+    let mut response = next.run(request).instrument(span.clone()).await;
 
+    let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
+    response.headers_mut().extend(
+        HeaderValue::from_str(&format!("afd;dur={elapsed_ms:.1}"))
+            .ok()
+            .map(|timing| (SERVER_TIMING, timing)),
+    );
     observed.response(response.status().as_u16());
     span.record(
         semconv::ATTR_HTTP_RESPONSE_STATUS_CODE,
         response.status().as_u16(),
     );
     response
+}
+
+/// Opens `http.server.request` with valid incoming W3C `traceparent` attached
+/// synchronously so `OpenTelemetryLayer::on_new_span` links even inside
+/// `tracing_subscriber::reload::Layer` while keeping the request future `Send`.
+fn open_request_span(template: &str, method: &str, headers: &HeaderMap) -> tracing::Span {
+    let parent_cx = TraceContextPropagator::new().extract(&HeaderExtractor(headers));
+    let has_valid_parent = parent_cx.span().span_context().is_valid();
+    let span = {
+        let _otel_parent = has_valid_parent.then(|| parent_cx.clone().attach());
+        tracing::info_span!(
+            "http.server.request",
+            "http.route" = template,
+            "http.request.method" = method,
+            // Declared empty and filled once the handler answers, so the field
+            // belongs to the span from the moment it opens rather than appearing
+            // on it late.
+            "http.response.status_code" = tracing::field::Empty,
+        )
+    };
+    if has_valid_parent {
+        let _attached = span.set_parent(parent_cx);
+    }
+    span
+}
+
+#[cfg(test)]
+mod tests {
+    use http::{HeaderMap, HeaderValue};
+    use opentelemetry::propagation::Extractor as _;
+
+    use super::HeaderExtractor;
+
+    #[test]
+    fn header_extractor_exposes_keys_and_values() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "traceparent",
+            HeaderValue::from_static("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"),
+        );
+        let extractor = HeaderExtractor(&headers);
+        assert_eq!(extractor.keys(), vec!["traceparent"]);
+        assert!(extractor.get("traceparent").is_some());
+    }
 }

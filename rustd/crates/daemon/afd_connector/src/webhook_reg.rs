@@ -28,9 +28,6 @@ const SECRET_BYTES: usize = 32;
 /// Handle field storing the per-workspace webhook signing secret (`Jira`, `Zoho`).
 pub const HANDLE_WEBHOOK_SECRET: &str = "webhook_signing_secret";
 
-/// Handle field storing the remote webhook identifier returned by the vendor.
-pub const HANDLE_WEBHOOK_ID: &str = "webhook_id";
-
 /// Handle field storing the Zoho Desk organization identifier (`orgId`).
 pub const HANDLE_ORG_ID: &str = "org_id";
 
@@ -110,11 +107,15 @@ async fn send_registration_json(
         }
     };
     if !response.status().is_success() {
-        let (status, event) = (
-            response.status().as_u16(),
-            "connector_webhook_registration_skipped",
-        );
-        tracing::warn!(provider, status, event);
+        let status = response.status().as_u16();
+        let vendor_error = response
+            .text()
+            .await
+            .ok()
+            .and_then(|body| extract_vendor_error_code(&body));
+        let vendor_error_code = vendor_error.as_deref();
+        let event = "connector_webhook_registration_skipped";
+        tracing::warn!(provider, status, vendor_error_code, event);
         return None;
     }
     let text = match response.text().await {
@@ -156,7 +157,7 @@ pub async fn register_jira(
         "url": webhook_url,
         "webhooks": [{
             "events": ["jira:issue_created", "comment_created"],
-            "jqlFilter": "project IS NOT EMPTY",
+            "jqlFilter": "issuetype != \"__agentsfleet_none__\"",
         }],
         "secret": signing_secret.expose(),
     });
@@ -246,7 +247,7 @@ pub async fn register_zoho(
             "Ticket_Add": null,
             "Ticket_Thread_Add": null,
         },
-        "includeEventsFrom": ["ALL"],
+        "includeEventsFrom": ["AUTOMATION"],
         "isEnabled": true,
         "secret": signing_secret.expose(),
     });
@@ -305,9 +306,40 @@ fn extract_jira_webhook_id(parsed: &Value) -> Option<String> {
         .get("webhookRegistrationResult")?
         .as_array()?
         .first()?;
-    entry
+    let created = entry
         .get("createdWebhookId")
         .and_then(Value::as_i64)
         .map(|id| id.to_string())
-        .or_else(|| non_empty_str(entry, "createdWebhookId").map(str::to_owned))
+        .or_else(|| non_empty_str(entry, "createdWebhookId").map(str::to_owned));
+    if created.is_none()
+        && let Some(errors) = entry.get("errors").and_then(Value::as_array)
+        && !errors.is_empty()
+    {
+        let error_count = errors.len();
+        let provider = "jira";
+        let event = "connector_webhook_registration_rejected";
+        tracing::warn!(provider, error_count, event);
+    }
+    created
 }
+
+/// Upper bound on extracted vendor error code tokens logged in diagnostics;
+/// matches `af_core`'s bounded identifier cap so vendor responses cannot bloat
+/// structured log indices or leak prose payloads.
+const MAX_VENDOR_ERROR_CODE_BYTES: usize = 64;
+
+/// Extracts a bounded, non-secret alphanumeric vendor error code (`errorCode` or `code`)
+/// from a non-2xx JSON response body for structured diagnostics.
+fn extract_vendor_error_code(body: &str) -> Option<String> {
+    let parsed: Value = serde_json::from_str(body).ok()?;
+    let raw = non_empty_str(&parsed, "errorCode").or_else(|| non_empty_str(&parsed, "code"))?;
+    let valid = raw.len() <= MAX_VENDOR_ERROR_CODE_BYTES
+        && raw
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
+    valid.then(|| raw.to_owned())
+}
+
+#[cfg(test)]
+#[path = "webhook_reg_tests.rs"]
+mod tests;

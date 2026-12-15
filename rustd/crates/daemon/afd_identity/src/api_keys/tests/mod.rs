@@ -258,11 +258,12 @@ fn confirm_fail_cases(
     id: &str,
     name: &str,
     subject: &str,
-) -> [(u16, String, ApiKeyVerifyError); 4] {
+) -> [(u16, String, ApiKeyVerifyError); 5] {
     let expired = format!(
         r#"{{"id":"{id}","name":"{name}","subject":"{subject}","revoked":false,"expired":true,"created_at":1700000000000}}"#,
     );
     [
+        (0, String::new(), ApiKeyVerifyError::Unavailable),
         (
             503,
             r#"{"errors":[]}"#.to_owned(),

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { credential } from "@/lib/auth/credential";
 import { requireApiOrigin } from "@/lib/api/client";
+import { withServerSpan } from "@/lib/telemetry/otlp";
 import {
   CONNECTOR_COMPLETION_PATH,
   CONNECTOR_RETURN_COOKIE, connectorReturnPath,
@@ -44,10 +45,21 @@ async function relay(req: Request, provider: string, signal: AbortSignal): Promi
   if (new URL(req.url).searchParams.has("error")) return failed(req, provider, "denied");
   const upstream = new URL(`${COMPLETE_PATH_PREFIX}${provider}${COMPLETE_PATH_SUFFIX}`, requireApiOrigin());
   upstream.search = new URL(req.url).search;
-  const response = await fetch(upstream, {
-    headers: { [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}` },
-    method: "POST", redirect: "manual", signal,
-  });
+  const response = await withServerSpan(
+    "connector.oauth.callback",
+    { "connector.provider": provider },
+    async (traceparent, recordAttr) => {
+      const res = await fetch(upstream, {
+        headers: {
+          [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}`,
+          traceparent,
+        },
+        method: "POST", redirect: "manual", signal,
+      });
+      recordAttr("http.response.status_code", res.status);
+      return res;
+    },
+  );
   // The body is never shown or logged. Vendor bodies can contain secrets.
   await response.body?.cancel();
   signal.throwIfAborted();

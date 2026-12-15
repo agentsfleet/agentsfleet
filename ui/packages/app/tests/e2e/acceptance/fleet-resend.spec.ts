@@ -7,7 +7,7 @@ import type { Page, Request, Route } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { v7 } from "uuid";
 import { z } from "zod";
-import { steerMessagesUrl } from "@/lib/api/fleets-types";
+import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 import { clientFor } from "./fixtures/api-client";
 import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY } from "./fixtures/constants";
@@ -48,10 +48,9 @@ async function withResendPage(
   const href = workspaceHref(workspaceId, `fleets/${fleet.id}`);
   const message = `resend probe ${crypto.randomUUID().slice(0, 8)}`;
   const steers: Steers = { lostAnswers: 0, operationIds: [], turnIds: [] };
-  const steerPath = steerMessagesUrl(workspaceId, fleet.id);
-  await page.route((url) => url.pathname === steerPath, async (route) => {
+  await page.route((url) => isSteerMessagesPathname(url.pathname, workspaceId, fleet.id), async (route) => {
     const request = route.request();
-    if (!isSteer(request, message)) return route.fallback();
+    if (request.method() !== "POST" || !isSteer(request, message)) return route.fallback();
     steers.operationIds.push(steerBody(request).operation_id ?? "");
     return answerThrough(route, steers, loseFirstAnswer);
   });

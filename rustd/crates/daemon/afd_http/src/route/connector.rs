@@ -116,6 +116,11 @@ impl ConnectorRoute {
                 Scopes::Always(CONNECTOR_WRITE),
             ),
         };
-        RouteMeta::new(guard, RouteClass::Api, template, scopes)
+        let meta = RouteMeta::new(guard, RouteClass::Api, template, scopes);
+        if matches!(self, Self::Status | Self::McpServer | Self::McpServerProbe) {
+            meta.with_browser_cors()
+        } else {
+            meta
+        }
     }
 }

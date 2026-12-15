@@ -31,6 +31,8 @@ mod integration_ingress_live;
 mod integration_slack_mention;
 #[path = "integration_symmetric_connectors.rs"]
 mod integration_symmetric_connectors;
+#[path = "integration_symmetric_connectors_zoho_batch.rs"]
+mod integration_symmetric_connectors_zoho_batch;
 #[path = "webhook_approval_wall.rs"]
 mod webhook_approval_wall;
 #[path = "webhook_declared_svix.rs"]

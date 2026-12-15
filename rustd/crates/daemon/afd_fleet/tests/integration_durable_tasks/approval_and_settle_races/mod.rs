@@ -12,14 +12,19 @@ mod scoping_and_locks;
 mod steer_support;
 mod support;
 
-use af_wire::durable_task::DurableTaskState;
+use af_wire::durable_task::{DurableTaskInputMode, DurableTaskState};
 use afd_approval::{Decision, Inbox, Resolution};
+use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskRun};
 use afd_fleet::run::Committed;
 use afd_turns::Producer;
 
 use super::{
     decisions::stop_reports::report_turns_for, fixture::exercise,
     race_edges::wait_for_blocked_waiter,
+};
+use steer_support::{
+    active_turn_exists, answered_receipt_for_fence, seed_concurrent_active_task_run,
+    seed_steered_chat_item, start_task_on_separate_turn,
 };
 use support::{
     approval_action_for_held_turn, archive_interpreted_chat_turn, archived_turn_answer,
@@ -180,6 +185,60 @@ async fn concurrent_resolve_during_task_transition_writes_matching_generation() 
         assert_eq!(
             task_state(case, &task_id).await,
             (DurableTaskState::Ready.as_str().into(), 2, true)
+        );
+    })
+    .await;
+}
+
+// Value: protects=a concurrent task run calling `accept_input(Answered)` never
+// overwrites or archives a chat turn owned by an active chat run in
+// `loops.runs`; fails_when=`input_receipt::answer::finish` archives the live
+// chat turn with canned text and discards the chat model's grounded reply;
+// seam=`DurableTasks::accept_input` racing an active chat run over Postgres.
+#[tokio::test]
+async fn input_receipt_answered_does_not_overwrite_active_chat_run_reply() {
+    let capture = af_core::test_util::trace::Capture::install();
+    exercise(async |case| {
+        let task_id = start_task_on_separate_turn(case).await;
+        let item_id = seed_steered_chat_item(case, &task_id, &case.held.turn_id).await;
+        let (task_run_id, task_fence) = seed_concurrent_active_task_run(case, &task_id).await;
+        let task_run = DurableTaskRun {
+            run_id: &task_run_id,
+            runner_id: &case.held.runner,
+            fencing_token: u64::try_from(task_fence).expect("positive fence"),
+        };
+        let receipt = answered_receipt_for_fence(
+            case,
+            &task_id,
+            &case.held.turn_id,
+            &item_id,
+            task_run.fencing_token,
+        );
+
+        let accepted = case
+            .tasks
+            .accept_input(task_run, &receipt)
+            .await
+            .expect("task accepts input receipt");
+        assert_eq!(accepted.mode, DurableTaskInputMode::Answered);
+        assert!(
+            capture
+                .events()
+                .iter()
+                .any(|e| e.field("event") == Some("input_receipt_source_skipped")),
+            "must reach lock_unowned_source and skip the active-run-owned chat turn"
+        );
+        assert!(
+            active_turn_exists(case, &case.held.turn_id).await,
+            "active chat turn must remain live for its own chat run to answer"
+        );
+
+        let grounded_reply = "Passed your focus instruction to the active task.";
+        let committed = commit_succeeded_chat_report(case, grounded_reply).await;
+        assert!(matches!(committed, Committed::Settled { .. }));
+        assert_eq!(
+            archived_turn_answer(case).await,
+            ("processed".to_owned(), Some(grounded_reply.to_owned()))
         );
     })
     .await;

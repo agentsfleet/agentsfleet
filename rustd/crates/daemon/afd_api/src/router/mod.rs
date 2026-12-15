@@ -46,6 +46,7 @@
 //! Stopping it per route would mean remembering `.head(refuse)` once for every
 //! route. It is one fact about the daemon, so it is one layer.
 
+mod cors;
 mod mount;
 pub(crate) mod probes;
 mod trace;
@@ -114,16 +115,22 @@ pub fn build<D: Serving>(
     max_in_flight: NonZeroUsize,
     max_request_body: usize,
 ) -> Router {
-    let (mut api, mut open) = (Router::new(), Router::new());
+    let (mut tenant_api, mut other_api, mut open) = (Router::new(), Router::new(), Router::new());
     let (mounted, merged) = mounted_routes(&dependencies, max_request_body);
-    for ((class, template), handler) in merged {
-        if class == RouteClass::Api {
-            api = api.route(template, handler);
+    for ((class, browser_cors, template), handler) in merged {
+        if class == RouteClass::Api && browser_cors {
+            tenant_api = tenant_api.route(template, handler);
+        } else if class == RouteClass::Api {
+            other_api = other_api.route(template, handler);
         } else {
             open = open.route(template, handler);
         }
     }
-    let router = open.merge(limited(api, max_in_flight));
+    let concurrency = GlobalConcurrencyLimitLayer::new(max_in_flight.get());
+    let tenant_api = limit_with(tenant_api, max_in_flight, concurrency.clone())
+        .route_layer(cors::layer(&dependencies.dashboard().origin()));
+    let other_api = limit_with(other_api, max_in_flight, concurrency);
+    let router = open.merge(other_api).merge(tenant_api);
     let tabled = Route::all().count();
     tracing::info!(mounted, tabled, event = "router_built", "router built");
     router
@@ -146,10 +153,7 @@ pub fn build<D: Serving>(
 }
 
 /// One mounted template and the method router that serves it.
-///
-/// Named because the pair travels together out of [`mounted_routes`] and back
-/// into the merge loop; the tuple spelled inline reads as noise at both ends.
-type MountedRoute<D> = ((RouteClass, &'static str), MethodRouter<Arc<D>>);
+type MountedRoute<D> = ((RouteClass, bool, &'static str), MethodRouter<Arc<D>>);
 
 fn mounted_routes<D: Serving>(
     dependencies: &Arc<D>,
@@ -174,6 +178,7 @@ fn mounted_routes<D: Serving>(
         let meta = route.meta();
         let template = meta.template;
         let class = meta.class;
+        let browser_cors = meta.browser_cors;
         tracing::debug!(template, ?class, event = "route_mounted", "route mounted");
         let handler = layered(handler, meta, dependencies);
         // Counts route identities, not unique paths. Two identities sharing one
@@ -181,22 +186,13 @@ fn mounted_routes<D: Serving>(
         mounted += 1;
         match merged
             .iter_mut()
-            .find(|(known, _)| *known == (class, template))
+            .find(|(known, _)| *known == (class, browser_cors, template))
         {
-            // The handler already carries only its own route's layers. Merging
-            // preserves those per-method services without making an open GET
-            // and a bearer DELETE share an authenticator.
             Some((_, existing)) => {
-                // `MethodRouter::merge` consumes both sides and a `&mut` cannot
-                // be moved out of, so something has to stand in its place for
-                // the instant between the take and the put back. An EMPTY
-                // router rather than one wrapping a stub handler: the stub's
-                // body was unreachable by construction, which is a body no test
-                // can ever execute and no reader can ever check.
                 let combined = std::mem::replace(existing, MethodRouter::new());
                 *existing = combined.merge(handler);
             }
-            None => merged.push(((class, template), handler)),
+            None => merged.push(((class, browser_cors, template), handler)),
         }
     }
     (mounted, merged)
@@ -249,13 +245,24 @@ pub fn limited<S>(router: Router<S>, limit: NonZeroUsize) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
+    limit_with(router, limit, GlobalConcurrencyLimitLayer::new(limit.get()))
+}
+
+fn limit_with<S>(
+    router: Router<S>,
+    limit: NonZeroUsize,
+    concurrency: GlobalConcurrencyLimitLayer,
+) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
     router.route_layer(
         ServiceBuilder::new()
             .layer(HandleErrorLayer::new(
                 move |uri: Uri, _overloaded: BoxError| std::future::ready(shed(limit, &uri)),
             ))
             .layer(LoadShedLayer::new())
-            .layer(GlobalConcurrencyLimitLayer::new(limit.get())),
+            .layer(concurrency),
     )
 }
 

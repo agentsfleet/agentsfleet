@@ -4,7 +4,8 @@ import type { ConnectorCatalogEntry } from "@/lib/api/connectors";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ServiceMark, Spinner } from "@agentsfleet/design-system";
-import { disconnectConnectorAction, startConnectAction } from "../connector-actions";
+import { disconnectConnectorAction } from "../connector-actions";
+import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { presentErrorString, unexpectedErrorMessage } from "@/lib/errors";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
@@ -61,9 +62,9 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowP
         aria-busy={pending || undefined}
         aria-label={pending ? actionLabel : `${actionLabel} ${entry.display_name}`}
         className="col-span-full self-end aria-disabled:cursor-wait aria-disabled:opacity-50"
-        onClick={disconnecting ? undefined : isConnected ? disconnect : () => void connect()}
+        onClick={disconnecting ? undefined : isConnected ? disconnect : connect}
       >
-        {disconnecting ? <Spinner size="sm" aria-hidden="true" /> : null}{actionLabel}
+        {pending ? <Spinner size="sm" aria-hidden="true" /> : null}{actionLabel}
       </Button> : <Button variant="outline" className="col-span-full self-end" aria-label={`Request access to ${entry.display_name}`} onClick={() => {
         captureProductEvent(EVENTS.integration_requested, {integration_id: entry.id, integration_name: entry.display_name}); onRequest();
       }}>{REQUEST_CONNECTOR_LABEL}</Button>}
@@ -78,32 +79,20 @@ function useConnect(entry: ConnectorCatalogEntry, workspaceId: string, setError:
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) setConnecting(false);
     };
+    const recoverFocus = () => setConnecting(false);
     window.addEventListener(PAGE_SHOW_EVENT, restore);
-    return () => window.removeEventListener(PAGE_SHOW_EVENT, restore);
+    window.addEventListener("focus", recoverFocus);
+    return () => {
+      window.removeEventListener(PAGE_SHOW_EVENT, restore);
+      window.removeEventListener("focus", recoverFocus);
+    };
   }, []);
 
-  async function connect() {
+  function connect() {
     setError(null);
     setConnecting(true);
-    try {
-      const result = await startConnectAction(entry.id, workspaceId);
-      if (!result.ok) {
-        setError(
-          presentErrorString({
-            errorCode: result.errorCode,
-            message: result.error,
-            action: `connect ${entry.display_name}`,
-          }),
-        );
-        setConnecting(false);
-        return;
-      }
-      // The provider returns to the backend callback, which saves the connection.
-      window.location.href = result.data.install_url;
-    } catch (cause) {
-      setError(unexpectedErrorMessage(cause, `connect ${entry.display_name}`));
-      setConnecting(false);
-    }
+    // Direct HTTP 302 start route avoids a Server Action POST round-trip.
+    window.location.href = `/api/connectors/${encodeURIComponent(entry.id)}/start?workspace_id=${encodeURIComponent(workspaceId)}`;
   }
   return {connecting, connect};
 }
@@ -116,7 +105,11 @@ function useDisconnect(entry: ConnectorCatalogEntry, workspaceId: string, setErr
     setError(null);
     startDisconnect(async () => {
       try {
-        const result = await disconnectConnectorAction(entry.id, workspaceId);
+        const result = await directVoidOrAction(
+          `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors/${encodeURIComponent(entry.id)}`,
+          { method: "DELETE" },
+          () => disconnectConnectorAction(entry.id, workspaceId),
+        );
         if (!result.ok) {
           setError(presentErrorString({
             errorCode: result.errorCode,

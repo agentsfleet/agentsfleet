@@ -26,10 +26,15 @@ export async function startConnect(
   provider: string,
   workspaceId: string,
   token: string,
+  options?: { traceparent?: string; signal?: AbortSignal },
 ): Promise<ConnectorConnectStart> {
   return request<ConnectorConnectStart>(
     `${connectorPath(provider, workspaceId)}/connect`,
-    { method: "POST" },
+    {
+      method: "POST",
+      ...(options?.signal ? { signal: options.signal } : {}),
+      ...(options?.traceparent ? { headers: { traceparent: options.traceparent } } : {}),
+    },
     token,
   );
 }

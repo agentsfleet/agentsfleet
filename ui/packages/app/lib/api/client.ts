@@ -1,5 +1,6 @@
 import { ApiError, HTTP_STATUS_REQUEST_TIMEOUT, RETRY_CODE_TIMEOUT, RequestCancelledError } from "./errors";
 import { recordWorkspaceFetchForAcceptance } from "../acceptance/workspace-fetch-audit";
+import { withServerSpan } from "../telemetry/otlp";
 
 // Full backend origin — used for display URLs (webhooks) and server-side fetches.
 // No fallback on purpose: a silent api-dev default once pointed env-less
@@ -39,18 +40,33 @@ export const HTTP_METHOD = {
  */
 const MS_PER_SECOND = 1000;
 
-// W3C Trace Context field widths, in hex characters. A Trace Context reader
-// accepts exactly this shape; anything else is ignored and it starts a fresh
-// root, so a malformed value here silently costs correlation rather than
-// breaking the request. agentsfleetd itself does not read the header yet:
-// nothing under rustd/crates parses `traceparent`.
+// W3C Trace Context field widths, in hex characters. `agentsfleetd` parses
+// incoming `traceparent` in `afd_api/src/router/trace.rs` and links server
+// spans directly under the originating request trace in Grafana Tempo.
 const TRACE_ID_HEX_LEN = 32;
 const SPAN_ID_HEX_LEN = 16;
 const TRACEPARENT_VERSION = "00";
 const TRACEPARENT_SAMPLED = "01";
 const HEADER_TRACEPARENT = "traceparent";
-
 const HEX_ALPHABET = "0123456789abcdef";
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PARAMETERIZED_PARENTS = new Set([
+  "workspaces",
+  "fleets",
+  "secrets",
+  "memories",
+  "api-keys",
+  "approvals",
+  "turns",
+  "schedules",
+  "mcp-servers",
+  "durable_tasks",
+  "connectors",
+  "members",
+  "invites",
+  "models",
+]);
+const FIXED_CHILD_SEGMENTS = new Set(["connect", "callback", "events", "default", "stream"]);
 
 function randomHex(length: number): string {
   const bytes = new Uint8Array(length);
@@ -58,6 +74,28 @@ function randomHex(length: number): string {
   let out = "";
   for (const byte of bytes) out += HEX_ALPHABET[byte % HEX_ALPHABET.length];
   return out;
+}
+
+/**
+ * Replaces concrete UUIDs and dynamic resource names with low-cardinality
+ * templates before exporting `http.route` on third-party OTLP spans so tenant
+ * identifiers and secret names never leave the process.
+ */
+export function templatizeApiRoute(path: string): string {
+  const q = path.indexOf("?");
+  const clean = q === -1 ? path : path.slice(0, q);
+  const parts = clean.split("/");
+  return parts
+    .map((segment, index) => {
+      if (!segment) return segment;
+      if (UUID_SEGMENT.test(segment)) return "{id}";
+      const prev = parts[index - 1];
+      if (prev && PARAMETERIZED_PARENTS.has(prev) && !FIXED_CHILD_SEGMENTS.has(segment)) {
+        return "{param}";
+      }
+      return segment;
+    })
+    .join("/");
 }
 
 /**
@@ -187,23 +225,61 @@ function methodOf(init: RequestInit): string {
   return (init.method ?? HTTP_METHOD.GET).toUpperCase();
 }
 
-// The send: the fetch and the abort classification.
-async function sendRequest(path: string, init: RequestInit, token: string): Promise<Response> {
-  try {
-    return await fetch(`${BASE}${path}`, {
-      ...init,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-        // Placed BEFORE the caller spread so an explicit traceparent wins —
-        // a caller continuing an existing trace knows better than this default.
-        [HEADER_TRACEPARENT]: newTraceparent(),
-        ...init.headers,
-      },
-    });
-  } catch (cause) {
-    throw classifyTransportFailure(cause, path);
+function explicitTraceparentOf(headers: HeadersInit | undefined): string | undefined {
+  return headers ? new Headers(headers).get(HEADER_TRACEPARENT) ?? undefined : undefined;
+}
+
+function callerHeaderEntries(headers: HeadersInit | undefined): Array<[string, string]> {
+  if (!headers) return [];
+  if (headers instanceof Headers) return Array.from(headers.entries());
+  if (Array.isArray(headers)) return headers;
+  return Object.entries(headers);
+}
+
+function buildRequestHeaders(
+  callerHeaders: HeadersInit | undefined,
+  token: string,
+  traceparent: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  let hasContentType = false;
+  for (const [key, value] of callerHeaderEntries(callerHeaders)) {
+    const lower = key.toLowerCase();
+    if (lower === "authorization" || lower === HEADER_TRACEPARENT) continue;
+    if (lower === "content-type") hasContentType = true;
+    out[key] = value;
   }
+  if (!hasContentType) out["Content-Type"] = "application/json";
+  out.Authorization = `Bearer ${token}`;
+  out[HEADER_TRACEPARENT] = traceparent;
+  return out;
+}
+
+// The send: the fetch and the abort classification. Server-side requests run
+// inside an `agentsfleet-app` OTLP span sharing `traceparent` with `agentsfleetd`.
+async function sendRequest(path: string, init: RequestInit, token: string): Promise<Response> {
+  const perform = async (traceparent: string): Promise<Response> => {
+    try {
+      return await fetch(`${BASE}${path}`, {
+        ...init,
+        headers: buildRequestHeaders(init.headers, token, traceparent),
+      });
+    } catch (cause) {
+      throw classifyTransportFailure(cause, path);
+    }
+  };
+  if (typeof window !== "undefined") return perform(explicitTraceparentOf(init.headers) ?? newTraceparent());
+  const parentTraceparent = explicitTraceparentOf(init.headers);
+  return withServerSpan(
+    "afd.http.request",
+    { "http.request.method": methodOf(init), "http.route": templatizeApiRoute(path) },
+    async (traceparent, recordAttr) => {
+      const response = await perform(traceparent);
+      recordAttr("http.response.status_code", response.status);
+      return response;
+    },
+    parentTraceparent,
+  );
 }
 
 // The read: the status, the ETag, and the RFC 7807 parse.

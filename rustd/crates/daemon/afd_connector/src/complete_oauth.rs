@@ -34,6 +34,15 @@ pub(super) enum PendingWebhook {
     },
 }
 
+impl PendingWebhook {
+    pub(super) fn external_account_id(&self) -> &str {
+        match self {
+            Self::Jira { cloud_id, .. } => cloud_id,
+            Self::Zoho { org_id, .. } => org_id,
+        }
+    }
+}
+
 impl Connectors {
     /// Jira's grant, with site resolved and signing secret sealed before
     /// webhook registration.
@@ -127,7 +136,10 @@ impl Connectors {
     }
 
     /// Executes a deferred per-workspace webhook registration after `land_for`.
-    pub(super) async fn register_pending_webhook(&self, pending: PendingWebhook) -> Option<String> {
+    pub(super) async fn register_pending_webhook(
+        &self,
+        pending: &PendingWebhook,
+    ) -> Option<String> {
         match pending {
             PendingWebhook::Jira {
                 cloud_id,
@@ -138,10 +150,10 @@ impl Connectors {
                 webhook_reg::register_jira(
                     &self.client,
                     self.exchange.pinned_endpoint(),
-                    &cloud_id,
+                    cloud_id,
                     access_token.expose(),
-                    &webhook_url,
-                    &secret,
+                    webhook_url,
+                    secret,
                 )
                 .await
             }
@@ -155,13 +167,41 @@ impl Connectors {
                 webhook_reg::register_zoho(
                     &self.client,
                     self.exchange.pinned_endpoint(),
-                    &desk_base,
-                    &org_id,
+                    desk_base,
+                    org_id,
                     access_token.expose(),
-                    &webhook_url,
-                    &secret,
+                    webhook_url,
+                    secret,
                 )
                 .await
+            }
+        }
+    }
+
+    pub(super) async fn cleanup_orphaned_webhook(
+        &self,
+        pending: &PendingWebhook,
+        webhook_id: &str,
+    ) {
+        match pending {
+            PendingWebhook::Jira {
+                cloud_id,
+                access_token,
+                ..
+            } => {
+                webhook_reg::unregister_jira(
+                    &self.client,
+                    self.exchange.pinned_endpoint(),
+                    cloud_id,
+                    access_token.expose(),
+                    webhook_id,
+                )
+                .await;
+            }
+            PendingWebhook::Zoho { .. } => {
+                let provider = "zoho";
+                let event = "connector_webhook_orphan_uncleaned";
+                tracing::warn!(provider, event);
             }
         }
     }
