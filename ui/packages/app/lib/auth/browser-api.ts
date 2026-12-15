@@ -71,7 +71,7 @@ export function directVoidOrAction(
     () => fallback().then((res): ActionResult<void> => (res.ok ? { ok: true, data: undefined } : res)),
     async (res) => {
       if (!res.ok) return parseDirectProblem(res);
-      await res.body?.cancel();
+      await res.body?.cancel().catch(() => undefined);
       return { ok: true, data: undefined };
     },
   );

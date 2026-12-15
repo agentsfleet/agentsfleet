@@ -48,15 +48,23 @@ export function reloadBrowserApiConfig(): BrowserApiConfig {
 export function isAllowedDirectOrigin(pageOrigin: string, apiOrigin: string, explicitAppOrigin?: string): boolean {
   if (pageOrigin === apiOrigin) return true;
   try {
-    const explicit = explicitAppOrigin?.trim();
-    if (explicit && pageOrigin === new URL(explicit).origin) return true;
     const pageUrl = new URL(pageOrigin);
     const apiUrl = new URL(apiOrigin);
+    const explicit = explicitAppOrigin?.trim();
+    if (explicit && pageUrl.origin === safeOrigin(explicit)) return true;
     return pageUrl.protocol === apiUrl.protocol
       && /^api[.-]/.test(apiUrl.hostname)
       && pageUrl.hostname === apiUrl.hostname.replace(/^api([.-])/, "app$1");
   } catch {
     return false;
+  }
+}
+
+function safeOrigin(raw: string): string | null {
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
   }
 }
 

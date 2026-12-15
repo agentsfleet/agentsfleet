@@ -71,7 +71,7 @@ class OtlpExporter {
           headers,
           body: payload,
           signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS),
-        }).then((res) => res.body?.cancel(), () => undefined);
+        }).then((res) => res.body?.cancel()).catch(() => undefined);
       try {
         after(flush);
       } catch {

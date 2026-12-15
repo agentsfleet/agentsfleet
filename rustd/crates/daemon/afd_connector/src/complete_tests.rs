@@ -1,4 +1,4 @@
-use crate::complete::token_endpoint;
+use super::token_endpoint;
 use crate::provider::Provider;
 
 /// Zoho's endpoint follows the callback's data centre; nobody else's does.
@@ -134,4 +134,30 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
         .expect("must emit connector_webhook_id_persist_failed event");
     assert_eq!(logged.field("provider"), Some("zoho"));
     assert!(logged.field("error_code").is_some());
+}
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn zoho_orphan_webhook_cleanup_emits_uncleaned_warning() {
+    use af_core::test_util::trace::Capture;
+    use af_crypto::secret::SecretString;
+
+    let capture = Capture::install();
+    unreachable_connectors("http://127.0.0.1:1".into())
+        .cleanup_orphaned_webhook(
+            &crate::complete_oauth::PendingWebhook::Zoho {
+                desk_base: "https://desk.zoho.example".into(),
+                org_id: "42".into(),
+                access_token: SecretString::new("tok".into()),
+                webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
+                secret: SecretString::new("sec".into()),
+            },
+            "zoho-hook-99",
+        )
+        .await;
+    let events = capture.events();
+    let logged = events
+        .iter()
+        .find(|ev| ev.field("event") == Some("connector_webhook_orphan_uncleaned"));
+    assert_eq!(logged.and_then(|ev| ev.field("provider")), Some("zoho"));
 }

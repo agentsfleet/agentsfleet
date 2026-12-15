@@ -63,9 +63,7 @@ describe("browser-api", () => {
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
     expect(await checkApprovalDirectOrAction(IDENTITY, fallback)).toEqual({ ok: true, data: "fb" });
 
-    registerBrowserTokenSource(async () => {
-      throw new Error("clerk offline");
-    });
+    registerBrowserTokenSource(async () => { throw new Error("clerk offline"); });
     expect(await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback)).toEqual({
       ok: true,
       data: "fb",
@@ -78,39 +76,36 @@ describe("browser-api", () => {
     registerBrowserTokenSource(async () => "jwt_1");
     const fallback = vi.fn().mockResolvedValue({ ok: true as const, data: "fb" });
 
-    // Canonical app <-> api pairs match; preview / localhost / mismatched protocol do not.
     expect(isAllowedDirectOrigin("https://app-dev.agentsfleet.net", "https://api-dev.agentsfleet.net")).toBe(true);
     expect(isAllowedDirectOrigin("https://app.agentsfleet.net", "https://api.agentsfleet.net")).toBe(true);
     expect(
       isAllowedDirectOrigin("https://app.agentsfleet.net", "https://api.agentsfleet.net", "https://app.agentsfleet.net:443/w/1"),
     ).toBe(true);
+    expect(
+      isAllowedDirectOrigin("https://app.agentsfleet.net", "https://api.agentsfleet.net", "not-a-url"),
+    ).toBe(true);
     expect(isAllowedDirectOrigin("https://preview.vercel.app", "https://api-dev.agentsfleet.net")).toBe(false);
     expect(isAllowedDirectOrigin("http://app-dev.agentsfleet.net", "https://api-dev.agentsfleet.net")).toBe(false);
     expect(isAllowedDirectOrigin("http://localhost:3000", "https://api-dev.agentsfleet.net")).toBe(false);
 
-    // Localhost against remote api-test origin with NEXT_PUBLIC_APP_URL unset -> falls back cleanly.
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
     reloadBrowserApiConfig();
     expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
-    // Unset NEXT_PUBLIC_API_URL -> falls back cleanly without throwing.
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
     reloadBrowserApiConfig();
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
-    // Invalid API URL -> falls back cleanly.
     vi.stubEnv("NEXT_PUBLIC_API_URL", "not-a-valid-url");
     reloadBrowserApiConfig();
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
-    // Same-origin window.location.origin === NEXT_PUBLIC_API_URL -> allowed directly.
     vi.stubEnv("NEXT_PUBLIC_API_URL", window.location.origin);
     reloadBrowserApiConfig();
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     expect(await directRawFetch("/v1/same", { method: "GET" })).not.toBeNull();
 
-    // SSR (window undefined) -> falls back cleanly.
     const savedWindow = globalThis.window;
     Object.defineProperty(globalThis, "window", { value: undefined, configurable: true });
     try {
@@ -120,11 +115,15 @@ describe("browser-api", () => {
     }
   });
 
-  it("handles 200, 204, problem+json, non-object JSON, statusText fallback, HTTP fallback, and transport errors", async () => {
+  it("handles 200, 204, and body-cancel rejections without credentials", async () => {
     registerBrowserTokenSource(async () => "jwt_1");
     const fallback = vi.fn();
 
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
+    const okWithRejectingCancel = new Response(JSON.stringify({ id: "1" }), { status: 200 });
+    if (okWithRejectingCancel.body) {
+      vi.spyOn(okWithRejectingCancel.body, "cancel").mockRejectedValueOnce(new Error("stream cancel"));
+    }
+    fetchMock.mockResolvedValueOnce(okWithRejectingCancel);
     expect(await directVoidOrAction("/v1/test", { method: "PATCH" }, fallback)).toEqual({ ok: true, data: undefined });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.credentials).toBeUndefined();
@@ -132,52 +131,41 @@ describe("browser-api", () => {
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
+  });
+
+  it("maps problem+json, statusText, HTTP status, and transport errors cleanly", async () => {
+    registerBrowserTokenSource(async () => "jwt_1");
+    const fallback = vi.fn();
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ user_message: "Curated", error_code: "UZ-TEST-001" }), { status: 409 }),
     );
     expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({
-      ok: false,
-      error: "Curated",
-      status: 409,
-      errorCode: "UZ-TEST-001",
+      ok: false, error: "Curated", status: 409, errorCode: "UZ-TEST-001",
     });
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Detail msg" }), { status: 400 }));
     expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
-      ok: false,
-      error: "Detail msg",
-      status: 400,
-      errorCode: "UZ-UNKNOWN",
+      ok: false, error: "Detail msg", status: 400, errorCode: "UZ-UNKNOWN",
     });
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ title: "Title msg" }), { status: 403 }));
     expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
-      ok: false,
-      error: "Title msg",
-      status: 403,
-      errorCode: "UZ-UNKNOWN",
+      ok: false, error: "Title msg", status: 403, errorCode: "UZ-UNKNOWN",
     });
 
     fetchMock.mockResolvedValueOnce(new Response("null", { status: 502, statusText: "Bad Gateway" }));
     expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
-      ok: false,
-      error: "Bad Gateway",
-      status: 502,
-      errorCode: "UZ-UNKNOWN",
+      ok: false, error: "Bad Gateway", status: 502, errorCode: "UZ-UNKNOWN",
     });
 
     fetchMock.mockResolvedValueOnce(new Response("not-json", { status: 500, statusText: "" }));
     expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
-      ok: false,
-      error: "HTTP 500",
-      status: 500,
-      errorCode: "UZ-UNKNOWN",
+      ok: false, error: "HTTP 500", status: 500, errorCode: "UZ-UNKNOWN",
     });
 
     fetchMock.mockRejectedValueOnce(new Error("socket closed"));
-    const failed = await directVoidOrAction("/v1/test", { method: "POST" }, fallback);
-    expect(failed.ok).toBe(false);
+    expect((await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).ok).toBe(false);
     expect(fallback).not.toHaveBeenCalled();
   });
 
@@ -189,8 +177,7 @@ describe("browser-api", () => {
       new Response(JSON.stringify({ ...IDENTITY, status: "pending", resolved_at: null, resolved_by: "" }), { status: 200 }),
     );
     expect(await checkApprovalDirectOrAction(IDENTITY, fallback)).toEqual({
-      ok: true,
-      data: { kind: "open", status: "pending" },
+      ok: true, data: { kind: "open", status: "pending" },
     });
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ gate_id: "wrong" }), { status: 200 }));
@@ -203,7 +190,7 @@ describe("browser-api", () => {
     expect((await checkApprovalDirectOrAction(IDENTITY, fallback)).ok).toBe(false);
   });
 
-  it("resolves approvals directly across 200, 409 already_resolved, 200 malformed, 409 refusal, mid-body abort, and transport error", async () => {
+  it("resolves approvals directly across 200, 409 already_resolved, and malformed 200", async () => {
     registerBrowserTokenSource(async () => "jwt_1");
     const fallback = vi.fn();
 
@@ -222,6 +209,11 @@ describe("browser-api", () => {
     expect(
       await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback),
     ).toMatchObject({ ok: false, status: 502 });
+  });
+
+  it("resolves approvals directly across 409/403/503 refusals, mid-body abort, and transport error", async () => {
+    registerBrowserTokenSource(async () => "jwt_1");
+    const fallback = vi.fn();
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ user_message: "Archived", error_code: "UZ-AGT-020" }), { status: 409 }),
@@ -245,20 +237,15 @@ describe("browser-api", () => {
       await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback),
     ).toEqual({ ok: false, error: "Resolve failed: HTTP 503", status: 503, errorCode: "UZ-UNKNOWN" });
 
-    // Mid-body TimeoutError on 409 must surface as unconfirmed (no status), not refused.
-    const aborted409 = {
-      status: 409,
-      json: () => Promise.reject(new DOMException("timed out", "TimeoutError")),
-    } as unknown as Response;
+    const aborted409 = new Response(null, { status: 409 });
+    vi.spyOn(aborted409, "json").mockRejectedValueOnce(new DOMException("timed out", "TimeoutError"));
     fetchMock.mockResolvedValueOnce(aborted409);
     const uncertain = await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback);
     expect(uncertain.ok).toBe(false);
     expect(uncertain).not.toHaveProperty("status");
 
     fetchMock.mockRejectedValueOnce(new Error("timeout"));
-    expect(
-      (await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback)).ok,
-    ).toBe(false);
+    expect((await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback)).ok).toBe(false);
   });
 
   it("probes MCP servers directly and safely narrows non-object payloads", async () => {
@@ -266,31 +253,19 @@ describe("browser-api", () => {
     const fallback = vi.fn();
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({
-      ok: true,
-      data: { connected: true },
-    });
+    expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({ ok: true, data: { connected: true } });
 
     fetchMock.mockResolvedValueOnce(new Response("null", { status: 200 }));
-    expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({
-      ok: true,
-      data: { connected: false },
-    });
+    expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({ ok: true, data: { connected: false } });
 
     fetchMock.mockResolvedValueOnce(new Response("not-json", { status: 200 }));
-    expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({
-      ok: true,
-      data: { connected: false },
-    });
+    expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({ ok: true, data: { connected: false } });
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ detail: "unreachable", error_code: "UZ-MCP-005" }), { status: 502 }),
     );
     expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({
-      ok: false,
-      error: "unreachable",
-      status: 502,
-      errorCode: "UZ-MCP-005",
+      ok: false, error: "unreachable", status: 502, errorCode: "UZ-MCP-005",
     });
 
     fetchMock.mockRejectedValueOnce(new Error("offline"));

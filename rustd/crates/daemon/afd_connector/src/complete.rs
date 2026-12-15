@@ -272,7 +272,7 @@ impl Connectors {
 /// Per-callback rather than per-provider for exactly one connector: a Zoho code
 /// is only redeemable at the data centre that issued it, named by the
 /// callback's own `location`. Everything else answers its registry endpoint.
-pub(crate) fn token_endpoint(provider: Provider, location: Option<&str>) -> String {
+fn token_endpoint(provider: Provider, location: Option<&str>) -> String {
     match (provider, provider.archetype()) {
         (Provider::Zoho, _) => zoho::token_endpoint(location),
         (_, Archetype::Oauth2(flow)) => flow.token_endpoint.to_owned(),

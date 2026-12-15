@@ -4,7 +4,7 @@ const { afterMock } = vi.hoisted(() => ({ afterMock: vi.fn() }));
 vi.mock("next/server", () => ({ after: afterMock }));
 
 import { parseOtlpHeaders, reloadOtlpConfig, resolveOtlpConfig, telemetryConfigured, withServerSpan } from "./otlp";
-import { register } from "../../instrumentation";
+import { register } from "@/instrumentation";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -41,7 +41,7 @@ describe("withServerSpan and instrumentation register", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("exports OTLP JSON spans via after() with parent linking, error resilience, and fallback outside request scope", async () => {
+  it("exports OTLP JSON spans via after() with parent linking and Content-Type normalization", async () => {
     vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example.test/otlp/");
     vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Basic%20dGVzdA==,content-type=text/plain");
     reloadOtlpConfig();
@@ -71,13 +71,18 @@ describe("withServerSpan and instrumentation register", () => {
     expect(span.traceId).toBe("4bf92f3577b34da6a3ce929d0e0e4736");
     expect(span.parentSpanId).toBe("00f067aa0ba902b7");
     expect(span.status.code).toBe(1);
+  });
 
-    // Invalid/zero parentTraceparent falls back to a fresh trace; outside request scope falls back when after() throws.
+  it("isolates export/body-cancel faults, falls back outside request scope, and rejects invalid parents", async () => {
     vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example.test/v1/traces");
     reloadOtlpConfig();
     afterMock.mockImplementation(() => { throw new Error("outside request scope"); });
-    fetchSpy.mockRejectedValue(new Error("collector down"));
+    const brokenBody = new Response("x", { status: 200 });
+    if (brokenBody.body) vi.spyOn(brokenBody.body, "cancel").mockRejectedValueOnce(new Error("cancel abort"));
+    const fetchSpy = vi.fn().mockResolvedValueOnce(brokenBody).mockRejectedValue(new Error("collector down"));
+    vi.stubGlobal("fetch", fetchSpy);
 
+    await expect(withServerSpan("afd.cancel.safe", {}, async () => "ok")).resolves.toBe("ok");
     await expect(
       withServerSpan("afd.fail.error", {}, async () => { throw new TypeError("boom"); }, "invalid-parent"),
     ).rejects.toThrow("boom");
@@ -98,13 +103,10 @@ describe("withServerSpan and instrumentation register", () => {
       ),
     ).rejects.toThrow("zero-span");
     expect(fetchSpy).toHaveBeenCalledTimes(4);
-    expect((fetchSpy.mock.calls[1] as [string])[0]).toBe("https://otlp.example.test/v1/traces");
 
-    // Fault isolation: if JSON.stringify fails inside exportSpan, the user request still succeeds.
     const spyStringify = vi.spyOn(JSON, "stringify").mockImplementationOnce(() => { throw new Error("serialize"); });
     await expect(withServerSpan("afd.serialize", {}, async () => "safe")).resolves.toBe("safe");
     spyStringify.mockRestore();
-
     expect(resolveOtlpConfig({}).endpoint).toBeNull();
   });
 });

@@ -737,6 +737,7 @@ The browser never holds the bearer in this SSE streaming flow; it only exists be
 
 For interactive writes on canonical origins, `lib/auth/browser-api.ts` sends the short-lived Clerk JWT directly as `Authorization: Bearer` over CORS.
 `afd_api/src/router/cors.rs` allows only `Dashboard::origin()`, omits `Access-Control-Allow-Credentials`, and emits `Vary: Origin`.
+
 Only nine `RouteMeta.browser_cors` routes opt in: `TenantRoute::ApiKey`, `WorkspaceRoute::{Secret,Approval,ApprovalResolve}`, `FleetRoute::{Messages,Memory}`, and `ConnectorRoute::{Status,McpServer,McpServerProbe}`.
 Server-only tenant routes (such as billing, connect, and callback) and `/healthz`, `/v1/admin/*`, `/v1/runners/*`, and webhooks emit no CORS headers.
 
