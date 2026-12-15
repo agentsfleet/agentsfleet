@@ -31,6 +31,12 @@ test("a pending approval links back to chat without duplicating its controls", a
   await expect(pending.getByRole("link", {name: "Review in chat"})).toHaveAttribute("href", "#fleet-approvals");
   await expect(pending.getByRole("button")).toHaveCount(0);
   await expect(pending.locator(".watch-sky")).toBeVisible();
+  const bounds = await pending.evaluate(node => {
+    const card = node.closest("aside")!.getBoundingClientRect();
+    const sky = node.querySelector(".watch-sky")!.getBoundingClientRect();
+    return [sky.top - card.top, card.right - sky.right];
+  });
+  expect(bounds).toEqual([1, 1]);
   await pending.scrollIntoViewIfNeeded();
   await page.screenshot({path: info.outputPath("pending.png"), animations: "disabled", scale: "css"});
 });

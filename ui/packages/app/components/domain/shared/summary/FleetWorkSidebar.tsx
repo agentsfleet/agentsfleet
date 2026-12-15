@@ -12,9 +12,9 @@ export const RevealChangesContext = createContext<(() => void) | null>(null);
 export function FleetWorkSidebar({children, hidden, id}: {children: ReactNode; hidden?: boolean; id?: string}) {
   const currentWork = use(CurrentWorkSummaryContext);
   if (!children) return null;
-  return <Card asChild className={cn("fleet-summary -order-1 m-lg min-h-0 max-h-none shrink-0 overflow-visible rounded-lg p-xl hover:border-border",
+  return <Card asChild className={cn("fleet-summary -order-1 m-lg min-h-0 max-h-none shrink-0 overflow-visible rounded-lg [--summary-inset:var(--sp-xl)] p-[var(--summary-inset)] hover:border-border",
     "summary:sticky summary:top-0 summary:order-none summary:col-start-2 summary:row-start-1 summary:row-span-2 summary:m-0 summary:h-[100cqh] summary:self-start summary:overflow-y-auto summary:overscroll-contain",
-    currentWork && "summary:p-lg summary-medium:p-5")}>
+    currentWork && "summary:[--summary-inset:var(--sp-lg)] summary-medium:[--summary-inset:1.25rem]")}>
     <aside aria-label="Summary" id={id} hidden={hidden} tabIndex={-1}>
       {children}
     </aside>

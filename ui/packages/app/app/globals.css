@@ -213,7 +213,8 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-summary:not(:has(> .watch-sky)) .summary-response:first-child .response-sky {
   display: block;
   position: absolute;
-  inset: -1.25rem -1.25rem 0;
+  inset: calc(-1 * var(--summary-inset)) calc(-1 * var(--summary-inset)) 0;
+  border-start-end-radius: calc(var(--r-lg) - 1px);
   z-index: -1;
   overflow: hidden;
   pointer-events: none;
