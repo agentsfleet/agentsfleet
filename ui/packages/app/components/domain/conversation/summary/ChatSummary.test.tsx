@@ -47,11 +47,12 @@ it("returns to the saved reading position once, then to the last message after a
   if (!viewport || !log || !jump) throw new Error("Missing chat navigation");
   const restore = vi.spyOn(viewport, "scrollTo");
   Object.defineProperty(viewport, "scrollHeight", {value: 800});
+  Object.defineProperty(log, "offsetTop", {value: 100, configurable: true});
   viewport.scrollTop = 125;
   fireEvent.click(jump);
   viewport.scrollTop = 0;
   fireEvent.click(jump);
-  Object.defineProperty(log, "offsetTop", {value: 216});
+  Object.defineProperty(log, "offsetTop", {value: 316});
   const back = screen.getByRole("button", {name: "Back to chat"});
   fireEvent.click(back);
   expect(restore).toHaveBeenCalledWith({top: 341, behavior: "instant"});

@@ -240,6 +240,8 @@ test("Back to chat preserves a phone reading position after repeated jumps and g
   const summary = page.getByRole("button", {name: "Summary", exact: true});
   const back = page.getByRole("button", {name: "Back to chat"});
   const distance = () => viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+  await expect(page.getByRole("button", {name: "View all 32 files"})).toBeVisible();
+  await viewport.evaluate(node => {node.scrollTop = node.scrollHeight;});
   await expect.poll(distance).toBeLessThanOrEqual(1);
   await summary.click();
   await summary.click();
@@ -249,6 +251,11 @@ test("Back to chat preserves a phone reading position after repeated jumps and g
   await page.getByRole("button", {name: "View all 32 files"}).click();
   await back.click();
   await expect.poll(distance).toBeLessThanOrEqual(1);
+  await summary.click();
+  await viewport.evaluate(node => {node.scrollTop = node.scrollHeight - node.clientHeight - 65;});
+  await summary.click();
+  await back.click();
+  await expect.poll(distance).toBeCloseTo(65, 0);
   await viewport.evaluate(node => {node.scrollTop = 0;});
   await back.click();
   await expect.poll(distance).toBeLessThanOrEqual(1);

@@ -94,7 +94,8 @@ function useSummaryNavigation(summary: ReactNode) {
   }
   function revealSummary(changes = false) {
     // Summary precedes the log on phones. Its height can change while reading the file list.
-    chatPosition.current ??= (viewport.current?.scrollTop || 0) - (log.current?.offsetTop || 0);
+    const offset = (viewport.current?.scrollTop || 0) - (log.current?.offsetTop || 0);
+    if (offset >= 0) chatPosition.current = offset;
     flushSync(() => setHidden(false));
     const panel = document.getElementById(panelId);
     const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
