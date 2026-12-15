@@ -170,3 +170,11 @@ it("rejects attachments, checks an uncertain answer, and unregisters the questio
   expect(bind).toHaveBeenLastCalledWith(null);
   await expect(submit(answer)).rejects.toThrow();
 });
+
+it("omits blast radius text when an access request leaves it blank", async () => {
+  mocks.list.mockResolvedValue(page([{...ACCESS, blast_radius: ""}]));
+  render(<FleetApprovalSummary {...PROPS} />);
+  await openRequest();
+  expect(screen.getByRole("button", {name: "Approve"})).toBeTruthy();
+  expect(screen.queryByText(ACCESS.blast_radius)).toBeNull();
+});
