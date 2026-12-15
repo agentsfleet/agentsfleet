@@ -99,7 +99,8 @@ h3 { font-size: 1.2rem; letter-spacing: -.035em; font-weight: 750; }
   border-radius: var(--r-sm);
 }
 .masthead { border-bottom: 1px solid var(--soft-line); }
-.wordmark svg { height: auto; width: 1.84rem; color: var(--green); }
+.wordmark { color: var(--text); }
+.wordmark svg { height: auto; width: 1.84rem; color: var(--pulse); }
 .primary-nav { color: var(--muted); }
 .primary-nav a:hover, .integrations button:enabled:hover { color: var(--green); }
 .theme-switch {

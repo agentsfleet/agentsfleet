@@ -4,13 +4,17 @@ import { use, useId, useRef, useState, type ReactNode, type SyntheticEvent } fro
 import { flushSync } from "react-dom";
 import { ThreadPrimitive, useAui } from "@assistant-ui/react";
 import { ArrowDownIcon, SidebarSimpleIcon } from "@phosphor-icons/react/ssr";
-import { Button, Section, cn } from "@agentsfleet/design-system";
+import { Button, Section, WatchSky, cn } from "@agentsfleet/design-system";
 
-import { FleetSummaryContext, FleetWorkSidebar } from "../summary/FleetWorkSidebar";
+import { FleetSummaryContext, FleetWorkSidebar, RevealChangesContext } from "../summary/FleetWorkSidebar";
 import { SummaryProgress } from "../summary/SummaryProgress";
 import { useOpenAtLatest } from "./useOpenAtLatest";
 
-const CHAT_INSET = "px-xl narrow-phone:px-sm sm:px-chat-inset";
+// Deferred message rows need extra room for the offset Copy button's ring.
+// The composer only needs the ring itself, leaving five touch targets at 320px.
+const CHAT_INSET = "px-xl summary:px-chat-inset";
+const LOG_INSET = "narrow-phone:px-[calc(var(--sp-sm)+var(--focus-ring-reach))]";
+const COMPOSER_INSET = "narrow-phone:px-[var(--focus-ring-reach)]";
 
 /**
  * The viewport owns scrolling; its capped footer keeps the composer reachable.
@@ -23,11 +27,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
   children: ReactNode; footer: ReactNode; label: string; testId?: string; question?: boolean; centered?: boolean; archived?: boolean;
 }) {
   const summary = use(FleetSummaryContext);
-  const panelId = useId();
-  const [hidden, setHidden] = useState(false);
-  const columns = Boolean(summary) && !hidden;
-  const viewport = useRef<HTMLDivElement>(null);
-  const log = useRef<HTMLDivElement>(null);
+  const {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary} = useSummaryNavigation(summary);
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
   const aui = useAui();
@@ -36,36 +36,35 @@ export function ChatThread({children, footer, label, testId, question, centered 
     if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
   };
   return <ThreadPrimitive.Root asChild data-testid={testId}>
-    <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col overflow-clip bg-background [container-type:size]",
+    <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
-      {summary && <div className="chat-summary-controls">
+      {summary && <div className={cn("chat-summary-controls", columns && "with-summary")}>
         <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
           <SidebarSimpleIcon aria-hidden="true" />Summary
         </Button>
-        <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => {
-          flushSync(() => setHidden(false));
-          const panel = document.getElementById(panelId);
-          panel?.focus();
-          panel?.scrollIntoView({block: "start"});
-        }}>Summary</Button>
+        <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => revealSummary()}>Summary</Button>
       </div>}
       <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" autoScroll={false} scrollToBottomOnInitialize={false}
         onScroll={readAtStart} onTouchMove={readAtStart} onWheel={event => {if (event.deltaY < 0) readAtStart(event);}}
         role="presentation" className={cn("fleet-thread-viewport flex min-h-0 flex-1 flex-col overflow-y-auto [container-type:size]", columns &&
-          "summary:grid summary:grid-cols-[minmax(0,1fr)_var(--summary-width)] summary:grid-rows-[1fr_auto] summary:gap-x-lg summary:pr-lg summary-medium:gap-x-xl summary-medium:pr-xl summary-wide:pr-2xl")}>
+          "with-summary summary:grid summary:grid-rows-[1fr_auto]")}>
         <div className={cn("flex min-w-0 flex-1 flex-col",
           centered && "mt-4xl flex-none sm:mt-auto sm:-translate-y-xl", columns && "summary:contents")}>
-          <div ref={log} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
-            centered ? "px-0" : cn(CHAT_INSET, "pt-xl sm:pt-2xl"),
+          <div ref={log} tabIndex={-1} className={cn("fleet-thread-log flex min-w-0 flex-1 flex-col",
+            centered ? "px-0" : cn(CHAT_INSET, LOG_INSET, "pt-xl sm:pt-2xl"),
             columns && "summary:col-start-1 summary:row-start-1")}>{children}</div>
           {summary && <FleetWorkSidebar id={panelId} hidden={hidden}>
+            <div className="fleet-summary-banner">
+              <WatchSky variant="summary" />
+              <Button size="sm" variant="secondary" className="absolute right-xl top-md summary:hidden" onClick={returnToChat}>Back to chat</Button>
+            </div>
             <SummaryProgress question={Boolean(question)} />
             {summary}
           </FleetWorkSidebar>}
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
-        <div data-testid="fleet-chat-footer" className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
-          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, "sticky bottom-0 pb-5 pt-lg"),
+        <div data-testid="fleet-chat-footer" data-conversation-footer={centered ? undefined : ""} className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
+          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, COMPOSER_INSET, "sticky bottom-0 pb-5 pt-lg"),
           columns && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]",
           archived && "static px-lg py-0 summary:px-0")}>
           <div className={cn("@container/composer relative mx-auto flex w-full max-w-chat flex-col", archived && "max-w-none")}>
@@ -74,10 +73,37 @@ export function ChatThread({children, footer, label, testId, question, centered 
                 <ArrowDownIcon className="size-4" aria-hidden="true" />
               </Button>
             </ThreadPrimitive.ScrollToBottom>}
-            {footer}
+            <RevealChangesContext value={summary ? () => revealSummary(true) : null}>{footer}</RevealChangesContext>
           </div>
         </div>
       </ThreadPrimitive.Viewport>
     </Section>
   </ThreadPrimitive.Root>;
+}
+
+function useSummaryNavigation(summary: ReactNode) {
+  const panelId = useId();
+  const [hidden, setHidden] = useState(false);
+  const columns = Boolean(summary) && !hidden;
+  const viewport = useRef<HTMLDivElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const chatPosition = useRef<number | undefined>(undefined);
+  function returnToChat() {
+    // The sticky composer covers the end of the log. Scroll the entire viewport on a manual return.
+    const top = chatPosition.current === undefined ? viewport.current?.scrollHeight : (log.current?.offsetTop || 0) + chatPosition.current;
+    viewport.current?.scrollTo({top, behavior: "instant"});
+    chatPosition.current = undefined;
+    log.current?.focus({preventScroll: true});
+  }
+  function revealSummary(changes = false) {
+    // Summary precedes the log on phones. Its height can change while reading the file list.
+    const offset = (viewport.current?.scrollTop || 0) - (log.current?.offsetTop || 0);
+    if (offset >= 0) chatPosition.current = offset;
+    flushSync(() => setHidden(false));
+    const panel = document.getElementById(panelId);
+    const target = changes ? panel?.querySelector<HTMLElement>("[data-change-paths]") ?? panel : panel;
+    target?.focus({preventScroll: true});
+    target?.scrollIntoView({block: "start"});
+  }
+  return {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary};
 }

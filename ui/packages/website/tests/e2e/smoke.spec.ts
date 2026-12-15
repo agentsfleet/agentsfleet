@@ -12,6 +12,20 @@ test("the homepage presents recurring work and the waitlist", async ({ page }) =
   await expect(nav.getByRole("link")).toHaveText(["How it works", "Security", "Use cases", "FAQ", "Docs"]);
 });
 
+test("the landing header matches both README wordmarks", async ({page}) => {
+  await page.goto("/");
+  const logo = page.getByTestId("brand-link");
+  for (const [theme, signal, text] of [
+    ["dark", "rgb(184, 240, 206)", "rgb(242, 240, 233)"],
+    ["light", "rgb(6, 105, 94)", "rgb(20, 37, 31)"],
+  ] as const) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expect(logo.locator("svg path").first()).toHaveCSS("stroke", signal);
+    await expect(logo.locator("svg circle")).toHaveCSS("fill", signal);
+    await expect(logo).toHaveCSS("color", text);
+  }
+});
+
 test("the brand, public API and both machine guides resolve", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator('link[rel="icon"][type="image/svg+xml"]')).toHaveAttribute("href", "/favicon.svg");

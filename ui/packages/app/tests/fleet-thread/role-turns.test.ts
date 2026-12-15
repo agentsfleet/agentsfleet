@@ -85,14 +85,14 @@ describe("FleetThread — role rendering: turns and connection", () => {
     expect(screen.getByText(OUTCOME.WAITING_APPROVAL)).toBeTruthy();
   });
 
-  it("shows motion but no saved-history band while connecting to an empty thread", () => {
+  it("shows motion but no saved-history band while connecting to an empty thread", async () => {
     mockStream([], { connectionStatus: CONNECTION_STATUS.CONNECTING });
     const { container } = renderThread();
-
+    await screen.findByText("Connecting…");
     expect(
       container.querySelector('[data-connection="connecting"]'),
     ).toBeTruthy();
-    expect(container.querySelector(".animate-pulse")).toBeTruthy();
+    expect(container.querySelector('[data-connection="connecting"] .motion-safe\\:animate-pulse')).toBeTruthy();
     expect(screen.queryByTestId("fleet-connection-notice")).toBeNull();
     expect(screen.queryByText(/saved history/i)).toBeNull();
   });
@@ -132,6 +132,7 @@ describe("FleetThread — role rendering: turns and connection", () => {
   it("announces arrival once, and only when it was actually waiting", async () => {
     mockStream([], { connectionStatus: CONNECTION_STATUS.CONNECTING });
     const view = renderThread();
+    await screen.findByText("Connecting…");
     mockStream([], { connectionStatus: CONNECTION_STATUS.LIVE });
     await act(async () => {
       view.rerender(threadElement());

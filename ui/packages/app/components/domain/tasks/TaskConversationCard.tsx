@@ -27,7 +27,7 @@ export function TaskConversationCard({taskId, children}: {taskId: string; childr
   const active = !readOnly && !lastConfirmed && (task.status === "running" || trackingChecks(task, resource));
   return <Accordion type="single" collapsible defaultValue={task.id}>
     <AccordionItem value={task.id}>
-      <div className="group/task flex min-w-0 items-start [&>h3]:min-w-0 [&>h3]:flex-1">
+      <div className="group/task flex min-w-0 flex-wrap items-start [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
         <AccordionTrigger data-task-heading="" ref={location} className="min-h-11 gap-sm py-sm focus-visible:ring-inset focus-visible:ring-offset-0">
           <TaskRunHeading title={task.title} state={task.status} lastConfirmed={lastConfirmed} active={active} />
         </AccordionTrigger>

@@ -46,14 +46,14 @@ export function ShellFrame({
           />
         </aside>
 
-        <main className="app-dashboard-canvas min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border-subtle bg-background has-[#fleet-chat-transcript]:[--app-canvas-block:0px] has-[#fleet-chat-transcript]:overflow-hidden md:has-[[data-page-layout]]:overflow-hidden">
+        <main className="app-dashboard-canvas min-h-0 min-w-0 overflow-y-auto rounded-lg border border-border-subtle bg-background has-[[data-fleet-chat-transcript]]:[--app-canvas-block:0px] has-[[data-fleet-chat-transcript]]:overflow-hidden md:has-[[data-page-layout]]:overflow-hidden">
           <ResourceHeader workspaceId={workspaces[0]?.id ?? null} />
-          <div className="flex min-h-full w-full flex-col has-[#fleet-chat-transcript]:h-full has-[#fleet-chat-transcript]:min-h-0 md:has-[[data-page-layout]]:h-full md:has-[[data-page-layout]]:min-h-0">
+          <div className="flex min-h-full w-full flex-col has-[[data-fleet-chat-transcript]]:h-full has-[[data-fleet-chat-transcript]]:min-h-0 md:has-[[data-page-layout]]:h-full md:has-[[data-page-layout]]:min-h-0">
             <InviteNotice waiting={waitingInvites} />
             {children}
             {/* Next can briefly remove the outgoing route before its loader
                 mounts. CSS fills that empty slot in the same paint. */}
-            <div data-testid="shell-route-loading" className="hidden only:flex flex-1">
+            <div data-testid="shell-route-loading" className="shell-route-loading hidden only:flex flex-1">
               <RouteLoading />
             </div>
           </div>

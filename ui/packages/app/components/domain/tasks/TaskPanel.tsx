@@ -84,7 +84,9 @@ function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
     </WorkSection> : null}
     {(!read || !accessLost(read.resource)) ? approvalsInChat
       ? approvals && approvals.count > 0 ? <WorkSection title="Needs a response" count={approvals.count} attention>
-        <a href="#fleet-approvals" className="text-label underline underline-offset-2">Review in chat</a>
+        <a href="#fleet-approvals" className="inline-flex items-center gap-sm text-label text-pulse hover:underline">
+          Review in chat<CaretRightIcon size={14} aria-hidden="true" />
+        </a>
       </WorkSection> : null
       : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {savedWork}
@@ -132,7 +134,7 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
         <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>;
       return <AccordionItem key={task.id} value={task.id} className="border-0">
-        <div className="group/task flex min-w-0 items-start [&>h3]:min-w-0 [&>h3]:flex-1">
+        <div className="group/task flex min-w-0 flex-wrap items-start [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
           <AccordionTrigger data-task-heading="" onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0")}>
             <span className={cn("shrink-0", status.color)}><status.Icon size={16} aria-hidden="true" /></span>
             <OverflowLabel className="min-w-0 flex-1 font-medium" title={task.title}>{task.title}</OverflowLabel>

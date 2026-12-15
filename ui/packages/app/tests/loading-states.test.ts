@@ -10,7 +10,6 @@ describe("shared page loading", () => {
     { name: "(dashboard)/loading.tsx", load: () => import("../app/(dashboard)/loading") },
     { name: "(dashboard)/settings/members/loading.tsx", load: () => import("../app/(dashboard)/settings/members/loading") },
     { name: "(dashboard)/w/[workspaceId]/turns/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/turns/loading") },
-    { name: "(dashboard)/w/[workspaceId]/fleets/[id]/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/fleets/[id]/loading") },
     { name: "(dashboard)/w/[workspaceId]/fleets/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/fleets/loading") },
     { name: "(dashboard)/w/[workspaceId]/fleets/new/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/fleets/new/loading") },
     { name: "(dashboard)/w/[workspaceId]/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/loading") },
@@ -30,6 +29,15 @@ describe("shared page loading", () => {
       expect(host.querySelector("h1")).toBeNull();
     });
   }
+
+  it("delegates the fleet route to the persistent shell loader", async () => {
+    const { default: Loading } = await import("../app/(dashboard)/w/[workspaceId]/fleets/[id]/loading");
+    const { FleetOpening } = await import("../components/domain/conversation/thread/FleetOpening");
+    expect(Loading).toBe(FleetOpening);
+    const markup = renderToStaticMarkup(React.createElement(Loading));
+    expect(markup).toContain("data-fleet-opening");
+    expect(markup).not.toContain("guffy-loader");
+  });
 
   it("renders the apps & tools header and one loading region on first navigation", async () => {
     const [{ default: Layout }, { default: Loading }] = await Promise.all([

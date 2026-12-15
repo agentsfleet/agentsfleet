@@ -1,4 +1,5 @@
-import React from "react";
+import React, { Suspense } from "react";
+import DashboardLoading from "@/app/(dashboard)/loading";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToReadableStream } from "react-dom/server";
 import { TooltipProvider } from "@agentsfleet/design-system";
@@ -89,21 +90,24 @@ describe("served billing page composition", () => {
     expect(Object.fromEntries(requests[0]!.searchParams)).toMatchObject({period: "week", fleet_id: BILLING_FLEET, through_at: BILLING_AT});
   });
 
-  it("usage_shell_streams_before_report: the frame renders while the report is pending", async () => {
+  it("keeps the dashboard loader until the complete report can replace it", async () => {
     let release = () => {};
     backend({ reportGate: new Promise<void>(resolve => { release = resolve; }) });
     const page = await BillingSettingsPage({});
-    const stream = await renderToReadableStream(<TooltipProvider><ModelLabelsProvider labels={LABELS}>{page}</ModelLabelsProvider></TooltipProvider>);
+    const stream = await renderToReadableStream(<TooltipProvider><ModelLabelsProvider labels={LABELS}>
+      <main><Suspense fallback={<DashboardLoading />}>{page}</Suspense></main>
+    </ModelLabelsProvider></TooltipProvider>);
     const streamed = stream.getReader();
     const shell = decoder.decode((await streamed.read()).value);
-    expect(shell).toContain("Usage");
-    expect(shell).toContain("Loading page");
+    expect(shell).not.toContain("See what your fleets used");
+    expect(shell.match(/aria-label="Loading page"/g)).toHaveLength(1);
     expect(shell).not.toContain("Settled charges");
     expect(reads("/reports/current")).toHaveLength(1);
     release();
     let rest = "";
     for (let chunk = await streamed.read(); !chunk.done; chunk = await streamed.read()) rest += decoder.decode(chunk.value);
     expect(rest).toContain("Settled charges");
+    expect(rest).not.toContain("Loading page");
   });
 
   it.each([{ reportStatus: 403 }, { report: { totals: {} } }, { reportFailure: new TypeError("fetch failed") }])("a refused, malformed or unreachable report shows recovery without claiming zero: %j", async options => {

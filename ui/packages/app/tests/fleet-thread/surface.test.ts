@@ -129,9 +129,12 @@ describe("FleetThread — connection-state header", () => {
     expect(screen.getAllByText(/Reconnecting…/).length).toBeGreaterThan(0);
   });
 
-  it("renders the Connecting badge while connectionStatus=CONNECTING", () => {
+  it("avoids flashing a connection badge when a stream opens immediately", () => {
     mockStream([], { connectionStatus: CONNECTION_STATUS.CONNECTING });
-    renderThread();
-    expect(screen.getByText(/Connecting…/)).toBeTruthy();
+    const view = renderThread();
+    expect(screen.queryByTestId("fleet-chat-header")).toBeNull();
+    mockStream([], { connectionStatus: CONNECTION_STATUS.LIVE });
+    view.rerender(threadElement());
+    expect(screen.queryByTestId("fleet-chat-header")).toBeNull();
   });
 });

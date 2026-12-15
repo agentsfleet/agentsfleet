@@ -11,9 +11,7 @@ import {
   type AppendMessage,
   type AssistantRuntime,
 } from "@assistant-ui/react";
-import {
-  DashboardPanel,
-} from "@agentsfleet/design-system";
+import { FleetThreadPanel } from "./FleetThreadPanel";
 import {
   CONNECTION_STATUS,
   useFleetTurnStream,
@@ -24,7 +22,6 @@ import type { TurnRow } from "@/lib/api/turns";
 import { SenderLabelProvider } from "../../activity/messages/FleetMessageRow";
 import { SenderNamesProvider } from "../../shared/identity/SenderNames";
 import { senderNamesFrom, type SenderName } from "@/lib/turns/sender-names";
-import { FleetConnectionIndicator, useArrivalCue } from "../chrome/FleetConnectionIndicator";
 import { useFleetPendingSends } from "../delivery/useFleetPendingSends";
 import { useCurrentUser } from "@/lib/auth/client";
 import { ACTOR } from "@/lib/turns/turn-summary";
@@ -95,12 +92,11 @@ export function FleetThread(props: FleetThreadProps) {
 }
 
 function OwnedFleetThread(props: FleetThreadProps) {
-  const {stream, arrived, names, ledger, delivery, runtime, subject, previewCount, files, bindQuestion, answeringQuestion, historyFailed} = useThreadRuntime(props);
+  const {stream, names, ledger, delivery, runtime, subject, previewCount, files, bindQuestion, answeringQuestion, historyFailed} = useThreadRuntime(props);
   const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
   const settledTurns = useMemo(() => stream.turns.filter(turn => TERMINAL_STATUSES.has(turn.status)).length, [stream.turns]);
   useReloadListsAfter(settledTurns);
   const {connectionStatus} = stream;
-  const showHeaderCue = connectionStatus === CONNECTION_STATUS.CONNECTING || (connectionStatus === CONNECTION_STATUS.LIVE && arrived);
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
   const {workTurns} = stream;
   const work = useMemo(() => <DurableTaskPanel approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
@@ -110,12 +106,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
       <FleetScopeProvider workspaceId={props.workspaceId} fleetId={props.fleetId}>
         <SenderLabelProvider senderLabel={props.senderLabel}>
           <SenderNamesProvider names={names}>
-            <DashboardPanel id="fleet-chat-transcript" padding="none"
-              className="relative flex min-h-0 flex-1 flex-col overflow-clip rounded-none border-0 bg-background">
-              {showHeaderCue ? <div data-testid="fleet-chat-header"
-                className="pointer-events-none absolute left-lg top-sm z-20 rounded-md border border-border bg-background px-sm py-xs shadow-sm">
-                <FleetConnectionIndicator status={stream.connectionStatus} arrived={arrived} />
-              </div> : null}
+            <FleetThreadPanel status={connectionStatus}>
               <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived}>
               <FleetConversationLayout work={durableTaskSubject && props.lists ? <>{work}{props.lists}</> : work}><FleetThreadViewport modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed}
@@ -123,7 +114,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
                 onRetry={stream.retryConnection} pending={ledger.pending} onResend={delivery.resend}
                 canResendImage={delivery.canResendImage} onDismiss={delivery.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} turnStop={turnStop} /></FleetConversationLayout>
               </FleetDurableTaskProvider>
-            </DashboardPanel>
+            </FleetThreadPanel>
           </SenderNamesProvider>
         </SenderLabelProvider>
       </FleetScopeProvider>
@@ -133,8 +124,6 @@ function OwnedFleetThread(props: FleetThreadProps) {
 
 function useThreadRuntime({workspaceId, fleetId, senderLabel, initial, historyCursor, viewer, senderNames, archived = false}: FleetThreadProps) {
   const stream = useFleetTurnStream(workspaceId, fleetId, initial);
-  // Connection chrome disappears after its arrival cue settles.
-  const arrived = useArrivalCue(stream.connectionStatus);
   // The signed-in identity scopes the durable pending-send ledger.
   const identity = useCurrentUser();
   const subject = identity.isLoaded ? identity.userId : identity.userId ?? viewer;
@@ -185,5 +174,5 @@ function useThreadRuntime({workspaceId, fleetId, senderLabel, initial, historyCu
     runtimeRef.current = runtime;
     return () => { runtimeRef.current = null; };
   }, [runtime]);
-  return {stream, arrived, names, ledger, delivery, runtime, subject, previewCount: previews.entries.length, files: previews.files, bindQuestion, answeringQuestion, historyFailed: history.failed};
+  return {stream, names, ledger, delivery, runtime, subject, previewCount: previews.entries.length, files: previews.files, bindQuestion, answeringQuestion, historyFailed: history.failed};
 }

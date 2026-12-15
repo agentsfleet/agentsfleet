@@ -26,7 +26,7 @@ export function OAuthBrandHeader() {
   return (
     <div className="flex items-center justify-center gap-sm text-body-lg font-medium">
       <BrandMark className="size-7" />
-      <span>agentsfleet</span>
+      <span className="text-brand-wordmark">agentsfleet</span>
     </div>
   );
 }

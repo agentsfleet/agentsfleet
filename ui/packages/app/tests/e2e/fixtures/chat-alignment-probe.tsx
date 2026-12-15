@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { TooltipProvider } from "@agentsfleet/design-system";
+import FleetRouteLoading from "@/app/(dashboard)/w/[workspaceId]/fleets/[id]/loading";
+import { FleetThreadPanel } from "@/components/domain/conversation/thread/FleetThreadPanel";
+import { FleetOpening } from "@/components/domain/conversation/thread/FleetOpening";
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import { OWN_ACCOUNT } from "@/tests/helpers/workspace-fixtures";
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
@@ -12,7 +15,7 @@ import { FleetHeader } from "@/app/(dashboard)/w/[workspaceId]/fleets/[id]/compo
 import { FleetConversationLayout } from "@/components/domain/shared/summary/FleetWorkSidebar";
 import { FleetThreadViewport } from "@/components/domain/conversation/thread/FleetThreadViewport";
 import { DurableTaskPanel } from "@/components/domain/tasks/TaskPanel";
-import { CONNECTION_STATUS } from "@/components/domain/conversation/stream/useFleetTurnStream";
+import { CONNECTION_STATUS, type ConnectionStatus } from "@/components/domain/conversation/stream/useFleetTurnStream";
 import { RENDER_KIND, RENDER_KIND_KEY } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { CONTEXT_STATE } from "@/lib/context-progress";
@@ -100,14 +103,16 @@ export function ChatAlignmentFixture() {
   const [messages, setMessages] = useState(() => toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
     ? Array.from({length: 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
     : geometry ? geometryMessages : history);
-  const [connectionStatus, setConnectionStatus] = useState(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE : CONNECTION_STATUS.LIVE);
+  const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE :
+    query.has("connecting") ? CONNECTION_STATUS.CONNECTING : CONNECTION_STATUS.LIVE);
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
   const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
     sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
-    <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />
+    {connectionStatus === CONNECTION_STATUS.CONNECTING && <button className="fixed top-0 right-0 z-50" onClick={() => setConnectionStatus(CONNECTION_STATUS.LIVE)}>Connect stream</button>}
+    <FleetThreadPanel status={connectionStatus}>
     <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
     <AssistantRuntimeProvider runtime={runtime} config={toolCases ? FLEET_CHAT_CONFIG : undefined}><FleetConversationLayout work={geometry
       ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], grants}}>{work}<FleetListSections /></FleetListsProvider>
@@ -115,6 +120,7 @@ export function ChatAlignmentFixture() {
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />
     </FleetConversationLayout></AssistantRuntimeProvider></FleetScopeProvider>
+    </FleetThreadPanel>
   </ChatFixtureShell></AppRouterContext>;
 }
 
@@ -163,11 +169,16 @@ export function LoadingReplyFixture({state}: {state: string}) {
 
 /** Render the production shell; only identity and API data are supplied by fixtures. */
 function ChatFixtureShell({children}: {children: ReactNode}) {
+  const [step, setStep] = useState(new URLSearchParams(location.search).has("opening") ? 0 : 2);
   const path = new URLSearchParams(location.search).has("secrets") ? "secrets" : `fleets/${FLEET_ID}`;
   return <PathnameContext value={`/w/${WORKSPACE}/${path}`}><SearchParamsContext value={new URLSearchParams()}>
+    {step < 2 && <button className="fixed top-0 right-0 z-50" onClick={() => setStep(step + 1)}>Advance opening</button>}
     <TooltipProvider><ShellFrame workspaces={[{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}]}>
       <SenderLabelProvider senderLabel="ci-repairer"><SenderNamesProvider names={senderNamesFrom("fixture-owner", [])}>
-        <div data-fleet-workspace className="flex h-full min-h-0 flex-col">{children}</div>
+        {step === 0 ? <FleetRouteLoading /> : <div data-fleet-workspace className="flex h-full min-h-0 flex-col">
+          <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />
+          {step === 1 ? <FleetOpening /> : children}
+        </div>}
       </SenderNamesProvider></SenderLabelProvider>
     </ShellFrame></TooltipProvider>
   </SearchParamsContext></PathnameContext>;

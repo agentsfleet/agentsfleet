@@ -62,8 +62,10 @@
   --warn: #f3cb87;
   --error: #ffb3b6;
   --error-surface: #302126;
+  /* Keep the static logo aligned with the README lockups, independent of action colors. */
   --brand-tile: #151716;
   --brand-ray: #b8f0ce;
+  --brand-wordmark: #f2f0e9;
   --avatar-bg: #d5d0e9;
   --avatar-text: #302744;
   --r-sm: 10px;
@@ -105,6 +107,8 @@
   --activity-caption: #66707b;
   --chat-loading-base: var(--text-dim);
   --chat-loading-sweep: var(--text);
+  --brand-ray: #06695e;
+  --brand-wordmark: #14251f;
   --pulse: #24593d;
   --pulse-dim: #1d4c33;
   --pulse-glow: rgb(36 89 61 / 15%);

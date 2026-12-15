@@ -152,30 +152,23 @@ describe("FleetThread — robustness against malformed metadata", () => {
     expect(viewport?.getAttribute("aria-label")).toBe("Chat");
   });
 
-  it("renders the backfill skeleton when CONNECTING with no turns", () => {
-    mockStream([], { connectionStatus: CONNECTION_STATUS.CONNECTING });
-    const { container } = renderThread();
-    expect(
-      container.querySelector('[data-testid="backfill-skeleton"]'),
-    ).toBeTruthy();
-    expect(
-      screen.queryByText(/Message this fleet or wait for its next trigger/i),
-    ).toBeNull();
-  });
-
-  it("renders the backfill skeleton when RECONNECTING with no turns", () => {
-    mockStream([], { connectionStatus: CONNECTION_STATUS.RECONNECTING });
-    const { container } = renderThread();
-    expect(
-      container.querySelector('[data-testid="backfill-skeleton"]'),
-    ).toBeTruthy();
-  });
+  it.each([CONNECTION_STATUS.CONNECTING, CONNECTION_STATUS.RECONNECTING])(
+    "keeps one connection notice and the draft without placeholder messages while %s",
+    async connectionStatus => {
+      mockStream([], { connectionStatus });
+      const { container } = renderThread();
+      expect(await screen.findAllByText(/^(?:Reconnecting|Connecting)…$/)).toHaveLength(1);
+      expect(screen.getByRole("form", { name: "Chat composer" })).toBeTruthy();
+      expect(screen.queryByText(/Message this fleet or wait for its next trigger/i)).toBeNull();
+      expect(container.querySelector('[data-slot="skeleton"], .guffy-loader')).toBeNull();
+    },
+  );
 
   it("shows the idle empty-state hint (not skeleton) when LIVE with no turns", () => {
     mockStream([], { connectionStatus: CONNECTION_STATUS.LIVE });
     const { container } = renderThread();
     expect(
-      container.querySelector('[data-testid="backfill-skeleton"]'),
+      container.querySelector('[data-slot="skeleton"]'),
     ).toBeNull();
     expect(
       screen.getByText(/Message this fleet or wait for its next trigger/i),
@@ -191,7 +184,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
     );
     const { container } = renderThread();
     expect(
-      container.querySelector('[data-testid="backfill-skeleton"]'),
+      container.querySelector('[data-slot="skeleton"]'),
     ).toBeNull();
   });
 

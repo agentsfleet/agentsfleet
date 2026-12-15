@@ -21,13 +21,13 @@ export function ToolCallList({children, activity}: {children: ReactNode; activit
   const label = [activity.label, activity.target].filter(Boolean).join(" ");
   return <Accordion type="single" collapsible className="my-5 border-y border-border-subtle">
     <AccordionItem data-activity-group="" value={COMMANDS} className="border-0">
-      <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, "min-h-11 gap-md px-0 py-lg sm:min-h-11 [&>svg:last-child]:size-4")} aria-label={`${TOOL_CALLS_LABEL}: ${label}`}>
+      <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, "min-h-11 gap-md px-0 py-lg summary:min-h-11 [&>svg:last-child]:size-4")} aria-label={`${TOOL_CALLS_LABEL}: ${label}`}>
         <span aria-hidden="true" className={cn("inline-flex size-[18px] shrink-0 items-center justify-center", CELL_COPY[activity.state].tone)}><Icon weight={outcomeIcon ? "fill" : "regular"} className="size-full" /></span>
         <OverflowLabel className="flex-1 text-left" role={running ? "status" : undefined}>
           <span data-chat-loading={running}>{toolActivityLabel(activity)}</span>
         </OverflowLabel>
       </AccordionTrigger>
-      <AccordionContent className="pb-0"><List variant="plain" aria-label={TOOL_CALLS_LABEL} className="flex flex-col gap-xs space-y-0 sm:gap-0">{children}</List></AccordionContent>
+      <AccordionContent className="pb-0"><List variant="plain" aria-label={TOOL_CALLS_LABEL} className="flex flex-col gap-xs space-y-0 summary:gap-0">{children}</List></AccordionContent>
     </AccordionItem>
   </Accordion>;
 }

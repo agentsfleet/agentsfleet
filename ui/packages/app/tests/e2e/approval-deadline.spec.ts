@@ -42,6 +42,15 @@ test("a deadline-passed gate remains actionable and recovers its recorded decisi
   await expect(card.getByRole("button", {name: "Approve", exact: true})).toBeEnabled();
   await expect(card.getByRole("button", {name: "Deny", exact: true})).toHaveCount(0);
   await expect(card.getByText(gate.blast_radius)).toBeVisible();
+  for (const gateView of [inline, card]) {
+    const choice = gateView.getByRole("button", {name: "Approve", exact: true});
+    const dimensions = await choice.evaluate(button => ({
+      height: button.clientHeight, width: button.clientWidth, label: button.querySelector("span")?.clientHeight,
+    }));
+    expect(dimensions.height).toBeGreaterThanOrEqual(isMobile ? 44 : 36);
+    expect(dimensions.width).toBeLessThan(90);
+    expect(dimensions.label).toBe(28);
+  }
   const initialReads = listReads;
   await card.getByRole("button", {name: "Approve", exact: true}).click();
   await expect(card.locator("summary")).toContainText("Unconfirmed");

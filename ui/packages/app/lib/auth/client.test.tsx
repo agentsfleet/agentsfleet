@@ -43,6 +43,23 @@ describe("auth page loading", () => {
     },
   );
 
+  it.each([[SignInPage, "return"], [SignUpPage, "first"]] as const)(
+    "replays the matching arrival without disturbing the authentication widget",
+    (Page, arrival) => {
+      useClerk.mockReturnValue({status: "loading"});
+      render(<Page />);
+      const status = screen.getByRole("status");
+      const scene = screen.getByRole("img", {name: /Guffy/});
+      expect(scene.closest("[data-arrival]")?.getAttribute("data-arrival")).toBe(arrival);
+      const replay = screen.getByRole("button", {name: "Replay flight"});
+      replay.focus();
+      fireEvent.click(replay);
+      expect(screen.getByRole("img", {name: /Guffy/})).not.toBe(scene);
+      expect(screen.getByRole("status")).toBe(status);
+      expect(document.activeElement).toBe(replay);
+    },
+  );
+
   it("offers a same-page reload when the auth widget fails", () => {
     useClerk.mockReturnValue({status: "error"});
     const reloadPage = vi.spyOn(window.location, "reload").mockImplementation(() => {});
