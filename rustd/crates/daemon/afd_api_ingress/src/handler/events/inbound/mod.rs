@@ -1,8 +1,9 @@
-//! Unified `EventProducer::AppEvent` inbound verification and subscriber fan-out (`M269_002` §1).
+//! Unified `EventProducer::AppEvent` inbound verification and subscriber fan-out.
 
 mod parse;
 #[cfg(test)]
 mod parse_tests;
+mod zoho;
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -61,11 +62,22 @@ pub(crate) async fn receive<D: IngressPlane>(
     let Ok(envelope) = serde_json::from_slice::<Value>(&proven.body) else {
         return Ok(dropped(provider, &proven.body, REASON_UNREADABLE));
     };
+    dispatch_batch(services, provider, &envelope, &proven, hint.as_deref()).await
+}
+
+async fn dispatch_batch<D: IngressPlane>(
+    services: &Arc<D>,
+    provider: Provider,
+    envelope: &Value,
+    proven: &webhook::verify_platform::ProvenEvent,
+    hint: Option<&str>,
+) -> Result<Response, Refusal> {
+    let provider_id = provider.id();
     let mut first_accepted: Option<Accepted<'static>> = None;
     let mut last_drop: Option<&'static str> = None;
     let mut dropped_items = 0_usize;
-    for parsed in parse_many(provider, &envelope, &proven.body, hint.as_deref()) {
-        match dispatch_one(services, provider, parsed, &proven).await? {
+    for parsed in parse_many(provider, envelope, &proven.body, hint) {
+        match dispatch_one(services, provider, parsed, proven).await? {
             ItemOutcome::Accepted(accepted) => {
                 if first_accepted.is_none() {
                     first_accepted = Some(accepted);
@@ -75,7 +87,7 @@ pub(crate) async fn receive<D: IngressPlane>(
                 dropped_items = dropped_items.saturating_add(1);
                 if reason != REASON_SELF_LOOP {
                     tracing::debug!(
-                        provider = provider.id(),
+                        provider = provider_id,
                         reason,
                         event = "connector_batch_item_dropped"
                     );
@@ -86,10 +98,11 @@ pub(crate) async fn receive<D: IngressPlane>(
     }
     if let Some(accepted) = first_accepted {
         if dropped_items > 0 {
+            let last_reason = last_drop.unwrap_or(REASON_UNREADABLE);
             tracing::info!(
-                provider = provider.id(),
+                provider = provider_id,
                 dropped_items,
-                last_reason = last_drop.unwrap_or(REASON_UNREADABLE),
+                last_reason,
                 event = "connector_batch_partial_drop"
             );
         }

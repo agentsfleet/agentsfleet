@@ -10,7 +10,8 @@
 -- $17 optional sender id for `cancel_condition = 'sender'` early-cancel ·
 -- $18 `cancel_condition` spelling for `any` · $19 `cancel_condition` spelling for `sender` ·
 -- $20 optional target lane id (defaults to inherited task lane, else `$2` fleet chat lane) ·
--- $21 durable task ready status · $22 durable task blocked status.
+-- $21 durable task ready status · $22 durable task blocked status ·
+-- $23 continuation turn kind spelling.
 
 -- 1. When inheriting from an earlier turn (`$14`), read its reply destination and any
 --    durable-task ownership on this fleet so continuations land on the asking task's lane.
@@ -88,12 +89,13 @@ new_message AS (
     INSERT INTO loops.active_turns
       (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
        actor, kind, status, request_json,
-       reply_provider, reply_address,
+       reply_provider, reply_address, resumes_turn_id,
        durable_task_id, durable_task_generation,
        created_at, updated_at)
     SELECT $1, fleet_row.target_lane_id, fleet_row.id, $3, $4, $5, $6, $7, $8, $16, $9::jsonb,
            CASE WHEN et.id IS NULL THEN COALESCE($12::text, earlier.reply_provider) END,
            CASE WHEN et.id IS NULL THEN COALESCE($13::text, earlier.reply_address) END,
+           CASE WHEN $14::uuid IS NOT NULL AND $8 = $23 THEN $14::uuid END,
            et.id,
            CASE WHEN et.id IS NOT NULL
                      AND et.terminal_at IS NULL
@@ -135,6 +137,7 @@ ready_lane AS (
                FROM earlier_task et
                JOIN earlier_turn e ON true
                WHERE et.terminal_at IS NULL
+                 AND et.status IN ($21, $22)
                  AND e.durable_task_generation IS NOT NULL
                  AND et.generation = e.durable_task_generation + 1
                  AND NOT EXISTS (

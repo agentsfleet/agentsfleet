@@ -13,10 +13,7 @@ WHERE a.durable_task_id = $1
   AND a.workspace_id = $3
   AND a.producer = $5
   AND a.durable_task_generation = $6
-  AND (
-      a.resumes_turn_id = $7
-      OR a.request_json ->> 'asked_turn_id' = $7::text
-  )
+  AND a.resumes_turn_id = $7
   AND NOT EXISTS (
       SELECT 1 FROM fleet.approvals g
       WHERE g.fleet_id = $2 AND g.turn_id = $7 AND g.resolved_at IS NULL

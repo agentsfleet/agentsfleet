@@ -63,6 +63,7 @@ impl Turns {
             .bind(lane)
             .bind(af_wire::durable_task::DurableTaskState::Ready.as_str())
             .bind(af_wire::durable_task::DurableTaskState::Blocked.as_str())
+            .bind(af_wire::turn::TurnKind::Continuation.as_str())
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_ADMIT))?;

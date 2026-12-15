@@ -264,63 +264,49 @@ async fn verify_fails_closed_when_live_confirmation_errors_or_mismatches() {
     let created = client.create(&subject, "edge-fail").await.expect("create");
     let presented = Presented::new(created.secret.expose()).expect("presented");
     let stale_reply = live_verify_reply(&created.id, &created.name, subject.as_str());
-
     let expired_reply = format!(
         r#"{{"id":"{}","name":"{}","subject":"{}","revoked":false,"expired":true,"created_at":1700000000000}}"#,
         created.id, created.name, subject
     );
-    state.scripted_responses.lock().expect("lock").extend([
-        (200, stale_reply.clone()),
-        (503, r#"{"errors":[]}"#.to_owned()),
-        (200, stale_reply.clone()),
+    let cases = [
+        (
+            503,
+            r#"{"errors":[]}"#.to_owned(),
+            ApiKeyVerifyError::Unavailable,
+        ),
         (
             200,
             live_verify_reply(&created.id, &created.name, "user_other"),
+            ApiKeyVerifyError::Invalid,
         ),
-        (200, stale_reply.clone()),
         (
             200,
             live_verify_reply("ak_other", &created.name, subject.as_str()),
+            ApiKeyVerifyError::Invalid,
         ),
-        (200, stale_reply),
-        (200, expired_reply),
-    ]);
-    assert_eq!(
-        client
-            .verify_api_key(&presented)
-            .await
-            .expect_err("503 fails closed"),
-        ApiKeyVerifyError::Unavailable
-    );
-    assert_eq!(
-        client
-            .verify_api_key(&presented)
-            .await
-            .expect_err("subject mismatch fails closed"),
-        ApiKeyVerifyError::Invalid
-    );
-    assert_eq!(
-        client
-            .verify_api_key(&presented)
-            .await
-            .expect_err("id mismatch fails closed"),
-        ApiKeyVerifyError::Invalid
-    );
-    assert_eq!(
-        client
-            .verify_api_key(&presented)
-            .await
-            .expect_err("expired live lookup fails closed"),
-        ApiKeyVerifyError::Expired
-    );
-
+        (200, expired_reply, ApiKeyVerifyError::Expired),
+    ];
+    for (status, body, expected) in cases {
+        state
+            .scripted_responses
+            .lock()
+            .expect("lock")
+            .extend([(200, stale_reply.clone()), (status, body)]);
+        assert_eq!(
+            client
+                .verify_api_key(&presented)
+                .await
+                .expect_err("must fail closed"),
+            expected
+        );
+    }
     *state.force_verify_response.lock().expect("lock") =
         Some((200, live_verify_reply("..", "bad", subject.as_str())));
     assert_eq!(
         client
             .verify_api_key(&presented)
             .await
-            .expect_err("relative id fails closed"),
+            .expect_err("relative id"),
         ApiKeyVerifyError::Invalid
     );
     task.abort();

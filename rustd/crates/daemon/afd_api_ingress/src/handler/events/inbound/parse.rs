@@ -62,7 +62,7 @@ pub(super) fn account_hint(
             .or_else(|| webhook::text(headers, "x-zoho-org-id").map(str::to_owned))
             .or_else(|| {
                 let raw: Value = serde_json::from_slice(body).ok()?;
-                zoho_org_id(&raw)
+                super::zoho::org_id(&raw)
             }),
         _ => None,
     }
@@ -82,33 +82,7 @@ pub(super) fn parse_many(
     if provider == Provider::Zoho
         && let Some(items) = env.as_array()
     {
-        if items.is_empty() {
-            return vec![ParsedInbound::Drop(REASON_UNREADABLE)];
-        }
-        if items.len() > MAX_ZOHO_BATCH_ITEMS {
-            tracing::warn!(
-                provider = provider.id(),
-                total_items = items.len(),
-                processed_items = MAX_ZOHO_BATCH_ITEMS,
-                dropped_items = items.len().saturating_sub(MAX_ZOHO_BATCH_ITEMS),
-                event = "webhook_batch_truncated"
-            );
-        }
-        let base_id = afd_ingress::replay_id(raw);
-        let single = items.len() == 1;
-        return items
-            .iter()
-            .take(MAX_ZOHO_BATCH_ITEMS)
-            .enumerate()
-            .map(|(index, item)| {
-                let event_id = if single {
-                    base_id.clone()
-                } else {
-                    format!("{base_id}:{index}")
-                };
-                parse_zoho_item(item, event_id, fallback_account_id)
-            })
-            .collect();
+        return super::zoho::parse_batch(provider.id(), items, raw, fallback_account_id);
     }
     vec![parse(provider, env, raw, fallback_account_id)]
 }
@@ -122,8 +96,8 @@ pub(super) fn parse(
     match provider {
         Provider::Linear => parse_linear(env, raw),
         Provider::Jira => parse_jira(env, raw, fallback_account_id),
-        Provider::Zoho => parse_zoho_item(
-            zoho_item(env),
+        Provider::Zoho => super::zoho::parse_item(
+            super::zoho::first_item(env),
             afd_ingress::replay_id(raw),
             fallback_account_id,
         ),
@@ -250,58 +224,7 @@ fn jira_issue_digest(issue: &Value, key: &str) -> Value {
     })
 }
 
-fn parse_zoho_item(
-    item: &Value,
-    event_id: String,
-    fallback_account_id: Option<&str>,
-) -> ParsedInbound {
-    let Some(org) = zoho_org_id(item).or_else(|| fallback_account_id.map(str::to_owned)) else {
-        return ParsedInbound::Drop(REASON_UNREADABLE);
-    };
-    let Some(kind) = non_empty_str(item, "eventType") else {
-        return ParsedInbound::Drop(webhook::REASON_UNSUPPORTED_EVENT);
-    };
-    let Some(payload) = item.get("payload") else {
-        return ParsedInbound::Drop(REASON_UNREADABLE);
-    };
-    match kind {
-        "Ticket_Add" => {
-            let Some(ticket) = non_empty_str(payload, "id") else {
-                return ParsedInbound::Drop(REASON_UNREADABLE);
-            };
-            let subject = non_empty_str(payload, "subject").unwrap_or_default();
-            let description = non_empty_str(payload, "description").unwrap_or_default();
-            accept(
-                &org,
-                "Ticket_Add",
-                event_id,
-                "zoho-app",
-                &json!({ "provider": "zoho", "event": "Ticket_Add", "ticket_id": ticket, "subject": subject, "description": description }),
-                &json!({ "ticket_id": ticket, "org_id": org }),
-            )
-        }
-        "Ticket_Thread_Add" => {
-            let content = first_str(payload, &["content", "plainText"]).unwrap_or_default();
-            if contains_self_marker(content) {
-                return ParsedInbound::SelfLoop { account_id: org };
-            }
-            let Some(ticket) = first_str(payload, &["ticketId", "id"]) else {
-                return ParsedInbound::Drop(REASON_UNREADABLE);
-            };
-            accept(
-                &org,
-                "Ticket_Thread_Add",
-                event_id,
-                "zoho-app",
-                &json!({ "provider": "zoho", "event": "Ticket_Thread_Add", "ticket_id": ticket, "content": content }),
-                &json!({ "ticket_id": ticket, "org_id": org }),
-            )
-        }
-        _ => ParsedInbound::Drop(webhook::REASON_UNSUPPORTED_EVENT),
-    }
-}
-
-fn accept(
+pub(super) fn accept(
     account_id: &str,
     event_name: &str,
     event_id: String,
@@ -319,7 +242,7 @@ fn accept(
     })
 }
 
-fn first_str<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
+pub(super) fn first_str<'a>(value: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter().find_map(|key| non_empty_str(value, key))
 }
 
@@ -336,22 +259,5 @@ fn jira_cloud_id(env: &Value) -> Option<String> {
                 (Some("ex"), Some("jira"), Some(id)) if !id.is_empty() => Some(id.to_owned()),
                 _ => None,
             }
-        })
-}
-
-fn zoho_item(env: &Value) -> &Value {
-    env.as_array()
-        .and_then(|items| items.first())
-        .unwrap_or(env)
-}
-
-fn zoho_org_id(env: &Value) -> Option<String> {
-    let item = zoho_item(env);
-    first_str(item, &["orgId", "org_id"])
-        .map(str::to_owned)
-        .or_else(|| {
-            item.get("orgId")
-                .and_then(Value::as_i64)
-                .map(|id| id.to_string())
         })
 }
