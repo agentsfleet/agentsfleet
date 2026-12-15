@@ -192,6 +192,32 @@ async fn concurrent_resolve_during_task_transition_writes_matching_generation() 
 // overwrites or archives a chat turn owned by an active chat run in
 // `loops.runs`; fails_when=`input_receipt::answer::finish` archives the live
 // chat turn with canned text and discards the chat model's grounded reply;
+async fn insert_active_task_run(
+    db: &mut sqlx::PgConnection,
+    task_run_id: &af_core::id::Uuid7,
+    task_id: &af_core::id::Uuid7,
+    task_turn: &af_core::id::Uuid7,
+    task_fence: i64,
+    chat_run_id: &af_core::id::Uuid7,
+) {
+    let sql = "INSERT INTO loops.runs (id, workspace_id, tenant_id, fleet_id, thread_id, \
+        turn_id, turn_created_at, posture, provider, model, last_metered_at, runner_id, \
+        active_connection_id, fencing_token, status, durable_task_id, durable_task_generation, \
+        durable_task_stop_generation, run_expires_at, created_at, updated_at) \
+        SELECT $1, workspace_id, tenant_id, fleet_id, $2, $3, turn_created_at, posture, provider, \
+        model, last_metered_at, runner_id, active_connection_id, $4, 'active', $2, 1, 0, \
+        run_expires_at, now(), now() FROM loops.runs WHERE id = $5";
+    sqlx::query(sql)
+        .bind(task_run_id)
+        .bind(task_id)
+        .bind(task_turn)
+        .bind(task_fence)
+        .bind(chat_run_id)
+        .execute(&mut *db)
+        .await
+        .expect("insert concurrent active task run");
+}
+
 async fn seed_concurrent_active_task_run(
     case: &crate::integration_durable_tasks::fixture::Case,
     task_id: &af_core::id::Uuid7,
@@ -204,22 +230,15 @@ async fn seed_concurrent_active_task_run(
             .fetch_one(&mut *db)
             .await
             .expect("task turn");
-    let insert_run = "INSERT INTO loops.runs (id, workspace_id, tenant_id, fleet_id, thread_id, \
-        turn_id, turn_created_at, posture, provider, model, last_metered_at, runner_id, \
-        active_connection_id, fencing_token, status, durable_task_id, durable_task_generation, \
-        durable_task_stop_generation, run_expires_at, created_at, updated_at) \
-        SELECT $1, workspace_id, tenant_id, fleet_id, $2, $3, turn_created_at, posture, provider, \
-        model, last_metered_at, runner_id, active_connection_id, $4, 'active', $2, 1, 0, \
-        run_expires_at, now(), now() FROM loops.runs WHERE id = $5";
-    sqlx::query(insert_run)
-        .bind(&task_run_id)
-        .bind(task_id)
-        .bind(&task_turn)
-        .bind(task_fence)
-        .bind(&case.held.run_key)
-        .execute(&mut *db)
-        .await
-        .expect("insert concurrent active task run");
+    insert_active_task_run(
+        &mut db,
+        &task_run_id,
+        task_id,
+        &task_turn,
+        task_fence,
+        &case.held.run_key,
+    )
+    .await;
     let upsert_thread = "INSERT INTO loops.threads (id, workspace_id, fleet_id, tenant_id, \
         thread_type, status, fencing_token, active_run_id, last_runner_id, active_connection_id, \
         run_expires_at, created_at, updated_at) \

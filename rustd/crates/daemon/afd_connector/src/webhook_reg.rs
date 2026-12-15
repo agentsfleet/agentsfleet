@@ -28,9 +28,6 @@ const SECRET_BYTES: usize = 32;
 /// Handle field storing the per-workspace webhook signing secret (`Jira`, `Zoho`).
 pub const HANDLE_WEBHOOK_SECRET: &str = "webhook_signing_secret";
 
-/// Handle field storing the remote webhook identifier returned by the vendor.
-pub const HANDLE_WEBHOOK_ID: &str = "webhook_id";
-
 /// Handle field storing the Zoho Desk organization identifier (`orgId`).
 pub const HANDLE_ORG_ID: &str = "org_id";
 
@@ -335,7 +332,7 @@ const MAX_VENDOR_ERROR_CODE_BYTES: usize = 64;
 
 /// Extracts a bounded, non-secret alphanumeric vendor error code (`errorCode` or `code`)
 /// from a non-2xx JSON response body for structured diagnostics.
-pub(crate) fn extract_vendor_error_code(body: &str) -> Option<String> {
+fn extract_vendor_error_code(body: &str) -> Option<String> {
     let parsed: Value = serde_json::from_str(body).ok()?;
     let raw = non_empty_str(&parsed, "errorCode").or_else(|| non_empty_str(&parsed, "code"))?;
     let valid = raw.len() <= MAX_VENDOR_ERROR_CODE_BYTES
@@ -344,3 +341,7 @@ pub(crate) fn extract_vendor_error_code(body: &str) -> Option<String> {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'));
     valid.then(|| raw.to_owned())
 }
+
+#[cfg(test)]
+#[path = "webhook_reg_tests.rs"]
+mod tests;

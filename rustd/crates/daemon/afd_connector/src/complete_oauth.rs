@@ -183,20 +183,27 @@ impl Connectors {
         pending: &PendingWebhook,
         webhook_id: &str,
     ) {
-        if let PendingWebhook::Jira {
-            cloud_id,
-            access_token,
-            ..
-        } = pending
-        {
-            webhook_reg::unregister_jira(
-                &self.client,
-                self.exchange.pinned_endpoint(),
+        match pending {
+            PendingWebhook::Jira {
                 cloud_id,
-                access_token.expose(),
-                webhook_id,
-            )
-            .await;
+                access_token,
+                ..
+            } => {
+                webhook_reg::unregister_jira(
+                    &self.client,
+                    self.exchange.pinned_endpoint(),
+                    cloud_id,
+                    access_token.expose(),
+                    webhook_id,
+                )
+                .await;
+            }
+            PendingWebhook::Zoho { .. } => {
+                tracing::warn!(
+                    provider = "zoho",
+                    event = "connector_webhook_orphan_uncleaned"
+                );
+            }
         }
     }
 

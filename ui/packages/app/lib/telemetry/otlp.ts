@@ -3,7 +3,7 @@
 // when `OTEL_EXPORTER_OTLP_ENDPOINT` is configured; pure no-op otherwise.
 
 import { after } from "next/server";
-import { DEFAULT_APPROVAL_READ_TIMEOUT_MS } from "@/lib/api/timeouts";
+import { DEFAULT_APPROVAL_READ_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 
 export type SpanAttributes = Record<string, string | number | boolean>;
 
@@ -39,7 +39,51 @@ const TRACEPARENT_RE = /^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$/;
 const ZERO_TRACE_ID = "00000000000000000000000000000000";
 const ZERO_SPAN_ID = "0000000000000000";
 
-let cachedConfig: OtlpConfig = resolveOtlpConfig(process.env);
+class OtlpExporter {
+  #config: OtlpConfig;
+
+  constructor(env: Record<string, string | undefined>) {
+    this.#config = resolveOtlpConfig(env);
+  }
+
+  reload(env: Record<string, string | undefined>): OtlpConfig {
+    this.#config = resolveOtlpConfig(env);
+    return this.#config;
+  }
+
+  configured(): boolean {
+    return this.#config.endpoint !== null;
+  }
+
+  send(span: SpanRecord): void {
+    const { endpoint, headers } = this.#config;
+    if (!endpoint) return;
+    try {
+      const payload = JSON.stringify({
+        resourceSpans: [{
+          resource: { attributes: [{ key: "service.name", value: { stringValue: SERVICE_NAME } }] },
+          scopeSpans: [{ scope: { name: SERVICE_NAME }, spans: [span] }],
+        }],
+      });
+      const flush = () =>
+        fetch(endpoint, {
+          method: "POST",
+          headers,
+          body: payload,
+          signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS),
+        }).then((res) => res.body?.cancel(), () => undefined);
+      try {
+        after(flush);
+      } catch {
+        void flush();
+      }
+    } catch {
+      return;
+    }
+  }
+}
+
+const exporter = new OtlpExporter(process.env);
 
 /** Parses `OTEL_EXPORTER_OTLP_HEADERS` (`key=value,key2=value2`) safely without throwing on raw `%`. */
 export function parseOtlpHeaders(raw: string | undefined): Record<string, string> {
@@ -62,22 +106,26 @@ export function resolveOtlpConfig(env: Record<string, string | undefined>): Otlp
   const endpoint = trimmed
     ? (trimmed.endsWith("/v1/traces") ? trimmed : `${trimmed}/v1/traces`)
     : null;
+  const parsed = parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS);
+  const filtered: Record<string, string> = {};
+  for (const [key, value] of Object.entries(parsed)) {
+    if (key.toLowerCase() !== "content-type") filtered[key] = value;
+  }
   const headers = Object.freeze({
-    ...parseOtlpHeaders(env.OTEL_EXPORTER_OTLP_HEADERS),
+    ...filtered,
     "Content-Type": "application/json",
   });
   return Object.freeze({ endpoint, headers });
 }
 
-/** Re-reads OTLP env vars into the module cache (for tests mutating `process.env`). */
+/** Re-reads OTLP env vars into the exporter cache (for tests mutating `process.env`). */
 export function reloadOtlpConfig(): OtlpConfig {
-  cachedConfig = resolveOtlpConfig(process.env);
-  return cachedConfig;
+  return exporter.reload(process.env);
 }
 
 /** Hook for Next.js `instrumentation.ts` startup registration. */
 export function telemetryConfigured(): boolean {
-  return cachedConfig.endpoint !== null;
+  return exporter.configured();
 }
 
 /**
@@ -109,7 +157,7 @@ export async function withServerSpan<T>(
   };
   try {
     const result = await fn(traceparent, recordAttr);
-    exportSpan({
+    exporter.send({
       ...base,
       endTimeUnixNano: (BigInt(Date.now()) * NS_PER_MS).toString(),
       attributes: encodeAttributes(collected),
@@ -117,7 +165,7 @@ export async function withServerSpan<T>(
     });
     return result;
   } catch (error) {
-    exportSpan({
+    exporter.send({
       ...base,
       endTimeUnixNano: (BigInt(Date.now()) * NS_PER_MS).toString(),
       attributes: encodeAttributes(collected),
@@ -159,31 +207,4 @@ function encodeAttributes(attrs: SpanAttributes) {
     if (typeof value === "boolean") return { key, value: { boolValue: value } };
     return { key, value: { stringValue: value } };
   });
-}
-
-function exportSpan(span: SpanRecord): void {
-  const { endpoint, headers } = cachedConfig;
-  if (!endpoint) return;
-  try {
-    const payload = JSON.stringify({
-      resourceSpans: [{
-        resource: { attributes: [{ key: "service.name", value: { stringValue: SERVICE_NAME } }] },
-        scopeSpans: [{ scope: { name: SERVICE_NAME }, spans: [span] }],
-      }],
-    });
-    const send = () =>
-      fetch(endpoint, {
-        method: "POST",
-        headers,
-        body: payload,
-        signal: AbortSignal.timeout(EXPORT_TIMEOUT_MS),
-      }).then(() => undefined, () => undefined);
-    try {
-      after(send);
-    } catch {
-      void send();
-    }
-  } catch {
-    return;
-  }
 }

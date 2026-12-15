@@ -1,6 +1,5 @@
 use crate::complete::token_endpoint;
 use crate::provider::Provider;
-use crate::webhook_reg::extract_vendor_error_code;
 
 /// Zoho's endpoint follows the callback's data centre; nobody else's does.
 #[test]
@@ -32,30 +31,6 @@ fn every_provider_redeems_somewhere() {
             "`{provider}` redeems nowhere",
         );
     }
-}
-
-/// Vendor error code extraction accepts `errorCode` / `code` tokens up to 64
-/// ASCII identifier bytes and rejects oversized, non-JSON, or unsafe payloads.
-#[test]
-fn extract_vendor_error_code_handles_valid_and_rejected_bodies() {
-    assert_eq!(
-        extract_vendor_error_code(r#"{"errorCode":"UNPROCESSABLE_ENTITY"}"#).as_deref(),
-        Some("UNPROCESSABLE_ENTITY"),
-    );
-    assert_eq!(
-        extract_vendor_error_code(r#"{"code":"ERR-42.beta"}"#).as_deref(),
-        Some("ERR-42.beta"),
-    );
-    let at_cap = format!(r#"{{"code":"{}"}}"#, "a".repeat(64));
-    assert_eq!(
-        extract_vendor_error_code(&at_cap).map(|s| s.len()),
-        Some(64)
-    );
-    let over_cap = format!(r#"{{"code":"{}"}}"#, "a".repeat(65));
-    assert_eq!(extract_vendor_error_code(&over_cap), None);
-    assert_eq!(extract_vendor_error_code(r#"{"code":"has space"}"#), None);
-    assert_eq!(extract_vendor_error_code(r#"{"code":"bad/slash"}"#), None);
-    assert_eq!(extract_vendor_error_code("not-json"), None);
 }
 
 #[cfg(feature = "test-util")]
@@ -91,15 +66,15 @@ fn unreachable_connectors(origin: String) -> crate::connect::Connectors {
 }
 
 #[cfg(feature = "test-util")]
-#[expect(clippy::expect_used, reason = "test asserts bind/addr invariants")]
-#[tokio::test]
-async fn pending_webhook_persist_failure_is_logged_without_panicking() {
+#[expect(clippy::expect_used, reason = "test fixture binds loopback port")]
+async fn start_zoho_webhook_mock() -> (
+    String,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use af_core::id::Uuid7;
-    use af_core::test_util::trace::Capture;
-    use af_crypto::secret::SecretString;
     use axum::{Json, Router, routing::post};
     use serde_json::json;
 
@@ -120,6 +95,20 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
         }),
     );
     let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    (origin, calls, server)
+}
+
+#[cfg(feature = "test-util")]
+#[expect(clippy::expect_used, reason = "test asserts invariants")]
+#[tokio::test]
+async fn pending_webhook_persist_failure_is_logged_without_panicking() {
+    use std::sync::atomic::Ordering;
+
+    use af_core::id::Uuid7;
+    use af_core::test_util::trace::Capture;
+    use af_crypto::secret::SecretString;
+
+    let (origin, calls, server) = start_zoho_webhook_mock().await;
     let capture = Capture::install();
     let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid");
     unreachable_connectors(origin)
@@ -137,19 +126,12 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
         .await;
     server.abort();
 
-    assert_eq!(
-        calls.load(Ordering::SeqCst),
-        1,
-        "mock webhook POST must fire once"
-    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
     let events = capture.events();
     let logged = events
         .iter()
         .find(|ev| ev.field("event") == Some("connector_webhook_id_persist_failed"))
         .expect("must emit connector_webhook_id_persist_failed event");
     assert_eq!(logged.field("provider"), Some("zoho"));
-    assert!(
-        logged.field("error_code").is_some(),
-        "must log UZ error_code"
-    );
+    assert!(logged.field("error_code").is_some());
 }

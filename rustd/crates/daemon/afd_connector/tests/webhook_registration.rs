@@ -26,7 +26,8 @@ async fn registrations_use_vendor_specific_accounts_and_acknowledged_ids()
     let signing = SecretString::new("signing".to_owned());
 
     verify_jira_registrations(&client, pinned, &signing, &removed).await?;
-    verify_zoho_and_linear_registrations(&client, pinned, &signing).await?;
+    verify_zoho_registration(&client, pinned, &signing).await?;
+    verify_linear_registration(&client, pinned).await?;
     vendor.abort();
     Ok(())
 }
@@ -103,7 +104,7 @@ async fn verify_jira_registrations(
     clippy::future_not_send,
     reason = "thread-local trace Capture lives across `.await`; one thread polls it"
 )]
-async fn verify_zoho_and_linear_registrations(
+async fn verify_zoho_registration(
     client: &reqwest::Client,
     pinned: Option<&str>,
     signing: &SecretString,
@@ -118,12 +119,6 @@ async fn verify_zoho_and_linear_registrations(
             .await
             .as_deref(),
         Some("zoho-hook")
-    );
-    assert_eq!(
-        resolve_linear_org_id(client, pinned, "token")
-            .await
-            .as_deref(),
-        Some("linear-team")
     );
     assert!(
         resolve_zoho_org_id(client, pinned, "https://fail.zoho.example", "bad-token")
@@ -152,6 +147,19 @@ async fn verify_zoho_and_linear_registrations(
     assert_eq!(
         skipped.field("vendor_error_code"),
         Some("UNPROCESSABLE_ENTITY")
+    );
+    Ok(())
+}
+
+async fn verify_linear_registration(
+    client: &reqwest::Client,
+    pinned: Option<&str>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    assert_eq!(
+        resolve_linear_org_id(client, pinned, "token")
+            .await
+            .as_deref(),
+        Some("linear-team")
     );
     assert!(
         resolve_linear_org_id(client, Some("http://127.0.0.1:1"), "token")

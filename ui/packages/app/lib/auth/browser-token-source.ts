@@ -1,13 +1,67 @@
 export type BrowserTokenSource = () => Promise<string | null>;
+export type BrowserApiConfig = Readonly<{ apiOrigin: string | null; appOrigin: string | undefined }>;
 
-let browserTokenSource: BrowserTokenSource | null = null;
+class BrowserAuthState {
+  #source: BrowserTokenSource | null = null;
+  #config: BrowserApiConfig = readBrowserApiConfig();
+
+  register(source: BrowserTokenSource | null): void {
+    this.#source = source;
+  }
+
+  readSource(): BrowserTokenSource | null {
+    return this.#source;
+  }
+
+  config(): BrowserApiConfig {
+    return this.#config;
+  }
+
+  reloadConfig(): BrowserApiConfig {
+    return (this.#config = readBrowserApiConfig());
+  }
+}
+
+const state = new BrowserAuthState();
 
 /** Registers or clears the active Clerk browser session token source. */
 export function registerBrowserTokenSource(source: BrowserTokenSource | null): void {
-  browserTokenSource = source;
+  state.register(source);
 }
 
 /** Returns the active Clerk browser session token source, if mounted. */
 export function getBrowserTokenSource(): BrowserTokenSource | null {
-  return browserTokenSource;
+  return state.readSource();
+}
+
+/** Returns the frozen browser direct-API origin configuration. */
+export function getBrowserApiConfig(): BrowserApiConfig {
+  return state.config();
+}
+
+/** Re-reads `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_APP_URL` into the frozen cache (for tests). */
+export function reloadBrowserApiConfig(): BrowserApiConfig {
+  return state.reloadConfig();
+}
+
+/** Returns true when `pageOrigin` is permitted to issue direct CORS calls to `apiOrigin`. */
+export function isAllowedDirectOrigin(pageOrigin: string, apiOrigin: string, explicitAppOrigin?: string): boolean {
+  if (pageOrigin === apiOrigin) return true;
+  try {
+    const explicit = explicitAppOrigin?.trim();
+    if (explicit && pageOrigin === new URL(explicit).origin) return true;
+    const pageUrl = new URL(pageOrigin);
+    const apiUrl = new URL(apiOrigin);
+    return pageUrl.protocol === apiUrl.protocol
+      && /^api[.-]/.test(apiUrl.hostname)
+      && pageUrl.hostname === apiUrl.hostname.replace(/^api([.-])/, "app$1");
+  } catch {
+    return false;
+  }
+}
+
+function readBrowserApiConfig(): BrowserApiConfig {
+  const rawApi = process.env.NEXT_PUBLIC_API_URL?.trim().replace(/\/+$/, "");
+  const rawApp = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  return Object.freeze({ apiOrigin: rawApi || null, appOrigin: rawApp || undefined });
 }

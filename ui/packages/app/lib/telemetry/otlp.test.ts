@@ -43,7 +43,7 @@ describe("withServerSpan and instrumentation register", () => {
 
   it("exports OTLP JSON spans via after() with parent linking, error resilience, and fallback outside request scope", async () => {
     vi.stubEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "https://otlp.example.test/otlp/");
-    vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Basic%20dGVzdA==");
+    vi.stubEnv("OTEL_EXPORTER_OTLP_HEADERS", "Authorization=Basic%20dGVzdA==,content-type=text/plain");
     reloadOtlpConfig();
     const fetchSpy = vi.fn().mockResolvedValue(new Response("", { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);

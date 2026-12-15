@@ -73,31 +73,9 @@ pub async fn record(request: Request, next: Next) -> Response {
         .map_or(UNMATCHED, MatchedPath::as_str)
         .to_owned();
     let method = request.method().to_string();
-    let parent_cx = TraceContextPropagator::new().extract(&HeaderExtractor(request.headers()));
     let started = Instant::now();
     let mut observed = af_observability::producers::http::Request::begin(&template, &method);
-
-    // Attach valid parent context synchronously around span creation so
-    // `OpenTelemetryLayer::on_new_span` reads `OtelContext::current()` even
-    // when mounted inside `tracing_subscriber::reload::Layer` (where
-    // `Span::set_parent`'s `downcast_ref` returns `LayerNotFound`). Guard drops
-    // before `.await` so the future remains `Send`.
-    let has_valid_parent = parent_cx.span().span_context().is_valid();
-    let span = {
-        let _otel_parent = has_valid_parent.then(|| parent_cx.clone().attach());
-        tracing::info_span!(
-            "http.server.request",
-            "http.route" = template,
-            "http.request.method" = method,
-            // Declared empty and filled once the handler answers, so the field
-            // belongs to the span from the moment it opens rather than appearing
-            // on it late.
-            "http.response.status_code" = tracing::field::Empty,
-        )
-    };
-    if has_valid_parent {
-        let _attached = span.set_parent(parent_cx);
-    }
+    let span = open_request_span(&template, &method, request.headers());
 
     // `Instrument` rather than an entered guard: the inner future crosses await
     // points, and a guard held across one attributes another task's work to
@@ -114,6 +92,30 @@ pub async fn record(request: Request, next: Next) -> Response {
         response.status().as_u16(),
     );
     response
+}
+
+/// Opens `http.server.request` with valid incoming W3C `traceparent` attached
+/// synchronously so `OpenTelemetryLayer::on_new_span` links even inside
+/// `tracing_subscriber::reload::Layer` while keeping the request future `Send`.
+fn open_request_span(template: &str, method: &str, headers: &HeaderMap) -> tracing::Span {
+    let parent_cx = TraceContextPropagator::new().extract(&HeaderExtractor(headers));
+    let has_valid_parent = parent_cx.span().span_context().is_valid();
+    let span = {
+        let _otel_parent = has_valid_parent.then(|| parent_cx.clone().attach());
+        tracing::info_span!(
+            "http.server.request",
+            "http.route" = template,
+            "http.request.method" = method,
+            // Declared empty and filled once the handler answers, so the field
+            // belongs to the span from the moment it opens rather than appearing
+            // on it late.
+            "http.response.status_code" = tracing::field::Empty,
+        )
+    };
+    if has_valid_parent {
+        let _attached = span.set_parent(parent_cx);
+    }
+    span
 }
 
 #[cfg(test)]

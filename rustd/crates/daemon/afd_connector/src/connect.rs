@@ -135,7 +135,7 @@ pub struct Connectors {
     pub(crate) entropy: Entropy,
     /// How long a connect's state verifies and a thread read may take.
     pub(crate) timing: Timing,
-    pub(crate) pending_webhooks: crate::complete::PendingWebhooks,
+    pub(crate) webhook_tasks: tokio_util::task::TaskTracker,
 }
 
 /// A deployment's connect-flow and thread-read bounds.
@@ -212,7 +212,7 @@ impl Connectors {
             entropy,
             platform_admin: None,
             timing: Timing::default(),
-            pending_webhooks: crate::complete::PendingWebhooks::default(),
+            webhook_tasks: tokio_util::task::TaskTracker::new(),
         }
     }
 

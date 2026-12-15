@@ -175,6 +175,11 @@ impl TenantRoute {
                 Scopes::Always(NONE),
             ),
         };
-        RouteMeta::new(Guard::Bearer, RouteClass::Api, template, scopes)
+        let meta = RouteMeta::new(Guard::Bearer, RouteClass::Api, template, scopes);
+        if matches!(self, Self::ApiKey) {
+            meta.with_browser_cors()
+        } else {
+            meta
+        }
     }
 }

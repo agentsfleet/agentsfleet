@@ -46,7 +46,9 @@ async fn linear_and_zoho_callbacks_bind_the_verified_account_to_the_connecting_w
     let round = Round::over(TestDatabase::shared(), &origin).await;
     for (provider, account) in [(Provider::Linear, linear_org), (Provider::Zoho, zoho_org)] {
         cases::connect_provider(&round, provider, Some("eu")).await;
-        round.connectors.drain_pending_webhooks().await;
+        if provider == Provider::Zoho {
+            round.connectors.shutdown_webhooks().await;
+        }
         let handle = round
             .grants()
             .grant_handle(&round.workspace, provider)
@@ -74,6 +76,89 @@ async fn linear_and_zoho_callbacks_bind_the_verified_account_to_the_connecting_w
             assert_eq!(handle.field("webhook_id"), Some("hook-17"));
         }
     }
+    server.abort();
+    round.cleanup().await;
+}
+
+async fn start_jira_orphan_fixture(
+    cloud_id: &str,
+) -> (
+    String,
+    Arc<tokio::sync::Notify>,
+    Arc<tokio::sync::Notify>,
+    Arc<std::sync::atomic::AtomicBool>,
+    tokio::task::JoinHandle<std::io::Result<()>>,
+) {
+    use axum::http::StatusCode;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::sync::Notify;
+
+    let (entered, release, unreg) = (
+        Arc::new(Notify::new()),
+        Arc::new(Notify::new()),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (e, r, u) = (
+        Arc::clone(&entered),
+        Arc::clone(&release),
+        Arc::clone(&unreg),
+    );
+    let site = json!([{"id": cloud_id, "url": "https://site.atlassian.net", "name": "Site"}]);
+    let hook = format!("/ex/jira/{cloud_id}/rest/api/3/webhook");
+    let app = Router::new()
+        .route("/", post(token))
+        .route(
+            "/oauth/token/accessible-resources",
+            get(async move || Json(site)),
+        )
+        .route(
+            &hook,
+            post(move || {
+                let (e, r) = (Arc::clone(&e), Arc::clone(&r));
+                async move {
+                    e.notify_one();
+                    r.notified().await;
+                    Json(json!({"webhookRegistrationResult":[{"createdWebhookId":91}]}))
+                }
+            })
+            .delete(move || {
+                let u = Arc::clone(&u);
+                async move {
+                    u.store(true, Ordering::SeqCst);
+                    StatusCode::NO_CONTENT
+                }
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let origin = format!("http://{}", listener.local_addr().expect("addr"));
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    (origin, entered, release, unreg, server)
+}
+
+#[tokio::test]
+async fn jira_orphan_webhook_is_unregistered_when_install_is_removed_mid_flight() {
+    use std::sync::atomic::Ordering;
+
+    let cloud_id = mint_id().as_str().to_owned();
+    let (origin, entered, release, unregistered, server) =
+        start_jira_orphan_fixture(&cloud_id).await;
+    let round = Round::over(TestDatabase::shared(), &origin).await;
+    cases::connect_provider(&round, Provider::Jira, None).await;
+    entered.notified().await;
+    sqlx::query("DELETE FROM connector.installs WHERE workspace_id = $1 AND provider = $2")
+        .bind(&round.workspace)
+        .bind(Provider::Jira.id())
+        .execute(&mut *round.database.acquire().await.expect("connection"))
+        .await
+        .expect("delete install mid-flight");
+    release.notify_one();
+    round.connectors.shutdown_webhooks().await;
+    assert!(
+        unregistered.load(Ordering::SeqCst),
+        "orphaned Jira webhook must be unregistered when install row is gone"
+    );
     server.abort();
     round.cleanup().await;
 }

@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
-product_version: 0.99.0
+verified: 2026-12-15
+product_version: 0.125.0
 executable: false
 ---
 
@@ -14,7 +14,9 @@ executable: false
 ## What it is
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
-Server Components and SSE handlers resolve tokens on the server; interactive tenant mutations and chat steers on canonical dashboard origins call `agentsfleetd` directly over tenant-scoped CORS through the single centralized `lib/auth/browser-api.ts` boundary (keeping UI components free of bearer tokens, enforced by `app-client-credential.yml`).
+Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
+Canonical dashboard origins call nine declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
+All dashboard components stay free of bearer tokens, enforced by `app-client-credential.yml`.
 Each fleet has one conversation, which starts when you send your first message on **New fleet**.
 
 | Fact | Value | Where |
@@ -42,7 +44,12 @@ Each fleet has one conversation, which starts when you send your first message o
 
 ## Why it exists
 
-Isolating short-lived Clerk browser JWT reads inside the single `lib/auth/browser-api.ts` + `AuthSessionKeeper` boundary (with strict tenant-route CORS on `agentsfleetd`, zero cookies on the API origin, and `app-client-credential.yml` blocking token access in all UI components) eliminates the redundant Next.js server hop for interactive writes while keeping client components small and letting SSR page frames appear while data loads. Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...`.
+Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKeeper` and `lib/auth/browser-api.ts`.
+`agentsfleetd` enables strict single-origin CORS with no cookies on only nine browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
+
+This design removes the extra Next.js server hop for interactive mutations and steers.
+Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
+Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...`.
 
 ## How it behaves
 

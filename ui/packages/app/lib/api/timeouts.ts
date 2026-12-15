@@ -10,14 +10,6 @@ import {
   DEFAULT_STREAM_ROTATION_MS,
 } from "./timeout-defaults";
 
-export {
-  DEFAULT_APPROVAL_READ_TIMEOUT_MS,
-  DEFAULT_PROXY_READ_TIMEOUT_MS,
-  DEFAULT_PROXY_WRITE_TIMEOUT_MS,
-  DEFAULT_STREAM_HANDSHAKE_TIMEOUT_MS,
-  DEFAULT_STREAM_ROTATION_MS,
-};
-
 export interface ApiTimeouts {
   readonly streamHandshakeMs: number;
   readonly streamRotationMs: number;
@@ -28,6 +20,14 @@ export interface ApiTimeouts {
 
 // Node timers and AbortSignal.timeout clamp or throw past signed 32-bit ms.
 const MAX_TIMEOUT_MS = 2_147_483_647;
+
+export {
+  DEFAULT_APPROVAL_READ_TIMEOUT_MS,
+  DEFAULT_PROXY_READ_TIMEOUT_MS,
+  DEFAULT_PROXY_WRITE_TIMEOUT_MS,
+  DEFAULT_STREAM_HANDSHAKE_TIMEOUT_MS,
+  DEFAULT_STREAM_ROTATION_MS,
+};
 
 export function resolveApiTimeouts(env: Record<string, string | undefined>): ApiTimeouts {
   return Object.freeze({

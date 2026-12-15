@@ -8,7 +8,7 @@ import { type ApiKeyListResponse, type ApiKeyRow } from "@/lib/api/api_keys";
 import { DEFAULT_SORT, KEY_PREFIX, KEY_SUFFIX_REGEX } from "@/lib/api/api-keys-types";
 import { presentErrorString } from "@/lib/errors";
 import { listApiKeysAction, revokeApiKeyAction, deleteApiKeyAction } from "../actions";
-import { directJsonOrAction } from "@/lib/auth/browser-api";
+import { directVoidOrAction } from "@/lib/auth/browser-api";
 import RevokeConfirm, { type ConfirmTarget, type ConfirmTargetActive } from "./RevokeConfirm";
 
 export type ApiKeyListHandle = { refresh: () => void };
@@ -62,17 +62,7 @@ export default function ApiKeyList({
     setMutating(true);
     setError(null);
     try {
-      const r = mode === "revoke"
-        ? await directJsonOrAction<unknown>(
-            `/v1/api-keys/${encodeURIComponent(id)}`,
-            { method: "PATCH", body: JSON.stringify({ active: false }) },
-            () => revokeApiKeyAction(id),
-          )
-        : await directJsonOrAction<void>(
-            `/v1/api-keys/${encodeURIComponent(id)}`,
-            { method: "DELETE" },
-            () => deleteApiKeyAction(id),
-          );
+      const r = await mutateApiKeyDirectOrAction(id, mode);
       if (!r.ok) {
         setError(presentErrorString({ errorCode: r.errorCode, message: r.error, action: `${mode} the API key` }));
         refresh();
@@ -100,6 +90,13 @@ export default function ApiKeyList({
       <RevokeConfirm target={target} error={error} onOpenChange={() => { setTarget(null); setError(null); }} onConfirm={onConfirm} />
     </div>
   );
+}
+
+function mutateApiKeyDirectOrAction(id: string, mode: "revoke" | "delete") {
+  const path = `/v1/api-keys/${encodeURIComponent(id)}`;
+  return mode === "revoke"
+    ? directVoidOrAction(path, { method: "PATCH", body: JSON.stringify({ active: false }) }, () => revokeApiKeyAction(id))
+    : directVoidOrAction(path, { method: "DELETE" }, () => deleteApiKeyAction(id));
 }
 
 function KeyRow({row, disabled, onAction}: {row: ApiKeyRow; disabled: boolean; onAction: (target: ConfirmTargetActive) => void}) {

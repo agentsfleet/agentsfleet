@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { postSteer } from "./fleet-steer";
-import { registerBrowserTokenSource } from "@/lib/auth/browser-api";
+import { registerBrowserTokenSource, reloadBrowserApiConfig } from "@/lib/auth/browser-api";
 import { ERROR_CODE } from "@/lib/errors";
 
 const WORKSPACE = "ws/1";
@@ -129,6 +129,7 @@ describe("postSteer", () => {
 
   it("POSTs directly to the API origin when a browser token source is active on a canonical origin", async () => {
     vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+    reloadBrowserApiConfig();
     try {
       registerBrowserTokenSource(async () => "clerk-browser-jwt");
       fetchMock.mockResolvedValueOnce(answer(HTTP_ACCEPTED, ACCEPTED));
@@ -145,6 +146,7 @@ describe("postSteer", () => {
       expect(await steer()).toEqual({ ok: false, error: "Forbidden title", status: 403, errorCode: undefined });
     } finally {
       vi.unstubAllEnvs();
+      reloadBrowserApiConfig();
     }
   });
 

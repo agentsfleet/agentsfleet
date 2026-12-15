@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  directJsonOrAction,
   directRawFetch,
+  directVoidOrAction,
   isAllowedDirectOrigin,
   registerBrowserTokenSource,
+  reloadBrowserApiConfig,
 } from "./browser-api";
 import { probeMcpDirectOrAction } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServerRow";
 import {
@@ -32,6 +33,7 @@ const RESOLVED_BODY = {
 beforeEach(() => {
   vi.stubGlobal("fetch", fetchMock);
   vi.stubEnv("NEXT_PUBLIC_APP_URL", window.location.origin);
+  reloadBrowserApiConfig();
 });
 
 afterEach(() => {
@@ -39,12 +41,15 @@ afterEach(() => {
   fetchMock.mockReset();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  reloadBrowserApiConfig();
 });
 
 describe("browser-api", () => {
   it("falls back when no token source is registered, returns null, or throws", async () => {
     const fallback = vi.fn().mockResolvedValue({ ok: true as const, data: "fb" });
-    expect(await directJsonOrAction("/v1/x", { method: "GET" }, fallback)).toEqual({ ok: true, data: "fb" });
+    expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
+    const failFallback = vi.fn().mockResolvedValue({ ok: false as const, error: "fb err" });
+    expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, failFallback)).toEqual({ ok: false, error: "fb err" });
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
     expect(await checkApprovalDirectOrAction(IDENTITY, fallback)).toEqual({ ok: true, data: "fb" });
     expect(await resolveApprovalDirectOrAction("ws_1", "gate_1", APPROVAL_DECISION.APPROVE, {}, fallback)).toEqual({
@@ -54,7 +59,7 @@ describe("browser-api", () => {
     expect(await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).toEqual({ ok: true, data: "fb" });
 
     registerBrowserTokenSource(async () => null);
-    expect(await directJsonOrAction("/v1/x", { method: "GET" }, fallback)).toEqual({ ok: true, data: "fb" });
+    expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
     expect(await checkApprovalDirectOrAction(IDENTITY, fallback)).toEqual({ ok: true, data: "fb" });
 
@@ -76,25 +81,32 @@ describe("browser-api", () => {
     // Canonical app <-> api pairs match; preview / localhost / mismatched protocol do not.
     expect(isAllowedDirectOrigin("https://app-dev.agentsfleet.net", "https://api-dev.agentsfleet.net")).toBe(true);
     expect(isAllowedDirectOrigin("https://app.agentsfleet.net", "https://api.agentsfleet.net")).toBe(true);
+    expect(
+      isAllowedDirectOrigin("https://app.agentsfleet.net", "https://api.agentsfleet.net", "https://app.agentsfleet.net:443/w/1"),
+    ).toBe(true);
     expect(isAllowedDirectOrigin("https://preview.vercel.app", "https://api-dev.agentsfleet.net")).toBe(false);
     expect(isAllowedDirectOrigin("http://app-dev.agentsfleet.net", "https://api-dev.agentsfleet.net")).toBe(false);
     expect(isAllowedDirectOrigin("http://localhost:3000", "https://api-dev.agentsfleet.net")).toBe(false);
 
     // Localhost against remote api-test origin with NEXT_PUBLIC_APP_URL unset -> falls back cleanly.
     vi.stubEnv("NEXT_PUBLIC_APP_URL", "");
-    expect(await directJsonOrAction("/v1/x", { method: "GET" }, fallback)).toEqual({ ok: true, data: "fb" });
+    reloadBrowserApiConfig();
+    expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
     // Unset NEXT_PUBLIC_API_URL -> falls back cleanly without throwing.
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
+    reloadBrowserApiConfig();
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
     // Invalid API URL -> falls back cleanly.
     vi.stubEnv("NEXT_PUBLIC_API_URL", "not-a-valid-url");
+    reloadBrowserApiConfig();
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
     // Same-origin window.location.origin === NEXT_PUBLIC_API_URL -> allowed directly.
     vi.stubEnv("NEXT_PUBLIC_API_URL", window.location.origin);
+    reloadBrowserApiConfig();
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     expect(await directRawFetch("/v1/same", { method: "GET" })).not.toBeNull();
 
@@ -113,18 +125,18 @@ describe("browser-api", () => {
     const fallback = vi.fn();
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ id: "1" }), { status: 200 }));
-    expect(await directJsonOrAction("/v1/test", { method: "GET" }, fallback)).toEqual({ ok: true, data: { id: "1" } });
+    expect(await directVoidOrAction("/v1/test", { method: "PATCH" }, fallback)).toEqual({ ok: true, data: undefined });
     const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(init.credentials).toBeUndefined();
     expect(init.signal).toBeInstanceOf(AbortSignal);
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    expect(await directJsonOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
+    expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
 
     fetchMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ user_message: "Curated", error_code: "UZ-TEST-001" }), { status: 409 }),
     );
-    expect(await directJsonOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({
+    expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({
       ok: false,
       error: "Curated",
       status: 409,
@@ -132,7 +144,7 @@ describe("browser-api", () => {
     });
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "Detail msg" }), { status: 400 }));
-    expect(await directJsonOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
+    expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
       ok: false,
       error: "Detail msg",
       status: 400,
@@ -140,7 +152,7 @@ describe("browser-api", () => {
     });
 
     fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ title: "Title msg" }), { status: 403 }));
-    expect(await directJsonOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
+    expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
       ok: false,
       error: "Title msg",
       status: 403,
@@ -148,7 +160,7 @@ describe("browser-api", () => {
     });
 
     fetchMock.mockResolvedValueOnce(new Response("null", { status: 502, statusText: "Bad Gateway" }));
-    expect(await directJsonOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
+    expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
       ok: false,
       error: "Bad Gateway",
       status: 502,
@@ -156,7 +168,7 @@ describe("browser-api", () => {
     });
 
     fetchMock.mockResolvedValueOnce(new Response("not-json", { status: 500, statusText: "" }));
-    expect(await directJsonOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
+    expect(await directVoidOrAction("/v1/test", { method: "POST" }, fallback)).toEqual({
       ok: false,
       error: "HTTP 500",
       status: 500,
@@ -164,7 +176,7 @@ describe("browser-api", () => {
     });
 
     fetchMock.mockRejectedValueOnce(new Error("socket closed"));
-    const failed = await directJsonOrAction("/v1/test", { method: "POST" }, fallback);
+    const failed = await directVoidOrAction("/v1/test", { method: "POST" }, fallback);
     expect(failed.ok).toBe(false);
     expect(fallback).not.toHaveBeenCalled();
   });

@@ -208,6 +208,15 @@ fn reloaded_otel_provider() -> (
     (exported, provider, guard)
 }
 
+fn healthz_with_traceparent(traceparent: &str) -> Request<Body> {
+    Request::builder()
+        .method(Method::GET)
+        .uri("/healthz")
+        .header("traceparent", traceparent)
+        .body(Body::empty())
+        .expect("healthz request")
+}
+
 /// Incoming W3C `traceparent` links the exported server span even when
 /// `OpenTelemetryLayer` sits inside `tracing_subscriber::reload::Layer`
 /// (production daemon wiring), and malformed `traceparent` opens a fresh root.
@@ -218,13 +227,8 @@ async fn test_traceparent_links_through_reload_layer_and_emits_server_timing() {
 
     let (exported, provider, _guard) = reloaded_otel_provider();
     let router = Fleet::new().router();
-    let valid_req = Request::builder()
-        .method(Method::GET)
-        .uri("/healthz")
-        .header("traceparent", format!("00-{TRACE_ID}-{PARENT_SPAN_ID}-01"))
-        .body(Body::empty())
-        .expect("valid request");
-    let response = router.clone().oneshot(valid_req).await.expect("infallible");
+    let valid = healthz_with_traceparent(&format!("00-{TRACE_ID}-{PARENT_SPAN_ID}-01"));
+    let response = router.clone().oneshot(valid).await.expect("infallible");
     assert_eq!(response.status(), http::StatusCode::OK);
     let timing = response
         .headers()
@@ -233,15 +237,10 @@ async fn test_traceparent_links_through_reload_layer_and_emits_server_timing() {
         .expect("Server-Timing header");
     assert!(timing.starts_with("afd;dur="), "unexpected: {timing}");
 
-    let malformed_req = Request::builder()
-        .method(Method::GET)
-        .uri("/healthz")
-        .header("traceparent", "not-a-valid-traceparent")
-        .body(Body::empty())
-        .expect("malformed request");
+    let malformed = healthz_with_traceparent("not-a-valid-traceparent");
     assert_eq!(
         router
-            .oneshot(malformed_req)
+            .oneshot(malformed)
             .await
             .expect("infallible")
             .status(),
@@ -250,14 +249,10 @@ async fn test_traceparent_links_through_reload_layer_and_emits_server_timing() {
 
     provider.force_flush().expect("flush spans");
     let spans = exported.0.lock().expect("lock");
-    let http_spans: Vec<_> = spans
-        .iter()
-        .filter(|s| s.name == "http.server.request")
-        .collect();
-    assert_eq!(http_spans.len(), 2);
-    let mut iter = http_spans.into_iter();
-    let linked = iter.next().expect("linked span");
-    let fallback = iter.next().expect("fallback span");
+    let mut http_spans = spans.iter().filter(|s| s.name == "http.server.request");
+    let linked = http_spans.next().expect("linked span");
+    let fallback = http_spans.next().expect("fallback span");
+    assert!(http_spans.next().is_none());
     assert_eq!(linked.span_context.trace_id().to_string(), TRACE_ID);
     assert_eq!(linked.parent_span_id.to_string(), PARENT_SPAN_ID);
     assert_ne!(fallback.span_context.trace_id().to_string(), TRACE_ID);

@@ -11,7 +11,7 @@ vi.mock("@/lib/auth/credential", () => ({ credential: credentialMock }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ set: cookieSetMock }) }));
 
 const APP_ORIGIN = "https://app-dev.agentsfleet.net";
-const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL!;
+const API_ORIGIN = process.env.NEXT_PUBLIC_API_URL ?? "";
 
 async function invoke(provider: string, query: string, headers?: Record<string, string>): Promise<Response> {
   const { GET } = await import("../app/api/connectors/[provider]/start/route");
@@ -48,7 +48,9 @@ describe("GET /api/connectors/[provider]/start", () => {
     credentialMock.mockResolvedValueOnce(null);
     const res = await invoke("jira", "?workspace_id=ws_1", { "sec-fetch-site": "same-origin" });
     expect(res.status).toBe(302);
-    const loc = new URL(res.headers.get("location")!);
+    const location = res.headers.get("location");
+    expect(location).toBeTruthy();
+    const loc = new URL(location ?? "");
     expect(loc.pathname).toBe("/connectors/complete");
     expect(loc.searchParams.get("reason")).toBe("session");
     expect(loc.searchParams.get("return_to")).toBe("/w/ws_1/integrations");
@@ -82,7 +84,9 @@ describe("GET /api/connectors/[provider]/start", () => {
     fetchMock.mockResolvedValueOnce(Response.json({ detail: "down" }, { status: 503 }));
     const res = await invoke("zoho", "?workspace_id=ws_1");
     expect(res.status).toBe(302);
-    const loc = new URL(res.headers.get("location")!);
+    const location = res.headers.get("location");
+    expect(location).toBeTruthy();
+    const loc = new URL(location ?? "");
     expect(loc.pathname).toBe("/connectors/complete");
     expect(loc.searchParams.get("reason")).toBe("unavailable");
     expect(cookieSetMock).not.toHaveBeenCalled();

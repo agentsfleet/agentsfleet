@@ -22,10 +22,16 @@ const TRACESTATE: HeaderName = HeaderName::from_static("tracestate");
 const SERVER_TIMING: HeaderName = HeaderName::from_static("server-timing");
 const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 
-/// Builds the tenant-route CORS layer for the deployment's dashboard origin.
+/// Builds the browser-CORS layer for the deployment's configured dashboard origin.
 pub(super) fn layer(origin: &str) -> CorsLayer {
     let allow_origin = HeaderValue::from_str(origin).map_or_else(
-        |_| AllowOrigin::list(std::iter::empty::<HeaderValue>()),
+        |_| {
+            tracing::warn!(
+                event = "cors_origin_invalid",
+                "configured dashboard origin is not a valid HTTP header value; CORS closed"
+            );
+            AllowOrigin::list(std::iter::empty::<HeaderValue>())
+        },
         |value| AllowOrigin::list([value]),
     );
     CorsLayer::new()
@@ -48,4 +54,27 @@ pub(super) fn layer(origin: &str) -> CorsLayer {
         ])
         .expose_headers([header::ETAG, SERVER_TIMING, X_REQUEST_ID])
         .max_age(PREFLIGHT_MAX_AGE)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{Router, body::Body, routing::get};
+    use http::{Request, StatusCode, header};
+    use tower::ServiceExt as _;
+
+    #[tokio::test]
+    async fn invalid_origin_fails_closed_without_allowing_any_origin() {
+        let app = Router::new()
+            .route("/ping", get(async || StatusCode::OK))
+            .layer(super::layer("https://bad\r\norigin.example"));
+        let req = Request::builder()
+            .uri("/ping")
+            .header(header::ORIGIN, "https://app.example")
+            .body(Body::empty())
+            .ok();
+        let resp = app.oneshot(req.unwrap_or_default()).await.ok();
+        let headers = resp.map_or_default(|r| r.headers().clone());
+        assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        assert!(headers.get(header::VARY).is_some());
+    }
 }

@@ -310,6 +310,11 @@ async fn start_workers(
             worker.run_with_wake(Some(memory_wake), token)
         });
     }
+    let connectors = runtime.plane.connectors().clone();
+    supervisor.spawn(crate::CONNECTOR_WEBHOOK_DRAIN, async move |token| {
+        token.cancelled().await;
+        connectors.shutdown_webhooks().await;
+    });
     report_workers(supervisor, analytics);
     Ok(())
 }

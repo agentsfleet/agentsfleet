@@ -15,49 +15,10 @@
 //! spend it — see [`crate::jira`]. The call happens BEFORE the vault write, so
 //! a site listing that fails leaves nothing half-connected.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
-
 use af_core::id::Uuid7;
 use jiff::Timestamp;
 use serde_json::Value;
-use tokio::sync::Notify;
 use tracing::Instrument as _;
-
-/// Tracks in-flight background webhook registrations so shutdown and tests can
-/// await completion deterministically without polling sleeps.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct PendingWebhooks {
-    in_flight: Arc<AtomicUsize>,
-    done: Arc<Notify>,
-}
-
-struct PendingWebhookGuard(PendingWebhooks);
-
-impl Drop for PendingWebhookGuard {
-    fn drop(&mut self) {
-        if self.0.in_flight.fetch_sub(1, Ordering::AcqRel) == 1 {
-            self.0.done.notify_waiters();
-        }
-    }
-}
-
-impl PendingWebhooks {
-    fn enter(&self) -> PendingWebhookGuard {
-        self.in_flight.fetch_add(1, Ordering::AcqRel);
-        PendingWebhookGuard(self.clone())
-    }
-
-    pub(crate) async fn drain(&self) {
-        loop {
-            let notified = self.done.notified();
-            if self.in_flight.load(Ordering::Acquire) == 0 {
-                return;
-            }
-            notified.await;
-        }
-    }
-}
 
 use crate::connect::{Connectors, Spent};
 use crate::error::{self, Result};
@@ -167,22 +128,20 @@ impl Connectors {
             let connectors = self.clone();
             let workspace = workspace.clone();
             let provider = finishing.provider;
-            let guard = self.pending_webhooks.enter();
             let span = tracing::info_span!("webhook.register", provider = provider_id);
-            drop(tokio::spawn(
+            self.webhook_tasks.spawn(
                 async move {
-                    let _guard = guard;
                     connectors
                         .finish_pending_webhook(&workspace, provider, pending)
                         .await;
                 }
                 .instrument(span),
-            ));
+            );
         }
         Ok(Landed::Connected)
     }
 
-    pub(crate) async fn finish_pending_webhook(
+    async fn finish_pending_webhook(
         &self,
         workspace: &Uuid7,
         provider: Provider,
@@ -300,9 +259,11 @@ impl Connectors {
         }
     }
 
-    /// Waits for all in-flight background webhook registrations to finish.
-    pub async fn drain_pending_webhooks(&self) {
-        self.pending_webhooks.drain().await;
+    /// Closes background webhook tracking and waits for in-flight registrations
+    /// to finish during graceful daemon shutdown.
+    pub async fn shutdown_webhooks(&self) {
+        self.webhook_tasks.close();
+        self.webhook_tasks.wait().await;
     }
 }
 
@@ -318,3 +279,7 @@ pub(crate) fn token_endpoint(provider: Provider, location: Option<&str>) -> Stri
         (_, Archetype::AppInstall(install)) => install.token_endpoint.to_owned(),
     }
 }
+
+#[cfg(test)]
+#[path = "complete_tests.rs"]
+mod tests;

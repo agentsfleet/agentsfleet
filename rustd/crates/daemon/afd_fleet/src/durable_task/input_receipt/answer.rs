@@ -38,25 +38,7 @@ pub(super) async fn finish(
     if rows.is_empty() || rows.iter().any(Option::is_none) {
         return Ok(None);
     }
-    let live_statuses = [
-        af_core::turn::status::QUEUED,
-        af_core::turn::status::RECEIVED,
-    ];
-    let Some(source) = sqlx::query_scalar::<_, Uuid7>(include_str!("sql/source.sql"))
-        .bind(&source_turn_id)
-        .bind(&current.fleet_id)
-        .bind(&current.workspace_id)
-        .bind(live_statuses.as_slice())
-        .bind(crate::run::sql::RUN_STATUS_ACTIVE)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query("lock original accepted reply source"))?
-    else {
-        // Source turn is owned by an active chat run or already settled; do not
-        // overwrite its reply or enqueue a duplicate connector delivery.
-        let turn_id = source_turn_id.as_str();
-        let event = "input_receipt_source_skipped";
-        tracing::debug!(turn_id, event);
+    let Some(source) = lock_unowned_source(connection, current, &source_turn_id).await? else {
         return Ok(None);
     };
     let answer = rows.into_iter().flatten().collect::<Vec<_>>().join("\n\n");
@@ -77,6 +59,34 @@ pub(super) async fn finish(
         owed,
         answer,
     }))
+}
+
+async fn lock_unowned_source(
+    connection: &mut PgConnection,
+    current: &RunRow,
+    source_turn_id: &Uuid7,
+) -> Result<Option<Uuid7>> {
+    let live_statuses = [
+        af_core::turn::status::QUEUED,
+        af_core::turn::status::RECEIVED,
+    ];
+    let source = sqlx::query_scalar::<_, Uuid7>(include_str!("sql/source.sql"))
+        .bind(source_turn_id)
+        .bind(&current.fleet_id)
+        .bind(&current.workspace_id)
+        .bind(live_statuses.as_slice())
+        .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(query("lock original accepted reply source"))?;
+    if source.is_none() {
+        // Source turn is owned by an active chat run or already settled; do not
+        // overwrite its reply or enqueue a duplicate connector delivery.
+        let turn_id = source_turn_id.as_str();
+        let event = "input_receipt_source_skipped";
+        tracing::debug!(turn_id, event);
+    }
+    Ok(source)
 }
 
 async fn complete_history(

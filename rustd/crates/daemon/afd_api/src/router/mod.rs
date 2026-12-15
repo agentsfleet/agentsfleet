@@ -155,14 +155,6 @@ pub fn build<D: Serving>(
 /// One mounted template and the method router that serves it.
 type MountedRoute<D> = ((RouteClass, bool, &'static str), MethodRouter<Arc<D>>);
 
-/// Browser-called tenant API routes eligible for dashboard CORS.
-fn is_browser_cors_route(route: Route, meta: RouteMeta) -> bool {
-    matches!(
-        route,
-        Route::Tenant(_) | Route::Workspace(_) | Route::Fleet(_) | Route::Connector(_)
-    ) && plane_of(meta.guard) == Some(afd_auth::Plane::Tenant)
-}
-
 fn mounted_routes<D: Serving>(
     dependencies: &Arc<D>,
     max_request_body: usize,
@@ -186,7 +178,7 @@ fn mounted_routes<D: Serving>(
         let meta = route.meta();
         let template = meta.template;
         let class = meta.class;
-        let browser_cors = is_browser_cors_route(route, meta);
+        let browser_cors = meta.browser_cors;
         tracing::debug!(template, ?class, event = "route_mounted", "route mounted");
         let handler = layered(handler, meta, dependencies);
         // Counts route identities, not unique paths. Two identities sharing one

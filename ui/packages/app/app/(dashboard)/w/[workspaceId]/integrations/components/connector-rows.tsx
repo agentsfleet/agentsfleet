@@ -5,7 +5,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Alert, Button, ServiceMark, Spinner } from "@agentsfleet/design-system";
 import { disconnectConnectorAction } from "../connector-actions";
-import { directJsonOrAction } from "@/lib/auth/browser-api";
+import { directVoidOrAction } from "@/lib/auth/browser-api";
 import { presentErrorString, unexpectedErrorMessage } from "@/lib/errors";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
@@ -105,7 +105,7 @@ function useDisconnect(entry: ConnectorCatalogEntry, workspaceId: string, setErr
     setError(null);
     startDisconnect(async () => {
       try {
-        const result = await directJsonOrAction<void>(
+        const result = await directVoidOrAction(
           `/v1/workspaces/${encodeURIComponent(workspaceId)}/connectors/${encodeURIComponent(entry.id)}`,
           { method: "DELETE" },
           () => disconnectConnectorAction(entry.id, workspaceId),

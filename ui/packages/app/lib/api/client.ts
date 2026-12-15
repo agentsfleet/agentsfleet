@@ -48,8 +48,25 @@ const SPAN_ID_HEX_LEN = 16;
 const TRACEPARENT_VERSION = "00";
 const TRACEPARENT_SAMPLED = "01";
 const HEADER_TRACEPARENT = "traceparent";
-
 const HEX_ALPHABET = "0123456789abcdef";
+const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PARAMETERIZED_PARENTS = new Set([
+  "workspaces",
+  "fleets",
+  "secrets",
+  "memories",
+  "api-keys",
+  "approvals",
+  "turns",
+  "schedules",
+  "mcp-servers",
+  "durable_tasks",
+  "connectors",
+  "members",
+  "invites",
+  "models",
+]);
+const FIXED_CHILD_SEGMENTS = new Set(["connect", "callback", "events", "default", "stream"]);
 
 function randomHex(length: number): string {
   const bytes = new Uint8Array(length);
@@ -57,6 +74,28 @@ function randomHex(length: number): string {
   let out = "";
   for (const byte of bytes) out += HEX_ALPHABET[byte % HEX_ALPHABET.length];
   return out;
+}
+
+/**
+ * Replaces concrete UUIDs and dynamic resource names with low-cardinality
+ * templates before exporting `http.route` on third-party OTLP spans so tenant
+ * identifiers and secret names never leave the process.
+ */
+export function templatizeApiRoute(path: string): string {
+  const q = path.indexOf("?");
+  const clean = q === -1 ? path : path.slice(0, q);
+  const parts = clean.split("/");
+  return parts
+    .map((segment, index) => {
+      if (!segment) return segment;
+      if (UUID_SEGMENT.test(segment)) return "{id}";
+      const prev = parts[index - 1];
+      if (prev && PARAMETERIZED_PARENTS.has(prev) && !FIXED_CHILD_SEGMENTS.has(segment)) {
+        return "{param}";
+      }
+      return segment;
+    })
+    .join("/");
 }
 
 /**
@@ -186,49 +225,34 @@ function methodOf(init: RequestInit): string {
   return (init.method ?? HTTP_METHOD.GET).toUpperCase();
 }
 
-const UUID_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PARAMETERIZED_PARENTS = new Set([
-  "workspaces",
-  "fleets",
-  "secrets",
-  "memories",
-  "api-keys",
-  "approvals",
-  "turns",
-  "schedules",
-  "mcp-servers",
-  "durable_tasks",
-  "connectors",
-  "members",
-  "invites",
-  "models",
-]);
-const FIXED_CHILD_SEGMENTS = new Set(["connect", "callback", "events", "default", "stream"]);
-
-/**
- * Replaces concrete UUIDs and dynamic resource names with low-cardinality
- * templates before exporting `http.route` on third-party OTLP spans so tenant
- * identifiers and secret names never leave the process.
- */
-export function templatizeApiRoute(path: string): string {
-  const q = path.indexOf("?");
-  const clean = q === -1 ? path : path.slice(0, q);
-  const parts = clean.split("/");
-  return parts
-    .map((segment, index) => {
-      if (!segment) return segment;
-      if (UUID_SEGMENT.test(segment)) return "{id}";
-      const prev = parts[index - 1];
-      if (prev && PARAMETERIZED_PARENTS.has(prev) && !FIXED_CHILD_SEGMENTS.has(segment)) {
-        return "{param}";
-      }
-      return segment;
-    })
-    .join("/");
-}
-
 function explicitTraceparentOf(headers: HeadersInit | undefined): string | undefined {
   return headers ? new Headers(headers).get(HEADER_TRACEPARENT) ?? undefined : undefined;
+}
+
+function callerHeaderEntries(headers: HeadersInit | undefined): Array<[string, string]> {
+  if (!headers) return [];
+  if (headers instanceof Headers) return Array.from(headers.entries());
+  if (Array.isArray(headers)) return headers;
+  return Object.entries(headers);
+}
+
+function buildRequestHeaders(
+  callerHeaders: HeadersInit | undefined,
+  token: string,
+  traceparent: string,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  let hasContentType = false;
+  for (const [key, value] of callerHeaderEntries(callerHeaders)) {
+    const lower = key.toLowerCase();
+    if (lower === "authorization" || lower === HEADER_TRACEPARENT) continue;
+    if (lower === "content-type") hasContentType = true;
+    out[key] = value;
+  }
+  if (!hasContentType) out["Content-Type"] = "application/json";
+  out.Authorization = `Bearer ${token}`;
+  out[HEADER_TRACEPARENT] = traceparent;
+  return out;
 }
 
 // The send: the fetch and the abort classification. Server-side requests run
@@ -238,12 +262,7 @@ async function sendRequest(path: string, init: RequestInit, token: string): Prom
     try {
       return await fetch(`${BASE}${path}`, {
         ...init,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-          [HEADER_TRACEPARENT]: traceparent,
-          ...init.headers,
-        },
+        headers: buildRequestHeaders(init.headers, token, traceparent),
       });
     } catch (cause) {
       throw classifyTransportFailure(cause, path);

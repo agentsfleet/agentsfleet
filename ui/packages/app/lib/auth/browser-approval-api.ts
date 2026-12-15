@@ -3,7 +3,7 @@ import type { ApprovalDecision } from "@/lib/api/approvals-types";
 import type { ResolveOutcome } from "@/lib/api/approvals";
 import type { ApprovalIdentity, CheckedApproval } from "@/lib/api/approval-resolution";
 import { checkedApproval, confirmedApprovalResolution } from "@/lib/api/approval-resolution";
-import { approvalReadTimeoutMs, proxyWriteTimeoutMs } from "@/lib/api/timeouts";
+import { DEFAULT_APPROVAL_READ_TIMEOUT_MS, DEFAULT_PROXY_WRITE_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 import { directRequestOrAction, parseDirectProblem, readProblemFields } from "./browser-api";
 
 /** Direct browser -> API approval status check with Server Action fallback. */
@@ -14,7 +14,7 @@ export function checkApprovalDirectOrAction(
   const path = `/v1/workspaces/${encodeURIComponent(identity.workspace_id)}/approvals/${encodeURIComponent(identity.gate_id)}`;
   return directRequestOrAction(
     path,
-    { method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs()) },
+    { method: "GET", cache: "no-store", signal: AbortSignal.timeout(DEFAULT_APPROVAL_READ_TIMEOUT_MS) },
     fallback,
     async (res) => {
       if (!res.ok) return parseDirectProblem(res);
@@ -46,7 +46,7 @@ export function resolveApprovalDirectOrAction(
     {
       method: "POST",
       body: JSON.stringify(fields),
-      signal: AbortSignal.timeout(proxyWriteTimeoutMs()),
+      signal: AbortSignal.timeout(DEFAULT_PROXY_WRITE_TIMEOUT_MS),
     },
     fallback,
     async (res) => {

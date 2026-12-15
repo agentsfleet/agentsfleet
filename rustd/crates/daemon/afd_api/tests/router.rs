@@ -133,27 +133,15 @@ async fn an_ownership_layer_mounted_by_hand_fails_closed() {
 /// Configured dashboard origin gets tenant CORS headers and preflight without
 /// `Access-Control-Allow-Credentials`; foreign preflights get no `ACAO` and
 /// do not hit auth (`401`).
-#[expect(
-    clippy::expect_used,
-    reason = "test asserts setup preconditions by panicking"
-)]
 #[tokio::test]
-async fn cors_allows_dashboard_origin_on_tenant_routes_without_credentials() {
-    use axum::body::Body;
-    use http::{Request, header};
-    use tower::ServiceExt as _;
+async fn cors_allows_dashboard_origin_on_declared_browser_routes_without_credentials() {
+    use http::header;
 
     const ALLOWED: &str = "https://app.fixture.test";
+    const BROWSER_ROUTE: &str = "/v1/api-keys/ak_1";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
 
-    let preflight = Request::builder()
-        .method(Method::OPTIONS)
-        .uri("/v1/workspaces")
-        .header(header::ORIGIN, ALLOWED)
-        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-        .body(Body::empty())
-        .expect("preflight request");
-    let resp = router.clone().oneshot(preflight).await.expect("infallible");
+    let resp = send_cors(&router, Method::OPTIONS, BROWSER_ROUTE, Some(ALLOWED), true).await;
     assert!(resp.status().is_success());
     assert_eq!(
         resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
@@ -170,59 +158,41 @@ async fn cors_allows_dashboard_origin_on_tenant_routes_without_credentials() {
     );
     assert!(resp.headers().get(header::VARY).is_some());
 
-    let foreign = Request::builder()
-        .method(Method::OPTIONS)
-        .uri("/v1/workspaces")
-        .header(header::ORIGIN, "https://evil.example")
-        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-        .body(Body::empty())
-        .expect("foreign preflight");
-    let foreign_resp = router.oneshot(foreign).await.expect("infallible");
-    assert_ne!(foreign_resp.status(), StatusCode::UNAUTHORIZED);
+    let foreign = send_cors(
+        &router,
+        Method::OPTIONS,
+        BROWSER_ROUTE,
+        Some("https://evil.example"),
+        true,
+    )
+    .await;
+    assert_ne!(foreign.status(), StatusCode::UNAUTHORIZED);
     assert!(
-        foreign_resp
+        foreign
             .headers()
             .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
             .is_none()
     );
-    assert!(foreign_resp.headers().get(header::VARY).is_some());
+    assert!(foreign.headers().get(header::VARY).is_some());
 }
 
-/// Tenant responses expose timing/ETag headers only to the dashboard origin,
-/// emit `Vary: Origin` for foreign/originless callers, and non-tenant planes
-/// (`/healthz`, `/v1/admin/*`, `/v1/runners/*`, webhooks) emit no CORS headers.
-#[expect(
-    clippy::expect_used,
-    reason = "test asserts setup preconditions by panicking"
-)]
+/// Browser-declared routes expose timing/ETag headers only to the dashboard
+/// origin and emit `Vary: Origin` for foreign/originless callers.
 #[tokio::test]
-async fn cors_scopes_headers_to_tenant_routes_and_sets_vary() {
-    use axum::body::Body;
-    use http::{Request, header};
-    use tower::ServiceExt as _;
+async fn cors_exposes_headers_to_dashboard_and_varies_for_other_callers() {
+    use http::header;
 
     const ALLOWED: &str = "https://app.fixture.test";
+    const BROWSER_ROUTE: &str = "/v1/api-keys/ak_1";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
 
-    let tenant_get = Request::builder()
-        .method(Method::GET)
-        .uri("/v1/workspaces")
-        .header(header::ORIGIN, ALLOWED)
-        .body(Body::empty())
-        .expect("tenant GET");
-    let tenant_resp = router
-        .clone()
-        .oneshot(tenant_get)
-        .await
-        .expect("infallible");
+    let matched = send_cors(&router, Method::DELETE, BROWSER_ROUTE, Some(ALLOWED), false).await;
     assert_eq!(
-        tenant_resp
-            .headers()
-            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+        matched.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
         Some(&header::HeaderValue::from_static(ALLOWED))
     );
     assert!(
-        tenant_resp
+        matched
             .headers()
             .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
             .and_then(|v| v.to_str().ok())
@@ -230,15 +200,7 @@ async fn cors_scopes_headers_to_tenant_routes_and_sets_vary() {
     );
 
     for origin in [Some("https://evil.example"), None] {
-        let mut req = Request::builder().method(Method::GET).uri("/v1/workspaces");
-        if let Some(value) = origin {
-            req = req.header(header::ORIGIN, value);
-        }
-        let resp = router
-            .clone()
-            .oneshot(req.body(Body::empty()).expect("req"))
-            .await
-            .expect("infallible");
+        let resp = send_cors(&router, Method::DELETE, BROWSER_ROUTE, origin, false).await;
         assert!(
             resp.headers()
                 .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -246,20 +208,26 @@ async fn cors_scopes_headers_to_tenant_routes_and_sets_vary() {
         );
         assert!(resp.headers().get(header::VARY).is_some());
     }
+}
 
+/// Server-only tenant routes and non-tenant planes emit no CORS headers even
+/// when carrying the configured dashboard origin (`AUTH-CORS`).
+#[tokio::test]
+async fn cors_excludes_server_only_tenant_and_non_tenant_routes() {
+    use http::header;
+
+    const ALLOWED: &str = "https://app.fixture.test";
+    let router = Fleet::new().reporting(ALL_HEALTHY).router();
     for path in [
         "/healthz",
+        "/v1/workspaces",
+        "/v1/tenants/me/billing",
+        "/v1/connectors/jira/callback",
         "/v1/admin/runners",
         "/v1/runners/me/heartbeat",
         "/v1/connectors/github/events",
     ] {
-        let req = Request::builder()
-            .method(Method::GET)
-            .uri(path)
-            .header(header::ORIGIN, ALLOWED)
-            .body(Body::empty())
-            .expect("non-tenant req");
-        let resp = router.clone().oneshot(req).await.expect("infallible");
+        let resp = send_cors(&router, Method::GET, path, Some(ALLOWED), false).await;
         assert!(
             resp.headers()
                 .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
@@ -267,4 +235,30 @@ async fn cors_scopes_headers_to_tenant_routes_and_sets_vary() {
             "{path} must not emit Access-Control-Allow-Origin"
         );
     }
+}
+
+#[expect(clippy::expect_used, reason = "test helper builds valid HTTP requests")]
+async fn send_cors(
+    router: &axum::Router,
+    method: Method,
+    uri: &str,
+    origin: Option<&str>,
+    preflight: bool,
+) -> Response {
+    use axum::body::Body;
+    use http::{Request, header};
+    use tower::ServiceExt as _;
+
+    let mut req = Request::builder().method(method).uri(uri);
+    if let Some(value) = origin {
+        req = req.header(header::ORIGIN, value);
+    }
+    if preflight {
+        req = req.header(header::ACCESS_CONTROL_REQUEST_METHOD, "DELETE");
+    }
+    router
+        .clone()
+        .oneshot(req.body(Body::empty()).expect("request"))
+        .await
+        .expect("infallible")
 }

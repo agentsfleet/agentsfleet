@@ -1,12 +1,12 @@
 "use client";
 
+import type { ActionResult } from "@/lib/actions/with-token";
+import type { McpServer } from "@/lib/api/mcp-servers";
 import { ServiceMark, Button, ConfirmDialog } from "@agentsfleet/design-system";
 import { PencilSimpleIcon, TrashIcon } from "@phosphor-icons/react/ssr";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import type { ActionResult } from "@/lib/actions/with-token";
-import type { McpServer } from "@/lib/api/mcp-servers";
-import { directJsonOrAction, directRequestOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
+import { directRequestOrAction, directVoidOrAction, isPlainObject, parseDirectProblem } from "@/lib/auth/browser-api";
 import { removeMcpServer, testMcpServer } from "../mcp-actions";
 import { disconnectConnectorAction } from "../connector-actions";
 import { failure } from "./mcp-errors";
@@ -42,13 +42,8 @@ export function McpServerRow({server, workspace, edit, provider, remove, actionI
     if (pending) return;
     start(async () => {
       try {
-        const result = await probeMcpDirectOrAction(
-          workspace,
-          server.id,
-          () => testMcpServer(workspace, server.id),
-        );
-        const error = result.ok ? result.data.connected ? "" : "Connection failed." : failure(result);
-        setTested({revision, error});
+        const result = await probeMcpDirectOrAction(workspace, server.id, () => testMcpServer(workspace, server.id));
+        setTested({revision, error: result.ok ? result.data.connected ? "" : "Connection failed." : failure(result)});
       } catch {
         setTested({revision, error: "Request interrupted. Check the server and retry."});
       }
@@ -66,8 +61,7 @@ export function McpServerRow({server, workspace, edit, provider, remove, actionI
       <div className="flex flex-wrap items-center gap-xs">
         <Button id={actionId + "-edit"} variant="ghost" size="icon" aria-label={`Edit ${server.display_name}`} title={`Edit ${server.display_name}`}
           disabled={pending} onClick={edit}><PencilSimpleIcon aria-hidden="true" /></Button>
-        <Button id={actionId} variant="outline" aria-disabled={pending} onClick={probe}>
-          {pending ? "Testing…" : "Test connection"}</Button>
+        <Button id={actionId} variant="outline" aria-disabled={pending} onClick={probe}>{pending ? "Testing…" : "Test connection"}</Button>
         <Button variant="ghost" size="icon" aria-label={`Delete ${server.display_name}`} title={`Delete ${server.display_name}`}
           disabled={pending} onClick={() => {setDeleteError(""); setDeleting(true);}}><TrashIcon aria-hidden="true" /></Button>
       </div>
@@ -76,17 +70,21 @@ export function McpServerRow({server, workspace, edit, provider, remove, actionI
     <ConfirmDialog open={deleting} onOpenChange={setDeleting} title="Delete MCP server?" description={`Remove ${server.display_name} from this workspace?`}
       intent="destructive" confirmLabel="Delete server" errorMessage={deleteError} onError={() => setDeleteError("Couldn’t delete the server.")}
       onConfirm={async () => {
-        const result = provider
-          ? await directJsonOrAction<void>(
-              `/v1/workspaces/${encodeURIComponent(workspace)}/connectors/${encodeURIComponent(provider)}`,
-              { method: "DELETE" },
-              () => disconnectConnectorAction(provider, workspace),
-            )
-          : await directJsonOrAction<void>(
-              `/v1/workspaces/${encodeURIComponent(workspace)}/mcp-servers/${encodeURIComponent(server.id)}`,
-              { method: "DELETE" },
-              () => removeMcpServer(workspace, server.id),
-            );
+        const result = await deleteMcpOrConnectorDirectOrAction(workspace, server.id, provider);
         if (!result.ok) {setDeleteError(failure(result)); return;} remove(); router.refresh();}} />
   </li>;
+}
+
+function deleteMcpOrConnectorDirectOrAction(workspace: string, serverId: string, provider?: string) {
+  return provider
+    ? directVoidOrAction(
+        `/v1/workspaces/${encodeURIComponent(workspace)}/connectors/${encodeURIComponent(provider)}`,
+        { method: "DELETE" },
+        () => disconnectConnectorAction(provider, workspace),
+      )
+    : directVoidOrAction(
+        `/v1/workspaces/${encodeURIComponent(workspace)}/mcp-servers/${encodeURIComponent(serverId)}`,
+        { method: "DELETE" },
+        () => removeMcpServer(workspace, serverId),
+      );
 }

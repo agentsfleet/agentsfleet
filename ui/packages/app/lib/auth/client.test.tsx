@@ -307,7 +307,8 @@ describe("AuthSessionKeeper", () => {
     });
     const fetchSpy = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy);
-    const { directRawFetch } = await import("./browser-api");
+    const { directRawFetch, reloadBrowserApiConfig } = await import("./browser-api");
+    reloadBrowserApiConfig();
     const OnboardingProbe = () => { useSessionRefresh(); return null; };
     const view = render(<AuthSessionKeeper />);
     const onboarding = render(<OnboardingProbe />);
@@ -319,5 +320,6 @@ describe("AuthSessionKeeper", () => {
     expect(await directRawFetch("/v1/ping", { method: "GET" })).toBeNull();
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    reloadBrowserApiConfig();
   });
 });

@@ -46,6 +46,9 @@ pub const CHECKPOINT_MAINTENANCE: &str = crate::checkpoint_maintenance::CHECKPOI
 /// Background task draining settled turns from `memory.ingest_jobs` into Postgres hybrid memory (`M269_001`).
 pub const MEMORY_INGEST: &str = "memory:ingest";
 
+/// Drains in-flight best-effort connector webhook registrations before shutdown drops the pool.
+pub const CONNECTOR_WEBHOOK_DRAIN: &str = "connector_webhook_drain";
+
 /// Every long-lived task a fully booted daemon supervises, in spawn order.
 ///
 /// The accept loop is not here: it is spawned by [`crate::serve::boot`] and is
@@ -57,6 +60,7 @@ pub const BACKGROUND_TASKS: &[&str] = &[
     TIMER_DISPATCHER,
     CHECKPOINT_MAINTENANCE,
     MEMORY_INGEST,
+    CONNECTOR_WEBHOOK_DRAIN,
     OTLP_EXPORT,
     ANALYTICS_FLUSH,
 ];

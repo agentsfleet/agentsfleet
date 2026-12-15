@@ -18,6 +18,7 @@ import { openFleetFromSidebar, workspaceHref, workspaceUrlPattern } from "./fixt
 import { SSE_CONTENT_TYPE, sseFrame } from "./fixtures/sse";
 import { auditStream, documentIsMarked, markDocument, streamCount } from "./fixtures/soft-navigation";
 import { FRAME_KIND, streamFleetTurnsUrl } from "@/lib/api/turns-types";
+import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
 
 const CHAT_LABEL = "Fleet chat";
 const COMPOSER_LABEL = "Chat composer";
@@ -245,11 +246,11 @@ test.describe("fleet thread surface", () => {
     await expect.poll(() => streamCount(page)).toEqual({created: 2, open: 1});
   });
 
-  test("steer submits through the authenticated proxy without a client Authorization header", async ({
+  test("steer submits through direct tenant CORS or same-origin proxy without same-origin Authorization headers", async ({
     page,
   }) => {
-    // Cookie authentication stays on the same-origin proxy; the server owns
-    // the upstream credential for both message writes and live updates.
+    // Same-origin app requests never carry a browser-set Authorization header;
+    // canonical dashboard origins may steer directly to agentsfleetd over CORS.
     await signInAs(page, FIXTURE_KEY.regular);
     const workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
     const tag = Math.random().toString(36).slice(2, 8);
@@ -270,6 +271,7 @@ test.describe("fleet thread surface", () => {
 
     await page.goto(workspaceHref(workspaceId, `fleets/${fleet.id}`));
     const appOrigin = new URL(page.url()).origin;
+    const apiOrigin = process.env.NEXT_PUBLIC_API_URL ? new URL(process.env.NEXT_PUBLIC_API_URL).origin : appOrigin;
     const threadCard = page.getByLabel(CHAT_LABEL, { exact: true });
     await expect(threadCard).toBeVisible({ timeout: 10_000 });
 
@@ -285,11 +287,15 @@ test.describe("fleet thread surface", () => {
       timeout: 5_000,
     });
 
-    // The write uses the fleet's message route and carries only cookie auth.
-    const messagesPath = `/live/v1/workspaces/${workspaceId}/fleets/${fleet.id}/messages`;
+    // The write uses either the direct API message route on canonical origins
+    // or the same-origin `/live/v1/...` proxy on non-canonical origins.
     await expect
-      .poll(() => seen.filter((r) => r.method === "POST" && new URL(r.url).origin === appOrigin
-        && new URL(r.url).pathname === messagesPath).length, {
+      .poll(() => seen.filter((r) => {
+        if (r.method !== "POST") return false;
+        const parsed = new URL(r.url);
+        if (!isSteerMessagesPathname(parsed.pathname, workspaceId, fleet.id)) return false;
+        return parsed.pathname.startsWith("/live/v1/") ? parsed.origin === appOrigin : parsed.origin === apiOrigin;
+      }).length, {
         timeout: 10_000,
       })
       .toBeGreaterThan(0);
