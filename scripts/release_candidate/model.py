@@ -10,7 +10,7 @@ from typing import Literal
 
 BINARIES = (
     "agentsfleetd-rs-linux-amd64", "agentsfleetd-rs-linux-arm64",
-    "agentsfleetd-darwin-arm64", "agentsfleet-runner-linux-amd64",
+    "agentsfleet-runner-linux-amd64",
 )
 GATES = ("fly", "metal", "dashboard", "verify", "qa", "acceptance", "cli")
 # What a Firecracker microVM boots from, beside the toolbox it mounts: the
