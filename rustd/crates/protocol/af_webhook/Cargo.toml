@@ -30,15 +30,11 @@ af_crypto.workspace = true
 base64.workspace = true
 # Provider signature headers carry a lowercase hex digest.
 hex.workspace = true
-# Asymmetric JWKS/JWT webhook verification (RS256/ES256) backed by AWS-LC; never hand-rolled.
-jsonwebtoken.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 
 [dev-dependencies]
 # The suites sign fixtures the way a provider would, so a passing test is a
 # round trip rather than a restatement of the verifier's own output.
-af_crypto = { workspace = true, features = ["test-util"] }
+af_crypto.workspace = true
 base64.workspace = true
 hex.workspace = true
 

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { RecentFleetList } from "./RecentFleetList";
 import { deleteFleetAction } from "@/app/(dashboard)/w/[workspaceId]/fleets/actions";
 import { FLEET_DETAIL, FLEET_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
-import { reconcileRecentFleet, refreshRecentFleets } from "@/lib/api/use-recent-page";
+import { refreshRecentFleets } from "@/lib/api/use-recent-page";
 
 const navigation = vi.hoisted(() => ({path: "", query: "", replace: vi.fn(), refresh: vi.fn()}));
 vi.mock("next/navigation", () => ({useRouter: () => navigation, usePathname: () => navigation.path, useSearchParams: () => new URLSearchParams(navigation.query)}));
@@ -205,23 +205,4 @@ it("lists a fleet a first message just made once the page moves to its chat", as
   navigation.path = `/w/${WORKSPACE}/fleets/${FLEET_ID}`;
   view.rerender(<RecentFleetList workspace={WORKSPACE} onNavigate={vi.fn()} />);
   expect((await screen.findByRole("link", {name: active.name})).getAttribute("data-active")).toBe("true");
-});
-
-it("recovers a failed or missing sidebar fleet on window focus or message reconcile without extra happy-path fetches", async () => {
-  fetcher.mockImplementationOnce(async () => response({}, 503));
-  render(<RecentFleetList workspace={WORKSPACE} onNavigate={vi.fn()} />);
-  await waitFor(() => expect(screen.queryByText("Loading fleets…")).toBeNull());
-  expect(screen.queryByRole("link")).toBeNull();
-  act(() => {window.dispatchEvent(new Event("focus"));});
-  expect(await screen.findByRole("link", {name: active.name})).toBeTruthy();
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  // Already loaded: reconciling a known fleet is a zero-fetch no-op.
-  act(() => reconcileRecentFleet(WORKSPACE, FLEET_ID));
-  expect(fetcher).toHaveBeenCalledTimes(2);
-  // Missing fleet: reconciling an absent fleet triggers one refresh.
-  const MISSING_ID = "0199a801-1000-7000-8000-000000000099";
-  fetcher.mockImplementationOnce(async () => response({items: [active, {...active, id: MISSING_ID, name: "recovered-fleet"}], total: null, next_cursor: null}));
-  act(() => reconcileRecentFleet(WORKSPACE, MISSING_ID));
-  expect(await screen.findByRole("link", {name: "recovered-fleet"})).toBeTruthy();
-  expect(fetcher).toHaveBeenCalledTimes(3);
 });

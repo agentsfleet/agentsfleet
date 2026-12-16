@@ -38,12 +38,6 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
     const known = (path: string) => items.some(fleet => path === `${fleetPath}${fleet.id}`);
     collection.refresh(known(previous) && known(pathname) ? FLEET_LIST_FRESH_MS : 0);
   }, [collection, pathname, workspace]);
-  useEffect(() => {
-    if (!page.error) return;
-    const retry = () => collection.refresh(0);
-    window.addEventListener("focus", retry);
-    return () => window.removeEventListener("focus", retry);
-  }, [collection, page.error]);
   const removed = (id: string): void => {
     collection.remove(id); setSelected(null);
     if (pathname.includes(`/fleets/${id}`)) router.replace(`/w/${workspace}/fleets/new`);

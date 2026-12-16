@@ -227,29 +227,42 @@ pub(crate) async fn receive<D: IngressPlane>(
         ));
     };
 
+    dispatch_event(
+        &services,
+        provider,
+        &ingress,
+        scheme,
+        query.account_id.as_deref(),
+        &headers,
+        body,
+    )
+    .await
+}
+
+async fn dispatch_event<D: IngressPlane>(
+    services: &Arc<D>,
+    provider: Provider,
+    ingress: &EventIngress,
+    scheme: Scheme,
+    account_id: Option<&str>,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> Result<Response, Refusal> {
     match ingress.producer {
         EventProducer::Mention => {
             // Nothing above this line has read the body as anything but bytes.
             let provider_id = provider.id();
             let proven =
-                webhook::verified_connector_events(&services, provider, scheme, &headers, body)
+                webhook::verified_connector_events(services, provider, scheme, headers, body)
                     .instrument(tracing::info_span!(
                         "connector.webhook.verify",
                         provider = provider_id
                     ))
                     .await?;
-            mentioned(&*services, provider, &ingress, &proven.body).await
+            mentioned(&**services, provider, ingress, &proven.body).await
         }
         EventProducer::AppEvent => {
-            inbound::receive(
-                &services,
-                provider,
-                scheme,
-                query.account_id.as_deref(),
-                &headers,
-                body,
-            )
-            .await
+            inbound::receive(services, provider, scheme, account_id, headers, body).await
         }
     }
 }

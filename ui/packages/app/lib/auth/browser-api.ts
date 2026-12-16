@@ -3,7 +3,6 @@ import type { BrowserTokenOptions, BrowserTokenSource } from "./browser-token-so
 import { DEFAULT_PROXY_WRITE_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 import { UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
 import {
-  beginBrowserAuthHydration,
   getBrowserApiConfig,
   getBrowserTokenSource,
   isAllowedDirectOrigin,
@@ -22,12 +21,10 @@ export type DirectProblemFields = {
 };
 
 export {
-  beginBrowserAuthHydration,
   isAllowedDirectOrigin,
   isDirectBrowserApiEligible,
   registerBrowserTokenSource,
   reloadBrowserApiConfig,
-  waitForBrowserTokenSource,
 };
 
 /** Narrows an unknown value to a plain object record without type casts. */
@@ -162,17 +159,20 @@ function makeTraceparent(): string {
 }
 
 function fetchDirect(origin: string, path: string, init: RequestInit, jwt: string): Promise<Response> {
-  const baseHeaders: Record<string, string> = {
+  const headers = new Headers({
     Authorization: `Bearer ${jwt}`,
     traceparent: makeTraceparent(),
-  };
+  });
   if (!(typeof FormData !== "undefined" && init.body instanceof FormData)) {
-    baseHeaders["Content-Type"] = "application/json";
+    headers.set("Content-Type", "application/json");
+  }
+  if (init.headers !== undefined) {
+    new Headers(init.headers).forEach((value, key) => headers.set(key, value));
   }
   return fetch(`${origin}${path}`, {
     ...init,
     signal: init.signal ?? AbortSignal.timeout(DEFAULT_PROXY_WRITE_TIMEOUT_MS),
-    headers: { ...baseHeaders, ...init.headers },
+    headers,
   });
 }
 

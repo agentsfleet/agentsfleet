@@ -59,7 +59,12 @@ function batchesOf(frames: readonly TimedFrame[]): { afterMs: number; bodies: st
 // closes over nothing but its argument.
 function installStandIn({ path, key, opened }: { path: string; key: string; opened: string }): void {
   const Real = window.EventSource;
+  const realFetch = window.fetch.bind(window);
+  const directPath = path.replace(/^\/live/, "");
+  const matchesPath = (pathname: string): boolean => pathname === path || pathname === directPath;
+  const enc = new TextEncoder();
   type Handler = ((event: Event) => void) | null;
+  type ActiveStream = { deliver: (body: string) => void; drop: () => void; isOpen: () => boolean };
   class StandIn extends EventTarget {
     readonly url: string;
     readonly withCredentials = false;
@@ -79,25 +84,28 @@ function installStandIn({ path, key, opened }: { path: string; key: string; open
       handler?.call(this, event);
     }
   }
-  // Development remounts replace closed streams. An explicit drop keeps every
-  // subsequent connection offline until the page leaves.
-  const streams: StandIn[] = [];
+  const active: ActiveStream[] = [];
   let dropped = false;
-  const fail = (stream: StandIn): void => {
+  const failEventSource = (stream: StandIn): void => {
     stream.readyState = Real.CLOSED;
     stream.fire(new Event("error"), stream.onerror);
   };
   function EventSourceWithStandIn(url: string | URL, init?: EventSourceInit): EventSource {
     const target = new URL(String(url), window.location.href);
-    if (target.pathname !== path) return new Real(url, init);
+    if (!matchesPath(target.pathname)) return new Real(url, init);
     const stream = new StandIn(target.href);
-    streams.push(stream);
+    active.push({
+      isOpen: () => stream.readyState === Real.OPEN,
+      deliver: (body) => {
+        const type = /^event: (.*)$/m.exec(body)?.[1] ?? "message";
+        const data = body.split("\n").filter((line) => line.startsWith("data: ")).map((line) => line.slice(6)).join("\n");
+        stream.fire(new MessageEvent(type, { data }), type === "message" ? stream.onmessage : null);
+      },
+      drop: () => { if (stream.readyState !== Real.CLOSED) failEventSource(stream); },
+    });
     setTimeout(() => {
       if (stream.readyState === Real.CLOSED) return;
-      if (dropped) {
-        fail(stream);
-        return;
-      }
+      if (dropped) { failEventSource(stream); return; }
       stream.readyState = Real.OPEN;
       stream.fire(new Event("open"), stream.onopen);
       (window as unknown as Record<string, () => void>)[opened]?.();
@@ -107,19 +115,43 @@ function installStandIn({ path, key, opened }: { path: string; key: string; open
   Object.assign(EventSourceWithStandIn, { CONNECTING: Real.CONNECTING, OPEN: Real.OPEN, CLOSED: Real.CLOSED });
   EventSourceWithStandIn.prototype = Real.prototype;
   window.EventSource = EventSourceWithStandIn as unknown as typeof EventSource;
+  const fetchWithStandIn = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const target = new URL(rawUrl, window.location.href);
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    if (method !== "GET" || !matchesPath(target.pathname)) return realFetch(input, init);
+    if (dropped) return Promise.reject(new Error("stream dropped"));
+    let open = true;
+    let ctrl: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { ctrl = controller; },
+      cancel() { open = false; ctrl = null; },
+    });
+    init?.signal?.addEventListener("abort", () => { open = false; ctrl = null; }, { once: true });
+    active.push({
+      isOpen: () => open && ctrl !== null,
+      deliver: (chunk) => { if (open && ctrl) ctrl.enqueue(enc.encode(chunk)); },
+      drop: () => {
+        if (!open || !ctrl) return;
+        open = false;
+        const c = ctrl;
+        ctrl = null;
+        try { c.error(new Error("stream dropped")); } catch { /* already closed */ }
+      },
+    });
+    setTimeout(() => { (window as unknown as Record<string, () => void>)[opened]?.(); });
+    return Promise.resolve(new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }));
+  };
+  window.fetch = Object.assign(fetchWithStandIn, realFetch);
   (window as unknown as Record<string, PageSide>)[key] = {
     deliver: (bodies) => {
-      const stream = streams.findLast((candidate) => candidate.readyState === Real.OPEN);
+      const stream = active.findLast((candidate) => candidate.isOpen());
       if (stream === undefined) return;
-      for (const body of bodies) {
-        const type = /^event: (.*)$/m.exec(body)?.[1] ?? "message";
-        const data = body.split("\n").filter((line) => line.startsWith("data: ")).map((line) => line.slice(6)).join("\n");
-        stream.fire(new MessageEvent(type, { data }), type === "message" ? stream.onmessage : null);
-      }
+      for (const body of bodies) stream.deliver(body);
     },
     drop: () => {
       dropped = true;
-      for (const stream of streams) if (stream.readyState !== Real.CLOSED) fail(stream);
+      for (const stream of active) stream.drop();
     },
   };
 }

@@ -127,30 +127,13 @@ pub(crate) async fn connect_servers<'b, 'run>(
         {
             Ok(tools) => {
                 mcp_metrics::connect_observed(McpOutcome::Ok, connect_started.elapsed());
-                let mut guard = run.egress.lock().await;
-                for tool in tools {
-                    let spec = tool.spec();
-                    let mut safe =
-                        |value: &str| matches!(guard.web_text(value), Ok(Cow::Borrowed(_)));
-                    if !safe(spec.name)
-                        || !safe(spec.description)
-                        || !safe_schema(spec.parameters, &mut safe)
-                    {
-                        continue;
-                    }
-                    held.push(Box::new(ScrubbedMcpTool {
-                        tool,
-                        slug: server.slug.as_ref().to_owned(),
-                        run,
-                    }) as Box<RunTool<'b>>);
-                }
+                register_safe_tools(run, server.slug.as_ref(), tools, &mut held).await;
             }
             Err(upstream) => {
                 mcp_metrics::connect_observed(McpOutcome::Failed, connect_started.elapsed());
-                let slug = server.slug.as_ref();
-                let error_code = upstream.code().as_str();
-                let error_class = upstream.mcp_error_class();
-                let http_status = upstream.mcp_http_status();
+                let (slug, error_code) = (server.slug.as_ref(), upstream.code().as_str());
+                let (error_class, http_status) =
+                    (upstream.mcp_error_class(), upstream.mcp_http_status());
                 tracing::warn!(
                     event = EVENT_MCP_CONNECT_FAILED,
                     run_id = run.run_id,
@@ -163,6 +146,27 @@ pub(crate) async fn connect_servers<'b, 'run>(
         }
     }
     held
+}
+
+async fn register_safe_tools<'b, 'run>(
+    run: &'b Run<'run>,
+    slug: &str,
+    tools: Vec<Box<ContextTool<'static>>>,
+    held: &mut Vec<Box<RunTool<'b>>>,
+) {
+    let mut guard = run.egress.lock().await;
+    for tool in tools {
+        let spec = tool.spec();
+        let mut safe = |value: &str| matches!(guard.web_text(value), Ok(Cow::Borrowed(_)));
+        if !safe(spec.name) || !safe(spec.description) || !safe_schema(spec.parameters, &mut safe) {
+            continue;
+        }
+        held.push(Box::new(ScrubbedMcpTool {
+            tool,
+            slug: slug.to_owned(),
+            run,
+        }) as Box<RunTool<'b>>);
+    }
 }
 
 // Check the decoded strings, including property names. Serializing first would

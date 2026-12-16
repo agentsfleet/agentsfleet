@@ -1,14 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  beginBrowserAuthHydration,
   directRawFetch,
   directVoidOrAction,
   isAllowedDirectOrigin,
   isDirectBrowserApiEligible,
-  openDirectEventStream,
   registerBrowserTokenSource,
   reloadBrowserApiConfig,
-  waitForBrowserTokenSource,
 } from "./browser-api";
 import { probeMcpDirectOrAction } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServerRow";
 import {
@@ -17,7 +14,7 @@ import {
 } from "./browser-approval-api";
 import { APPROVAL_DECISION } from "@/lib/api/approvals-types";
 
-const fetchMock = vi.fn();
+const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
 const IDENTITY = {
   workspace_id: "ws_1",
@@ -131,9 +128,9 @@ describe("browser-api", () => {
     }
     fetchMock.mockResolvedValueOnce(okWithRejectingCancel);
     expect(await directVoidOrAction("/v1/test", { method: "PATCH" }, fallback)).toEqual({ ok: true, data: undefined });
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.credentials).toBeUndefined();
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+    const firstInit = fetchMock.mock.calls[0]?.[1];
+    expect(firstInit?.credentials).toBeUndefined();
+    expect(firstInit?.signal).toBeInstanceOf(AbortSignal);
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });
@@ -276,84 +273,5 @@ describe("browser-api", () => {
 
     fetchMock.mockRejectedValueOnce(new Error("offline"));
     expect((await probeMcpDirectOrAction("ws_1", "srv_1", fallback)).ok).toBe(false);
-  });
-
-  it("awaits Clerk hydration, retries once on 401 with skipCache, and preserves FormData Content-Type", async () => {
-    beginBrowserAuthHydration();
-    const pending = directRawFetch("/v1/hydrated", { method: "GET" });
-
-    const getToken = vi.fn(async (opts?: { skipCache?: boolean }) => (opts?.skipCache ? "jwt_fresh" : "jwt_stale"));
-    fetchMock
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error_code: "UZ-AUTH-003" }), { status: 401 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-
-    registerBrowserTokenSource(getToken);
-    const res = await pending;
-    expect(res?.status).toBe(200);
-    expect(getToken.mock.calls).toEqual([[undefined], [{ skipCache: true }]]);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    const [, retryInit] = fetchMock.mock.calls[1] as [string, RequestInit];
-    expect((retryInit.headers as Record<string, string>).Authorization).toBe("Bearer jwt_fresh");
-
-    const form = new FormData();
-    form.append("file", "bytes");
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true }), { status: 200 }));
-    await directRawFetch("/v1/upload", { method: "POST", body: form });
-    const [, uploadInit] = fetchMock.mock.calls[2] as [string, RequestInit];
-    expect((uploadInit.headers as Record<string, string>)["Content-Type"]).toBeUndefined();
-
-    // Hydration wait bounds cleanly when Clerk never resolves; beginHydration is a no-op once a source exists.
-    beginBrowserAuthHydration();
-    expect(await waitForBrowserTokenSource(5)).toBe(getToken);
-    registerBrowserTokenSource(null);
-    beginBrowserAuthHydration();
-    const fallback = vi.fn().mockResolvedValue({ ok: true as const, data: "fb" });
-    const hydratedAction = directVoidOrAction("/v1/hydrated-action", { method: "DELETE" }, fallback);
-    registerBrowserTokenSource(null);
-    expect(await hydratedAction).toEqual({ ok: true, data: undefined });
-    expect(fallback).toHaveBeenCalledOnce();
-
-    beginBrowserAuthHydration();
-    expect(await waitForBrowserTokenSource(5)).toBeNull();
-
-    // 401 refresh returns null -> returns initial 401 without looping.
-    const staleOnly = vi.fn(async (opts?: { skipCache?: boolean }) => (opts?.skipCache ? null : "jwt_stale"));
-    registerBrowserTokenSource(staleOnly);
-    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ detail: "expired" }), { status: 401 }));
-    expect((await directRawFetch("/v1/no-refresh", { method: "GET" }))?.status).toBe(401);
-  });
-
-  it("opens direct SSE streams with Accept header, no Content-Type, and one-shot 401 refresh", async () => {
-    const controller = new AbortController();
-    expect(await openDirectEventStream("/v1/workspaces/ws_1/fleets/f_1/turns/stream", controller.signal)).toBeNull();
-
-    const getToken = vi.fn(async (opts?: { skipCache?: boolean }) => (opts?.skipCache ? "jwt_2" : "jwt_1"));
-    registerBrowserTokenSource(getToken);
-    fetchMock
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
-      .mockResolvedValueOnce(new Response("event: heartbeat\ndata: {}\n\n", { status: 200 }));
-
-    const res = await openDirectEventStream("/v1/workspaces/ws_1/fleets/f_1/turns/stream", controller.signal);
-    expect(res?.status).toBe(200);
-    expect(getToken.mock.calls).toEqual([[undefined], [{ skipCache: true }]]);
-    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit];
-    expect(url).toContain("/v1/workspaces/ws_1/fleets/f_1/turns/stream");
-    const headers = init.headers as Record<string, string>;
-    expect(headers.Accept).toBe("text/event-stream");
-    expect(headers.Authorization).toBe("Bearer jwt_2");
-    expect(headers["Content-Type"]).toBeUndefined();
-    expect(init.signal).toBe(controller.signal);
-
-    // Non-401 returns immediately; 401 with null refresh returns original 401.
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
-    expect((await openDirectEventStream("/v1/stream-ok", controller.signal))?.status).toBe(200);
-    registerBrowserTokenSource(async (opts) => (opts?.skipCache ? null : "jwt_1"));
-    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    expect((await openDirectEventStream("/v1/stream-401", controller.signal))?.status).toBe(401);
-
-    // Direct eligibility returns false when API URL is absent.
-    vi.stubEnv("NEXT_PUBLIC_API_URL", "");
-    reloadBrowserApiConfig();
-    expect(await openDirectEventStream("/v1/no-api", controller.signal)).toBeNull();
   });
 });

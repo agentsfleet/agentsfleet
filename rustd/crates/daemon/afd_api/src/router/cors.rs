@@ -53,7 +53,12 @@ pub(super) fn layer(origin: &str) -> CorsLayer {
             TRACEPARENT,
             TRACESTATE,
         ])
-        .expose_headers([header::ETAG, SERVER_TIMING, X_REQUEST_ID])
+        .expose_headers([
+            header::ETAG,
+            header::RETRY_AFTER,
+            SERVER_TIMING,
+            X_REQUEST_ID,
+        ])
         .max_age(PREFLIGHT_MAX_AGE)
 }
 

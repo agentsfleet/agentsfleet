@@ -112,9 +112,10 @@ async function visitFleetAndCheckStream(page: Page, workspaceId: string, fleetId
   try {
     await session.send("Network.enable");
     session.on("Network.responseReceived", ({ response, type }) => {
-      if (type !== "EventSource" || observed) return;
+      if ((type !== "EventSource" && type !== "Fetch") || observed) return;
       const url = new URL(response.url);
-      if (url.origin !== target.origin || url.pathname !== streamPath) return;
+      const directPath = streamPath.replace(/^\/live/, "");
+      if (url.pathname !== streamPath && url.pathname !== directPath) return;
       observed = { status: response.status, protocol: response.protocol ?? null, mimeType: response.mimeType };
     });
     await page.goto(target.href);

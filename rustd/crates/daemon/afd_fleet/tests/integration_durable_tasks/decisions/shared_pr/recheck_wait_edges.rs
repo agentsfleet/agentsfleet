@@ -1,0 +1,219 @@
+//! `recheck_wait` moved-head, reverted-head, closed-PR, empty-checks, and settled-wake proofs.
+#![expect(
+    clippy::expect_used,
+    reason = "test target: an unmet precondition should fail the test loudly"
+)]
+
+use af_core::id::Uuid7;
+use af_wire::durable_task::DurableTaskState;
+use afd_cron::{ClaimedTimer, TimerOutcome, TimerType};
+use afd_fleet::durable_task::DurableTasks;
+use afd_fleet::test_util::github::Server;
+use serde_json::{Value, json};
+
+use super::Case;
+use super::fixture::{H0, H1};
+use super::head_and_recheck_edges::fake_timer;
+
+fn pull_response(state: &str, head: &str, repository: &Value) -> Value {
+    json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/pulls/101"},
+        "response": {
+            "number": 101, "state": state, "merged": false,
+            "head": { "sha": head, "ref": "repair", "repo": repository },
+            "base": { "sha": H0, "ref": "main", "repo": repository }
+        }
+    })
+}
+
+fn checks_response(head: &str, runs: Value) -> Value {
+    let total = runs.as_array().map_or(0, Vec::len);
+    json!({
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
+        "response": { "total_count": total, "check_runs": runs }
+    })
+}
+
+async fn arm_waiting_on(case: &Case, pr_task_id: &Uuid7, head: &'static str) {
+    let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
+    sqlx::query(
+        "UPDATE fleet.tasks \
+         SET status = $2, wait_head = $3, \
+             wait_state = jsonb_build_object('sequence', 1, 'checks', '[]'::jsonb, 'updated_at', now()::timestamptz(3)), \
+             wait_cancelled_at = NULL \
+         WHERE id = $1",
+    )
+    .bind(pr_task_id)
+    .bind(DurableTaskState::Waiting.as_str())
+    .bind(head)
+    .execute(&mut *conn)
+    .await
+    .expect("arm waiting state");
+}
+
+async fn read_status(case: &Case, pr_task_id: &Uuid7) -> String {
+    sqlx::query_scalar("SELECT status FROM fleet.tasks WHERE id = $1")
+        .bind(pr_task_id)
+        .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("task status")
+}
+
+pub(super) async fn verify_recheck_transitions(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+) {
+    let timer = fake_timer(
+        &case.scope,
+        Some(pr_task_id.clone()),
+        TimerType::WaitRecheck,
+    );
+    let repo = json!({"id": 101, "full_name": "example/linkwarden", "default_branch": "main"});
+    verify_moved_head(case, tasks, server, pr_task_id, &timer, &repo).await;
+    verify_reverted_head_reschedules(case, tasks, server, pr_task_id, &timer, &repo).await;
+    verify_closed_pr_blocks(case, tasks, server, pr_task_id, &timer, &repo).await;
+    verify_empty_checks_block(case, tasks, server, pr_task_id, &timer, &repo).await;
+    arm_waiting_on(case, pr_task_id, H0).await;
+    verify_in_progress_then_settled_wake(tasks, server, &timer, &repo).await;
+}
+
+async fn verify_moved_head(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    let moved_tree = "3333333333333333333333333333333333333333";
+    server.push(pull_response("open", H1, repo));
+    server.push(pull_response("open", H1, repo));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/branches/repair"},
+        "response": { "protected": false, "commit": { "sha": H1 } }
+    }));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/git/commits/{H1}")},
+        "response": { "sha": H1, "tree": { "sha": moved_tree } }
+    }));
+    assert_eq!(
+        tasks.recheck_wait(timer).await.expect("moved head wakes"),
+        TimerOutcome::Fired
+    );
+    let (status, head, cancelled): (String, String, bool) = sqlx::query_as(
+        "SELECT status, target->>'head', wait_cancelled_at IS NOT NULL FROM fleet.tasks WHERE id = $1",
+    )
+    .bind(pr_task_id)
+    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+    .await
+    .expect("moved head row");
+    assert_eq!(
+        (status.as_str(), head.as_str(), cancelled),
+        ("ready", H1, true)
+    );
+    sqlx::query(
+        "UPDATE fleet.tasks SET target = jsonb_set(target, ARRAY['head'], to_jsonb($2::text)) WHERE id = $1",
+    )
+    .bind(pr_task_id)
+    .bind(H0)
+    .execute(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+    .await
+    .expect("restore H0 target");
+}
+
+async fn verify_reverted_head_reschedules(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    // First read observes H1; second live_head read observes revert back to H0 -> RescheduleAt.
+    server.push(pull_response("open", H1, repo));
+    server.push(pull_response("open", H0, repo));
+    assert!(matches!(
+        tasks
+            .recheck_wait(timer)
+            .await
+            .expect("reverted head reschedules"),
+        TimerOutcome::RescheduleAt(_)
+    ));
+    assert_eq!(read_status(case, pr_task_id).await, "waiting");
+}
+
+async fn verify_closed_pr_blocks(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    server.push(pull_response("closed", H0, repo));
+    assert_eq!(
+        tasks.recheck_wait(timer).await.expect("closed PR blocks"),
+        TimerOutcome::Fired
+    );
+    assert_eq!(read_status(case, pr_task_id).await, "blocked");
+}
+
+async fn verify_empty_checks_block(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    let mut empty_timer = timer.clone();
+    empty_timer.fired_count = 2;
+    server.push(pull_response("open", H0, repo));
+    server.push(checks_response(H0, json!([])));
+    assert_eq!(
+        tasks
+            .recheck_wait(&empty_timer)
+            .await
+            .expect("empty checks block"),
+        TimerOutcome::Fired
+    );
+    assert_eq!(read_status(case, pr_task_id).await, "blocked");
+}
+
+async fn verify_in_progress_then_settled_wake(
+    tasks: &DurableTasks,
+    server: &Server,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    server.push(pull_response("open", H0, repo));
+    server.push(checks_response(
+        H0,
+        json!([{"id": 76, "name": "ci", "head_sha": H0, "status": "in_progress", "conclusion": null, "app": {"slug": "github-actions"}}]),
+    ));
+    assert!(matches!(
+        tasks
+            .recheck_wait(timer)
+            .await
+            .expect("in-progress reschedules"),
+        TimerOutcome::RescheduleAt(_)
+    ));
+    server.push(pull_response("open", H0, repo));
+    server.push(checks_response(
+        H0,
+        json!([{"id": 77, "name": "ci", "head_sha": H0, "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}]),
+    ));
+    assert_eq!(
+        tasks
+            .recheck_wait(timer)
+            .await
+            .expect("settled recheck wakes"),
+        TimerOutcome::Fired
+    );
+}

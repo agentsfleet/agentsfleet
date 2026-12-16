@@ -4,6 +4,7 @@ mod checkpoint;
 mod evidence;
 mod prepare;
 mod settle;
+mod settle_commit;
 
 pub use checkpoint::CheckpointGuard;
 
@@ -40,7 +41,7 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
     }
 
     /// Schedule bounded exponential retry backoff after transient `HeadRefresh::Unavailable`,
-    /// transitioning the task to `blocked` once retries exhaust (`M266_001` §4).
+    /// transitioning the task to `blocked` once retries exhaust.
     fn schedule_head_refresh_retry(
         &self,
         scope: DurableTaskScope,

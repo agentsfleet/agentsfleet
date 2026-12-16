@@ -70,7 +70,7 @@ pub use types::{
     DurableTaskSnapshot, DurableTaskStatements, DurableTaskSummary, PreparedDurableTask,
     PreparedPlan,
 };
-pub use waits::{DeliveredCheck, DurableTaskCheck};
+pub use waits::{DeliveredCheck, DurableTaskCheck, wait_recheck_delay};
 
 pub use lifecycle::{DurableTaskFuture, DurableTaskLifecycle};
 pub(crate) use report::SettledTask;

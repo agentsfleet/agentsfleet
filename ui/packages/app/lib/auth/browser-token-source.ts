@@ -43,7 +43,10 @@ class BrowserAuthState {
         if (idx >= 0) this.#waiters.splice(idx, 1);
         resolve(source);
       };
-      const timer = setTimeout(() => finish(this.#source), timeoutMs);
+      const timer = setTimeout(() => {
+        this.#hydrating = false;
+        finish(this.#source);
+      }, timeoutMs);
       this.#waiters.push(finish);
     });
   }

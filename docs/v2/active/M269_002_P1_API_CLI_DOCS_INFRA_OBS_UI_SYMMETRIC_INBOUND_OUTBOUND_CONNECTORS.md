@@ -117,19 +117,23 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `rustd/crates/runner/main/` | EDIT | Update kernel lane supervisor plane example |
 | `rustd/crates/daemon/afd_credential/` | EDIT | `Declared::keep_access_token` vault confinement and `RepositoryBinding` re-export |
 | `tests/fixtures/fleets/` | EDIT | Wave fixtures (`mcp-scout`, `watch-dog`, `chatty-parrot`, `night-owl`, `ticket-hound`) |
-| `docs/AUTH.md` | EDIT | Indy-approved `0.120.0`/`0.125.0`: document strongly-consistent Clerk API-key verification on `moka` cache miss and centralized `lib/auth/browser-api.ts` direct tenant-CORS flow |
-| `docs/architecture/web_app.md` | EDIT | Indy-approved `0.125.0` (`1A`): document centralized `lib/auth/browser-api.ts` tenant-CORS boundary and non-canonical origin fallback |
-| `rustd/crates/daemon/afd_identity/` | EDIT | Indy-approved `0.120.0` (`4.2`, ADR-0010): confirm live Clerk API-key status via `GET /v1/api_keys/{id}` on `moka` cache miss (single cache, no tombstone) |
-| `rustd/crates/daemon/afd_approval/` | EDIT | Indy-approved `0.120.0`: remove dead `GrantKind::Host` / redirect approval variants |
+| `docs/AUTH.md` | EDIT | Indy-approved `0.120.0`/`0.125.0`/`0.130.0`: document strongly-consistent Clerk API-key verification on `moka` cache miss and centralized `lib/auth/browser-api.ts` direct tenant-CORS flow across ten browser-called routes (including `FleetRoute::TurnsStream` and exposed `Retry-After`) |
+| `docs/architecture/web_app.md` | EDIT | Indy-approved `0.125.0`/`0.130.0`: document centralized `lib/auth/browser-api.ts` tenant-CORS boundary across ten browser-called routes including direct HTTP/3 SSE |
+| `rustd/crates/daemon/afd_identity/` | EDIT | Indy-approved `0.120.0`/`0.130.0`: confirm live Clerk API-key status via `GET /v1/api_keys/{id}` on `moka` cache miss and emit zero-DB `auth.*` tracing spans |
+| `rustd/crates/daemon/afd_approval/` | EDIT | Indy-approved `0.120.0`/`0.130.0`: remove dead `GrantKind::Host` / redirect approval variants and emit zero-DB `approval.*` tracing spans |
 | `rustd/crates/daemon/afd_api_tenant/` | EDIT | Indy-approved `0.120.0`: remove dead host grant wire path and pass `services.deployment()` API URL to Jira/Zoho webhook registration |
-| `rustd/crates/daemon/afd_fleet/` | EDIT, CREATE | Indy-approved `0.120.0`: remove dead host grants, fix chat-lane wedge (`commit_report.sql`), and fix durable-task approval continuation routing (`admit_one.sql`, `settle.rs`, `advance_question_answer.sql`) |
-| `rustd/crates/runner/afr_tools/` | EDIT | Indy-approved `0.120.0`: remove dead `GrantKind::Host` / `NetworkPolicy.allow` redirect approval code |
+| `rustd/crates/daemon/afd_api/` | EDIT | Indy-approved `0.125.0`/`0.130.0`: declarative `browser_stream` CORS bucket outside `GlobalConcurrencyLimitLayer`, exposed `Retry-After`, and positive/negative CORS router tests |
+| `rustd/crates/daemon/afd_http/` | EDIT | Indy-approved `0.125.0`/`0.130.0`: scope `RouteMeta.browser_cors` strictly to the ten browser-called routes (`FleetRoute::{Messages,Memory,TurnsStream}`, `WorkspaceRoute::{Secret,Approval,ApprovalResolve}`, `TenantRoute::ApiKey`, `ConnectorRoute::{Status,McpServer,McpServerProbe}`) |
+| `rustd/crates/daemon/afd_fleet/` | EDIT, CREATE | Indy-approved `0.120.0`/`0.130.0`: durable-task state-machine redesign (`HEARING = [Waiting]`, `settlement_signature` / `same_settlement`, `record_settled.sql`, `lock_live_wait.sql`, `recheck.rs` + `recheck_commit.rs` out-of-transaction moved-head/closed-PR/empty-check healing, `settle_commit.rs`, and integration tests under `decisions/report_wait/` and `decisions/shared_pr/`) |
+| `rustd/crates/daemon/main/src/timers.rs` | EDIT | Indy-approved `0.130.0`: reschedule `TimerType::WaitRecheck` on sparse backoff upon transient error instead of retiring as `Fired` |
+| `rustd/crates/daemon/main/src/timers_tests.rs` | EDIT | Indy-approved `0.130.0`: prove `TimerType::WaitRecheck` returns `TimerOutcome::RescheduleAt` on unreachable DB |
+| `rustd/crates/runner/afr_tools/` | EDIT | Indy-approved `0.120.0`/`0.130.0`: remove dead `GrantKind::Host` code and emit runner-scoped `mcp.*` tracing spans (`target: RUNNER_SCOPE_NAME`) |
 | `rustd/crates/runner/afr_agent/` | EDIT | Indy-approved `0.120.0`: update prompt rendering and golden offered tools for simplified `NetworkPolicy` |
 | `rustd/crates/runner/afr_supervisor/` | EDIT | Indy-approved `0.120.0`: remove dead `NetworkPolicy.allow` host allowlist and host-grant verb handling |
-| `./VERSION` | EDIT | Indy-approved `0.125.0` release version bump |
-| `rustd/Cargo.toml` | EDIT | Indy-approved `0.125.0` release version bump |
-| `rustd/Cargo.lock` | EDIT | Indy-approved `0.125.0` release version bump and `afd_api` OpenTelemetry workspace deps |
-| `cli/package.json` | EDIT | Indy-approved `0.125.0` release version bump |
+| `./VERSION` | EDIT | Indy-approved `0.130.0` release version bump |
+| `rustd/Cargo.toml` | EDIT | Indy-approved `0.130.0` release version bump |
+| `rustd/Cargo.lock` | EDIT | Indy-approved `0.130.0` release version bump and workspace deps |
+| `cli/package.json` | EDIT | Indy-approved `0.130.0` release version bump |
 | `.ast-grep/rules/app/app-client-credential.yml` | EDIT | Indy-approved `0.125.0` (`1A`): scope browser Clerk token boundary strictly to `lib/auth/{client,browser-api,browser-token-source}.ts` while keeping all UI components and other modules forbidden from reading tokens or importing `browser-token-source` |
 | `make/test-integration.mk` | EDIT | Indy-approved `0.130.0`: raise `RUSTD_PATCH_FLOOR` from `98` to `99` |
 | `rustd/crates/daemon/afd_cron/` | EDIT | Indy-approved `0.130.0`: delete `TimerType::WaitRecheck` hardcoded 30 s `AlreadyFinalized` poller and route rechecks through `StampFired` + `TimerOutcome::RescheduleAt` sparse backoff |

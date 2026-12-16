@@ -245,12 +245,7 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     // Workspace-scoped webhook providers hold per-workspace signing secrets
     // rather than a platform-wide `<provider>-app` signing_secret. Fail closed
     // with uniform `401 UZ-WH-010` without probing platform vault bags.
-    if provider.event_ingress().is_some_and(|ingress| {
-        matches!(
-            ingress.lifecycle,
-            WebhookLifecycle::WorkspaceDynamic | WebhookLifecycle::WorkspaceManual
-        )
-    }) {
+    if is_workspace_scoped_webhook(provider) {
         return Err(wall(WallRefusal::Signature));
     }
 
@@ -258,6 +253,15 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     Ok(ProvenEvent {
         body: proof.body,
         signing_workspace: None,
+    })
+}
+
+fn is_workspace_scoped_webhook(provider: Provider) -> bool {
+    provider.event_ingress().is_some_and(|ingress| {
+        matches!(
+            ingress.lifecycle,
+            WebhookLifecycle::WorkspaceDynamic | WebhookLifecycle::WorkspaceManual
+        )
     })
 }
 

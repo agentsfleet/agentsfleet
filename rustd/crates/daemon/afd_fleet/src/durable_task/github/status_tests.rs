@@ -126,17 +126,18 @@ fn wait_settles_on_all_completed_or_any_failed_check_on_open_bound_head() {
     }
 }
 
-#[test]
-fn same_settlement_is_order_independent_and_ignores_sibling_passes_after_failure() {
-    use af_wire::durable_task::DurableTaskDependency;
-
-    let target = target();
-    let dep = |head: &str, checks: Vec<Check>| DurableTaskDependency {
+fn dep(head: &str, checks: Vec<Check>) -> af_wire::durable_task::DurableTaskDependency {
+    af_wire::durable_task::DurableTaskDependency {
         active: false,
         head: head.to_owned(),
         checks,
         updated_at: af_core::clock::now(),
-    };
+    }
+}
+
+#[test]
+fn same_settlement_is_order_independent_and_scoped_to_head() {
+    let target = target();
     let done_ab = snapshot(
         true,
         HEAD,
@@ -154,9 +155,12 @@ fn same_settlement_is_order_independent_and_ignores_sibling_passes_after_failure
     );
     assert!(done_ab.same_settlement(&target, Some(&prev_ba)));
     assert!(!done_ab.same_settlement(&target, None));
-    assert!(!done_ab.same_settlement(&target, Some(&dep("9".repeat(40).as_str(), prev_ba.checks))));
+    assert!(!done_ab.same_settlement(&target, Some(&dep(&"9".repeat(40), prev_ba.checks))));
+}
 
-    // Early failure followed by sibling check finishing green keeps the exact same failing signature.
+#[test]
+fn same_settlement_ignores_sibling_passes_after_failure_and_detects_reruns() {
+    let target = target();
     let prev_early_fail = dep(
         HEAD,
         vec![
@@ -174,7 +178,6 @@ fn same_settlement_is_order_independent_and_ignores_sibling_passes_after_failure
     );
     assert!(after_sibling_pass.same_settlement(&target, Some(&prev_early_fail)));
 
-    // A new check rerun ID produces a new settlement edge.
     let rerun_fail = snapshot(
         true,
         HEAD,
@@ -182,7 +185,6 @@ fn same_settlement_is_order_independent_and_ignores_sibling_passes_after_failure
     );
     assert!(!rerun_fail.same_settlement(&target, Some(&prev_early_fail)));
 
-    // Unsettled snapshot never counts as same_settlement.
     let unsettled = snapshot(
         true,
         HEAD,

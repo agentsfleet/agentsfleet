@@ -1,6 +1,9 @@
 //! Financial settlement survives a refused or stale semantic disposition.
 
-use super::{DurableTaskSettlement, PreparedReport, evidence};
+use super::{
+    DurableTaskSettlement, evidence,
+    settle_commit::{continue_ready, transition},
+};
 use crate::{
     Result,
     durable_task::{
@@ -289,66 +292,8 @@ impl Current {
     }
 }
 
-async fn transition(
-    connection: &mut PgConnection,
-    current: &Current,
-    state: DurableTaskState,
-    reason: Option<&str>,
-) -> Result<()> {
-    sqlx::query(include_str!("sql/transition.sql"))
-        .bind(&current.durable_task_id)
-        .bind(state.as_str())
-        .bind(state.is_terminal())
-        .bind([
-            afd_turns::Producer::DurableTaskContinuation.as_str(),
-            afd_turns::Producer::QuestionAnswer.as_str(),
-        ])
-        .execute(&mut *connection)
-        .await
-        .map_err(query("commit task state before releasing ordinary run"))?;
-    if state.is_terminal() {
-        afd_cron::TimerStore::cancel_for_task(&mut *connection, &current.durable_task_id).await?;
-    }
-    tracing::info!(
-        event = "dt_transition",
-        durable_task_id = current.durable_task_id.as_str(),
-        state = state.as_str(),
-        reason
-    );
-    Ok(())
-}
-
 const STALE: &str =
     "This task changed while the run was finishing. Its current state is preserved.";
 const UNVERIFIED: &str =
     "Work is blocked because its completion or recovery evidence could not be verified.";
 const ALREADY_SETTLED: &str = "Work is blocked because the pull request checks on this commit already settled without a new change.";
-
-async fn continue_ready(
-    connection: &mut PgConnection,
-    current: &Current,
-    plan: &PreparedReport,
-    turn: afd_turns::PreparedTurn<'_>,
-    reason: Option<&str>,
-) -> Result<SettledTask> {
-    let turn_id = plan
-        .tasks
-        .turns
-        .stage_prepared_for_lane_without_fleet_lock(connection, turn, &current.durable_task_id)
-        .await?;
-    transition(connection, current, DurableTaskState::Ready, reason).await?;
-    if reason == Some("validation_changed")
-        && let Some((status, target)) = plan.open_at_head()
-    {
-        waits::record_settled(connection, &current.durable_task_id, target, status).await?;
-    }
-    sqlx::query(crate::durable_task::sql::BIND_TURN)
-        .bind(&current.durable_task_id)
-        .bind(&turn_id)
-        .bind(af_core::lane::lane_type::TASK)
-        .bind(af_core::lane::status::IDLE)
-        .execute(&mut *connection)
-        .await
-        .map_err(query("bind continuation before report releases its lane"))?;
-    Ok(SettledTask::default())
-}

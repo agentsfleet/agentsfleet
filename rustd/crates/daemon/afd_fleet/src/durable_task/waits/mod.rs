@@ -16,6 +16,7 @@ use super::{
 use crate::{Result, error::query};
 
 mod recheck;
+mod recheck_commit;
 mod wake;
 #[cfg(test)]
 mod wake_tests;
@@ -37,7 +38,7 @@ pub(in crate::durable_task) const EMPTY_CHECKS_MAX_PROBES: u32 = 2;
 
 /// Computes the next sparse fallback delay after `fired_count` probes (`1`-based).
 #[must_use]
-pub(in crate::durable_task) const fn wait_recheck_delay(fired_count: u32) -> Duration {
+pub const fn wait_recheck_delay(fired_count: u32) -> Duration {
     let secs = match fired_count {
         0 | 1 => WAIT_RECHECK_BACKOFF_SECS[0],
         2 => WAIT_RECHECK_BACKOFF_SECS[1],

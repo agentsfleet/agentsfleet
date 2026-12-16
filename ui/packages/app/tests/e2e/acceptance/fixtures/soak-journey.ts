@@ -110,7 +110,12 @@ export class SoakJourney {
   /** One semantic recall turn; a resumed run past it does not ask twice. */
   private async recall(rule: number, from: number): Promise<void> {
     if (from === 0) {
-      await this.runtime!.recall(PINNED_RULES[rule]!);
+      const runtime = this.runtime;
+      const expectedRule = PINNED_RULES[rule];
+      if (!runtime || !expectedRule) {
+        throw new Error(`${this.name} cannot recall rule ${rule} without hydrated runtime`);
+      }
+      await runtime.recall(expectedRule);
       await this.checkpoint(this.step, 1);
     }
   }

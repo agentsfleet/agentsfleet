@@ -5,6 +5,7 @@ import { FakeEventSource } from "@/tests/helpers/fake-event-source";
 import { ChatConnection, CHAT_CONNECTION_STATUS } from "./chat-connection";
 
 const enc = new TextEncoder();
+const DIRECT_PATH = "/v1/workspaces/ws_1/fleets/f_1/turns/stream";
 
 function streamResponse(chunks: string[], status = 200, keepOpen = false): Response {
   const body = new ReadableStream<Uint8Array>({
@@ -63,8 +64,8 @@ describe("ChatConnection direct fetch SSE", () => {
       onHeartbeat: vi.fn(),
     };
     connection = new ChatConnection({
-      url: "/live/v1/workspaces/ws_1/fleets/f_1/turns/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      url: `/live${DIRECT_PATH}`,
+      directPath: DIRECT_PATH,
       events: ["hello", FRAME_KIND.ACCESS_REVOKED],
       ...callbacks,
     });
@@ -81,7 +82,6 @@ describe("ChatConnection direct fetch SSE", () => {
     expect(callbacks.onHeartbeat).toHaveBeenCalledOnce();
     expect(callbacks.onInterrupted).toHaveBeenCalledOnce();
 
-    // Reconnect fires after fast backoff and notifies recovery.
     await vi.advanceTimersByTimeAsync(2_000);
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(callbacks.onOpen).toHaveBeenLastCalledWith(true);
@@ -96,7 +96,7 @@ describe("ChatConnection direct fetch SSE", () => {
 
     connection = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: [FRAME_KIND.ACCESS_REVOKED],
       onFrame,
       onOpen: vi.fn(),
@@ -120,7 +120,7 @@ describe("ChatConnection direct fetch SSE", () => {
 
     connection = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello"],
       onFrame: vi.fn(() => true),
       onOpen: vi.fn(),
@@ -134,11 +134,10 @@ describe("ChatConnection direct fetch SSE", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     connection.close();
 
-    // Signed-out fallback uses EventSource on /live during PR A transition.
     registerBrowserTokenSource(null);
     connection = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello"],
       onFrame: vi.fn(() => true),
       onOpen: vi.fn(),
@@ -149,7 +148,7 @@ describe("ChatConnection direct fetch SSE", () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
-  it("handles fetch rejection, mid-stream read errors, Retry-After variants, unlisted events, and disposal races", async () => {
+  it("recovers across fetch errors, Retry-After variants, unlisted events, and mid-stream failures", async () => {
     registerBrowserTokenSource(async () => "jwt_1");
     let emitted = false;
     const failingStream = new Response(
@@ -174,36 +173,32 @@ describe("ChatConnection direct fetch SSE", () => {
       .mockResolvedValueOnce(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
 
     const onFrame = vi.fn(() => true);
-    const onOpen = vi.fn();
     connection = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello", FRAME_KIND.ACCESS_REVOKED],
       onFrame,
-      onOpen,
+      onOpen: vi.fn(),
       onInterrupted: vi.fn(),
     });
     connection.start();
 
-    await vi.advanceTimersByTimeAsync(0);
-    await vi.advanceTimersByTimeAsync(3_000);
-    await vi.advanceTimersByTimeAsync(5_000);
-    await vi.advanceTimersByTimeAsync(9_000);
-    await vi.advanceTimersByTimeAsync(17_000);
-    await vi.advanceTimersByTimeAsync(33_000);
+    for (const ms of [0, 3_000, 5_000, 9_000, 17_000, 33_000]) {
+      await vi.advanceTimersByTimeAsync(ms);
+    }
     expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(onFrame).not.toHaveBeenCalled();
-    connection.close();
+  });
 
-    // Closing mid-chunk inside onFrame/onHeartbeat halts subsequent events in the same chunk; onFrame returning false skips received().
-    const multiChunk = streamResponse([
-      'event: hello\ndata: ignore-me\n\nevent: heartbeat\ndata: {}\n\nevent: hello\ndata: after-close\n\n',
-    ]);
-    fetchMock.mockResolvedValueOnce(multiChunk);
+  it("halts frame and heartbeat callbacks cleanly when closed inside handlers", async () => {
+    registerBrowserTokenSource(async () => "jwt_1");
+    fetchMock.mockResolvedValueOnce(
+      streamResponse(['event: hello\ndata: ignore-me\n\nevent: heartbeat\ndata: {}\n\nevent: hello\ndata: after-close\n\n']),
+    );
     const chunkFrames: string[] = [];
     const closeOnHeartbeat = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello"],
       onFrame: (_name, data) => { chunkFrames.push(data); return false; },
       onOpen: vi.fn(),
@@ -214,12 +209,11 @@ describe("ChatConnection direct fetch SSE", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(chunkFrames).toEqual(["ignore-me"]);
 
-    // Closing inside onFrame on 403 skips duplicate close/REVOKED report.
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
     const revokedStatus = vi.fn();
     const closeIn403 = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: [FRAME_KIND.ACCESS_REVOKED],
       onFrame: () => { closeIn403.close(); return false; },
       onOpen: vi.fn(),
@@ -229,13 +223,15 @@ describe("ChatConnection direct fetch SSE", () => {
     closeIn403.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(revokedStatus).not.toHaveBeenCalled();
+  });
 
-    // Closing inside onStatus during heartbeat stops onHeartbeat callback.
+  it("cancels response streams cleanly when closed during status, in-flight fetch, or onOpen", async () => {
+    registerBrowserTokenSource(async () => "jwt_1");
     fetchMock.mockResolvedValueOnce(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
     const skippedHeartbeat = vi.fn();
     const closeInStatus = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello"],
       onFrame: vi.fn(() => true),
       onOpen: vi.fn(),
@@ -247,12 +243,11 @@ describe("ChatConnection direct fetch SSE", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(skippedHeartbeat).not.toHaveBeenCalled();
 
-    // Closing while fetch is in flight or inside onOpen cancels cleanly.
     let resolvePending!: (r: Response) => void;
     fetchMock.mockImplementationOnce(() => new Promise<Response>((r) => { resolvePending = r; }));
     connection = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello"],
       onFrame: vi.fn(() => true),
       onOpen: vi.fn(),
@@ -264,11 +259,10 @@ describe("ChatConnection direct fetch SSE", () => {
     resolvePending(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
     await vi.advanceTimersByTimeAsync(0);
 
-    // Closing inside onOpen cancels the response body immediately.
     fetchMock.mockResolvedValueOnce(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
     const closeInOpen = new ChatConnection({
       url: "/live/stream",
-      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      directPath: DIRECT_PATH,
       events: ["hello"],
       onFrame: vi.fn(() => true),
       onOpen: () => closeInOpen.close(),

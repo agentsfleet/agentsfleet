@@ -1,8 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-15
-product_version: 0.125.0
+verified: 2026-12-16
 executable: false
 ---
 
@@ -15,7 +14,7 @@ executable: false
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
 Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
-Canonical dashboard origins call nine declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
+Canonical dashboard origins call ten declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts` (including direct HTTP/3 SSE on `FleetRoute::TurnsStream`).
 
 All dashboard components stay free of bearer tokens, enforced by `app-client-credential.yml`.
 Each fleet has one conversation, which starts when you send your first message on **New fleet**.
@@ -46,7 +45,7 @@ Each fleet has one conversation, which starts when you send your first message o
 ## Why it exists
 
 Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKeeper` and `lib/auth/browser-api.ts`.
-`agentsfleetd` enables strict single-origin CORS with no cookies on only nine browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
+`agentsfleetd` enables strict single-origin CORS with no cookies on only ten browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
 
 This design removes the extra Next.js server hop for interactive mutations and steers.
 Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.

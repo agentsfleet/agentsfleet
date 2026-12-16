@@ -45,7 +45,6 @@
 
 pub mod family;
 pub mod freshness;
-pub mod jwks;
 pub mod scheme;
 #[cfg(feature = "test-util")]
 pub mod test_util;
@@ -54,6 +53,5 @@ pub mod verdict;
 
 pub use self::family::{Family, Proof};
 pub use self::freshness::MAX_DRIFT_SECONDS;
-pub use self::jwks::{JwksSource, JwtPolicy, StaticJwks, verify_jwt};
 pub use self::scheme::{Scheme, WebhookSpec};
 pub use self::verdict::{Refusal, Verdict};

@@ -1,4 +1,4 @@
-//! Pull-request check wait aggregation (`M266_001` §4).
+//! Pull-request check wait aggregation.
 //!
 //! Incoming provider check deliveries merge into `fleet.tasks.wait_state`:
 //! a failing conclusion wakes the waiting task immediately, while a passing check
@@ -23,7 +23,7 @@ const CONTEXT: &str = "wake durable task on check result";
 /// stopped until human steer, approval resolution, or explicit resume.
 pub(super) const HEARING: [&str; 1] = [DurableTaskState::Waiting.as_str()];
 
-/// An individual finished check result reported by a webhook delivery (`M266_001` §4).
+/// An individual finished check result reported by a webhook delivery.
 #[derive(Debug, Clone, Copy)]
 pub struct DeliveredCheck<'a> {
     /// Provider check run or workflow run identifier (`0` when absent).

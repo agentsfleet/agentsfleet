@@ -86,15 +86,18 @@ where
     Req: Serialize + Sync + ?Sized,
     Resp: for<'de> Deserialize<'de>,
 {
+    let deadline = tokio::time::Instant::now() + timeout;
     let policy = ExponentialBuilder::default()
         .with_min_delay(INLINE_RETRY_MIN_DELAY)
         .with_max_delay(INLINE_RETRY_MAX_DELAY)
         .with_max_times(INLINE_RETRY_MAX_TIMES)
         .with_jitter();
-    (|| post_json_once(client, api_key, url, body, timeout))
+    let work = (|| post_json_once(client, api_key, url, body, deadline))
         .retry(policy)
-        .when(BackendError::is_retryable)
+        .when(|err| err.is_retryable() && !matches!(err, BackendError::Timeout));
+    tokio::time::timeout_at(deadline, work)
         .await
+        .map_err(|_elapsed| BackendError::Timeout)?
 }
 
 async fn post_json_once<Req, Resp>(
@@ -102,29 +105,28 @@ async fn post_json_once<Req, Resp>(
     api_key: &SecretString,
     url: &str,
     body: &Req,
-    timeout: Duration,
+    deadline: tokio::time::Instant,
 ) -> Result<Resp, BackendError>
 where
     Req: Serialize + Sync + ?Sized,
     Resp: for<'de> Deserialize<'de>,
 {
-    let request = client
+    let response = client
         .post(url)
         .bearer_auth(api_key.expose())
         .json(body)
-        .send();
-    let response = tokio::time::timeout(timeout, request)
+        .send()
         .await
-        .map_err(|_elapsed| BackendError::Timeout)?
         .map_err(|err| BackendError::Unavailable(err.to_string()))?;
     let status = response.status();
     if !status.is_success() {
-        let provider_code = read_provider_code(response, timeout).await;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        let provider_code = read_provider_code(response, remaining).await;
         return Err(classify_status_with_code(status, provider_code));
     }
-    let bytes = tokio::time::timeout(timeout, response.bytes())
+    let bytes = response
+        .bytes()
         .await
-        .map_err(|_elapsed| BackendError::Timeout)?
         .map_err(|err| BackendError::Unavailable(err.to_string()))?;
     serde_json::from_slice(&bytes).map_err(|err| BackendError::BadResponse(err.to_string()))
 }

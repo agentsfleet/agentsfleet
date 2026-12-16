@@ -424,9 +424,6 @@ dependencies = [
  "af_crypto",
  "base64 0.23.1",
  "hex",
- "jsonwebtoken",
- "serde",
- "serde_json",
 ]
 
 [[package]]

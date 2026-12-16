@@ -218,42 +218,46 @@ async fn cors_allows_dashboard_origin_on_stream_routes_without_credentials() {
 
     const ALLOWED: &str = "https://app.fixture.test";
     const FLEET_STREAM: &str = "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/turns/stream";
-    const WORKSPACE_STREAM: &str =
-        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/turns/stream";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
 
-    for path in [FLEET_STREAM, WORKSPACE_STREAM] {
-        let preflight = send_cors(&router, Method::OPTIONS, path, Some(ALLOWED), true).await;
-        assert!(preflight.status().is_success(), "{path}");
-        assert_eq!(
-            preflight.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-            Some(&header::HeaderValue::from_static(ALLOWED)),
-            "{path}"
-        );
-        assert!(
-            preflight
-                .headers()
-                .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
-                .is_none(),
-            "{path}"
-        );
+    let preflight = send_cors(&router, Method::OPTIONS, FLEET_STREAM, Some(ALLOWED), true).await;
+    assert!(preflight.status().is_success(), "{FLEET_STREAM}");
+    assert_eq!(
+        preflight.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+        Some(&header::HeaderValue::from_static(ALLOWED)),
+    );
+    assert!(
+        preflight
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+            .is_none(),
+    );
+    let actual = send_cors(&router, Method::GET, FLEET_STREAM, Some(ALLOWED), false).await;
+    let exposed = actual
+        .headers()
+        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    assert!(
+        exposed.contains("retry-after"),
+        "browser CORS must expose Retry-After for 503 backoff, got {exposed:?}"
+    );
 
-        let foreign = send_cors(
-            &router,
-            Method::OPTIONS,
-            path,
-            Some("https://evil.example"),
-            true,
-        )
-        .await;
-        assert!(
-            foreign
-                .headers()
-                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-                .is_none(),
-            "{path}"
-        );
-    }
+    let foreign = send_cors(
+        &router,
+        Method::OPTIONS,
+        FLEET_STREAM,
+        Some("https://evil.example"),
+        true,
+    )
+    .await;
+    assert!(
+        foreign
+            .headers()
+            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+            .is_none(),
+    );
 }
 
 /// Server-only tenant routes and non-tenant planes emit no CORS headers even
@@ -267,6 +271,11 @@ async fn cors_excludes_server_only_tenant_and_non_tenant_routes() {
     for path in [
         "/healthz",
         "/v1/workspaces",
+        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/secrets",
+        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/members",
+        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/turns/stream",
+        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/durable_tasks",
+        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/schedules",
         "/v1/tenants/me/billing",
         "/v1/connectors/jira/callback",
         "/v1/admin/runners",

@@ -6,8 +6,7 @@
 //! (`60s -> 5m -> 15m -> 30m`) with zero database connection held during HTTP (`CNX`).
 
 use af_core::{clock, id::Uuid7};
-use af_wire::durable_task::DurableTaskState;
-use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore, TimerType};
+use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore};
 use sqlx::types::Json;
 
 use crate::error::{Result, query};
@@ -15,10 +14,10 @@ use crate::policy::approved::Approved;
 
 use super::super::{
     DurableTaskScope, DurableTasks,
-    continuation::Continuation,
     github::{BoundPr, LiveHead, StoredTarget, status::Snapshot},
-    guard, head, read, row, sql, transaction,
+    row,
 };
+use super::recheck_commit::{block_waiting, wake_moved_head};
 use super::wake::{HEARING, on_recheck};
 use super::{EMPTY_CHECKS_MAX_PROBES, wait_recheck_delay};
 
@@ -118,15 +117,13 @@ async fn settle_recheck(
     timer: Option<&ClaimedTimer>,
 ) -> Result<TimerOutcome> {
     if !snapshot.open {
-        block_waiting(tasks, scope, task_id, &target.head, "pr_closed", timer).await?;
-        return Ok(TimerOutcome::Fired);
+        return block_waiting(tasks, scope, task_id, &target.head, "pr_closed").await;
     }
     if snapshot.head != target.head {
-        match moved {
-            Some(live) => wake_moved_head(tasks, scope, task_id, target, live, timer).await?,
-            None => block_waiting(tasks, scope, task_id, &target.head, "pr_closed", timer).await?,
-        }
-        return Ok(TimerOutcome::Fired);
+        return match moved {
+            Some(live) => wake_moved_head(tasks, scope, task_id, target, live).await,
+            None => Ok(reschedule_or_fired(timer)),
+        };
     }
 
     update_wait_checks(tasks, task_id, &target.head, &snapshot.checks).await?;
@@ -138,15 +135,23 @@ async fn settle_recheck(
         return Ok(TimerOutcome::Fired);
     }
 
-    if let Some(t) = timer {
-        if snapshot.checks.is_empty() && t.fired_count >= EMPTY_CHECKS_MAX_PROBES {
-            block_waiting(tasks, scope, task_id, &target.head, "no_checks", Some(t)).await?;
-            return Ok(TimerOutcome::Fired);
-        }
-        let next_at = clock::after(clock::now(), wait_recheck_delay(t.fired_count));
-        return Ok(TimerOutcome::RescheduleAt(next_at));
+    if let Some(t) = timer
+        && snapshot.checks.is_empty()
+        && t.fired_count >= EMPTY_CHECKS_MAX_PROBES
+    {
+        return block_waiting(tasks, scope, task_id, &target.head, "no_checks").await;
     }
-    Ok(TimerOutcome::Fired)
+    Ok(reschedule_or_fired(timer))
+}
+
+fn reschedule_or_fired(timer: Option<&ClaimedTimer>) -> TimerOutcome {
+    match timer {
+        Some(t) => TimerOutcome::RescheduleAt(clock::after(
+            clock::now(),
+            wait_recheck_delay(t.fired_count),
+        )),
+        None => TimerOutcome::Fired,
+    }
 }
 
 async fn load_active_wait(
@@ -198,136 +203,6 @@ async fn update_wait_checks(
         .execute(&mut *conn)
         .await
         .map_err(query(CONTEXT_RECHECK))?;
-    Ok(())
-}
-
-async fn block_waiting(
-    tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    expected_head: &str,
-    reason: &'static str,
-    timer: Option<&ClaimedTimer>,
-) -> Result<()> {
-    let mut conn = transaction::acquire(tasks.runs.pool()).await?;
-    let mut tx = transaction::begin(&mut conn).await?;
-    guard::scope(&mut tx, scope).await?;
-    let live: Option<String> = sqlx::query_scalar(include_str!("sql/lock_live_wait.sql"))
-        .bind(task_id)
-        .bind(&scope.fleet_id)
-        .bind(&scope.workspace_id)
-        .bind(expected_head)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(query(CONTEXT_RECHECK))?;
-    let still_waiting = live.as_deref().is_some_and(|s| HEARING.contains(&s));
-    if still_waiting {
-        sqlx::query(include_str!("../report/sql/transition.sql"))
-            .bind(task_id)
-            .bind(DurableTaskState::Blocked.as_str())
-            .bind(false)
-            .bind([
-                afd_turns::Producer::DurableTaskContinuation.as_str(),
-                afd_turns::Producer::QuestionAnswer.as_str(),
-            ])
-            .execute(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_RECHECK))?;
-        TimerStore::cancel_for_task_by_type(&mut tx, task_id, TimerType::WaitRecheck).await?;
-    } else if let Some(t) = timer {
-        let _ = TimerStore::cancel_by_id(&mut tx, &t.id).await?;
-    }
-    tx.commit().await.map_err(query(CONTEXT_RECHECK))?;
-    transaction::recycle(conn);
-    if still_waiting {
-        if let Ok(snapshot) = read::read(tasks, scope, task_id).await {
-            tasks
-                .publish_changed(scope, task_id, snapshot.resource_version)
-                .await;
-        }
-        let (event, durable_task_id, state) = (
-            "dt_transition",
-            task_id.as_str(),
-            DurableTaskState::Blocked.as_str(),
-        );
-        tracing::info!(event, durable_task_id, state, reason);
-    }
-    Ok(())
-}
-
-async fn wake_moved_head(
-    tasks: &DurableTasks,
-    scope: &DurableTaskScope,
-    task_id: &Uuid7,
-    target: &BoundPr,
-    moved: &LiveHead,
-    timer: Option<&ClaimedTimer>,
-) -> Result<()> {
-    let delivery = format!("head_moved:{}", moved.head);
-    let continuation = Continuation::read_next(tasks, scope, task_id, CONTEXT_RECHECK)
-        .await?
-        .woken_by(task_id, &delivery);
-    let prepared = tasks.turns.prepare(continuation.turn()).await?;
-    let mut conn = transaction::acquire(tasks.runs.pool()).await?;
-    let mut tx = transaction::begin(&mut conn).await?;
-    guard::scope(&mut tx, scope).await?;
-    let woken: Option<(i64, i64)> = sqlx::query_as(include_str!("sql/wake.sql"))
-        .bind(task_id)
-        .bind(&target.head)
-        .bind(DurableTaskState::Ready.as_str())
-        .bind(HEARING.as_slice())
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(query(CONTEXT_RECHECK))?;
-    let Some((generation, resource_version)) = woken else {
-        if let Some(t) = timer {
-            let _ = TimerStore::cancel_by_id(&mut tx, &t.id).await?;
-        }
-        tx.commit().await.map_err(query(CONTEXT_RECHECK))?;
-        transaction::recycle(conn);
-        return Ok(());
-    };
-    stage_moved_head(&mut tx, tasks, task_id, target, moved, prepared).await?;
-    tx.commit().await.map_err(query(CONTEXT_RECHECK))?;
-    transaction::recycle(conn);
-    let version = row::counter(resource_version, "resource version")?;
-    tasks.publish_changed(scope, task_id, version).await;
-    continuation.confirm(tasks).await;
-    let (event, durable_task_id, state, reason) = (
-        "dt_transition",
-        task_id.as_str(),
-        DurableTaskState::Ready.as_str(),
-        "head_moved",
-    );
-    tracing::info!(event, durable_task_id, generation, state, reason);
-    Ok(())
-}
-
-async fn stage_moved_head(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    tasks: &DurableTasks,
-    task_id: &Uuid7,
-    target: &BoundPr,
-    moved: &LiveHead,
-    prepared: afd_turns::PreparedTurn<'_>,
-) -> Result<()> {
-    let _ = head::advance_on(&mut *tx, task_id, &target.head, moved).await?;
-    super::super::continuation::retire(&mut *tx, task_id).await?;
-    TimerStore::cancel_for_task_by_type(&mut *tx, task_id, TimerType::WaitRecheck).await?;
-    let admitted = tasks
-        .turns
-        .stage_for_lane(&mut *tx, prepared, task_id)
-        .await?;
-    if !admitted.replayed {
-        sqlx::query(sql::BIND_TURN)
-            .bind(task_id)
-            .bind(&admitted.stored.id)
-            .bind(af_core::lane::lane_type::TASK)
-            .bind(af_core::lane::status::IDLE)
-            .execute(&mut **tx)
-            .await
-            .map_err(query(CONTEXT_RECHECK))?;
-    }
     Ok(())
 }
 

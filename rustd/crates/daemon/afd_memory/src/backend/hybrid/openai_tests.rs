@@ -35,6 +35,7 @@ fn parse_actions_handles_fenced_json_and_bounds_indices() {
         {\"op\":\"UPDATE\",\"id\":99,\"text\":\"Out of range\"},\
         {\"op\":\"UPDATE\",\"id\":-1,\"text\":\"Negative index ignored\"},\
         {\"op\":\"UPDATE\",\"id\":true,\"text\":\"Bool index ignored\"},\
+        {\"op\":\"UPDATE\",\"id\":null,\"text\":\"Null index ignored\"},\
         {\"op\":\"DELETE\",\"id\":1},\
         {\"op\":\"NONE\"}\
     ]}\n```";
@@ -225,14 +226,13 @@ async fn post_json_streams_bounded_provider_error_codes_from_http_responses() {
 #[tokio::test]
 #[expect(
     clippy::expect_used,
-    reason = "loopback test asserts inline retry recovery and body EOF retryability"
+    reason = "loopback test asserts inline retry recovery"
 )]
-async fn post_json_retries_transient_500_and_treats_body_eof_as_retryable() {
+async fn post_json_retries_transient_500_once() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
-    // 1. Transient HTTP 500 followed by 200 succeeds via inline jittered retry.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -251,8 +251,7 @@ async fn post_json_retries_transient_500_and_treats_body_eof_as_retryable() {
         while let Ok((mut stream, _)) = listener.accept().await {
             let mut req = [0_u8; 1024];
             drop(stream.read(&mut req).await);
-            let n = server_hits.fetch_add(1, Ordering::SeqCst);
-            let payload = if n == 0 {
+            let payload = if server_hits.fetch_add(1, Ordering::SeqCst) == 0 {
                 "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 42\r\n\r\n{\"error\":{\"type\":\"server_error\",\"code\":\"\"}}"
             } else {
                 ok_resp.as_str()
@@ -270,21 +269,27 @@ async fn post_json_retries_transient_500_and_treats_body_eof_as_retryable() {
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
         embed_model: DEFAULT_EMBED_MODEL.to_owned(),
     };
-    let key = SecretString::new("test-key".to_owned());
-    let embedded = embed_one(&client, &cfg, &key, "retry-ok", Duration::from_secs(2))
-        .await
-        .expect("transient 500 recovers on inline retry");
+    let embedded = embed_one(
+        &client,
+        &cfg,
+        &SecretString::new("test-key".to_owned()),
+        "retry-ok",
+        Duration::from_secs(2),
+    )
+    .await
+    .expect("transient 500 recovers on inline retry");
     assert!(embedded.starts_with("[0.5,"));
     assert_eq!(hits.load(Ordering::SeqCst), 2);
     server.abort();
+}
 
-    // 2. Truncated HTTP 200 body EOF classifies as retryable Unavailable, not BadResponse.
+#[tokio::test]
+async fn post_json_distinguishes_body_eof_and_malformed_json() {
     let truncated = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"data\":[".to_vec();
     let err_eof = call_loopback_error(truncated, false).await;
     assert_eq!(err_eof.code(), "unavailable");
     assert!(err_eof.is_retryable());
 
-    // 3. Complete HTTP 200 malformed JSON classifies as non-retryable BadResponse.
     let bad_json = b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nnot-json".to_vec();
     let err_bad = call_loopback_error(bad_json, false).await;
     assert_eq!(err_bad.code(), "bad_response");
