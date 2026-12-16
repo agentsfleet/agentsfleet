@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   directRawFetch,
   directVoidOrAction,
-  openDirectEventStream,
   registerBrowserTokenSource,
   reloadBrowserApiConfig,
 } from "./browser-api";
@@ -79,9 +78,15 @@ describe("browser-api hydration, headers, and direct SSE streams", () => {
     expect((await directRawFetch("/v1/no-refresh", { method: "GET" }))?.status).toBe(401);
   });
 
-  it("opens direct SSE streams with Accept header, no Content-Type, and one-shot 401 refresh", async () => {
+  it("opens direct SSE streams via directRawFetch with Accept header, no Content-Type, abort check, and one-shot 401 refresh", async () => {
     const controller = new AbortController();
-    expect(await openDirectEventStream("/v1/workspaces/ws_1/fleets/f_1/turns/stream", controller.signal)).toBeNull();
+    const streamInit = (signal: AbortSignal): RequestInit => ({
+      method: "GET",
+      cache: "no-store",
+      signal,
+      headers: { Accept: "text/event-stream" },
+    });
+    expect(await directRawFetch("/v1/workspaces/ws_1/fleets/f_1/turns/stream", streamInit(controller.signal))).toBeNull();
 
     const getToken = vi.fn(async (opts?: { skipCache?: boolean }) => (opts?.skipCache ? "jwt_2" : "jwt_1"));
     registerBrowserTokenSource(getToken);
@@ -89,7 +94,7 @@ describe("browser-api hydration, headers, and direct SSE streams", () => {
       .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(new Response("event: heartbeat\ndata: {}\n\n", { status: 200 }));
 
-    const res = await openDirectEventStream("/v1/workspaces/ws_1/fleets/f_1/turns/stream", controller.signal);
+    const res = await directRawFetch("/v1/workspaces/ws_1/fleets/f_1/turns/stream", streamInit(controller.signal));
     expect(res?.status).toBe(200);
     expect(getToken.mock.calls).toEqual([[undefined], [{ skipCache: true }]]);
     const retryCall = fetchMock.mock.calls[1];
@@ -103,13 +108,17 @@ describe("browser-api hydration, headers, and direct SSE streams", () => {
     expect(retryCall?.[1]?.signal).toBe(controller.signal);
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 200 }));
-    expect((await openDirectEventStream("/v1/stream-ok", controller.signal))?.status).toBe(200);
+    expect((await directRawFetch("/v1/stream-ok", streamInit(controller.signal)))?.status).toBe(200);
     registerBrowserTokenSource(async (opts) => (opts?.skipCache ? null : "jwt_1"));
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    expect((await openDirectEventStream("/v1/stream-401", controller.signal))?.status).toBe(401);
+    expect((await directRawFetch("/v1/stream-401", streamInit(controller.signal)))?.status).toBe(401);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await directRawFetch("/v1/aborted", streamInit(aborted.signal))).toBeNull();
 
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
     reloadBrowserApiConfig();
-    expect(await openDirectEventStream("/v1/no-api", controller.signal)).toBeNull();
+    expect(await directRawFetch("/v1/no-api", streamInit(controller.signal))).toBeNull();
   });
 });

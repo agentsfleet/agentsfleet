@@ -1,6 +1,10 @@
 export type BrowserTokenOptions = Readonly<{ skipCache?: boolean }>;
 export type BrowserTokenSource = (options?: BrowserTokenOptions) => Promise<string | null>;
 export type BrowserApiConfig = Readonly<{ apiOrigin: string | null; appOrigin: string | undefined }>;
+export type DirectTarget = Readonly<{
+  origin: string;
+  getToken: (options?: BrowserTokenOptions) => Promise<string | null>;
+}>;
 
 // Bounded wait for Clerk JS SDK hydration on initial page mount so mount-time
 // direct API/SSE callers never race `null` nor hang forever if Clerk CDN stalls.
@@ -77,19 +81,9 @@ export function isBrowserAuthHydrating(): boolean {
   return state.isHydrating();
 }
 
-/** Returns the active Clerk browser session token source, if mounted. */
-export function getBrowserTokenSource(): BrowserTokenSource | null {
-  return state.readSource();
-}
-
 /** Awaits Clerk browser hydration if currently loading, then returns the active token source. */
 export function waitForBrowserTokenSource(timeoutMs?: number): Promise<BrowserTokenSource | null> {
   return state.waitForSource(timeoutMs);
-}
-
-/** Returns the frozen browser direct-API origin configuration. */
-export function getBrowserApiConfig(): BrowserApiConfig {
-  return state.config();
 }
 
 /** Re-reads `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_APP_URL` into the frozen cache (for tests). */
@@ -99,9 +93,36 @@ export function reloadBrowserApiConfig(): BrowserApiConfig {
 
 /** Returns true when this browser origin is configured and eligible for direct CORS calls. */
 export function isDirectBrowserApiEligible(): boolean {
+  return eligibleApiOrigin() !== null;
+}
+
+/** Returns the active direct CORS target synchronously if already hydrated, else `null`. */
+export function readDirectTargetSync(): DirectTarget | null {
+  const origin = eligibleApiOrigin();
+  const reader = origin ? state.readSource() : null;
+  return origin && reader ? makeDirectTarget(origin, reader) : null;
+}
+
+/** Awaits Clerk hydration if active and returns the direct CORS target, else `null`. */
+export async function waitForDirectTarget(): Promise<DirectTarget | null> {
+  const origin = eligibleApiOrigin();
+  const reader = origin ? await state.waitForSource() : null;
+  return origin && reader ? makeDirectTarget(origin, reader) : null;
+}
+
+function eligibleApiOrigin(): string | null {
   const { apiOrigin, appOrigin } = state.config();
-  if (!apiOrigin || typeof window === "undefined") return false;
-  return isAllowedDirectOrigin(window.location.origin, apiOrigin, appOrigin);
+  if (!apiOrigin || typeof window === "undefined") return null;
+  return isAllowedDirectOrigin(window.location.origin, apiOrigin, appOrigin) ? apiOrigin : null;
+}
+
+function makeDirectTarget(origin: string, reader: BrowserTokenSource): DirectTarget {
+  return {
+    origin,
+    getToken: async (options) => {
+      try { return await reader(options); } catch { return null; }
+    },
+  };
 }
 
 /** Returns true when `pageOrigin` is permitted to issue direct CORS calls to `apiOrigin`. */

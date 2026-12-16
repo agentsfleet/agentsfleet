@@ -1,5 +1,5 @@
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { cancelResponseBody, isDirectBrowserApiEligible, openDirectEventStream } from "@/lib/auth/browser-api";
+import { cancelResponseBody, directRawFetch, isDirectBrowserApiEligible } from "@/lib/auth/browser-api";
 import { attachRecoveryListeners, fastBackoffMs, FAST_RECONNECT_ATTEMPTS, OFFLINE_RETRY_MS } from "./fleet-stream-reconnect";
 import { createSseParser } from "./sse-parser";
 import { HEARTBEAT_EVENT, StreamRecoveryWindow } from "./stream-recovery-window";
@@ -109,7 +109,8 @@ export class ChatConnection {
 
     void (async () => {
       let res: Response | null;
-      try { res = await openDirectEventStream(directPath, controller.signal); }
+      const init: RequestInit = { method: "GET", cache: "no-store", signal: controller.signal, headers: { Accept: "text/event-stream" } };
+      try { res = await directRawFetch(directPath, init); }
       catch { fail(); return; }
       if (!current()) { void cancelResponseBody(res); return; }
       if (!res) {
