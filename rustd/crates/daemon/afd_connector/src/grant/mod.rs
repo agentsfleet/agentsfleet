@@ -180,50 +180,6 @@ impl Grants {
         Ok(())
     }
 
-    /// Persists a vendor webhook identifier into `connector.installs.metadata`
-    /// for the matching workspace, provider, and external account without
-    /// re-sealing the vaulted grant. Returns the updated row count.
-    ///
-    /// # Errors
-    /// Reports a datastore failure while updating the install row.
-    pub async fn set_install_webhook_id(
-        &self,
-        workspace: &Uuid7,
-        provider: Provider,
-        external_account_id: &str,
-        webhook_id: &str,
-    ) -> Result<u64> {
-        let mut conn = self.database.acquire().await?;
-        let done = sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
-            .bind(workspace)
-            .bind(provider.id())
-            .bind(webhook_id)
-            .bind(external_account_id)
-            .execute(&mut *conn)
-            .await
-            .map_err(query(CONTEXT_INSTALL))?;
-        Ok(done.rows_affected())
-    }
-
-    /// Lists dynamic webhook installations for `provider` whose last update
-    /// is at or before `cutoff`.
-    ///
-    /// # Errors
-    /// Reports a datastore failure while querying `connector.installs`.
-    pub async fn stale_webhooks(
-        &self,
-        provider: Provider,
-        cutoff: Timestamp,
-    ) -> Result<Vec<StaleWebhook>> {
-        let mut conn = self.database.acquire().await?;
-        sqlx::query_as::<_, StaleWebhook>(sql::SELECT_STALE_WEBHOOKS)
-            .bind(provider.id())
-            .bind(cutoff.to_sqlx())
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(query("list stale connector webhooks"))
-    }
-
     async fn sync_install_in(
         &self,
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,

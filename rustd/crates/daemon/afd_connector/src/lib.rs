@@ -93,9 +93,7 @@ pub use self::grant::{
     StaleWebhook,
 };
 pub use self::provider::Provider;
-pub use self::registry::{
-    AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding, WebhookLifecycle,
-};
+pub use self::registry::{AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding};
 pub use self::state::{Rejected, Verified};
-pub use self::webhook_jwks::WebhookJwks;
-pub use self::webhook_registrar::{WebhookRegistrar, refresh_registrar};
+pub use self::webhook_jwks::{JwksFetchError, WebhookJwks};
+pub use self::webhook_registrar::{WebhookRefresher, WebhookRegistrar, refresher_for};

@@ -7,12 +7,15 @@
 
 use std::fmt;
 use std::sync::Arc;
+use std::time::Duration;
 
+use af_core::clock::after;
 use af_core::error_code;
-use af_webhook::{Refusal as WallRefusal, Scheme};
+use af_webhook::{MAX_DRIFT_SECONDS, Refusal as WallRefusal, Scheme};
 use afd_connector::{Provider, zoho};
 use axum::body::Bytes;
-use jiff::{SignedDuration, Timestamp};
+use http::header::AUTHORIZATION;
+use jiff::Timestamp;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 
@@ -23,12 +26,11 @@ use crate::handler::webhook::verify::wall;
 use crate::handler::webhook::verify_platform::{EVENT_PLATFORM, ProvenEvent, checked};
 use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
 
-/// Clock-skew tolerance for inbound provider JWT timestamps (`exp`/`nbf`).
-const JWT_CLOCK_SKEW: SignedDuration = SignedDuration::from_secs(5);
-/// Upper bound on how far in the future a provider JWT `iat` claim may sit.
-const JWT_MAX_FUTURE_IAT: SignedDuration = SignedDuration::from_mins(5);
+/// Upper bound on how far in the future a provider JWT `iat` claim may sit,
+/// matching [`af_webhook::MAX_DRIFT_SECONDS`] (5 minutes).
+const JWT_MAX_FUTURE_IAT: Duration = Duration::from_secs(MAX_DRIFT_SECONDS.unsigned_abs());
 /// Boundary separating Unix seconds (`~1.8e9`) from Unix milliseconds (`~1.8e12`).
-const UNIX_MILLIS_THRESHOLD: i64 = 10_000_000_000;
+const UNIX_MILLIS_THRESHOLD: u64 = 10_000_000_000;
 
 const DETAIL_JWKS_UNAVAILABLE: &str = "Webhook verification keys are temporarily unavailable.";
 
@@ -49,6 +51,7 @@ impl BearerHs256JwtVerifier {
 struct Hs256Claims {
     exp: Option<i64>,
     nbf: Option<i64>,
+    iat: Option<i64>,
 }
 
 impl<D: IngressPlane> InboundWebhookVerifier<D> for BearerHs256JwtVerifier {
@@ -59,14 +62,14 @@ impl<D: IngressPlane> InboundWebhookVerifier<D> for BearerHs256JwtVerifier {
     ) -> VerifyFuture<'a, Result<ProvenEvent, Refusal>> {
         let fallback_hmac = self.fallback_hmac;
         Box::pin(async move {
-            if let Some(auth_header) = text(request.headers, "authorization") {
+            if request.headers.contains_key(AUTHORIZATION) {
+                let auth_header = text(request.headers, AUTHORIZATION.as_str())
+                    .ok_or_else(|| wall(WallRefusal::Signature))?;
                 return verify_bearer_hs256(services, request.provider, auth_header, request.body)
                     .await;
             }
-            if let Some(scheme) = fallback_hmac {
-                return verify_workspace_hmac(services, scheme, request).await;
-            }
-            Err(wall(WallRefusal::Signature))
+            let scheme = fallback_hmac.ok_or_else(|| wall(WallRefusal::Signature))?;
+            verify_workspace_hmac(services, scheme, request).await
         })
     }
 }
@@ -97,6 +100,15 @@ pub(super) fn strip_bearer_prefix(header: &str) -> Option<&str> {
     (scheme.eq_ignore_ascii_case("bearer") && !trimmed.is_empty()).then_some(trimmed)
 }
 
+fn jwt_validation(alg: Algorithm) -> Validation {
+    let mut validation = Validation::new(alg);
+    validation.validate_exp = false;
+    validation.validate_nbf = false;
+    validation.validate_aud = false;
+    validation.required_spec_claims.clear();
+    validation
+}
+
 pub(super) fn validate_hs256_jwt(
     token: &str,
     secret: &[u8],
@@ -106,29 +118,11 @@ pub(super) fn validate_hs256_jwt(
     if header.alg != Algorithm::HS256 {
         return Err(wall(WallRefusal::Signature));
     }
-    let mut validation = Validation::new(Algorithm::HS256);
-    validation.validate_exp = false;
-    validation.validate_nbf = false;
-    validation.validate_aud = false;
-    validation.required_spec_claims.clear();
     let key = DecodingKey::from_secret(secret).map_err(|_key| wall(WallRefusal::Unconfigured))?;
-    let decoded = decode::<Hs256Claims>(token, &key, &validation)
+    let decoded = decode::<Hs256Claims>(token, &key, &jwt_validation(Algorithm::HS256))
         .map_err(|_jwt| wall(WallRefusal::Signature))?;
-    if let Some(exp) = decoded.claims.exp {
-        let exp_ts =
-            Timestamp::from_second(exp).map_err(|_ts| wall(WallRefusal::StaleTimestamp))?;
-        if now > exp_ts + JWT_CLOCK_SKEW {
-            return Err(wall(WallRefusal::StaleTimestamp));
-        }
-    }
-    if let Some(nbf) = decoded.claims.nbf {
-        let nbf_ts =
-            Timestamp::from_second(nbf).map_err(|_ts| wall(WallRefusal::StaleTimestamp))?;
-        if now + JWT_CLOCK_SKEW < nbf_ts {
-            return Err(wall(WallRefusal::StaleTimestamp));
-        }
-    }
-    Ok(())
+    let c = decoded.claims;
+    validate_time_claims(c.exp, c.nbf, c.iat, now)
 }
 
 async fn verify_workspace_hmac<D: IngressPlane>(
@@ -207,6 +201,7 @@ struct JwksClaims {
     iss: Option<String>,
     aud: Option<String>,
     exp: Option<i64>,
+    nbf: Option<i64>,
     iat: Option<i64>,
 }
 
@@ -274,12 +269,12 @@ async fn resolve_jwks_key<D: IngressPlane>(
     jwks_url: &str,
     kid: &str,
 ) -> Result<afd_identity::SigningKey, Refusal> {
-    let unavailable = || Refusal::coded(error_code::AUTH_UNAVAILABLE, DETAIL_JWKS_UNAVAILABLE);
+    let unavailable = |_err| Refusal::coded(error_code::AUTH_UNAVAILABLE, DETAIL_JWKS_UNAVAILABLE);
     let cached = services
         .connectors()
         .webhook_jwks(jwks_url, false)
         .await
-        .ok_or_else(unavailable)?;
+        .map_err(unavailable)?;
     if let Some(found) = cached.find(kid) {
         return Ok(found.clone());
     }
@@ -287,7 +282,7 @@ async fn resolve_jwks_key<D: IngressPlane>(
         .connectors()
         .webhook_jwks(jwks_url, true)
         .await
-        .ok_or_else(unavailable)?;
+        .map_err(unavailable)?;
     refreshed
         .find(kid)
         .cloned()
@@ -301,37 +296,44 @@ pub(super) fn validate_rs256_claims(
     expected_aud: &str,
     now: Timestamp,
 ) -> Result<(), Refusal> {
-    let mut validation = Validation::new(Algorithm::RS256);
-    validation.validate_exp = false;
-    validation.validate_aud = false;
-    validation.required_spec_claims.clear();
-    let decoded = decode::<JwksClaims>(token, key, &validation)
+    let decoded = decode::<JwksClaims>(token, key, &jwt_validation(Algorithm::RS256))
         .map_err(|_jwt| wall(WallRefusal::Signature))?;
-    if decoded.claims.iss.as_deref() != Some(expected_iss)
-        || decoded.claims.aud.as_deref() != Some(expected_aud)
-    {
+    let c = decoded.claims;
+    if c.iss.as_deref() != Some(expected_iss) || c.aud.as_deref() != Some(expected_aud) {
         return Err(wall(WallRefusal::Signature));
     }
-    let exp = decoded
-        .claims
-        .exp
+    validate_time_claims(c.exp, c.nbf, c.iat, now)
+}
+
+/// Enforces required `exp` (zero clock skew, matching `afd_identity`), optional
+/// `nbf`, and bounded future `iat` using saturating clock arithmetic.
+fn validate_time_claims(
+    exp: Option<i64>,
+    nbf: Option<i64>,
+    iat: Option<i64>,
+    now: Timestamp,
+) -> Result<(), Refusal> {
+    let exp_ts = exp
+        .and_then(parse_unix_timestamp)
         .ok_or_else(|| wall(WallRefusal::StaleTimestamp))?;
-    let exp_ts = parse_unix_timestamp(exp).ok_or_else(|| wall(WallRefusal::StaleTimestamp))?;
-    if now > exp_ts + JWT_CLOCK_SKEW {
+    if now > exp_ts {
         return Err(wall(WallRefusal::StaleTimestamp));
     }
-    if let Some(iat) = decoded.claims.iat {
-        let iat_ts = parse_unix_timestamp(iat).ok_or_else(|| wall(WallRefusal::StaleTimestamp))?;
-        if iat_ts > now + JWT_MAX_FUTURE_IAT {
-            return Err(wall(WallRefusal::StaleTimestamp));
-        }
+    if nbf.is_some_and(|raw| parse_unix_timestamp(raw).is_none_or(|ts| now < ts)) {
+        return Err(wall(WallRefusal::StaleTimestamp));
+    }
+    if iat.is_some_and(|raw| {
+        parse_unix_timestamp(raw).is_none_or(|ts| ts > after(now, JWT_MAX_FUTURE_IAT))
+    }) {
+        return Err(wall(WallRefusal::StaleTimestamp));
     }
     Ok(())
 }
 
-/// Parses a Unix timestamp expressed in either seconds or milliseconds.
+/// Parses a Unix timestamp expressed in either seconds or milliseconds without
+/// overflowing on extreme negative values (`i64::MIN`).
 pub(super) fn parse_unix_timestamp(value: i64) -> Option<Timestamp> {
-    if value.abs() >= UNIX_MILLIS_THRESHOLD {
+    if value.unsigned_abs() >= UNIX_MILLIS_THRESHOLD {
         Timestamp::from_millisecond(value).ok()
     } else {
         Timestamp::from_second(value).ok()

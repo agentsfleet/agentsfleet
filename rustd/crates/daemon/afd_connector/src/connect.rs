@@ -43,70 +43,12 @@ use crate::oauth;
 use crate::provider::Provider;
 use crate::registry::Archetype;
 use crate::state::{self, Rejected, Verified, nonce};
+use crate::webhook_jwks::{HttpWebhookJwks, JwksFetchError, WebhookJwks};
 
-/// Where a person is sent to consent, or why they cannot be.
-#[derive(Debug, Clone)]
-pub enum Started {
-    /// The provider's consent screen, with this round-trip's state on it.
-    Consent(String),
-    /// This deployment has configured no app for the provider.
-    ///
-    /// A value rather than an error, because nothing failed: an operator has
-    /// not set the connector up, and the caller renders `UZ-CONN-001` for it.
-    NotConfigured,
-}
+#[path = "connect_types.rs"]
+mod types;
 
-/// What one connect is being started for.
-///
-/// A struct rather than six positional arguments, and the reason is the pair a
-/// caller could silently swap: `subject` and `redirect_uri` are both `&str`,
-/// and transposing them mints a state bound to a URL and sends the person to a
-/// callback named after their identity. Named fields make that a compile error
-/// (`dispatch/write_rust.md`, RULE FN-RS).
-#[derive(Debug, Clone, Copy)]
-pub struct Starting<'s> {
-    /// The workspace holding this deployment's own platform credentials.
-    pub admin: &'s Uuid7,
-    /// The workspace being connected.
-    pub workspace: &'s Uuid7,
-    /// What is being connected to.
-    pub provider: Provider,
-    /// Who pressed Connect, as the identity provider names them.
-    pub subject: &'s str,
-    /// Where the provider sends the browser back.
-    pub redirect_uri: &'s str,
-    /// What this deployment signs install states with.
-    pub secret: &'s SecretBytes,
-}
-
-/// A state that has been verified, checked against its starter, and SPENT.
-///
-/// The receipt [`Connectors::finish`] requires — see the module note on why the
-/// ordering is a type rather than a convention. Carries the workspace it was
-/// minted for, parsed, so the completion cannot be pointed at another one.
-#[derive(Clone)]
-pub struct Spent {
-    pub(crate) authenticated_subject: String,
-    pub(crate) nonce: String,
-    /// The workspace this connect lands in.
-    workspace: Uuid7,
-}
-
-impl std::fmt::Debug for Spent {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Spent")
-            .field("workspace", &self.workspace)
-            .finish_non_exhaustive()
-    }
-}
-
-impl Spent {
-    /// The workspace this connect lands in.
-    #[must_use]
-    pub const fn workspace(&self) -> &Uuid7 {
-        &self.workspace
-    }
-}
+pub use self::types::{Spent, Started, Starting};
 
 /// Everything a connect round-trip acts through.
 ///
@@ -116,7 +58,7 @@ impl Spent {
 pub struct Connectors {
     platform_admin: Option<Uuid7>,
     mcp_probe: Arc<dyn McpProbe>,
-    webhook_jwks: Arc<dyn crate::webhook_jwks::WebhookJwks>,
+    webhook_jwks: Arc<dyn WebhookJwks>,
     /// This deployment's own app credentials, and Slack's signing secret.
     pub(crate) app: PlatformApp,
     /// Where a completed connect lands.
@@ -185,20 +127,16 @@ impl Connectors {
         self
     }
 
-    /// Substitutes the regional webhook JWKS fetcher for unit and integration tests.
-    #[cfg(feature = "test-util")]
-    #[must_use]
-    pub fn with_webhook_jwks(mut self, jwks: Arc<dyn crate::webhook_jwks::WebhookJwks>) -> Self {
-        self.webhook_jwks = jwks;
-        self
-    }
-
     /// Fetches a provider's cached regional RS256 JWKS key set.
+    ///
+    /// # Errors
+    /// Returns [`JwksFetchError`] if no cached key set is available and live
+    /// fetching fails.
     pub async fn webhook_jwks(
         &self,
         url: &str,
         force_refresh: bool,
-    ) -> Option<Arc<afd_identity::JwkKeySet>> {
+    ) -> core::result::Result<Arc<afd_identity::JwkKeySet>, JwksFetchError> {
         self.webhook_jwks.fetch(url, force_refresh).await
     }
 
@@ -206,9 +144,10 @@ impl Connectors {
     #[cfg(feature = "test-util")]
     #[must_use]
     pub fn pointed_at(mut self, endpoint: String) -> Self {
-        self.webhook_jwks = Arc::new(crate::webhook_jwks::HttpWebhookJwks::new(
+        self.webhook_jwks = Arc::new(HttpWebhookJwks::with_refresh_interval(
             self.client.clone(),
             Some(endpoint.clone()),
+            std::time::Duration::ZERO,
         ));
         self.exchange = self.exchange.pointed_at(endpoint);
         self
@@ -225,10 +164,7 @@ impl Connectors {
         entropy: Entropy,
     ) -> Self {
         let pinned = exchange.pinned_endpoint().map(str::to_owned);
-        let webhook_jwks = Arc::new(crate::webhook_jwks::HttpWebhookJwks::new(
-            client.clone(),
-            pinned,
-        ));
+        let webhook_jwks = Arc::new(HttpWebhookJwks::new(client.clone(), pinned));
         Self {
             mcp_probe: Arc::new(HttpMcpProbe::new(client.clone(), DEFAULT_PROBE_TIMEOUT)),
             webhook_jwks,
@@ -380,27 +316,5 @@ impl Connectors {
                 authenticated_subject: subject.clone(),
                 nonce: verified.nonce().to_owned(),
             }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![expect(clippy::expect_used, reason = "test asserts invariants")]
-    use super::Spent;
-    use af_core::id::Uuid7;
-
-    /// A spent round-trip reaches logs by its workspace, never by the person who completed it.
-    #[test]
-    fn a_spent_round_trip_debugs_without_its_subject() {
-        let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("UUIDv7");
-        let spent = Spent {
-            nonce: String::new(),
-            authenticated_subject: "user_who_finished_it".to_owned(),
-            workspace,
-        };
-        assert_eq!(
-            format!("{spent:?}"),
-            r#"Spent { workspace: Uuid7("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f"), .. }"#
-        );
     }
 }

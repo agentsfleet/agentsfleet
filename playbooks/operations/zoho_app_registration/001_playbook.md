@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-10
+verified: 2026-12-16
 executable: false
 ---
 
@@ -30,7 +30,14 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 3. The agent syncs `zoho-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
-The connect request asks for `Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE`; the client registration stores no scopes. On Connect, the callback discovers the organization ID and regional Zoho Desk host (`desk.zoho.<tld>`), records `connector.installs`, and automatically registers the tenant webhook targeting `<API_BASE>/v1/connectors/zoho/events?account_id=<org_id>` (without a `"secret"` field). Zoho Desk validates the callback URL via `GET /v1/connectors/zoho/events` (`200 OK`) and signs inbound deliveries with `X-ZDesk-JWT` (`RS256`), which `agentsfleetd` verifies against the regional `https://desk.zoho.<tld>/.well-known/jwks.json` endpoint alongside `iss` (`orgId:<org_id>`), `aud` (`webhookId:<webhook_id>`), and millisecond `exp`. Orphan/disconnect cleanup calls `DELETE /api/v1/webhooks/{webhook_id}`.
+The connect request asks for `Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE`; the client registration stores no scopes.
+On Connect, the callback discovers the organization ID and regional Zoho Desk host (`desk.zoho.<tld>`), then records `connector.installs`.
+A background task registers the tenant webhook targeting `<API_BASE>/v1/connectors/zoho/events?account_id=<org_id>` without a `"secret"` field.
+Zoho Desk validates the callback URL via `GET /v1/connectors/zoho/events` (`200 OK`).
+Inbound deliveries carry an `X-ZDesk-JWT` RSA-SHA256 (`RS256`) JSON Web Token (JWT).
+`agentsfleetd` verifies the token against the regional `https://desk.zoho.<tld>/.well-known/jwks.json` JSON Web Key Set (JWKS).
+Verification checks `iss` (`orgId:<org_id>`), `aud` (`webhookId:<webhook_id>`), and millisecond `exp`.
+If Connect races with Disconnect, mid-flight orphan cleanup calls `DELETE /api/v1/webhooks/{webhook_id}`.
 See [Zoho web server applications](https://www.zoho.com/developer/oauth/web-server-apps/overview.html) and the [Zoho Desk API](https://desk.zoho.com/DeskAPIDocument).
 
 ## Verify it works

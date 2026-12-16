@@ -175,3 +175,5 @@ pub(crate) async fn spawn(
 
 #[cfg(all(test, feature = "test-util"))]
 mod integration_rotation;
+#[cfg(all(test, feature = "test-util"))]
+mod integration_webhook_refresh;

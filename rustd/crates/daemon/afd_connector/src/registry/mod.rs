@@ -138,28 +138,6 @@ pub struct Echo {
     pub echo_field: &'static str,
 }
 
-/// How a provider delivers events INBOUND to this deployment.
-///
-/// `None` from [`Provider::event_ingress`] for a provider that delivers none,
-/// which is four of the five today. The signature SCHEME is deliberately not a
-/// field: [`af_webhook::Scheme::for_source`] already resolves it from the
-/// provider id, and a second table naming the same fact is the drift RULE UFS
-/// exists to catch — a provider could be configured with one scheme and
-/// verified under another, and the failure would read as a rotated secret.
-/// How a provider registers and authenticates inbound webhooks.
-///
-/// Declared as data on [`Provider::event_ingress`] so routing, verification,
-/// and Connect/Disconnect never branch on provider names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WebhookLifecycle {
-    /// One deployment-level app webhook & signing secret (Slack, Linear).
-    PlatformStatic,
-    /// Per-workspace webhook auto-registered via OAuth API on Connect.
-    WorkspaceDynamic,
-    /// Per-workspace webhook configured in the vendor Admin UI with a stored secret.
-    WorkspaceManual,
-}
-
 /// Inbound webhook registration and delivery settings for a connector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventIngress {
@@ -168,8 +146,6 @@ pub struct EventIngress {
     /// What turns a verified delivery into work. Required: a provider whose
     /// deliveries become nothing has no reason to take them.
     pub producer: EventProducer,
-    /// Whether webhooks belong to the platform app or each workspace installation.
-    pub lifecycle: WebhookLifecycle,
     /// Whether the provider sends a `GET` validation probe expecting `200 OK`
     /// when a webhook subscription is created (`Zoho Desk`).
     pub validation_get: bool,
@@ -270,21 +246,18 @@ impl Provider {
                     echo_field: "challenge",
                 }),
                 producer: EventProducer::Mention,
-                lifecycle: WebhookLifecycle::PlatformStatic,
                 validation_get: false,
                 refresh_after_secs: None,
             }),
             Self::Linear => Some(EventIngress {
                 handshake: Handshake::None,
                 producer: EventProducer::AppEvent,
-                lifecycle: WebhookLifecycle::PlatformStatic,
                 validation_get: false,
                 refresh_after_secs: None,
             }),
             Self::Jira => Some(EventIngress {
                 handshake: Handshake::None,
                 producer: EventProducer::AppEvent,
-                lifecycle: WebhookLifecycle::WorkspaceDynamic,
                 validation_get: false,
                 // Half of Atlassian's documented 30-day dynamic webhook TTL.
                 refresh_after_secs: Some(15 * 24 * 3600),
@@ -292,7 +265,6 @@ impl Provider {
             Self::Zoho => Some(EventIngress {
                 handshake: Handshake::None,
                 producer: EventProducer::AppEvent,
-                lifecycle: WebhookLifecycle::WorkspaceDynamic,
                 validation_get: true,
                 refresh_after_secs: None,
             }),

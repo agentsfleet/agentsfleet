@@ -51,7 +51,11 @@ pub(crate) fn app_event_verifier<D: IngressPlane>(
     match provider {
         Provider::Jira => Box::new(BearerHs256JwtVerifier::new(Some(scheme))),
         Provider::Zoho => Box::new(RegionalJwksJwtVerifier::zoho_desk()),
-        _ => Box::new(PlatformHmacVerifier::new(scheme)),
+        Provider::Slack
+        | Provider::GitHub
+        | Provider::Linear
+        | Provider::NotionMcp
+        | Provider::SentryMcp => Box::new(PlatformHmacVerifier::new(scheme)),
     }
 }
 

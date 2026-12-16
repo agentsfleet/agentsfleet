@@ -1,4 +1,4 @@
-//! Opened grant handle wrapper and per-workspace webhook secret reader (`M269_002`).
+//! Opened grant handle wrapper, webhook secret reader, and install renewal claims.
 
 use std::fmt;
 
@@ -6,14 +6,16 @@ use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_vault::SecretName;
+use jiff::Timestamp;
+use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
 
 use super::Grants;
 use super::parse::HANDLE_BOT_TOKEN;
-use crate::error::Result;
+use crate::error::{Result, query};
 use crate::jira;
 use crate::provider::Provider;
-use crate::webhook_reg;
+use crate::{sql, webhook_reg};
 
 /// Opened connector handle with redacted `Debug` so refresh/access tokens
 /// cannot leak through debug formatting.
@@ -144,6 +146,56 @@ impl Grants {
             api_domain: non_empty_str(&install.metadata, webhook_reg::HANDLE_API_DOMAIN)
                 .map(str::to_owned),
         }))
+    }
+
+    /// Persists a vendor webhook identifier into `connector.installs.metadata`
+    /// for the matching workspace, provider, and external account without
+    /// re-sealing the vaulted grant. Returns the updated row count.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while updating the install row.
+    pub async fn set_install_webhook_id(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+        external_account_id: &str,
+        webhook_id: &str,
+    ) -> Result<u64> {
+        let mut conn = self.database.acquire().await?;
+        let done = sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
+            .bind(workspace)
+            .bind(provider.id())
+            .bind(webhook_id)
+            .bind(external_account_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(query("record a connector install"))?;
+        Ok(done.rows_affected())
+    }
+
+    /// Atomically claims up to `limit` stale dynamic webhook installs for
+    /// `provider` (`updated_at <= cutoff`) using `FOR UPDATE SKIP LOCKED`,
+    /// bumping `updated_at` to `lease_stamp` so sibling replicas cannot race
+    /// single-use OAuth refresh tokens while a renewal is in flight.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while claiming rows from `connector.installs`.
+    pub async fn claim_stale_webhooks(
+        &self,
+        provider: Provider,
+        cutoff: Timestamp,
+        lease_stamp: Timestamp,
+        limit: i64,
+    ) -> Result<Vec<StaleWebhook>> {
+        let mut conn = self.database.acquire().await?;
+        sqlx::query_as::<_, StaleWebhook>(sql::SELECT_STALE_WEBHOOKS)
+            .bind(provider.id())
+            .bind(cutoff.to_sqlx())
+            .bind(lease_stamp.to_sqlx())
+            .bind(limit)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(query("claim stale connector webhooks"))
     }
 }
 

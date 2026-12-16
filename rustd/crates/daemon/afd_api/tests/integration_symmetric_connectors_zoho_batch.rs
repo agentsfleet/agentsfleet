@@ -7,8 +7,9 @@ use afd_db::test_util::mint_id;
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::integration_symmetric_connectors::{
-    SymmetricFixture, post_zoho_jwt, sign_zoho_jwt, start_zoho_jwks_fixture,
+use super::integration_symmetric_connectors::SymmetricFixture;
+use super::integration_symmetric_connectors_zoho_jwks::{
+    post_zoho_jwt, sign_zoho_jwt, start_zoho_jwks_fixture,
 };
 
 async fn seed_zoho_fixture(jwks_origin: &str) -> (SymmetricFixture, String, String, axum::Router) {

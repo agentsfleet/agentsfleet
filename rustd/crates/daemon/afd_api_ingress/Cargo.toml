@@ -58,6 +58,7 @@ url.workspace = true
 [dev-dependencies]
 af_crypto = { workspace = true, features = ["test-util"] }
 base64.workspace = true
+tokio = { workspace = true, features = ["macros", "rt"] }
 
 [lints]
 workspace = true

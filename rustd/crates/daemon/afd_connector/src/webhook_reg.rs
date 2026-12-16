@@ -1,5 +1,5 @@
 //! Best-effort webhook auto-registration, refresh, cleanup, and organization
-//! discovery for OAuth connectors (`M269_002` §1).
+//! discovery for OAuth connectors.
 //!
 //! Jira Cloud and Zoho Desk register webhooks per tenant site/organization
 //! rather than per platform app:
@@ -173,6 +173,9 @@ pub async fn register_jira(
 
 /// Extends a Jira Cloud dynamic webhook's 30-day expiry window
 /// (`PUT /ex/jira/{cloud_id}/rest/api/3/webhook/refresh`).
+///
+/// Requires a non-empty `expirationDate` in the JSON response because Jira
+/// returns `200 OK` even when every supplied `webhookIds` entry no longer exists.
 pub async fn refresh_jira(
     client: &reqwest::Client,
     pinned: Option<&str>,
@@ -182,6 +185,11 @@ pub async fn refresh_jira(
 ) -> bool {
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook/refresh");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
+        tracing::warn!(
+            provider = "jira",
+            reason = "invalid_url",
+            event = "connector_webhook_refresh_failed"
+        );
         return false;
     };
     let body = json!({ "webhookIds": [jira_webhook_id_value(webhook_id)] }).to_string();
@@ -191,29 +199,22 @@ pub async fn refresh_jira(
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
         .body(body);
-    match request.timeout(REGISTRATION_TIMEOUT).send().await {
-        Ok(resp) if resp.status().is_success() => true,
-        Ok(resp) => {
-            let status = resp.status().as_u16();
-            tracing::warn!(
-                provider = "jira",
-                status,
-                event = "connector_webhook_refresh_failed"
-            );
-            false
-        }
-        Err(_transport) => {
-            tracing::warn!(
-                provider = "jira",
-                reason = "transport_error",
-                event = "connector_webhook_refresh_failed"
-            );
-            false
-        }
+    let Some(parsed) = send_registration_json(request, "jira", "refresh_transport_error").await
+    else {
+        return false;
+    };
+    let confirmed = non_empty_str(&parsed, "expirationDate").is_some();
+    if !confirmed {
+        tracing::warn!(
+            provider = "jira",
+            reason = "missing_expiration_date",
+            event = "connector_webhook_refresh_failed"
+        );
     }
+    confirmed
 }
 
-/// Best-effort Jira Cloud webhook deletion on Disconnect or orphan cleanup.
+/// Best-effort Jira Cloud webhook deletion for mid-flight orphan cleanup.
 pub async fn unregister_jira(
     client: &reqwest::Client,
     pinned: Option<&str>,
@@ -223,17 +224,40 @@ pub async fn unregister_jira(
 ) {
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
+        tracing::warn!(
+            provider = "jira",
+            reason = "invalid_url",
+            event = "connector_webhook_unregister_failed"
+        );
         return;
     };
     let body = json!({ "webhookIds": [jira_webhook_id_value(webhook_id)] }).to_string();
-    let _ignored = client
+    match client
         .delete(target)
         .bearer_auth(access_token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .timeout(REGISTRATION_TIMEOUT)
         .body(body)
         .send()
-        .await;
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {}
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            tracing::warn!(
+                provider = "jira",
+                status,
+                event = "connector_webhook_unregister_failed"
+            );
+        }
+        Err(_transport) => {
+            tracing::warn!(
+                provider = "jira",
+                reason = "transport_error",
+                event = "connector_webhook_unregister_failed"
+            );
+        }
+    }
 }
 
 /// Best-effort Linear organization discovery (`viewer { organization { id } }`).

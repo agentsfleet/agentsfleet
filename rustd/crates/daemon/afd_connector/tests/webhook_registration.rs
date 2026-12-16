@@ -4,7 +4,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use afd_connector::Provider;
 use afd_connector::webhook_reg::{
     refresh_jira, register_jira, register_zoho, resolve_linear_org_id, resolve_zoho_org_id,
     unregister_jira, unregister_zoho,
@@ -124,7 +123,10 @@ async fn verify_zoho_registration(
     assert_eq!(hook, "zoho-hook");
     unregister_zoho(client, pinned, api, &org, "token", &hook).await;
     assert!(removed.load(Ordering::SeqCst));
+    unregister_zoho(client, pinned, api, &org, "token", "bad-hook").await;
     unregister_zoho(client, Some("http://[::1"), api, &org, "token", &hook).await;
+    assert!(!refresh_jira(client, pinned, "empty-refresh", "token", "17").await);
+    unregister_jira(client, pinned, "bad-delete", "token", "17").await;
     assert!(
         resolve_zoho_org_id(client, pinned, "https://fail.zoho.example", "bad-token")
             .await
@@ -173,58 +175,6 @@ async fn verify_linear_registration(
     Ok(())
 }
 
-#[tokio::test]
-async fn registrations_return_none_when_vendor_is_unreachable()
--> Result<(), Box<dyn std::error::Error>> {
-    #[expect(
-        clippy::disallowed_methods,
-        reason = "fixture requests go only to an unbound loopback port"
-    )]
-    let client = reqwest::Client::builder().no_proxy().build()?;
-    let api = "https://desk.zoho.example";
-    assert!(
-        register_jira(
-            &client,
-            Some("http://127.0.0.1:1"),
-            "cloud",
-            "token",
-            CALLBACK
-        )
-        .await
-        .is_none()
-    );
-    assert!(!refresh_jira(&client, Some("http://127.0.0.1:1"), "cloud", "token", "17").await);
-    assert!(!refresh_jira(&client, Some("not a url"), "cloud", "token", "17").await);
-    unregister_jira(&client, Some("not a url"), "cloud", "token", "17").await;
-    unregister_zoho(&client, Some("not a url"), api, "42", "token", "17").await;
-    assert!(
-        resolve_zoho_org_id(&client, Some("http://127.0.0.1:1"), api, "token")
-            .await
-            .is_none()
-    );
-    assert!(
-        register_zoho(
-            &client,
-            Some("http://127.0.0.1:1"),
-            api,
-            "42",
-            "token",
-            CALLBACK
-        )
-        .await
-        .is_none()
-    );
-    assert_eq!(
-        afd_connector::webhook_reg::webhook_secret_key(Provider::Jira),
-        Some("jira-webhook-secret")
-    );
-    assert_eq!(
-        afd_connector::webhook_reg::webhook_secret_key(Provider::Zoho),
-        None
-    );
-    Ok(())
-}
-
 const CALLBACK: &str = "https://app.example.com/events";
 
 fn jira_route(receipt: Arc<AtomicBool>) -> axum::routing::MethodRouter {
@@ -252,14 +202,18 @@ fn jira_route(receipt: Arc<AtomicBool>) -> axum::routing::MethodRouter {
     })
 }
 
+fn hdr<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
+    let value = headers.get(key)?;
+    value.to_str().ok()
+}
+
 fn zoho_routes(zoho_removed: Arc<AtomicBool>) -> Router {
     Router::new()
         .route(
             "/api/v1/organizations",
-            get(async |headers: HeaderMap| {
-                if headers.get("authorization").and_then(|h| h.to_str().ok())
-                    == Some("Zoho-oauthtoken token")
-                    && headers.get("host").and_then(|h| h.to_str().ok()).is_some()
+            get(async |h: HeaderMap| {
+                if hdr(&h, "authorization") == Some("Zoho-oauthtoken token")
+                    && hdr(&h, "host").is_some()
                 {
                     (StatusCode::OK, Json(json!({"data":[{"id":42}]})))
                 } else {
@@ -269,21 +223,15 @@ fn zoho_routes(zoho_removed: Arc<AtomicBool>) -> Router {
         )
         .route(
             "/api/v1/webhooks",
-            post(async |headers: HeaderMap, Json(body): Json<Value>| {
-                if headers.get("orgId").and_then(|h| h.to_str().ok()) == Some("99") {
+            post(async |h: HeaderMap, Json(body): Json<Value>| {
+                if hdr(&h, "orgId") == Some("99") {
                     return (
                         StatusCode::UNPROCESSABLE_ENTITY,
                         Json(json!({"errorCode":"UNPROCESSABLE_ENTITY","message":"bad field"})),
                     );
                 }
-                assert_eq!(
-                    headers.get("orgId").and_then(|h| h.to_str().ok()),
-                    Some("42")
-                );
-                assert_eq!(
-                    headers.get("authorization").and_then(|h| h.to_str().ok()),
-                    Some("Zoho-oauthtoken token")
-                );
+                assert_eq!(hdr(&h, "orgId"), Some("42"));
+                assert_eq!(hdr(&h, "authorization"), Some("Zoho-oauthtoken token"));
                 assert_eq!(body.get("url"), Some(&json!(CALLBACK)));
                 assert_eq!(body.get("includeEventsFrom"), Some(&json!(["AUTOMATION"])));
                 assert!(body.get("secret").is_none());
@@ -292,18 +240,16 @@ fn zoho_routes(zoho_removed: Arc<AtomicBool>) -> Router {
         )
         .route(
             "/api/v1/webhooks/zoho-hook",
-            delete(async move |headers: HeaderMap| {
-                assert_eq!(
-                    headers.get("orgId").and_then(|h| h.to_str().ok()),
-                    Some("42")
-                );
-                assert_eq!(
-                    headers.get("authorization").and_then(|h| h.to_str().ok()),
-                    Some("Zoho-oauthtoken token")
-                );
+            delete(async move |h: HeaderMap| {
+                assert_eq!(hdr(&h, "orgId"), Some("42"));
+                assert_eq!(hdr(&h, "authorization"), Some("Zoho-oauthtoken token"));
                 zoho_removed.store(true, Ordering::SeqCst);
                 StatusCode::NO_CONTENT
             }),
+        )
+        .route(
+            "/api/v1/webhooks/bad-hook",
+            delete(async || StatusCode::FORBIDDEN),
         )
 }
 
@@ -314,15 +260,20 @@ fn vendor_routes(jira_removed: Arc<AtomicBool>, zoho_removed: Arc<AtomicBool>) -
             jira_route(jira_removed),
         )
         .route(
+            "/ex/jira/bad-delete/rest/api/3/webhook",
+            delete(async || StatusCode::FORBIDDEN),
+        )
+        .route(
             "/ex/jira/cloud/rest/api/3/webhook/refresh",
-            put(async |headers: HeaderMap, Json(body): Json<Value>| {
-                assert_eq!(
-                    headers.get("authorization").and_then(|h| h.to_str().ok()),
-                    Some("Bearer token")
-                );
+            put(async |h: HeaderMap, Json(body): Json<Value>| {
+                assert_eq!(hdr(&h, "authorization"), Some("Bearer token"));
                 assert_eq!(body.get("webhookIds"), Some(&json!([17])));
                 Json(json!({"expirationDate": "2027-01-15T00:00:00Z"}))
             }),
+        )
+        .route(
+            "/ex/jira/empty-refresh/rest/api/3/webhook/refresh",
+            put(async || Json(json!({}))),
         )
         .route(
             "/ex/jira/rejected/rest/api/3/webhook/refresh",

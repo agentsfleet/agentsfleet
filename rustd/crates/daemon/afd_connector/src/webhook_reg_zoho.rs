@@ -70,7 +70,8 @@ pub async fn register_zoho(
     non_empty_str(&parsed, "id").map(str::to_owned)
 }
 
-/// Best-effort Zoho Desk webhook deletion (`DELETE {api_base}/api/v1/webhooks/{webhook_id}`).
+/// Best-effort Zoho Desk webhook deletion for mid-flight orphan cleanup
+/// (`DELETE {api_base}/api/v1/webhooks/{webhook_id}`).
 pub async fn unregister_zoho(
     client: &reqwest::Client,
     pinned: Option<&str>,
@@ -83,16 +84,40 @@ pub async fn unregister_zoho(
         "{}/api/v1/webhooks/{webhook_id}",
         api_base.trim_end_matches('/')
     );
-    if let Some(target) = endpoint::redirected(&raw, pinned) {
-        let _ignored = client
-            .delete(target)
-            .header(
-                reqwest::header::AUTHORIZATION,
-                format!("Zoho-oauthtoken {access_token}"),
-            )
-            .header("orgId", org_id)
-            .timeout(REGISTRATION_TIMEOUT)
-            .send()
-            .await;
+    let Some(target) = endpoint::redirected(&raw, pinned) else {
+        tracing::warn!(
+            provider = "zoho",
+            reason = "invalid_url",
+            event = "connector_webhook_unregister_failed"
+        );
+        return;
+    };
+    match client
+        .delete(target)
+        .header(
+            reqwest::header::AUTHORIZATION,
+            format!("Zoho-oauthtoken {access_token}"),
+        )
+        .header("orgId", org_id)
+        .timeout(REGISTRATION_TIMEOUT)
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {}
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            tracing::warn!(
+                provider = "zoho",
+                status,
+                event = "connector_webhook_unregister_failed"
+            );
+        }
+        Err(_transport) => {
+            tracing::warn!(
+                provider = "zoho",
+                reason = "transport_error",
+                event = "connector_webhook_unregister_failed"
+            );
+        }
     }
 }

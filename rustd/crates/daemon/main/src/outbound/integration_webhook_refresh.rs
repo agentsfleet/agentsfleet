@@ -1,0 +1,200 @@
+//! Integration tests for provider-agnostic dynamic webhook TTL renewal.
+
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use afd_credential::credential::{Minted, NEVER_EXPIRES};
+use afd_db::config::DbRole;
+use afd_db::test_util::mint_id;
+use axum::{Json, Router, routing::put};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+use super::integration_rotation::{broker, workspace_source};
+use super::*;
+
+async fn seed_jira_install(
+    source: &BrokerTokens,
+    workspace: &Uuid7,
+    cloud: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut handle = serde_json::Map::new();
+    handle.insert("integration".into(), json!("jira"));
+    handle.insert("refresh_token".into(), json!("rt"));
+    handle.insert("cloud_id".into(), json!(cloud));
+    let mut metadata = serde_json::Map::new();
+    metadata.insert("webhook_id".into(), json!("42"));
+    let seeded = afd_connector::Grant {
+        external_person_id: None,
+        handle,
+        install: Some(afd_connector::Install {
+            external_account_id: cloud.to_owned(),
+            claim: afd_connector::InstallClaim::Repoint,
+            metadata,
+        }),
+    };
+    source
+        .grants
+        .land(workspace, Provider::Jira, &seeded, af_core::clock::now())
+        .await?;
+    Ok(())
+}
+
+async fn spawn_jira_refresh_fixture(
+    cloud: &str,
+) -> Result<
+    (
+        String,
+        Arc<AtomicUsize>,
+        tokio::task::JoinHandle<std::io::Result<()>>,
+    ),
+    Box<dyn std::error::Error>,
+> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&calls);
+    let app = Router::new().route(
+        &format!("/ex/jira/{cloud}/rest/api/3/webhook/refresh"),
+        put(move |Json(body): Json<Value>| {
+            let seen = Arc::clone(&seen);
+            async move {
+                assert_eq!(body.get("webhookIds"), Some(&json!([42])));
+                seen.fetch_add(1, Ordering::SeqCst);
+                Json(json!({ "expirationDate": "2027-01-20T00:00:00Z" }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+    Ok((origin, calls, server))
+}
+
+fn unreachable_grants() -> Result<Grants, Box<dyn std::error::Error>> {
+    let env = af_core::env::MapEnv::from_pairs([
+        (DbRole::Api.url_knob(), "postgres://127.0.0.1:1/none"),
+        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+    ]);
+    let pool = afd_db::config::PoolConfig::resolve(&env, DbRole::Api)?;
+    let db = Db::unreachable(&pool);
+    let vault = Vault::new(
+        db.clone(),
+        Arc::new(af_crypto::secret::Kek::from_bytes([7; 32])),
+        Entropy::new(),
+    );
+    Ok(Grants::new(vault, db, Entropy::new()))
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "integration test builds direct loopback client"
+)]
+async fn integration_jira_webhook_refresh_extends_stale_installs_and_honours_lease()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (workspace, mut source, mut cleanup) = workspace_source().await?;
+    let cloud = format!("jira-refresh-{}", mint_id());
+    seed_jira_install(&source, &workspace, &cloud).await?;
+    let (origin, calls, server) = spawn_jira_refresh_fixture(&cloud).await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let active = CancellationToken::new();
+    let now = af_core::clock::now();
+    let future_sweep = now + jiff::SignedDuration::from_secs(16 * 24 * 3600);
+
+    // Without a broker, token resolve skips cleanly; atomic lease delays retry by 1h.
+    let skipped = webhook_refresh::refresh_due_webhooks(
+        &source.grants,
+        &source,
+        &client,
+        Some(&origin),
+        future_sweep,
+        &active,
+    )
+    .await;
+    assert_eq!(skipped, 0);
+
+    // Next sweep 2h later with active broker renews the webhook and stamps updated_at = now().
+    source.broker = Some(broker(Outcome::Ok(Minted {
+        token: String::from("jira-refresh-access").into(),
+        expires_at: NEVER_EXPIRES,
+        rotated_refresh_token: None,
+    })));
+    let retry_sweep = future_sweep + jiff::SignedDuration::from_hours(2);
+    let refreshed = webhook_refresh::refresh_due_webhooks(
+        &source.grants,
+        &source,
+        &client,
+        Some(&origin),
+        retry_sweep,
+        &active,
+    )
+    .await;
+    assert_eq!(refreshed, 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+    let second = webhook_refresh::refresh_due_webhooks(
+        &source.grants,
+        &source,
+        &client,
+        Some(&origin),
+        now,
+        &active,
+    )
+    .await;
+    assert_eq!(second, 0);
+    server.abort();
+    cleanup.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "integration test builds direct loopback client"
+)]
+async fn integration_jira_webhook_refresh_handles_unreachable_db_and_shutdown()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (_, source, mut cleanup) = workspace_source().await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let now = af_core::clock::now();
+    let active = CancellationToken::new();
+    let dead_grants = unreachable_grants()?;
+    assert_eq!(
+        webhook_refresh::refresh_due_webhooks(&dead_grants, &source, &client, None, now, &active)
+            .await,
+        0
+    );
+
+    let cancelled = CancellationToken::new();
+    cancelled.cancel();
+    assert_eq!(
+        webhook_refresh::refresh_due_webhooks(
+            &source.grants,
+            &source,
+            &client,
+            None,
+            now,
+            &cancelled
+        )
+        .await,
+        0
+    );
+
+    let tick_shutdown = CancellationToken::new();
+    let cancel_soon = tick_shutdown.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        cancel_soon.cancel();
+    });
+    webhook_refresh::run_refresh_loop_with(
+        Duration::from_millis(5),
+        Duration::from_millis(5),
+        source.grants.clone(),
+        source.clone(),
+        client.clone(),
+        tick_shutdown,
+    )
+    .await;
+    webhook_refresh::run_refresh_loop(source.grants.clone(), source, client, cancelled).await;
+    cleanup.finish().await?;
+    Ok(())
+}

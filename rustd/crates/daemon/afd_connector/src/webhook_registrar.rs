@@ -1,7 +1,8 @@
-//! Extensible per-workspace webhook registration trait.
+//! Extensible per-workspace webhook registration and TTL renewal traits.
 //!
-//! Dynamic-webhook connectors implement [`WebhookRegistrar`] instead of adding
-//! provider-specific `if`/`match` branches to [`crate::complete`].
+//! Dynamic-webhook connectors implement [`WebhookRegistrar`] for Connect-time
+//! registration and orphan cleanup, and [`WebhookRefresher`] when the vendor
+//! expires dynamic webhooks after a fixed TTL.
 
 use std::fmt;
 use std::pin::Pin;
@@ -11,10 +12,10 @@ use af_crypto::secret::SecretString;
 use crate::provider::Provider;
 use crate::webhook_reg;
 
-/// Boxed future returned by [`WebhookRegistrar`] methods.
+/// Boxed future returned by [`WebhookRegistrar`] and [`WebhookRefresher`] methods.
 pub type RegistrarFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Registers, extends, and cleans up a workspace-scoped vendor webhook.
+/// Registers and cleans up a workspace-scoped vendor webhook during Connect.
 pub trait WebhookRegistrar: fmt::Debug + Send + Sync {
     /// Connector provider owning this webhook.
     fn provider(&self) -> Provider;
@@ -36,34 +37,40 @@ pub trait WebhookRegistrar: fmt::Debug + Send + Sync {
         pinned: Option<&'a str>,
         webhook_id: &'a str,
     ) -> RegistrarFuture<'a, ()>;
-
-    /// Extends a finite-TTL dynamic webhook's expiration window when supported.
-    fn refresh<'a>(
-        &'a self,
-        _client: &'a reqwest::Client,
-        _pinned: Option<&'a str>,
-        _webhook_id: &'a str,
-    ) -> RegistrarFuture<'a, bool> {
-        Box::pin(async { true })
-    }
 }
 
-/// Builds a [`WebhookRegistrar`] for renewing an existing finite-TTL dynamic
+/// Extends an existing finite-TTL dynamic webhook without requiring registration URLs.
+pub trait WebhookRefresher: fmt::Debug + Send + Sync {
+    /// Extends `webhook_id`'s remote expiration window; returns `true` only when
+    /// the provider confirmed the renewal.
+    fn refresh<'a>(
+        &'a self,
+        client: &'a reqwest::Client,
+        pinned: Option<&'a str>,
+        webhook_id: &'a str,
+    ) -> RegistrarFuture<'a, bool>;
+}
+
+/// Builds a [`WebhookRefresher`] for renewing an existing finite-TTL dynamic
 /// webhook installation. Future expiring connectors register here so the
 /// background refresh worker stays provider-agnostic.
 #[must_use]
-pub fn refresh_registrar(
+pub fn refresher_for(
     provider: Provider,
     external_account_id: String,
     access_token: SecretString,
-) -> Option<Box<dyn WebhookRegistrar>> {
+) -> Option<Box<dyn WebhookRefresher>> {
     match provider {
-        Provider::Jira => Some(Box::new(JiraWebhookRegistrar {
+        Provider::Jira => Some(Box::new(JiraWebhookRefresher {
             cloud_id: external_account_id,
             access_token,
-            webhook_url: String::new(),
         })),
-        _ => None,
+        Provider::Slack
+        | Provider::GitHub
+        | Provider::Zoho
+        | Provider::Linear
+        | Provider::NotionMcp
+        | Provider::SentryMcp => None,
     }
 }
 
@@ -119,7 +126,23 @@ impl WebhookRegistrar for JiraWebhookRegistrar {
             webhook_id,
         ))
     }
+}
 
+/// Jira Cloud per-site dynamic webhook TTL refresher.
+struct JiraWebhookRefresher {
+    cloud_id: String,
+    access_token: SecretString,
+}
+
+impl fmt::Debug for JiraWebhookRefresher {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("JiraWebhookRefresher")
+            .field("cloud_id", &self.cloud_id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl WebhookRefresher for JiraWebhookRefresher {
     fn refresh<'a>(
         &'a self,
         client: &'a reqwest::Client,
@@ -195,12 +218,12 @@ impl WebhookRegistrar for ZohoWebhookRegistrar {
 
 #[cfg(test)]
 mod tests {
-    use super::{JiraWebhookRegistrar, WebhookRegistrar as _, ZohoWebhookRegistrar};
+    use super::{JiraWebhookRegistrar, WebhookRegistrar as _, ZohoWebhookRegistrar, refresher_for};
     use crate::provider::Provider;
     use af_crypto::secret::SecretString;
 
     #[test]
-    fn registrars_debug_without_exposing_secrets() {
+    fn registrars_and_refresher_debug_without_exposing_secrets() {
         let jira = JiraWebhookRegistrar {
             cloud_id: "cloud-1".to_owned(),
             access_token: SecretString::new("secret-jira-token".to_owned()),
@@ -222,16 +245,15 @@ mod tests {
         );
         assert!(!format!("{jira:?}").contains("secret-jira"));
         assert!(!format!("{zoho:?}").contains("secret-zoho"));
-        assert!(
-            super::refresh_registrar(
-                Provider::Jira,
-                "cloud-1".to_owned(),
-                SecretString::new("tok".to_owned()),
-            )
-            .is_some()
+        let refresher = refresher_for(
+            Provider::Jira,
+            "cloud-1".to_owned(),
+            SecretString::new("secret-refresh-token".to_owned()),
         );
+        assert!(refresher.is_some());
+        assert!(!format!("{refresher:?}").contains("secret-refresh"));
         assert!(
-            super::refresh_registrar(
+            refresher_for(
                 Provider::Zoho,
                 "org-1".to_owned(),
                 SecretString::new("tok".to_owned()),
@@ -241,7 +263,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn registrars_handle_unreachable_cleanup_and_refresh() {
+    async fn registrars_and_refresher_handle_unreachable_hosts() {
         let jira = JiraWebhookRegistrar {
             cloud_id: "cloud-1".to_owned(),
             access_token: SecretString::new("secret-jira-token".to_owned()),
@@ -256,17 +278,19 @@ mod tests {
         if let Ok(client) = afd_identity::direct(std::time::Duration::from_millis(50)).build() {
             jira.unregister(&client, Some("http://127.0.0.1:1"), "hook-1")
                 .await;
-            assert!(
-                !jira
-                    .refresh(&client, Some("http://127.0.0.1:1"), "hook-1")
-                    .await
-            );
             zoho.unregister(&client, Some("http://127.0.0.1:1"), "hook-2")
                 .await;
-            assert!(
-                zoho.refresh(&client, Some("http://127.0.0.1:1"), "hook-2")
-                    .await
-            );
+            if let Some(refresher) = refresher_for(
+                Provider::Jira,
+                "cloud-1".to_owned(),
+                SecretString::new("secret-jira-token".to_owned()),
+            ) {
+                assert!(
+                    !refresher
+                        .refresh(&client, Some("http://127.0.0.1:1"), "hook-1")
+                        .await
+                );
+            }
         }
     }
 }
