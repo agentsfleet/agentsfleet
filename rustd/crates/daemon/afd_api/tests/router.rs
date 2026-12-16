@@ -210,6 +210,52 @@ async fn cors_exposes_headers_to_dashboard_and_varies_for_other_callers() {
     }
 }
 
+/// Browser-declared stream routes emit CORS headers for the dashboard origin
+/// without credentials and stay outside the API in-flight ceiling bucket.
+#[tokio::test]
+async fn cors_allows_dashboard_origin_on_stream_routes_without_credentials() {
+    use http::header;
+
+    const ALLOWED: &str = "https://app.fixture.test";
+    const FLEET_STREAM: &str = "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/turns/stream";
+    const WORKSPACE_STREAM: &str =
+        "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/turns/stream";
+    let router = Fleet::new().reporting(ALL_HEALTHY).router();
+
+    for path in [FLEET_STREAM, WORKSPACE_STREAM] {
+        let preflight = send_cors(&router, Method::OPTIONS, path, Some(ALLOWED), true).await;
+        assert!(preflight.status().is_success(), "{path}");
+        assert_eq!(
+            preflight.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some(&header::HeaderValue::from_static(ALLOWED)),
+            "{path}"
+        );
+        assert!(
+            preflight
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                .is_none(),
+            "{path}"
+        );
+
+        let foreign = send_cors(
+            &router,
+            Method::OPTIONS,
+            path,
+            Some("https://evil.example"),
+            true,
+        )
+        .await;
+        assert!(
+            foreign
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none(),
+            "{path}"
+        );
+    }
+}
+
 /// Server-only tenant routes and non-tenant planes emit no CORS headers even
 /// when carrying the configured dashboard origin (`AUTH-CORS`).
 #[tokio::test]

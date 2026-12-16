@@ -1,12 +1,22 @@
+import { FRAME_KIND } from "@/lib/api/turns-types";
+import { isDirectBrowserApiEligible, openDirectEventStream } from "@/lib/auth/browser-api";
 import { attachRecoveryListeners, fastBackoffMs, FAST_RECONNECT_ATTEMPTS, OFFLINE_RETRY_MS } from "./fleet-stream-reconnect";
+import { createSseParser } from "./sse-parser";
 import { HEARTBEAT_EVENT, StreamRecoveryWindow } from "./stream-recovery-window";
 
 export const CHAT_CONNECTION_STATUS = {
   CONNECTING: "connecting", LIVE: "live", RECONNECTING: "reconnecting", OFFLINE: "offline", REVOKED: "revoked",
 } as const;
 export type ChatConnectionStatus = typeof CHAT_CONNECTION_STATUS[keyof typeof CHAT_CONNECTION_STATUS];
+
+// Bounded Retry-After floor/ceiling for 503 UZ-API-002 stream capacity refusals.
+const MIN_RETRY_AFTER_MS = 1_000;
+const MAX_RETRY_AFTER_MS = 60_000;
+
+type StreamHandle = Readonly<{ close: () => void }>;
 type Options = {
   readonly url: string;
+  readonly directPath?: string;
   readonly events: readonly string[];
   readonly onFrame: (name: string, data: string) => boolean;
   readonly onOpen: (recovered: boolean) => void;
@@ -18,7 +28,8 @@ type Options = {
 /** One owned connection, silence deadline and reconnect policy for either chat purpose. */
 export class ChatConnection {
   readonly #window = new StreamRecoveryWindow();
-  #source: EventSource | null = null;
+  readonly #allowedEvents: ReadonlySet<string>;
+  #source: StreamHandle | null = null;
   #retryTimer: ReturnType<typeof setTimeout> | null = null;
   #detach: (() => void) | null = null;
   #attempts = 0;
@@ -27,7 +38,9 @@ export class ChatConnection {
   #closed = false;
   #status: ChatConnectionStatus = CHAT_CONNECTION_STATUS.CONNECTING;
 
-  constructor(private readonly options: Options) {}
+  constructor(private readonly options: Options) {
+    this.#allowedEvents = new Set(options.events);
+  }
   #isDisposed(): boolean { return this.#closed; }
 
   start(): void {
@@ -79,19 +92,75 @@ export class ChatConnection {
 
   #open(): void {
     if (this.#closed) return;
+    if (this.options.directPath && isDirectBrowserApiEligible()) {
+      this.#openDirect(this.options.directPath);
+      return;
+    }
+    this.#openEventSource();
+  }
+
+  #openDirect(directPath: string): void {
+    const controller = new AbortController();
+    const handle: StreamHandle = { close: () => controller.abort() };
+    this.#source = handle;
+    const current = (): boolean => !this.#closed && this.#source === handle;
+    const fail = (delayMs?: number): void => { if (current()) this.#failed(delayMs); };
+    this.#window.connecting(() => fail());
+
+    void (async () => {
+      let res: Response | null;
+      try { res = await openDirectEventStream(directPath, controller.signal); }
+      catch { fail(); return; }
+      if (!current()) { await res?.body?.cancel().catch(() => undefined); return; }
+      if (!res) {
+        // Direct source unavailable (e.g., signed out or non-canonical origin): fall back to same-origin EventSource.
+        this.#source = null;
+        this.#openEventSource();
+        return;
+      }
+      if (res.status === 403) {
+        await res.body?.cancel().catch(() => undefined);
+        if (!current()) return;
+        this.options.onFrame(FRAME_KIND.ACCESS_REVOKED, "");
+        if (current()) { this.close(); this.#report(CHAT_CONNECTION_STATUS.REVOKED); }
+        return;
+      }
+      if (!res.ok || !res.body) {
+        const retryAfterMs = res.status === 503 ? parseRetryAfterMs(res.headers.get("retry-after")) : undefined;
+        await res.body?.cancel().catch(() => undefined);
+        fail(retryAfterMs);
+        return;
+      }
+      this.#markOpened(fail);
+      if (!current()) { await res.body.cancel().catch(() => undefined); return; }
+      const parser = createSseParser((name, data) => this.#dispatchParsed(name, data, current, fail));
+      const reader = res.body.getReader();
+      try {
+        while (current()) {
+          const { done, value } = await reader.read();
+          if (done) { parser.flush(); break; }
+          parser.feed(value);
+        }
+      } catch {
+        fail();
+        return;
+      } finally {
+        reader.releaseLock();
+      }
+      fail();
+    })();
+  }
+
+  #openEventSource(): void {
+    if (this.#closed) return;
     let source: EventSource;
     try { source = new EventSource(this.options.url); }
     catch { this.#failed(); return; }
-    this.#source = source;
-    const current = (): boolean => !this.#closed && this.#source === source;
+    const handle: StreamHandle = { close: () => source.close() };
+    this.#source = handle;
+    const current = (): boolean => !this.#closed && this.#source === handle;
     const fail = (): void => { if (current()) this.#failed(); };
-    source.onopen = () => {
-      if (!current()) return;
-      this.#window.opened(fail);
-      const recovered = this.#opened || this.#interrupted;
-      this.#opened = true; this.#interrupted = false;
-      this.options.onOpen(recovered);
-    };
+    source.onopen = () => { if (current()) this.#markOpened(fail); };
     const frame = (name: string, data: string): void => {
       if (!current()) return;
       if (this.options.onFrame(name, data) && current()) this.#received(fail);
@@ -109,13 +178,31 @@ export class ChatConnection {
     this.#window.connecting(fail);
   }
 
+  #markOpened(fail: () => void): void {
+    this.#window.opened(fail);
+    const recovered = this.#opened || this.#interrupted;
+    this.#opened = true; this.#interrupted = false;
+    this.options.onOpen(recovered);
+  }
+
+  #dispatchParsed(name: string, data: string, current: () => boolean, fail: () => void): void {
+    if (!current()) return;
+    if (name === HEARTBEAT_EVENT) {
+      this.#received(fail);
+      if (current()) this.options.onHeartbeat?.();
+      return;
+    }
+    if (name !== "message" && !this.#allowedEvents.has(name)) return;
+    if (this.options.onFrame(name, data) && current()) this.#received(fail);
+  }
+
   #received(fail: () => void): void {
     this.#window.received(fail);
     if (this.#window.isStable()) this.#attempts = 0;
     this.#report(CHAT_CONNECTION_STATUS.LIVE);
   }
 
-  #failed(): void {
+  #failed(retryAfterMs?: number): void {
     this.options.onInterrupted();
     if (this.#isDisposed()) return;
     this.#source?.close(); this.#source = null;
@@ -125,9 +212,10 @@ export class ChatConnection {
     this.#window.reportLoss(() => this.#report(this.#attempts > FAST_RECONNECT_ATTEMPTS
       ? CHAT_CONNECTION_STATUS.OFFLINE : CHAT_CONNECTION_STATUS.RECONNECTING));
     if (this.#isDisposed()) return;
+    const defaultDelay = this.#attempts > FAST_RECONNECT_ATTEMPTS ? OFFLINE_RETRY_MS : fastBackoffMs(this.#attempts);
     this.#retryTimer = setTimeout(() => {
       this.#retryTimer = null; this.#open();
-    }, this.#attempts > FAST_RECONNECT_ATTEMPTS ? OFFLINE_RETRY_MS : fastBackoffMs(this.#attempts));
+    }, retryAfterMs ?? defaultDelay);
   }
 
   #report(status: ChatConnectionStatus): void {
@@ -141,4 +229,11 @@ export class ChatConnection {
     this.#window.dispose();
     this.#source?.close(); this.#source = null;
   }
+}
+
+function parseRetryAfterMs(header: string | null): number | undefined {
+  if (!header) return undefined;
+  const seconds = Number(header.trim());
+  if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, Math.round(seconds * 1_000)));
 }

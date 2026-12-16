@@ -146,6 +146,21 @@ pub struct Echo {
 /// provider id, and a second table naming the same fact is the drift RULE UFS
 /// exists to catch — a provider could be configured with one scheme and
 /// verified under another, and the failure would read as a rotated secret.
+/// How a provider registers and authenticates inbound webhooks.
+///
+/// Declared as data on [`Provider::event_ingress`] so routing, verification,
+/// and Connect/Disconnect never branch on provider names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebhookLifecycle {
+    /// One deployment-level app webhook & signing secret (Slack, Linear).
+    PlatformStatic,
+    /// Per-workspace webhook auto-registered via OAuth API on Connect.
+    WorkspaceDynamic,
+    /// Per-workspace webhook configured in the vendor Admin UI with a stored secret.
+    WorkspaceManual,
+}
+
+/// Inbound webhook registration and delivery settings for a connector.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventIngress {
     /// What the provider does before it will send anything.
@@ -153,6 +168,8 @@ pub struct EventIngress {
     /// What turns a verified delivery into work. Required: a provider whose
     /// deliveries become nothing has no reason to take them.
     pub producer: EventProducer,
+    /// Whether webhooks belong to the platform app or each workspace installation.
+    pub lifecycle: WebhookLifecycle,
 }
 
 /// What a connector's verified deliveries become.
@@ -259,10 +276,17 @@ impl Provider {
                     echo_field: "challenge",
                 }),
                 producer: EventProducer::Mention,
+                lifecycle: WebhookLifecycle::PlatformStatic,
             }),
-            Self::Linear | Self::Jira | Self::Zoho => Some(EventIngress {
+            Self::Linear => Some(EventIngress {
                 handshake: Handshake::None,
                 producer: EventProducer::AppEvent,
+                lifecycle: WebhookLifecycle::PlatformStatic,
+            }),
+            Self::Jira | Self::Zoho => Some(EventIngress {
+                handshake: Handshake::None,
+                producer: EventProducer::AppEvent,
+                lifecycle: WebhookLifecycle::WorkspaceDynamic,
             }),
             // GitHub delivers to `/v1/ingress/{provider}` — an App's events go
             // to the installation-wide surface, not to the per-workspace

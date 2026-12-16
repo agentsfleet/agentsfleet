@@ -8,6 +8,7 @@ use af_core::id::Uuid7;
 use afd_api_wire::approval::status;
 use afd_api_wire::grant::status as grant_status;
 use afd_api_wire::tail::{FleetCounters, TailFrame};
+use tracing::Instrument as _;
 
 use super::announce::Answer;
 use super::row::StoredWin;
@@ -121,7 +122,12 @@ impl Inbox {
         detail: &str,
         fleet: Option<&str>,
     ) -> Result<Resolution> {
+        let outcome_name = outcome.as_str();
         self.resolve_inner(action, outcome, by, detail, fleet, false)
+            .instrument(tracing::info_span!(
+                "approval.resolve",
+                outcome = outcome_name
+            ))
             .await
     }
 

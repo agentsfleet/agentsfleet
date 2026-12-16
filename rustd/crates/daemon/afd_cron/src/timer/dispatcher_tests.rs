@@ -92,7 +92,6 @@ async fn dispatch_one_logs_claim_finalization_failures_across_all_outcomes() {
                 claimed_fire_at: now,
             },
         ),
-        (2, ClaimCompletion::AlreadyFinalized),
     ] {
         let dispatcher = TimerDispatcher::new(db.clone(), Arc::new(FixedHandler(mode)));
         let pending = PendingClaim {

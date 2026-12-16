@@ -9,12 +9,14 @@ use std::time::{Duration, Instant};
 
 use af_observability::metrics::label::mcp::McpOutcome;
 use af_observability::producers::mcp as mcp_metrics;
+use af_observability::semconv::RUNNER_SCOPE_NAME;
 use af_wire::policy::McpServerPolicy;
 use guffbolt::tools::mcp::Server;
 use guffbolt::tools::outbound::Outbound;
 use guffbolt::tools::{Context, ContextTool};
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde_json::Value;
+use tracing::Instrument as _;
 
 use crate::run::Run;
 use crate::runtime::{RunTool, ToolContext};
@@ -111,7 +113,18 @@ pub(crate) async fn connect_servers<'b, 'run>(
     let mut held = Vec::new();
     for server in run.mcp_servers {
         let connect_started = Instant::now();
-        match run.mcp_connector.connect(server, outbound).await {
+        let server_slug = server.slug.as_ref();
+        let connect_span = tracing::info_span!(
+            target: RUNNER_SCOPE_NAME,
+            "mcp.connect",
+            slug = server_slug,
+        );
+        match run
+            .mcp_connector
+            .connect(server, outbound)
+            .instrument(connect_span)
+            .await
+        {
             Ok(tools) => {
                 mcp_metrics::connect_observed(McpOutcome::Ok, connect_started.elapsed());
                 let mut guard = run.egress.lock().await;
@@ -197,7 +210,19 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
                 run_id: cx.run.run_id,
                 wake: None,
             };
-            let mut output = self.tool.call(arguments, context).await;
+            let slug = self.slug.as_str();
+            let tool = self.tool.name();
+            let call_span = tracing::info_span!(
+                target: RUNNER_SCOPE_NAME,
+                "mcp.tool_call",
+                slug,
+                tool,
+            );
+            let mut output = self
+                .tool
+                .call(arguments, context)
+                .instrument(call_span)
+                .await;
             scrub_output(self.run, &mut output).await;
             let elapsed = started.elapsed();
             let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);

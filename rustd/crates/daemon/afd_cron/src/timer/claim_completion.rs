@@ -24,7 +24,6 @@ const CONTEXT_CANCEL_RACE: &str = "mark timer cancelled race";
 pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Result<()> {
     let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
     match pending.completion {
-        ClaimCompletion::AlreadyFinalized => Ok(()),
         ClaimCompletion::StampFired { claimed_fire_at } => {
             let mut conn = database.acquire().await?;
             sqlx::query(queries::STAMP_FIRED)
@@ -63,9 +62,7 @@ pub(super) async fn reschedule_system_claim(
     pending: &PendingClaim,
     next_at: jiff::Timestamp,
 ) -> Result<()> {
-    let Some(claimed_fire_at) = pending.completion.claimed_fire_at() else {
-        return Ok(());
-    };
+    let claimed_fire_at = pending.completion.claimed_fire_at();
     let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
     let mut conn = database.acquire().await?;
     sqlx::query(queries::RESCHEDULE_SYSTEM_CLAIM)
@@ -83,19 +80,17 @@ pub(super) async fn reschedule_system_claim(
 /// Releases a claimed hold on handler error only while `(claimed_fire_at, prior_count)` matches.
 /// Returns `true` if a claimed row was actually released back to pending state.
 pub(super) async fn release_failed_claim(database: &Db, pending: &PendingClaim) -> Result<bool> {
-    if let Some(claimed_fire_at) = pending.completion.claimed_fire_at() {
-        let mut conn = database.acquire().await?;
-        let updated = sqlx::query(queries::RELEASE_CLAIMED)
-            .bind(&pending.timer.id)
-            .bind(claimed_fire_at.to_sqlx())
-            .bind(pending.prior_count)
-            .bind(RELEASE_RETRY_BACKOFF.as_secs_f64())
-            .execute(&mut *conn)
-            .await
-            .map_err(query(CONTEXT_RELEASE))?;
-        return Ok(updated.rows_affected() > 0);
-    }
-    Ok(false)
+    let claimed_fire_at = pending.completion.claimed_fire_at();
+    let mut conn = database.acquire().await?;
+    let updated = sqlx::query(queries::RELEASE_CLAIMED)
+        .bind(&pending.timer.id)
+        .bind(claimed_fire_at.to_sqlx())
+        .bind(pending.prior_count)
+        .bind(RELEASE_RETRY_BACKOFF.as_secs_f64())
+        .execute(&mut *conn)
+        .await
+        .map_err(query(CONTEXT_RELEASE))?;
+    Ok(updated.rows_affected() > 0)
 }
 
 /// Stamps `fired_at = now()` on a one-shot timer before post-read wake

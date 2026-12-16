@@ -233,14 +233,14 @@ async fn commit_time_github_evidence_edges(case: &Case) {
 
     let (run_a, run_b) = assign_pair(&plane, case, &server, &task_a, &task_b).await;
 
-    race_report_with_mutation(
+    Box::pin(race_report_with_mutation(
         case,
         &plane,
         &task_a,
         &run_a,
         "UPDATE connector.integration_grants SET status = 'revoked' WHERE fleet_id = $1",
         &case.scope.fleet_id,
-    )
+    ))
     .await;
     assert_eq!(
         tasks
@@ -257,14 +257,14 @@ async fn commit_time_github_evidence_edges(case: &Case) {
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
         .await
         .expect("re-approve github grant");
-    race_report_with_mutation(
+    Box::pin(race_report_with_mutation(
         case,
         &plane,
         &task_b,
         &run_b,
         "DELETE FROM connector.installs WHERE workspace_id = $1",
         &case.scope.workspace_id,
-    )
+    ))
     .await;
     assert_eq!(
         tasks

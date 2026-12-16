@@ -118,15 +118,14 @@ impl Connectors {
             .land_for(workspace, finishing.provider, &grant, now, subject)
             .instrument(tracing::info_span!("vault.land", provider))
             .await?;
-        if let Some(pending) = pending_webhook {
+        if let Some(registrar) = pending_webhook {
             let connectors = self.clone();
             let workspace = workspace.clone();
             let span = tracing::info_span!("webhook.register", provider);
-            let provider = finishing.provider;
             self.webhook_tasks.spawn(
                 async move {
                     connectors
-                        .finish_pending_webhook(&workspace, provider, pending)
+                        .finish_pending_webhook(&workspace, registrar.as_ref())
                         .await;
                 }
                 .instrument(span),
@@ -138,13 +137,14 @@ impl Connectors {
     async fn finish_pending_webhook(
         &self,
         workspace: &Uuid7,
-        provider: Provider,
-        pending: crate::complete_oauth::PendingWebhook,
+        registrar: &dyn crate::WebhookRegistrar,
     ) {
-        let Some(webhook_id) = self.register_pending_webhook(&pending).await else {
+        let pinned = self.exchange.pinned_endpoint();
+        let Some(webhook_id) = registrar.register(&self.client, pinned).await else {
             return;
         };
-        let account_id = pending.external_account_id();
+        let provider = registrar.provider();
+        let account_id = registrar.external_account_id();
         let provider_id = provider.id();
         match self
             .grants
@@ -154,7 +154,9 @@ impl Connectors {
             Ok(0) => {
                 let event = "connector_webhook_id_orphaned";
                 tracing::warn!(provider = provider_id, event);
-                self.cleanup_orphaned_webhook(&pending, &webhook_id).await;
+                registrar
+                    .unregister(&self.client, pinned, &webhook_id)
+                    .await;
             }
             Ok(_) => {
                 let event = "connector_webhook_registered";
@@ -178,7 +180,7 @@ impl Connectors {
         installation_id: Option<&str>,
         api_base_url: &str,
         now: Timestamp,
-    ) -> Result<(Grant, Option<crate::complete_oauth::PendingWebhook>)> {
+    ) -> Result<(Grant, Option<Box<dyn crate::WebhookRegistrar>>)> {
         let body: Value = serde_json::from_str(exchanged.body())
             .map_err(|_unreadable| error::exchange_unreadable())?;
         let connected_at = self.grants.stamp(now);

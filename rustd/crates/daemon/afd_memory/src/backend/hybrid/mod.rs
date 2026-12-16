@@ -18,6 +18,7 @@ use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
 use afd_db::Db;
 use async_trait::async_trait;
+use tracing::Instrument as _;
 
 pub use self::keys::{HybridKeySource, KeyLookup, StaticKeySource};
 
@@ -147,29 +148,33 @@ impl MemoryBackend for PgHybridBackend {
         limit: usize,
         timeout: Duration,
     ) -> Result<Vec<MemoryHit>, BackendError> {
-        let trimmed = query.trim();
-        if trimmed.is_empty() || limit == 0 {
-            return Ok(Vec::new());
+        async move {
+            let trimmed = query.trim();
+            if trimmed.is_empty() || limit == 0 {
+                return Ok(Vec::new());
+            }
+            let api_key = match self.key_source.api_key().await {
+                KeyLookup::Configured(key) => key,
+                KeyLookup::Unconfigured => {
+                    return store::search_fts(&self.database, scope, trimmed, limit).await;
+                }
+                KeyLookup::Failed(reason) => {
+                    log_degraded("key_lookup", &BackendError::Unavailable(reason));
+                    return store::search_fts(&self.database, scope, trimmed, limit).await;
+                }
+            };
+            match openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout).await {
+                Ok(embedding) => {
+                    store::search_hybrid(&self.database, scope, trimmed, &embedding, limit).await
+                }
+                Err(err) => {
+                    log_degraded("embed_search", &err);
+                    store::search_fts(&self.database, scope, trimmed, limit).await
+                }
+            }
         }
-        let api_key = match self.key_source.api_key().await {
-            KeyLookup::Configured(key) => key,
-            KeyLookup::Unconfigured => {
-                return store::search_fts(&self.database, scope, trimmed, limit).await;
-            }
-            KeyLookup::Failed(reason) => {
-                log_degraded("key_lookup", &BackendError::Unavailable(reason));
-                return store::search_fts(&self.database, scope, trimmed, limit).await;
-            }
-        };
-        match openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout).await {
-            Ok(embedding) => {
-                store::search_hybrid(&self.database, scope, trimmed, &embedding, limit).await
-            }
-            Err(err) => {
-                log_degraded("embed_search", &err);
-                store::search_fts(&self.database, scope, trimmed, limit).await
-            }
-        }
+        .instrument(tracing::info_span!("memory.search", limit))
+        .await
     }
 
     async fn ingest_turn(
@@ -178,52 +183,56 @@ impl MemoryBackend for PgHybridBackend {
         turn: &ScrubbedTurn,
         timeout: Duration,
     ) -> Result<(), BackendError> {
-        let api_key = match self.key_source.api_key().await {
-            KeyLookup::Configured(key) => key,
-            KeyLookup::Unconfigured => {
-                return Err(BackendError::Unavailable(
-                    "memory-openai secret bag is absent; retrying queued ingest".to_owned(),
-                ));
-            }
-            KeyLookup::Failed(reason) => {
-                return Err(BackendError::Unavailable(format!(
-                    "memory-openai key lookup failed: {reason}"
-                )));
-            }
-        };
-        // Release DB connection BEFORE calling external model endpoints.
-        let existing = self
-            .load_reconcile_candidates(scope, &api_key, turn, timeout)
+        async move {
+            let api_key = match self.key_source.api_key().await {
+                KeyLookup::Configured(key) => key,
+                KeyLookup::Unconfigured => {
+                    return Err(BackendError::Unavailable(
+                        "memory-openai secret bag is absent; retrying queued ingest".to_owned(),
+                    ));
+                }
+                KeyLookup::Failed(reason) => {
+                    return Err(BackendError::Unavailable(format!(
+                        "memory-openai key lookup failed: {reason}"
+                    )));
+                }
+            };
+            // Release DB connection BEFORE calling external model endpoints.
+            let existing = self
+                .load_reconcile_candidates(scope, &api_key, turn, timeout)
+                .await?;
+            let actions = openai::reconcile_facts(
+                &self.client,
+                &self.config,
+                &api_key,
+                &existing,
+                turn,
+                timeout,
+            )
             .await?;
-        let actions = openai::reconcile_facts(
-            &self.client,
-            &self.config,
-            &api_key,
-            &existing,
-            turn,
-            timeout,
-        )
-        .await?;
-        if actions.is_empty() {
-            return Ok(());
+            if actions.is_empty() {
+                return Ok(());
+            }
+            let texts_to_embed = collect_texts(&actions);
+            let embeddings = openai::embed_batch(
+                &self.client,
+                &self.config,
+                &api_key,
+                &texts_to_embed,
+                timeout,
+            )
+            .await?;
+            let mutations = prepare_mutations(&existing, actions, embeddings, turn.is_shared());
+            store::apply_mutations(
+                &self.database,
+                &self.entropy,
+                scope,
+                mutations,
+                af_core::clock::now(),
+            )
+            .await
         }
-        let texts_to_embed = collect_texts(&actions);
-        let embeddings = openai::embed_batch(
-            &self.client,
-            &self.config,
-            &api_key,
-            &texts_to_embed,
-            timeout,
-        )
-        .await?;
-        let mutations = prepare_mutations(&existing, actions, embeddings, turn.is_shared());
-        store::apply_mutations(
-            &self.database,
-            &self.entropy,
-            scope,
-            mutations,
-            af_core::clock::now(),
-        )
+        .instrument(tracing::info_span!("memory.ingest"))
         .await
     }
 

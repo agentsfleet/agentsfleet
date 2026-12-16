@@ -31,7 +31,10 @@ fn parse_actions_handles_fenced_json_and_bounds_indices() {
     let raw = "```json\n{\"actions\":[\
         {\"op\":\"ADD\",\"text\":\"Staging is in eu-west.\"},\
         {\"op\":\"UPDATE\",\"id\":0,\"text\":\"Staging moved to us-east.\"},\
+        {\"op\":\"UPDATE\",\"id\":\"1\",\"text\":\"Prod uses PgBouncer.\"},\
         {\"op\":\"UPDATE\",\"id\":99,\"text\":\"Out of range\"},\
+        {\"op\":\"UPDATE\",\"id\":-1,\"text\":\"Negative index ignored\"},\
+        {\"op\":\"UPDATE\",\"id\":true,\"text\":\"Bool index ignored\"},\
         {\"op\":\"DELETE\",\"id\":1},\
         {\"op\":\"NONE\"}\
     ]}\n```";
@@ -45,6 +48,10 @@ fn parse_actions_handles_fenced_json_and_bounds_indices() {
             ReconcileAction::Update {
                 index: 0,
                 text: "Staging moved to us-east.".to_owned(),
+            },
+            ReconcileAction::Update {
+                index: 1,
+                text: "Prod uses PgBouncer.".to_owned(),
             },
             ReconcileAction::Delete { index: 1 },
         ])
@@ -144,13 +151,16 @@ async fn call_loopback_error(response: Vec<u8>, stall_body: bool) -> crate::back
         .expect("loopback listener binds");
     let addr = listener.local_addr().expect("listener address");
     let server = tokio::spawn(async move {
-        if let Ok((mut stream, _)) = listener.accept().await {
-            let mut req = [0_u8; 1024];
-            drop(stream.read(&mut req).await);
-            drop(stream.write_all(&response).await);
-            if stall_body {
-                tokio::time::sleep(Duration::from_secs(5)).await;
-            }
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let response = response.clone();
+            tokio::spawn(async move {
+                let mut req = [0_u8; 1024];
+                drop(stream.read(&mut req).await);
+                drop(stream.write_all(&response).await);
+                if stall_body {
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            });
         }
     });
     #[expect(
@@ -210,4 +220,73 @@ async fn post_json_streams_bounded_provider_error_codes_from_http_responses() {
     let err_stalled = call_loopback_error(stalled, true).await;
     assert_eq!(err_stalled.http_status(), Some(503));
     assert_eq!(err_stalled.provider_code(), None);
+}
+
+#[tokio::test]
+#[expect(
+    clippy::expect_used,
+    reason = "loopback test asserts inline retry recovery and body EOF retryability"
+)]
+async fn post_json_retries_transient_500_and_treats_body_eof_as_retryable() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    // 1. Transient HTTP 500 followed by 200 succeeds via inline jittered retry.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let hits = Arc::new(AtomicUsize::new(0));
+    let server_hits = Arc::clone(&hits);
+    let vec_str = format!(
+        r#"{{"data":[{{"index":0,"embedding":[{}]}}]}}"#,
+        vec!["0.5"; EMBEDDING_DIM].join(",")
+    );
+    let ok_resp = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{vec_str}",
+        vec_str.len()
+    );
+    let server = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut req = [0_u8; 1024];
+            drop(stream.read(&mut req).await);
+            let n = server_hits.fetch_add(1, Ordering::SeqCst);
+            let payload = if n == 0 {
+                "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 42\r\n\r\n{\"error\":{\"type\":\"server_error\",\"code\":\"\"}}"
+            } else {
+                ok_resp.as_str()
+            };
+            drop(stream.write_all(payload.as_bytes()).await);
+        }
+    });
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "loopback test client exercising inline retry"
+    )]
+    let client = reqwest::Client::new();
+    let cfg = HybridConfig {
+        openai_base_url: format!("http://{addr}/v1"),
+        llm_model: DEFAULT_LLM_MODEL.to_owned(),
+        embed_model: DEFAULT_EMBED_MODEL.to_owned(),
+    };
+    let key = SecretString::new("test-key".to_owned());
+    let embedded = embed_one(&client, &cfg, &key, "retry-ok", Duration::from_secs(2))
+        .await
+        .expect("transient 500 recovers on inline retry");
+    assert!(embedded.starts_with("[0.5,"));
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    server.abort();
+
+    // 2. Truncated HTTP 200 body EOF classifies as retryable Unavailable, not BadResponse.
+    let truncated = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"data\":[".to_vec();
+    let err_eof = call_loopback_error(truncated, false).await;
+    assert_eq!(err_eof.code(), "unavailable");
+    assert!(err_eof.is_retryable());
+
+    // 3. Complete HTTP 200 malformed JSON classifies as non-retryable BadResponse.
+    let bad_json = b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nnot-json".to_vec();
+    let err_bad = call_loopback_error(bad_json, false).await;
+    assert_eq!(err_bad.code(), "bad_response");
+    assert!(!err_bad.is_retryable());
 }

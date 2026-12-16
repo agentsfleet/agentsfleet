@@ -138,16 +138,15 @@ async fn settle_with_evidence(
         return continue_ready(connection, current, settlement.plan, turn, reason).await;
     }
     transition(connection, current, state, reason).await?;
-    // Only Waiting and Blocked with unsettled checks arm a head wait; an
-    // already-settled Blocked head must not re-arm and self-wake in a loop.
-    if let Some((status, target)) = settlement.plan.open_at_head()
-        && (state == DurableTaskState::Waiting
-            || (state == DurableTaskState::Blocked && !status.wait_settled(target)))
+    // Only `Waiting` arms a pull-request head wait; `Blocked` stays stopped.
+    if state == DurableTaskState::Waiting
+        && let Some((status, target)) = settlement.plan.open_at_head()
     {
         let p = settlement.plan;
+        let entropy = p.tasks.runs.entropy();
         waits::arm(
             connection,
-            p.tasks.runs.entropy(),
+            entropy,
             &p.scope,
             &current.durable_task_id,
             target,
@@ -155,9 +154,12 @@ async fn settle_with_evidence(
         )
         .await?;
     }
+    let notice = (state == DurableTaskState::Blocked && reason == Some("wait_already_settled"))
+        .then_some(ALREADY_SETTLED);
+    let report_text = notice.unwrap_or(answer_text);
     Ok(SettledTask {
-        notice: None,
-        stop_report: report_for(current, state, reason, waiting_question, answer_text),
+        notice,
+        stop_report: report_for(current, state, reason, waiting_question, report_text),
     })
 }
 
@@ -320,6 +322,7 @@ const STALE: &str =
     "This task changed while the run was finishing. Its current state is preserved.";
 const UNVERIFIED: &str =
     "Work is blocked because its completion or recovery evidence could not be verified.";
+const ALREADY_SETTLED: &str = "Work is blocked because the pull request checks on this commit already settled without a new change.";
 
 async fn continue_ready(
     connection: &mut PgConnection,
@@ -334,6 +337,11 @@ async fn continue_ready(
         .stage_prepared_for_lane_without_fleet_lock(connection, turn, &current.durable_task_id)
         .await?;
     transition(connection, current, DurableTaskState::Ready, reason).await?;
+    if reason == Some("validation_changed")
+        && let Some((status, target)) = plan.open_at_head()
+    {
+        waits::record_settled(connection, &current.durable_task_id, target, status).await?;
+    }
     sqlx::query(crate::durable_task::sql::BIND_TURN)
         .bind(&current.durable_task_id)
         .bind(&turn_id)

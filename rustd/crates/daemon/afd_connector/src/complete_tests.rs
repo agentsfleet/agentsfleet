@@ -111,18 +111,15 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
     let (origin, calls, server) = start_zoho_webhook_mock().await;
     let capture = Capture::install();
     let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid");
+    let registrar = crate::webhook_registrar::ZohoWebhookRegistrar {
+        desk_base: "https://desk.zoho.example".into(),
+        org_id: "42".into(),
+        access_token: SecretString::new("tok".into()),
+        webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
+        secret: SecretString::new("sec".into()),
+    };
     unreachable_connectors(origin)
-        .finish_pending_webhook(
-            &workspace,
-            Provider::Zoho,
-            crate::complete_oauth::PendingWebhook::Zoho {
-                desk_base: "https://desk.zoho.example".into(),
-                org_id: "42".into(),
-                access_token: SecretString::new("tok".into()),
-                webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
-                secret: SecretString::new("sec".into()),
-            },
-        )
+        .finish_pending_webhook(&workspace, &registrar)
         .await;
     server.abort();
 
@@ -142,16 +139,21 @@ async fn zoho_orphan_webhook_cleanup_emits_uncleaned_warning() {
     use af_core::test_util::trace::Capture;
     use af_crypto::secret::SecretString;
 
+    use crate::WebhookRegistrar as _;
+
     let capture = Capture::install();
-    unreachable_connectors("http://127.0.0.1:1".into())
-        .cleanup_orphaned_webhook(
-            &crate::complete_oauth::PendingWebhook::Zoho {
-                desk_base: "https://desk.zoho.example".into(),
-                org_id: "42".into(),
-                access_token: SecretString::new("tok".into()),
-                webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
-                secret: SecretString::new("sec".into()),
-            },
+    let registrar = crate::webhook_registrar::ZohoWebhookRegistrar {
+        desk_base: "https://desk.zoho.example".into(),
+        org_id: "42".into(),
+        access_token: SecretString::new("tok".into()),
+        webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
+        secret: SecretString::new("sec".into()),
+    };
+    let connectors = unreachable_connectors("http://127.0.0.1:1".into());
+    registrar
+        .unregister(
+            &connectors.client,
+            Some("http://127.0.0.1:1"),
             "zoho-hook-99",
         )
         .await;

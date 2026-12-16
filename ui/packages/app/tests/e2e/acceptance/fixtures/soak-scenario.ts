@@ -19,12 +19,13 @@ export const SOAK = {
   maxHistoryPages: 12,
 } as const;
 
-export const SOAK_KIND = {runtime: "runtime", reopen: "reopen", pin: "pin"} as const;
+export const SOAK_KIND = {runtime: "runtime", reopen: "reopen", pin: "pin", recall: "recall"} as const;
 export const SOAK_STEPS = [
   {kind: SOAK_KIND.runtime, count: SOAK.initialFleetMessages},
   {kind: SOAK_KIND.reopen},
   {kind: SOAK_KIND.runtime, count: SOAK.returnedFleetMessages},
   {kind: SOAK_KIND.pin, rule: 0},
+  {kind: SOAK_KIND.recall, rule: 0},
   {kind: SOAK_KIND.runtime, count: SOAK.laterFleetMessages},
   {kind: SOAK_KIND.reopen},
   {kind: SOAK_KIND.runtime, count: SOAK.laterFleetMessages},
@@ -33,6 +34,7 @@ export const SOAK_STEPS = [
   {kind: SOAK_KIND.reopen},
   {kind: SOAK_KIND.runtime, count: SOAK.laterFleetMessages},
   {kind: SOAK_KIND.pin, rule: 2},
+  {kind: SOAK_KIND.recall, rule: 2},
   {kind: SOAK_KIND.runtime, count: 1},
 ] as const;
 
@@ -71,6 +73,12 @@ export function firstMessage(name: string): string {
 export function pinMessage(rule: string): string {
   return "Remember this standing guidance with memory_store under the category core, exactly as written, " +
     `then confirm in one short sentence: ${rule}`;
+}
+
+/** Asks the fleet to query semantic memory via `memory_recall`, exercising `agentsfleet_memory_search_ms`. */
+export function recallMessage(rule: string): string {
+  return `Use memory_recall to look up our standing guidance matching "${rule.slice(0, 48)}", ` +
+    "then restate the recalled rule in one short sentence.";
 }
 
 export function runtimeMessage(index: number): string {

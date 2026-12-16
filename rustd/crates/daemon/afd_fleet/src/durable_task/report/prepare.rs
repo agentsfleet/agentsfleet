@@ -35,19 +35,17 @@ pub(super) async fn prepare(
             return Ok(None);
         }
     };
-    // A WAIT reads the head, and so does a stop of a task that published: the
-    // wait is armed on what it shows. A completion reads nothing, because held
-    // statements end a task done.
+    // Only `Waiting` reads the bound pull-request head and arms a check wait.
+    // `Blocked` stops for human steer/resume and never reads checks or arms a wait;
+    // `Complete` finishes Done directly on held statements.
     let waiting = input.disposition == DurableTaskDisposition::Waiting;
-    let published = input.disposition == DurableTaskDisposition::Blocked
-        && owned.snapshot.context.confirmed_effect_watermark > 0;
     let read = match &target {
-        Some(target) if waiting || published => read_dependency(tasks, run, &owned, target).await,
+        Some(target) if waiting => read_dependency(tasks, run, &owned, target).await,
         _ => None,
     };
     let (dependency, reader) = match read {
         Some((evidence, reader)) => (Some(evidence), reader),
-        // A WAIT with no head to arm on is refused; a stop is blocked unarmed.
+        // A WAIT with no readable head to arm on is refused; non-wait stops proceed unarmed.
         None if waiting => return Ok(None),
         None => (None, None),
     };

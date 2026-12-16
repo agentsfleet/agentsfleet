@@ -21,6 +21,7 @@ use afd_auth::directory::Digest;
 use afd_auth::principal::Subject;
 use jiff::Timestamp;
 use reqwest::Url;
+use tracing::Instrument as _;
 
 use crate::capped::{CapBreak, read_capped};
 pub use crate::error::ApiKeyStoreError;
@@ -237,25 +238,32 @@ impl ClerkApiKeys {
     /// on a verification cache miss so stale `POST /v1/api_keys/verify` edge
     /// answers cannot re-admit a revoked or deleted key.
     async fn confirm_live(&self, verified: &VerifiedApiKey) -> Result<(), ApiKeyVerifyError> {
-        let url = self
-            .key_url(verified.id.as_ref(), &[])
-            .ok_or(ApiKeyVerifyError::Invalid)?;
-        let (status, body) = self
-            .send(self.client.get(url))
-            .await
-            .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
-        if status == 404 {
-            return Err(ApiKeyVerifyError::Invalid);
+        async {
+            let url = self
+                .key_url(verified.id.as_ref(), &[])
+                .ok_or(ApiKeyVerifyError::Invalid)?;
+            let (status, body) = self
+                .send(self.client.get(url))
+                .await
+                .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
+            if status == 404 {
+                return Err(ApiKeyVerifyError::Invalid);
+            }
+            if !(200..=299).contains(&status) {
+                tracing::warn!(status, event = "clerk_api_keys_confirm_unavailable");
+                return Err(ApiKeyVerifyError::Unavailable);
+            }
+            let live = decode_verified(&body)?;
+            if live.id != verified.id || live.subject != verified.subject {
+                return Err(ApiKeyVerifyError::Invalid);
+            }
+            Ok(())
         }
-        if !(200..=299).contains(&status) {
-            tracing::warn!(status, event = "clerk_api_keys_confirm_unavailable");
-            return Err(ApiKeyVerifyError::Unavailable);
-        }
-        let live = decode_verified(&body)?;
-        if live.id != verified.id || live.subject != verified.subject {
-            return Err(ApiKeyVerifyError::Invalid);
-        }
-        Ok(())
+        .instrument(tracing::info_span!(
+            "auth.clerk.lookup",
+            operation = "confirm_live"
+        ))
+        .await
     }
 }
 
@@ -264,32 +272,44 @@ impl ApiKeyVerifier for ClerkApiKeys {
         &self,
         presented: &Presented,
     ) -> Result<VerifiedApiKey, ApiKeyVerifyError> {
-        let digest = Digest::of(presented);
-        if let Some(hit) = self.cache.get(&digest).await {
-            return Ok(hit);
-        }
-        let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
-        let url = self.verify_url().ok_or(ApiKeyVerifyError::Unavailable)?;
-        let (status, body) = self
-            .post_json(url, verify_api_key_body(presented.expose()))
-            .await
-            .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
-        if !(200..=299).contains(&status) {
-            let err = classify_verify_failure(status, &body);
-            if err == ApiKeyVerifyError::Unavailable {
-                tracing::warn!(status, event = "clerk_api_keys_verify_unavailable");
+        let span = tracing::info_span!("auth.api_key.verify", cache_hit = tracing::field::Empty);
+        let record_span = span.clone();
+        async move {
+            let digest = Digest::of(presented);
+            if let Some(hit) = self.cache.get(&digest).await {
+                record_span.record("cache_hit", true);
+                return Ok(hit);
             }
-            return Err(err);
-        }
-        let verified = decode_verified(&body)?;
-        self.confirm_live(&verified).await?;
-        if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
-            self.cache.insert(digest.clone(), verified.clone()).await;
-            if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
-                self.cache.invalidate(&digest).await;
+            record_span.record("cache_hit", false);
+            let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
+            let url = self.verify_url().ok_or(ApiKeyVerifyError::Unavailable)?;
+            let (status, body) = self
+                .post_json(url, verify_api_key_body(presented.expose()))
+                .instrument(tracing::info_span!(
+                    "auth.clerk.lookup",
+                    operation = "verify"
+                ))
+                .await
+                .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
+            if !(200..=299).contains(&status) {
+                let err = classify_verify_failure(status, &body);
+                if err == ApiKeyVerifyError::Unavailable {
+                    tracing::warn!(status, event = "clerk_api_keys_verify_unavailable");
+                }
+                return Err(err);
             }
+            let verified = decode_verified(&body)?;
+            self.confirm_live(&verified).await?;
+            if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
+                self.cache.insert(digest.clone(), verified.clone()).await;
+                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                    self.cache.invalidate(&digest).await;
+                }
+            }
+            Ok(verified)
         }
-        Ok(verified)
+        .instrument(span)
+        .await
     }
 }
 

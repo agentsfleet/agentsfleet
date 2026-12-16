@@ -19,6 +19,7 @@ use axum::body::Bytes;
 use axum::response::{IntoResponse as _, Response};
 use http::{HeaderMap, StatusCode};
 use serde_json::Value;
+use tracing::Instrument as _;
 
 use self::parse::{InboundEvent, ParsedInbound, account_hint, parse_many};
 use super::{REASON_UNREADABLE, dropped};
@@ -50,6 +51,7 @@ pub(crate) async fn receive<D: IngressPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let hint = account_hint(provider, query_account_id, headers, &body);
+    let provider_id = provider.id();
     let proven = webhook::verified_app_event_delivery(
         services,
         provider,
@@ -58,6 +60,10 @@ pub(crate) async fn receive<D: IngressPlane>(
         headers,
         body,
     )
+    .instrument(tracing::info_span!(
+        "connector.webhook.verify",
+        provider = provider_id
+    ))
     .await?;
     let Ok(envelope) = serde_json::from_slice::<Value>(&proven.body) else {
         return Ok(dropped(provider, &proven.body, REASON_UNREADABLE));

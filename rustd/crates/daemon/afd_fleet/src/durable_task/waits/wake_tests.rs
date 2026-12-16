@@ -62,3 +62,13 @@ fn merge_check_updates_id_and_app_on_name_match() {
     assert!(woke_new);
     assert_eq!(checks.len(), 2);
 }
+
+#[test]
+fn wait_recheck_delay_backs_off_sparsely_to_thirty_minutes() {
+    use std::time::Duration;
+    assert_eq!(super::wait_recheck_delay(0), Duration::from_mins(5));
+    assert_eq!(super::wait_recheck_delay(1), Duration::from_mins(5));
+    assert_eq!(super::wait_recheck_delay(2), Duration::from_mins(15));
+    assert_eq!(super::wait_recheck_delay(3), Duration::from_mins(30));
+    assert_eq!(super::wait_recheck_delay(99), Duration::from_mins(30));
+}

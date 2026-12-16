@@ -60,11 +60,9 @@ _integration-plain: $(TEST_STATE_DEP) _migrate-test-db
 # Nov 23, 2026: "Can you move or remove the individual file coverage".
 RUSTD_COVERAGE_FLOOR ?= 98
 # The patch, the Rust lines a branch adds, holds a floor of its own above the
-# merged one (Indy, Nov 27, 2026: "the coverage of the changes of rust in this
-# Pr must bne 99%"). 98 since Nov 30, 2026, on Indy's call at M258's merge: the
-# guest's PID-1 boot code, about 150 changed lines, runs only inside a booted
-# microVM and no lane measures it. Raise it to 99 when the guest is instrumented.
-RUSTD_PATCH_FLOOR ?= 98
+# merged one (Indy, Dec 16, 2026: "Ensure the Rust patch coverage is > 99% can
+# we move the notch for Rust % coverage above 99%" -> confirmed "Yes").
+RUSTD_PATCH_FLOOR ?= 99
 
 # Out of the denominator, on Indy's call: whole-file test_util modules (fixture
 # code; a filename filter cannot see in-file `#[cfg]` helpers, which still count).

@@ -77,6 +77,7 @@ pub mod state;
 #[cfg(feature = "test-util")]
 pub mod test_util;
 pub mod webhook_reg;
+pub mod webhook_registrar;
 pub mod zoho;
 
 pub use self::app::PlatformApp;
@@ -88,5 +89,8 @@ pub use self::error::{Error, Result};
 pub use self::exchange::{AppCredentials, Exchange, Exchanged};
 pub use self::grant::{Connection, Forgotten, Grant, Grants, Install, InstallClaim};
 pub use self::provider::Provider;
-pub use self::registry::{AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding};
+pub use self::registry::{
+    AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding, WebhookLifecycle,
+};
 pub use self::state::{Rejected, Verified};
+pub use self::webhook_registrar::WebhookRegistrar;

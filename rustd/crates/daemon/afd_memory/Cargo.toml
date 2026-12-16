@@ -35,6 +35,8 @@ af_wire.workspace = true
 af_secrets.workspace = true
 # Trait-object async memory backend (`PgHybridBackend` / `PgTextBackend`).
 async-trait.workspace = true
+# Jittered inline retry on transient OpenAI 5xx / 429 / connection resets.
+backon.workspace = true
 # A pushed entry is checked against the bounds `af_wire` declares on it.
 garde.workspace = true
 http.workspace = true

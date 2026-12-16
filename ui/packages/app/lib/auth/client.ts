@@ -3,7 +3,7 @@
 import type { ComponentProps, RefObject } from "react";
 import { createContext, createElement, useCallback, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { useClerk, useSession, useUser, ClerkProvider, SignIn, SignUp } from "@clerk/nextjs";
-import { registerBrowserTokenSource } from "./browser-token-source";
+import { beginBrowserAuthHydration, registerBrowserTokenSource } from "./browser-token-source";
 
 // The in-browser SDK keeps the `__session` cookie fresh and exposes a short-lived
 // bearer strictly through `browser-api.ts` for direct browser -> API calls over
@@ -68,7 +68,7 @@ function refreshCookie(
 }
 
 function useBrowserSession() {
-  const { isSignedIn, session } = useSession();
+  const { isLoaded, isSignedIn, session } = useSession();
   const provider = useContext(RefreshContext);
   const local = useRef<RefreshState>(undefined);
   const active = provider ?? local;
@@ -88,7 +88,7 @@ function useBrowserSession() {
       ? refreshCookie(active, resource, force)
       : Promise.resolve(Date.now() + EXPIRY_HEADROOM_MS);
   }, [active]);
-  return { session: current, sessionId: current?.id, signedInUserId: current?.user.id ?? null,
+  return { isLoaded, session: current, sessionId: current?.id, signedInUserId: current?.user.id ?? null,
     expiresAt: current?.lastActiveToken?.jwt?.claims.exp, reload };
 }
 
@@ -100,20 +100,24 @@ export function useSessionRefresh(): { signedInUserId: string | null; refresh: (
 }
 
 export function AuthSessionKeeper(): null {
-  const { session, signedInUserId, sessionId, expiresAt, reload } = useBrowserSession();
+  const { isLoaded, session, signedInUserId, sessionId, expiresAt, reload } = useBrowserSession();
 
   // Sole root-mounted owner of the direct browser API token source; keeping
   // registration here ensures onboarding unmounts (`useSessionRefresh`) never
   // clear the active session reader.
   useLayoutEffect(() => {
+    if (!isLoaded) {
+      beginBrowserAuthHydration();
+      return;
+    }
     const reader = session && typeof session.getToken === "function"
-      ? () => session.getToken()
+      ? (options?: { skipCache?: boolean }) => session.getToken(options)
       : null;
     registerBrowserTokenSource(reader);
     return () => {
       registerBrowserTokenSource(null);
     };
-  }, [session]);
+  }, [isLoaded, session]);
 
   useEffect(() => {
     if (!signedInUserId) return;

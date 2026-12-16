@@ -1,6 +1,6 @@
-//! A task that published and then blocked still hears the checks on the head
-//! it published: the first finished check wakes it once, beside every task
-//! waiting on that head. A blocked task that never published hears nothing.
+//! A `Blocked` task never reads pull-request checks, never arms a wait, and
+//! never wakes on check deliveries — even after publishing commits. Only
+//! `Waiting` tasks hear check wakes.
 
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
@@ -26,33 +26,29 @@ const OLD: &str = "0000000000000000000000000000000000000000";
 /// The commit the task's publication leaves at the pull request's head.
 const PUBLISHED: &str = "3333333333333333333333333333333333333333";
 
-// Value: protects=a task that published and blocked is woken by the first
-// finished check on its published head, once; fails_when=a blocked publisher
-// arms no wait, the wake refuses a blocked task, or a second check wakes it
-// again; seam=the production publication, report and check wake over live
-// Postgres and the GitHub fixture.
+// Value: protects=a task that published and blocked arms no wait and never
+// wakes on check deliveries; fails_when=Blocked stays in HEARING or arms a
+// check wait after publishing; seam=production publication, report and check
+// wake over live Postgres and the GitHub fixture.
 #[tokio::test]
-async fn integration_a_blocked_task_that_published_wakes_once() {
+async fn integration_a_blocked_task_that_published_hears_no_check() {
     exercise(async |case| {
         let fixture = Decisions::create(case).await;
         let server = Server::start(vec![]).await;
         let (task, tasks) = Box::pin(published_and_blocked(&fixture, &server)).await;
         let blocked = generation(case, &task).await;
-        assert_eq!(heard(case, &tasks, &task, PUBLISHED, "first").await, 1);
-        assert_eq!(status(case, &task).await, "ready");
-        assert_eq!(generation(case, &task).await, blocked + 1);
-        assert_eq!(heard(case, &tasks, &task, PUBLISHED, "second").await, 0);
-        assert_eq!(generation(case, &task).await, blocked + 1);
+        assert_eq!(heard(case, &tasks, &task, PUBLISHED, "first").await, 0);
+        assert_eq!(status(case, &task).await, "blocked");
+        assert_eq!(generation(case, &task).await, blocked);
         server.finish().await;
         fixture.model.finish().await.expect("model cleanup");
     })
     .await;
 }
 
-// Value: protects=a check on a head wakes every task waiting on it, a blocked
-// publisher beside a waiting task; fails_when=the wake lists one state only;
-// seam=the production check wake over live Postgres, the second task moved
-// onto the head and waiting as a moved head leaves it.
+// Value: protects=a check on a head wakes every Waiting task on it while
+// leaving a Blocked publisher stopped; fails_when=Blocked wakes beside Waiting
+// or only one Waiting task wakes; seam=production check wake over live Postgres.
 #[tokio::test]
 async fn integration_every_task_waiting_on_a_head_wakes() {
     exercise(async |case| {
@@ -61,11 +57,14 @@ async fn integration_every_task_waiting_on_a_head_wakes() {
         // Bound while the fixture run can still bind; the first task's report
         // releases it.
         let second = second_goal(case).await;
+        let third = second_goal(case).await;
         let (first, tasks) = Box::pin(published_and_blocked(&fixture, &server)).await;
         wait_beside(case, &second, &first).await;
+        wait_beside(case, &third, &first).await;
         assert_eq!(heard(case, &tasks, &first, PUBLISHED, "both").await, 2);
-        assert_eq!(status(case, &first).await, "ready");
+        assert_eq!(status(case, &first).await, "blocked");
         assert_eq!(status(case, &second).await, "ready");
+        assert_eq!(status(case, &third).await, "ready");
         server.finish().await;
         fixture.model.finish().await.expect("model cleanup");
     })
@@ -122,9 +121,7 @@ async fn integration_an_unarmed_blocked_report_does_not_recheck_github() {
             .publish_effect(case.run(), &input)
             .await
             .expect("native publication");
-        // Only prepare reads the published head; settle rejects watermark 0 != 1
-        // and blocks unarmed, so announce must not send a second GitHub read.
-        pending(&server, PUBLISHED);
+        // Blocked never reads GitHub checks in prepare or announce.
         let task = id(&version.durable_task_id);
         assert_eq!(
             completed(case, &tasks, stop(version, 0)).await,
@@ -145,8 +142,8 @@ async fn integration_an_unarmed_blocked_report_does_not_recheck_github() {
     .await;
 }
 
-/// Binds the fixture task, publishes it to [`PUBLISHED`] and stops it, the
-/// head's checks pending at both reads of its report; and the tasks that did.
+/// Binds the fixture task, publishes it to [`PUBLISHED`] and stops it; zero
+/// GitHub check reads occur on `Blocked`.
 async fn published_and_blocked(fixture: &Decisions<'_>, server: &Server) -> (Uuid7, DurableTasks) {
     let case = fixture.case;
     let version = fixture.bind_goal().await;
@@ -160,8 +157,6 @@ async fn published_and_blocked(fixture: &Decisions<'_>, server: &Server) -> (Uui
         .publish_effect(case.run(), &input)
         .await
         .expect("native publication");
-    pending(server, PUBLISHED);
-    pending(server, PUBLISHED);
     let task = id(&version.durable_task_id);
     assert_eq!(
         completed(case, &tasks, stop(version, 1)).await,

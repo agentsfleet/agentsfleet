@@ -1,13 +1,17 @@
 import type { ActionResult } from "@/lib/actions/with-token";
-import type { BrowserTokenSource } from "./browser-token-source";
+import type { BrowserTokenOptions, BrowserTokenSource } from "./browser-token-source";
 import { DEFAULT_PROXY_WRITE_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 import { UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
 import {
+  beginBrowserAuthHydration,
   getBrowserApiConfig,
   getBrowserTokenSource,
   isAllowedDirectOrigin,
+  isBrowserAuthHydrating,
+  isDirectBrowserApiEligible,
   registerBrowserTokenSource,
   reloadBrowserApiConfig,
+  waitForBrowserTokenSource,
 } from "./browser-token-source";
 
 export type DirectProblemFields = {
@@ -17,7 +21,14 @@ export type DirectProblemFields = {
   user_message?: string;
 };
 
-export { isAllowedDirectOrigin, registerBrowserTokenSource, reloadBrowserApiConfig };
+export {
+  beginBrowserAuthHydration,
+  isAllowedDirectOrigin,
+  isDirectBrowserApiEligible,
+  registerBrowserTokenSource,
+  reloadBrowserApiConfig,
+  waitForBrowserTokenSource,
+};
 
 /** Narrows an unknown value to a plain object record without type casts. */
 export function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -49,11 +60,13 @@ export async function directRequestOrAction<T>(
   fallback: () => Promise<ActionResult<T>>,
   parse: (res: Response) => Promise<ActionResult<T>>,
 ): Promise<ActionResult<T>> {
-  const source = activeDirectSource();
+  const syncSource = activeDirectSourceSync();
+  if (!syncSource && !isBrowserAuthHydrating()) return fallback();
+  const source = syncSource ?? (await resolveDirectSource());
   const jwt = source ? await readBrowserJwt(source.reader) : null;
   if (!source || !jwt) return fallback();
   try {
-    return await parse(await fetchDirect(source.origin, path, init, jwt));
+    return await parse(await fetchDirectWithRefresh(source, path, init, jwt));
   } catch {
     return { ok: false, error: UNCONFIRMED_REQUEST_MESSAGE };
   }
@@ -79,27 +92,90 @@ export function directVoidOrAction(
 
 /** Issues a direct browser -> API raw `fetch`; returns `null` when direct CORS is inactive. */
 export async function directRawFetch(path: string, init: RequestInit): Promise<Response | null> {
-  const source = activeDirectSource();
+  const source = await resolveDirectSource();
   const jwt = source ? await readBrowserJwt(source.reader) : null;
-  return source && jwt ? fetchDirect(source.origin, path, init, jwt) : null;
+  return source && jwt ? fetchDirectWithRefresh(source, path, init, jwt) : null;
 }
 
-function activeDirectSource(): { reader: BrowserTokenSource; origin: string } | null {
+/** Opens a direct browser -> API SSE `fetch` stream without write timeout; returns `null` when direct CORS is inactive. */
+export async function openDirectEventStream(path: string, signal: AbortSignal): Promise<Response | null> {
+  const source = await resolveDirectSource();
+  const jwt = source ? await readBrowserJwt(source.reader) : null;
+  if (!source || !jwt || isAborted(signal)) return null;
+  const first = await fetchStream(source.origin, path, signal, jwt);
+  if (first.status !== 401 || isAborted(signal)) return first;
+  const refreshed = await readBrowserJwt(source.reader, { skipCache: true });
+  if (!refreshed || isAborted(signal)) return first;
+  await first.body?.cancel().catch(() => undefined);
+  return fetchStream(source.origin, path, signal, refreshed);
+}
+
+function isAborted(signal?: AbortSignal | null): boolean {
+  return signal?.aborted === true;
+}
+
+function activeDirectSourceSync(): { reader: BrowserTokenSource; origin: string } | null {
   const reader = getBrowserTokenSource();
   const { apiOrigin, appOrigin } = getBrowserApiConfig();
   if (!reader || !apiOrigin || typeof window === "undefined") return null;
   return isAllowedDirectOrigin(window.location.origin, apiOrigin, appOrigin) ? { reader, origin: apiOrigin } : null;
 }
 
-async function readBrowserJwt(source: BrowserTokenSource): Promise<string | null> {
-  try { return await source(); } catch { return null; }
+async function resolveDirectSource(): Promise<{ reader: BrowserTokenSource; origin: string } | null> {
+  const { apiOrigin, appOrigin } = getBrowserApiConfig();
+  if (!apiOrigin || typeof window === "undefined") return null;
+  if (!isAllowedDirectOrigin(window.location.origin, apiOrigin, appOrigin)) return null;
+  const reader = await waitForBrowserTokenSource();
+  return reader ? { reader, origin: apiOrigin } : null;
+}
+
+async function readBrowserJwt(source: BrowserTokenSource, options?: BrowserTokenOptions): Promise<string | null> {
+  try { return await source(options); } catch { return null; }
+}
+
+async function fetchDirectWithRefresh(
+  source: { reader: BrowserTokenSource; origin: string },
+  path: string,
+  init: RequestInit,
+  jwt: string,
+): Promise<Response> {
+  const first = await fetchDirect(source.origin, path, init, jwt);
+  if (first.status !== 401 || init.signal?.aborted) return first;
+  const refreshed = await readBrowserJwt(source.reader, { skipCache: true });
+  if (!refreshed || init.signal?.aborted) return first;
+  await first.body?.cancel().catch(() => undefined);
+  return fetchDirect(source.origin, path, init, refreshed);
+}
+
+function makeTraceparent(): string {
+  const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `00-${hex(16)}-${hex(8)}-01`;
 }
 
 function fetchDirect(origin: string, path: string, init: RequestInit, jwt: string): Promise<Response> {
-  const hex = (n: number) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const baseHeaders: Record<string, string> = {
+    Authorization: `Bearer ${jwt}`,
+    traceparent: makeTraceparent(),
+  };
+  if (!(typeof FormData !== "undefined" && init.body instanceof FormData)) {
+    baseHeaders["Content-Type"] = "application/json";
+  }
   return fetch(`${origin}${path}`, {
     ...init,
     signal: init.signal ?? AbortSignal.timeout(DEFAULT_PROXY_WRITE_TIMEOUT_MS),
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${jwt}`, traceparent: `00-${hex(16)}-${hex(8)}-01`, ...init.headers },
+    headers: { ...baseHeaders, ...init.headers },
+  });
+}
+
+function fetchStream(origin: string, path: string, signal: AbortSignal, jwt: string): Promise<Response> {
+  return fetch(`${origin}${path}`, {
+    method: "GET",
+    cache: "no-store",
+    signal,
+    headers: {
+      Accept: "text/event-stream",
+      Authorization: `Bearer ${jwt}`,
+      traceparent: makeTraceparent(),
+    },
   });
 }

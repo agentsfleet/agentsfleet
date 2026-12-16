@@ -1,5 +1,5 @@
 import { type TurnRow } from "@/lib/api/turns";
-import { FRAME_KIND, ROUTED_FRAME_KINDS, streamFleetTurnsUrl } from "@/lib/api/turns-types";
+import { directStreamFleetTurnsPath, FRAME_KIND, ROUTED_FRAME_KINDS, streamFleetTurnsUrl } from "@/lib/api/turns-types";
 import type { FleetFacts } from "@/lib/turns/run-summary";
 import { landFrames, onFrame, recoverGap, type LiveEntry } from "./fleet-stream-dispatch";
 import { mergeFacts } from "./fleet-stream-facts";
@@ -69,6 +69,7 @@ private adopt(workspaceId: string, fleetId: string, initial: TurnRow[]): LiveEnt
 private connect(entry: LiveEntry, fleetId: string): void {
   const connection = new ChatConnection({
     url: streamFleetTurnsUrl(entry.workspaceId, fleetId),
+    directPath: directStreamFleetTurnsPath(entry.workspaceId, fleetId),
     events: [...ROUTED_FRAME_KINDS, FRAME_KIND.ACCESS_REVOKED],
     onOpen: (recovered) => { if (recovered) recoverGap(entry, fleetId); },
     onInterrupted: () => markReplyGap(entry),

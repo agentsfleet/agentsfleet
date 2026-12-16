@@ -63,27 +63,22 @@ async fn finished_while_arming(case: &Case, finished: Observation) {
     fixture.model.finish().await.expect("model cleanup");
 }
 
-// Value: protects=a published task that settles Blocked on a head whose checks
-// are already settled arms no wait and never triggers a self-wake loop in
-// announce -> recheck; fails_when=settle arms a wait on an already-settled
-// head; seam=production publication + Blocked report over live Postgres and GitHub fixture.
+// Value: protects=a published task that settles Blocked reads zero GitHub checks,
+// arms no wait, and never triggers a self-wake loop in announce -> recheck;
+// fails_when=Blocked reads checks or arms a wait; seam=production publication
+// + Blocked report over live Postgres and GitHub fixture.
 #[tokio::test]
 async fn integration_a_blocked_publisher_with_settled_checks_arms_no_wait_and_does_not_recheck() {
-    for conclusion in ["success", "failure"] {
-        exercise(async |case| {
-            Box::pin(assert_settled_blocked_arms_nothing(case, conclusion)).await;
-        })
-        .await;
-    }
+    exercise(async |case| {
+        Box::pin(assert_settled_blocked_arms_nothing(case)).await;
+    })
+    .await;
 }
 
-async fn assert_settled_blocked_arms_nothing(case: &Case, conclusion: &str) {
+async fn assert_settled_blocked_arms_nothing(case: &Case) {
     use super::super::{publication_refusal::prepared, publication_transport::script};
     use af_wire::durable_task::{DurableTaskDisposition, DurableTaskReport};
     use afd_fleet::durable_task::DurableTaskLifecycle as _;
-
-    const OLD: &str = "0000000000000000000000000000000000000000";
-    const PUBLISHED: &str = "3333333333333333333333333333333333333333";
 
     let fixture = Decisions::create(case).await;
     let server = Server::start(vec![]).await;
@@ -97,7 +92,6 @@ async fn assert_settled_blocked_arms_nothing(case: &Case, conclusion: &str) {
         .publish_effect(case.run(), &input)
         .await
         .expect("native publication");
-    push_settled_head(&server, OLD, PUBLISHED, conclusion);
     let task = id(&version.durable_task_id);
     let report = DurableTaskReport {
         durable_task: version,
@@ -115,25 +109,93 @@ async fn assert_settled_blocked_arms_nothing(case: &Case, conclusion: &str) {
     assert_eq!(
         (continuations, cont_gen, live_waits),
         (0, 0, 0),
-        "conclusion={conclusion}: no continuation staged and no live wait armed"
+        "Blocked report stages no continuation and arms no wait"
     );
     server.finish().await;
     fixture.model.finish().await.expect("model cleanup");
 }
 
-fn push_settled_head(server: &Server, base: &str, head: &str, conclusion: &str) {
-    let repository = serde_json::json!({"id":101,"full_name":"example/linkwarden"});
-    server.push(serde_json::json!({
-        "fixture_request":{"method":"GET","path":"/repos/example/linkwarden/pulls/101"},
-        "response":{"number":101,"state":"open","merged":false,
-            "head":{"sha":head,"ref":"repair","repo":repository},
-            "base":{"sha":base,"ref":"main","repo":repository}}
-    }));
-    let runs = serde_json::json!([{"id":100,"name":"test","app":{"slug":"github-actions"},
-        "head_sha":head,"status":"completed","conclusion":conclusion}]);
-    server.push(serde_json::json!({
-        "fixture_request":{"method":"GET",
-            "path":format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
-        "response":{"total_count":1,"check_runs":runs}
-    }));
+// Value: protects=a WAIT report on a head whose checks already settled identically
+// to the recorded wait_state transitions Blocked ("wait_already_settled") instead
+// of looping Waiting -> Ready -> Waiting forever; fails_when=evidence ignores
+// snapshot.dependency or continue_ready fails to record settled checks;
+// seam=production report over live Postgres and GitHub fixture.
+#[tokio::test]
+async fn integration_repeated_wait_on_already_settled_head_blocks_without_looping() {
+    let mut recorded: Option<(Option<String>, serde_json::Value)> = None;
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = fixture.bind_goal().await;
+        let server = Server::start(vec![]).await;
+        let tasks = github_authority::tasks(&fixture, &server).await;
+        let _target = publication_refusal::prepared(case, task.clone()).await;
+        let (checkpoint, _saved) = capture(&fixture, &task).await;
+        let semantic = decision(&fixture, task.clone(), &checkpoint).await;
+        let durable_task_id = id(&semantic.durable_task.durable_task_id);
+
+        // First WAIT on a fresh settled head wakes Ready("validation_changed")
+        // and records settled checks with wait_cancelled_at stamped.
+        observe(&server, Observation::Success);
+        assert_eq!(
+            completed(case, &tasks, semantic).await,
+            DurableTaskState::Ready
+        );
+        let (continuations, generation, live_waits, _, _) = counts(case, &durable_task_id).await;
+        assert_eq!((continuations, generation, live_waits), (1, 2, 0));
+
+        let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
+        let (wait_head, wait_state, cancelled): (Option<String>, serde_json::Value, bool) =
+            sqlx::query_as(
+                "SELECT wait_head, wait_state, wait_cancelled_at IS NOT NULL \
+                 FROM fleet.tasks WHERE id = $1",
+            )
+            .bind(&durable_task_id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("recorded settled wait");
+        assert!(cancelled, "recorded settlement stamps wait_cancelled_at");
+        assert_eq!(wait_head.as_deref(), Some("0".repeat(40).as_str()));
+        recorded = Some((wait_head, wait_state));
+        server.finish().await;
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
+
+    // Second run on the SAME head with that exact recorded settled wait_state
+    // reporting WAIT again with identical checks -> blocks cleanly instead of looping Ready.
+    let (wait_head, wait_state) = recorded.expect("first run recorded settlement");
+    exercise(async |case| {
+        let fixture = Decisions::create(case).await;
+        let task = fixture.bind_goal().await;
+        let server = Server::start(vec![]).await;
+        let tasks = github_authority::tasks(&fixture, &server).await;
+        let _target = publication_refusal::prepared(case, task.clone()).await;
+        let (checkpoint, _saved) = capture(&fixture, &task).await;
+        let semantic = decision(&fixture, task.clone(), &checkpoint).await;
+        let durable_task_id = id(&semantic.durable_task.durable_task_id);
+
+        let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
+        sqlx::query(
+            "UPDATE fleet.tasks \
+             SET wait_head = $2, wait_state = $3, wait_cancelled_at = now() \
+             WHERE id = $1",
+        )
+        .bind(&durable_task_id)
+        .bind(&wait_head)
+        .bind(&wait_state)
+        .execute(&mut *conn)
+        .await
+        .expect("seed recorded settled checks");
+
+        observe(&server, Observation::Success);
+        assert_eq!(
+            completed(case, &tasks, semantic).await,
+            DurableTaskState::Blocked
+        );
+        let (cont2, _, live_waits2, _, _) = counts(case, &durable_task_id).await;
+        assert_eq!((cont2, live_waits2), (0, 0));
+        server.finish().await;
+        fixture.model.finish().await.expect("model cleanup");
+    })
+    .await;
 }

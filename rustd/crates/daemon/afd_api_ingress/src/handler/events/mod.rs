@@ -63,6 +63,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State, rejection::QueryRejection};
 use axum::response::{IntoResponse as _, Response};
 use http::{HeaderMap, StatusCode};
+use tracing::Instrument as _;
 
 use crate::handler::mention::{self, Outcome, Parsed};
 use crate::handler::{Refusal, webhook};
@@ -229,8 +230,13 @@ pub(crate) async fn receive<D: IngressPlane>(
     match ingress.producer {
         EventProducer::Mention => {
             // Nothing above this line has read the body as anything but bytes.
+            let provider_id = provider.id();
             let proven =
                 webhook::verified_connector_events(&services, provider, scheme, &headers, body)
+                    .instrument(tracing::info_span!(
+                        "connector.webhook.verify",
+                        provider = provider_id
+                    ))
                     .await?;
             mentioned(&*services, provider, &ingress, &proven.body).await
         }

@@ -1,7 +1,5 @@
 //! Typed domain model for `loops.timers` rows and dispatcher claims.
 
-use std::time::Duration;
-
 use af_core::id::Uuid7;
 use af_core::timer::{cancel_condition, timer_type};
 use af_observability::metrics::label::scheduler::TimerType as MetricTimerType;
@@ -64,19 +62,6 @@ impl TimerType {
             Self::ExpiryReaper => MetricTimerType::ExpiryReaper,
             Self::ApprovalSweep => MetricTimerType::ApprovalSweep,
             Self::HeadRefreshRetry => MetricTimerType::HeadRefreshRetry,
-        }
-    }
-
-    /// Periodic recheck interval for recurring task timers; `None` for one-shot and on-demand types.
-    #[must_use]
-    pub const fn system_recheck_interval(self) -> Option<Duration> {
-        match self {
-            Self::WaitRecheck => Some(Duration::from_secs(30)),
-            Self::OneShot
-            | Self::Cron
-            | Self::ExpiryReaper
-            | Self::ApprovalSweep
-            | Self::HeadRefreshRetry => None,
         }
     }
 

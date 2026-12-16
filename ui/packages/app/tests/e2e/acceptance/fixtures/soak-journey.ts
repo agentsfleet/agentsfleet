@@ -70,6 +70,7 @@ export class SoakJourney {
         if (turn > 0) await this.page.goto(workspaceHref(this.workspace, `fleets/${this.fleetId}`));
         await this.runtime!.converse(step.count, index, this.name, turn);
       } else if (step.kind === SOAK_KIND.reopen) await this.reopen();
+      else if (step.kind === SOAK_KIND.recall) await this.recall(step.rule, turn);
       else await this.pin(step.rule, turn);
     }
     await this.checkpoint(SOAK_STEPS.length, 0);
@@ -104,6 +105,14 @@ export class SoakJourney {
     }
     this.pins = rule + 1;
     await this.runtime!.assertPinned(PINNED_RULES.slice(0, this.pins));
+  }
+
+  /** One semantic recall turn; a resumed run past it does not ask twice. */
+  private async recall(rule: number, from: number): Promise<void> {
+    if (from === 0) {
+      await this.runtime!.recall(PINNED_RULES[rule]!);
+      await this.checkpoint(this.step, 1);
+    }
   }
 
   private async reopen(): Promise<void> {

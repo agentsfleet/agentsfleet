@@ -35,8 +35,6 @@ pub use super::claim_completion::{mark_cancelled_race, mark_fired_before_wake, n
 /// overwrite newer progress or rewind `fired_count` after hold expiry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClaimCompletion {
-    /// Already finalized during the claim transaction (periodic system timers).
-    AlreadyFinalized,
     /// Mark terminally fired once handler admission succeeds if the claim hold still matches.
     StampFired { claimed_fire_at: jiff::Timestamp },
     /// Advance `fire_at` and `fired_count` once handler admission succeeds if the claim hold still matches.
@@ -47,13 +45,12 @@ pub(super) enum ClaimCompletion {
 }
 
 impl ClaimCompletion {
-    pub(super) const fn claimed_fire_at(self) -> Option<jiff::Timestamp> {
+    pub(super) const fn claimed_fire_at(self) -> jiff::Timestamp {
         match self {
-            Self::AlreadyFinalized => None,
             Self::StampFired { claimed_fire_at }
             | Self::Reschedule {
                 claimed_fire_at, ..
-            } => Some(claimed_fire_at),
+            } => claimed_fire_at,
         }
     }
 }
@@ -168,7 +165,6 @@ async fn claim_or_advance(
     max_iterations: Option<u32>,
     claimed_at: jiff::Timestamp,
 ) -> Result<(bool, ClaimCompletion)> {
-    let next_count_i32 = i32::try_from(next_count).unwrap_or(i32::MAX);
     let hold_until = claimed_at
         .checked_add(
             SignedDuration::try_from(DISPATCH_CLAIM_HOLD).unwrap_or(SignedDuration::from_secs(30)),
@@ -177,6 +173,7 @@ async fn claim_or_advance(
 
     match timer_type {
         TimerType::OneShot
+        | TimerType::WaitRecheck
         | TimerType::ExpiryReaper
         | TimerType::ApprovalSweep
         | TimerType::HeadRefreshRetry => {
@@ -194,16 +191,6 @@ async fn claim_or_advance(
                     }
                 });
             Ok((exhausted, completion))
-        }
-        TimerType::WaitRecheck => {
-            let interval = TimerType::WaitRecheck
-                .system_recheck_interval()
-                .unwrap_or(Duration::from_secs(30));
-            let signed =
-                SignedDuration::try_from(interval).unwrap_or(SignedDuration::from_secs(30));
-            let next_at = claimed_at.checked_add(signed).unwrap_or(claimed_at);
-            reschedule(tx, row, next_at, next_count_i32).await?;
-            Ok((false, ClaimCompletion::AlreadyFinalized))
         }
     }
 }

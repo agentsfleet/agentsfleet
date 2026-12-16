@@ -4,18 +4,19 @@
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use tracing::Instrument as _;
 
 use super::HybridConfig;
 use crate::backend::{BackendError, ScrubbedTurn};
 
 #[path = "openai_errors.rs"]
 mod errors;
+use self::errors::post_json;
 #[cfg(test)]
 pub(super) use self::errors::{
     MAX_ERROR_BODY_BYTES, classify_status_with_code, extract_provider_code,
 };
-use self::errors::{classify_status_with_code as classify_http_error, read_provider_code};
 
 /// Expected embedding vector width matching `memory.entries.embedding public.vector(1536)`.
 pub(super) const EMBEDDING_DIM: usize = 1536;
@@ -108,10 +109,27 @@ struct RawActions {
 #[derive(Deserialize)]
 struct RawAction {
     op: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_optional_index")]
     id: Option<usize>,
     #[serde(default)]
     text: Option<String>,
+}
+
+/// Accepts integer or stringified non-negative integer `id` values from JSON-mode
+/// models (`0` or `"0"`) while ignoring malformed/negative indices instead of
+/// failing the entire reconciliation batch.
+fn deserialize_optional_index<'de, D>(deserializer: D) -> Result<Option<usize>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let Some(value) = Option::<serde_json::Value>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    Ok(match value {
+        serde_json::Value::Number(num) => num.as_u64().and_then(|v| usize::try_from(v).ok()),
+        serde_json::Value::String(text) => text.trim().parse::<usize>().ok(),
+        _ => None,
+    })
 }
 
 /// Computes embeddings for `inputs` in one HTTP call, ordered to match `inputs`.
@@ -130,7 +148,10 @@ pub(super) async fn embed_batch(
         model: &config.embed_model,
         input: inputs,
     };
-    let parsed: EmbedResponse = post_json(client, api_key, &url, &body, timeout).await?;
+    let batch_size = inputs.len();
+    let parsed: EmbedResponse = post_json(client, api_key, &url, &body, timeout)
+        .instrument(tracing::info_span!("memory.embed", batch_size))
+        .await?;
     let mut ordered = vec![None; inputs.len()];
     for item in parsed.data {
         if let Some(slot) = ordered.get_mut(item.index) {
@@ -186,7 +207,10 @@ pub(super) async fn reconcile_facts(
             },
         ],
     };
-    let parsed: ChatResponse = post_json(client, api_key, &url, &body, timeout).await?;
+    let existing_count = existing.len();
+    let parsed: ChatResponse = post_json(client, api_key, &url, &body, timeout)
+        .instrument(tracing::info_span!("memory.reconcile", existing_count))
+        .await?;
     let raw_content = parsed
         .choices
         .into_iter()
@@ -277,35 +301,4 @@ pub(super) fn format_vector(values: &[f32]) -> Result<String, BackendError> {
 
 fn endpoint(base_url: &str, path: &str) -> String {
     format!("{}{path}", base_url.trim_end_matches('/'))
-}
-
-async fn post_json<Req, Resp>(
-    client: &reqwest::Client,
-    api_key: &SecretString,
-    url: &str,
-    body: &Req,
-    timeout: Duration,
-) -> Result<Resp, BackendError>
-where
-    Req: Serialize + Sync + ?Sized,
-    Resp: for<'de> Deserialize<'de>,
-{
-    let request = client
-        .post(url)
-        .bearer_auth(api_key.expose())
-        .json(body)
-        .send();
-    let response = tokio::time::timeout(timeout, request)
-        .await
-        .map_err(|_elapsed| BackendError::Timeout)?
-        .map_err(|err| BackendError::Unavailable(err.to_string()))?;
-    let status = response.status();
-    if !status.is_success() {
-        let provider_code = read_provider_code(response, timeout).await;
-        return Err(classify_http_error(status, provider_code));
-    }
-    tokio::time::timeout(timeout, response.json::<Resp>())
-        .await
-        .map_err(|_elapsed| BackendError::Timeout)?
-        .map_err(|err| BackendError::BadResponse(err.to_string()))
 }

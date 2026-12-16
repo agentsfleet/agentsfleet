@@ -77,6 +77,14 @@ export const ROUTED_FRAME_KINDS: readonly FrameKind[] = Object.values(FRAME_KIND
   (kind) => kind !== FRAME_KIND.ACCESS_REVOKED,
 );
 
+// Direct daemon path for browser CORS SSE streaming (`agentsfleetd` `/v1/...`).
+export function directStreamFleetTurnsPath(workspaceId: string, fleetId: string): string {
+  return (
+    `/v1/workspaces/${encodeURIComponent(workspaceId)}` +
+    `/fleets/${encodeURIComponent(fleetId)}/turns/stream`
+  );
+}
+
 // Same-origin URL for the SSE stream. The path is intercepted by the
 // Next Route Handler at app/live/.../turns/stream/route.ts which
 // injects the api-audience Bearer token server-side.

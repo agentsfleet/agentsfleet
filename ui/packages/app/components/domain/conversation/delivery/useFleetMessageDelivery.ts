@@ -15,6 +15,7 @@ import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { mintOperationId } from "@/lib/streaming/operation-id";
 import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
+import { reconcileRecentFleet } from "@/lib/api/use-recent-page";
 import { workspacePath } from "@/lib/workspace-routes";
 import { ERROR_CODE } from "@/lib/errors";
 
@@ -293,6 +294,7 @@ function useAcknowledgement({ workspaceId, fleetId, reconcileOptimistic, discard
       releaseRoute(workspaceId, operationId);
       // Before the reconcile, which lets this send's held frames land.
       sendMarks.mark(SEND_MARK.ACCEPTED, operationId, accepted.turn_id);
+      reconcileRecentFleet(workspaceId, target);
       if (target !== fleetId) {
         discardOptimistic(tempId);
         openFleet(target);
