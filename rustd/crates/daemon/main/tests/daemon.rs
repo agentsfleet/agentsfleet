@@ -11,7 +11,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use agentsfleetd::daemon::{Daemon, StopCause};
 use agentsfleetd::inventory::{
     ANALYTICS_FLUSH, BACKGROUND_TASKS, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE,
-    CONNECTOR_WEBHOOK_DRAIN, MEMORY_INGEST, OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
+    CONNECTOR_WEBHOOK_DRAIN, CONNECTOR_WEBHOOK_REFRESH, MEMORY_INGEST, OTLP_EXPORT,
+    OUTBOUND_WORKER, TIMER_DISPATCHER,
 };
 use agentsfleetd::supervisor::Supervisor;
 
@@ -158,6 +159,7 @@ fn test_the_daemon_supervises_what_it_claims() {
         &[
             BUS_SHUTDOWN,
             OUTBOUND_WORKER,
+            CONNECTOR_WEBHOOK_REFRESH,
             TIMER_DISPATCHER,
             CHECKPOINT_MAINTENANCE,
             MEMORY_INGEST,

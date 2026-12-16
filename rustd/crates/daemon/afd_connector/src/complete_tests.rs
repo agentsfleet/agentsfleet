@@ -116,7 +116,6 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
         org_id: "42".into(),
         access_token: SecretString::new("tok".into()),
         webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
-        secret: SecretString::new("sec".into()),
     };
     unreachable_connectors(origin)
         .finish_pending_webhook(&workspace, &registrar)
@@ -135,31 +134,43 @@ async fn pending_webhook_persist_failure_is_logged_without_panicking() {
 
 #[cfg(feature = "test-util")]
 #[tokio::test]
-async fn zoho_orphan_webhook_cleanup_emits_uncleaned_warning() {
-    use af_core::test_util::trace::Capture;
+async fn zoho_orphan_webhook_cleanup_calls_delete_endpoint()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use af_crypto::secret::SecretString;
+    use axum::{Router, http::StatusCode, routing::delete};
 
     use crate::WebhookRegistrar as _;
 
-    let capture = Capture::install();
+    let deleted = Arc::new(AtomicBool::new(false));
+    let seen = Arc::clone(&deleted);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    let app = Router::new().route(
+        "/api/v1/webhooks/zoho-hook-99",
+        delete(move || {
+            let seen = Arc::clone(&seen);
+            async move {
+                seen.store(true, Ordering::SeqCst);
+                StatusCode::NO_CONTENT
+            }
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await });
+
     let registrar = crate::webhook_registrar::ZohoWebhookRegistrar {
         desk_base: "https://desk.zoho.example".into(),
         org_id: "42".into(),
         access_token: SecretString::new("tok".into()),
         webhook_url: "https://api.example/v1/connectors/zoho/events".into(),
-        secret: SecretString::new("sec".into()),
     };
-    let connectors = unreachable_connectors("http://127.0.0.1:1".into());
+    let connectors = unreachable_connectors(origin.clone());
     registrar
-        .unregister(
-            &connectors.client,
-            Some("http://127.0.0.1:1"),
-            "zoho-hook-99",
-        )
+        .unregister(&connectors.client, Some(&origin), "zoho-hook-99")
         .await;
-    let events = capture.events();
-    let logged = events
-        .iter()
-        .find(|ev| ev.field("event") == Some("connector_webhook_orphan_uncleaned"));
-    assert_eq!(logged.and_then(|ev| ev.field("provider")), Some("zoho"));
+    server.abort();
+    assert!(deleted.load(Ordering::SeqCst));
+    Ok(())
 }

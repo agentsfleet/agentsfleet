@@ -26,6 +26,12 @@ impl SigningKey {
     pub fn kid(&self) -> &str {
         &self.kid
     }
+
+    /// Prepared verification key decoded from the published JWK.
+    #[must_use]
+    pub const fn decoding_key(&self) -> &jsonwebtoken::DecodingKey {
+        &self.decoding_key
+    }
 }
 
 /// A key set as published, parsed down to what this daemon can use.

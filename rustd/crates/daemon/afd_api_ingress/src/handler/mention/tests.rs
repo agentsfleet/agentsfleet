@@ -113,7 +113,7 @@ fn non_human_mentions_are_dropped() {
         ),
         (
             "a bot direct message",
-            r#"{"type":"message","user":"U01","bot_id":"B01","text":"hi","ts":"1","channel":"D0123456789","channel_type":"im"}"#,
+            r#"{"type":"message","user":"U01","subtype":"bot_message","bot_id":"B01","text":"hi","ts":"1","channel":"D0123456789","channel_type":"im"}"#,
             REASON_BOT_MESSAGE,
         ),
         (

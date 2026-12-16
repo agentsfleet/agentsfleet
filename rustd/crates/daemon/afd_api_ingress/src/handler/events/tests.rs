@@ -108,7 +108,8 @@ fn test_a_provider_with_no_handshake_echoes_nothing() {
     let silent = EventIngress {
         handshake: Handshake::None,
         producer: EventProducer::Mention,
-        lifecycle: afd_connector::WebhookLifecycle::PlatformStatic,
+        validation_get: false,
+        refresh_after_secs: None,
     };
     let body = envelope(r#"{"type":"url_verification","challenge":"3eZbrw1a"}"#);
 
@@ -134,7 +135,8 @@ fn test_the_decision_reads_whatever_fields_the_descriptor_names() {
             echo_field: "nonce",
         }),
         producer: EventProducer::Mention,
-        lifecycle: afd_connector::WebhookLifecycle::PlatformStatic,
+        validation_get: false,
+        refresh_after_secs: None,
     };
 
     let its_own = envelope(r#"{"kind":"verify_endpoint","nonce":"abc123"}"#);

@@ -1,9 +1,11 @@
 //! Malformed vendor bodies and callback URL edge cases for webhook registration.
 #![cfg(feature = "test-util")]
 
-use af_crypto::secret::SecretString;
 use afd_connector::Provider;
-use afd_connector::webhook_reg::{events_url, register_jira};
+use afd_connector::webhook_reg::{
+    events_url, refresh_jira, register_jira, register_zoho, resolve_zoho_org_id, unregister_jira,
+    unregister_zoho,
+};
 
 const CALLBACK: &str = "https://app.example.com/events";
 
@@ -36,15 +38,14 @@ async fn registrations_return_none_on_malformed_or_truncated_vendor_bodies()
         reason = "fixture requests go only to the loopback fault server"
     )]
     let client = reqwest::Client::builder().no_proxy().build()?;
-    let signing = SecretString::new("signing".to_owned());
     let pinned = Some(origin.as_str());
     assert!(
-        register_jira(&client, pinned, "bad-json", "token", CALLBACK, &signing)
+        register_jira(&client, pinned, "bad-json", "token", CALLBACK)
             .await
             .is_none()
     );
     assert!(
-        register_jira(&client, pinned, "truncated", "token", CALLBACK, &signing)
+        register_jira(&client, pinned, "truncated", "token", CALLBACK)
             .await
             .is_none()
     );
@@ -85,4 +86,56 @@ fn events_url_formats_encodes_and_rejects_invalid_bases() {
         events_url("mailto:ops@example.com", Provider::Jira, None),
         None
     );
+}
+
+#[tokio::test]
+async fn registrations_return_none_when_vendor_is_unreachable()
+-> Result<(), Box<dyn std::error::Error>> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "fixture requests go only to an unbound loopback port"
+    )]
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let api = "https://desk.zoho.example";
+    assert!(
+        register_jira(
+            &client,
+            Some("http://127.0.0.1:1"),
+            "cloud",
+            "token",
+            CALLBACK
+        )
+        .await
+        .is_none()
+    );
+    assert!(!refresh_jira(&client, Some("http://127.0.0.1:1"), "cloud", "token", "17").await);
+    assert!(!refresh_jira(&client, Some("not a url"), "cloud", "token", "17").await);
+    unregister_jira(&client, Some("not a url"), "cloud", "token", "17").await;
+    unregister_zoho(&client, Some("not a url"), api, "42", "token", "17").await;
+    assert!(
+        resolve_zoho_org_id(&client, Some("http://127.0.0.1:1"), api, "token")
+            .await
+            .is_none()
+    );
+    assert!(
+        register_zoho(
+            &client,
+            Some("http://127.0.0.1:1"),
+            api,
+            "42",
+            "token",
+            CALLBACK
+        )
+        .await
+        .is_none()
+    );
+    assert_eq!(
+        afd_connector::webhook_reg::webhook_secret_key(Provider::Jira),
+        Some("jira-webhook-secret")
+    );
+    assert_eq!(
+        afd_connector::webhook_reg::webhook_secret_key(Provider::Zoho),
+        None
+    );
+    Ok(())
 }

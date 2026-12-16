@@ -21,8 +21,8 @@ impl Exchanger for ExchangeAnswer {
     }
 }
 
-async fn workspace_source() -> Result<(Uuid7, BrokerTokens, OwnedRows), Box<dyn std::error::Error>>
-{
+pub(super) async fn workspace_source()
+-> Result<(Uuid7, BrokerTokens, OwnedRows), Box<dyn std::error::Error>> {
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
     let (tenant, workspace) = (mint_id(), mint_id());
@@ -48,7 +48,7 @@ async fn workspace_source() -> Result<(Uuid7, BrokerTokens, OwnedRows), Box<dyn 
     Ok((workspace, source, cleanup))
 }
 
-fn broker(answer: Outcome) -> Arc<Broker> {
+pub(super) fn broker(answer: Outcome) -> Arc<Broker> {
     Arc::new(Broker::new(
         Arc::new(Registry::default()),
         Arc::new(ExchangeAnswer(answer)),

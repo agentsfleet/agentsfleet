@@ -63,6 +63,8 @@ jiff-sqlx.workspace = true
 # One deadline across every page of a Slack thread read, rather than one per
 # request that a many-page thread could multiply.
 tokio.workspace = true
+# Regional webhook JWKS cache (Zoho Desk RS256 public keys) with bounded TTL.
+moka.workspace = true
 # Tracks best-effort background webhook registrations so daemon shutdown drains them.
 tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true

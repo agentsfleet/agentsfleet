@@ -103,6 +103,18 @@ pub mod testing {
             Self(RsaKeyPair::from_der(der).expect("a PKCS#1 RSA private key"))
         }
 
+        /// Generates an ephemeral 2048-bit RSA test signing key pair.
+        ///
+        /// # Panics
+        /// When AWS-LC cannot generate an RSA-2048 key pair.
+        #[must_use]
+        pub fn generate() -> Self {
+            Self(
+                RsaKeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa2048)
+                    .expect("ephemeral 2048-bit RSA test key pair"),
+            )
+        }
+
         /// The public modulus and exponent, big-endian, as a JSON Web Key's
         /// `n` and `e` carry them.
         #[must_use]

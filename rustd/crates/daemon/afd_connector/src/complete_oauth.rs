@@ -1,6 +1,6 @@
 //! Provider-specific OAuth completion helpers for Jira, Zoho, and Linear:
 //! site/organization discovery plus best-effort post-persist webhook
-//! registration and per-workspace signing secret creation.
+//! registration.
 
 use af_core::credential::FIELD_ACCOUNTS_BASE;
 use af_core::json::non_empty_str;
@@ -18,8 +18,7 @@ use crate::{jira, webhook_reg, zoho};
 const WIRE_API_DOMAIN: &str = "api_domain";
 
 impl Connectors {
-    /// Jira's grant, with site resolved and signing secret sealed before
-    /// webhook registration.
+    /// Jira's grant, with site resolved and dynamic webhook queued post-persist.
     pub(super) async fn read_jira(
         &self,
         body: &Value,
@@ -30,13 +29,7 @@ impl Connectors {
             non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
         let site =
             jira::resolve(&self.client, self.exchange.pinned_endpoint(), access_token).await?;
-        let secret = webhook_reg::generate_secret(&self.entropy)?;
 
-        let mut extras = Map::new();
-        extras.insert(
-            webhook_reg::HANDLE_WEBHOOK_SECRET.into(),
-            secret.expose().into(),
-        );
         let mut metadata = Map::new();
         metadata.insert(parse::HANDLE_LABEL.into(), site.name.into());
         metadata.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
@@ -48,11 +41,10 @@ impl Connectors {
                         cloud_id: site.cloud_id.clone(),
                         access_token: SecretString::new(access_token.to_owned()),
                         webhook_url,
-                        secret,
                     }) as Box<dyn WebhookRegistrar>
                 },
             );
-        let mut grant = parse::refresh_triple(Provider::Jira, body, None, connected_at, extras)
+        let mut grant = parse::refresh_triple(Provider::Jira, body, None, connected_at, Map::new())
             .ok_or_else(error::exchange_unreadable)?;
         grant.install = Some(Install {
             external_account_id: site.cloud_id,
@@ -82,14 +74,9 @@ impl Connectors {
             access_token,
         )
         .await;
-        let secret = webhook_reg::generate_secret(&self.entropy)?;
 
         let mut extras = Map::new();
         extras.insert(FIELD_ACCOUNTS_BASE.into(), base.into());
-        extras.insert(
-            webhook_reg::HANDLE_WEBHOOK_SECRET.into(),
-            secret.expose().into(),
-        );
         let pending: Option<Box<dyn WebhookRegistrar>> = org_id
             .as_deref()
             .zip(webhook_reg::events_url(
@@ -103,7 +90,6 @@ impl Connectors {
                     org_id: org.to_owned(),
                     access_token: SecretString::new(access_token.to_owned()),
                     webhook_url,
-                    secret,
                 }) as Box<dyn WebhookRegistrar>
             });
         let label = non_empty_str(body, WIRE_API_DOMAIN).unwrap_or(base);

@@ -74,8 +74,12 @@ use super::provider_of;
 use afd_api_wire::ingress::{EchoAnswer, EventsAnswer};
 
 mod inbound;
+mod validate;
 
 pub(crate) use self::inbound::{REASON_SELF_LOOP, contains_self_marker, log_self_loop};
+#[cfg(feature = "openapi")]
+pub(crate) use self::validate::__path_validate;
+pub(crate) use self::validate::validate;
 
 /// The scoped event a dropped delivery is logged under.
 const EVENT_DROPPED: &str = "connector_events_dropped";

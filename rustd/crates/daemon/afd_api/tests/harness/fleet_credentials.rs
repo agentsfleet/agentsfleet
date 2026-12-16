@@ -8,6 +8,12 @@ impl Fleet {
         self
     }
 
+    #[cfg(feature = "test-util")]
+    pub(crate) fn with_connector_endpoint(mut self, endpoint: String) -> Self {
+        self.connectors = self.connectors.pointed_at(endpoint);
+        self
+    }
+
     /// An instance that configured a platform admin workspace.
     ///
     /// `None` is the default and it is a real deployment state rather than an

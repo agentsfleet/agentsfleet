@@ -157,19 +157,13 @@ async fn the_landed_webhook_key_takes_precedence_over_the_workspace_fallback() {
         .expect("read fallback")
         .expect("fallback key");
     assert_eq!(fallback.expose(), b"fallback");
-    round
-        .seal_into(
-            workspace,
-            provider.grant_key(),
-            br#"{"integration":"jira","webhook_signing_secret":"registered"}"#,
-        )
-        .await;
-    let registered = grants
-        .workspace_webhook_secret(workspace, provider)
-        .await
-        .expect("read grant")
-        .expect("registered key");
-    assert_eq!(registered.expose(), b"registered");
+    assert!(
+        grants
+            .workspace_webhook_secret(workspace, Provider::Zoho)
+            .await
+            .expect("zoho uses JWKS not shared secret")
+            .is_none()
+    );
     assert!(
         grants
             .workspace_webhook_secret(workspace, Provider::NotionMcp)
