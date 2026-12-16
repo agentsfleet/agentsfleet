@@ -1,13 +1,13 @@
 name: deploy-dev / fly
 
 # Called by deploy-dev.yml after build. Stages vault secrets onto the Fly app,
-# deploys agentsfleetd-dev using the selected candidate's immutable digest.
+# deploys agentsfleetd-dev using the selected release's immutable digest.
 
 on:
   workflow_call:
     inputs:
       image:
-        description: Verified candidate image by digest.
+        description: Verified release image by digest.
         type: string
         required: true
     outputs:
@@ -140,12 +140,12 @@ jobs:
 
       - name: Validate the selected immutable image
         env:
-          CANDIDATE_IMAGE: ${{ inputs.image }}
-        run: '[[ "$CANDIDATE_IMAGE" =~ ^ghcr\.io/agentsfleet/agentsfleetd@sha256:[0-9a-f]{64}$ ]]'
+          RELEASE_IMAGE: ${{ inputs.image }}
+        run: '[[ "$RELEASE_IMAGE" =~ ^ghcr\.io/agentsfleet/agentsfleetd@sha256:[0-9a-f]{64}$ ]]'
 
       - name: Deploy agentsfleetd-dev
         run: |
-          IMAGE="$CANDIDATE_IMAGE"
+          IMAGE="$RELEASE_IMAGE"
           echo "Deploying immutable image: $IMAGE"
           if ! python3 scripts/deploy_fly.py --app "${{ vars.FLY_APP_DEV }}" --image "$IMAGE" --config deploy/fly/agentsfleetd-dev/fly.toml --wait-timeout 120; then
             APP="${{ vars.FLY_APP_DEV }}"
@@ -158,7 +158,7 @@ jobs:
             exit 1
           fi
         env:
-          CANDIDATE_IMAGE: ${{ inputs.image }}
+          RELEASE_IMAGE: ${{ inputs.image }}
           FLY_API_TOKEN: ${{ env.FLY_API_TOKEN }}
 
       # always(): the point of this notification is the deploy that failed.

@@ -77,7 +77,7 @@ fn reach(workspace: &Workspace, root: &str) -> BTreeSet<String> {
 }
 
 /// Every guest crate that `agentsfleet_runner` links
-/// when built with no feature of its own, as the release candidate builds it
+/// when built with no feature of its own, as the release build compiles it
 /// (`--no-default-features`), each named with the first path that reaches it.
 pub(crate) fn release_runner_guests(workspace: &Workspace) -> Vec<String> {
     release_reach(workspace, RUNNER_BINARY)
@@ -190,7 +190,7 @@ fn expand(
     (optional_on, forwarded)
 }
 
-/// Each `cargo build` line of a release candidate recipe that builds with the
+/// Each `cargo build` line of a release build recipe that builds with the
 /// package's default features: a release binary links only what its
 /// manifest names unconditionally.
 pub(crate) fn defaulted_builds(recipe: &str) -> Vec<String> {

@@ -2,7 +2,7 @@
 #
 # The binary must be pre-built before docker build. It is static, so this image
 # compiles nothing and carries no toolchain:
-#   CI:    the binaries jobs produce dist/agentsfleetd-rs-linux-{amd64,arm64}
+#   CI:    the binaries jobs produce dist/agentsfleetd-linux-{amd64,arm64}
 #   Local: cargo build --profile dist --target x86_64-unknown-linux-musl
 #
 # WHY DISTROLESS.
@@ -36,7 +36,7 @@ LABEL org.opencontainers.image.title="agentsfleet agentsfleetd" \
       org.opencontainers.image.documentation="https://docs.agentsfleet.net" \
       org.opencontainers.image.source="https://github.com/agentsfleet/agentsfleet"
 
-COPY --chmod=0555 dist/agentsfleetd-rs-linux-${TARGETARCH} /usr/local/bin/agentsfleetd
+COPY --chmod=0555 dist/agentsfleetd-linux-${TARGETARCH} /usr/local/bin/agentsfleetd
 
 # Public deployment settings travel with the same immutable image as their loader.
 # No --chmod here: BuildKit applies it to the directories COPY creates too, and

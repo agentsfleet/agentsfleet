@@ -2,7 +2,6 @@
 type: how-to
 audience: operator
 verified: 2026-11-08
-product_version: 0.75.0
 executable: false
 ---
 
@@ -34,7 +33,7 @@ The `main` tree has a successful `test.yml` run; `deploy-dev.yml` promotes its b
 ## Verify it works
 
 - `check-credentials`, `build / promote`, `fly / deploy-fly`, `dashboard / dashboard` and `verify / verify` pass.
-- `metal / deploy-metal` and `qualify-candidate` skip because `DEV_RUNNER_READY` is `false`.
+- `metal / deploy-metal` and `qualify-release` skip because `DEV_RUNNER_READY` is `false`.
 - `acceptance / qa`, `acceptance-e2e` and `acceptance-cli` still run; record their results. Full acceptance is required at step 05.
 - `https://api-dev.agentsfleet.net/readyz` succeeds through the tunnel, and Fly's private `/readyz` check passes.
 - `https://app-dev.agentsfleet.net` resolves to the development Vercel deployment.

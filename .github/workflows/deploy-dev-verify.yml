@@ -8,11 +8,11 @@ on:
   workflow_call:
     inputs:
       build-commit:
-        description: Original compiled candidate revision expected from healthz.
+        description: Original compiled release revision expected from healthz.
         type: string
         required: true
       version:
-        description: Candidate version expected from healthz.
+        description: Release version expected from healthz.
         type: string
         required: true
 
@@ -96,7 +96,7 @@ jobs:
         env:
           FLY_API_TOKEN: ${{ env.FLY_API_TOKEN }}
 
-      - name: Wait for the selected candidate to go green
+      - name: Wait for the selected release to go green
         env:
           EXPECTED_COMMIT: ${{ inputs.build-commit }}
           EXPECTED_VERSION: ${{ inputs.version }}
@@ -121,7 +121,7 @@ jobs:
             sleep 10
           done
           if [ "${MATCHED:-false}" != true ]; then
-            echo "✗ /healthz did not return the expected candidate after 180s (last status=$STATUS)"
+            echo "✗ /healthz did not return the expected release after 180s (last status=$STATUS)"
             exit 1
           fi
 

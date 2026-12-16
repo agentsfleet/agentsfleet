@@ -3,7 +3,7 @@ description: Match the pinned Firecracker release and guest kernel against curre
 inputs:
   output-dir:
     description: Directory containing the guest set and its record.
-    default: dist/candidate/toolbox
+    default: dist/release/toolbox
   report:
     description: Optional destination for a fresh promotion report; preserves the PR report.
     default: ''

@@ -2,7 +2,6 @@
 type: how-to
 audience: operator
 verified: 2026-11-08
-product_version: 0.75.0
 executable: false
 ---
 
@@ -49,15 +48,15 @@ gh run watch "$run_id" --repo agentsfleet/agentsfleet --exit-status
 | Job | Proves |
 |---|---|
 | `check-credentials` | Development deployment inputs exist |
-| `build / promote` | The `test.yml` candidate for this tree verified; toolbox and guest set scanned and signed; image published |
+| `build / promote` | The successful `test.yml` run's release files for this tree downloaded; toolbox and guest set scanned and signed; image published |
 | `fly / deploy-fly` | OTLP collector, NATS cluster and API deployed |
 | `metal / deploy-metal` | Runner and guest set deployed, and the host gate passed; runs only when `DEV_RUNNER_READY == 'true'` |
-| `dashboard / dashboard` | Candidate command-line and dashboard builds made; prebuilt dashboard deployed; acceptance needs it |
+| `dashboard / dashboard` | Release command-line and dashboard builds made; prebuilt dashboard deployed; acceptance needs it |
 | `verify / verify` | Tunnel running; public `/healthz` and `/readyz` pass |
 | `acceptance / qa` | Dashboard smoke passed |
 | `acceptance / acceptance-e2e` | `make acceptance-e2e ACCEPTANCE_SCOPE=post-deploy`: prerequisites and one real fleet |
 | `acceptance / acceptance-cli` | `make acceptance-cli`: the command-line client built from this commit, against `api-dev` |
-| `qualify-candidate` | Every gate, runner included, succeeded; uploads `development-candidate-<TREE>`, which `release.yml` requires |
+| `qualify-release` | Every gate, runner included, succeeded; uploads `release-dev-<TREE>`, which `release.yml` requires |
 
 Record the workflow URL, commit, every job result and any intended `deploy-metal` skip.
 Any other skipped job is a failure.
@@ -85,7 +84,7 @@ gh workflow run acceptance-ten-fleets.yml --ref main --repo agentsfleet/agentsfl
 The command returns once GitHub queues the run.
 Read the verdict and evidence in that run's `acceptance-ten-fleets-results` download.
 
-## Deploy an unmerged development candidate
+## Deploy an unmerged development build
 
 Use this only when a development demonstration needs an unmerged runtime fix.
 

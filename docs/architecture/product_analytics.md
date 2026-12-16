@@ -2,7 +2,6 @@
 type: explanation
 audience: contributor
 verified: 2026-12-14
-product_version: 0.90.0
 executable: false
 ---
 

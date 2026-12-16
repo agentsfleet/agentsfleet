@@ -461,8 +461,8 @@ follows is the repo-workflow half that page does not carry.
   kernel job does on every pull request.
 
 - `make test-integration` skips those suites by name and keeps every
-  test that needs no runner. The release candidate builds every binary with
-  `--no-default-features` (`scripts/build-candidate.sh`), and `af_e2e`'s
+  test that needs no runner. The release build compiles every binary with
+  `--no-default-features` (`scripts/build-release.sh`), and `af_e2e`'s
   layer test holds the shipped runner to linking no guest crate.
 
 ## Runner kernel lane on Debian 13
@@ -481,12 +481,12 @@ The host also needs:
 
 The guest set is built in two steps on a Linux host. `make guest-pinned` fetches Firecracker and its jailer and builds the guest kernel. It takes minutes, so keep its directory.
 
-`make guest-set` then packs the initramfs around the static guest agent, `agentsfleet-guest`. It reads the agent from `GUEST_BINARY` (default `dist/candidate/bin/agentsfleet-guest-linux-amd64`), and the agent must report this checkout's `VERSION`. Build that binary as the release candidate does:
+`make guest-set` then packs the initramfs around the static guest agent, `agentsfleet-guest`. It reads the agent from `GUEST_BINARY` (default `dist/release/bin/agentsfleet-guest-linux-amd64`), and the agent must report this checkout's `VERSION`. Build that binary as the release candidate does:
 
 ```bash
-make candidate-native-linux CANDIDATE_PACKAGE=afg_entry \
-  CANDIDATE_BINARY=agentsfleet-guest CANDIDATE_FILENAME=agentsfleet-guest-linux-amd64 \
-  CANDIDATE_ARCH=amd64
+make release-native-linux RELEASE_PACKAGE=afg_entry \
+  RELEASE_BINARY=agentsfleet-guest RELEASE_FILENAME=agentsfleet-guest-linux-amd64 \
+  RELEASE_ARCH=amd64
 make guest-pinned
 make guest-set
 ```

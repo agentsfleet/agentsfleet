@@ -2,7 +2,6 @@
 type: reference
 audience: contributor
 verified: 2026-12-09
-product_version: 0.99.0
 executable: false
 ---
 
