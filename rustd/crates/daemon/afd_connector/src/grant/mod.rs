@@ -42,7 +42,7 @@ use crate::error::{Result, query};
 use crate::provider::Provider;
 use crate::sql;
 
-pub use self::handle::ConnectorHandle;
+pub use self::handle::{ConnectorHandle, InstallWebhookContext, StaleWebhook};
 pub use self::holding::{BotIdentity, Connection, Forgotten};
 pub use self::install_rows::link_person;
 pub use self::parse::{Grant, Install, InstallClaim};
@@ -186,7 +186,7 @@ impl Grants {
     ///
     /// # Errors
     /// Reports a datastore failure while updating the install row.
-    pub(crate) async fn set_install_webhook_id(
+    pub async fn set_install_webhook_id(
         &self,
         workspace: &Uuid7,
         provider: Provider,
@@ -203,6 +203,25 @@ impl Grants {
             .await
             .map_err(query(CONTEXT_INSTALL))?;
         Ok(done.rows_affected())
+    }
+
+    /// Lists dynamic webhook installations for `provider` whose last update
+    /// is at or before `cutoff`.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while querying `connector.installs`.
+    pub async fn stale_webhooks(
+        &self,
+        provider: Provider,
+        cutoff: Timestamp,
+    ) -> Result<Vec<StaleWebhook>> {
+        let mut conn = self.database.acquire().await?;
+        sqlx::query_as::<_, StaleWebhook>(sql::SELECT_STALE_WEBHOOKS)
+            .bind(provider.id())
+            .bind(cutoff.to_sqlx())
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(query("list stale connector webhooks"))
     }
 
     async fn sync_install_in(

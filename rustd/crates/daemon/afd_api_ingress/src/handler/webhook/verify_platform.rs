@@ -21,17 +21,18 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 use af_webhook::Scheme;
 use af_webhook::{Refusal as WallRefusal, Verdict};
-use afd_connector::{Provider, WebhookLifecycle};
+use afd_connector::Provider;
 use axum::body::Bytes;
 use http::HeaderMap;
 
 use super::text;
+use super::verifier::{InboundRequest, app_event_verifier};
 use super::verify::{ProvenApp, wall};
 use crate::handler::Refusal;
 use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
 
 /// The scoped event a failed platform-secret read is logged under.
-const EVENT_PLATFORM: &str = "webhook_platform_secret_failed";
+pub(super) const EVENT_PLATFORM: &str = "webhook_platform_secret_failed";
 
 /// The header an approval callback carries its proof in.
 ///
@@ -99,7 +100,7 @@ async fn proven<D: IngressPlane>(
 /// connector seam's `<provider>-app` bag for Slack — and nothing else. Keeping
 /// the header read and the verdict mapping in one place is what stops the two
 /// from drifting into answering the same forged signature differently.
-fn checked<D: IngressPlane>(
+pub(super) fn checked<D: IngressPlane>(
     services: &Arc<D>,
     scheme: Scheme,
     secret: &SecretBytes,
@@ -188,6 +189,20 @@ pub(crate) struct ProvenEvent {
 }
 
 impl ProvenEvent {
+    pub(super) const fn platform(body: Bytes) -> Self {
+        Self {
+            body,
+            signing_workspace: None,
+        }
+    }
+
+    pub(super) const fn workspace(body: Bytes, workspace: Uuid7) -> Self {
+        Self {
+            body,
+            signing_workspace: Some(workspace),
+        }
+    }
+
     pub(crate) fn authorize(&self, mapped: Option<Uuid7>) -> Result<Option<Uuid7>, Refusal> {
         if self.signing_workspace.is_some() && self.signing_workspace != mapped {
             return Err(wall(WallRefusal::Signature));
@@ -196,17 +211,14 @@ impl ProvenEvent {
     }
 }
 
-/// Verifies an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`).
-///
-/// Uses per-workspace webhook secrets (`Jira`, `Zoho`) when the account maps to
-/// a workspace, or the platform `<provider>-app` signing secret for
-/// platform-wide providers (`Linear`). Verification always runs over untouched
-/// raw bytes before routing; unmapped tenant webhooks fail closed with uniform
-/// `401 UZ-WH-010` without probing platform `<provider>-app` vault bags.
+/// Verifies an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`)
+/// through the composable [`super::verifier::InboundWebhookVerifier`] trait.
 ///
 /// # Errors
-/// `UZ-WH-020` when a platform provider holds no signing secret, `UZ-WH-010` on
-/// mismatch or unmapped tenant webhook.
+/// `UZ-WH-020` when a platform provider holds no signing/client secret,
+/// `UZ-WH-010` on signature/claim mismatch or unmapped tenant webhook,
+/// `UZ-WH-011` on expired/stale JWT timestamps, and `UZ-AUTH-004` (`503`) when
+/// regional JWKS keys are temporarily unreachable.
 pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
@@ -215,54 +227,18 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<ProvenEvent, Refusal> {
-    if let Some(account_id) = account_hint
-        && let Some(workspace) = services
-            .ingress()
-            .installation_workspace(provider.id(), account_id)
-            .await
-            .map_err(Refusal::at(EVENT_PLATFORM))?
-        && let Some(secret) = services
-            .connectors()
-            .workspace_webhook_secret(&workspace, provider)
-            .await
-            .map_err(Refusal::at(EVENT_PLATFORM))?
-    {
-        let proof = checked(
+    let verifier = app_event_verifier::<D>(provider, scheme);
+    verifier
+        .verify(
             services,
-            scheme,
-            &secret,
-            scheme.signature_header(),
-            scheme.timestamp_header(),
-            headers,
-            body,
-        )?;
-        return Ok(ProvenEvent {
-            body: proof.body,
-            signing_workspace: Some(workspace),
-        });
-    }
-
-    // Workspace-scoped webhook providers hold per-workspace signing secrets
-    // rather than a platform-wide `<provider>-app` signing_secret. Fail closed
-    // with uniform `401 UZ-WH-010` without probing platform vault bags.
-    if is_workspace_scoped_webhook(provider) {
-        return Err(wall(WallRefusal::Signature));
-    }
-
-    let proof = verified_connector_events(services, provider, scheme, headers, body).await?;
-    Ok(ProvenEvent {
-        body: proof.body,
-        signing_workspace: None,
-    })
-}
-
-fn is_workspace_scoped_webhook(provider: Provider) -> bool {
-    provider.event_ingress().is_some_and(|ingress| {
-        matches!(
-            ingress.lifecycle,
-            WebhookLifecycle::WorkspaceDynamic | WebhookLifecycle::WorkspaceManual
+            InboundRequest {
+                provider,
+                account_hint,
+                headers,
+                body,
+            },
         )
-    })
+        .await
 }
 
 /// Proves an App delivery under `scheme` against the deployment's own App

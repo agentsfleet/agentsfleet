@@ -116,6 +116,7 @@ impl Spent {
 pub struct Connectors {
     platform_admin: Option<Uuid7>,
     mcp_probe: Arc<dyn McpProbe>,
+    webhook_jwks: Arc<dyn crate::webhook_jwks::WebhookJwks>,
     /// This deployment's own app credentials, and Slack's signing secret.
     pub(crate) app: PlatformApp,
     /// Where a completed connect lands.
@@ -184,10 +185,31 @@ impl Connectors {
         self
     }
 
+    /// Substitutes the regional webhook JWKS fetcher for unit and integration tests.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn with_webhook_jwks(mut self, jwks: Arc<dyn crate::webhook_jwks::WebhookJwks>) -> Self {
+        self.webhook_jwks = jwks;
+        self
+    }
+
+    /// Fetches a provider's cached regional RS256 JWKS key set.
+    pub async fn webhook_jwks(
+        &self,
+        url: &str,
+        force_refresh: bool,
+    ) -> Option<Arc<afd_identity::JwkKeySet>> {
+        self.webhook_jwks.fetch(url, force_refresh).await
+    }
+
     /// Pins every vendor call to a lane's existing exchange boundary.
     #[cfg(feature = "test-util")]
     #[must_use]
     pub fn pointed_at(mut self, endpoint: String) -> Self {
+        self.webhook_jwks = Arc::new(crate::webhook_jwks::HttpWebhookJwks::new(
+            self.client.clone(),
+            Some(endpoint.clone()),
+        ));
         self.exchange = self.exchange.pointed_at(endpoint);
         self
     }
@@ -202,8 +224,14 @@ impl Connectors {
         database: Db,
         entropy: Entropy,
     ) -> Self {
+        let pinned = exchange.pinned_endpoint().map(str::to_owned);
+        let webhook_jwks = Arc::new(crate::webhook_jwks::HttpWebhookJwks::new(
+            client.clone(),
+            pinned,
+        ));
         Self {
             mcp_probe: Arc::new(HttpMcpProbe::new(client.clone(), DEFAULT_PROBE_TIMEOUT)),
+            webhook_jwks,
             app,
             grants,
             exchange,

@@ -63,7 +63,6 @@ struct DirectMessage {
     channel: String,
     channel_type: Option<String>,
     subtype: Option<String>,
-    bot_id: Option<String>,
 }
 
 /// A mention or direct message a person made, past every drop that needs no datastore.
@@ -152,7 +151,7 @@ fn parse_direct_message(team_id: String, event_id: String, msg: DirectMessage) -
     if msg.channel_type.as_deref() != Some("im") {
         return Parsed::Dropped(REASON_UNSUPPORTED_EVENT);
     }
-    if msg.subtype.is_some() || msg.bot_id.is_some() {
+    if msg.subtype.is_some() {
         return Parsed::Dropped(REASON_BOT_MESSAGE);
     }
     let Some(user) = msg.user.filter(|user| !user.is_empty()) else {
@@ -216,6 +215,18 @@ mod tests {
         assert!(matches!(
             parse(bad_dm_chan),
             Parsed::Dropped(REASON_UNSUPPORTED_EVENT)
+        ));
+
+        // Human OAuth user-token `chat.postMessage` attaches `bot_id` alongside
+        // the human's `user` ID; our own bot replies are still blocked downstream
+        // by `spoken_by_us()` and `subtype: "bot_message"` is dropped here.
+        let user_token_dm = json!({"type":"event_callback","team_id":"T1","event_id":"E2","event":{"type":"message","channel_type":"im","user":"U1","bot_id":"B99","text":"hi","ts":"2.0","channel":"D12345678"}});
+        assert!(matches!(parse(user_token_dm), Parsed::Asked(_)));
+
+        let bot_subtype_dm = json!({"type":"event_callback","team_id":"T1","event_id":"E3","event":{"type":"message","channel_type":"im","user":"U1","subtype":"bot_message","text":"hi","ts":"3.0","channel":"D12345678"}});
+        assert!(matches!(
+            parse(bot_subtype_dm),
+            Parsed::Dropped(REASON_BOT_MESSAGE)
         ));
     }
 }

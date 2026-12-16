@@ -22,8 +22,13 @@ use afd_vault::Vault;
 
 use crate::supervisor::Supervisor;
 
+mod webhook_refresh;
+
 /// The supervised name of the answer-delivery worker.
 pub const OUTBOUND_WORKER: &str = "connector:outbound";
+
+/// The supervised name of the periodic dynamic-webhook renewal worker.
+pub const WEBHOOK_REFRESH_WORKER: &str = webhook_refresh::WEBHOOK_REFRESH_WORKER;
 
 /// Token resolver backed by `Grants` + the shared credential `Broker`.
 ///
@@ -144,6 +149,9 @@ pub(crate) async fn spawn(
         vault,
         broker,
     };
+    let refresh_grants = grants.clone();
+    let refresh_tokens = tokens.clone();
+    let refresh_client = vendor_client.clone();
     let worker = Worker::new(
         database.clone(),
         wake,
@@ -159,6 +167,9 @@ pub(crate) async fn spawn(
     )
     .with_retries(settings.outbound_retries);
     supervisor.spawn(OUTBOUND_WORKER, move |token| worker.run(token));
+    supervisor.spawn(webhook_refresh::WEBHOOK_REFRESH_WORKER, move |token| {
+        webhook_refresh::run_refresh_loop(refresh_grants, refresh_tokens, refresh_client, token)
+    });
     Ok(())
 }
 

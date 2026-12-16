@@ -38,6 +38,12 @@ pub const SET_INSTALL_WEBHOOK_ID: &str = include_str!("sql/set_install_webhook_i
 /// `$1` workspace.
 pub const SELECT_WORKSPACE_INSTALLS: &str = include_str!("sql/select_workspace_installs.sql");
 
+/// Lists dynamic webhook installations for `provider` whose last refresh is at
+/// or before `$2` (for example Jira Cloud's 30-day dynamic webhook lifetime).
+///
+/// `$1` provider · `$2` cutoff timestamp.
+pub const SELECT_STALE_WEBHOOKS: &str = include_str!("sql/select_stale_webhooks.sql");
+
 /// Reads one provider installation row and its public metadata for a workspace.
 ///
 /// `$1` workspace · `$2` provider.

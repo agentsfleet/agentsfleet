@@ -105,9 +105,8 @@ impl Grants {
             }))
     }
 
-    /// Reads a per-workspace webhook signing secret for `provider`, checking
-    /// the landed grant handle first (`webhook_signing_secret`) and then the
-    /// optional `<provider>-webhook-secret` workspace vault entry.
+    /// Reads a per-workspace manual Admin UI webhook signing secret for
+    /// `provider` from the optional `<provider>-webhook-secret` workspace vault entry.
     ///
     /// # Errors
     /// Reports a datastore failure or envelope decryption error.
@@ -116,11 +115,6 @@ impl Grants {
         workspace: &Uuid7,
         provider: Provider,
     ) -> Result<Option<SecretBytes>> {
-        if let Some(handle) = self.landed_handle(workspace, provider).await?
-            && let Some(secret) = non_empty_str(&handle, webhook_reg::HANDLE_WEBHOOK_SECRET)
-        {
-            return Ok(Some(SecretBytes::new(secret.as_bytes().to_vec())));
-        }
         let Some(key) = webhook_reg::webhook_secret_key(provider) else {
             return Ok(None);
         };
@@ -130,6 +124,50 @@ impl Grants {
         };
         Ok(parse_secret_bytes(stored.expose()))
     }
+
+    /// Public installation routing and webhook verification metadata for one
+    /// workspace provider (`connector.installs`), without opening vault secrets.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while reading `connector.installs`.
+    pub async fn install_webhook_context(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<InstallWebhookContext>> {
+        let mut conn = self.database.acquire().await?;
+        let row = super::install_rows::workspace_install_on(&mut conn, workspace, provider).await?;
+        Ok(row.map(|install| InstallWebhookContext {
+            external_account_id: install.external_account_id,
+            webhook_id: non_empty_str(&install.metadata, webhook_reg::HANDLE_WEBHOOK_ID)
+                .map(str::to_owned),
+            api_domain: non_empty_str(&install.metadata, webhook_reg::HANDLE_API_DOMAIN)
+                .map(str::to_owned),
+        }))
+    }
+}
+
+/// Public installation metadata needed to verify dynamic provider webhooks
+/// (`Zoho Desk` regional JWKS host + `webhookId` audience, `Jira` `cloud_id`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallWebhookContext {
+    /// External vendor account/site/organization identifier.
+    pub external_account_id: String,
+    /// Remote webhook identifier returned at Connect time, if registered.
+    pub webhook_id: Option<String>,
+    /// Regional API base domain (e.g. `https://desk.zoho.in`), if applicable.
+    pub api_domain: Option<String>,
+}
+
+/// One workspace's dynamic webhook installation due for periodic TTL refresh.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct StaleWebhook {
+    /// Owning workspace.
+    pub workspace_id: Uuid7,
+    /// External vendor account/site identifier (`cloud_id`).
+    pub external_account_id: String,
+    /// Remote webhook identifier to extend via provider API.
+    pub webhook_id: String,
 }
 
 fn parse_secret_bytes(raw: &[u8]) -> Option<SecretBytes> {

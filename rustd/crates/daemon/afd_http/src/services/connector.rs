@@ -23,15 +23,18 @@
 //! callback cost a hash rather than a round trip, and the signature is where
 //! that is stated.
 
+use std::sync::Arc;
+
 use af_core::id::Uuid7;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_connector::grant::BotIdentity;
 use afd_connector::mcp::McpServers;
 use afd_connector::slack::{Replies, Thread, Unavailable};
 use afd_connector::{
-    Catalogued, Connection, Connectors, Finishing, Forgotten, Landed, Provider, Rejected,
-    Result as ConnectorResult, Spent, Started, Starting, Verified,
+    Catalogued, Connection, Connectors, Finishing, Forgotten, InstallWebhookContext, Landed,
+    Provider, Rejected, Result as ConnectorResult, Spent, Started, Starting, Verified,
 };
+use afd_identity::JwkKeySet;
 use jiff::Timestamp;
 
 /// Everything the connector routes act through.
@@ -108,7 +111,18 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
 
-    /// Reads a per-workspace webhook signing secret (`Jira`, `Zoho`).
+    /// Reads the platform OAuth `client_secret` for `provider` (used by OAuth 2.0
+    /// `Authorization: Bearer <HS256 JWT>` dynamic webhook verification).
+    ///
+    /// # Errors
+    /// Reports a datastore or vault error.
+    fn app_client_secret(
+        &self,
+        admin: &Uuid7,
+        provider: Provider,
+    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
+
+    /// Reads a per-workspace manual Admin UI webhook signing secret.
     ///
     /// # Errors
     /// Reports a datastore or vault error.
@@ -117,6 +131,24 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         workspace: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
+
+    /// Reads public installation metadata (`external_account_id`, `webhook_id`,
+    /// `api_domain`) for dynamic webhook verification.
+    ///
+    /// # Errors
+    /// Reports a datastore error while reading `connector.installs`.
+    fn install_webhook_context(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> impl Future<Output = ConnectorResult<Option<InstallWebhookContext>>> + Send;
+
+    /// Fetches a provider's cached regional RS256 JWKS key set.
+    fn webhook_jwks(
+        &self,
+        url: &str,
+        force_refresh: bool,
+    ) -> impl Future<Output = Option<Arc<JwkKeySet>>> + Send;
 
     /// This workspace's connection to `provider`, or nothing.
     ///
@@ -237,12 +269,36 @@ impl WorkspaceConnectors for Connectors {
         Self::signing_secret(self, admin, provider)
     }
 
+    fn app_client_secret(
+        &self,
+        admin: &Uuid7,
+        provider: Provider,
+    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
+        Self::app_client_secret(self, admin, provider)
+    }
+
     fn workspace_webhook_secret(
         &self,
         workspace: &Uuid7,
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
         Self::workspace_webhook_secret(self, workspace, provider)
+    }
+
+    fn install_webhook_context(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> impl Future<Output = ConnectorResult<Option<InstallWebhookContext>>> + Send {
+        Self::install_webhook_context(self, workspace, provider)
+    }
+
+    fn webhook_jwks(
+        &self,
+        url: &str,
+        force_refresh: bool,
+    ) -> impl Future<Output = Option<Arc<JwkKeySet>>> + Send {
+        Self::webhook_jwks(self, url, force_refresh)
     }
 
     fn connection(

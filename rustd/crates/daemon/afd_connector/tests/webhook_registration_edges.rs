@@ -1,7 +1,6 @@
 //! Malformed vendor bodies and callback URL edge cases for webhook registration.
 #![cfg(feature = "test-util")]
 
-use af_crypto::secret::SecretString;
 use afd_connector::Provider;
 use afd_connector::webhook_reg::{events_url, register_jira};
 
@@ -36,15 +35,14 @@ async fn registrations_return_none_on_malformed_or_truncated_vendor_bodies()
         reason = "fixture requests go only to the loopback fault server"
     )]
     let client = reqwest::Client::builder().no_proxy().build()?;
-    let signing = SecretString::new("signing".to_owned());
     let pinned = Some(origin.as_str());
     assert!(
-        register_jira(&client, pinned, "bad-json", "token", CALLBACK, &signing)
+        register_jira(&client, pinned, "bad-json", "token", CALLBACK)
             .await
             .is_none()
     );
     assert!(
-        register_jira(&client, pinned, "truncated", "token", CALLBACK, &signing)
+        register_jira(&client, pinned, "truncated", "token", CALLBACK)
             .await
             .is_none()
     );

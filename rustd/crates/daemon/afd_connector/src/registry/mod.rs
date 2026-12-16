@@ -170,6 +170,12 @@ pub struct EventIngress {
     pub producer: EventProducer,
     /// Whether webhooks belong to the platform app or each workspace installation.
     pub lifecycle: WebhookLifecycle,
+    /// Whether the provider sends a `GET` validation probe expecting `200 OK`
+    /// when a webhook subscription is created (`Zoho Desk`).
+    pub validation_get: bool,
+    /// Renewal interval in seconds for finite-TTL dynamic webhooks (e.g. Jira
+    /// Cloud's 30-day TTL renewed at 15 days), or `None` for non-expiring hooks.
+    pub refresh_after_secs: Option<i64>,
 }
 
 /// What a connector's verified deliveries become.
@@ -254,21 +260,9 @@ impl Provider {
     }
 
     /// How this provider delivers events to us, if it delivers any.
-    ///
-    /// `None` is the default answer and the honest one for four of the five:
-    /// a connector this deployment only ever CALLS has no inbound surface, and
-    /// the events route refuses a path naming one before it reads a header.
-    ///
-    /// Adding a connector that does deliver — a second chat vendor, an MCP
-    /// gateway — is an arm here plus its [`af_webhook::Scheme`] entry. Neither
-    /// the route, the wall, nor the handler changes, which is the same claim
-    /// [`Self::archetype`] makes for the outbound half.
     #[must_use]
     pub const fn event_ingress(self) -> Option<EventIngress> {
         match self {
-            // `url_verification`, per Slack's Events API. The field names are
-            // Slack's wire contract and are read from here rather than spelled
-            // in the handler, so a second echo-handshake vendor is data.
             Self::Slack => Some(EventIngress {
                 handshake: Handshake::Echo(Echo {
                     type_field: "type",
@@ -277,21 +271,31 @@ impl Provider {
                 }),
                 producer: EventProducer::Mention,
                 lifecycle: WebhookLifecycle::PlatformStatic,
+                validation_get: false,
+                refresh_after_secs: None,
             }),
             Self::Linear => Some(EventIngress {
                 handshake: Handshake::None,
                 producer: EventProducer::AppEvent,
                 lifecycle: WebhookLifecycle::PlatformStatic,
+                validation_get: false,
+                refresh_after_secs: None,
             }),
-            Self::Jira | Self::Zoho => Some(EventIngress {
+            Self::Jira => Some(EventIngress {
                 handshake: Handshake::None,
                 producer: EventProducer::AppEvent,
                 lifecycle: WebhookLifecycle::WorkspaceDynamic,
+                validation_get: false,
+                // Half of Atlassian's documented 30-day dynamic webhook TTL.
+                refresh_after_secs: Some(15 * 24 * 3600),
             }),
-            // GitHub delivers to `/v1/ingress/{provider}` — an App's events go
-            // to the installation-wide surface, not to the per-workspace
-            // connector one, because one App signs for every installation.
-            // Hosted Notion and Sentry MCP servers are outbound-only.
+            Self::Zoho => Some(EventIngress {
+                handshake: Handshake::None,
+                producer: EventProducer::AppEvent,
+                lifecycle: WebhookLifecycle::WorkspaceDynamic,
+                validation_get: true,
+                refresh_after_secs: None,
+            }),
             Self::GitHub | Self::NotionMcp | Self::SentryMcp => None,
         }
     }

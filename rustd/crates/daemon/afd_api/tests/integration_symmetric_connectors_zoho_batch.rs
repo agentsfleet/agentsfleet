@@ -1,28 +1,31 @@
 //! Zoho Desk inbound batch array truncation and partial-drop integration proof.
 #![cfg(feature = "test-util")]
 
-use af_webhook::Scheme;
+use af_crypto::signature::testing::Rs256Signer;
 use afd_connector::Provider;
 use afd_db::test_util::mint_id;
 use http::StatusCode;
 use serde_json::{Value, json};
 
-use super::integration_symmetric_connectors::{SymmetricFixture, post_signed};
+use super::integration_symmetric_connectors::{
+    SymmetricFixture, post_zoho_jwt, sign_zoho_jwt, start_zoho_jwks_fixture,
+};
 
-async fn seed_zoho_fixture(secret: &str) -> (SymmetricFixture, String) {
+async fn seed_zoho_fixture(jwks_origin: &str) -> (SymmetricFixture, String, String, axum::Router) {
     let fixture = SymmetricFixture::create().await;
     fixture.seed().await;
     let org = format!("zoho-batch-{}", mint_id());
-    let grant = format!(
-        r#"{{"integration":"zoho","refresh_token":"rt","org_id":"{org}","webhook_signing_secret":"{secret}"}}"#
-    );
+    let hook_id = "zoho-batch-hook";
     fixture
-        .seal(&fixture.workspace, Provider::Zoho.grant_key(), &grant)
+        .seed_install_with_metadata(
+            Provider::Zoho,
+            &org,
+            &["Ticket_Add"],
+            json!({ "webhook_id": hook_id, "api_domain": "https://desk.zoho.com" }),
+        )
         .await;
-    fixture
-        .seed_install_and_trigger(Provider::Zoho, &org, &["Ticket_Add"])
-        .await;
-    (fixture, org)
+    let router = fixture.router_with_connector_endpoint(jwks_origin.to_owned());
+    (fixture, org, hook_id.to_owned(), router)
 }
 
 fn mixed_zoho_batch(org: &str) -> String {
@@ -44,9 +47,10 @@ fn mixed_zoho_batch(org: &str) -> String {
 #[tokio::test]
 async fn integration_zoho_batch_truncation_and_partial_drop_accepts_valid_items() {
     af_core::test_util::trace::install_subscriber();
-    let secret = "zoho-batch-webhook-secret";
-    let (fixture, org) = seed_zoho_fixture(secret).await;
-    let router = fixture.router();
+    let signer = Rs256Signer::generate();
+    let (origin, jwks_server) = start_zoho_jwks_fixture(&signer, "zoho-batch-k1", None).await;
+    let (fixture, org, hook_id, router) = seed_zoho_fixture(&origin).await;
+    let jwt = sign_zoho_jwt(&signer, "zoho-batch-k1", &org, &hook_id, 60_000);
 
     let single = json!([{
         "orgId": org,
@@ -55,14 +59,7 @@ async fn integration_zoho_batch_truncation_and_partial_drop_accepts_valid_items(
     }])
     .to_string();
     for body in [single, mixed_zoho_batch(&org)] {
-        let resp = post_signed(
-            &router,
-            Provider::Zoho,
-            Scheme::ZohoDesk,
-            secret.as_bytes(),
-            &body,
-        )
-        .await;
+        let resp = post_zoho_jwt(&router, &org, &jwt, &body).await;
         assert_eq!(resp.status(), StatusCode::OK);
     }
 
@@ -78,5 +75,6 @@ async fn integration_zoho_batch_truncation_and_partial_drop_accepts_valid_items(
             .and_then(|r| r.1.as_deref())
             .is_some_and(|a| a.contains("tk-mixed"))
     );
+    jwks_server.abort();
     fixture.cleanup().await;
 }

@@ -120,6 +120,7 @@ afd_turns = { workspace = true, features = ["test-util"] }
 # HMAC. Encoding it is the only way the suite can present a signature the
 # vendored verifier accepts, which is what makes a passing case a round trip.
 base64.workspace = true
+jsonwebtoken.workspace = true
 afd_identity.workspace = true
 af_webhook.workspace = true
 afd_ingress = { workspace = true, features = ["test-util"] }

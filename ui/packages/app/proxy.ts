@@ -12,17 +12,23 @@ const isPublicRoute = createRouteMatcher([
   CONNECTOR_CALLBACK_ROUTE,
 ]);
 
-export default clerkMiddleware(async (auth, request) => {
-  if (!isPublicRoute(request)) {
-    // Route unauthenticated hits to our embedded `/sign-in` page (Clerk would
-    // otherwise use the hosted Account Portal, since NEXT_PUBLIC_CLERK_SIGN_IN_URL
-    // isn't set outside tests). Carry the intended destination on `redirect_url`
-    // so a completed sign-in returns to the deep-linked page instead of the
-    // default workspace conversation. A relative path keeps the target same-origin.
-    const destination = request.nextUrl.pathname + request.nextUrl.search;
-    await auth.protect({ unauthenticatedUrl: buildSignInUrl(request.url, destination) });
-  }
-});
+export default clerkMiddleware(
+  async (auth, request) => {
+    if (!isPublicRoute(request)) {
+      // Route unauthenticated hits to our embedded `/sign-in` page (Clerk would
+      // otherwise use the hosted Account Portal, since NEXT_PUBLIC_CLERK_SIGN_IN_URL
+      // isn't set outside tests). Carry the intended destination on `redirect_url`
+      // so a completed sign-in returns to the deep-linked page instead of the
+      // default workspace conversation. A relative path keeps the target same-origin.
+      const destination = request.nextUrl.pathname + request.nextUrl.search;
+      await auth.protect({ unauthenticatedUrl: buildSignInUrl(request.url, destination) });
+    }
+  },
+  // Align Clerk middleware expiry with agentsfleetd's zero-leeway JWKS verifier
+  // so an expired `__session` triggers a handshake refresh instead of passing a
+  // 1-5 s stale JWT to SSR API fetches.
+  { clockSkewInMs: 0 },
+);
 
 export const config = {
   matcher: [

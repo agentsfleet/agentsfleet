@@ -25,6 +25,7 @@ afd_http::plane_collector! {
     /// The collector. Private: [`document`] is the whole of what this module offers.
     struct Plane;
     paths(
+        crate::handler::events::validate,
         crate::handler::events::receive,
         crate::handler::webhook::app_route::receive,
         crate::handler::webhook::approval_route::receive,
