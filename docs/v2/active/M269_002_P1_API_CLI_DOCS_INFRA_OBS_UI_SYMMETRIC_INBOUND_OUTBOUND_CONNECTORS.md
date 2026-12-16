@@ -134,7 +134,8 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `rustd/Cargo.toml` | EDIT | Indy-approved `0.130.0` release version bump |
 | `rustd/Cargo.lock` | EDIT | Indy-approved `0.130.0` release version bump and workspace deps |
 | `cli/package.json` | EDIT | Indy-approved `0.130.0` release version bump |
-| `.ast-grep/rules/app/app-client-credential.yml` | EDIT | Indy-approved `0.125.0` (`1A`): scope browser Clerk token boundary strictly to `lib/auth/{client,browser-api,browser-token-source}.ts` while keeping all UI components and other modules forbidden from reading tokens or importing `browser-token-source` |
+| `.ast-grep/rules/app/app-client-credential.yml` | EDIT | Indy-approved `0.125.0`/`0.130.0` (`1A`): scope browser Clerk token boundary strictly to `lib/auth/{client,browser-api,browser-token-source}.ts` and block direct `readDirectTargetSync`/`waitForDirectTarget` calls elsewhere |
+| `.ast-grep/rule-tests/app-client-credential-test.yml` | EDIT | Regression cases proving `readDirectTargetSync()` and `waitForDirectTarget()` are refused outside `lib/auth/` |
 | `make/test-integration.mk` | EDIT | Indy-approved `0.130.0`: raise `RUSTD_PATCH_FLOOR` from `98` to `99` |
 | `rustd/crates/daemon/afd_cron/` | EDIT | Indy-approved `0.130.0`: delete `TimerType::WaitRecheck` hardcoded 30 s `AlreadyFinalized` poller and route rechecks through `StampFired` + `TimerOutcome::RescheduleAt` sparse backoff |
 | `rustd/crates/daemon/afd_memory/` | EDIT, CREATE | Indy-approved `0.130.0`: classify body EOF as retryable, accept stringified action IDs, add jittered `backon` retry, emit zero-DB `memory.*` tracing spans, and add `integration_hybrid_search_guards.rs` |

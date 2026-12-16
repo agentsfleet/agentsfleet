@@ -81,11 +81,6 @@ export function isBrowserAuthHydrating(): boolean {
   return state.isHydrating();
 }
 
-/** Awaits Clerk browser hydration if currently loading, then returns the active token source. */
-export function waitForBrowserTokenSource(timeoutMs?: number): Promise<BrowserTokenSource | null> {
-  return state.waitForSource(timeoutMs);
-}
-
 /** Re-reads `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_APP_URL` into the frozen cache (for tests). */
 export function reloadBrowserApiConfig(): BrowserApiConfig {
   return state.reloadConfig();
@@ -104,9 +99,9 @@ export function readDirectTargetSync(): DirectTarget | null {
 }
 
 /** Awaits Clerk hydration if active and returns the direct CORS target, else `null`. */
-export async function waitForDirectTarget(): Promise<DirectTarget | null> {
+export async function waitForDirectTarget(timeoutMs?: number): Promise<DirectTarget | null> {
   const origin = eligibleApiOrigin();
-  const reader = origin ? await state.waitForSource() : null;
+  const reader = origin ? await state.waitForSource(timeoutMs) : null;
   return origin && reader ? makeDirectTarget(origin, reader) : null;
 }
 

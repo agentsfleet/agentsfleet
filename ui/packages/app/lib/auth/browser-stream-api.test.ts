@@ -8,7 +8,7 @@ import {
 import {
   beginBrowserAuthHydration,
   isBrowserAuthHydrating,
-  waitForBrowserTokenSource,
+  waitForDirectTarget,
 } from "./browser-token-source";
 
 const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
@@ -58,7 +58,8 @@ describe("browser-api hydration, headers, and direct SSE streams", () => {
     const getToken = vi.fn(async () => "jwt_1");
     registerBrowserTokenSource(getToken);
     beginBrowserAuthHydration();
-    expect(await waitForBrowserTokenSource(5)).toBe(getToken);
+    const target = await waitForDirectTarget(5);
+    expect(await target?.getToken()).toBe("jwt_1");
 
     registerBrowserTokenSource(null);
     beginBrowserAuthHydration();
@@ -69,7 +70,7 @@ describe("browser-api hydration, headers, and direct SSE streams", () => {
     expect(fallback).toHaveBeenCalledOnce();
 
     beginBrowserAuthHydration();
-    expect(await waitForBrowserTokenSource(5)).toBeNull();
+    expect(await waitForDirectTarget(5)).toBeNull();
     expect(isBrowserAuthHydrating()).toBe(false);
 
     const staleOnly = vi.fn(async (opts?: { skipCache?: boolean }) => (opts?.skipCache ? null : "jwt_stale"));
