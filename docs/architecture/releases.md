@@ -13,7 +13,7 @@ Yes, when both commits hold the same files. A release is keyed by the source tre
 
 ## What it is
 
-A pull request builds the release files once: the daemon for amd64 and arm64, the runner, the guest agent, the daemon's runtime images, the toolbox and the guest boot files.
+A pull request builds the release files once: the amd64 and arm64 daemons, runner and guest agent. That same build produces the daemon runtime images, the toolbox and the guest boot files.
 
 After merge, development deploys those files and runs every gate.
 When you tag a release, the release workflow ships the files development passed, unchanged.
