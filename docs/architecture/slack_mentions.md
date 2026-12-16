@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-11
+verified: 2026-12-17
 executable: false
 ---
 
@@ -69,7 +69,7 @@ If the Slack grant lacks the bot user ID, the daemon cannot recognize its own re
 It drops every mention in that workspace and logs `bot_user_unknown`.
 Reconnect Slack to restore routing.
 
-A post with `bot_id` and a real user can still wake a fleet.
+A channel mention or direct message with `bot_id` and a real user can still wake a fleet.
 Alert apps and apps using a person's own token can send these posts.
 
 The daemon checks subscriptions only in the workspace linked to the Slack installation.

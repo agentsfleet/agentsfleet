@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-14
+verified: 2026-12-17
 executable: false
 ---
 
@@ -24,7 +24,7 @@ An integration uses that credential to do work, such as reading a repository or 
 | How does a workspace connect one? | A workspace administrator selects **Connect** once. The callback saves a credential reference in the workspace vault. |
 | Where do the platform's app secrets live? | In the `agentsfleet-admin` workspace vault, one `<provider>-app` entry per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
-| Which URL receives connector events? | `POST /v1/connectors/{provider}/events`. Use `slack`, `linear`, `jira` or `zoho` ([Slack mentions](slack_mentions.md)). GitHub uses `POST /v1/ingress/github`. |
+| Which URL receives connector events? | `POST /v1/connectors/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/connectors/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
 | What does a fleet need to call a provider? | An [approved grant](user_flow.md#access). A fleet can receive events without a grant. |
 
 For example, **Connected** tells you that the workspace saved a Slack credential.
@@ -82,8 +82,13 @@ Each outbound comment includes `<!-- agentsfleet:turn:<turn_id> -->`.
 The worker checks that marker before retrying a comment.
 Incoming webhooks use it to skip the daemon's own comments (`connector_self_loop_dropped`).
 
-For Jira and Zoho, **Connect** registers a webhook for the workspace and encrypts the signing secret in the workspace vault.
-**Disconnect** removes the webhook and secret.
+For Jira Cloud and Zoho Desk, **Connect** registers a dynamic webhook and stores its ID in `connector.installs`.
+Neither provider uses a per-workspace signing secret, and **Disconnect** removes the remote webhook.
+Zoho verifies `X-ZDesk-JWT` against regional JSON Web Key Sets (JWKS) cached for 6 hours with a 4-second fetch timeout.
+
+Jira Cloud dynamic webhooks expire after 30 days.
+The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew Jira webhooks older than 15 days.
+If renewal fails, the 1-hour claim lease lets a replica retry on the next sweep.
 
 `Provider::parse(segment)` reads the provider ID from the route.
 An unknown ID returns 404 `UZ-CONN-004`.
@@ -121,7 +126,7 @@ If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VA
 1. **Signed state.** The daemon signs `state` with the approval signing secret, checks it in constant time and accepts it once. Forged, expired, reused or mismatched values return 400 `UZ-CONN-002`.
 2. **GitHub installation proof.** The callback exchanges the code for a user token and checks which installations it can reach. If it reaches zero or several, the daemon returns 403 `UZ-CONN-008`.
 3. **Platform app secrets.** Each `<provider>-app` entry stays in the admin workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
-4. **Provider signatures.** The daemon checks GitHub App requests against `github-app.webhook_secret` and Slack requests against `slack-app.signing_secret`. Incoming routes never accept a Bearer token in place of a signature.
+4. **Provider verification.** GitHub uses `github-app.webhook_secret`, Slack uses `slack-app.signing_secret`, Jira checks JSON Web Tokens (JWTs) with `jira-app.client_secret`, and Zoho checks regional JWKS. Incoming routes never accept a workspace or user API token in place of provider verification.
 5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
 6. **The grant.** A fleet needs an [approved grant](user_flow.md#access) to call a provider.
 
@@ -147,7 +152,7 @@ The `github-app` bag in the admin vault holds the App's identity.
 | `app_id` | Public App identifier |
 | `app_slug` | Public name for the installation page. `agentsfleetd` does not read it. |
 | `client_id`, `client_secret` | Trade a one-time user authorization code for a user token |
-| `private_key_pem` | Signs App JSON Web Tokens (JWTs) for token minting |
+| `private_key_pem` | Signs App JWTs for token minting |
 | `webhook_secret` | Checks inbound App deliveries |
 
 Install the App on GitHub first. The daemon does not read `app_slug` to direct you to the installation page.
