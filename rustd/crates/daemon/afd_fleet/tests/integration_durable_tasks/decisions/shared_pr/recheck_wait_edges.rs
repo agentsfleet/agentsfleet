@@ -26,7 +26,7 @@ fn pull_response(state: &str, head: &str, repository: &Value) -> Value {
     })
 }
 
-fn checks_response(head: &str, runs: Value) -> Value {
+fn checks_response(head: &str, runs: &Value) -> Value {
     let total = runs.as_array().map_or(0, Vec::len);
     json!({
         "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/commits/{head}/check-runs?filter=latest&per_page=100")},
@@ -136,6 +136,10 @@ async fn verify_reverted_head_reschedules(
     // First read observes H1; second live_head read observes revert back to H0 -> RescheduleAt.
     server.push(pull_response("open", H1, repo));
     server.push(pull_response("open", H0, repo));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/branches/repair"},
+        "response": { "protected": false, "commit": { "sha": H0 } }
+    }));
     assert!(matches!(
         tasks
             .recheck_wait(timer)
@@ -175,7 +179,7 @@ async fn verify_empty_checks_block(
     let mut empty_timer = timer.clone();
     empty_timer.fired_count = 2;
     server.push(pull_response("open", H0, repo));
-    server.push(checks_response(H0, json!([])));
+    server.push(checks_response(H0, &json!([])));
     assert_eq!(
         tasks
             .recheck_wait(&empty_timer)
@@ -195,7 +199,7 @@ async fn verify_in_progress_then_settled_wake(
     server.push(pull_response("open", H0, repo));
     server.push(checks_response(
         H0,
-        json!([{"id": 76, "name": "ci", "head_sha": H0, "status": "in_progress", "conclusion": null, "app": {"slug": "github-actions"}}]),
+        &json!([{"id": 76, "name": "ci", "head_sha": H0, "status": "in_progress", "conclusion": null, "app": {"slug": "github-actions"}}]),
     ));
     assert!(matches!(
         tasks
@@ -207,7 +211,7 @@ async fn verify_in_progress_then_settled_wake(
     server.push(pull_response("open", H0, repo));
     server.push(checks_response(
         H0,
-        json!([{"id": 77, "name": "ci", "head_sha": H0, "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}]),
+        &json!([{"id": 77, "name": "ci", "head_sha": H0, "status": "completed", "conclusion": "success", "app": {"slug": "github-actions"}}]),
     ));
     assert_eq!(
         tasks

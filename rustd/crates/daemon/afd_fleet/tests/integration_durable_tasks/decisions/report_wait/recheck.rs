@@ -169,8 +169,13 @@ async fn run_settled_wait(
 async fn integration_repeated_wait_on_already_settled_head_blocks_without_looping() {
     let mut recorded: Option<(Option<String>, serde_json::Value)> = None;
     exercise(async |case| {
-        let (wait_head, wait_state) =
-            run_settled_wait(case, None, DurableTaskState::Ready, (1, 0)).await;
+        let (wait_head, wait_state) = Box::pin(run_settled_wait(
+            case,
+            None,
+            DurableTaskState::Ready,
+            (1, 0),
+        ))
+        .await;
         assert_eq!(wait_head.as_deref(), Some("0".repeat(40).as_str()));
         recorded = Some((wait_head, wait_state));
     })
@@ -178,12 +183,12 @@ async fn integration_repeated_wait_on_already_settled_head_blocks_without_loopin
 
     let (wait_head, wait_state) = recorded.expect("first run recorded settlement");
     exercise(async |case| {
-        let _ = run_settled_wait(
+        let _ = Box::pin(run_settled_wait(
             case,
             Some((&wait_head, &wait_state)),
             DurableTaskState::Blocked,
             (0, 0),
-        )
+        ))
         .await;
     })
     .await;

@@ -92,12 +92,15 @@ where
         .with_max_delay(INLINE_RETRY_MAX_DELAY)
         .with_max_times(INLINE_RETRY_MAX_TIMES)
         .with_jitter();
-    let work = (|| post_json_once(client, api_key, url, body, deadline))
+    (|| post_json_once(client, api_key, url, body, deadline))
         .retry(policy)
-        .when(|err| err.is_retryable() && !matches!(err, BackendError::Timeout));
-    tokio::time::timeout_at(deadline, work)
+        .when(|err| {
+            err.is_retryable()
+                && !matches!(err, BackendError::Timeout)
+                && deadline.saturating_duration_since(tokio::time::Instant::now())
+                    > INLINE_RETRY_MAX_DELAY
+        })
         .await
-        .map_err(|_elapsed| BackendError::Timeout)?
 }
 
 async fn post_json_once<Req, Resp>(
@@ -111,12 +114,14 @@ where
     Req: Serialize + Sync + ?Sized,
     Resp: for<'de> Deserialize<'de>,
 {
-    let response = client
+    let request = client
         .post(url)
         .bearer_auth(api_key.expose())
         .json(body)
-        .send()
+        .send();
+    let response = tokio::time::timeout_at(deadline, request)
         .await
+        .map_err(|_elapsed| BackendError::Timeout)?
         .map_err(|err| BackendError::Unavailable(err.to_string()))?;
     let status = response.status();
     if !status.is_success() {
@@ -124,9 +129,9 @@ where
         let provider_code = read_provider_code(response, remaining).await;
         return Err(classify_status_with_code(status, provider_code));
     }
-    let bytes = response
-        .bytes()
+    let bytes = tokio::time::timeout_at(deadline, response.bytes())
         .await
+        .map_err(|_elapsed| BackendError::Timeout)?
         .map_err(|err| BackendError::Unavailable(err.to_string()))?;
     serde_json::from_slice(&bytes).map_err(|err| BackendError::BadResponse(err.to_string()))
 }

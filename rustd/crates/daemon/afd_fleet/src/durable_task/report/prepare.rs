@@ -66,7 +66,7 @@ async fn resolve_wait_dependency(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     input: &DurableTaskReport,
-    owned: &Owned,
+    owned: &execution::Owned,
     target: Option<&BoundPr>,
 ) -> Option<(Option<Snapshot>, Option<Reader>)> {
     if input.disposition != DurableTaskDisposition::Waiting {

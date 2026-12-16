@@ -15,7 +15,7 @@ use af_core::clock;
 use af_wire::credentials::MintCredentialRequest;
 use std::borrow::Cow;
 
-pub(in crate::durable_task) use http::Reader;
+pub(in crate::durable_task) use http::{Reader, Session};
 pub(in crate::durable_task) use preflight::LiveHead;
 pub(super) use publish::{Published, Reconciled};
 pub(super) use types::BoundPr;
@@ -58,20 +58,20 @@ impl Github {
         Self { plane, client }
     }
 
-    pub(super) async fn session(&self, run: DurableTaskRun<'_>) -> Result<http::Session<'_>> {
+    pub(super) async fn session(&self, run: DurableTaskRun<'_>) -> Result<Session<'_>> {
         self.session_with(run, None).await
     }
 
     /// A read session from a credential an earlier read kept.
-    pub(super) fn resumed_read(&self, reader: Reader) -> http::Session<'_> {
-        http::Session::resumed(&self.client, reader)
+    pub(super) fn resumed_read(&self, reader: Reader) -> Session<'_> {
+        Session::resumed(&self.client, reader)
     }
 
     pub(super) async fn read_session(
         &self,
         run: DurableTaskRun<'_>,
         repository: &str,
-    ) -> Result<http::Session<'_>> {
+    ) -> Result<Session<'_>> {
         self.session_with(run, Some(repository)).await
     }
 
@@ -81,25 +81,20 @@ impl Github {
         scope: &super::DurableTaskScope,
         approved: &crate::policy::approved::Approved,
         repository: &str,
-    ) -> Result<http::Session<'_>> {
+    ) -> Result<Session<'_>> {
         let credential = self
             .plane
             .mint_durable_task_reader_for_scope(scope, approved, repository, clock::now())
             .await?;
         let installation = self.workspace_installation(&scope.workspace_id).await?;
-        Ok(http::Session::new(
-            &self.client,
-            credential,
-            installation,
-            true,
-        ))
+        Ok(Session::new(&self.client, credential, installation, true))
     }
 
     async fn session_with(
         &self,
         run: DurableTaskRun<'_>,
         repository: Option<&str>,
-    ) -> Result<http::Session<'_>> {
+    ) -> Result<Session<'_>> {
         let request = MintCredentialRequest {
             run_id: Cow::Borrowed(run.run_id.as_str()),
             fencing_token: run.fencing_token,
@@ -122,7 +117,7 @@ impl Github {
             .await?
             .ok_or(super::DurableTaskRefusal::StaleState)?;
         let installation = self.workspace_installation(&scope.workspace_id).await?;
-        Ok(http::Session::new(
+        Ok(Session::new(
             &self.client,
             credential,
             installation,

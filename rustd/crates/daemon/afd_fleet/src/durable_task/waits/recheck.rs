@@ -79,7 +79,7 @@ pub(in crate::durable_task) async fn recheck_with_session(
     task_id: &Uuid7,
     target: &BoundPr,
     generation: u64,
-    session: &super::super::github::ReadSession,
+    session: &super::super::github::Session<'_>,
     timer: Option<&ClaimedTimer>,
 ) -> Result<TimerOutcome> {
     let snapshot = session.status(target).await?;
@@ -145,13 +145,12 @@ async fn settle_recheck(
 }
 
 fn reschedule_or_fired(timer: Option<&ClaimedTimer>) -> TimerOutcome {
-    match timer {
-        Some(t) => TimerOutcome::RescheduleAt(clock::after(
+    timer.map_or(TimerOutcome::Fired, |t| {
+        TimerOutcome::RescheduleAt(clock::after(
             clock::now(),
             wait_recheck_delay(t.fired_count),
-        )),
-        None => TimerOutcome::Fired,
-    }
+        ))
+    })
 }
 
 async fn load_active_wait(

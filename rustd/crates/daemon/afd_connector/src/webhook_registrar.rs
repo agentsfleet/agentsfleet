@@ -191,10 +191,7 @@ mod tests {
             webhook_url: "https://api.example/v1/connectors/jira/events".to_owned(),
             secret: SecretString::new("secret-jira-hook".to_owned()),
         };
-        if let Ok(client) = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_millis(50))
-            .build()
-        {
+        if let Ok(client) = afd_identity::direct(std::time::Duration::from_millis(50)).build() {
             jira.unregister(&client, Some("http://127.0.0.1:1"), "hook-1")
                 .await;
         }

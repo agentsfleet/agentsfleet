@@ -106,8 +106,8 @@ impl McpConnector for HttpMcpConnector {
 ///
 /// A failing or unreachable server is logged and skipped so the run still
 /// proceeds with its remaining tools.
-pub(crate) async fn connect_servers<'b, 'run>(
-    run: &'b Run<'run>,
+pub(crate) async fn connect_servers<'b>(
+    run: &'b Run<'_>,
     outbound: &'b dyn Outbound,
 ) -> Vec<Box<RunTool<'b>>> {
     let mut held = Vec::new();
@@ -148,8 +148,8 @@ pub(crate) async fn connect_servers<'b, 'run>(
     held
 }
 
-async fn register_safe_tools<'b, 'run>(
-    run: &'b Run<'run>,
+async fn register_safe_tools<'b>(
+    run: &'b Run<'_>,
     slug: &str,
     tools: Vec<Box<ContextTool<'static>>>,
     held: &mut Vec<Box<RunTool<'b>>>,

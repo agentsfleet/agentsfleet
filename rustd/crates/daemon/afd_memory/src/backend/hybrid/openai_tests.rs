@@ -294,4 +294,8 @@ async fn post_json_distinguishes_body_eof_and_malformed_json() {
     let err_bad = call_loopback_error(bad_json, false).await;
     assert_eq!(err_bad.code(), "bad_response");
     assert!(!err_bad.is_retryable());
+
+    let stalled_ok = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"data\":[".to_vec();
+    let err_timeout = call_loopback_error(stalled_ok, true).await;
+    assert_eq!(err_timeout.code(), "timeout");
 }
