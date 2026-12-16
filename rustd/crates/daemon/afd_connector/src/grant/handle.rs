@@ -175,8 +175,9 @@ impl Grants {
 
     /// Atomically claims up to `limit` stale dynamic webhook installs for
     /// `provider` (`updated_at <= cutoff`) using `FOR UPDATE SKIP LOCKED`,
-    /// bumping `updated_at` to `lease_stamp` so sibling replicas cannot race
-    /// single-use OAuth refresh tokens while a renewal is in flight.
+    /// recording a `metadata->>'webhook_refresh_claimed_at'` lease (`claimed_at`,
+    /// expiring at `lease_cutoff`) while leaving `updated_at` untouched until
+    /// renewal succeeds.
     ///
     /// # Errors
     /// Reports a datastore failure while claiming rows from `connector.installs`.

@@ -244,3 +244,96 @@ async fn integration_jira_webhook_refresh_handles_unreachable_db_and_shutdown()
     cleanup.finish().await?;
     Ok(())
 }
+
+#[derive(Debug)]
+struct StaticTokenSource;
+
+impl TokenSource for StaticTokenSource {
+    fn resolve(
+        &self,
+        _workspace: &Uuid7,
+        _provider: Provider,
+        _repository: Option<&str>,
+    ) -> impl Future<Output = TokenLookup> + Send {
+        std::future::ready(TokenLookup::Ready(OutboundAuth {
+            token: SecretString::new("static-tok".to_owned()),
+            cloud_id: None,
+            org_id: None,
+            api_base: None,
+        }))
+    }
+}
+
+async fn spawn_cancelling_refresh_fixture(
+    shutdown: CancellationToken,
+) -> Result<(String, tokio::task::JoinHandle<std::io::Result<()>>), Box<dyn std::error::Error>> {
+    let app = Router::new().route(
+        "/ex/jira/{cloud}/rest/api/3/webhook/refresh",
+        put(move || {
+            let cancel = shutdown.clone();
+            async move {
+                cancel.cancel();
+                Json(json!({ "expirationDate": 1_783_240_789_146_i64 }))
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let origin = format!("http://{}", listener.local_addr()?);
+    Ok((
+        origin,
+        tokio::spawn(async move { axum::serve(listener, app).await }),
+    ))
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "integration test builds direct loopback client"
+)]
+async fn integration_jira_webhook_refresh_covers_stamp_fault_missing_refresher_and_mid_batch_cancel()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _lane = SWEEP_MUTEX.lock().await;
+    let (ws_a, src_a, mut cleanup_a) = workspace_source().await?;
+    let (ws_b, src_b, mut cleanup_b) = workspace_source().await?;
+    let (cloud_a, cloud_b) = (
+        format!("jira-c1-{}", mint_id()),
+        format!("jira-c2-{}", mint_id()),
+    );
+    seed_jira_install(&src_a, &ws_a, &cloud_a).await?;
+    seed_jira_install(&src_b, &ws_b, &cloud_b).await?;
+    let shutdown = CancellationToken::new();
+    let (origin, server) = spawn_cancelling_refresh_fixture(shutdown.clone()).await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let dead_grants = unreachable_grants()?;
+    let row = afd_connector::StaleWebhook {
+        workspace_id: ws_a,
+        external_account_id: cloud_a,
+        webhook_id: "42".into(),
+    };
+    let ctx = webhook_refresh::RefreshCtx {
+        grants: &dead_grants,
+        tokens: &StaticTokenSource,
+        client: &client,
+        pinned: Some(&origin),
+        shutdown: &CancellationToken::new(),
+    };
+    let future = af_core::clock::now() + jiff::SignedDuration::from_secs(16 * 24 * 3600);
+    assert_eq!(
+        webhook_refresh::refresh_due_webhooks(
+            &src_a.grants,
+            &StaticTokenSource,
+            &client,
+            Some(&origin),
+            future,
+            &shutdown,
+        )
+        .await,
+        1
+    );
+    assert!(!webhook_refresh::refresh_one_webhook(&ctx, Provider::Linear, &row).await);
+    assert!(!webhook_refresh::refresh_one_webhook(&ctx, Provider::Jira, &row).await);
+    server.abort();
+    cleanup_b.finish().await?;
+    cleanup_a.finish().await?;
+    Ok(())
+}

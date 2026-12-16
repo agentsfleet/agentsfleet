@@ -238,3 +238,28 @@ async fn rejects_status_parse_oversized_invalid_url_and_transport_faults() {
     }
     server.abort();
 }
+
+#[tokio::test]
+async fn rejects_truncated_body_stream_as_transport_error() {
+    use tokio::io::AsyncWriteExt as _;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind");
+    let origin = format!("http://{}", listener.local_addr().expect("addr"));
+    let server = tokio::spawn(async move {
+        if let Ok((mut sock, _)) = listener.accept().await {
+            sock.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 1024\r\n\r\n{\"keys\":")
+                .await
+                .expect("write truncated body");
+            sock.shutdown().await.expect("shutdown socket");
+        }
+    });
+    let fetcher = HttpWebhookJwks::new(test_client(), Some(origin));
+    let err = fetcher
+        .fetch("https://desk.zoho.com/.well-known/jwks.json", false)
+        .await
+        .expect_err("truncated body must fail");
+    assert_eq!(err, JwksFetchError::Transport);
+    server.abort();
+}

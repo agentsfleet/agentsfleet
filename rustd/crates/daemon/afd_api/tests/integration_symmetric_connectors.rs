@@ -168,6 +168,15 @@ impl SymmetricFixture {
         .expect("inbox rows")
     }
 
+    pub(super) fn router_without_admin(&self) -> axum::Router {
+        harness::Fleet::live(
+            self.database.clone(),
+            &self.subject,
+            afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL),
+        )
+        .router()
+    }
+
     pub(super) fn router(&self) -> axum::Router {
         harness::Fleet::live(
             self.database.clone(),

@@ -8,7 +8,7 @@ WITH due AS (
           NULLIF(metadata->>'webhook_refresh_claimed_at', '') IS NULL
           OR (metadata->>'webhook_refresh_claimed_at')::timestamptz <= $3
       )
-    ORDER BY updated_at ASC
+    ORDER BY (metadata->>'webhook_refresh_claimed_at')::timestamptz NULLS FIRST, updated_at ASC
     LIMIT $5
     FOR UPDATE SKIP LOCKED
 )

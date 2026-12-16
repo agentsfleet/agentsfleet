@@ -195,7 +195,25 @@ async fn integration_jira_inbound_bearer_and_hmac_events() {
     fixture.cleanup().await;
 }
 
-async fn assert_non_utf8_bearer_refused(router: &axum::Router, jira_path: &str) {
+async fn assert_bearer_unconfigured_and_non_utf8(
+    fixture: &SymmetricFixture,
+    router: &axum::Router,
+    jira_path: &str,
+) {
+    let unconf = error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str();
+    let tok = sign_jira_bearer(b"any", 60, None);
+    assert_problem(
+        post_jira_bearer(router, jira_path, &tok, "{}").await,
+        StatusCode::UNAUTHORIZED,
+        unconf,
+    )
+    .await;
+    assert_problem(
+        post_jira_bearer(&fixture.router_without_admin(), jira_path, &tok, "{}").await,
+        StatusCode::UNAUTHORIZED,
+        unconf,
+    )
+    .await;
     let mut req = http::Request::builder()
         .method(Method::POST)
         .uri(jira_path)
@@ -235,26 +253,13 @@ async fn integration_dynamic_webhooks_fail_closed_when_secrets_or_hook_id_missin
     let jira_path = format!("/v1/connectors/jira/events?account_id={jira_cloud}");
     let sig_bad = error_code::WEBHOOK_SIGNATURE_INVALID.as_str();
 
-    let missing_app = post_jira_bearer(
-        &router,
-        &jira_path,
-        &sign_jira_bearer(b"any", 60, None),
-        "{}",
-    )
-    .await;
-    assert_problem(
-        missing_app,
-        StatusCode::UNAUTHORIZED,
-        error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str(),
-    )
-    .await;
+    assert_bearer_unconfigured_and_non_utf8(&fixture, &router, &jira_path).await;
     assert_problem(
         post_jira_signed(&router, &jira_path, b"any", "{}").await,
         StatusCode::UNAUTHORIZED,
         sig_bad,
     )
     .await;
-    assert_non_utf8_bearer_refused(&router, &jira_path).await;
     let jwt = sign_zoho_jwt(&Rs256Signer::generate(), "k1", &zoho_org, "hook", 60_000);
     assert_problem(
         post_zoho_jwt(&router, &zoho_org, &jwt, "{}").await,

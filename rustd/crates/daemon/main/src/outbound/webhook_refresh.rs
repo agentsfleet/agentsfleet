@@ -30,12 +30,12 @@ const _: () = assert!(SWEEP_INITIAL_DELAY.as_secs() < SWEEP_INTERVAL.as_secs());
 /// Maximum stale webhook rows claimed per replica sweep.
 const CLAIM_BATCH_LIMIT: i64 = 50;
 
-struct RefreshCtx<'a, T> {
-    grants: &'a Grants,
-    tokens: &'a T,
-    client: &'a reqwest::Client,
-    pinned: Option<&'a str>,
-    shutdown: &'a CancellationToken,
+pub(super) struct RefreshCtx<'a, T> {
+    pub(super) grants: &'a Grants,
+    pub(super) tokens: &'a T,
+    pub(super) client: &'a reqwest::Client,
+    pub(super) pinned: Option<&'a str>,
+    pub(super) shutdown: &'a CancellationToken,
 }
 
 /// Runs a single multi-replica-safe refresh pass across every connector with
@@ -113,7 +113,7 @@ async fn refresh_provider_webhooks<T: TokenSource>(
     refreshed
 }
 
-async fn refresh_one_webhook<T: TokenSource>(
+pub(super) async fn refresh_one_webhook<T: TokenSource>(
     ctx: &RefreshCtx<'_, T>,
     provider: Provider,
     row: &StaleWebhook,
