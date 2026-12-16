@@ -7,7 +7,7 @@
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskState;
 use afd_cron::{ClaimedTimer, TimerOutcome, TimerType};
-use afd_fleet::durable_task::DurableTasks;
+use afd_fleet::durable_task::{DurableTaskRefusal, DurableTasks};
 use afd_fleet::test_util::github::Server;
 use serde_json::{Value, json};
 
@@ -73,6 +73,7 @@ pub(super) async fn verify_recheck_transitions(
     let repo = json!({"id": 101, "full_name": "example/linkwarden", "default_branch": "main"});
     verify_moved_head(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_moved_head_replay_cancels_race(case, tasks, server, pr_task_id, &timer, &repo).await;
+    verify_stale_state_stays_retryable(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_reverted_head_reschedules(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_target_refusal_blocks(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_closed_pr_blocks(case, tasks, server, pr_task_id, &timer, &repo).await;
@@ -159,6 +160,30 @@ async fn verify_moved_head_replay_cancels_race(
             .expect("replay cancels race"),
         TimerOutcome::CancelledRace
     );
+    assert_eq!(read_status(case, pr_task_id).await, "waiting");
+}
+
+async fn verify_stale_state_stays_retryable(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    // PR head H1 disagrees with branch head H0 mid-read -> StaleState must stay Err (retryable), never Blocked.
+    server.push(pull_response("open", H1, repo));
+    server.push(pull_response("open", H1, repo));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/branches/repair"},
+        "response": { "protected": false, "commit": { "sha": H0 } }
+    }));
+    let err = tasks
+        .recheck_wait(timer)
+        .await
+        .expect_err("stale state must stay retryable");
+    assert_eq!(err.code(), DurableTaskRefusal::StaleState.code());
     assert_eq!(read_status(case, pr_task_id).await, "waiting");
 }
 

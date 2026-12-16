@@ -167,7 +167,7 @@ async fn commit_advance(
     Ok(())
 }
 
-pub(super) const fn is_target_refusal(fault: &crate::Error) -> bool {
+const fn is_target_refusal(fault: &crate::Error) -> bool {
     matches!(
         fault.kind(),
         crate::error::ErrorKind::DurableTaskRefused {

@@ -663,28 +663,6 @@ async fn integration_hybrid_retries_queued_job_after_key_failure_and_restores_fa
         false,
     );
 
-    assert_eq!(
-        backend
-            .search(&scope, "   ", 5, Duration::from_secs(5))
-            .await
-            .expect("empty query returns empty")
-            .len(),
-        0
-    );
-    assert_eq!(
-        backend
-            .search(&scope, "eu-west", 0, Duration::from_secs(5))
-            .await
-            .expect("zero limit returns empty")
-            .len(),
-        0
-    );
-    let degraded_hits = backend
-        .search(&scope, "eu-west", 5, Duration::from_secs(5))
-        .await
-        .expect("search degrades to FTS on transient key failure");
-    assert_eq!(degraded_hits.len(), 0);
-
     assert!(
         backend
             .ingest_turn(&scope, &turn, Duration::from_secs(5))

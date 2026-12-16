@@ -9,13 +9,13 @@ use af_core::{clock, id::Uuid7};
 use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore};
 use sqlx::types::Json;
 
-use crate::error::{Result, query};
+use crate::error::{ErrorKind, Result, query};
 use crate::policy::approved::Approved;
 
 use super::super::{
-    DurableTaskScope, DurableTasks,
+    DurableTaskRefusal, DurableTaskScope, DurableTasks,
     github::{BoundPr, LiveHead, StoredTarget, status::Snapshot},
-    head, row,
+    row,
 };
 use super::recheck_commit::{block_waiting, wake_moved_head};
 use super::wake::{HEARING, on_recheck};
@@ -55,26 +55,38 @@ pub(in crate::durable_task) async fn recheck_wait(
         return Ok(TimerOutcome::CancelledRace);
     };
 
-    let session = github
-        .read_session_for_scope(&scope, &approved, &target.repository)
-        .await?;
-    match recheck_with_session(
-        tasks,
-        &scope,
-        task_id,
-        &target,
-        generation,
-        &session,
-        Some(timer),
-    )
-    .await
-    {
+    let live = async {
+        let session = github
+            .read_session_for_scope(&scope, &approved, &target.repository)
+            .await?;
+        recheck_with_session(
+            tasks,
+            &scope,
+            task_id,
+            &target,
+            generation,
+            &session,
+            Some(timer),
+        )
+        .await
+    }
+    .await;
+    match live {
         Ok(outcome) => Ok(outcome),
-        Err(fault) if head::is_target_refusal(&fault) => {
+        Err(fault) if is_invalid_target(&fault) => {
             block_waiting(tasks, &scope, task_id, &target.head, "target_invalid").await
         }
         Err(fault) => Err(fault),
     }
+}
+
+const fn is_invalid_target(fault: &crate::Error) -> bool {
+    matches!(
+        fault.kind(),
+        ErrorKind::DurableTaskRefused {
+            reason: DurableTaskRefusal::InvalidTarget
+        }
+    )
 }
 
 /// Reads live PR status & checks over an already-minted GitHub session and commits

@@ -97,7 +97,9 @@ function installStreamRegistry({ path, key, opened }: { path: string; key: strin
 }
 
 function installEventSourceStandIn({ key }: { path: string; key: string; opened: string }): void {
-  const registry = Reflect.get(window, key) as PageRegistry;
+  const raw: unknown = Reflect.get(window, key);
+  if (typeof raw !== "object" || raw === null || !("active" in raw) || !("matches" in raw) || !("notifyOpened" in raw)) return;
+  const registry = raw as PageRegistry;
   const Real = window.EventSource;
   type Handler = ((event: Event) => void) | null;
   class StandIn extends EventTarget {
@@ -140,7 +142,9 @@ function installEventSourceStandIn({ key }: { path: string; key: string; opened:
 }
 
 function installFetchStandIn({ key }: { path: string; key: string; opened: string }): void {
-  const registry = Reflect.get(window, key) as PageRegistry;
+  const raw: unknown = Reflect.get(window, key);
+  if (typeof raw !== "object" || raw === null || !("active" in raw) || !("matches" in raw) || !("notifyOpened" in raw)) return;
+  const registry = raw as PageRegistry;
   const realFetch = window.fetch.bind(window);
   const enc = new TextEncoder();
   const fetchWithStandIn = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {

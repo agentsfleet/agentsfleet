@@ -236,100 +236,88 @@ test.describe("authenticated dashboard fluidity", () => {
     },
   );
 
-  test(
-    "test_navigation_does_not_duplicate_live_subscriptions",
-    async ({ page }) => {
-      await page.addInitScript(() => {
-        const NativeEventSource = window.EventSource;
-        const audit = { active: 0, created: 0, maximum: 0 };
-        class AuditedEventSource extends NativeEventSource {
-          private auditClosed = false;
+  test("test_navigation_does_not_duplicate_live_subscriptions", async ({ page }) => {
+    await page.addInitScript(installEventSourceAudit);
+    await page.addInitScript(installFetchStreamAudit);
 
-          constructor(url: string | URL, options?: EventSourceInit) {
-            super(url, options);
-            audit.active += 1;
-            audit.created += 1;
-            audit.maximum = Math.max(audit.maximum, audit.active);
-          }
+    streamWorkspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
+    const fleet = await seedFleet(FIXTURE_KEY.regular, streamWorkspaceId, { name: `${STREAM_PREFIX}-one` });
+    await signInAs(page, FIXTURE_KEY.regular);
+    await page.goto(`/w/${streamWorkspaceId}/fleets/${fleet.id}`);
+    await expect.poll(() => readLiveStreamAudit(page).then((a) => a?.created ?? 0), {
+      timeout: ROUTE_TIMEOUT_MS,
+    }).toBeGreaterThan(0);
 
-          close() {
-            if (!this.auditClosed) {
-              this.auditClosed = true;
-              audit.active -= 1;
-            }
-            super.close();
-          }
-        }
-        window.EventSource = AuditedEventSource;
-        Reflect.set(window, "__streamAudit", audit);
-      });
-      await page.addInitScript(() => {
-        const realFetch = window.fetch.bind(window);
-        const auditedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-          const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-          const pathname = new URL(rawUrl, window.location.href).pathname;
-          const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-          const audit: unknown = Reflect.get(window, "__streamAudit");
-          const valid = method === "GET" && pathname.endsWith("/turns/stream")
-            && typeof audit === "object" && audit !== null && "active" in audit && "created" in audit && "maximum" in audit;
-          if (!valid) return realFetch(input, init);
-          const counters = audit as { active: number; created: number; maximum: number };
-          let open = true;
-          counters.active += 1;
-          counters.created += 1;
-          counters.maximum = Math.max(counters.maximum, counters.active);
-          const close = (): void => { if (open) { open = false; counters.active -= 1; } };
-          init?.signal?.addEventListener("abort", close, { once: true });
-          return realFetch(input, init).then(
-            (res) => { if (!res.ok) close(); return res; },
-            (err: unknown) => { close(); throw err; },
-          );
-        };
-        window.fetch = Object.assign(auditedFetch, realFetch);
-      });
+    await openSettingsDestination(page, "Security");
+    await expect(page).toHaveURL(/\/settings\/security(?:\?|$)/);
+    await expect.poll(() => readLiveStreamAudit(page).then((a) => a?.active ?? 0)).toBe(0);
+    await openFleetFromSidebar(page, streamWorkspaceId, fleet.id);
 
-      streamWorkspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
-      const fleet = await seedFleet(FIXTURE_KEY.regular, streamWorkspaceId, {
-        name: `${STREAM_PREFIX}-one`,
-      });
-      await signInAs(page, FIXTURE_KEY.regular);
-      await page.goto(`/w/${streamWorkspaceId}/fleets/${fleet.id}`);
-      await expect.poll(
-        () =>
-          page.evaluate(
-            () =>
-              (window as typeof window & {
-                __streamAudit?: { created: number };
-              }).__streamAudit?.created ?? 0,
-          ),
-        { timeout: ROUTE_TIMEOUT_MS },
-      ).toBeGreaterThan(0);
-
-      await openSettingsDestination(page, "Security");
-      await expect(page).toHaveURL(/\/settings\/security(?:\?|$)/);
-      await expect.poll(() => page.evaluate(() =>
-        (window as typeof window & {__streamAudit?: {active: number}}).__streamAudit?.active ?? 0,
-      )).toBe(0);
-      await openFleetFromSidebar(page, streamWorkspaceId, fleet.id);
-
-      const audit = await page.evaluate(
-        () =>
-          (window as typeof window & {
-            __streamAudit?: {
-              active: number;
-              created: number;
-              maximum: number;
-            };
-          }).__streamAudit,
-      );
-      expect(audit?.created).toBeGreaterThan(0);
-      expect(audit?.active).toBeLessThanOrEqual(1);
-      expect(audit?.maximum).toBeLessThanOrEqual(1);
-      expect(
-        await page.evaluate(
-          () => performance.getEntriesByType("navigation").length,
-        ),
-      ).toBe(1);
-    },
-  );
+    const audit = await readLiveStreamAudit(page);
+    expect(audit?.created).toBeGreaterThan(0);
+    expect(audit?.active).toBeLessThanOrEqual(1);
+    expect(audit?.maximum).toBeLessThanOrEqual(1);
+    expect(await page.evaluate(() => performance.getEntriesByType("navigation").length)).toBe(1);
+  });
 });
+
+type LiveStreamAudit = { active: number; created: number; maximum: number };
+
+function readLiveStreamAudit(page: Page): Promise<LiveStreamAudit | undefined> {
+  return page.evaluate(() => {
+    const raw: unknown = Reflect.get(window, "__streamAudit");
+    return typeof raw === "object" && raw !== null && "active" in raw && "created" in raw && "maximum" in raw
+      ? (raw as LiveStreamAudit)
+      : undefined;
+  });
+}
+
+function installEventSourceAudit(): void {
+  const NativeEventSource = window.EventSource;
+  const audit: LiveStreamAudit = { active: 0, created: 0, maximum: 0 };
+  class AuditedEventSource extends NativeEventSource {
+    private auditClosed = false;
+
+    constructor(url: string | URL, options?: EventSourceInit) {
+      super(url, options);
+      audit.active += 1;
+      audit.created += 1;
+      audit.maximum = Math.max(audit.maximum, audit.active);
+    }
+
+    close() {
+      if (!this.auditClosed) {
+        this.auditClosed = true;
+        audit.active -= 1;
+      }
+      super.close();
+    }
+  }
+  window.EventSource = AuditedEventSource;
+  Reflect.set(window, "__streamAudit", audit);
+}
+
+function installFetchStreamAudit(): void {
+  const realFetch = window.fetch.bind(window);
+  const auditedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const pathname = new URL(rawUrl, window.location.href).pathname;
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    const audit: unknown = Reflect.get(window, "__streamAudit");
+    const valid = method === "GET" && pathname.endsWith("/turns/stream")
+      && typeof audit === "object" && audit !== null && "active" in audit && "created" in audit && "maximum" in audit;
+    if (!valid) return realFetch(input, init);
+    const counters = audit as LiveStreamAudit;
+    let open = true;
+    counters.active += 1;
+    counters.created += 1;
+    counters.maximum = Math.max(counters.maximum, counters.active);
+    const close = (): void => { if (open) { open = false; counters.active -= 1; } };
+    init?.signal?.addEventListener("abort", close, { once: true });
+    return realFetch(input, init).then(
+      (res) => { if (!res.ok) close(); return res; },
+      (err: unknown) => { close(); throw err; },
+    );
+  };
+  window.fetch = Object.assign(auditedFetch, realFetch);
+}
