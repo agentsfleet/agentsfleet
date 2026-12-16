@@ -10,6 +10,7 @@ pub mod hybrid;
 pub mod pg_text;
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
@@ -142,16 +143,20 @@ impl ScrubbedTurn {
 }
 
 /// Failure modes returned by a [`MemoryBackend`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub enum BackendError {
     /// Call exceeded its per-operation deadline.
     Timeout,
     /// Backend was unreachable or answered 5xx / 429.
     Unavailable(String),
+    /// Upstream HTTP transport or body stream failure with causal source preserved.
+    Transport(Arc<reqwest::Error>),
     /// Backend rejected our API key (401/403).
     Unauthorized,
     /// Backend answered with malformed JSON or 4xx client error.
     BadResponse(String),
+    /// Complete HTTP 2xx body failed JSON decoding with causal source preserved.
+    Decode(Arc<serde_json::Error>),
     /// Upstream HTTP status failure carrying structured status and allowlisted provider code.
     Http {
         /// Upstream HTTP status code (`400..=599`).
@@ -167,9 +172,9 @@ impl BackendError {
     pub const fn code(&self) -> &'static str {
         match self {
             Self::Timeout => "timeout",
-            Self::Unavailable(_) => "unavailable",
+            Self::Unavailable(_) | Self::Transport(_) => "unavailable",
             Self::Unauthorized => "unauthorized",
-            Self::BadResponse(_) => "bad_response",
+            Self::BadResponse(_) | Self::Decode(_) => "bad_response",
             Self::Http { status, .. } => match *status {
                 401 | 403 => "unauthorized",
                 429 | 500..=599 => "unavailable",
@@ -182,8 +187,8 @@ impl BackendError {
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
         match self {
-            Self::Timeout | Self::Unavailable(_) => true,
-            Self::Unauthorized | Self::BadResponse(_) => false,
+            Self::Timeout | Self::Unavailable(_) | Self::Transport(_) => true,
+            Self::Unauthorized | Self::BadResponse(_) | Self::Decode(_) => false,
             Self::Http { status, .. } => matches!(*status, 429 | 500..=599),
         }
     }
@@ -193,9 +198,9 @@ impl BackendError {
     pub const fn metric_outcome(&self) -> MemoryOpOutcome {
         match self {
             Self::Timeout => MemoryOpOutcome::Timeout,
-            Self::Unavailable(_) => MemoryOpOutcome::Unavailable,
+            Self::Unavailable(_) | Self::Transport(_) => MemoryOpOutcome::Unavailable,
             Self::Unauthorized => MemoryOpOutcome::Unauthorized,
-            Self::BadResponse(_) => MemoryOpOutcome::BadResponse,
+            Self::BadResponse(_) | Self::Decode(_) => MemoryOpOutcome::BadResponse,
             Self::Http { status, .. } => match *status {
                 401 | 403 => MemoryOpOutcome::Unauthorized,
                 429 | 500..=599 => MemoryOpOutcome::Unavailable,
@@ -209,9 +214,12 @@ impl BackendError {
     pub const fn http_status(&self) -> Option<u16> {
         match self {
             Self::Http { status, .. } => Some(*status),
-            Self::Timeout | Self::Unavailable(_) | Self::Unauthorized | Self::BadResponse(_) => {
-                None
-            }
+            Self::Timeout
+            | Self::Unavailable(_)
+            | Self::Transport(_)
+            | Self::Unauthorized
+            | Self::BadResponse(_)
+            | Self::Decode(_) => None,
         }
     }
 
@@ -220,9 +228,12 @@ impl BackendError {
     pub const fn provider_code(&self) -> Option<&'static str> {
         match self {
             Self::Http { provider_code, .. } => *provider_code,
-            Self::Timeout | Self::Unavailable(_) | Self::Unauthorized | Self::BadResponse(_) => {
-                None
-            }
+            Self::Timeout
+            | Self::Unavailable(_)
+            | Self::Transport(_)
+            | Self::Unauthorized
+            | Self::BadResponse(_)
+            | Self::Decode(_) => None,
         }
     }
 }
@@ -247,8 +258,10 @@ impl fmt::Display for BackendError {
         match self {
             Self::Timeout => f.write_str("memory backend timed out"),
             Self::Unavailable(detail) => write!(f, "memory backend unavailable: {detail}"),
+            Self::Transport(err) => write!(f, "memory backend unavailable: {err}"),
             Self::Unauthorized => f.write_str("memory backend rejected credentials"),
             Self::BadResponse(detail) => write!(f, "memory backend bad response: {detail}"),
+            Self::Decode(err) => write!(f, "memory backend bad response: {err}"),
             Self::Http {
                 status,
                 provider_code: Some(code),
@@ -261,7 +274,19 @@ impl fmt::Display for BackendError {
     }
 }
 
-impl std::error::Error for BackendError {}
+impl std::error::Error for BackendError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transport(err) => Some(err.as_ref()),
+            Self::Decode(err) => Some(err.as_ref()),
+            Self::Timeout
+            | Self::Unavailable(_)
+            | Self::Unauthorized
+            | Self::BadResponse(_)
+            | Self::Http { .. } => None,
+        }
+    }
+}
 
 /// Pluggable semantic memory backend behind [`crate::Memories`].
 #[async_trait]

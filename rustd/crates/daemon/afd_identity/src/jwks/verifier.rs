@@ -18,6 +18,7 @@ use af_core::clock::Clock;
 use afd_auth::credential::Presented;
 use afd_auth::principal::Subject;
 use afd_auth::verifier::{TokenVerifier, VerifiedClaims, VerifyError};
+use tracing::Instrument as _;
 
 use crate::error::Result;
 use crate::jwks::cache::{DEFAULT_TTL, KeyCache, REFRESH_MIN_INTERVAL, STALE_GRACE};
@@ -170,8 +171,12 @@ impl<S: KeySetSource> JwksVerifier<S> {
 
     /// The whole verification, in the order that makes the order matter.
     async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, VerifyError> {
-        let claims = self.verify_signed_claims(token).await?;
-        self.read_claims(claims)
+        async {
+            let claims = self.verify_signed_claims(token).await?;
+            self.read_claims(claims)
+        }
+        .instrument(tracing::info_span!("auth.jwt.verify"))
+        .await
     }
 
     /// Checks the standard claims and lifts the ones this daemon acts on.

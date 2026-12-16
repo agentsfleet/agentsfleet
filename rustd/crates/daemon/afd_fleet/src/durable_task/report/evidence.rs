@@ -110,7 +110,11 @@ async fn resumed(
     }
     Ok(plan.open_at_head().map(|(status, target)| {
         if status.wait_settled(target) {
-            (DurableTaskState::Ready, Some("validation_changed"))
+            if status.same_settlement(target, plan.snapshot.dependency.as_ref()) {
+                (DurableTaskState::Blocked, Some("wait_already_settled"))
+            } else {
+                (DurableTaskState::Ready, Some("validation_changed"))
+            }
         } else {
             (DurableTaskState::Waiting, Some("validation_pending"))
         }

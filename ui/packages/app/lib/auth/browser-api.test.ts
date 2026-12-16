@@ -3,6 +3,7 @@ import {
   directRawFetch,
   directVoidOrAction,
   isAllowedDirectOrigin,
+  isDirectBrowserApiEligible,
   registerBrowserTokenSource,
   reloadBrowserApiConfig,
 } from "./browser-api";
@@ -13,7 +14,7 @@ import {
 } from "./browser-approval-api";
 import { APPROVAL_DECISION } from "@/lib/api/approvals-types";
 
-const fetchMock = vi.fn();
+const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
 
 const IDENTITY = {
   workspace_id: "ws_1",
@@ -95,6 +96,7 @@ describe("browser-api", () => {
 
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
     reloadBrowserApiConfig();
+    expect(isDirectBrowserApiEligible()).toBe(false);
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
     vi.stubEnv("NEXT_PUBLIC_API_URL", "not-a-valid-url");
@@ -109,6 +111,7 @@ describe("browser-api", () => {
     const savedWindow = globalThis.window;
     Object.defineProperty(globalThis, "window", { value: undefined, configurable: true });
     try {
+      expect(isDirectBrowserApiEligible()).toBe(false);
       expect(await directRawFetch("/v1/ssr", { method: "GET" })).toBeNull();
     } finally {
       Object.defineProperty(globalThis, "window", { value: savedWindow, configurable: true });
@@ -125,9 +128,9 @@ describe("browser-api", () => {
     }
     fetchMock.mockResolvedValueOnce(okWithRejectingCancel);
     expect(await directVoidOrAction("/v1/test", { method: "PATCH" }, fallback)).toEqual({ ok: true, data: undefined });
-    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(init.credentials).toBeUndefined();
-    expect(init.signal).toBeInstanceOf(AbortSignal);
+    const firstInit = fetchMock.mock.calls[0]?.[1];
+    expect(firstInit?.credentials).toBeUndefined();
+    expect(firstInit?.signal).toBeInstanceOf(AbortSignal);
 
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
     expect(await directVoidOrAction("/v1/test", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });

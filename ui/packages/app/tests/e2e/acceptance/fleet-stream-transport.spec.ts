@@ -9,7 +9,7 @@ import { FIXTURE_KEY } from "./fixtures/constants";
 import { workspaceHref } from "./fixtures/nav";
 import { getDefaultWorkspaceId, seedFleet, expectFleetActive } from "./fixtures/seed";
 import { cleanWorkspaceFleets } from "./fixtures/teardown";
-import { SSE_CONTENT_TYPE, sseFrame as frame } from "./fixtures/sse";
+import { isFleetStreamPathname, SSE_CONTENT_TYPE, sseFrame as frame, streamCorsHeaders } from "./fixtures/sse";
 
 const FLEET_PREFIX = "stream-transport-spec-";
 const TURN_ID = "9000000000000-1";
@@ -57,17 +57,22 @@ test("native fleet streaming deduplicates completion and backfills after disconn
     overlap,
   ], next_cursor: null };
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.route((url) => url.pathname === streamPath, async (route) => {
+  await page.route((url) => isFleetStreamPathname(url.pathname, streamPath), async (route) => {
+    const cors = streamCorsHeaders(route);
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: cors });
+      return;
+    }
     counts.streamRequests += 1;
     if (counts.streamRequests === 1) {
       connected.resolve();
       await mounted.promise;
       counts.deliveredStreams += 1;
-      await route.fulfill({ contentType: SSE_CONTENT_TYPE, body: openingFrames(complete) });
+      await route.fulfill({ contentType: SSE_CONTENT_TYPE, headers: cors, body: openingFrames(complete) });
     } else if (counts.streamRequests === 2) {
       await resume.promise;
       counts.deliveredStreams += 1;
-      await route.fulfill({ contentType: SSE_CONTENT_TYPE, body: frame(FRAME_KIND.GATE_OPENED, {
+      await route.fulfill({ contentType: SSE_CONTENT_TYPE, headers: cors, body: frame(FRAME_KIND.GATE_OPENED, {
         turn_id: TURN_ID, gate_id: "reconnected-gate", pending_approvals: 2,
       }) });
     } else {

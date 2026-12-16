@@ -59,11 +59,17 @@ fn offline_handler() -> DaemonTimerHandler {
     let runs = Runs::new(database.clone(), bus.clone(), Entropy::new());
     let run_service = offline_run_service(&database, &runs);
     let turns = Turns::new(database.clone(), bus.clone(), Entropy::new());
-    let durable_tasks = DurableTasks::new(
-        runs.clone(),
-        turns.clone(),
-        DurableTaskDependencies::from(&run_service),
-    );
+    let client = afd_identity::direct(af_core::timing::STREAM_ANSWER_TIMEOUT)
+        .build()
+        .expect("github client");
+    let deps = DurableTaskDependencies {
+        github: Some(afd_fleet::durable_task::Github::new(
+            run_service.clone(),
+            client,
+        )),
+        ..DurableTaskDependencies::from(&run_service)
+    };
+    let durable_tasks = DurableTasks::new(runs.clone(), turns.clone(), deps);
     let runners = Runners::new(database.clone(), Entropy::new());
     let gateway = Gateway::new(GatewayDependencies {
         recovery: RecoverySettings::default(),
@@ -118,6 +124,7 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
         TimerType::ExpiryReaper,
         TimerType::ApprovalSweep,
         TimerType::HeadRefreshRetry,
+        TimerType::WaitRecheck,
     ] {
         let outcome = handler
             .handle_system(&system_timer(kind))
@@ -137,7 +144,7 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
             .expect("exhausted head_refresh_retry stops rescheduling"),
         TimerOutcome::Fired
     );
-    for kind in [TimerType::WaitRecheck, TimerType::OneShot, TimerType::Cron] {
+    for kind in [TimerType::OneShot, TimerType::Cron] {
         let outcome = handler
             .handle_system(&system_timer(kind))
             .await

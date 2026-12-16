@@ -15,7 +15,7 @@ import { FIXTURE_KEY } from "./fixtures/constants";
 import { getDefaultWorkspaceId, seedFleet, expectFleetActive } from "./fixtures/seed";
 import { cleanWorkspaceFleets } from "./fixtures/teardown";
 import { openFleetFromSidebar, workspaceHref, workspaceUrlPattern } from "./fixtures/nav";
-import { SSE_CONTENT_TYPE, sseFrame } from "./fixtures/sse";
+import { isFleetStreamPathname, SSE_CONTENT_TYPE, sseFrame, streamCorsHeaders } from "./fixtures/sse";
 import { auditStream, documentIsMarked, markDocument, streamCount } from "./fixtures/soft-navigation";
 import { FRAME_KIND, streamFleetTurnsUrl } from "@/lib/api/turns-types";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
@@ -119,7 +119,12 @@ test.describe("fleet thread surface", () => {
     const streamPath = `/live/v1/workspaces/${workspaceId}/fleets/${fleet.id}/turns/stream`;
     const release = Promise.withResolvers<void>();
     let streamRequests = 0;
-    await page.route((url) => url.pathname === streamPath, async (route) => {
+    await page.route((url) => isFleetStreamPathname(url.pathname, streamPath), async (route) => {
+      const cors = streamCorsHeaders(route);
+      if (route.request().method() === "OPTIONS") {
+        await route.fulfill({ status: 204, headers: cors });
+        return;
+      }
       streamRequests += 1;
       if (streamRequests > 1) {
         // Hold every reconnect so the run stays exactly as first delivered.
@@ -129,6 +134,7 @@ test.describe("fleet thread surface", () => {
       }
       await route.fulfill({
         contentType: SSE_CONTENT_TYPE,
+        headers: cors,
         body: [
           sseFrame(FRAME_KIND.TURN_RECEIVED, {
             turn_id: LONG_REPLY_ID, actor: "webhook:layout-probe", created_at: Date.now() + FUTURE_RUN_OFFSET_MS,

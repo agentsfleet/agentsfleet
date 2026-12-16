@@ -160,12 +160,16 @@ impl PullRequest {
         &self.base.head
     }
 
-    /// Every GitHub request the scenario's daemon makes, in order. Each run:
-    /// the head check before it is issued, its publication, then its blocked
-    /// report's read of the pull request and its checks, and the same read
-    /// again in the recheck after the report commits.
-    pub(super) fn script(&self, server: &Server) {
+    /// Every GitHub request run 1 makes, in order: the head check before it
+    /// is issued, its publication, then its waiting report's read of the pull
+    /// request and its checks, and the same read again in the post-commit
+    /// recheck.
+    pub(super) fn script_first(&self, server: &Server) {
         script_run(server, &self.base, &self.one, &FIX_ONE);
+    }
+
+    /// Every GitHub request run 2 makes, in order, on top of run 1's commit.
+    pub(super) fn script_second(&self, server: &Server) {
         script_run(server, &self.one.commit, &self.two, &FIX_TWO);
     }
 }

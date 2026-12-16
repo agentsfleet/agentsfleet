@@ -15,15 +15,37 @@ use super::{
 };
 use crate::{Result, error::query};
 
+mod recheck;
+mod recheck_commit;
 mod wake;
 #[cfg(test)]
 mod wake_tests;
 
+pub(in crate::durable_task) use recheck::{recheck_wait, recheck_with_session};
+pub(in crate::durable_task) use wake::on_check;
 pub use wake::{DeliveredCheck, DurableTaskCheck};
-pub(in crate::durable_task) use wake::{on_check, on_recheck, recheck_wait};
 
-/// Default interval between out-of-tx `wait_recheck` fallback reads (`M266_001` §4).
-pub(in crate::durable_task) const WAIT_RECHECK_INTERVAL: Duration = Duration::from_secs(30);
+/// Initial sparse fallback delay for dropped-webhook recovery (`60 s`).
+/// Healthy webhooks wake the task and cancel this timer before it ever fires.
+pub(in crate::durable_task) const WAIT_RECHECK_INITIAL_DELAY: Duration = Duration::from_secs(60);
+
+/// Sparse backoff schedule for subsequent `wait_recheck` probes (`5m -> 15m -> 30m`).
+const WAIT_RECHECK_BACKOFF_SECS: [u64; 3] = [300, 900, 1_800];
+
+/// Number of consecutive sparse probes (`60 s` + `5 m` = 6 min) allowed when GitHub
+/// reports zero check runs before concluding the repository runs no checks on this PR.
+pub(in crate::durable_task) const EMPTY_CHECKS_MAX_PROBES: u32 = 2;
+
+/// Computes the next sparse fallback delay after `fired_count` probes (`1`-based).
+#[must_use]
+pub const fn wait_recheck_delay(fired_count: u32) -> Duration {
+    let secs = match fired_count {
+        0 | 1 => WAIT_RECHECK_BACKOFF_SECS[0],
+        2 => WAIT_RECHECK_BACKOFF_SECS[1],
+        _ => WAIT_RECHECK_BACKOFF_SECS[2],
+    };
+    Duration::from_secs(secs)
+}
 
 pub(in crate::durable_task) async fn arm(
     connection: &mut PgConnection,
@@ -41,7 +63,7 @@ pub(in crate::durable_task) async fn arm(
         .await
         .map_err(query("arm exact-head wait before releasing execution"))?;
     TimerStore::cancel_for_task_by_type(&mut *connection, task, TimerType::WaitRecheck).await?;
-    let fire_at = clock::after(clock::now(), WAIT_RECHECK_INTERVAL);
+    let fire_at = clock::after(clock::now(), WAIT_RECHECK_INITIAL_DELAY);
     let prompt = format!("wait_recheck:{generation}");
     TimerStore::insert_on(
         &mut *connection,
@@ -72,6 +94,22 @@ pub(in crate::durable_task) async fn arm(
         durable_task_id = %task,
         wait_sequence = generation
     );
+    Ok(())
+}
+
+pub(in crate::durable_task) async fn record_settled(
+    connection: &mut PgConnection,
+    task: &Uuid7,
+    target: &BoundPr,
+    dependency: &Snapshot,
+) -> Result<()> {
+    sqlx::query(include_str!("sql/record_settled.sql"))
+        .bind(task)
+        .bind(&target.head)
+        .bind(Json(&dependency.checks))
+        .execute(&mut *connection)
+        .await
+        .map_err(query("record settled wait checks before continuation"))?;
     Ok(())
 }
 

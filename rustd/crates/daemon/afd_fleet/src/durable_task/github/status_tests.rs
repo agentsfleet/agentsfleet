@@ -126,6 +126,75 @@ fn wait_settles_on_all_completed_or_any_failed_check_on_open_bound_head() {
     }
 }
 
+fn dep(head: &str, checks: Vec<Check>) -> af_wire::durable_task::DurableTaskDependency {
+    af_wire::durable_task::DurableTaskDependency {
+        active: false,
+        head: head.to_owned(),
+        checks,
+        updated_at: af_core::clock::now(),
+    }
+}
+
+#[test]
+fn same_settlement_is_order_independent_and_scoped_to_head() {
+    let target = target();
+    let done_ab = snapshot(
+        true,
+        HEAD,
+        vec![
+            check(1, "github-actions", "completed", Some("success")),
+            check(2, "vercel", "completed", Some("success")),
+        ],
+    );
+    let prev_ba = dep(
+        HEAD,
+        vec![
+            check(2, "vercel", "completed", Some("success")),
+            check(1, "github-actions", "completed", Some("success")),
+        ],
+    );
+    assert!(done_ab.same_settlement(&target, Some(&prev_ba)));
+    assert!(!done_ab.same_settlement(&target, None));
+    assert!(!done_ab.same_settlement(&target, Some(&dep(&"9".repeat(40), prev_ba.checks))));
+}
+
+#[test]
+fn same_settlement_ignores_sibling_passes_after_failure_and_detects_reruns() {
+    let target = target();
+    let prev_early_fail = dep(
+        HEAD,
+        vec![
+            check(1, "github-actions", "completed", Some("failure")),
+            check(2, "vercel", "in_progress", None),
+        ],
+    );
+    let after_sibling_pass = snapshot(
+        true,
+        HEAD,
+        vec![
+            check(1, "github-actions", "completed", Some("failure")),
+            check(2, "vercel", "completed", Some("success")),
+        ],
+    );
+    assert!(after_sibling_pass.same_settlement(&target, Some(&prev_early_fail)));
+
+    let rerun_fail = snapshot(
+        true,
+        HEAD,
+        vec![check(99, "github-actions", "completed", Some("failure"))],
+    );
+    assert!(!rerun_fail.same_settlement(&target, Some(&prev_early_fail)));
+
+    let unsettled = snapshot(
+        true,
+        HEAD,
+        vec![check(1, "github-actions", "in_progress", None)],
+    );
+    assert!(!unsettled.same_settlement(&target, Some(&prev_early_fail)));
+    assert_eq!(Snapshot::settlement_signature(&[]), None);
+    assert_eq!(Snapshot::settlement_signature(&unsettled.checks), None);
+}
+
 #[tokio::test]
 async fn a_session_for_another_installation_or_a_publisher_reads_nothing() {
     let origin = Origin::start(Vec::new()).await;

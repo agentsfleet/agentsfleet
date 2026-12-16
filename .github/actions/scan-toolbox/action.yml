@@ -3,7 +3,7 @@ description: Update the vulnerability database and reject fixable Critical vulne
 inputs:
   output-dir:
     description: Directory containing one content-addressed toolbox and its SBOM.
-    default: dist/candidate/toolbox
+    default: dist/release/toolbox
   report:
     description: Optional destination for a fresh promotion report; preserves the PR report.
     default: ''

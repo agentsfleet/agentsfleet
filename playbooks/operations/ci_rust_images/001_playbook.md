@@ -2,7 +2,6 @@
 type: how-to
 audience: operator
 verified: 2026-11-08
-product_version: 0.75.0
 executable: false
 ---
 
@@ -12,11 +11,11 @@ executable: false
 
 Builds and pushes `ghcr.io/agentsfleet/ci-rust-alpine` for amd64 and arm64.
 The image bakes the musl build packages, `git`, `pkgconf`, `ca-certificates` and the `rustfmt`, `clippy` and `llvm-tools` components.
-It does not cache compiled crates; `scripts/build-candidate.sh` mounts `.cargo-cache/` and `rustd/target/` into the container for that.
+It does not cache compiled crates; `scripts/build-release.sh` mounts `.cargo-cache/` and `rustd/target/` into the container for that.
 
 | Consumer | How it gets the tag |
 |---|---|
-| `make candidate-native-linux` in `build-candidate.yml` | `BUILDER_IMAGE`, derived from `versions.env` in `make/build.mk` |
+| `make release-native-linux` in `build-release.yml` | `BUILDER_IMAGE`, derived from `versions.env` in `make/build.mk` |
 | `warm-cache.yml` | the same `sed` over `versions.env` |
 
 The tag is `<RUST_VERSION>-alpine<ALPINE_SERIES>`, plus `-<IMAGE_REVISION>` when `versions.env` sets one, derived and never pasted.

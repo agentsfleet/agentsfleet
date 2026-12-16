@@ -203,7 +203,11 @@ impl TimerHandler for DaemonTimerHandler {
                 Ok(outcome) => Ok(outcome),
                 Err(error) => {
                     warn_timer_err("timer_wait_recheck_failed", &error);
-                    Ok(TimerOutcome::Fired)
+                    let delay = afd_fleet::durable_task::wait_recheck_delay(timer.fired_count);
+                    Ok(TimerOutcome::RescheduleAt(af_core::clock::after(
+                        af_core::clock::now(),
+                        delay,
+                    )))
                 }
             },
             TimerType::HeadRefreshRetry => {

@@ -1,8 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-15
-product_version: 0.125.0
+verified: 2026-12-16
 executable: false
 ---
 
@@ -15,7 +14,7 @@ executable: false
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
 Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
-Canonical dashboard origins call nine declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
+Canonical dashboard origins call ten declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts` (including direct HTTP/3 SSE on `FleetRoute::TurnsStream`).
 
 All dashboard components stay free of bearer tokens, enforced by `app-client-credential.yml`.
 Each fleet has one conversation, which starts when you send your first message on **New fleet**.
@@ -26,7 +25,7 @@ Each fleet has one conversation, which starts when you send your first message o
 | Compiler | The React Compiler only compiles components you annotate | `next.config.ts` |
 | Sign-in | Clerk runs `auth()` on the server | `lib/auth/**` |
 | Backend address | The app throws an error if `NEXT_PUBLIC_API_URL` is missing | `requireApiOrigin()` in `lib/api/client.ts` |
-| Live chat transport | same-origin `/live/v1/workspaces/{workspaceId}/…` route handlers | `app/live/` |
+| Live chat transport | direct `fetch` SSE over CORS on canonical origins (`FleetRoute::TurnsStream`); `/live/v1/workspaces/{workspaceId}/…` fallback elsewhere | `lib/streaming/chat-connection.ts`, `lib/auth/browser-api.ts`, `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
 | Stream lifetime | Allow 30 seconds to connect. Renew the stream after 240 seconds. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
 | Chat library | `@assistant-ui/react` and `@assistant-ui/store`, pinned exactly and patched | `package.json` and the root `package.json` |
@@ -46,7 +45,7 @@ Each fleet has one conversation, which starts when you send your first message o
 ## Why it exists
 
 Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKeeper` and `lib/auth/browser-api.ts`.
-`agentsfleetd` enables strict single-origin CORS with no cookies on only nine browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
+`agentsfleetd` enables strict single-origin CORS with no cookies on only ten browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
 
 This design removes the extra Next.js server hop for interactive mutations and steers.
 Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
@@ -163,7 +162,7 @@ Changing either switch sends one `PATCH F`.
 ```text
 FleetThread
   ├─ FleetStreams (one per account, workspace and signed-in person)
-  │    ├─ ChatConnection: EventSource, deadlines, reconnects, cleanup
+  │    ├─ ChatConnection: direct fetch SSE (or EventSource fallback), deadlines, reconnects, cleanup
   │    └─ ReplyStream: stream order, gaps, final text ── ReplyStreamDecoder
   └─ ChatThread · ChatMessageRow · ChatComposerFrame (shared with other chats)
 ```

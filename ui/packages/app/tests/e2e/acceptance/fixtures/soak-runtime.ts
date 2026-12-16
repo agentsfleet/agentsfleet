@@ -5,7 +5,7 @@ import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFlee
 import { type ApiClient } from "./api-client";
 import { PINNED_CATEGORY } from "@/lib/api/fleet-client";
 import { runtimeHistory, threadPage, type SoakTurn } from "./soak-history";
-import { SOAK, pinMessage, runtimeMessage } from "./soak-scenario";
+import { SOAK, pinMessage, recallMessage, runtimeMessage } from "./soak-scenario";
 import { expandIfFolded, normalizePinnedQuoteVariance, renderedReplyText, visibleReply } from "./soak-visible";
 import { MAX_CONSECUTIVE_FAILURES, captureFailure, classify, outageLedger, outageWatch, pendingRequests } from "./soak-outage";
 
@@ -91,6 +91,11 @@ export class SoakRuntime {
   /** Asks the fleet to pin one rule; the rule is read back from its memory, never from the reply. */
   async pin(rule: string): Promise<void> {
     await this.send(pinMessage(rule));
+  }
+
+  /** Exercises semantic `memory_recall` so live search latency is measured during every soak. */
+  async recall(rule: string): Promise<void> {
+    await this.send(recallMessage(rule));
   }
 
   /** Every rule pinned so far is present in the fleet's `core` entries (normalizing only typographic double quotes). */

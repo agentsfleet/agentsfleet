@@ -2,7 +2,6 @@
 type: how-to
 audience: operator
 verified: 2026-11-08
-product_version: 0.75.0
 executable: false
 ---
 
@@ -11,8 +10,8 @@ executable: false
 ## What this does
 
 Pushing a `v*` tag starts `release.yml`.
-The release builds nothing: it promotes the development-qualified candidate for the tagged source tree.
-That candidate exists only after a `deploy-dev.yml` run on the same tree where every gate, runner included, passed.
+The release builds nothing: it promotes the development-qualified release files for the tagged source tree.
+Those files exist only after a `deploy-dev.yml` run on the same tree where every gate, runner included, passed.
 
 When `Release` succeeds, `post-release.yml` verifies installs, runs live command-line acceptance and moves npm `latest`.
 The founding steps use this page's [release commands](#steps) too.
@@ -62,8 +61,8 @@ The Human then approves the `production-fleet` GitHub environment. No other runn
 | Job | Proves |
 |---|---|
 | `check-credentials`, `verify-tag` | Inputs exist; the tag equals `v` plus `VERSION` |
-| `prepare-artifacts` | A development-qualified candidate for this tree exists, its toolbox and guest signatures verify, and the fresh scans pass |
-| `push-ghcr`, `npm`, `create-release` | Image promoted, npm `next` published, GitHub Release created |
+| `prepare-artifacts` | A successful `deploy-dev.yml` run qualified this tree's release files, and the fresh scans pass |
+| `push-ghcr`, `npm`, `create-release` | Image promoted, npm `next` published, published files attested, GitHub Release created |
 | `verify-dev-gate` | Development `/healthz` and `/readyz` pass before production changes |
 | `deploy-fly-prod` | Collector, NATS cluster, API (three machines), tunnel and readiness pass |
 | `deploy-metal-canary-prod` | The first runner deployed and passed its host gate |

@@ -14,7 +14,7 @@ jobs:
           bun-version-file: package.json
 
       # All installation completes before loading deployment credentials.
-      - name: Install candidate dependencies
+      - name: Install release dependencies
         run: |
           bun install --frozen-lockfile
           (cd cli && bun install --frozen-lockfile)
@@ -43,14 +43,14 @@ jobs:
           jq '.settings.installCommand = "true"' .vercel/project.json > .vercel/project.tmp
           mv .vercel/project.tmp .vercel/project.json
 
-      - name: Build the candidate command-line application
+      - name: Build the release command-line application
         run: bun run build
         working-directory: cli
 
-      - name: Build the candidate dashboard
+      - name: Build the release dashboard
         run: bun run --bun vercel build --target=development-agentsfleet
 
-      - name: Deploy the prebuilt candidate dashboard
+      - name: Deploy the prebuilt release dashboard
         run: |
           deployment_url="$(bun run --bun vercel deploy --prebuilt --yes --target=development-agentsfleet \
             --meta "githubCommitSha=$GITHUB_SHA" --meta githubCommitRef=main)"

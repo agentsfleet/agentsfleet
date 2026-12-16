@@ -4,6 +4,7 @@ mod checkpoint;
 mod evidence;
 mod prepare;
 mod settle;
+mod settle_commit;
 
 pub use checkpoint::CheckpointGuard;
 
@@ -15,7 +16,7 @@ use super::{
 };
 use af_core::id::Uuid7;
 use af_wire::{
-    durable_task::{DurableTaskDisposition, DurableTaskReport, DurableTaskState},
+    durable_task::{DurableTaskReport, DurableTaskState},
     report::ReportRequest,
 };
 
@@ -40,7 +41,7 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
     }
 
     /// Schedule bounded exponential retry backoff after transient `HeadRefresh::Unavailable`,
-    /// transitioning the task to `blocked` once retries exhaust (`M266_001` §4).
+    /// transitioning the task to `blocked` once retries exhaust.
     fn schedule_head_refresh_retry(
         &self,
         scope: DurableTaskScope,
@@ -159,19 +160,9 @@ impl PreparedReport {
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
             super::checkpoint::wake_maintenance(&self.tasks.runs.streams()).await;
-            // A WAIT, and a stop that read its published head, armed a wait.
-            let armed = snapshot.dependency.as_ref().is_some_and(|wait| wait.active)
-                && matches!(
-                    (
-                        snapshot.context.state,
-                        self.input.as_ref().map(|input| input.disposition)
-                    ),
-                    (DurableTaskState::Waiting, Some(_))
-                        | (
-                            DurableTaskState::Blocked,
-                            Some(DurableTaskDisposition::Blocked)
-                        )
-                );
+            // Only `Waiting` arms a pull-request head wait.
+            let armed = snapshot.context.state == DurableTaskState::Waiting
+                && snapshot.dependency.as_ref().is_some_and(|wait| wait.active);
             if armed
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
@@ -206,16 +197,23 @@ impl PreparedReport {
             return;
         };
         let id = &self.durable_task_id;
-        let woke = match github.resumed_read(reader).status(target).await {
-            Ok(status) if status.wait_settled(target) => {
-                super::waits::on_recheck(&self.tasks, &self.scope, id, target, generation).await
-            }
-            Ok(_) => Ok(false),
-            Err(fault) => Err(fault),
-        };
-        if let Err(fault) = woke {
-            // The next delivery for this head still wakes the task.
-            tracing::warn!(event = "dt_wait_recheck_failed", durable_task_id = id.as_str(), error_code = %fault.code());
+        let session = github.resumed_read(reader);
+        if let Err(fault) = super::waits::recheck_with_session(
+            &self.tasks,
+            &self.scope,
+            id,
+            target,
+            generation,
+            &session,
+            None,
+        )
+        .await
+        {
+            // The sparse fallback timer or next webhook still heals this wait.
+            let durable_task_id = id.as_str();
+            let error_code = fault.code().to_string();
+            let event = "dt_wait_recheck_failed";
+            tracing::warn!(event, durable_task_id, error_code);
         }
     }
 }

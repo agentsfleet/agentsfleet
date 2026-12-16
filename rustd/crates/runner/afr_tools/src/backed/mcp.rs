@@ -9,12 +9,14 @@ use std::time::{Duration, Instant};
 
 use af_observability::metrics::label::mcp::McpOutcome;
 use af_observability::producers::mcp as mcp_metrics;
+use af_observability::semconv::RUNNER_SCOPE_NAME;
 use af_wire::policy::McpServerPolicy;
 use guffbolt::tools::mcp::Server;
 use guffbolt::tools::outbound::Outbound;
 use guffbolt::tools::{Context, ContextTool};
 use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde_json::Value;
+use tracing::Instrument as _;
 
 use crate::run::Run;
 use crate::runtime::{RunTool, ToolContext};
@@ -104,40 +106,34 @@ impl McpConnector for HttpMcpConnector {
 ///
 /// A failing or unreachable server is logged and skipped so the run still
 /// proceeds with its remaining tools.
-pub(crate) async fn connect_servers<'b, 'run>(
-    run: &'b Run<'run>,
+pub(crate) async fn connect_servers<'b>(
+    run: &'b Run<'_>,
     outbound: &'b dyn Outbound,
 ) -> Vec<Box<RunTool<'b>>> {
     let mut held = Vec::new();
     for server in run.mcp_servers {
         let connect_started = Instant::now();
-        match run.mcp_connector.connect(server, outbound).await {
+        let server_slug = server.slug.as_ref();
+        let connect_span = tracing::info_span!(
+            target: RUNNER_SCOPE_NAME,
+            "mcp.connect",
+            slug = server_slug,
+        );
+        match run
+            .mcp_connector
+            .connect(server, outbound)
+            .instrument(connect_span)
+            .await
+        {
             Ok(tools) => {
                 mcp_metrics::connect_observed(McpOutcome::Ok, connect_started.elapsed());
-                let mut guard = run.egress.lock().await;
-                for tool in tools {
-                    let spec = tool.spec();
-                    let mut safe =
-                        |value: &str| matches!(guard.web_text(value), Ok(Cow::Borrowed(_)));
-                    if !safe(spec.name)
-                        || !safe(spec.description)
-                        || !safe_schema(spec.parameters, &mut safe)
-                    {
-                        continue;
-                    }
-                    held.push(Box::new(ScrubbedMcpTool {
-                        tool,
-                        slug: server.slug.as_ref().to_owned(),
-                        run,
-                    }) as Box<RunTool<'b>>);
-                }
+                register_safe_tools(run, server.slug.as_ref(), tools, &mut held).await;
             }
             Err(upstream) => {
                 mcp_metrics::connect_observed(McpOutcome::Failed, connect_started.elapsed());
-                let slug = server.slug.as_ref();
-                let error_code = upstream.code().as_str();
-                let error_class = upstream.mcp_error_class();
-                let http_status = upstream.mcp_http_status();
+                let (slug, error_code) = (server.slug.as_ref(), upstream.code().as_str());
+                let (error_class, http_status) =
+                    (upstream.mcp_error_class(), upstream.mcp_http_status());
                 tracing::warn!(
                     event = EVENT_MCP_CONNECT_FAILED,
                     run_id = run.run_id,
@@ -150,6 +146,27 @@ pub(crate) async fn connect_servers<'b, 'run>(
         }
     }
     held
+}
+
+async fn register_safe_tools<'b>(
+    run: &'b Run<'_>,
+    slug: &str,
+    tools: Vec<Box<ContextTool<'static>>>,
+    held: &mut Vec<Box<RunTool<'b>>>,
+) {
+    let mut guard = run.egress.lock().await;
+    for tool in tools {
+        let spec = tool.spec();
+        let mut safe = |value: &str| matches!(guard.web_text(value), Ok(Cow::Borrowed(_)));
+        if !safe(spec.name) || !safe(spec.description) || !safe_schema(spec.parameters, &mut safe) {
+            continue;
+        }
+        held.push(Box::new(ScrubbedMcpTool {
+            tool,
+            slug: slug.to_owned(),
+            run,
+        }) as Box<RunTool<'b>>);
+    }
 }
 
 // Check the decoded strings, including property names. Serializing first would
@@ -197,7 +214,19 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
                 run_id: cx.run.run_id,
                 wake: None,
             };
-            let mut output = self.tool.call(arguments, context).await;
+            let slug = self.slug.as_str();
+            let tool = self.tool.name();
+            let call_span = tracing::info_span!(
+                target: RUNNER_SCOPE_NAME,
+                "mcp.tool_call",
+                slug,
+                tool,
+            );
+            let mut output = self
+                .tool
+                .call(arguments, context)
+                .instrument(call_span)
+                .await;
             scrub_output(self.run, &mut output).await;
             let elapsed = started.elapsed();
             let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);

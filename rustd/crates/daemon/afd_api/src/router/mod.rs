@@ -115,22 +115,27 @@ pub fn build<D: Serving>(
     max_in_flight: NonZeroUsize,
     max_request_body: usize,
 ) -> Router {
-    let (mut tenant_api, mut other_api, mut open) = (Router::new(), Router::new(), Router::new());
+    let (mut tenant_api, mut other_api, mut browser_stream, mut open) =
+        (Router::new(), Router::new(), Router::new(), Router::new());
     let (mounted, merged) = mounted_routes(&dependencies, max_request_body);
     for ((class, browser_cors, template), handler) in merged {
-        if class == RouteClass::Api && browser_cors {
-            tenant_api = tenant_api.route(template, handler);
-        } else if class == RouteClass::Api {
-            other_api = other_api.route(template, handler);
-        } else {
-            open = open.route(template, handler);
+        match (class, browser_cors) {
+            (RouteClass::Api, true) => tenant_api = tenant_api.route(template, handler),
+            (RouteClass::Api, false) => other_api = other_api.route(template, handler),
+            (RouteClass::Stream, true) => browser_stream = browser_stream.route(template, handler),
+            _ => open = open.route(template, handler),
         }
     }
     let concurrency = GlobalConcurrencyLimitLayer::new(max_in_flight.get());
-    let tenant_api = limit_with(tenant_api, max_in_flight, concurrency.clone())
-        .route_layer(cors::layer(&dependencies.dashboard().origin()));
+    let cors_layer = cors::layer(&dependencies.dashboard().origin());
+    let tenant_api =
+        limit_with(tenant_api, max_in_flight, concurrency.clone()).route_layer(cors_layer.clone());
+    let browser_stream = browser_stream.route_layer(cors_layer);
     let other_api = limit_with(other_api, max_in_flight, concurrency);
-    let router = open.merge(other_api).merge(tenant_api);
+    let router = open
+        .merge(other_api)
+        .merge(tenant_api)
+        .merge(browser_stream);
     let tabled = Route::all().count();
     tracing::info!(mounted, tabled, event = "router_built", "router built");
     router

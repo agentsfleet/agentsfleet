@@ -3,7 +3,7 @@ description: Cache the pinned toolbox and SBOM; scan with current vulnerability 
 inputs:
   output-dir:
     description: Directory for the unsigned image, manifest, SBOM and scan.
-    default: dist/candidate/toolbox
+    default: dist/release/toolbox
 outputs:
   digest:
     description: Content-addressed toolbox image digest.

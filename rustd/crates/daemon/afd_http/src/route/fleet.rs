@@ -111,7 +111,7 @@ impl FleetRoute {
     #[must_use]
     pub const fn meta(self) -> RouteMeta {
         let meta = RouteMeta::new(Guard::Bearer, self.class(), self.template(), self.scopes());
-        if matches!(self, Self::Messages | Self::Memory) {
+        if matches!(self, Self::Messages | Self::Memory | Self::TurnsStream) {
             meta.with_browser_cors()
         } else {
             meta

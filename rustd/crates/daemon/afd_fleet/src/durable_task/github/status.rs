@@ -7,6 +7,7 @@ use super::{
     http::{Session, path},
 };
 use crate::{Result, durable_task::DurableTaskRefusal};
+use af_wire::durable_task::DurableTaskDependency;
 use serde::{Deserialize, Serialize};
 
 pub(in crate::durable_task) use af_wire::durable_task::DurableTaskCheck as Check;
@@ -39,6 +40,54 @@ impl Snapshot {
             .any(|c| c.status == "completed" && is_failing_conclusion(c.conclusion.as_deref()));
         let all_completed = self.checks.iter().all(|c| c.status == "completed");
         any_failed || all_completed
+    }
+
+    /// Canonical sorted settlement signature for `checks`:
+    /// - When any completed check failed: sorted `(id, name, conclusion)` of failing checks only,
+    ///   preventing wake storms when sibling checks finish after an early failure.
+    /// - When all checks completed without failure: sorted `(id, name, conclusion)` of every check.
+    /// - Otherwise (`checks` empty or still running with no failures): `None`.
+    pub(in crate::durable_task) fn settlement_signature(
+        checks: &[Check],
+    ) -> Option<Vec<(u64, &str, Option<&str>)>> {
+        if checks.is_empty() {
+            return None;
+        }
+        let mut failed: Vec<_> = checks
+            .iter()
+            .filter(|c| c.status == "completed" && is_failing_conclusion(c.conclusion.as_deref()))
+            .map(|c| (c.id, c.name.as_str(), c.conclusion.as_deref()))
+            .collect();
+        if !failed.is_empty() {
+            failed.sort_unstable();
+            return Some(failed);
+        }
+        if checks.iter().all(|c| c.status == "completed") {
+            let mut completed: Vec<_> = checks
+                .iter()
+                .map(|c| (c.id, c.name.as_str(), c.conclusion.as_deref()))
+                .collect();
+            completed.sort_unstable();
+            return Some(completed);
+        }
+        None
+    }
+
+    /// Whether `self` presents the exact same settled check outcome on `target.head`
+    /// that `previous` already observed, meaning no new check edge occurred.
+    pub(in crate::durable_task) fn same_settlement(
+        &self,
+        target: &BoundPr,
+        previous: Option<&DurableTaskDependency>,
+    ) -> bool {
+        if !self.wait_settled(target) {
+            return false;
+        }
+        let Some(prev) = previous.filter(|dep| dep.head == target.head) else {
+            return false;
+        };
+        let current = Self::settlement_signature(&self.checks);
+        current.is_some() && current == Self::settlement_signature(&prev.checks)
     }
 }
 

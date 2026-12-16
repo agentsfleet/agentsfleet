@@ -5,6 +5,7 @@ mod fixture;
 mod head_and_recheck_edges;
 mod head_edges;
 mod liveness_sweeps;
+mod recheck_wait_edges;
 mod report_edges;
 mod same_run_retry;
 mod shared_base;

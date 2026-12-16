@@ -143,12 +143,12 @@ jobs:
           NEXT_PUBLIC_API_URL: https://api-test.agentsfleet.net
 
   # Build the exact shipping outputs once; merge and tag only promote them.
-  build-daemon-musl:
-    uses: ./.github/workflows/build-candidate.yml
+  build-release:
+    uses: ./.github/workflows/build-release.yml
 
   test:
     runs-on: ubuntu-latest
-    needs: [test-unit-cli, test-unit-website, test-unit-app, test-unit-design-system, bundle-size-website, bundle-size-app, build-daemon-musl]
+    needs: [test-unit-cli, test-unit-website, test-unit-app, test-unit-design-system, bundle-size-website, bundle-size-app, build-release]
     # `if: always()` + an explicit result check — a needs-only aggregate is
     # SKIPPED when a dependency fails, and branch protection treats a skipped
     # required check as passing.

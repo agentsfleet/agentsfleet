@@ -20,6 +20,7 @@ use crate::delivery::Outgoing;
 use afd_connector::Provider;
 use backon::Retryable as _;
 use tokio_util::sync::CancellationToken;
+use tracing::Instrument as _;
 
 /// What one delivery attempt was worth.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,22 +146,30 @@ where
     let Some(provider) = Provider::parse(&job.provider) else {
         return unroutable(job, "unknown_provider");
     };
-    match (provider, attempt) {
-        (Provider::Slack, Attempt::First) => posters.slack.deliver(job).await,
-        (Provider::Slack, Attempt::Repeat) => posters.slack.redeliver(job).await,
-        (Provider::GitHub, Attempt::First) => posters.github.deliver(job).await,
-        (Provider::GitHub, Attempt::Repeat) => posters.github.redeliver(job).await,
-        (Provider::Linear, Attempt::First) => posters.linear.deliver(job).await,
-        (Provider::Linear, Attempt::Repeat) => posters.linear.redeliver(job).await,
-        (Provider::Jira, Attempt::First) => posters.jira.deliver(job).await,
-        (Provider::Jira, Attempt::Repeat) => posters.jira.redeliver(job).await,
-        (Provider::Zoho, Attempt::First) => posters.zoho.deliver(job).await,
-        (Provider::Zoho, Attempt::Repeat) => posters.zoho.redeliver(job).await,
-        // Hosted MCP servers are tool-only connectors with no outbound reply thread.
-        (Provider::NotionMcp | Provider::SentryMcp, _attempt) => {
-            unroutable(job, "no_poster_for_provider")
+    let provider_id = provider.id();
+    async {
+        match (provider, attempt) {
+            (Provider::Slack, Attempt::First) => posters.slack.deliver(job).await,
+            (Provider::Slack, Attempt::Repeat) => posters.slack.redeliver(job).await,
+            (Provider::GitHub, Attempt::First) => posters.github.deliver(job).await,
+            (Provider::GitHub, Attempt::Repeat) => posters.github.redeliver(job).await,
+            (Provider::Linear, Attempt::First) => posters.linear.deliver(job).await,
+            (Provider::Linear, Attempt::Repeat) => posters.linear.redeliver(job).await,
+            (Provider::Jira, Attempt::First) => posters.jira.deliver(job).await,
+            (Provider::Jira, Attempt::Repeat) => posters.jira.redeliver(job).await,
+            (Provider::Zoho, Attempt::First) => posters.zoho.deliver(job).await,
+            (Provider::Zoho, Attempt::Repeat) => posters.zoho.redeliver(job).await,
+            // Hosted MCP servers are tool-only connectors with no outbound reply thread.
+            (Provider::NotionMcp | Provider::SentryMcp, _attempt) => {
+                unroutable(job, "no_poster_for_provider")
+            }
         }
     }
+    .instrument(tracing::info_span!(
+        "connector.outbound.deliver",
+        provider = provider_id
+    ))
+    .await
 }
 
 /// Offers one job to its poster until an attempt is terminal.

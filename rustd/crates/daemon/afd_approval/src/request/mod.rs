@@ -31,6 +31,7 @@ use af_core::timing::DAY;
 use afd_api_wire::grant::grant_type;
 use jiff::Timestamp;
 use sqlx::Acquire as _;
+use tracing::Instrument as _;
 
 use crate::grant::IntegrationGrants;
 use crate::{Result, error};
@@ -253,20 +254,25 @@ impl IntegrationGrants {
         wanted: Wanted<'_>,
         now: Timestamp,
     ) -> Result<Requested> {
-        let mut connection = self.database().acquire().await?;
-        let mut transaction = connection
-            .begin()
-            .await
-            .map_err(error::query(CONTEXT_REQUEST))?;
-        let outcome = self
-            .request_on(&mut transaction, workspace, fleet, &wanted, now)
-            .await?;
-        transaction
-            .commit()
-            .await
-            .map_err(error::query(CONTEXT_REQUEST))?;
-        report(&outcome, fleet, &wanted);
-        Ok(outcome)
+        let kind = wanted.kind.as_str();
+        async {
+            let mut connection = self.database().acquire().await?;
+            let mut transaction = connection
+                .begin()
+                .await
+                .map_err(error::query(CONTEXT_REQUEST))?;
+            let outcome = self
+                .request_on(&mut transaction, workspace, fleet, &wanted, now)
+                .await?;
+            transaction
+                .commit()
+                .await
+                .map_err(error::query(CONTEXT_REQUEST))?;
+            report(&outcome, fleet, &wanted);
+            Ok(outcome)
+        }
+        .instrument(tracing::info_span!("approval.check", kind))
+        .await
     }
 
     /// Draws one identifier for a row this request writes.

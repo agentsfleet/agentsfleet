@@ -21,7 +21,7 @@ use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 use af_webhook::Scheme;
 use af_webhook::{Refusal as WallRefusal, Verdict};
-use afd_connector::Provider;
+use afd_connector::{Provider, WebhookLifecycle};
 use axum::body::Bytes;
 use http::HeaderMap;
 
@@ -242,10 +242,10 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
         });
     }
 
-    // Tenant-registered webhook providers (Jira, Zoho) hold per-workspace signing
-    // secrets rather than a platform-wide `<provider>-app` signing_secret. Fail
-    // closed with uniform `401 UZ-WH-010` without probing platform vault bags.
-    if afd_connector::webhook_reg::webhook_secret_key(provider).is_some() {
+    // Workspace-scoped webhook providers hold per-workspace signing secrets
+    // rather than a platform-wide `<provider>-app` signing_secret. Fail closed
+    // with uniform `401 UZ-WH-010` without probing platform vault bags.
+    if is_workspace_scoped_webhook(provider) {
         return Err(wall(WallRefusal::Signature));
     }
 
@@ -253,6 +253,15 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     Ok(ProvenEvent {
         body: proof.body,
         signing_workspace: None,
+    })
+}
+
+fn is_workspace_scoped_webhook(provider: Provider) -> bool {
+    provider.event_ingress().is_some_and(|ingress| {
+        matches!(
+            ingress.lifecycle,
+            WebhookLifecycle::WorkspaceDynamic | WebhookLifecycle::WorkspaceManual
+        )
     })
 }
 

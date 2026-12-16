@@ -26,8 +26,7 @@ pub(super) async fn prepare(
     if garde::Validate::validate(input).is_err() {
         return Ok(None);
     }
-    let prepared = snapshot(tasks, run, input).await;
-    let (owned, target, stop) = match prepared {
+    let (owned, target, stop) = match snapshot(tasks, run, input).await {
         Ok(value) => value,
         Err(fault) if fault.is_datastore_unavailable() => return Err(fault),
         Err(fault) => {
@@ -35,23 +34,11 @@ pub(super) async fn prepare(
             return Ok(None);
         }
     };
-    // A WAIT reads the head, and so does a stop of a task that published: the
-    // wait is armed on what it shows. A completion reads nothing, because held
-    // statements end a task done.
-    let waiting = input.disposition == DurableTaskDisposition::Waiting;
-    let published = input.disposition == DurableTaskDisposition::Blocked
-        && owned.snapshot.context.confirmed_effect_watermark > 0;
-    let read = match &target {
-        Some(target) if waiting || published => read_dependency(tasks, run, &owned, target).await,
-        _ => None,
+    let Some((dependency, reader)) =
+        resolve_wait_dependency(tasks, run, input, &owned, target.as_ref()).await
+    else {
+        return Ok(None);
     };
-    let (dependency, reader) = match read {
-        Some((evidence, reader)) => (Some(evidence), reader),
-        // A WAIT with no head to arm on is refused; a stop is blocked unarmed.
-        None if waiting => return Ok(None),
-        None => (None, None),
-    };
-    // `execution::load` matched this id to the run's own task, so it parses.
     let durable_task_id = guard::id(&input.durable_task.durable_task_id, "durable_task_id")?;
     let wake = wake(&owned, &durable_task_id)?;
     Ok(Some(PreparedReport {
@@ -70,6 +57,23 @@ pub(super) async fn prepare(
         restart_on_moved_head: false,
         moved_head: None,
     }))
+}
+
+/// Only `Waiting` reads the bound pull-request head and arms a check wait;
+/// `Blocked` and `Complete` proceed unarmed. Returns `None` if a `Waiting`
+/// report cannot read a live head to arm on.
+async fn resolve_wait_dependency(
+    tasks: &DurableTasks,
+    run: DurableTaskRun<'_>,
+    input: &DurableTaskReport,
+    owned: &execution::Owned,
+    target: Option<&BoundPr>,
+) -> Option<(Option<Snapshot>, Option<Reader>)> {
+    if input.disposition != DurableTaskDisposition::Waiting {
+        return Some((None, None));
+    }
+    let (evidence, reader) = read_dependency(tasks, run, owned, target?).await?;
+    Some((Some(evidence), reader))
 }
 
 /// Checks a task run reporting without a semantic disposition (e.g., stopped
