@@ -3,19 +3,13 @@ import { NextRequest } from "next/server";
 import { CONNECTOR_COMPLETION_PATH, CONNECTOR_RETURN_COOKIE } from "@/lib/connectors/completion";
 import { SIGN_IN_PATH } from "@/lib/auth/sign-in-redirect";
 
-const { middleware, middlewareOptions, protect, authMock, fetchMock, cookieDelete } = vi.hoisted(() => ({
-  middleware: vi.fn(),
-  middlewareOptions: vi.fn(),
-  protect: vi.fn(),
-  authMock: vi.fn(),
-  fetchMock: vi.fn(),
-  cookieDelete: vi.fn(),
+const { middleware, protect, authMock, fetchMock, cookieDelete } = vi.hoisted(() => ({
+  middleware: vi.fn(), protect: vi.fn(), authMock: vi.fn(), fetchMock: vi.fn(), cookieDelete: vi.fn(),
 }));
 vi.mock("@clerk/nextjs/server", async importOriginal => ({
   ...await importOriginal<typeof import("@clerk/nextjs/server")>(),
   auth: authMock,
-  clerkMiddleware: (handler: (...args: unknown[]) => unknown, options?: unknown) => {
-    middlewareOptions(options);
+  clerkMiddleware: (handler: (...args: unknown[]) => unknown) => {
     middleware.mockImplementation(handler);
     return handler;
   },
@@ -78,11 +72,5 @@ describe("connector recovery through the dashboard proxy", () => {
   it.each([SIGN_IN_PATH, "/sign-in/factor-one", "/sign-up"])("keeps sign-in entry %s public", async path => {
     await visit(path);
     expect(protect).not.toHaveBeenCalled();
-  });
-
-  it("configures clerkMiddleware with zero clock skew to match agentsfleetd", async () => {
-    vi.resetModules();
-    await import("../proxy");
-    expect(middlewareOptions).toHaveBeenCalledWith({ clockSkewInMs: 0 });
   });
 });

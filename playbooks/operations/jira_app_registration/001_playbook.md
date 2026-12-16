@@ -41,9 +41,11 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 The callback resolves the chosen site's `cloud_id` and records `connector.installs`.
 A background task then registers the site dynamic webhook targeting `<API_BASE>/v1/connectors/jira/events?account_id=<cloud_id>`.
 Atlassian Representational State Transfer (REST) API v3 rejects a `"secret"` field on dynamic webhooks.
+
 Inbound OAuth 2.0 deliveries authenticate via an `Authorization: Bearer` Hash-based Message Authentication Code (HMAC) SHA-256 JSON Web Token (JWT) signed with `jira-app`'s `client_secret`.
 Manual Admin UI webhooks can still use an optional workspace `jira-webhook-secret` HMAC fallback.
 `agentsfleetd` renews dynamic webhooks older than 15 days via `PUT /rest/api/3/webhook/refresh` before Atlassian's 30-day expiry.
+
 If Connect races with Disconnect, mid-flight orphan cleanup calls `DELETE /rest/api/3/webhook`.
 See Atlassian's [three-legged OAuth setup](https://developer.atlassian.com/cloud/oauth/getting-started/enabling-oauth-3lo/) and [scope reference](https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/).
 

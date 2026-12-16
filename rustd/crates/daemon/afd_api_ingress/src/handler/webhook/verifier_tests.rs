@@ -132,6 +132,7 @@ async fn hs256_jwt_requires_exp_and_rejects_stale_or_future_time_claims() {
 
     for payload in [
         json!({ "iss": "jira" }),
+        json!({ "exp": now_secs }),
         json!({ "exp": now_secs - 1 }),
         json!({ "exp": i64::MAX }),
         json!({ "exp": now_secs + 60, "nbf": now_secs + 60 }),
@@ -204,6 +205,7 @@ async fn rs256_zoho_claims_reject_missing_expired_or_future_time_claims() {
 
     for payload in [
         json!({ "iss": "orgId:42", "aud": "webhookId:hook-9" }),
+        json!({ "iss": "orgId:42", "aud": "webhookId:hook-9", "exp": now_ms }),
         json!({ "iss": "orgId:42", "aud": "webhookId:hook-9", "exp": now_ms - 1_000 }),
         json!({ "iss": "orgId:42", "aud": "webhookId:hook-9", "nbf": now_ms + 5_000, "exp": now_ms + 60_000 }),
         json!({ "iss": "orgId:42", "aud": "webhookId:hook-9", "iat": now_ms + 600_000, "exp": now_ms + 900_000 }),

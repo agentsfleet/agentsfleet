@@ -86,16 +86,12 @@ async fn caches_rotates_and_coalesces_concurrent_fetches() {
     server.abort();
 }
 
-#[tokio::test]
-async fn cooldown_blocks_forged_kid_storm_and_retains_cache_on_refresh_fault() {
-    let hits = Arc::new(AtomicUsize::new(0));
-    let fail_now = Arc::new(AtomicBool::new(false));
+fn toggleable_jwks_router(hits: Arc<AtomicUsize>, fail_now: Arc<AtomicBool>) -> Router {
     let k1 = jwks_json("kid-1");
-    let (h, f) = (Arc::clone(&hits), Arc::clone(&fail_now));
-    let app = Router::new().route(
+    Router::new().route(
         "/.well-known/jwks.json",
         get(move || {
-            let (h, f, body) = (Arc::clone(&h), Arc::clone(&f), k1.clone());
+            let (h, f, body) = (Arc::clone(&hits), Arc::clone(&fail_now), k1.clone());
             async move {
                 h.fetch_add(1, Ordering::SeqCst);
                 if f.load(Ordering::SeqCst) {
@@ -105,11 +101,23 @@ async fn cooldown_blocks_forged_kid_storm_and_retains_cache_on_refresh_fault() {
                 }
             }
         }),
+    )
+}
+
+#[tokio::test]
+async fn cooldown_blocks_forged_kid_storm_across_success_and_failure() {
+    let (hits, fail_now) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
     );
-    let (origin, server) = bind_router(app).await;
+    let (origin, server) = bind_router(toggleable_jwks_router(
+        Arc::clone(&hits),
+        Arc::clone(&fail_now),
+    ))
+    .await;
     let url = "https://desk.zoho.com/.well-known/jwks.json";
 
-    // Default 30s cooldown serves cached keys without refetching on forged kid flood.
+    // Warm cache: 30s cooldown suppresses forged-kid refetches after success.
     let guarded = HttpWebhookJwks::new(test_client(), Some(origin.clone()));
     assert!(
         guarded
@@ -129,27 +137,68 @@ async fn cooldown_blocks_forged_kid_storm_and_retains_cache_on_refresh_fault() {
     );
     assert_eq!(hits.load(Ordering::SeqCst), 1);
 
-    // Zero cooldown triggers refresh; when upstream fails, last valid key set is retained.
-    let uncooled =
-        HttpWebhookJwks::with_refresh_interval(test_client(), Some(origin), Duration::ZERO);
+    // Cold cache with failing upstream: 30s attempt cooldown suppresses repeated 502s.
+    fail_now.store(true, Ordering::SeqCst);
+    let cold = HttpWebhookJwks::new(test_client(), Some(origin));
+    assert_eq!(
+        cold.fetch(url, false).await.expect_err("502"),
+        JwksFetchError::HttpStatus(502)
+    );
+    assert_eq!(
+        cold.fetch(url, true).await.expect_err("cached 502"),
+        JwksFetchError::HttpStatus(502)
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
+    server.abort();
+}
+
+#[tokio::test]
+async fn retains_last_confirmed_keys_when_refresh_fails_and_throttles_retries() {
+    let (hits, fail_now) = (
+        Arc::new(AtomicUsize::new(0)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (origin, server) = bind_router(toggleable_jwks_router(
+        Arc::clone(&hits),
+        Arc::clone(&fail_now),
+    ))
+    .await;
+    let url = "https://desk.zoho.com/.well-known/jwks.json";
+
+    let fetcher = HttpWebhookJwks::with_refresh_interval(
+        test_client(),
+        Some(origin),
+        Duration::from_millis(25),
+    );
     assert!(
-        uncooled
+        fetcher
             .fetch(url, false)
             .await
-            .expect("prime2")
+            .expect("prime")
             .find("kid-1")
             .is_some()
     );
+    tokio::time::sleep(Duration::from_millis(30)).await;
     fail_now.store(true, Ordering::SeqCst);
+    // First refresh after cooldown fails upstream -> retains valid keys and stamps attempt.
     assert!(
-        uncooled
+        fetcher
             .fetch(url, true)
             .await
             .expect("retained")
             .find("kid-1")
             .is_some()
     );
-    assert_eq!(hits.load(Ordering::SeqCst), 3);
+    // Immediate forged-kid retry stays inside failed-attempt cooldown -> zero extra upstream hit.
+    assert!(
+        fetcher
+            .fetch(url, true)
+            .await
+            .expect("throttled")
+            .find("kid-1")
+            .is_some()
+    );
+    assert_eq!(hits.load(Ordering::SeqCst), 2);
     server.abort();
 }
 
@@ -161,52 +210,30 @@ async fn rejects_status_parse_oversized_invalid_url_and_transport_faults() {
         .route("/oversized", get(async || "x".repeat(MAX_JWKS_BYTES + 16)));
     let (origin, server) = bind_router(app).await;
     let client = test_client();
-    let fetcher = HttpWebhookJwks::new(client.clone(), Some(origin));
-
-    assert_eq!(
-        fetcher
-            .fetch("https://desk.zoho.com/status-500", false)
-            .await
-            .expect_err("502 must fail"),
-        JwksFetchError::HttpStatus(502)
-    );
-    assert_eq!(
-        fetcher
-            .fetch("https://desk.zoho.com/bad-json", false)
-            .await
-            .expect_err("bad json must fail"),
-        JwksFetchError::InvalidKeySet
-    );
-    assert_eq!(
-        fetcher
-            .fetch("https://desk.zoho.com/oversized", false)
-            .await
-            .expect_err("oversized body must fail"),
-        JwksFetchError::BodyTooLarge
-    );
-    let bad_pin = HttpWebhookJwks::new(client.clone(), Some("not a url".into()));
-    assert_eq!(
-        bad_pin
-            .fetch("https://desk.zoho.com/.well-known/jwks.json", false)
-            .await
-            .expect_err("bad pin must fail"),
-        JwksFetchError::InvalidUrl
-    );
-    let unreachable = HttpWebhookJwks::new(client, Some("http://127.0.0.1:1".into()));
-    assert_eq!(
-        unreachable
-            .fetch("https://desk.zoho.com/.well-known/jwks.json", false)
-            .await
-            .expect_err("unreachable must fail"),
-        JwksFetchError::Transport
-    );
-    for err in [
-        JwksFetchError::InvalidUrl,
-        JwksFetchError::Transport,
-        JwksFetchError::HttpStatus(502),
-        JwksFetchError::BodyTooLarge,
-        JwksFetchError::InvalidKeySet,
-    ] {
+    let cases = [
+        (
+            origin.clone(),
+            "/status-500",
+            JwksFetchError::HttpStatus(502),
+        ),
+        (origin.clone(), "/bad-json", JwksFetchError::InvalidKeySet),
+        (origin, "/oversized", JwksFetchError::BodyTooLarge),
+        (
+            "not a url".into(),
+            "/.well-known/jwks.json",
+            JwksFetchError::InvalidUrl,
+        ),
+        (
+            "http://127.0.0.1:1".into(),
+            "/.well-known/jwks.json",
+            JwksFetchError::Transport,
+        ),
+    ];
+    for (pin, suffix, expected) in cases {
+        let fetcher = HttpWebhookJwks::new(client.clone(), Some(pin));
+        let url = format!("https://desk.zoho.com{suffix}");
+        let err = fetcher.fetch(&url, false).await.expect_err("must fail");
+        assert_eq!(err, expected);
         assert_ne!(err.to_string(), "");
     }
     server.abort();

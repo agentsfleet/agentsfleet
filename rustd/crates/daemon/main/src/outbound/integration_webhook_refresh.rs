@@ -58,8 +58,9 @@ async fn spawn_jira_refresh_fixture(
             let seen = Arc::clone(&seen);
             async move {
                 assert_eq!(body.get("webhookIds"), Some(&json!([42])));
+                tokio::time::sleep(Duration::from_millis(80)).await;
                 seen.fetch_add(1, Ordering::SeqCst);
-                Json(json!({ "expirationDate": "2027-01-20T00:00:00Z" }))
+                Json(json!({ "expirationDate": 1_783_240_789_146_i64 }))
             }
         }),
     );
@@ -84,6 +85,19 @@ fn unreachable_grants() -> Result<Grants, Box<dyn std::error::Error>> {
     Ok(Grants::new(vault, db, Entropy::new()))
 }
 
+static SWEEP_MUTEX: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn sweep_once(
+    source: &BrokerTokens,
+    client: &reqwest::Client,
+    origin: Option<&str>,
+    at: jiff::Timestamp,
+    shutdown: &CancellationToken,
+) -> usize {
+    webhook_refresh::refresh_due_webhooks(&source.grants, source, client, origin, at, shutdown)
+        .await
+}
+
 #[tokio::test]
 #[expect(
     clippy::disallowed_methods,
@@ -91,6 +105,7 @@ fn unreachable_grants() -> Result<Grants, Box<dyn std::error::Error>> {
 )]
 async fn integration_jira_webhook_refresh_extends_stale_installs_and_honours_lease()
 -> Result<(), Box<dyn std::error::Error>> {
+    let _lane = SWEEP_MUTEX.lock().await;
     let (workspace, mut source, mut cleanup) = workspace_source().await?;
     let cloud = format!("jira-refresh-{}", mint_id());
     seed_jira_install(&source, &workspace, &cloud).await?;
@@ -98,49 +113,80 @@ async fn integration_jira_webhook_refresh_extends_stale_installs_and_honours_lea
     let client = reqwest::Client::builder().no_proxy().build()?;
     let active = CancellationToken::new();
     let now = af_core::clock::now();
-    let future_sweep = now + jiff::SignedDuration::from_secs(16 * 24 * 3600);
+    let future = now + jiff::SignedDuration::from_secs(16 * 24 * 3600);
 
-    // Without a broker, token resolve skips cleanly; atomic lease delays retry by 1h.
-    let skipped = webhook_refresh::refresh_due_webhooks(
-        &source.grants,
-        &source,
-        &client,
-        Some(&origin),
-        future_sweep,
-        &active,
-    )
-    .await;
-    assert_eq!(skipped, 0);
+    // Without a broker, token resolve skips cleanly; metadata lease delays retry by 1h.
+    assert_eq!(
+        sweep_once(&source, &client, Some(&origin), future, &active).await,
+        0
+    );
 
-    // Next sweep 2h later with active broker renews the webhook and stamps updated_at = now().
+    // Next sweep 2h later with unreachable vendor returns false without bumping updated_at.
     source.broker = Some(broker(Outcome::Ok(Minted {
         token: String::from("jira-refresh-access").into(),
         expires_at: NEVER_EXPIRES,
         rotated_refresh_token: None,
     })));
-    let retry_sweep = future_sweep + jiff::SignedDuration::from_hours(2);
-    let refreshed = webhook_refresh::refresh_due_webhooks(
-        &source.grants,
-        &source,
-        &client,
-        Some(&origin),
-        retry_sweep,
-        &active,
-    )
-    .await;
-    assert_eq!(refreshed, 1);
-    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    let failed_sweep = future + jiff::SignedDuration::from_hours(2);
+    let unreachable = Some("http://127.0.0.1:1");
+    assert_eq!(
+        sweep_once(&source, &client, unreachable, failed_sweep, &active).await,
+        0
+    );
 
-    let second = webhook_refresh::refresh_due_webhooks(
-        &source.grants,
-        &source,
-        &client,
-        Some(&origin),
-        now,
-        &active,
-    )
-    .await;
-    assert_eq!(second, 0);
+    // After lease expires again (4h), live vendor extends the webhook and stamps updated_at = now().
+    let retry_sweep = failed_sweep + jiff::SignedDuration::from_hours(2);
+    assert_eq!(
+        sweep_once(&source, &client, Some(&origin), retry_sweep, &active).await,
+        1
+    );
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        sweep_once(&source, &client, Some(&origin), now, &active).await,
+        0
+    );
+    server.abort();
+    cleanup.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "integration test builds direct loopback client"
+)]
+async fn integration_jira_webhook_refresh_concurrent_claimers_win_once()
+-> Result<(), Box<dyn std::error::Error>> {
+    let _lane = SWEEP_MUTEX.lock().await;
+    let (workspace, mut source, mut cleanup) = workspace_source().await?;
+    let cloud = format!("jira-race-{}", mint_id());
+    seed_jira_install(&source, &workspace, &cloud).await?;
+    source.broker = Some(broker(Outcome::Ok(Minted {
+        token: String::from("jira-race-access").into(),
+        expires_at: NEVER_EXPIRES,
+        rotated_refresh_token: None,
+    })));
+    let (origin, calls, server) = spawn_jira_refresh_fixture(&cloud).await?;
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let barrier = Arc::new(tokio::sync::Barrier::new(2));
+    let future = af_core::clock::now() + jiff::SignedDuration::from_secs(16 * 24 * 3600);
+
+    let spawn_replica =
+        |src: BrokerTokens, cli: reqwest::Client, orig: String, b: Arc<tokio::sync::Barrier>| {
+            tokio::spawn(async move {
+                b.wait().await;
+                sweep_once(&src, &cli, Some(&orig), future, &CancellationToken::new()).await
+            })
+        };
+    let a = spawn_replica(
+        source.clone(),
+        client.clone(),
+        origin.clone(),
+        Arc::clone(&barrier),
+    );
+    let b = spawn_replica(source, client, origin, barrier);
+    assert_eq!(a.await? + b.await?, 1);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
     server.abort();
     cleanup.finish().await?;
     Ok(())

@@ -264,26 +264,28 @@ async fn verify_regional_jwks<D: IngressPlane>(
     Ok(ProvenEvent::workspace(request.body, workspace))
 }
 
+async fn fetch_jwks<D: IngressPlane>(
+    services: &Arc<D>,
+    jwks_url: &str,
+    force_refresh: bool,
+) -> Result<Arc<afd_identity::JwkKeySet>, Refusal> {
+    services
+        .connectors()
+        .webhook_jwks(jwks_url, force_refresh)
+        .await
+        .map_err(|_err| Refusal::coded(error_code::AUTH_UNAVAILABLE, DETAIL_JWKS_UNAVAILABLE))
+}
+
 async fn resolve_jwks_key<D: IngressPlane>(
     services: &Arc<D>,
     jwks_url: &str,
     kid: &str,
 ) -> Result<afd_identity::SigningKey, Refusal> {
-    let unavailable = |_err| Refusal::coded(error_code::AUTH_UNAVAILABLE, DETAIL_JWKS_UNAVAILABLE);
-    let cached = services
-        .connectors()
-        .webhook_jwks(jwks_url, false)
-        .await
-        .map_err(unavailable)?;
-    if let Some(found) = cached.find(kid) {
+    if let Some(found) = fetch_jwks(services, jwks_url, false).await?.find(kid) {
         return Ok(found.clone());
     }
-    let refreshed = services
-        .connectors()
-        .webhook_jwks(jwks_url, true)
-        .await
-        .map_err(unavailable)?;
-    refreshed
+    fetch_jwks(services, jwks_url, true)
+        .await?
         .find(kid)
         .cloned()
         .ok_or_else(|| wall(WallRefusal::Signature))
@@ -316,7 +318,7 @@ fn validate_time_claims(
     let exp_ts = exp
         .and_then(parse_unix_timestamp)
         .ok_or_else(|| wall(WallRefusal::StaleTimestamp))?;
-    if now > exp_ts {
+    if now >= exp_ts {
         return Err(wall(WallRefusal::StaleTimestamp));
     }
     if nbf.is_some_and(|raw| parse_unix_timestamp(raw).is_none_or(|ts| now < ts)) {

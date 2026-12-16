@@ -26,6 +26,7 @@ async fn registrations_use_vendor_specific_accounts_and_acknowledged_ids()
     let client = loopback_client()?;
 
     verify_jira_registrations(&client, pinned, &jira_removed).await?;
+    verify_jira_refresh_and_delete_edges(&client, pinned).await;
     verify_zoho_registration(&client, pinned, &zoho_removed).await?;
     verify_linear_registration(&client, pinned).await?;
     vendor.abort();
@@ -103,6 +104,20 @@ async fn verify_jira_registrations(
     Ok(())
 }
 
+async fn verify_jira_refresh_and_delete_edges(client: &reqwest::Client, pinned: Option<&str>) {
+    let api = "https://desk.zoho.example";
+    assert!(refresh_jira(client, pinned, "epoch-refresh", "token", "17").await);
+    assert!(!refresh_jira(client, pinned, "empty-refresh", "token", "17").await);
+    unregister_jira(client, pinned, "bad-delete", "token", "17").await;
+    unregister_zoho(client, pinned, api, "42", "token", "../bad").await;
+    assert_eq!(
+        resolve_zoho_org_id(client, pinned, api, "str-token")
+            .await
+            .as_deref(),
+        Some("org-str")
+    );
+}
+
 #[expect(
     clippy::future_not_send,
     reason = "thread-local trace Capture lives across `.await`; one thread polls it"
@@ -125,8 +140,6 @@ async fn verify_zoho_registration(
     assert!(removed.load(Ordering::SeqCst));
     unregister_zoho(client, pinned, api, &org, "token", "bad-hook").await;
     unregister_zoho(client, Some("http://[::1"), api, &org, "token", &hook).await;
-    assert!(!refresh_jira(client, pinned, "empty-refresh", "token", "17").await);
-    unregister_jira(client, pinned, "bad-delete", "token", "17").await;
     assert!(
         resolve_zoho_org_id(client, pinned, "https://fail.zoho.example", "bad-token")
             .await
@@ -216,6 +229,8 @@ fn zoho_routes(zoho_removed: Arc<AtomicBool>) -> Router {
                     && hdr(&h, "host").is_some()
                 {
                     (StatusCode::OK, Json(json!({"data":[{"id":42}]})))
+                } else if hdr(&h, "authorization") == Some("Zoho-oauthtoken str-token") {
+                    (StatusCode::OK, Json(json!({"data":[{"id":"org-str"}]})))
                 } else {
                     (StatusCode::BAD_GATEWAY, Json(json!({})))
                 }
@@ -253,7 +268,7 @@ fn zoho_routes(zoho_removed: Arc<AtomicBool>) -> Router {
         )
 }
 
-fn vendor_routes(jira_removed: Arc<AtomicBool>, zoho_removed: Arc<AtomicBool>) -> Router {
+fn jira_routes(jira_removed: Arc<AtomicBool>) -> Router {
     Router::new()
         .route(
             "/ex/jira/cloud/rest/api/3/webhook",
@@ -270,6 +285,10 @@ fn vendor_routes(jira_removed: Arc<AtomicBool>, zoho_removed: Arc<AtomicBool>) -
                 assert_eq!(body.get("webhookIds"), Some(&json!([17])));
                 Json(json!({"expirationDate": "2027-01-15T00:00:00Z"}))
             }),
+        )
+        .route(
+            "/ex/jira/epoch-refresh/rest/api/3/webhook/refresh",
+            put(async || Json(json!({"expirationDate": 1_783_240_789_146_i64}))),
         )
         .route(
             "/ex/jira/empty-refresh/rest/api/3/webhook/refresh",
@@ -295,6 +314,10 @@ fn vendor_routes(jira_removed: Arc<AtomicBool>, zoho_removed: Arc<AtomicBool>) -
                 Json(json!({"webhookRegistrationResult":[{"createdWebhookId":"str-hook"}]}))
             }),
         )
+}
+
+fn vendor_routes(jira_removed: Arc<AtomicBool>, zoho_removed: Arc<AtomicBool>) -> Router {
+    jira_routes(jira_removed)
         .merge(zoho_routes(zoho_removed))
         .route(
             "/graphql",

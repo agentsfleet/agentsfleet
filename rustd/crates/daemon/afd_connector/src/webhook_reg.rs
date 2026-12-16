@@ -89,13 +89,14 @@ pub fn events_url(
 async fn send_registration_json(
     request: reqwest::RequestBuilder,
     provider: &'static str,
+    event: &'static str,
     transport_reason: &'static str,
 ) -> Option<Value> {
     let response = match request.timeout(REGISTRATION_TIMEOUT).send().await {
         Ok(response) => response,
         Err(_transport) => {
-            let event = "connector_webhook_registration_skipped";
-            tracing::warn!(provider, reason = transport_reason, event);
+            let reason = transport_reason;
+            tracing::warn!(provider, reason, event);
             return None;
         }
     };
@@ -107,29 +108,22 @@ async fn send_registration_json(
             .ok()
             .and_then(|body| extract_vendor_error_code(&body));
         let vendor_error_code = vendor_error.as_deref();
-        let event = "connector_webhook_registration_skipped";
         tracing::warn!(provider, status, vendor_error_code, event);
         return None;
     }
     let text = match response.text().await {
         Ok(text) => text,
         Err(_read) => {
-            tracing::warn!(
-                provider,
-                reason = "body_read_failed",
-                event = "connector_webhook_registration_skipped"
-            );
+            let reason = "body_read_failed";
+            tracing::warn!(provider, reason, event);
             return None;
         }
     };
     match serde_json::from_str(&text) {
         Ok(value) => Some(value),
         Err(_decode) => {
-            tracing::warn!(
-                provider,
-                reason = "json_decode_failed",
-                event = "connector_webhook_registration_skipped"
-            );
+            let reason = "json_decode_failed";
+            tracing::warn!(provider, reason, event);
             None
         }
     }
@@ -167,15 +161,22 @@ pub async fn register_jira(
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
         .body(body);
-    let parsed = send_registration_json(request, "jira", "transport_error").await?;
+    let parsed = send_registration_json(
+        request,
+        "jira",
+        "connector_webhook_registration_skipped",
+        "transport_error",
+    )
+    .await?;
     extract_jira_webhook_id(&parsed)
 }
 
 /// Extends a Jira Cloud dynamic webhook's 30-day expiry window
 /// (`PUT /ex/jira/{cloud_id}/rest/api/3/webhook/refresh`).
 ///
-/// Requires a non-empty `expirationDate` in the JSON response because Jira
-/// returns `200 OK` even when every supplied `webhookIds` entry no longer exists.
+/// Requires a non-empty string or positive integer millisecond `expirationDate`
+/// in the JSON response because Jira returns `200 OK` even when every supplied
+/// `webhookIds` entry no longer exists.
 pub async fn refresh_jira(
     client: &reqwest::Client,
     pinned: Option<&str>,
@@ -183,13 +184,11 @@ pub async fn refresh_jira(
     access_token: &str,
     webhook_id: &str,
 ) -> bool {
+    let (provider, event) = ("jira", "connector_webhook_refresh_failed");
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook/refresh");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
-        tracing::warn!(
-            provider = "jira",
-            reason = "invalid_url",
-            event = "connector_webhook_refresh_failed"
-        );
+        let reason = "invalid_url";
+        tracing::warn!(provider, reason, event);
         return false;
     };
     let body = json!({ "webhookIds": [jira_webhook_id_value(webhook_id)] }).to_string();
@@ -199,17 +198,19 @@ pub async fn refresh_jira(
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
         .body(body);
-    let Some(parsed) = send_registration_json(request, "jira", "refresh_transport_error").await
+    let Some(parsed) =
+        send_registration_json(request, provider, event, "refresh_transport_error").await
     else {
         return false;
     };
-    let confirmed = non_empty_str(&parsed, "expirationDate").is_some();
+    let confirmed = non_empty_str(&parsed, "expirationDate").is_some()
+        || parsed
+            .get("expirationDate")
+            .and_then(Value::as_i64)
+            .is_some_and(|ms| ms > 0);
     if !confirmed {
-        tracing::warn!(
-            provider = "jira",
-            reason = "missing_expiration_date",
-            event = "connector_webhook_refresh_failed"
-        );
+        let reason = "missing_expiration_date";
+        tracing::warn!(provider, reason, event);
     }
     confirmed
 }
@@ -222,13 +223,11 @@ pub async fn unregister_jira(
     access_token: &str,
     webhook_id: &str,
 ) {
+    let (provider, event) = ("jira", "connector_webhook_unregister_failed");
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
-        tracing::warn!(
-            provider = "jira",
-            reason = "invalid_url",
-            event = "connector_webhook_unregister_failed"
-        );
+        let reason = "invalid_url";
+        tracing::warn!(provider, reason, event);
         return;
     };
     let body = json!({ "webhookIds": [jira_webhook_id_value(webhook_id)] }).to_string();
@@ -244,18 +243,11 @@ pub async fn unregister_jira(
         Ok(resp) if resp.status().is_success() => {}
         Ok(resp) => {
             let status = resp.status().as_u16();
-            tracing::warn!(
-                provider = "jira",
-                status,
-                event = "connector_webhook_unregister_failed"
-            );
+            tracing::warn!(provider, status, event);
         }
         Err(_transport) => {
-            tracing::warn!(
-                provider = "jira",
-                reason = "transport_error",
-                event = "connector_webhook_unregister_failed"
-            );
+            let reason = "transport_error";
+            tracing::warn!(provider, reason, event);
         }
     }
 }

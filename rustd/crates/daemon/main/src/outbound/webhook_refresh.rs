@@ -2,12 +2,12 @@
 //!
 //! Starts 5 minutes after boot (keeping startup idle windows at zero queries
 //! while preventing daily deploys from starving renewal) and sweeps hourly
-//! using atomic `FOR UPDATE SKIP LOCKED` lease claims so multi-replica rollouts
-//! never race single-use OAuth refresh tokens.
+//! using atomic `FOR UPDATE SKIP LOCKED` metadata leases so multi-replica
+//! rollouts never race single-use OAuth refresh tokens.
 
 use std::time::Duration;
 
-use af_core::clock::{after, before};
+use af_core::clock::before;
 use afd_connector::{Grants, Provider, StaleWebhook, refresher_for};
 use afd_outbound::{TokenLookup, TokenSource};
 use jiff::Timestamp;
@@ -25,11 +25,22 @@ const SWEEP_INITIAL_DELAY: Duration = Duration::from_mins(5);
 /// vendor failure retries automatically an hour later instead of waiting 15 days.
 const SWEEP_INTERVAL: Duration = Duration::from_hours(1);
 
+const _: () = assert!(SWEEP_INITIAL_DELAY.as_secs() < SWEEP_INTERVAL.as_secs());
+
 /// Maximum stale webhook rows claimed per replica sweep.
 const CLAIM_BATCH_LIMIT: i64 = 50;
 
+struct RefreshCtx<'a, T> {
+    grants: &'a Grants,
+    tokens: &'a T,
+    client: &'a reqwest::Client,
+    pinned: Option<&'a str>,
+    shutdown: &'a CancellationToken,
+}
+
 /// Runs a single multi-replica-safe refresh pass across every connector with
-/// finite-TTL webhooks, honouring `shutdown` between and during vendor calls.
+/// finite-TTL webhooks, checking `shutdown` between rows without aborting an
+/// in-flight single-use OAuth token rotation.
 pub(super) async fn refresh_due_webhooks<T: TokenSource>(
     grants: &Grants,
     tokens: &T,
@@ -38,9 +49,16 @@ pub(super) async fn refresh_due_webhooks<T: TokenSource>(
     now: Timestamp,
     shutdown: &CancellationToken,
 ) -> usize {
+    let ctx = RefreshCtx {
+        grants,
+        tokens,
+        client,
+        pinned,
+        shutdown,
+    };
     let mut total = 0_usize;
     for &provider in Provider::ALL {
-        if shutdown.is_cancelled() {
+        if ctx.shutdown.is_cancelled() {
             break;
         }
         let Some(age_secs) = provider
@@ -50,83 +68,63 @@ pub(super) async fn refresh_due_webhooks<T: TokenSource>(
             continue;
         };
         let age = Duration::from_secs(age_secs.unsigned_abs());
-        let pass =
-            refresh_provider_webhooks(grants, tokens, client, pinned, provider, now, age, shutdown)
-                .await;
-        total = total.saturating_add(pass);
+        total = total.saturating_add(refresh_provider_webhooks(&ctx, provider, now, age).await);
     }
     total
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "internal worker pass takes injected dependencies explicitly for unit tests"
-)]
 async fn refresh_provider_webhooks<T: TokenSource>(
-    grants: &Grants,
-    tokens: &T,
-    client: &reqwest::Client,
-    pinned: Option<&str>,
+    ctx: &RefreshCtx<'_, T>,
     provider: Provider,
     now: Timestamp,
     age: Duration,
-    shutdown: &CancellationToken,
 ) -> usize {
     let cutoff = before(now, age);
-    let lease_stamp = after(cutoff, SWEEP_INTERVAL);
-    let id = provider.id();
-    let stale = match grants
-        .claim_stale_webhooks(provider, cutoff, lease_stamp, CLAIM_BATCH_LIMIT)
+    let lease_cutoff = before(now, SWEEP_INTERVAL);
+    let stale = match ctx
+        .grants
+        .claim_stale_webhooks(provider, cutoff, lease_cutoff, now, CLAIM_BATCH_LIMIT)
         .await
     {
         Ok(rows) => rows,
         Err(fault) => {
-            let code = fault.code();
-            tracing::warn!(provider = id, error_code = %code, event = "connector_webhook_refresh_claim_failed");
+            let (provider, error_code, event) = (
+                provider.id(),
+                fault.code().as_str(),
+                "connector_webhook_refresh_claim_failed",
+            );
+            tracing::warn!(provider, error_code, event);
             return 0;
         }
     };
     let mut refreshed = 0_usize;
     for row in stale {
-        if refresh_one_webhook(grants, tokens, client, pinned, provider, &row, shutdown).await {
-            refreshed = refreshed.saturating_add(1);
-        } else if shutdown.is_cancelled() {
+        if ctx.shutdown.is_cancelled() {
             break;
+        }
+        if refresh_one_webhook(ctx, provider, &row).await {
+            refreshed = refreshed.saturating_add(1);
         }
     }
     if refreshed > 0 {
-        tracing::info!(
-            provider = id,
-            refreshed,
-            event = "connector_webhooks_refreshed"
-        );
+        let (provider, event) = (provider.id(), "connector_webhooks_refreshed");
+        tracing::info!(provider, refreshed, event);
     }
     refreshed
 }
 
 async fn refresh_one_webhook<T: TokenSource>(
-    grants: &Grants,
-    tokens: &T,
-    client: &reqwest::Client,
-    pinned: Option<&str>,
+    ctx: &RefreshCtx<'_, T>,
     provider: Provider,
     row: &StaleWebhook,
-    shutdown: &CancellationToken,
 ) -> bool {
-    let id = provider.id();
-    let outcome = tokio::select! {
-        biased;
-        () = shutdown.cancelled() => return false,
-        outcome = tokens.resolve(&row.workspace_id, provider, None) => outcome,
-    };
-    let auth = match outcome {
+    // Never cancel `tokens.resolve()` mid-flight: Atlassian single-use refresh
+    // tokens must finish writing the rotated secret to `vault.secrets`.
+    let auth = match ctx.tokens.resolve(&row.workspace_id, provider, None).await {
         TokenLookup::Ready(auth) => auth,
         TokenLookup::Retryable(reason) | TokenLookup::Permanent(reason) => {
-            tracing::warn!(
-                provider = id,
-                reason,
-                event = "connector_webhook_refresh_token_skipped"
-            );
+            let (provider, event) = (provider.id(), "connector_webhook_refresh_token_skipped");
+            tracing::warn!(provider, reason, event);
             return false;
         }
     };
@@ -134,15 +132,14 @@ async fn refresh_one_webhook<T: TokenSource>(
     else {
         return false;
     };
-    let extended = tokio::select! {
-        biased;
-        () = shutdown.cancelled() => return false,
-        extended = refresher.refresh(client, pinned, &row.webhook_id) => extended,
-    };
-    if !extended {
+    if !refresher
+        .refresh(ctx.client, ctx.pinned, &row.webhook_id)
+        .await
+    {
         return false;
     }
-    match grants
+    match ctx
+        .grants
         .set_install_webhook_id(
             &row.workspace_id,
             provider,
@@ -153,8 +150,12 @@ async fn refresh_one_webhook<T: TokenSource>(
     {
         Ok(_) => true,
         Err(fault) => {
-            let code = fault.code();
-            tracing::warn!(provider = id, error_code = %code, event = "connector_webhook_refresh_stamp_failed");
+            let (provider, error_code, event) = (
+                provider.id(),
+                fault.code().as_str(),
+                "connector_webhook_refresh_stamp_failed",
+            );
+            tracing::warn!(provider, error_code, event);
             false
         }
     }

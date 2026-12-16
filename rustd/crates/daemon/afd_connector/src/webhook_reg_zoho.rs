@@ -23,16 +23,27 @@ pub async fn resolve_zoho_org_id(
             format!("Zoho-oauthtoken {access_token}"),
         )
         .header(reqwest::header::ACCEPT, "application/json");
-    let parsed = send_registration_json(request, "zoho", "org_lookup_transport_error").await?;
+    let parsed = send_registration_json(
+        request,
+        "zoho",
+        "connector_webhook_registration_skipped",
+        "org_lookup_transport_error",
+    )
+    .await?;
     parsed
         .get("data")
         .and_then(Value::as_array)
         .and_then(|items| items.first())
-        .and_then(|org| {
-            non_empty_str(org, "id")
-                .map(str::to_owned)
-                .or_else(|| org.get("id").and_then(Value::as_i64).map(|n| n.to_string()))
-        })
+        .and_then(zoho_id_field)
+}
+
+fn zoho_id_field(object: &Value) -> Option<String> {
+    non_empty_str(object, "id").map(str::to_owned).or_else(|| {
+        object
+            .get("id")
+            .and_then(Value::as_i64)
+            .map(|n| n.to_string())
+    })
 }
 
 /// Best-effort Zoho Desk webhook registration (`POST {api_base}/api/v1/webhooks`).
@@ -66,8 +77,14 @@ pub async fn register_zoho(
         .header("orgId", org_id)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .body(body);
-    let parsed = send_registration_json(request, "zoho", "transport_error").await?;
-    non_empty_str(&parsed, "id").map(str::to_owned)
+    let parsed = send_registration_json(
+        request,
+        "zoho",
+        "connector_webhook_registration_skipped",
+        "transport_error",
+    )
+    .await?;
+    zoho_id_field(&parsed)
 }
 
 /// Best-effort Zoho Desk webhook deletion for mid-flight orphan cleanup
@@ -80,16 +97,20 @@ pub async fn unregister_zoho(
     access_token: &str,
     webhook_id: &str,
 ) {
+    let (provider, event) = ("zoho", "connector_webhook_unregister_failed");
+    let valid_segment = !webhook_id.is_empty()
+        && !webhook_id.contains(['/', '?', '#'])
+        && !webhook_id.contains("..");
     let raw = format!(
         "{}/api/v1/webhooks/{webhook_id}",
         api_base.trim_end_matches('/')
     );
-    let Some(target) = endpoint::redirected(&raw, pinned) else {
-        tracing::warn!(
-            provider = "zoho",
-            reason = "invalid_url",
-            event = "connector_webhook_unregister_failed"
-        );
+    let Some(target) = valid_segment
+        .then(|| endpoint::redirected(&raw, pinned))
+        .flatten()
+    else {
+        let reason = "invalid_url";
+        tracing::warn!(provider, reason, event);
         return;
     };
     match client
@@ -106,18 +127,11 @@ pub async fn unregister_zoho(
         Ok(resp) if resp.status().is_success() => {}
         Ok(resp) => {
             let status = resp.status().as_u16();
-            tracing::warn!(
-                provider = "zoho",
-                status,
-                event = "connector_webhook_unregister_failed"
-            );
+            tracing::warn!(provider, status, event);
         }
         Err(_transport) => {
-            tracing::warn!(
-                provider = "zoho",
-                reason = "transport_error",
-                event = "connector_webhook_unregister_failed"
-            );
+            let reason = "transport_error";
+            tracing::warn!(provider, reason, event);
         }
     }
 }

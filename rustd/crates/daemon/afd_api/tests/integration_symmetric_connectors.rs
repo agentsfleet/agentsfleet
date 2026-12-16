@@ -1,5 +1,4 @@
-//! Integration proofs for Linear, Jira, and Zoho Desk signed inbound events
-//! (`M269_002` §1 Dimensions 1.1, 1.2, and 1.3).
+//! Shared fixture and Linear signed inbound webhook integration proofs.
 
 #![cfg(feature = "test-util")]
 #![expect(

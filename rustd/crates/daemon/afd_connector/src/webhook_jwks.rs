@@ -33,6 +33,11 @@ const MAX_JWKS_ORIGINS: u64 = 16;
 /// endpoint cannot stall webhook verification threads.
 const JWKS_FETCH_TIMEOUT: Duration = Duration::from_secs(4);
 
+const _: () = assert!(
+    JWKS_FETCH_TIMEOUT.as_secs() < JWKS_REFRESH_MIN_INTERVAL.as_secs()
+        && JWKS_REFRESH_MIN_INTERVAL.as_secs() < JWKS_TTL.as_secs()
+);
+
 /// Maximum JWKS body accepted (256 KiB), matching `API_KEY_MAX_RESPONSE_BYTES`
 /// in `afd_identity/src/api_keys/mod.rs`.
 const MAX_JWKS_BYTES: usize = 256 * 1024;
@@ -80,20 +85,20 @@ pub trait WebhookJwks: fmt::Debug + Send + Sync {
     ) -> JwksFuture<'a, Result<Arc<JwkKeySet>, JwksFetchError>>;
 }
 
-#[derive(Clone)]
-struct CachedKeySet {
-    keys: Arc<JwkKeySet>,
-    fetched_at: Instant,
+#[derive(Default)]
+struct FlightState {
+    last_attempt: Option<Instant>,
+    last_error: Option<JwksFetchError>,
 }
 
 /// Production JWKS fetcher backed by `reqwest::Client`, a bounded `moka` cache,
-/// per-origin single-flight locks, and a refresh cooldown.
+/// per-origin single-flight locks, and a refresh-attempt cooldown.
 pub struct HttpWebhookJwks {
     client: reqwest::Client,
     pinned: Option<String>,
     refresh_min_interval: Duration,
-    cache: Cache<String, CachedKeySet>,
-    flights: Cache<String, Arc<Mutex<()>>>,
+    cache: Cache<String, Arc<JwkKeySet>>,
+    flights: Cache<String, Arc<Mutex<FlightState>>>,
 }
 
 impl fmt::Debug for HttpWebhookJwks {
@@ -123,10 +128,7 @@ impl HttpWebhookJwks {
             .max_capacity(MAX_JWKS_ORIGINS)
             .time_to_live(JWKS_TTL)
             .build();
-        let flights = Cache::builder()
-            .max_capacity(MAX_JWKS_ORIGINS)
-            .time_to_live(JWKS_TTL)
-            .build();
+        let flights = Cache::builder().max_capacity(MAX_JWKS_ORIGINS).build();
         Self {
             client,
             pinned,
@@ -138,7 +140,8 @@ impl HttpWebhookJwks {
 
     async fn fetch_live(&self, url: &str) -> Result<Arc<JwkKeySet>, JwksFetchError> {
         let Some(target) = endpoint::redirected(url, self.pinned.as_deref()) else {
-            tracing::warn!(event = "webhook_jwks_invalid_url");
+            let event = "webhook_jwks_invalid_url";
+            tracing::warn!(event);
             return Err(JwksFetchError::InvalidUrl);
         };
         let response = self
@@ -149,17 +152,20 @@ impl HttpWebhookJwks {
             .send()
             .await
             .map_err(|_transport| {
-                tracing::warn!(event = "webhook_jwks_fetch_failed", reason = "transport");
+                let (event, reason) = ("webhook_jwks_fetch_failed", "transport");
+                tracing::warn!(event, reason);
                 JwksFetchError::Transport
             })?;
         if !response.status().is_success() {
             let status = response.status().as_u16();
-            tracing::warn!(event = "webhook_jwks_fetch_failed", status);
+            let event = "webhook_jwks_fetch_failed";
+            tracing::warn!(event, status);
             return Err(JwksFetchError::HttpStatus(status));
         }
         let body = read_capped_body(response).await?;
         let parsed = JwkKeySet::parse(&body).map_err(|_parse| {
-            tracing::warn!(event = "webhook_jwks_fetch_failed", reason = "parse");
+            let (event, reason) = ("webhook_jwks_fetch_failed", "parse");
+            tracing::warn!(event, reason);
             JwksFetchError::InvalidKeySet
         })?;
         Ok(Arc::new(parsed))
@@ -171,11 +177,13 @@ impl HttpWebhookJwks {
 async fn read_capped_body(mut response: reqwest::Response) -> Result<Vec<u8>, JwksFetchError> {
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|_read| {
-        tracing::warn!(event = "webhook_jwks_fetch_failed", reason = "body");
+        let (event, reason) = ("webhook_jwks_fetch_failed", "body");
+        tracing::warn!(event, reason);
         JwksFetchError::Transport
     })? {
         if body.len().saturating_add(chunk.len()) > MAX_JWKS_BYTES {
-            tracing::warn!(event = "webhook_jwks_fetch_failed", reason = "oversized");
+            let (event, reason) = ("webhook_jwks_fetch_failed", "oversized");
+            tracing::warn!(event, reason);
             return Err(JwksFetchError::BodyTooLarge);
         }
         body.extend_from_slice(&chunk);
@@ -191,29 +199,37 @@ impl WebhookJwks for HttpWebhookJwks {
     ) -> JwksFuture<'a, Result<Arc<JwkKeySet>, JwksFetchError>> {
         Box::pin(async move {
             if !force_refresh && let Some(cached) = self.cache.get(url).await {
-                return Ok(cached.keys);
+                return Ok(cached);
             }
             let flight = self
                 .flights
-                .get_with(url.to_owned(), async { Arc::new(Mutex::new(())) })
+                .get_with(url.to_owned(), async {
+                    Arc::new(Mutex::new(FlightState::default()))
+                })
                 .await;
-            let _guard = flight.lock().await;
+            let mut state = flight.lock().await;
             let existing = self.cache.get(url).await;
-            if let Some(ref cached) = existing
-                && (!force_refresh || cached.fetched_at.elapsed() < self.refresh_min_interval)
-            {
-                return Ok(Arc::clone(&cached.keys));
+            if !force_refresh && let Some(cached) = existing {
+                return Ok(cached);
             }
+            if state
+                .last_attempt
+                .is_some_and(|at| at.elapsed() < self.refresh_min_interval)
+            {
+                return existing
+                    .ok_or_else(|| state.last_error.unwrap_or(JwksFetchError::Transport));
+            }
+            state.last_attempt = Some(Instant::now());
             match self.fetch_live(url).await {
                 Ok(fresh) => {
-                    let entry = CachedKeySet {
-                        keys: Arc::clone(&fresh),
-                        fetched_at: Instant::now(),
-                    };
-                    self.cache.insert(url.to_owned(), entry).await;
+                    state.last_error = None;
+                    self.cache.insert(url.to_owned(), Arc::clone(&fresh)).await;
                     Ok(fresh)
                 }
-                Err(fault) => existing.map_or(Err(fault), |stale| Ok(stale.keys)),
+                Err(fault) => {
+                    state.last_error = Some(fault);
+                    existing.ok_or(fault)
+                }
             }
         })
     }

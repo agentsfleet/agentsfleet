@@ -184,14 +184,16 @@ impl Grants {
         &self,
         provider: Provider,
         cutoff: Timestamp,
-        lease_stamp: Timestamp,
+        lease_cutoff: Timestamp,
+        claimed_at: Timestamp,
         limit: i64,
     ) -> Result<Vec<StaleWebhook>> {
         let mut conn = self.database.acquire().await?;
-        sqlx::query_as::<_, StaleWebhook>(sql::SELECT_STALE_WEBHOOKS)
+        sqlx::query_as::<_, StaleWebhook>(sql::CLAIM_STALE_WEBHOOKS)
             .bind(provider.id())
             .bind(cutoff.to_sqlx())
-            .bind(lease_stamp.to_sqlx())
+            .bind(lease_cutoff.to_sqlx())
+            .bind(claimed_at.to_string())
             .bind(limit)
             .fetch_all(&mut *conn)
             .await

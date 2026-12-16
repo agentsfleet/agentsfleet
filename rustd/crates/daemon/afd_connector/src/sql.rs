@@ -38,11 +38,15 @@ pub const SET_INSTALL_WEBHOOK_ID: &str = include_str!("sql/set_install_webhook_i
 /// `$1` workspace.
 pub const SELECT_WORKSPACE_INSTALLS: &str = include_str!("sql/select_workspace_installs.sql");
 
-/// Lists dynamic webhook installations for `provider` whose last refresh is at
-/// or before `$2` (for example Jira Cloud's 30-day dynamic webhook lifetime).
+/// Atomically claims due dynamic webhook installations via `UPDATE … FOR UPDATE SKIP LOCKED`.
 ///
-/// `$1` provider · `$2` cutoff timestamp.
-pub const SELECT_STALE_WEBHOOKS: &str = include_str!("sql/select_stale_webhooks.sql");
+/// Records a short metadata claim lease so sibling replicas never race
+/// single-use OAuth refresh tokens while leaving `updated_at` untouched until
+/// renewal succeeds (`SET_INSTALL_WEBHOOK_ID` stamps `now()`).
+///
+/// `$1` provider · `$2` stale `updated_at` cutoff · `$3` claim lease expiry
+/// cutoff · `$4` claim timestamp text (RFC 3339) · `$5` batch limit.
+pub const CLAIM_STALE_WEBHOOKS: &str = include_str!("sql/claim_stale_webhooks.sql");
 
 /// Reads one provider installation row and its public metadata for a workspace.
 ///
