@@ -13,6 +13,7 @@
 )]
 
 use af_core::id::Uuid7;
+use afd_admin::test_util::DecisionModelFixture;
 use afd_fleet::test_util::github::Server;
 use afr_engine::{Engine, HostProbe};
 use agentsfleetd::supervisor::Supervisor;
@@ -21,8 +22,8 @@ use tokio_util::sync::CancellationToken;
 use super::failing_check::{fail_check, installation, seal_webhook_secret};
 use super::failing_pr::{FIX_ONE, FIX_TWO, FLEET, PullRequest, fixer};
 use super::harness::{configure_runner, seed_ready_task_on, settle_initial_turn, spawn_supervisor};
-use super::pr_waits::{confirmed, wait_for_blocked_on, wait_for_chat_settled, wait_for_drained};
-use super::unjudged::Unjudged;
+use super::pr_waits::{confirmed, wait_for_chat_settled, wait_for_drained, wait_for_waiting_on};
+use super::unjudged::WaitingJudge;
 use super::wait::{register_replacement_runner, wait_for_replacement_report};
 use crate::custody::Custody;
 use crate::e2e::Scenario;
@@ -32,38 +33,47 @@ use crate::fake_model::{Asked, FakeModel, Transcript};
 /// runner has stopped.
 pub(super) type Host = (Box<dyn Engine>, HostProbe, Box<dyn FnOnce() + Send>);
 
-/// Run 1 publishes on the first host and blocks waiting on its check; the
-/// check fails and wakes the task; run 2 lands on another host, restores run
-/// 1's checkpoint and publishes its fix on top of run 1's commit.
+/// Run 1 publishes on the first host and waits on its check; the check fails
+/// and wakes the task; run 2 lands on another host, restores run 1's
+/// checkpoint and publishes its fix on top of run 1's commit.
 pub(super) async fn drive_fix_on_another_host(boot: impl Fn() -> Host) {
     let custody = Custody::from_env().expect("the CI R2 bucket is named");
     let pr = PullRequest::new();
     let github = Server::bearing(crate::definition_install::MINTED_TOKEN, Vec::new()).await;
     let mut supervisor = Supervisor::new();
-    let scene = stage(&mut supervisor, &custody, &github).await;
+    let (scene, decision) = stage(&mut supervisor, &custody, &github).await;
     let installation = installation(&scene).await;
-    pr.script(&github);
     let task = seed_ready_task_on(&scene, FLEET, &pr.target(installation)).await;
 
+    pr.script_first(&github);
     let (model_one, asked_one) = fixer(&FIX_ONE);
     let first = run_host(&scene, &scene.token, &pr, boot(), model_one);
-    wait_for_blocked_on(&scene, &task, pr.first(), &github).await;
+    wait_for_waiting_on(&scene, &task, pr.first(), &github).await;
+    wait_for_drained(&scene, &task, &github).await;
     wait_for_chat_settled(&scene, &task, &github).await;
     first.stop().await;
 
     let (replacement_id, replacement_token) = register_replacement_runner(&scene).await;
+    configure_runner(&scene, &replacement_id, 2, Some(&decision.model.id)).await;
+    pr.script_second(&github);
     let (model_two, asked_two) = fixer(&FIX_TWO);
     let second = run_host(&scene, &replacement_token, &pr, boot(), model_two);
     fail_check(&scene, installation, pr.first()).await;
-    // Blocked on run 2's commit first: that wait prints why it never came;
+    // Waiting on run 2's commit first: that wait prints why it never came;
     // the replacement's report is then already in.
-    wait_for_blocked_on(&scene, &task, pr.second(), &github).await;
+    wait_for_waiting_on(&scene, &task, pr.second(), &github).await;
     wait_for_replacement_report(&scene, &task, &replacement_id).await;
     wait_for_drained(&scene, &task, &github).await;
     second.stop().await;
 
-    assert_published(&scene, &task, &pr, replacement_id).await;
+    assert_published(&scene, &task, &pr, replacement_id.clone()).await;
     assert_resumed(&pr, &asked_one, &asked_two);
+    configure_runner(&scene, &scene.runner_id, 1, None).await;
+    configure_runner(&scene, &replacement_id, 1, None).await;
+    decision
+        .finish()
+        .await
+        .expect("decision model fixture cleans up");
     github.finish().await;
     supervisor.shutdown().await;
     scene.cleanup().await;
@@ -71,7 +81,11 @@ pub(super) async fn drive_fix_on_another_host(boot: impl Fn() -> Host) {
 
 /// A daemon that publishes to `github` and stores in `custody`'s bucket, its
 /// fleet installed and its runner able to hold a task run beside a chat run.
-async fn stage(supervisor: &mut Supervisor, custody: &Custody, github: &Server) -> Scenario {
+async fn stage(
+    supervisor: &mut Supervisor,
+    custody: &Custody,
+    github: &Server,
+) -> (Scenario, DecisionModelFixture) {
     let client = github
         .pin(afd_identity::direct(agentsfleetd::serve::CLIENT_TIMEOUT))
         .redirect(reqwest::redirect::Policy::none())
@@ -86,10 +100,21 @@ async fn stage(supervisor: &mut Supervisor, custody: &Custody, github: &Server) 
         .await
         .expect("the bucket's custody seeds");
     seal_webhook_secret(&scene, custody.admin()).await;
+    crate::definition_install::seal(
+        &scene.booted,
+        custody.admin(),
+        "typesafe",
+        r#"{"api_key":"kvm-decision-fixture-key"}"#,
+        scene.seeded_at,
+    )
+    .await;
+    let decision = DecisionModelFixture::create(&scene.booted.database)
+        .await
+        .expect("reviewed decision model fixture");
     settle_initial_turn(&scene).await;
     // A task run and the chat run its stop report starts, side by side.
-    configure_runner(&scene, &scene.runner_id, 2, None).await;
-    scene
+    configure_runner(&scene, &scene.runner_id, 2, Some(&decision.model.id)).await;
+    (scene, decision)
 }
 
 /// Both publications are confirmed in order: run 1's on the scenario's
@@ -161,7 +186,11 @@ fn run_host(
         token,
         home.path(),
         engine,
-        Box::new(Unjudged::over(model)),
+        Box::new(WaitingJudge::over(
+            model,
+            scene.base.clone(),
+            token.to_owned(),
+        )),
         probe,
         Some(pr.origin.clone()),
         stop.clone(),

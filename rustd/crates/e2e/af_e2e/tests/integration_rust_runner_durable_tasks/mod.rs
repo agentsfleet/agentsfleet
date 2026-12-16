@@ -208,9 +208,9 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     scene.cleanup().await;
 }
 
-/// Run 1 publishes on the first host and blocks waiting on its
-/// check; the check fails and wakes the task; run 2 lands on another host,
-/// restores run 1's checkpoint and publishes its fix on top of run 1's commit.
+/// Run 1 publishes on the first host and waits on its check; the check fails
+/// and wakes the task; run 2 lands on another host, restores run 1's
+/// checkpoint and publishes its fix on top of run 1's commit.
 #[cfg(target_os = "linux")]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn integration_rust_runner_task_resumes_on_another_host_to_fix_its_failing_pull_request() {

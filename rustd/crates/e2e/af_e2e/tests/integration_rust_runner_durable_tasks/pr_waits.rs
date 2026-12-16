@@ -68,8 +68,8 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
     format!("{rows}\n{}", github.evidence())
 }
 
-/// Waits until `task` is blocked with its wait armed on `head`.
-pub(super) async fn wait_for_blocked_on(
+/// Waits until `task` is waiting with its check wait armed on `head`.
+pub(super) async fn wait_for_waiting_on(
     scene: &Scenario,
     task: &Uuid7,
     head: &str,
@@ -85,7 +85,7 @@ pub(super) async fn wait_for_blocked_on(
                 AND wait_cancelled_at IS NULL)",
         )
         .bind(task)
-        .bind(DurableTaskState::Blocked.as_str())
+        .bind(DurableTaskState::Waiting.as_str())
         .bind(head)
         .fetch_one(&mut *conn)
         .await
@@ -101,7 +101,7 @@ pub(super) async fn wait_for_blocked_on(
     };
     assert!(
         armed,
-        "task {task} did not block waiting on {head}:\n{evidence}"
+        "task {task} did not enter waiting on {head}:\n{evidence}"
     );
 }
 
