@@ -68,7 +68,7 @@ include make/check-safety-gates.mk
 include make/test.mk
 include make/test-kernel.mk
 include make/build.mk
-include make/release-candidate.mk
+include make/release.mk
 .DEFAULT_GOAL := help
 
 # Built from each rule's `## ` text; `_`-prefixed targets stay out.

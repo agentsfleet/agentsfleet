@@ -91,5 +91,5 @@ It fails unless `cpu` and `memory` are delegated to the service and forwarding i
 
 ## Verify it works
 
-Every job in the [development job table](../../deploy/dev/001_playbook.md#verify-it-works) passes, `deploy-metal` and `qualify-candidate` included.
+Every job in the [development job table](../../deploy/dev/001_playbook.md#verify-it-works) passes, `deploy-metal` and `qualify-release` included.
 Continue to [step 06](../06_verify_dev/001_playbook.md).

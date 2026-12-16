@@ -12,7 +12,7 @@ inputs:
     default: toolbox-release-key
   output-dir:
     description: Directory containing the verified unsigned toolbox and the guest set beside it.
-    default: dist/candidate/toolbox
+    default: dist/release/toolbox
 runs:
   using: composite
   steps:

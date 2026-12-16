@@ -89,13 +89,13 @@ fn a_released_runner_reaching_a_guest_crate_is_named() {
 }
 
 #[test]
-fn every_release_candidate_build_turns_off_default_features() {
+fn every_release_build_turns_off_default_features() {
     let root = rustd();
     let recipe = read(
         &root
             .parent()
             .expect("rustd/ sits in the repository")
-            .join("scripts/build-candidate.sh"),
+            .join("scripts/build-release.sh"),
     );
     assert!(recipe.contains("cargo build"), "the recipe builds");
     let defaulted = defaulted_builds(&recipe);

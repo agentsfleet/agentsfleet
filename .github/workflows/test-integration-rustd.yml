@@ -192,19 +192,19 @@ jobs:
             cargo-dist-guest-amd64-
       - name: Compile the static guest agent once
         env:
-          CANDIDATE_PACKAGE: afg_entry
-          CANDIDATE_BINARY: agentsfleet-guest
-          CANDIDATE_FILENAME: agentsfleet-guest-linux-amd64
-          CANDIDATE_ARCH: amd64
+          RELEASE_PACKAGE: afg_entry
+          RELEASE_BINARY: agentsfleet-guest
+          RELEASE_FILENAME: agentsfleet-guest-linux-amd64
+          RELEASE_ARCH: amd64
         run: |
           sudo mkdir -p dist
           sudo chown "$(id -u):$(id -g)" dist
-          make candidate-native-linux
+          make release-native-linux
       - name: Upload the guest agent binary for the kernel matrix
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kernel-guest-binary
-          path: dist/candidate/bin/agentsfleet-guest-linux-amd64
+          path: dist/release/bin/agentsfleet-guest-linux-amd64
           if-no-files-found: error
           retention-days: 1
 
@@ -310,12 +310,12 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: kernel-guest-binary
-          path: dist/candidate/bin
+          path: dist/release/bin
       - name: Build and install the guest set
         id: guest
         uses: ./.github/actions/guest-set
         with:
-          guest-binary: dist/candidate/bin/agentsfleet-guest-linux-amd64
+          guest-binary: dist/release/bin/agentsfleet-guest-linux-amd64
           output-dir: dist/guest
           install: 'true'
       - name: Point the lane at the guest kernel and initramfs

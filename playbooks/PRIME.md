@@ -151,7 +151,7 @@ Each run boots its own Firecracker microVM, a small virtual machine, so the runn
    ```
 
    Each line starts with `c`, the mark of a character device. A missing `/dev/kvm` means the host has no usable virtualization.
-6. Verify the runner archive digest against the trusted release's `candidate.json`. Separately verify the signed toolbox manifest and its image digest. Put the runner at `/usr/local/bin/agentsfleet-runner`.
+6. Verify the runner archive with `gh attestation verify agentsfleet-runner-bundle-linux-amd64.tar.gz -R agentsfleet/agentsfleet`. Separately verify the signed toolbox manifest and its image digest. Put the runner at `/usr/local/bin/agentsfleet-runner`.
 
    The release also carries the guest set a microVM boots from: `firecracker`, `jailer`, `vmlinux`, `guest.cpio` and `guest.json`. Verify the signed `guest.json` the same way, and keep the set in `$AF_TOOLBOX_DIR`, beside the toolbox files.
 7. Run the probe on the host.

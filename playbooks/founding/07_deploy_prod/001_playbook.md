@@ -15,7 +15,7 @@ Runner deployment, live command-line acceptance and npm `latest` stay closed unt
 ## Before you begin
 
 [Step 06](../06_verify_dev/001_playbook.md) is fully green.
-The tag's source tree must equal the tree of the green step 05 run; that run's `qualify-candidate` is what `release.yml` promotes.
+The tag's source tree must equal the tree of the green step 05 run; that run's `qualify-release` is what `release.yml` promotes.
 
 ## Steps
 

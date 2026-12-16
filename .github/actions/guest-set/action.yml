@@ -9,7 +9,7 @@ inputs:
     default: ''
   output-dir:
     description: Directory the whole guest set is written to, beside the toolbox it ships with.
-    default: dist/candidate/toolbox
+    default: dist/release/toolbox
   install:
     description: Set to 'true' to install the set where the engine boots from, as a host deploy does.
     default: 'false'

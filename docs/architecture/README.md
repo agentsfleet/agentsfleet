@@ -76,7 +76,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | How does the dashboard reach the API? | [web_app.md#how-the-browser-reaches-the-api](./web_app.md#how-the-browser-reaches-the-api) |
 | How does the browser recover a lost stream or send? | [web_app.md#sending-and-reconnecting](./web_app.md#sending-and-reconnecting) |
 | Which tests should I run for my change? | [testing.md#lanes](./testing.md#lanes) |
-| How is a release promoted? | [release_candidates.md#the-jobs](./release_candidates.md#the-jobs) |
+| How is a release promoted? | [releases.md#the-jobs](./releases.md#the-jobs) |
 | Which Rust crate should I change? | [rust-ownership.md#how-it-behaves](./rust-ownership.md#how-it-behaves) |
 
 ## Pages
@@ -111,7 +111,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | [`product_analytics.md`](./product_analytics.md) | PostHog events and what they may carry |
 | [`web_app.md`](./web_app.md) | How the dashboard is built |
 | [`testing.md`](./testing.md) | Which lane proves which change |
-| [`release_candidates.md`](./release_candidates.md) | Building once and promoting the same bytes |
+| [`releases.md`](./releases.md) | Building once and promoting the same bytes |
 | [`rust-ownership.md`](./rust-ownership.md) | Which crate owns which mechanism |
 
 Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).

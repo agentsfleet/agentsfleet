@@ -1,16 +1,12 @@
-# Checks on the tree rather than the product. check-deploy-safety rides lint-all,
-# check-release-candidate rides check-gh-actions-valid and check-vault-gate-parity
-# rides check-playbooks, so CI's lint jobs run all three.
+# Checks on the tree rather than the product. check-deploy-safety rides lint-all
+# and check-vault-gate-parity rides check-playbooks, so CI's lint jobs run both.
 
 .PHONY: check-vault-gate-parity check-deploy-safety check-runner-collector-admission
-.PHONY: check-release-candidate check-gh-actions-valid
+.PHONY: check-gh-actions-valid
 
 ACTIONLINT ?= actionlint
 
-check-release-candidate: ## Prove candidate promotion rejects untrusted, mismatched and tampered artifacts
-	@python3 scripts/test_release_candidate.py
-
-check-gh-actions-valid: check-release-candidate  ## Validate .github/ — actionlint (YAML + run: shellcheck), make-target refs in workflows and actions, check-release-candidate
+check-gh-actions-valid:  ## Validate .github/ — actionlint (YAML + run: shellcheck) and make-target refs in workflows and actions
 	@echo "→ [gh-actions] Running actionlint on workflows..."
 	@$(call _need,$(ACTIONLINT),mise install actionlint)
 	@$(ACTIONLINT) .github/workflows/*.yml

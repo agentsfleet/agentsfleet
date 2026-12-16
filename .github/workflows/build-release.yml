@@ -1,4 +1,4 @@
-name: candidate
+name: release build
 
 on:
   workflow_call:
@@ -31,7 +31,7 @@ jobs:
             package: agentsfleet_runner
             binary: agentsfleet-runner
             filename: agentsfleet-runner-linux-amd64
-          # The in-VM agent: a candidate file so guest.json's `init` is
+          # The in-VM agent: a release file so guest.json's `init` is
           # checked against it, packed only into guest.cpio, never released
           # as an archive of its own.
           - arch: amd64
@@ -56,23 +56,23 @@ jobs:
       # Separate Cargo invocations preserve each binary's own feature graph.
       - name: Compile the shipping profile and verify static ELF
         env:
-          CANDIDATE_PACKAGE: ${{ matrix.package }}
-          CANDIDATE_BINARY: ${{ matrix.binary }}
-          CANDIDATE_FILENAME: ${{ matrix.filename }}
-          CANDIDATE_ARCH: ${{ matrix.arch }}
-        run: make candidate-native-linux
+          RELEASE_PACKAGE: ${{ matrix.package }}
+          RELEASE_BINARY: ${{ matrix.binary }}
+          RELEASE_FILENAME: ${{ matrix.filename }}
+          RELEASE_ARCH: ${{ matrix.arch }}
+        run: make release-native-linux
 
       - name: Build and exercise the runtime image once
         if: matrix.binary == 'agentsfleetd'
         env:
-          CANDIDATE_ARCH: ${{ matrix.arch }}
-          CANDIDATE_FILENAME: ${{ matrix.filename }}
-        run: make candidate-image
+          RELEASE_ARCH: ${{ matrix.arch }}
+          RELEASE_FILENAME: ${{ matrix.filename }}
+        run: make release-image
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-part-${{ matrix.filename }}
-          path: dist/candidate/
+          name: release-part-${{ matrix.filename }}
+          path: dist/release/
           if-no-files-found: error
           retention-days: 3
 
@@ -91,13 +91,13 @@ jobs:
         with:
           name: toolbox-audit
           path: |
-            dist/candidate/toolbox/*.sbom.spdx.json
-            dist/candidate/toolbox/*.scan.json
+            dist/release/toolbox/*.sbom.spdx.json
+            dist/release/toolbox/*.scan.json
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-part-toolbox
-          path: dist/candidate/
+          name: release-part-toolbox
+          path: dist/release/
           if-no-files-found: error
           retention-days: 3
 
@@ -105,34 +105,34 @@ jobs:
     # What a Firecracker microVM boots from, beside the toolbox it mounts. The
     # kernel's bytes are the compiler's output, so the builder is pinned like
     # the toolbox's. The initramfs is built around this run's own guest agent,
-    # agentsfleet-guest, which `make candidate-create` then checks.
+    # agentsfleet-guest.
     needs: linux
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: candidate-part-agentsfleet-guest-linux-amd64
+          name: release-part-agentsfleet-guest-linux-amd64
           path: ${{ runner.temp }}/guest
       - uses: ./.github/actions/guest-set
         with:
           guest-binary: ${{ runner.temp }}/guest/bin/agentsfleet-guest-linux-amd64
-          output-dir: dist/candidate/toolbox
+          output-dir: dist/release/toolbox
       - uses: ./.github/actions/toolbox-tools
       - uses: ./.github/actions/scan-guest
         with:
-          output-dir: dist/candidate/toolbox
+          output-dir: dist/release/toolbox
       - name: Retain vulnerability evidence on a failed scan too
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: guest-audit
-          path: dist/candidate/toolbox/guest.scan.json
+          path: dist/release/toolbox/guest.scan.json
           retention-days: 90
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: candidate-part-guest
-          path: dist/candidate/
+          name: release-part-guest
+          path: dist/release/
           if-no-files-found: error
           retention-days: 3
 
@@ -143,19 +143,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: candidate-part-*
+          pattern: release-part-*
           merge-multiple: true
-          path: dist/candidate
-      - name: Record source tree, workflow attempt and every payload checksum
-        env:
-          RUN_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: make candidate-create
-      - id: identity
-        run: make candidate-identity
+          path: dist/release
+      # The revision the binaries carry and /healthz reports (GIT_COMMIT in make/build.mk).
+      - name: Record the build commit and name this source tree
+        id: identity
+        run: |
+          echo "${GITHUB_SHA:0:7}" > dist/release/build-commit
+          echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-candidate-${{ steps.identity.outputs.tree }}
-          path: dist/candidate/
+          name: release-${{ steps.identity.outputs.tree }}
+          path: dist/release/
           if-no-files-found: error
           retention-days: 90
           overwrite: true

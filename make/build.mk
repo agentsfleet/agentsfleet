@@ -40,11 +40,11 @@ toolbox-image:  ## Build the runner's toolbox image (Linux, root; mmdebstrap + e
 # the monitor, its jailer and the guest kernel are the same bytes for one
 # manifest and builder, so their directory is cached; the initramfs is built
 # around GUEST_BINARY, which must be the static musl agentsfleet-guest
-# (`make candidate-native-linux CANDIDATE_PACKAGE=afg_entry
-# CANDIDATE_BINARY=agentsfleet-guest`). Linux only, as any user.
+# (`make release-native-linux RELEASE_PACKAGE=afg_entry
+# RELEASE_BINARY=agentsfleet-guest`). Linux only, as any user.
 GUEST_PINNED_DIR ?= $(CURDIR)/dist/guest-pinned
 GUEST_DIR ?= $(CURDIR)/dist/guest
-GUEST_BINARY ?= $(CURDIR)/dist/candidate/bin/agentsfleet-guest-linux-amd64
+GUEST_BINARY ?= $(CURDIR)/dist/release/bin/agentsfleet-guest-linux-amd64
 
 guest-pinned:  ## Fetch Firecracker and its jailer and build the guest kernel (Linux; minutes) into $(GUEST_PINNED_DIR)
 	@bash scripts/toolbox/guest.sh pinned "$(GUEST_PINNED_DIR)"

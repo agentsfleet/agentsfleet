@@ -60,8 +60,8 @@ rustd/lcov-*.rev
 # from rustd/ — build output either way, and never committed.
 /target/
 
-# The musl candidate build's Cargo registry and git cache, which
-# `scripts/build-candidate.sh` mounts into the builder. Third-party sources;
+# The musl release build's Cargo registry and git cache, which
+# `scripts/build-release.sh` mounts into the builder. Third-party sources;
 # the source scan must not read them either.
 /.cargo-cache/
 
