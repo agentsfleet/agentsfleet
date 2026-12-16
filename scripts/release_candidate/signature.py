@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from .model import toolbox_digest
+from .checks import toolbox_digest
 
 
 def verify(root: Path) -> None:

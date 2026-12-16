@@ -2,7 +2,6 @@
 type: reference
 audience: operator
 verified: 2026-11-18
-product_version: 0.77.0
 executable: false
 ---
 

@@ -1,8 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-16
 executable: false
 ---
 
@@ -55,8 +54,8 @@ Promoting the same files lets you trace a production failure back to the exact b
 | `build-candidate.yml` | `linux`, `toolbox`, `guest`, `assemble` | Builds the native binaries and unsigned images, checks the files and records the source revision and checksums |
 | `deploy-dev-build.yml` | `promote`, `result` | picks the matching pull request candidate, verifies, rescans, signs and publishes its images |
 | `deploy-dev.yml` | `qualify-candidate` and the deploy jobs | deploys, runs acceptance, then records the passing results and keeps the candidate |
-| `deploy-dev-fly.yml` | deploy | Deploys the exact image identified by the digest from the promotion job. |
-| `deploy-dev-metal.yml` | deploy | installs the runner binary and toolbox uploads, recording the original build revision |
+| `deploy-dev-fly.yml` | `deploy-fly` | Deploys the exact image identified by the digest from the promotion job. |
+| `deploy-dev-metal.yml` | `deploy-metal` | installs the runner binary and toolbox uploads, recording the original build revision |
 | `deploy-dev-verify.yml` | verify | requires health to report the candidate's version and build revision |
 | `release.yml` | `prepare-artifacts`, `push-ghcr` and the publish jobs | Verifies the development candidate, signatures and fresh scans, then publishes the same native outputs |
 
@@ -74,8 +73,9 @@ Signing loads credentials only in trusted development and checks the key matches
 
 Pull request jobs can read the repository. They cannot write to the registry or use signing credentials.
 
-The candidate records the source tree, build commit, version, build profile, workflow run and target platforms.
+The candidate records the source tree, build commit, version, build profile and workflow run.
 It also records each file’s size and SHA-256 checksum so the next job can verify the download.
+Platforms are not a field: each binary's file name carries its platform, and the candidate must list exactly the required file names.
 
 GitHub can give the test merge and the final merge different commit IDs.
 Promotion compares their source trees, which identify the files and directories in each commit.
@@ -91,7 +91,7 @@ With `DEV_RUNNER_READY=false`, the service can deploy without a runner, but the 
 The release workflow checks the successful `deploy-dev.yml` run, source tree, version and file checksums.
 It also verifies the signature against the embedded key.
 
-The GitHub release includes the native archives, signed toolbox and public key.
+The GitHub release includes the native archives, the signed toolbox, the guest boot files and the public key.
 It also includes both receipts, the image digest and the latest scan.
 
 ### When promotion stops

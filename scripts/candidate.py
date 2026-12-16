@@ -9,7 +9,7 @@ import subprocess
 
 from release_candidate.archive import package
 from release_candidate.github import select, verify_rollout, verify_source
-from release_candidate.model import (
+from release_candidate.checks import (
     Development, GATES, Source, create, inventory, load, positive, record, save, string,
     verify_candidate, verify_development,
 )

@@ -2,7 +2,6 @@
 type: how-to
 audience: contributor
 verified: 2026-10-18
-product_version: 0.61.0
 executable: false
 ---
 

@@ -5,7 +5,7 @@ import json
 import subprocess
 from typing import Callable
 
-from .model import Candidate, Development, positive, record, string
+from .checks import Candidate, Development, positive, record, string
 
 
 Fetch = Callable[[str], object]

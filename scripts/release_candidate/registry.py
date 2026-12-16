@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 
 from .github import verify_rollout, verify_source
-from .model import (
+from .checks import (
     IMAGE_REPOSITORY, record, save, string,
     verify_candidate, verify_development,
 )

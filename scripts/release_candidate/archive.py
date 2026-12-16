@@ -3,7 +3,7 @@
 from pathlib import Path
 import tarfile
 
-from .model import BINARIES, GUEST_ARTIFACTS, GUEST_PROGRAMS, toolbox_digest
+from .checks import BINARIES, GUEST_ARTIFACTS, GUEST_PROGRAMS, toolbox_digest
 
 
 def package(root: Path) -> None:

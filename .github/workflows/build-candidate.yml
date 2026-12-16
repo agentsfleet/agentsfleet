@@ -18,13 +18,13 @@ jobs:
             runner: ubuntu-latest
             package: agentsfleetd
             binary: agentsfleetd
-            filename: agentsfleetd-rs-linux-amd64
+            filename: agentsfleetd-linux-amd64
           - arch: arm64
             cache: cargo-dist-arm64
             runner: ubuntu-24.04-arm
             package: agentsfleetd
             binary: agentsfleetd
-            filename: agentsfleetd-rs-linux-arm64
+            filename: agentsfleetd-linux-arm64
           - arch: amd64
             cache: cargo-dist-runner-amd64
             runner: ubuntu-latest

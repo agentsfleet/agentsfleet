@@ -9,7 +9,7 @@ from typing import Literal
 
 
 BINARIES = (
-    "agentsfleetd-rs-linux-amd64", "agentsfleetd-rs-linux-arm64",
+    "agentsfleetd-linux-amd64", "agentsfleetd-linux-arm64",
     "agentsfleet-runner-linux-amd64",
 )
 GATES = ("fly", "metal", "dashboard", "verify", "qa", "acceptance", "cli")
@@ -169,7 +169,7 @@ def verify_candidate(root: Path, tree: str, version: str,
         raise ValueError("candidate source tree or version does not match checkout")
     digest = toolbox_digest(root)
     if candidate.files.keys() != candidate_names(digest):
-        raise ValueError("candidate is missing a required platform or has unexpected files")
+        raise ValueError("candidate lists a file set other than the required binaries, images, toolbox and guest files")
     expected = candidate.files.keys() if stage == "unsigned" else promoted_names(digest) - {"candidate.json"}
     if stage == "signed":
         expected = expected - {"images.json"}

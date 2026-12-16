@@ -2,7 +2,6 @@
 type: how-to
 audience: operator
 verified: 2026-12-13
-product_version: 0.110.0
 executable: false
 ---
 

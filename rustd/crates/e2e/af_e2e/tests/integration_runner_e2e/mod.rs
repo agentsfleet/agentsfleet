@@ -1,7 +1,7 @@
 //! The end-to-end harness: a runner's whole loop against the daemon that ships.
 //!
 //! The only suite in this workspace where the
-//! request crosses a real socket into a real `agentsfleetd-rs` process graph.
+//! request crosses a real socket into a real `agentsfleetd` process graph.
 //! Everything else proves a store verb or a router in isolation; this proves the
 //! two were wired to each other.
 //!

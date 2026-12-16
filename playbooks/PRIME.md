@@ -1,7 +1,6 @@
 ---
 type: how-to
 audience: operator
-product_version: 0.78.0
 executable: false
 ---
 

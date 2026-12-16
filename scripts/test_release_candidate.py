@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from release_candidate.archive import package
 from release_candidate.github import select, verify_rollout, verify_source
-from release_candidate.model import (
+from release_candidate.checks import (
     BINARIES, Candidate, Development, GATES, GUEST_ARTIFACTS, GUEST_INIT, GUEST_PROGRAMS,
     IMAGE_REPOSITORY, Source, create,
     inventory, load, safe_path, save, verify_candidate, verify_development,
