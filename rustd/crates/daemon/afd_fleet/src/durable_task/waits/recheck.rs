@@ -15,7 +15,7 @@ use crate::policy::approved::Approved;
 use super::super::{
     DurableTaskScope, DurableTasks,
     github::{BoundPr, LiveHead, StoredTarget, status::Snapshot},
-    row,
+    head, row,
 };
 use super::recheck_commit::{block_waiting, wake_moved_head};
 use super::wake::{HEARING, on_recheck};
@@ -58,7 +58,7 @@ pub(in crate::durable_task) async fn recheck_wait(
     let session = github
         .read_session_for_scope(&scope, &approved, &target.repository)
         .await?;
-    recheck_with_session(
+    match recheck_with_session(
         tasks,
         &scope,
         task_id,
@@ -68,6 +68,13 @@ pub(in crate::durable_task) async fn recheck_wait(
         Some(timer),
     )
     .await
+    {
+        Ok(outcome) => Ok(outcome),
+        Err(fault) if head::is_target_refusal(&fault) => {
+            block_waiting(tasks, &scope, task_id, &target.head, "target_invalid").await
+        }
+        Err(fault) => Err(fault),
+    }
 }
 
 /// Reads live PR status & checks over an already-minted GitHub session and commits

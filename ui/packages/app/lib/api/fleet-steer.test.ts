@@ -137,7 +137,7 @@ describe("postSteer", () => {
       const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
       expect(url).toBe(`${process.env.NEXT_PUBLIC_API_URL}/v1/workspaces/ws%2F1/fleets/fleet%201/messages`);
       expect(init.credentials).toBeUndefined();
-      expect((init.headers as Record<string, string>).Authorization).toBe("Bearer clerk-browser-jwt");
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer clerk-browser-jwt");
 
       // Preserves curated user_message and title on direct refusals.
       fetchMock.mockResolvedValueOnce(answer(409, { user_message: "Curated refusal", detail: "raw", error_code: "UZ-TEST-1" }));

@@ -1,6 +1,7 @@
 //! Bounded HTTP transport, jittered inline retry, and allowlisted provider
 //! error code extraction for `OpenAI`-compatible semantic memory calls.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
@@ -122,7 +123,7 @@ where
     let response = tokio::time::timeout_at(deadline, request)
         .await
         .map_err(|_elapsed| BackendError::Timeout)?
-        .map_err(|err| BackendError::Unavailable(err.to_string()))?;
+        .map_err(|err| BackendError::Transport(Arc::new(err)))?;
     let status = response.status();
     if !status.is_success() {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
@@ -132,6 +133,6 @@ where
     let bytes = tokio::time::timeout_at(deadline, response.bytes())
         .await
         .map_err(|_elapsed| BackendError::Timeout)?
-        .map_err(|err| BackendError::Unavailable(err.to_string()))?;
-    serde_json::from_slice(&bytes).map_err(|err| BackendError::BadResponse(err.to_string()))
+        .map_err(|err| BackendError::Transport(Arc::new(err)))?;
+    serde_json::from_slice(&bytes).map_err(|err| BackendError::Decode(Arc::new(err)))
 }

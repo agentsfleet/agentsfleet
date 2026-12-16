@@ -733,9 +733,9 @@ sequenceDiagram
     Note over Browser,API: For the lifetime of the connection<br/>Next pipes server-sent events from API to Browser
 ```
 
-The browser never holds the bearer in this SSE streaming flow; it only exists between Next.js and the Rust backend.
+The browser never holds the bearer in the same-origin `/live/` fallback SSE streaming flow; it only exists between Next.js and the Rust backend.
 
-For interactive writes on canonical origins, `lib/auth/browser-api.ts` sends the short-lived Clerk JWT directly as `Authorization: Bearer` over CORS.
+For interactive writes and `FleetRoute::TurnsStream` SSE streams on canonical origins, `lib/auth/browser-api.ts` sends the short-lived Clerk JWT directly as `Authorization: Bearer` over CORS.
 `afd_api/src/router/cors.rs` allows only `Dashboard::origin()`, omits `Access-Control-Allow-Credentials`, exposes `ETag`, `Retry-After`, `Server-Timing`, and `X-Request-Id`, and emits `Vary: Origin`.
 
 Only ten `RouteMeta.browser_cors` routes opt in: `TenantRoute::ApiKey`, `WorkspaceRoute::{Secret,Approval,ApprovalResolve}`, `FleetRoute::{Messages,Memory,TurnsStream}`, and `ConnectorRoute::{Status,McpServer,McpServerProbe}`.
@@ -1162,7 +1162,7 @@ Four paths mint a token `agentsfleetd` accepts, with different authorization sur
 | Mint path | Caller | Authorization | Used by |
 |---|---|---|---|
 | Clerk OAuth 2.0 public client (`PKCE` / `RFC 8628`) | `agentsfleet` CLI + `/oauth/{consent,device}` facade | User consent in Clerk + PKCE verifier or device code | Standard OAuth 2.0 `id_token` (`aud == [identity] client_id`) + rotating `refresh_token`, accepted directly on tenant routes via JWKS |
-| Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: server-side rendering (SSR) reads, OAuth routes, SSE streams, and non-canonical fallback mutations |
+| Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: server-side rendering (SSR) reads, OAuth routes, same-origin `/live/` fallback SSE streams, and non-canonical fallback mutations |
 | Centralized Browser Auth Boundary (`lib/auth/browser-api.ts`) | Root-mounted `AuthSessionKeeper` (`lib/auth/client.ts`) | Active Clerk browser session (~60 s JWT, no secret key) | Direct canonical-origin browser → `agentsfleetd` calls on ten `RouteMeta.browser_cors` routes (`Authorization: Bearer`, no cookies) |
 | Backend admin API | Trusted servers / Continuous Integration (CI) | `CLERK_SECRET_KEY` only | e2e fixture mint, admin tooling |
 
@@ -1255,7 +1255,7 @@ Clerk's session-token claim customization ends the split. The session token now
 carries `aud`, `metadata.tenant_id`, and a `scopes` claim, so one JWT satisfies
 `clerkMiddleware()` and the audience check together.
 
-Server-side `credential()` mints it for SSR reads, SSE streams, OAuth routes, and non-canonical fallbacks.
+Server-side `credential()` mints it for SSR reads, OAuth routes, and non-canonical fallback SSE streams and mutations.
 On canonical origins, `lib/auth/client.ts` and `lib/auth/browser-api.ts` send it directly to ten `RouteMeta.browser_cors` routes (including `FleetRoute::TurnsStream` for direct HTTP/3 SSE).
 `.ast-grep/rules/app/app-client-credential.yml` keeps all components and other modules barred from reading or storing tokens.
 

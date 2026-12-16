@@ -72,7 +72,9 @@ pub(super) async fn verify_recheck_transitions(
     );
     let repo = json!({"id": 101, "full_name": "example/linkwarden", "default_branch": "main"});
     verify_moved_head(case, tasks, server, pr_task_id, &timer, &repo).await;
+    verify_moved_head_replay_cancels_race(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_reverted_head_reschedules(case, tasks, server, pr_task_id, &timer, &repo).await;
+    verify_target_refusal_blocks(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_closed_pr_blocks(case, tasks, server, pr_task_id, &timer, &repo).await;
     verify_empty_checks_block(case, tasks, server, pr_task_id, &timer, &repo).await;
     arm_waiting_on(case, pr_task_id, H0).await;
@@ -122,6 +124,70 @@ async fn verify_moved_head(
     .execute(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
     .await
     .expect("restore H0 target");
+}
+
+async fn verify_moved_head_replay_cancels_race(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    // Roll generation back by 1 so the moved-head delivery key collides with the already-admitted turn.
+    sqlx::query("UPDATE fleet.tasks SET generation = generation - 1 WHERE id = $1")
+        .bind(pr_task_id)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("rewind generation");
+    arm_waiting_on(case, pr_task_id, H0).await;
+    let moved_tree = "3333333333333333333333333333333333333333";
+    server.push(pull_response("open", H1, repo));
+    server.push(pull_response("open", H1, repo));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/branches/repair"},
+        "response": { "protected": false, "commit": { "sha": H1 } }
+    }));
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": format!("/repos/example/linkwarden/git/commits/{H1}")},
+        "response": { "sha": H1, "tree": { "sha": moved_tree } }
+    }));
+    assert_eq!(
+        tasks
+            .recheck_wait(timer)
+            .await
+            .expect("replay cancels race"),
+        TimerOutcome::CancelledRace
+    );
+    assert_eq!(read_status(case, pr_task_id).await, "waiting");
+}
+
+async fn verify_target_refusal_blocks(
+    case: &Case,
+    tasks: &DurableTasks,
+    server: &Server,
+    pr_task_id: &Uuid7,
+    timer: &ClaimedTimer,
+    repo: &Value,
+) {
+    arm_waiting_on(case, pr_task_id, H0).await;
+    // Pull request number mismatch triggers DurableTaskRefusal::InvalidTarget -> Blocked("target_invalid").
+    server.push(json!({
+        "fixture_request": {"method": "GET", "path": "/repos/example/linkwarden/pulls/101"},
+        "response": {
+            "number": 999, "state": "open", "merged": false,
+            "head": { "sha": H0, "ref": "repair", "repo": repo },
+            "base": { "sha": H0, "ref": "main", "repo": repo }
+        }
+    }));
+    assert_eq!(
+        tasks
+            .recheck_wait(timer)
+            .await
+            .expect("invalid target blocks"),
+        TimerOutcome::Fired
+    );
+    assert_eq!(read_status(case, pr_task_id).await, "blocked");
 }
 
 async fn verify_reverted_head_reschedules(

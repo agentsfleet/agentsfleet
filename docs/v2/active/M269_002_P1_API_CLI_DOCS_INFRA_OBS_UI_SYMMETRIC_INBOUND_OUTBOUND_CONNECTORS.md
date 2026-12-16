@@ -130,7 +130,7 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `rustd/crates/runner/afr_tools/` | EDIT | Indy-approved `0.120.0`/`0.130.0`: remove dead `GrantKind::Host` code and emit runner-scoped `mcp.*` tracing spans (`target: RUNNER_SCOPE_NAME`) |
 | `rustd/crates/runner/afr_agent/` | EDIT | Indy-approved `0.120.0`: update prompt rendering and golden offered tools for simplified `NetworkPolicy` |
 | `rustd/crates/runner/afr_supervisor/` | EDIT | Indy-approved `0.120.0`: remove dead `NetworkPolicy.allow` host allowlist and host-grant verb handling |
-| `./VERSION` | EDIT | Indy-approved `0.130.0` release version bump |
+| `VERSION` | EDIT | Indy-approved `0.130.0` release version bump |
 | `rustd/Cargo.toml` | EDIT | Indy-approved `0.130.0` release version bump |
 | `rustd/Cargo.lock` | EDIT | Indy-approved `0.130.0` release version bump and workspace deps |
 | `cli/package.json` | EDIT | Indy-approved `0.130.0` release version bump |

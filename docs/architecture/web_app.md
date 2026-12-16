@@ -25,7 +25,7 @@ Each fleet has one conversation, which starts when you send your first message o
 | Compiler | The React Compiler only compiles components you annotate | `next.config.ts` |
 | Sign-in | Clerk runs `auth()` on the server | `lib/auth/**` |
 | Backend address | The app throws an error if `NEXT_PUBLIC_API_URL` is missing | `requireApiOrigin()` in `lib/api/client.ts` |
-| Live chat transport | same-origin `/live/v1/workspaces/{workspaceId}/…` route handlers | `app/live/` |
+| Live chat transport | direct `fetch` SSE over CORS on canonical origins (`FleetRoute::TurnsStream`); `/live/v1/workspaces/{workspaceId}/…` fallback elsewhere | `lib/streaming/chat-connection.ts`, `lib/auth/browser-api.ts`, `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
 | Stream lifetime | Allow 30 seconds to connect. Renew the stream after 240 seconds. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
 | Chat library | `@assistant-ui/react` and `@assistant-ui/store`, pinned exactly and patched | `package.json` and the root `package.json` |
@@ -162,7 +162,7 @@ Changing either switch sends one `PATCH F`.
 ```text
 FleetThread
   ├─ FleetStreams (one per account, workspace and signed-in person)
-  │    ├─ ChatConnection: EventSource, deadlines, reconnects, cleanup
+  │    ├─ ChatConnection: direct fetch SSE (or EventSource fallback), deadlines, reconnects, cleanup
   │    └─ ReplyStream: stream order, gaps, final text ── ReplyStreamDecoder
   └─ ChatThread · ChatMessageRow · ChatComposerFrame (shared with other chats)
 ```

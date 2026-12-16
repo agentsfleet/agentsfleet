@@ -223,12 +223,15 @@ async fn post_json_streams_bounded_provider_error_codes_from_http_responses() {
     assert_eq!(err_stalled.provider_code(), None);
 }
 
-#[tokio::test]
 #[expect(
     clippy::expect_used,
-    reason = "loopback test asserts inline retry recovery"
+    reason = "loopback test helper serves one 500 then 200"
 )]
-async fn post_json_retries_transient_500_once() {
+async fn spawn_retry_server() -> (
+    std::net::SocketAddr,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    tokio::task::JoinHandle<()>,
+) {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -247,7 +250,7 @@ async fn post_json_retries_transient_500_once() {
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{vec_str}",
         vec_str.len()
     );
-    let server = tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let mut req = [0_u8; 1024];
             drop(stream.read(&mut req).await);
@@ -259,6 +262,18 @@ async fn post_json_retries_transient_500_once() {
             drop(stream.write_all(payload.as_bytes()).await);
         }
     });
+    (addr, hits, handle)
+}
+
+#[tokio::test]
+#[expect(
+    clippy::expect_used,
+    reason = "loopback test asserts inline retry recovery"
+)]
+async fn post_json_retries_transient_500_once() {
+    use std::sync::atomic::Ordering;
+
+    let (addr, hits, server) = spawn_retry_server().await;
     #[expect(
         clippy::disallowed_methods,
         reason = "loopback test client exercising inline retry"
@@ -285,17 +300,35 @@ async fn post_json_retries_transient_500_once() {
 
 #[tokio::test]
 async fn post_json_distinguishes_body_eof_and_malformed_json() {
+    use af_observability::metrics::label::memory::MemoryOpOutcome;
+    use std::error::Error as _;
+
     let truncated = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"data\":[".to_vec();
     let err_eof = call_loopback_error(truncated, false).await;
     assert_eq!(err_eof.code(), "unavailable");
     assert!(err_eof.is_retryable());
+    assert_eq!(err_eof.metric_outcome(), MemoryOpOutcome::Unavailable);
+    assert_eq!(
+        (err_eof.http_status(), err_eof.provider_code()),
+        (None, None)
+    );
+    assert!(err_eof.source().is_some());
+    assert!(err_eof.to_string().contains("unavailable"));
 
     let bad_json = b"HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nnot-json".to_vec();
     let err_bad = call_loopback_error(bad_json, false).await;
     assert_eq!(err_bad.code(), "bad_response");
     assert!(!err_bad.is_retryable());
+    assert_eq!(err_bad.metric_outcome(), MemoryOpOutcome::BadResponse);
+    assert_eq!(
+        (err_bad.http_status(), err_bad.provider_code()),
+        (None, None)
+    );
+    assert!(err_bad.source().is_some());
+    assert!(err_bad.to_string().contains("bad response"));
 
     let stalled_ok = b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"data\":[".to_vec();
     let err_timeout = call_loopback_error(stalled_ok, true).await;
     assert_eq!(err_timeout.code(), "timeout");
+    assert!(err_timeout.source().is_none());
 }

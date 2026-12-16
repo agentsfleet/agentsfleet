@@ -261,8 +261,31 @@ test.describe("authenticated dashboard fluidity", () => {
           }
         }
         window.EventSource = AuditedEventSource;
-        (window as typeof window & { __streamAudit?: typeof audit })
-          .__streamAudit = audit;
+        Reflect.set(window, "__streamAudit", audit);
+      });
+      await page.addInitScript(() => {
+        const realFetch = window.fetch.bind(window);
+        const auditedFetch = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+          const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+          const pathname = new URL(rawUrl, window.location.href).pathname;
+          const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+          const audit: unknown = Reflect.get(window, "__streamAudit");
+          const valid = method === "GET" && pathname.endsWith("/turns/stream")
+            && typeof audit === "object" && audit !== null && "active" in audit && "created" in audit && "maximum" in audit;
+          if (!valid) return realFetch(input, init);
+          const counters = audit as { active: number; created: number; maximum: number };
+          let open = true;
+          counters.active += 1;
+          counters.created += 1;
+          counters.maximum = Math.max(counters.maximum, counters.active);
+          const close = (): void => { if (open) { open = false; counters.active -= 1; } };
+          init?.signal?.addEventListener("abort", close, { once: true });
+          return realFetch(input, init).then(
+            (res) => { if (!res.ok) close(); return res; },
+            (err: unknown) => { close(); throw err; },
+          );
+        };
+        window.fetch = Object.assign(auditedFetch, realFetch);
       });
 
       streamWorkspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);

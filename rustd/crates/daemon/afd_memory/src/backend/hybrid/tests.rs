@@ -134,7 +134,7 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
     )
     .await
     .expect_err("closed port is unavailable");
-    assert!(matches!(err, BackendError::Unavailable(_)));
+    assert!(matches!(err, BackendError::Transport(_)));
 
     let bad_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let bad_addr = bad_listener.local_addr().expect("addr");
@@ -157,7 +157,7 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
     )
     .await
     .expect_err("invalid JSON is BadResponse");
-    assert!(matches!(err, BackendError::BadResponse(_)));
+    assert!(matches!(err, BackendError::Decode(_)));
     bad_srv.abort();
 
     let hang_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
