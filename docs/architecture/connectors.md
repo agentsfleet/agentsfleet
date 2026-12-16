@@ -83,12 +83,14 @@ The worker checks that marker before retrying a comment.
 Incoming webhooks use it to skip the daemon's own comments (`connector_self_loop_dropped`).
 
 For Jira Cloud and Zoho Desk, **Connect** registers a dynamic webhook and stores its ID in `connector.installs`.
-Neither provider uses a per-workspace signing secret, and **Disconnect** removes the remote webhook.
-Zoho verifies `X-ZDesk-JWT` against regional JSON Web Key Sets (JWKS) cached for 6 hours with a 4-second fetch timeout.
+Dynamic webhooks use no per-workspace signing secret, though Jira keeps an optional manual `jira-webhook-secret` fallback.
+**Disconnect** removes only local state, and the daemon deletes a remote webhook only if **Disconnect** races an unfinished **Connect**.
+
+The daemon verifies Zoho `X-ZDesk-JWT` headers against regional JSON Web Key Sets (JWKS) cached for 6 hours with a 4-second fetch timeout.
 
 Jira Cloud dynamic webhooks expire after 30 days.
-The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew Jira webhooks older than 15 days.
-If renewal fails, the 1-hour claim lease lets a replica retry on the next sweep.
+The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew webhooks older than 15 days.
+If a renewal fails, the 1-hour claim lease lets a replica retry on the next sweep.
 
 `Provider::parse(segment)` reads the provider ID from the route.
 An unknown ID returns 404 `UZ-CONN-004`.
@@ -126,7 +128,7 @@ If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VA
 1. **Signed state.** The daemon signs `state` with the approval signing secret, checks it in constant time and accepts it once. Forged, expired, reused or mismatched values return 400 `UZ-CONN-002`.
 2. **GitHub installation proof.** The callback exchanges the code for a user token and checks which installations it can reach. If it reaches zero or several, the daemon returns 403 `UZ-CONN-008`.
 3. **Platform app secrets.** Each `<provider>-app` entry stays in the admin workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
-4. **Provider verification.** GitHub uses `github-app.webhook_secret`, Slack uses `slack-app.signing_secret`, Jira checks JSON Web Tokens (JWTs) with `jira-app.client_secret`, and Zoho checks regional JWKS. Incoming routes never accept a workspace or user API token in place of provider verification.
+4. **Provider verification.** The daemon checks GitHub (`github-app.webhook_secret`), Slack (`slack-app.signing_secret`), Linear (`linear-app.signing_secret`), Jira JSON Web Tokens (JWTs) (`jira-app.client_secret`), and Zoho regional JWKS. Incoming routes never accept a workspace or user API token instead of provider verification.
 5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
 6. **The grant.** A fleet needs an [approved grant](user_flow.md#access) to call a provider.
 
