@@ -72,6 +72,15 @@ export async function directRequestOrAction<T>(
   }
 }
 
+/** Cancels an unused Fetch response body without propagating stream errors. */
+export async function cancelResponseBody(res: Response | null): Promise<void> {
+  try {
+    await res?.body?.cancel();
+  } catch {
+    // Stream may already be closed or errored.
+  }
+}
+
 /** Issues a direct browser -> API mutation whose 2xx body is unused (`DELETE` / `PATCH`). */
 export function directVoidOrAction(
   path: string,
@@ -84,7 +93,7 @@ export function directVoidOrAction(
     () => fallback().then((res): ActionResult<void> => (res.ok ? { ok: true, data: undefined } : res)),
     async (res) => {
       if (!res.ok) return parseDirectProblem(res);
-      await res.body?.cancel().catch(() => undefined);
+      await cancelResponseBody(res);
       return { ok: true, data: undefined };
     },
   );
@@ -106,7 +115,7 @@ export async function openDirectEventStream(path: string, signal: AbortSignal): 
   if (first.status !== 401 || isAborted(signal)) return first;
   const refreshed = await readBrowserJwt(source.reader, { skipCache: true });
   if (!refreshed || isAborted(signal)) return first;
-  await first.body?.cancel().catch(() => undefined);
+  await cancelResponseBody(first);
   return fetchStream(source.origin, path, signal, refreshed);
 }
 
@@ -143,7 +152,7 @@ async function fetchDirectWithRefresh(
   if (first.status !== 401 || init.signal?.aborted) return first;
   const refreshed = await readBrowserJwt(source.reader, { skipCache: true });
   if (!refreshed || init.signal?.aborted) return first;
-  await first.body?.cancel().catch(() => undefined);
+  await cancelResponseBody(first);
   return fetchDirect(source.origin, path, init, refreshed);
 }
 

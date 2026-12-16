@@ -1,5 +1,5 @@
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { isDirectBrowserApiEligible, openDirectEventStream } from "@/lib/auth/browser-api";
+import { cancelResponseBody, isDirectBrowserApiEligible, openDirectEventStream } from "@/lib/auth/browser-api";
 import { attachRecoveryListeners, fastBackoffMs, FAST_RECONNECT_ATTEMPTS, OFFLINE_RETRY_MS } from "./fleet-stream-reconnect";
 import { createSseParser } from "./sse-parser";
 import { HEARTBEAT_EVENT, StreamRecoveryWindow } from "./stream-recovery-window";
@@ -104,14 +104,14 @@ export class ChatConnection {
     const handle: StreamHandle = { close: () => controller.abort() };
     this.#source = handle;
     const current = (): boolean => !this.#closed && this.#source === handle;
-    const fail = (delayMs?: number): void => { if (current()) this.#failed(delayMs); };
-    this.#window.connecting(() => fail());
+    const fail = (): void => { if (current()) this.#failed(); };
+    this.#window.connecting(fail);
 
     void (async () => {
       let res: Response | null;
       try { res = await openDirectEventStream(directPath, controller.signal); }
       catch { fail(); return; }
-      if (!current()) { await res?.body?.cancel().catch(() => undefined); return; }
+      if (!current()) { void cancelResponseBody(res); return; }
       if (!res) {
         // Direct source unavailable (e.g., signed out or non-canonical origin): fall back to same-origin EventSource.
         this.#source = null;
@@ -119,20 +119,19 @@ export class ChatConnection {
         return;
       }
       if (res.status === 403) {
-        await res.body?.cancel().catch(() => undefined);
-        if (!current()) return;
+        void cancelResponseBody(res);
         this.options.onFrame(FRAME_KIND.ACCESS_REVOKED, "");
         if (current()) { this.close(); this.#report(CHAT_CONNECTION_STATUS.REVOKED); }
         return;
       }
       if (!res.ok || !res.body) {
         const retryAfterMs = res.status === 503 ? parseRetryAfterMs(res.headers.get("retry-after")) : undefined;
-        await res.body?.cancel().catch(() => undefined);
-        fail(retryAfterMs);
+        void cancelResponseBody(res);
+        this.#failed(retryAfterMs);
         return;
       }
       this.#markOpened(fail);
-      if (!current()) { await res.body.cancel().catch(() => undefined); return; }
+      if (!current()) { void cancelResponseBody(res); return; }
       const parser = createSseParser((name, data) => this.#dispatchParsed(name, data, current, fail));
       const reader = res.body.getReader();
       try {
@@ -152,7 +151,6 @@ export class ChatConnection {
   }
 
   #openEventSource(): void {
-    if (this.#closed) return;
     let source: EventSource;
     try { source = new EventSource(this.options.url); }
     catch { this.#failed(); return; }

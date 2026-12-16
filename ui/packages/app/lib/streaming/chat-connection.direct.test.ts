@@ -149,12 +149,17 @@ describe("ChatConnection direct fetch SSE", () => {
     expect(FakeEventSource.instances).toHaveLength(1);
   });
 
-  it("handles fetch rejection, mid-stream read errors, invalid Retry-After, unlisted events, and disposal races", async () => {
+  it("handles fetch rejection, mid-stream read errors, Retry-After variants, unlisted events, and disposal races", async () => {
     registerBrowserTokenSource(async () => "jwt_1");
+    let emitted = false;
     const failingStream = new Response(
       new ReadableStream<Uint8Array>({
-        start(controller) {
-          controller.enqueue(enc.encode('event: unlisted\ndata: ignored\n\n'));
+        pull(controller) {
+          if (!emitted) {
+            emitted = true;
+            controller.enqueue(enc.encode('event: unlisted\ndata: ignored\n\n'));
+            return;
+          }
           controller.error(new Error("socket reset"));
         },
       }),
@@ -162,6 +167,7 @@ describe("ChatConnection direct fetch SSE", () => {
     );
     fetchMock
       .mockRejectedValueOnce(new Error("network down"))
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
       .mockResolvedValueOnce(new Response(null, { status: 503, headers: { "retry-after": "bad" } }))
       .mockResolvedValueOnce(new Response(null, { status: 500 }))
       .mockResolvedValueOnce(failingStream)
@@ -184,9 +190,62 @@ describe("ChatConnection direct fetch SSE", () => {
     await vi.advanceTimersByTimeAsync(5_000);
     await vi.advanceTimersByTimeAsync(9_000);
     await vi.advanceTimersByTimeAsync(17_000);
-    expect(fetchMock).toHaveBeenCalledTimes(5);
+    await vi.advanceTimersByTimeAsync(33_000);
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     expect(onFrame).not.toHaveBeenCalled();
     connection.close();
+
+    // Closing mid-chunk inside onFrame/onHeartbeat halts subsequent events in the same chunk; onFrame returning false skips received().
+    const multiChunk = streamResponse([
+      'event: hello\ndata: ignore-me\n\nevent: heartbeat\ndata: {}\n\nevent: hello\ndata: after-close\n\n',
+    ]);
+    fetchMock.mockResolvedValueOnce(multiChunk);
+    const chunkFrames: string[] = [];
+    const closeOnHeartbeat = new ChatConnection({
+      url: "/live/stream",
+      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      events: ["hello"],
+      onFrame: (_name, data) => { chunkFrames.push(data); return false; },
+      onOpen: vi.fn(),
+      onInterrupted: vi.fn(),
+      onHeartbeat: () => closeOnHeartbeat.close(),
+    });
+    closeOnHeartbeat.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(chunkFrames).toEqual(["ignore-me"]);
+
+    // Closing inside onFrame on 403 skips duplicate close/REVOKED report.
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const revokedStatus = vi.fn();
+    const closeIn403 = new ChatConnection({
+      url: "/live/stream",
+      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      events: [FRAME_KIND.ACCESS_REVOKED],
+      onFrame: () => { closeIn403.close(); return false; },
+      onOpen: vi.fn(),
+      onInterrupted: vi.fn(),
+      onStatus: revokedStatus,
+    });
+    closeIn403.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(revokedStatus).not.toHaveBeenCalled();
+
+    // Closing inside onStatus during heartbeat stops onHeartbeat callback.
+    fetchMock.mockResolvedValueOnce(streamResponse(['event: heartbeat\ndata: {}\n\n'], 200, true));
+    const skippedHeartbeat = vi.fn();
+    const closeInStatus = new ChatConnection({
+      url: "/live/stream",
+      directPath: "/v1/workspaces/ws_1/fleets/f_1/turns/stream",
+      events: ["hello"],
+      onFrame: vi.fn(() => true),
+      onOpen: vi.fn(),
+      onInterrupted: vi.fn(),
+      onStatus: () => closeInStatus.close(),
+      onHeartbeat: skippedHeartbeat,
+    });
+    closeInStatus.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(skippedHeartbeat).not.toHaveBeenCalled();
 
     // Closing while fetch is in flight or inside onOpen cancels cleanly.
     let resolvePending!: (r: Response) => void;

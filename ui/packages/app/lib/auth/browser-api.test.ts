@@ -4,6 +4,7 @@ import {
   directRawFetch,
   directVoidOrAction,
   isAllowedDirectOrigin,
+  isDirectBrowserApiEligible,
   openDirectEventStream,
   registerBrowserTokenSource,
   reloadBrowserApiConfig,
@@ -98,6 +99,7 @@ describe("browser-api", () => {
 
     vi.stubEnv("NEXT_PUBLIC_API_URL", "");
     reloadBrowserApiConfig();
+    expect(isDirectBrowserApiEligible()).toBe(false);
     expect(await directRawFetch("/v1/x", { method: "GET" })).toBeNull();
 
     vi.stubEnv("NEXT_PUBLIC_API_URL", "not-a-valid-url");
@@ -112,6 +114,7 @@ describe("browser-api", () => {
     const savedWindow = globalThis.window;
     Object.defineProperty(globalThis, "window", { value: undefined, configurable: true });
     try {
+      expect(isDirectBrowserApiEligible()).toBe(false);
       expect(await directRawFetch("/v1/ssr", { method: "GET" })).toBeNull();
     } finally {
       Object.defineProperty(globalThis, "window", { value: savedWindow, configurable: true });
