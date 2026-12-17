@@ -12,7 +12,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 **Milestone:** M272
 **Workstream:** 001
 **Date:** Dec 17, 2026
-**Status:** PENDING
+**Status:** IN_PROGRESS
 **Priority:** P1, a fleet on an open-weight Chat Completions model is refused a picture its provider accepts, and both crates expose unused extension points
 **Categories:** API, CLI, DOCS
 **Batch:** B1, first Workstream of M272 (ships with M272_002 and M272_003 in one Pull Request (PR))
