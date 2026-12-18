@@ -136,12 +136,14 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_fleet_lifecycle/tests/integration_fleet/fixture.rs` | EDIT | Remove `images: Vec::new()` from `CreateFleetRequest` helper (§2) |
 | `rustd/crates/daemon/afd_fleet_lifecycle/tests/integration_fleet/create.rs` | EDIT | Update `CreateFleetRequest` test cases for empty-text-with-files rule (§2) |
 | `rustd/crates/daemon/afd_http/Cargo.toml` | EDIT | Enable `"multipart"` feature on `axum` (§2) |
-| `rustd/crates/daemon/afd_http/src/handler/multipart.rs` | CREATE | Streaming multipart reader bounding `request` by `TEXT_BODY_BYTES_MAX` and each `file` at 20 MiB (`413 UZ-REQ-002`) with sequential storage per part (Dimensions 2.3, 2.9, 2.12) (§2) |
+| `rustd/crates/daemon/afd_http/src/handler/multipart.rs` | CREATE | Streaming multipart reader bounding `request` by `TEXT_BODY_BYTES_MAX`, framing at 64 KiB, and each `file` at 20 MiB (`413 UZ-REQ-002`) with sequential storage per part (§2) |
+| `rustd/crates/daemon/afd_http/src/handler/multipart_tests.rs` | CREATE | Unit tests for streaming multipart backpressure, single-chunk >64 KiB uploads, and 64 KiB framing bounds (§2) |
 | `rustd/crates/daemon/afd_http/src/handler/mod.rs` | EDIT | Export `pub mod multipart;` (§2) |
 | `rustd/crates/daemon/afd_http/src/route/workspace.rs` | EDIT | Add `WorkspaceRoute::Fleets` to browser CORS allowlist so `POST` and `GET …/fleets` serve dashboard origins (§2) |
 | `rustd/crates/daemon/afd_http/src/handler/fleet_refusal.rs` | EDIT | Remove image-model refusal mapping (`UZ-AGT-027`) (§2) |
 | `rustd/crates/daemon/afd_http/src/services/turn.rs` | EDIT | Delete inline `ImageModelLookup` adapter and its integration module (§2) |
-| `rustd/crates/daemon/afd_api_wire/src/fleet/input/mod.rs` | EDIT | Remove `CreateFleetRequest.images`; allow empty `message` at wire validation (§2) |
+| `rustd/crates/daemon/afd_api_wire/src/fleet/input/mod.rs` | EDIT | Remove `CreateFleetRequest.images`; allow empty `message` at wire validation; add `CreateFleetMultipart` OpenAPI schema (§2) |
+| `rustd/crates/daemon/afd_api_wire/src/fleet/mod.rs` | EDIT | Export `CreateFleetMultipart` under `openapi` feature (§2) |
 | `rustd/crates/daemon/afd_api_wire/src/fleet/input/tests.rs` | EDIT | Remove `images` tests; assert inline `images` refused as unknown field (§2) |
 | `rustd/crates/daemon/afd_api_tenant/Cargo.toml` | EDIT | Remove unused `base64` & `guffbolt` (`#![deny(unused_crate_dependencies)]`), enable `"multipart"` on `axum` (§2) |
 | `rustd/crates/daemon/afd_api_tenant/src/lib.rs` | EDIT | Disable Axum's default 2 MiB body limit (`DefaultBodyLimit::disable()`) on `POST` of `WorkspaceRoute::Fleets` and `FleetRoute::Messages` only (§2) |
@@ -158,6 +160,12 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api/tests/fleet_messages_steer.rs` | EDIT | Replace `MESSAGE_IMAGE_INVALID` & frame-size image tests with inline `images` unknown-field refusal & empty-message-no-files test (§2) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/fleets.rs` | EDIT | Remove text-only chat image refusal test; keep text-only fleet route tests (§2) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/fixture.rs` | EDIT | Wire test upload storage into `integration_fleet_routes` fixture (§2) |
+| `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/bucket.rs` | CREATE | Minimal in-process S3/R2 HTTP test double for multipart route tests (§2) |
+| `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/files_limits.rs` | CREATE | Multipart ceiling, framing, storage-availability, and workspace-isolation route tests (§2) |
+| `rustd/crates/daemon/afd_fleet/src/run/deliver/issue_tests.rs` | CREATE | Unit tests for `issue` assignment preparation (§3) |
+| `rustd/crates/daemon/afd_fleet/src/run/deliver/uploads_tests.rs` | CREATE | Unit tests for upload link lifetimes and lookup/signing degradation paths (§3) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_issue_uploads/mod.rs` | CREATE | Integration tests proving run-issue upload scoping for chat turns and history hydration (§3) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_issue_uploads/continuation.rs` | CREATE | Integration tests proving checkpointed continuations receive all fleet uploads in order (§3) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/seed.rs` | EDIT | Add live-run seed helper for non-folding upload tests (§2) |
 | `rustd/crates/daemon/afd_api/tests/router.rs` | EDIT | Add Dimension 2.13 unit test asserting dashboard-only CORS on `POST .../fleets` and `GET .../fleets` (§2) |
 | `rustd/crates/daemon/afd_fleet/src/upload/sql/list_for_fleet.sql` | CREATE | Load all stored uploads for a fleet on checkpointed continuation runs (§3) |

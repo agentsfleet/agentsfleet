@@ -15,7 +15,9 @@ describe("file attachments", () => {
       const attachments = await Promise.all([first, second].map(async file => adapter.send(await adapter.add({file}))));
       expect(adapter.accept).toBe("*/*");
       expect(messageFiles(draft)).toEqual([]);
-      expect(messageFiles({...draft, attachments: [{...attachments[0]!, file: undefined}, ...attachments]})).toEqual([first, second]);
+      const [firstAttachment] = attachments;
+      if (!firstAttachment) throw new Error("Expected staged attachment");
+      expect(messageFiles({...draft, attachments: [{...firstAttachment, file: undefined}, ...attachments]})).toEqual([first, second]);
       expect(sameFiles([first, second], [first, second])).toBe(true);
       expect(sameFiles([first], [])).toBe(false);
       expect(sameFiles([first, second], [second, first])).toBe(false);

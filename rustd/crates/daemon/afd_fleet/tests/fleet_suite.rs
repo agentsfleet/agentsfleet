@@ -121,6 +121,7 @@ mod integration_run_issue_lock_wait;
 mod integration_run_issue_refusals;
 #[path = "integration_run_issue_stop.rs"]
 mod integration_run_issue_stop;
+mod integration_run_issue_uploads;
 #[path = "integration_run_plan.rs"]
 mod integration_run_plan;
 #[path = "integration_run_release.rs"]

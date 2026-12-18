@@ -119,6 +119,8 @@ pub fn has_uploads(request_json: &str) -> bool {
 
 pub use self::entry::Entry;
 
+#[cfg(feature = "openapi")]
+pub use self::steer::SteerMultipart;
 pub use self::steer::{
     FleetSteerBody, OPERATION_ID_MAX_BYTES, SteerAccepted, SteerDisposition, SteerRequest,
     sender_line,

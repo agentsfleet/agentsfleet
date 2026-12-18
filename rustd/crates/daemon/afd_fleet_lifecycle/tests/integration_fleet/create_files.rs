@@ -169,3 +169,27 @@ async fn json_and_multipart_creation_replays_do_not_collide_on_same_operation() 
     assert_eq!(err_json.code(), error_code::FLEET_REPLAY);
     f.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn named_file_creation_enforces_unique_fleet_names() {
+    let f = Fixture::create().await;
+    let first_op = mint();
+    let mut req1 = file_create_request(&first_op, &f.model, "").into_inner();
+    req1.name = Some("custom-file-fleet".to_owned());
+    let req1 = garde::Unvalidated::new(req1).validate().expect("valid");
+    f.creations
+        .ensure_fleet(f.access(), &req1, now())
+        .await
+        .expect("first named shell");
+    let second_op = mint();
+    let mut req2 = file_create_request(&second_op, &f.model, "").into_inner();
+    req2.name = Some("custom-file-fleet".to_owned());
+    let req2 = garde::Unvalidated::new(req2).validate().expect("valid");
+    let dup = f
+        .creations
+        .ensure_fleet(f.access(), &req2, now())
+        .await
+        .expect_err("duplicate fleet name must fail");
+    assert_eq!(dup.code(), error_code::AGENTSFLEET_NAME_EXISTS);
+    f.cleanup().await;
+}

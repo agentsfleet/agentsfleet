@@ -37,37 +37,11 @@ pub(super) fn current_user_message(
     }
     let lines = render_lines(scrub, &run.uploads, prepared);
     let combined = append_lines(text, &lines);
-    let mut media = Vec::new();
-    for upload in &run.uploads {
-        let Some(bytes) =
-            find_prepared(prepared, &upload.id).and_then(|item| item.verified_bytes.clone())
-        else {
-            continue;
-        };
-        let Some(media_type) = MediaType::from_media_type(&upload.media_type) else {
-            continue;
-        };
-        if !inputs.contains(media_type.kind()) {
-            continue;
-        }
-        let part = if media_type.kind() == Kind::Image {
-            match message_image(bytes) {
-                Ok(img) => attach_name(img, upload.name.as_deref()),
-                Err(_refused) => {
-                    tracing::warn!(
-                        event = "upload_image_decode_failed",
-                        upload_id = upload.id.as_str(),
-                        reason = "image_prepare_refused",
-                        "image upload could not be prepared for model input; falling back to path line"
-                    ); // log-id-allowed: operator upload fallback event (no filename or bytes)
-                    continue;
-                }
-            }
-        } else {
-            attach_name(Media::new(media_type, bytes), upload.name.as_deref())
-        };
-        media.push(part);
-    }
+    let media: Vec<Media> = run
+        .uploads
+        .iter()
+        .filter_map(|upload| build_media_part(upload, prepared, inputs))
+        .collect();
     if media.is_empty() {
         return Message::user(combined);
     }
@@ -75,6 +49,38 @@ pub(super) fn current_user_message(
     parts.push(Part::text(combined));
     parts.extend(media.into_iter().map(Part::media));
     Message::user_parts(parts)
+}
+
+fn build_media_part(
+    upload: &RunUpload,
+    prepared: &[PreparedUpload],
+    inputs: Inputs,
+) -> Option<Media> {
+    let bytes = find_prepared(prepared, &upload.id).and_then(|item| item.verified_bytes.clone())?;
+    let media_type = MediaType::from_media_type(&upload.media_type)?;
+    if !inputs.contains(media_type.kind()) {
+        return None;
+    }
+    if media_type.kind() == Kind::Image {
+        match message_image(bytes) {
+            Ok(img) => Some(attach_name(img, upload.name.as_deref())),
+            Err(_refused) => {
+                let upload_id = upload.id.as_str();
+                tracing::warn!(
+                    event = "upload_image_decode_failed",
+                    upload_id,
+                    reason = "image_prepare_refused",
+                    "image upload could not be prepared for model input; falling back to path line"
+                ); // log-id-allowed: operator upload fallback event (no filename or bytes)
+                None
+            }
+        }
+    } else {
+        Some(attach_name(
+            Media::new(media_type, bytes),
+            upload.name.as_deref(),
+        ))
+    }
 }
 
 fn attach_name(media: Media, raw_name: Option<&str>) -> Media {

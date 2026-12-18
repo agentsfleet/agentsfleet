@@ -301,3 +301,44 @@ async fn a_fleet_deleted_between_the_row_and_the_write_leaves_no_object() {
     assert!(paused.objects.lock().expect("objs").is_empty());
     fx.finish().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn empty_list_missing_fleet_deleted_replay_and_unreachable_db_are_handled() {
+    let fx = Fixture::start().await;
+    let empty = fx
+        .uploads
+        .list_by_ids(&fx.workspace_id, &fx.fleet_id, &[])
+        .await
+        .expect("empty");
+    assert_eq!(empty, Vec::new());
+    let mut missing = fx.input(&mint_id(), 0, Some("a.txt"), b"x".to_vec());
+    missing.fleet_id = mint_id();
+    assert_eq!(
+        fx.uploads.store_part(missing).await.expect_err("fk").code(),
+        error_code::AGENTSFLEET_NOT_FOUND
+    );
+
+    let (op, bytes) = (mint_id(), b"deleted-after-store".to_vec());
+    let stored = fx
+        .uploads
+        .store_part(fx.input(&op, 0, Some("gone.txt"), bytes.clone()))
+        .await
+        .expect("store");
+    sqlx::query("DELETE FROM fleet.uploads WHERE id = $1")
+        .bind(&stored.id)
+        .execute(&mut *fx.db.acquire().await.expect("conn"))
+        .await
+        .expect("delete");
+    let gone = fx
+        .uploads
+        .store_part(fx.input(&op, 0, Some("gone.txt"), bytes))
+        .await
+        .expect_err("gone");
+    assert_eq!(gone.code(), error_code::AGENTSFLEET_NOT_FOUND);
+
+    let dead = fx.dead_uploads();
+    dead.store_part(fx.input(&mint_id(), 0, Some("a.txt"), b"x".to_vec()))
+        .await
+        .expect_err("unreachable db");
+    fx.finish().await;
+}

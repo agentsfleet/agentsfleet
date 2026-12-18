@@ -175,7 +175,7 @@ The supervisor calls the engine through three [traits in `afr_engine`](../../rus
 - `grant(limits)` checks the requested limits before the build. It names any unsupported limit and never grants fewer resources than requested.
 - `prepare(spec)` uses a `Uuid7` supplied by the caller. If that identifier already names a live sandbox, the engine rejects the build and identifies the sandbox.
 - `Ambiguous` means the engine cannot tell whether the build succeeded. The [supervisor](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs) cleans up that identifier once and never reuses it.
-- `environment()` identifies the engine and the root filesystem. Checkpoint restore compares the toolbox's SHA-256 digest.
+- `environment()` identifies the engine and the root filesystem. Checkpoint restore compares the toolbox's Secure Hash Algorithm 256-bit (SHA-256) digest.
 - `quiesce()` checks whether any tenant processes other than daemons are still running. The runner waits for a quiet result before saving a checkpoint.
 - `kill()` waits for the monitor to exit. The engine then considers the guest quiet.
 

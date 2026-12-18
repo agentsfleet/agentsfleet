@@ -165,12 +165,6 @@ impl Uploads {
         self.storage.is_some()
     }
 
-    /// Shared handle to the backing R2 store when configured.
-    #[must_use]
-    pub fn storage(&self) -> Option<&Arc<R2CheckpointStore>> {
-        self.storage.as_ref()
-    }
-
     /// Signs a fleet-scoped GET download URL for one stored upload, or returns
     /// `Ok(None)` when bucket storage is not configured.
     ///
@@ -202,6 +196,29 @@ impl Uploads {
 
 pub(super) const EVENT_STORED: &str = "upload_stored";
 const EVENT_REFUSED: &str = "upload_refused";
+
+#[derive(sqlx::FromRow)]
+pub(super) struct UploadRow {
+    pub(super) id: Uuid7,
+    pub(super) name: Option<String>,
+    pub(super) media_type: String,
+    pub(super) size_bytes: i64,
+    pub(super) sha256: String,
+    pub(super) bucket_reference: String,
+    pub(super) stored_at: Option<jiff_sqlx::Timestamp>,
+}
+
+pub(super) fn row_to_stored(row: UploadRow) -> crate::Result<StoredUpload> {
+    let size_bytes = u64::try_from(row.size_bytes)
+        .map_err(|_negative| Error::from(ErrorKind::SequenceCorrupt))?;
+    Ok(StoredUpload {
+        id: row.id,
+        name: row.name,
+        media_type: row.media_type,
+        size_bytes,
+        sha256: row.sha256,
+    })
+}
 
 pub(super) fn upload_receipt_scope(
     workspace_id: &Uuid7,
@@ -237,4 +254,36 @@ pub(super) fn log_refused(
     let upload_id = upload_id.map(Uuid7::as_str);
     let error_code = reason.code().as_str();
     tracing::warn!(event, workspace_id, fleet_id, upload_id, error_code); // log-id-allowed: operator upload audit event (no file name or bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{UploadRefusal, Uploads, upload_request_digest};
+    use af_crypto::entropy::Entropy;
+
+    #[tokio::test]
+    async fn refusal_sentences_unconfigured_signing_and_unnamed_digest_behave_cleanly() {
+        for refusal in [
+            UploadRefusal::StorageUnavailable,
+            UploadRefusal::TooLarge,
+            UploadRefusal::MessageReplayConflict,
+            UploadRefusal::CreateReplayConflict,
+            UploadRefusal::FleetNotFound,
+        ] {
+            assert_ne!(refusal.code().as_str(), "");
+            assert_ne!(refusal.detail(), "");
+        }
+        assert_ne!(
+            upload_request_digest("abc", None),
+            upload_request_digest("abc", Some("a.txt"))
+        );
+        let uploads = Uploads::new(afd_db::test_util::unreachable_db(), None, Entropy::new());
+        let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001")
+            .unwrap_or_else(|_| unreachable!());
+        let link = uploads
+            .sign_download(&id, &id, std::time::Duration::from_secs(60))
+            .await
+            .unwrap_or(Some(String::new()));
+        assert!(link.is_none());
+    }
 }

@@ -219,7 +219,9 @@ describe("FleetThread — steer submission", () => {
     postSteerMock.mockResolvedValueOnce(ACCEPTED("turn_file"));
     renderThread();
     const file = new File(["memo"], "Memo.txt", {type: "text/plain"});
-    await capturedOnNew.current!({...appendMessage(""), content: [], attachments: [{
+    const onNew = capturedOnNew.current;
+    if (!onNew) throw new Error("Expected onNew handler");
+    await onNew({...appendMessage(""), content: [], attachments: [{
       id: "file", type: "file", file, name: file.name, status: {type: "complete"}, content: [],
     }]});
     expect(postSteerMock).toHaveBeenCalledWith(WS, ZID, "", expect.any(String), expect.any(AbortSignal), [file]);

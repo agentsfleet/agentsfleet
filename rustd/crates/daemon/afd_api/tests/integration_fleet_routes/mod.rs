@@ -13,7 +13,9 @@
 )]
 
 mod access;
+mod bucket;
 mod files;
+mod files_limits;
 mod fixture;
 mod fleets;
 mod models;

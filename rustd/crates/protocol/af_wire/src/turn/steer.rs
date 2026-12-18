@@ -47,6 +47,19 @@ pub struct SteerRequest<'a> {
     pub operation_id: Option<Cow<'a, str>>,
 }
 
+/// Multipart `POST /v1/workspaces/{ws}/fleets/{id}/messages` body: a leading
+/// `request` JSON part (with `UUIDv7` `operation_id`) followed by zero or more
+/// `file` parts up to 20 MiB each.
+#[cfg(feature = "openapi")]
+#[derive(Debug, utoipa::ToSchema)]
+pub struct SteerMultipart {
+    /// Leading JSON part matching [`SteerRequest`].
+    pub request: SteerRequest<'static>,
+    /// Zero or more uploaded file parts (up to 20 MiB per file).
+    #[schema(value_type = Option<Vec<String>>, format = Binary, nullable = false)]
+    pub file: Option<Vec<Vec<u8>>>,
+}
+
 /// The longest client operation identity a steer may carry: what one btree
 /// index row holds.
 ///

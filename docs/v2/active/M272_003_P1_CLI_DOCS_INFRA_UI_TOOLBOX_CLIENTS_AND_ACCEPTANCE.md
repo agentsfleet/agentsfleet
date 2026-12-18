@@ -105,6 +105,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `ui/packages/app/tests/e2e/fixtures/launch-review-conversation.ts` | EDIT | Share saved upload metadata between the operator message and Summary (§1) |
 | `ui/packages/app/tests/e2e/fixtures/chat-probe.ts` | EDIT | Accept direct `/v1/...` and multipart `POST .../fleets` and `.../messages` requests in dry-app probe server (§1) |
 | `ui/packages/app/tests/e2e/chat-elements.spec.ts` | EDIT | Remove `/uploads` stub, `UZ-AGT-027`, `5 MiB`, and `researchChat.image_png` assertions; test multipart attachment send & >20 MiB refusal (§1) |
+| `ui/packages/app/tests/e2e/linkwarden-summary-narrow.spec.ts` | CREATE | Verify Linkwarden Summary title and return action against the narrow reference (§1) |
 | `ui/packages/app/tests/e2e/new-fleet.spec.ts` | EDIT | Replace `researchChat.image_png`, `"Attach an image"`, and JSON `images` assertion with multipart file creation (§1) |
 | `ui/packages/app/tests/e2e/chat-schedules.spec.ts` | EDIT | Update attach button aria-label from `"Attach an image or preview file"` (§1) |
 | `ui/packages/app/tests/e2e/empty-fleet-design.spec.ts` | EDIT | Update attach button aria-label from `"Attach an image"` (§1) |

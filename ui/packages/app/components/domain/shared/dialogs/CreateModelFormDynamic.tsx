@@ -1,7 +1,7 @@
 "use client";
 
-import nextDynamic from "next/dynamic";
 import type { ComponentProps } from "react";
+import nextDynamic from "next/dynamic";
 
 // Client shim for the "Create model" form so the /settings/models initial
 // bundle stays light until interaction opens the dialog.

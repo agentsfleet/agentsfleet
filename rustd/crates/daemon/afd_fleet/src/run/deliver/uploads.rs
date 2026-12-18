@@ -23,6 +23,29 @@ pub(crate) fn link_lifetime(transfer_window: Duration) -> Duration {
     transfer_window.saturating_add(Duration::from_secs(MAX_RUN_SECONDS))
 }
 
+/// Resolves fleet-scoped uploads for an assignment, hydrating `history` in place.
+pub(super) async fn resolve_for_assignment(
+    runs: &crate::run::Runs,
+    checkpoints: &crate::run::turn_checkpoint::TurnCheckpoints,
+    checked: &crate::run::pull::CheckedFleetWork,
+    has_turn_resume: bool,
+    history: &mut [Turn<'_>],
+) -> Vec<RunUpload> {
+    let checkpointed_continuation = checked.event_type == TurnKind::Continuation && has_turn_resume;
+    resolve_run_uploads(
+        runs.pool(),
+        checkpoints.upload_storage(),
+        &checked.acquired.workspace_id,
+        &checked.acquired.fleet_id,
+        &checked.acquired.request_json,
+        checked.event_type,
+        checkpointed_continuation,
+        history,
+        runs.limits().turn_checkpoints.transfer_window,
+    )
+    .await
+}
+
 /// Resolves fleet-scoped stored upload metadata and signed download URLs for the
 /// current turn, history turns, or checkpointed continuations in one query and one
 /// storage signing session.
@@ -49,9 +72,11 @@ pub(super) async fn resolve_run_uploads(
         let Some(rows) = load_fleet_uploads(pool, workspace_id, fleet_id).await else {
             return Vec::new();
         };
-        return sign_uploads(storage, workspace_id, fleet_id, rows, lifetime)
-            .await
-            .into_values()
+        let ordered: Vec<String> = rows.iter().map(|row| row.id.as_str().to_owned()).collect();
+        let resolved = sign_uploads(storage, workspace_id, fleet_id, rows, lifetime).await;
+        return ordered
+            .iter()
+            .filter_map(|id| resolved.get(id).cloned())
             .collect();
     }
     let current_ids = if current_kind == TurnKind::Chat {
@@ -221,22 +246,5 @@ fn collect_unique_ids(current_ids: &[String], history: &[Turn<'_>]) -> Vec<Uuid7
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::link_lifetime;
-
-    #[test]
-    fn an_upload_link_is_still_valid_after_a_restore_that_used_its_whole_budget() {
-        assert_eq!(
-            link_lifetime(Duration::from_mins(15)),
-            Duration::from_mins(75),
-            "default 15m transfer window plus 60m MAX_RUN_SECONDS yields 75m"
-        );
-        assert_eq!(
-            link_lifetime(Duration::from_mins(90)),
-            Duration::from_mins(150),
-            "90m transfer window plus 60m MAX_RUN_SECONDS yields 150m"
-        );
-    }
-}
+#[path = "uploads_tests.rs"]
+mod tests;

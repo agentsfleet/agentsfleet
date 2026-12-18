@@ -130,7 +130,9 @@ test("an oversized file stays local and a refused multipart send keeps its draft
   await page.route("**/v1/workspaces/*/fleets/*/messages", async route => {
     const request = route.request();
     if (request.method() !== "POST") return route.fallback();
-    const form = await new Response(Uint8Array.from(request.postDataBuffer()!), {headers: request.headers()}).formData();
+    const rawBody = request.postDataBuffer();
+    if (!rawBody) throw new Error("Expected multipart POST body");
+    const form = await new Response(Uint8Array.from(rawBody), {headers: request.headers()}).formData();
     const blob = form.get("request") as Blob;
     const file = form.get("file") as File;
     sent.push({message: JSON.parse(await blob.text()), bytes: Buffer.from(await file.arrayBuffer()), filename: file.name});
@@ -151,7 +153,8 @@ test("an oversized file stays local and a refused multipart send keeps its draft
   expect(posts).toEqual([]);
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
   await attach("picture.png", bytes);
-  const message = researchChat.follow_ups[2]!;
+  const message = researchChat.follow_ups[2];
+  if (!message) throw new Error("Expected third research follow-up");
   await form.getByRole("textbox").fill(message);
   await form.getByRole("button", {name: "Send", exact: true}).click();
   await expect(form.getByText("Upload storage is unavailable")).toBeVisible();

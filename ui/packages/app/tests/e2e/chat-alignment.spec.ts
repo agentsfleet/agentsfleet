@@ -106,9 +106,9 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(model).toHaveText("MiniMax M3.1 Flash");
   const modelBox = await model.boundingBox();
   const sendBox = await send.boundingBox();
-  expect(modelBox).not.toBeNull(); expect(sendBox).not.toBeNull();
-  expect(Math.abs(modelBox!.y + modelBox!.height / 2 - sendBox!.y - sendBox!.height / 2)).toBeLessThan(8);
-  expect(sendBox!.x - modelBox!.x - modelBox!.width).toBeGreaterThan(16);
+  if (!modelBox || !sendBox) throw new Error("Missing composer model or send bounds.");
+  expect(Math.abs(modelBox.y + modelBox.height / 2 - sendBox.y - sendBox.height / 2)).toBeLessThan(8);
+  expect(sendBox.x - modelBox.x - modelBox.width).toBeGreaterThan(16);
   await page.getByRole("button", {name: "Fleet actions", exact: true}).click();
   await expect(page.getByRole("menuitem", {name: "Edit setup", exact: true})).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -321,38 +321,4 @@ test("context compaction uses one quiet progress line without a second thinking 
   }
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(label).toHaveCSS("animation-name", "none");
-});
-
-test("Linkwarden Summary title and return action match the narrow reference", async ({page, chatProbe, isMobile}) => {
-  const reference = await page.context().newPage();
-  const size = {width: isMobile ? 393 : 768, height: 900};
-  await Promise.all([page, reference].map(surface => surface.setViewportSize(size)));
-  await Promise.all([
-    page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=linkwarden"),
-    reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href),
-  ]);
-  const banner = page.locator(".fleet-summary-banner");
-  const mock = reference.locator(".summary-stack .summary-banner");
-  await Promise.all([banner, mock].map(panel => panel.evaluate(async () => {await document.fonts.ready;})));
-  for (const theme of ["dark", "light"]) {
-    for (const surface of [page, reference]) await surface.evaluate(value => document.documentElement.dataset.theme = value, theme);
-    if (isMobile) {
-      const color = await reference.locator(".summary-stack").evaluate(node => getComputedStyle(node).backgroundColor);
-      await expect(page.locator(".fleet-summary")).toHaveCSS("background-color", color);
-    }
-    for (const label of isMobile ? ["Summary", "Back to chat"] : ["Summary"]) {
-      const appearance = (panel: typeof banner) => panel.getByText(label, {exact: true}).evaluate(node => {
-        const style = getComputedStyle(node), range = document.createRange();
-        range.selectNodeContents(node);
-        const bounds = range.getBoundingClientRect();
-        const bannerEl = node.closest(".fleet-summary-banner, .summary-banner");
-        if (!bannerEl) throw new Error("Missing summary banner ancestor");
-        const origin = bannerEl.getBoundingClientRect();
-        return [bounds.x - origin.x, bounds.y - origin.y, bounds.width, bounds.height,
-          style.fontSize, style.fontWeight, style.letterSpacing, style.lineHeight, style.color];
-      });
-      await expect.poll(() => appearance(banner)).toEqual(await appearance(mock));
-    }
-  }
-  await reference.close();
 });

@@ -15,22 +15,11 @@ use crate::run::turn_checkpoint::{RECEIPT_REPLAY, Receipt};
 
 use super::sniff::{detect_media_type, within_upload_ceiling};
 use super::{
-    EVENT_STORED, StoreUploadInput, StoredUpload, UploadConflictKind, UploadRefusal, Uploads,
-    log_refused, upload_receipt_scope, upload_request_digest,
+    EVENT_STORED, StoreUploadInput, StoredUpload, UploadConflictKind, UploadRefusal, UploadRow,
+    Uploads, log_refused, row_to_stored, upload_receipt_scope, upload_request_digest,
 };
 
 const FK_UPLOADS_FLEET_WORKSPACE: &str = "fk_uploads_fleet_workspace";
-
-#[derive(sqlx::FromRow)]
-struct UploadRow {
-    id: Uuid7,
-    name: Option<String>,
-    media_type: String,
-    size_bytes: i64,
-    sha256: String,
-    bucket_reference: String,
-    stored_at: Option<jiff_sqlx::Timestamp>,
-}
 
 enum Reserved {
     AlreadyStored(StoredUpload),
@@ -337,16 +326,4 @@ async fn resolve_replay(
     } else {
         Ok(Reserved::PendingWrite(stored, bucket_reference))
     }
-}
-
-fn row_to_stored(row: UploadRow) -> Result<StoredUpload> {
-    let size_bytes = u64::try_from(row.size_bytes)
-        .map_err(|_negative| crate::error::Error::from(crate::error::ErrorKind::SequenceCorrupt))?;
-    Ok(StoredUpload {
-        id: row.id,
-        name: row.name,
-        media_type: row.media_type,
-        size_bytes,
-        sha256: row.sha256,
-    })
 }

@@ -43,6 +43,18 @@ pub struct CreateFleetRequest {
     pub name: Option<String>,
 }
 
+/// Multipart `POST /v1/workspaces/{workspace_id}/fleets` body: a leading
+/// `request` JSON part followed by zero or more `file` parts up to 20 MiB each.
+#[cfg(feature = "openapi")]
+#[derive(Debug, utoipa::ToSchema)]
+pub struct CreateFleetMultipart {
+    /// Leading JSON part matching [`CreateFleetRequest`].
+    pub request: CreateFleetRequest,
+    /// Zero or more uploaded file parts (up to 20 MiB per file).
+    #[schema(value_type = Option<Vec<String>>, format = Binary, nullable = false)]
+    pub file: Option<Vec<Vec<u8>>>,
+}
+
 /// `PATCH` a fleet under its required resource tag. An omitted field keeps its
 /// value; an explicit `null` is refused. Only a signed-in person may change
 /// `http_egress` or `package_domains`.

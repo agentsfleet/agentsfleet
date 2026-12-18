@@ -204,7 +204,7 @@ The runner checks the type of filesystem root before reading any chunks.
 A snapshot taken on a toolbox root can restore on a toolbox root across engine, toolbox and guest agent versions.
 
 The snapshot records the engine, toolbox digest and guest agent digest for reference.
-The guest agent digest is the SHA-256 hash of the initial filesystem the guest boots from.
+The guest agent digest is the Secure Hash Algorithm 256-bit (SHA-256) hash of the initial filesystem the guest boots from.
 
 The runner [streams files](../../rustd/crates/runner/afr_engine/src/file_snapshots/stream.rs) directly into the guest's `fs/import_stream` without creating an archive on either side.
 If a read, integrity check or write fails, the runner sends `Abort` so the guest removes partial writes.

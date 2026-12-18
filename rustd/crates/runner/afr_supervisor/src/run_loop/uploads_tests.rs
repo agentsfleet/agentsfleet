@@ -50,15 +50,13 @@ impl FakeGuest {
 
 #[async_trait::async_trait]
 impl GuestAgent for FakeGuest {
-    async fn spawn(&self, _spawn: &Spawn) -> GuestResult<Process> {
+    async fn spawn(&self, _: &Spawn) -> GuestResult<Process> {
         Err(file_calls_unsupported())
     }
-
-    async fn write(&self, _process: ProcessId, _data: Bytes) -> GuestResult<()> {
+    async fn write(&self, _: ProcessId, _: Bytes) -> GuestResult<()> {
         Err(file_calls_unsupported())
     }
-
-    async fn kill(&self, _process: ProcessId) -> GuestResult<()> {
+    async fn kill(&self, _: ProcessId) -> GuestResult<()> {
         Err(file_calls_unsupported())
     }
 
@@ -84,7 +82,7 @@ impl GuestAgent for FakeGuest {
         })
     }
 
-    async fn read_file(&self, path: &str, _max_bytes: u64) -> GuestResult<FileContent> {
+    async fn read_file(&self, path: &str, _: u64) -> GuestResult<FileContent> {
         let data = self
             .files
             .lock()
@@ -131,27 +129,37 @@ fn descriptor(id: &str, name: Option<&str>, bytes: &[u8], url: Option<String>) -
     }
 }
 
+fn unplaced(reason: &str) -> UploadPlacement {
+    UploadPlacement::Unplaced {
+        reason: reason.to_owned(),
+    }
+}
+
+fn history_turn(uploads: Vec<RunUpload>) -> Turn<'static> {
+    Turn {
+        sequence: 1,
+        actor: Cow::Borrowed("steer:u"),
+        event_type: Some(TurnKind::Chat),
+        message: Cow::Borrowed("hi"),
+        uploads,
+        calls: Vec::new(),
+        answer: Cow::Borrowed("ok"),
+        task: None,
+    }
+}
+
 #[tokio::test]
 async fn a_file_already_in_the_sandbox_is_not_fetched_again() {
     let data = b"already-present-bytes";
     let guest = FakeGuest::with_file(".agentsfleet/uploads/u-present/shot.png", data);
     let mut payload = bare_payload();
     assert!(!has_uploads(&payload));
-    payload.history.push(Turn {
-        sequence: 1,
-        actor: Cow::Borrowed("steer:u"),
-        event_type: Some(TurnKind::Chat),
-        message: Cow::Borrowed("hi"),
-        uploads: vec![descriptor(
-            "u-present",
-            Some("shot.png"),
-            data,
-            Some("https://127.0.0.1:1/never-fetched".to_owned()),
-        )],
-        calls: Vec::new(),
-        answer: Cow::Borrowed("ok"),
-        task: None,
-    });
+    payload.history.push(history_turn(vec![descriptor(
+        "u-present",
+        Some("shot.png"),
+        data,
+        Some("https://127.0.0.1:1/never-fetched".to_owned()),
+    )]));
     assert!(has_uploads(&payload));
 
     let transfers = Transfers::new().unwrap();
@@ -198,12 +206,7 @@ async fn a_fetched_file_that_fails_its_digest_is_neither_placed_nor_sent() {
     srv.finish().await.unwrap();
 
     assert_eq!(prepared.len(), 1);
-    assert_eq!(
-        prepared[0].placement,
-        UploadPlacement::Unplaced {
-            reason: "digest mismatch".to_owned()
-        }
-    );
+    assert_eq!(prepared[0].placement, unplaced("digest mismatch"));
     assert_eq!(prepared[0].verified_bytes, None);
     assert_eq!(
         guest.writes.load(Ordering::SeqCst),
@@ -228,41 +231,63 @@ async fn a_file_the_sandbox_cannot_hold_retains_verified_current_bytes() {
     )];
     let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
     srv.finish().await.unwrap();
-    assert_eq!(
-        prepared[0].placement,
-        UploadPlacement::Unplaced {
-            reason: "sandbox write failed".to_owned()
-        }
-    );
+    assert_eq!(prepared[0].placement, unplaced("sandbox write failed"));
     assert_eq!(prepared[0].verified_bytes.as_deref(), Some(data.as_slice()));
+}
 
-    let srv2 = Server::start(StatusCode::OK, data.to_vec(), false)
+#[tokio::test]
+async fn api_only_runs_keep_current_bytes_and_skip_historical_downloads() {
+    let data = b"verified-png-bytes";
+    let srv = Server::start(StatusCode::OK, data.to_vec(), false)
         .await
         .unwrap();
-    let mut no_sandbox = bare_payload();
-    no_sandbox.uploads = vec![
-        descriptor("u-nosb", Some("a.png"), data, Some(srv2.url.clone())),
+    let mut payload = bare_payload();
+    payload.uploads = vec![
+        descriptor("u-nosb", Some("a.png"), data, Some(srv.url.clone())),
         descriptor("u-nolink", Some("b.png"), data, None),
     ];
-    let prepared2 = prepare_run_uploads("r1", &srv2.transfers, &no_sandbox, None).await;
-    srv2.finish().await.unwrap();
+    payload.history.push(history_turn(vec![descriptor(
+        "u-hist",
+        Some("old.pdf"),
+        data,
+        Some("https://127.0.0.1:1/never-fetched".to_owned()),
+    )]));
+    let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, None).await;
+    srv.finish().await.unwrap();
+    assert_eq!(prepared[0].verified_bytes.as_deref(), Some(data.as_slice()));
+    assert_eq!(prepared[1].placement, unplaced("download link unavailable"));
+    assert_eq!(prepared[2].placement, unplaced("sandbox unavailable"));
+    assert_eq!(prepared[2].verified_bytes, None);
+}
+
+#[tokio::test]
+async fn a_continuation_places_earlier_uploads_without_retaining_model_bytes() {
+    let data = b"continuation-file";
+    let srv = Server::start(StatusCode::OK, data.to_vec(), false)
+        .await
+        .unwrap();
+    let guest = FakeGuest::default();
+    let mut payload = bare_payload();
+    payload.event.event_type = TurnKind::Continuation;
+    payload.uploads = vec![descriptor(
+        "u-cont",
+        Some("notes.txt"),
+        data,
+        Some(srv.url.clone()),
+    )];
+    let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
+    srv.finish().await.unwrap();
+    assert_eq!(prepared[0].placement, UploadPlacement::Placed);
+    assert_eq!(prepared[0].verified_bytes, None);
     assert_eq!(
-        prepared2[0].placement,
-        UploadPlacement::Unplaced {
-            reason: "sandbox unavailable".to_owned()
-        }
-    );
-    assert_eq!(
-        prepared2[0].verified_bytes.as_deref(),
+        guest
+            .files
+            .lock()
+            .unwrap()
+            .get(".agentsfleet/uploads/u-cont/notes.txt")
+            .map(Bytes::as_ref),
         Some(data.as_slice())
     );
-    assert_eq!(
-        prepared2[1].placement,
-        UploadPlacement::Unplaced {
-            reason: "download link unavailable".to_owned()
-        }
-    );
-    assert_eq!(prepared2[1].verified_bytes, None);
 }
 
 #[tokio::test]

@@ -29,6 +29,7 @@ pub(super) struct Fixture {
     pub(super) workspace_id: Uuid7,
     pub(super) fleet_id: Uuid7,
     pub(super) uploads: Uploads,
+    pub(super) storage: Arc<R2CheckpointStore>,
     pub(super) tasks: DurableTasks,
 }
 
@@ -70,6 +71,7 @@ impl Fixture {
             workspace_id,
             fleet_id,
             uploads,
+            storage,
             tasks,
         }
     }
@@ -91,6 +93,14 @@ impl Fixture {
             declared_media_type: Some("application/octet-stream".to_owned()),
             bytes,
         }
+    }
+
+    pub(super) fn dead_uploads(&self) -> Uploads {
+        Uploads::new(
+            afd_db::test_util::unreachable_db(),
+            Some(Arc::clone(&self.storage)),
+            Entropy::new(),
+        )
     }
 
     pub(super) fn object_count(&self) -> usize {

@@ -103,7 +103,9 @@ describe("direct multipart creation", () => {
     try {
       expect(await createFleet(WORKSPACE, body, signal())).toMatchObject({fleetId: FLEET_ID, turnId: TURN_ID});
       expect(direct).toHaveBeenCalledTimes(1);
-      const [path, init] = direct.mock.calls[0]!;
+      const firstCall = direct.mock.calls[0];
+      if (!firstCall) throw new Error("Expected directRawFetch call");
+      const [path, init] = firstCall;
       expect(path).toBe(BASE.slice(5));
       const form = init.body as FormData;
       expect(JSON.parse(await (form.get("request") as Blob).text())).toEqual({message: "", operation_id: OPERATION_ID});

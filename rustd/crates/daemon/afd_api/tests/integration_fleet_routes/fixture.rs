@@ -1,6 +1,6 @@
 //! Each case owns its account, a member of it, and a configured model.
 
-use super::{json_body, mint, seed, send};
+use super::{bucket, json_body, mint, seed, send};
 use crate::harness::Fleet;
 use af_core::id::Uuid7;
 use afd_auth::scope::{Scope, ScopeSet};
@@ -233,7 +233,7 @@ async fn spawn_bucket_server() -> (reqwest::Client, Arc<Mutex<BTreeMap<String, V
             let (tls, map) = (tls.clone(), Arc::clone(&store_map));
             tokio::spawn(async move {
                 if let Ok(mut s) = tls.accept(tcp).await {
-                    seed::serve_bucket_conn(&mut s, &map).await;
+                    bucket::serve_bucket_conn(&mut s, &map).await;
                 }
             });
         }

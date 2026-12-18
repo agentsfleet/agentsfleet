@@ -107,6 +107,10 @@ async fn fetch_and_place(
     agent: Option<&dyn GuestAgent>,
     file_rel: &str,
 ) -> PreparedUpload {
+    if agent.is_none() && !is_current {
+        log_unplaced(run_id, &upload.id, "sandbox unavailable");
+        return unplaced(&upload.id, "sandbox unavailable", None);
+    }
     let Some(url) = upload.url.as_deref() else {
         log_unplaced(run_id, &upload.id, "download link unavailable");
         return unplaced(&upload.id, "download link unavailable", None);

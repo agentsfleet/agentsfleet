@@ -187,7 +187,8 @@ describe("the creation owner", () => {
     mount();
     fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
     const file = new File(["hello"], "notes.txt", {type: "text/plain"});
-    const input = document.querySelector('input[type="file"]')!;
+    const input = document.querySelector('input[type="file"]');
+    if (!input) throw new Error("Expected file input");
     await act(async () => {fireEvent.change(input, {target: {files: [file]}});});
     await send(MESSAGE);
     expect(await screen.findByText(DIRECT_FILES_UNAVAILABLE)).toBeTruthy();

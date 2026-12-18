@@ -24,6 +24,9 @@ const PART_REQUEST: &str = "request";
 const PART_FILE: &str = "file";
 /// Maximum bytes `multer` may scan per preamble or part header block (64 KiB).
 const PART_FRAMING_BYTES_MAX: usize = 64 * 1024;
+/// Maximum slice yielded per poll while `FramingBudget` is armed so a single large
+/// upstream chunk containing short headers plus file bytes is never charged whole.
+const FRAMING_SLICE_BYTES: usize = 4 * 1024;
 const DETAIL_INVALID_MULTIPART: &str = "Request body is not valid multipart/form-data";
 const DETAIL_MALFORMED_MULTIPART: &str = "Malformed multipart/form-data body";
 const DETAIL_FRAMING_TOO_LARGE: &str = "Multipart part header exceeds the maximum size";
@@ -108,6 +111,10 @@ impl FramingBudget {
         self.remaining.store(usize::MAX, Ordering::SeqCst);
     }
 
+    fn is_armed(&self) -> bool {
+        self.remaining.load(Ordering::SeqCst) != usize::MAX
+    }
+
     fn consume(&self, len: usize) -> bool {
         let current = self.remaining.load(Ordering::SeqCst);
         if current == usize::MAX {
@@ -139,6 +146,7 @@ pub struct MultipartParts {
 /// part is stored or rejected, and bounds preamble/part-header bytes.
 struct OneChunkPerPoll<S> {
     inner: Pin<Box<S>>,
+    pending: Bytes,
     yield_once: bool,
     framing: FramingBudget,
 }
@@ -156,20 +164,33 @@ where
             cx.waker().wake_by_ref();
             return Poll::Pending;
         }
-        match self.inner.as_mut().poll_next(cx) {
-            Poll::Ready(Some(Ok(chunk))) => {
-                if !self.framing.consume(chunk.len()) {
-                    return Poll::Ready(Some(Err(axum::Error::new(std::io::Error::other(
-                        DETAIL_FRAMING_TOO_LARGE,
-                    )))));
+        if self.pending.is_empty() {
+            match self.inner.as_mut().poll_next(cx) {
+                Poll::Ready(Some(Ok(chunk))) if chunk.is_empty() => {
+                    return Poll::Ready(Some(Ok(chunk)));
                 }
-                self.yield_once = true;
-                Poll::Ready(Some(Ok(chunk)))
+                Poll::Ready(Some(Ok(chunk))) => self.pending = chunk,
+                Poll::Ready(Some(Err(err))) => {
+                    return Poll::Ready(Some(Err(axum::Error::new(err))));
+                }
+                Poll::Ready(None) => return Poll::Ready(None),
+                Poll::Pending => return Poll::Pending,
             }
-            Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(axum::Error::new(err)))),
-            Poll::Ready(None) => Poll::Ready(None),
-            Poll::Pending => Poll::Pending,
         }
+        let slice = if self.framing.is_armed() {
+            let take = self.pending.len().min(FRAMING_SLICE_BYTES);
+            let next = self.pending.split_to(take);
+            if !self.framing.consume(next.len()) {
+                return Poll::Ready(Some(Err(axum::Error::new(std::io::Error::other(
+                    DETAIL_FRAMING_TOO_LARGE,
+                )))));
+            }
+            next
+        } else {
+            std::mem::take(&mut self.pending)
+        };
+        self.yield_once = true;
+        Poll::Ready(Some(Ok(slice)))
     }
 }
 
@@ -193,6 +214,7 @@ where
     let (parts, body) = request.into_parts();
     let throttled = Body::from_stream(OneChunkPerPoll {
         inner: Box::pin(body.into_data_stream()),
+        pending: Bytes::new(),
         yield_once: false,
         framing: framing.clone(),
     });
@@ -290,160 +312,5 @@ async fn read_field_bounded(
 }
 
 #[cfg(test)]
-mod tests {
-    use std::convert::Infallible;
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use axum::body::{Body, Bytes};
-    use futures_util::{StreamExt as _, stream};
-    use http::{HeaderMap, HeaderValue, Request, StatusCode, header};
-    use tokio::sync::Notify;
-
-    use super::{is_multipart, next_file_part, open_multipart, read_bounded_body};
-
-    #[test]
-    fn multipart_content_type_detection_matches_case_insensitively() {
-        let mut headers = HeaderMap::new();
-        assert!(!is_multipart(&headers));
-        headers.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/json"),
-        );
-        assert!(!is_multipart(&headers));
-        headers.insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("Multipart/Form-Data; boundary=abc"),
-        );
-        assert!(is_multipart(&headers));
-    }
-
-    #[tokio::test]
-    async fn read_bounded_body_refuses_one_byte_past_the_ceiling_with_413() {
-        let ok = read_bounded_body(Body::from(vec![b'a'; 16]), 16).await;
-        assert_eq!(ok.map(|b| b.len()).ok(), Some(16));
-        let err = read_bounded_body(Body::from(vec![b'a'; 17]), 16).await;
-        assert_eq!(
-            err.err().map(|r| r.status()),
-            Some(StatusCode::PAYLOAD_TOO_LARGE)
-        );
-        let broken = Body::from_stream(stream::once(async {
-            Err::<Bytes, std::io::Error>(std::io::Error::other("stream reset"))
-        }));
-        let bad = read_bounded_body(broken, 16).await;
-        assert_eq!(bad.err().map(|r| r.status()), Some(StatusCode::BAD_REQUEST));
-    }
-
-    #[expect(
-        clippy::expect_used,
-        reason = "test fixture request builder fails loudly on invalid headers"
-    )]
-    fn two_file_request(part2_bytes_read: Arc<AtomicUsize>) -> Request<Body> {
-        let chunks: Vec<(Bytes, bool)> = vec![
-            (
-                Bytes::from_static(
-                    b"--B\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n",
-                ),
-                false,
-            ),
-            (Bytes::from_static(b"{\"message\":\"\"}\r\n--B\r\n"), false),
-            (
-                Bytes::from_static(
-                    b"Content-Disposition: form-data; name=\"file\"; filename=\"a.txt\"\r\n\r\n",
-                ),
-                false,
-            ),
-            (Bytes::from_static(b"first-"), false),
-            (Bytes::from_static(b"file\r\n--B\r\n"), false),
-            (
-                Bytes::from_static(
-                    b"Content-Disposition: form-data; name=\"file\"; filename=\"b.txt\"\r\n\r\n",
-                ),
-                true,
-            ),
-            (Bytes::from_static(b"second-file-bytes\r\n--B--\r\n"), true),
-        ];
-        let body = Body::from_stream(stream::iter(chunks).map(move |(data, is_part2)| {
-            if is_part2 {
-                part2_bytes_read.fetch_add(data.len(), Ordering::SeqCst);
-            }
-            Ok::<Bytes, Infallible>(data)
-        }));
-        Request::builder()
-            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=B")
-            .body(body)
-            .expect("request")
-    }
-
-    #[tokio::test]
-    #[expect(
-        clippy::expect_used,
-        reason = "test asserts multipart streaming invariants"
-    )]
-    async fn each_file_is_stored_before_the_next_is_read() {
-        let part2_bytes_read = Arc::new(AtomicUsize::new(0));
-        let req = two_file_request(Arc::clone(&part2_bytes_read));
-        let (parsed, mut multipart) = open_multipart(req, |raw| Ok(raw.to_vec()))
-            .await
-            .expect("open_multipart");
-        assert_eq!(parsed, br#"{"message":""}"#);
-
-        let first_paused = Arc::new(Notify::new());
-        let resume = Arc::new(Notify::new());
-        let reader = tokio::spawn({
-            let (first_paused, resume) = (Arc::clone(&first_paused), Arc::clone(&resume));
-            async move {
-                let first = next_file_part(&mut multipart, || Ok(()))
-                    .await
-                    .expect("part 1")
-                    .expect("expected part 1");
-                assert_eq!(first.bytes, b"first-file");
-                first_paused.notify_one();
-                resume.notified().await;
-                let second = next_file_part(&mut multipart, || Ok(()))
-                    .await
-                    .expect("part 2")
-                    .expect("expected part 2");
-                assert_eq!(second.bytes, b"second-file-bytes");
-                assert!(
-                    next_file_part(&mut multipart, || Ok(()))
-                        .await
-                        .expect("eof")
-                        .is_none()
-                );
-            }
-        });
-
-        first_paused.notified().await;
-        assert_eq!(part2_bytes_read.load(Ordering::SeqCst), 0);
-        resume.notify_one();
-        reader.await.expect("reader task");
-        assert!(part2_bytes_read.load(Ordering::SeqCst) > 0);
-    }
-
-    #[tokio::test]
-    #[expect(
-        clippy::expect_used,
-        reason = "test asserts bounded multipart preamble refuses oversize framing"
-    )]
-    async fn unbounded_preamble_without_boundary_is_refused_with_413() {
-        let pulled = Arc::new(AtomicUsize::new(0));
-        let counter = Arc::clone(&pulled);
-        let chunks = stream::iter((0..32).map(move |_| {
-            counter.fetch_add(8192, Ordering::SeqCst);
-            Ok::<Bytes, Infallible>(Bytes::from(vec![b'x'; 8192]))
-        }));
-        let req = Request::builder()
-            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=NEVER")
-            .body(Body::from_stream(chunks))
-            .expect("request");
-        let refusal = open_multipart(req, |raw| Ok(raw.to_vec()))
-            .await
-            .expect_err("oversize preamble must fail");
-        assert_eq!(refusal.status(), StatusCode::PAYLOAD_TOO_LARGE);
-        assert!(
-            pulled.load(Ordering::SeqCst) <= 80 * 1024,
-            "stream must stop near the 64 KiB cap without draining all 256 KiB"
-        );
-    }
-}
+#[path = "multipart_tests.rs"]
+mod tests;

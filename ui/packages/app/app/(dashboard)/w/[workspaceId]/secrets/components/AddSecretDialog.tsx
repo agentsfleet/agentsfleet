@@ -5,18 +5,19 @@ import dynamic from "next/dynamic";
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
   DialogTrigger,
   Button,
 } from "@agentsfleet/design-system";
 import { PlusIcon } from "@phosphor-icons/react/ssr";
 import AddSecretFormDynamic from "@/components/domain/shared/dialogs/AddSecretFormDynamic";
 
+const ADD_SECRET_TRIGGER_LABEL = "Add secret";
+
 const AddSecretDialogHeader = dynamic(
   () => import("./AddSecretDialogHeader").then(module => module.AddSecretDialogHeader),
-  { ssr: false },
+  { ssr: false, loading: () => <DialogTitle>{ADD_SECRET_TRIGGER_LABEL}</DialogTitle> },
 );
-
-const ADD_SECRET_TRIGGER_LABEL = "Add secret";
 
 export default function AddSecretDialog({ workspaceId }: { workspaceId: string }) {
   const [open, setOpen] = useState(false);

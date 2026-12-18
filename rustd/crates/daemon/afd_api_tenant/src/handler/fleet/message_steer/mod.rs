@@ -66,7 +66,7 @@ const SENTENCES: Sentences = Sentences::new(
     ),
     request_body(content(
         (SteerRequest<'_> = "application/json"),
-        (SteerRequest<'_> = "multipart/form-data"),
+        (af_wire::turn::SteerMultipart = "multipart/form-data"),
     )),
     params(afd_http::openapi::path::Fleet),
     responses(

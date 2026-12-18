@@ -139,18 +139,12 @@ impl RunService {
         let mut history = self
             .assignment_history(checked, turn_resume.is_some(), after_sequence)
             .await;
-        let checkpointed_continuation =
-            checked.event_type == af_wire::turn::TurnKind::Continuation && turn_resume.is_some();
-        let uploads = super::uploads::resolve_run_uploads(
-            self.runs.pool(),
-            self.turn_checkpoints.upload_storage(),
-            &checked.acquired.workspace_id,
-            &checked.acquired.fleet_id,
-            &checked.acquired.request_json,
-            checked.event_type,
-            checkpointed_continuation,
+        let uploads = super::uploads::resolve_for_assignment(
+            &self.runs,
+            &self.turn_checkpoints,
+            checked,
+            turn_resume.is_some(),
             &mut history,
-            self.runs.limits().turn_checkpoints.transfer_window,
         )
         .await;
         let memory = self.window_for(&checked.acquired).await;
@@ -347,26 +341,5 @@ fn withhold_task_tools(tools: &mut Vec<std::borrow::Cow<'_, str>>, judged: bool)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::withhold_task_tools;
-    use crate::policy::catalog::{TASK_TOOLS, offered};
-
-    #[test]
-    fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
-        let count = |tools: &[std::borrow::Cow<'_, str>]| {
-            tools
-                .iter()
-                .filter(|t| TASK_TOOLS.contains(&t.as_ref()))
-                .count()
-        };
-        let (mut incapable, mut unprofiled, mut judged) =
-            (offered(false), offered(true), offered(true));
-        withhold_task_tools(&mut incapable, false);
-        withhold_task_tools(&mut unprofiled, false);
-        withhold_task_tools(&mut judged, true);
-        assert_eq!(count(&incapable), 0);
-        assert_eq!(count(&unprofiled), 0);
-        assert_eq!(count(&judged), TASK_TOOLS.len());
-        assert_eq!(unprofiled.len(), incapable.len(), "only the task tools go");
-    }
-}
+#[path = "issue_tests.rs"]
+mod tests;

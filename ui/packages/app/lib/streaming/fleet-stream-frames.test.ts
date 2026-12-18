@@ -13,16 +13,20 @@ import { MS_PER_SECOND, evt, row } from "@/tests/helpers/fleet-stream-fixtures";
 describe("mergeBackfill", () => {
   it("keeps local uploads until a durable row supplies its own list", () => {
     const uploads = [{id: "local:0", name: "memo.pdf", media_type: "application/pdf", size_bytes: 4}];
+    const [firstUpload] = uploads;
     const [initial] = mergeBackfill([], [row({turn_id: "r", status: "received"})]);
-    const local = {...initial!, uploads};
-    const saved = {...row({turn_id: "r", status: "received"}), uploads: [{...uploads[0]!, id: "saved"}]};
+    if (!firstUpload || !initial) throw new Error("Expected initial turn and upload");
+    const local = {...initial, uploads};
+    const saved = {...row({turn_id: "r", status: "received"}), uploads: [{...firstUpload, id: "saved"}]};
     const [running] = mergeBackfill([local], [saved]);
-    expect(running?.uploads).toEqual(saved.uploads);
-    expect(mergeBackfill([running!], [saved])[0]).toBe(running);
-    const [settled] = mergeBackfill([running!], [row({turn_id: "r", status: "processed"})]);
-    expect(settled?.uploads).toEqual(saved.uploads);
+    if (!running) throw new Error("Expected running turn");
+    expect(running.uploads).toEqual(saved.uploads);
+    expect(mergeBackfill([running], [saved])[0]).toBe(running);
+    const [settled] = mergeBackfill([running], [row({turn_id: "r", status: "processed"})]);
+    if (!settled) throw new Error("Expected settled turn");
+    expect(settled.uploads).toEqual(saved.uploads);
     const empty = {...saved, status: "processed", uploads: []};
-    expect(mergeBackfill([settled!], [empty])[0]?.uploads).toEqual([]);
+    expect(mergeBackfill([settled], [empty])[0]?.uploads).toEqual([]);
   });
   // A waiting row never moves back. A server page read before the
   // runner took the message still says `queued`; the live tab has since seen
