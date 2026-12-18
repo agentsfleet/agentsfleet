@@ -203,7 +203,7 @@ export default function SecretsList({
       )}
       <SecretDialogs
         workspaceId={workspaceId}
-        editTarget={editTarget !== null ? (secrets.find((s) => s.name === editTarget) ?? { kind: SECRET_KIND.custom_secret, name: editTarget, created_at: "" }) : null}
+        editTarget={secrets.find((s) => s.name === editTarget) ?? null}
         target={target}
         connection={target !== null && Object.hasOwn(connections, target) ? connections[target] : undefined}
         error={error}

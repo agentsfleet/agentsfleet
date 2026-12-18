@@ -142,3 +142,60 @@ it("prompts to replace when another secret holds the host (UZ-VAULT-007) and ret
     }),
   );
 });
+
+it("validates malformed URLs, missing shape fields, header errors, replace mode, and failures", async () => {
+  const onCancel = vi.fn();
+  render(<AddSecretForm workspaceId={WORKSPACE} onCancel={onCancel} showValueNotice={false} />);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "bad-url" } });
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "https://[" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText(/Enter a valid hostname/)).toBeTruthy();
+  expect(screen.getByText("Token is required")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "api..example.com" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Username and password" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Username is required")).toBeTruthy();
+  expect(screen.getByText("Password is required")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("radio", { name: "Custom headers" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Header name is required")).toBeTruthy();
+  expect(screen.getByText("Value is required")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Header 1 name"), { target: { value: "Bad Header" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add header/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Remove header 2" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Invalid HTTP header name")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  cleanup();
+
+  create
+    .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "secret 'old-one' already signs in to api.example.com" })
+    .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "connected app 'github' already signs in to api.github.com" })
+    .mockRejectedValueOnce(new Error("network down"));
+  renderForm();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "new-one" } });
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "api.example.com" } });
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Replace old-one for api.example.com?")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Keep existing" }));
+  expect(screen.queryByText("Replace old-one for api.example.com?")).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText(/connected app 'github'|could not/i)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText(/could not be confirmed/)).toBeTruthy();
+  cleanup();
+
+  replace.mockResolvedValueOnce({ ok: true, data: { name: "grafana" } });
+  render(<AddSecretForm workspaceId={WORKSPACE} mode="replace" initialName="grafana" initialHost="randy.grafana.net" />);
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+  await waitFor(() => expect(replace).toHaveBeenCalledWith(WORKSPACE, "grafana", { token: TOKEN, host: "randy.grafana.net" }));
+});

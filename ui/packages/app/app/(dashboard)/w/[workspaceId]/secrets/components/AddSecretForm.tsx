@@ -86,10 +86,6 @@ function buildFormSchema(mode: Props["mode"]) {
         if (values.password.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["password"], message: "Password is required" });
       }
       if (values.shape === SIGN_IN_SHAPE.headers) {
-        if (values.headers.length === 0) {
-          ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers"], message: "Add at least one header" });
-          return;
-        }
         const seen = new Set<string>();
         values.headers.forEach((entry, index) => {
           const key = entry.key.trim();
@@ -147,7 +143,7 @@ export default function AddSecretForm(props: Props) {
             <div role="alert" className="space-y-md rounded-md border border-border p-lg">
               <p className="text-body-sm">Replace {hostConflict.holder} for {hostConflict.host}?</p>
               <div className="flex gap-md">
-                <Button type="button" size="sm" disabled={pending} onClick={onConfirmReplace}>Replace {hostConflict.holder}</Button>
+                <Button type="button" size="sm" disabled={pending} onClick={() => onConfirmReplace(hostConflict)}>Replace {hostConflict.holder}</Button>
                 <Button type="button" variant="outline" size="sm" disabled={pending} onClick={clearConflict}>Keep existing</Button>
               </div>
             </div>
@@ -189,8 +185,8 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
         if (!result.ok) {
           if (mode === SECRET_FORM_MODE.CREATE && result.errorCode === ERR_HOST_TAKEN && result.error) {
             const match = HOST_CONFLICT_RE.exec(result.error);
-            if (match?.[1] && match[2]) {
-              setHostConflict({ holder: match[1], host: match[2], name, data });
+            if (match) {
+              setHostConflict({ holder: match[1] as string, host: match[2] as string, name, data });
               return;
             }
           }
@@ -214,8 +210,8 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
     const name = mode === SECRET_FORM_MODE.REPLACE ? initialName : values.name.trim();
     submitPayload(name, buildPayload(values));
   };
-  const onConfirmReplace = (): void => {
-    if (hostConflict) submitPayload(hostConflict.name, hostConflict.data, hostConflict.holder);
+  const onConfirmReplace = (conflict: HostConflict): void => {
+    submitPayload(conflict.name, conflict.data, conflict.holder);
   };
   const clearConflict = (): void => setHostConflict(null);
   return { form, pending, apiError, hostConflict, onSubmit, onConfirmReplace, clearConflict };
