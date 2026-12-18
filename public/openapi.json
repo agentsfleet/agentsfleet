@@ -2448,8 +2448,34 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "pushover_unsubscribed",
+            "in": "query",
+            "description": "Set to `\"1\"` or `\"true\"` when a subscription provider signals an unsubscribe return.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
+        "requestBody": {
+          "description": "Optional JSON body used by subscription connectors to carry the user key out of URL query strings.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ConnectorCallbackBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The grant landed and no dashboard page could be named to send the person to",
@@ -2496,6 +2522,16 @@
           },
           "404": {
             "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7380,6 +7416,154 @@
           },
           "500": {
             "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/notifications": {
+      "post": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Send a push notification for the workspace",
+        "description": "Sends a push notification for the run's workspace through the connected Pushover integration. The daemon holds both the platform application token and the workspace user key. Delivery times out after 12 seconds. Each call lands once per turn under `item_id` and `call_number`: retries replay the stored 200 response without sending twice.",
+        "operationId": "runner_send_notification",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotifyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required external service rejected the request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14243,6 +14427,16 @@
               }
             }
           },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
           "429": {
             "description": "A request or capacity limit has been reached",
             "content": {
@@ -19327,7 +19521,7 @@
           "Secrets"
         ],
         "summary": "Store a workspace secret",
-        "description": "Creates an encrypted secret; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Concurrent creates produce one 201 and one 409. Use the secret's `PUT` endpoint to replace it. The name `checkpoint_key` is the workspace's checkpoint key, which the platform writes; it returns 403 `UZ-VAULT-006`.",
+        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. A host already held by another `custom_secret` or connected app returns 409 `UZ-VAULT-007` unless `replaces` names the existing `custom_secret`. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
         "operationId": "store_workspace_secret",
         "parameters": [
           {
@@ -19465,7 +19659,7 @@
           "Secrets"
         ],
         "summary": "Replace a secret's stored body",
-        "description": "Replaces the entire secret with the JSON object in `data`. Omitted fields are removed. Send every required field; stored secret values cannot be read back. A missing name returns `UZ-VAULT-003` without creating it; use `POST` to create a secret. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and keeps its value.",
+        "description": "Replaces the entire secret with the JSON object in `data` while keeping its stored `kind`. Omitted fields are removed. A missing name returns `UZ-VAULT-003` without creating it. A host held by another secret or connector returns 409 `UZ-VAULT-007`. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and keeps its value.",
         "operationId": "replace_workspace_secret",
         "parameters": [
           {
@@ -19548,6 +19742,16 @@
               }
             }
           },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
           "413": {
             "description": "The request body exceeds this endpoint's size limit",
             "content": {
@@ -19600,7 +19804,7 @@
           "Secrets"
         ],
         "summary": "Delete a secret from the workspace vault",
-        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `checkpoint_key` returns 403 `UZ-VAULT-006` and stays.",
+        "description": "Deletes a secret; missing secrets also return 204. Models still using it cause 409 `UZ-VAULT-004`. Deleting a connector's `{provider}` secret also removes its event routing and requires `connector:write`. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and stays.",
         "operationId": "delete_workspace_secret",
         "parameters": [
           {
@@ -22428,6 +22632,27 @@
             "description": "Whether this workspace holds a landed grant — [`STATUS_CONNECTED`] or\n[`STATUS_NOT_CONNECTED`]."
           }
         }
+      },
+      "ConnectorCallbackBody": {
+        "type": "object",
+        "description": "Optional JSON body sent by the dashboard relay on subscription connector callbacks.\n\nCarries the Pushover subscription user key out of the URL query string so it\nis never captured in proxy or HTTP access logs.",
+        "properties": {
+          "pushover_unsubscribed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "True when the subscriber unsubscribed at Pushover."
+          },
+          "pushover_user_key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subscription user key returned by Pushover."
+          }
+        },
+        "additionalProperties": false
       },
       "ConsentRedirect": {
         "type": "object",
@@ -27352,7 +27577,7 @@
           },
           "name": {
             "type": "string",
-            "description": "The placeholder name the fleet references."
+            "description": "The credential name the egress guard tracks this mintable sign-in under."
           }
         }
       },
@@ -27652,6 +27877,73 @@
             "type": "boolean",
             "description": "Admit the curated package registry hosts through HTTP tools. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
+          }
+        }
+      },
+      "NotifyPriority": {
+        "type": "string",
+        "description": "Urgency level of a push notification.",
+        "enum": [
+          "low",
+          "normal",
+          "high"
+        ]
+      },
+      "NotifyRequest": {
+        "type": "object",
+        "description": "`POST /v1/runners/me/runs/{run_id}/notifications` request.",
+        "required": [
+          "fencing_token",
+          "item_id",
+          "call_number",
+          "message"
+        ],
+        "properties": {
+          "call_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The call's number within its run, from 1, as its record names it.",
+            "minimum": 0
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The run's fencing token; a holder the fleet has superseded is refused.",
+            "minimum": 0
+          },
+          "item_id": {
+            "type": "string",
+            "description": "The item this call is: a `UUIDv7` the runner mints once per call.\nA retry sends it again and gets the first notification's answer."
+          },
+          "message": {
+            "type": "string",
+            "description": "Body of the notification: nonempty, with no NUL character.",
+            "minLength": 1
+          },
+          "priority": {
+            "$ref": "#/components/schemas/NotifyPriority",
+            "description": "Urgency level; defaults to `normal`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional heading shown above the message."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotifyResponse": {
+        "type": "object",
+        "description": "What delivering a notification did.",
+        "required": [
+          "delivered"
+        ],
+        "properties": {
+          "delivered": {
+            "type": "boolean",
+            "description": "`true` once the notification vendor accepted the delivery."
           }
         }
       },
@@ -28602,7 +28894,7 @@
         "properties": {
           "data": {
             "type": "object",
-            "description": "Complete replacement JSON object. Fields omitted from this object are removed from the\nsecret."
+            "description": "Complete replacement JSON object. Fields omitted from this object are removed from the\nsecret. The secret keeps its stored `kind`."
           }
         },
         "additionalProperties": false
@@ -30006,27 +30298,41 @@
               "string",
               "null"
             ],
-            "description": "The custom endpoint, where one may be displayed."
+            "description": "The custom endpoint URL, where one may be displayed."
           },
           "created_at": {
             "type": "string",
             "format": "date-time",
             "description": "When it was first stored."
           },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The canonical host this `custom_secret` signs in to, when host-bound."
+          },
           "kind": {
             "type": "string",
-            "description": "The server's classification. A client reads this and never re-derives it."
+            "description": "The server's stored kind (`custom_secret`, `provider_key`,\n`custom_endpoint`, `platform_key`, `webhook_secret`, `connection`,\n`encryption_key`, or `unplaceable`)."
           },
           "name": {
             "type": "string",
-            "description": "The name the secret is stored and interpolated under."
+            "description": "The name the secret is stored under."
           },
           "provider": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The provider label, for the kinds that carry one."
+            "description": "The provider label, for `provider_key` and `custom_endpoint`."
+          },
+          "shape": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The sign-in shape (`token`, `basic`, `headers`), present only on `custom_secret` rows."
           }
         }
       },
@@ -30241,6 +30547,26 @@
           }
         }
       },
+      "SignInSummary": {
+        "type": "object",
+        "description": "One sign-in available to a run (a connected app or a host-bound custom\nsecret), summarized as its display name and canonical destination hosts.\nNever carries secret bytes.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Canonical destination hosts this sign-in authenticates requests to."
+          },
+          "name": {
+            "type": "string",
+            "description": "Human-readable display name (connector display name or vault secret name)."
+          }
+        }
+      },
       "SignedNanos": {
         "type": "string",
         "description": "A whole number of nanos (10⁻⁹ US dollars) as a decimal string, negative for a debt.",
@@ -30334,19 +30660,31 @@
       },
       "StoreSecretRequest": {
         "type": "object",
-        "description": "Stores one secret under a name you choose.\n\nagentsfleet ignores fields it does not know, instead of refusing the\nrequest.",
+        "description": "Stores one secret under a name you choose.\n\nUnknown fields are refused (`deny_unknown_fields`). Every write states its\n`kind` explicitly (`custom_secret`, `provider_key`, `custom_endpoint`,\n`platform_key`, or `webhook_secret`).",
         "required": [
           "name",
+          "kind",
           "data"
         ],
         "properties": {
           "data": {
             "type": "object",
-            "description": "The object to seal. agentsfleet reads nothing inside it beyond its\nshape.\n\nSend any well-formed JSON object."
+            "description": "The JSON object to seal (at most 4 KiB canonical)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Secret kind (`custom_secret`, `provider_key`, `custom_endpoint`,\n`platform_key`, or `webhook_secret`)."
           },
           "name": {
             "type": "string",
-            "description": "The name a fleet interpolates as `${secrets.<name>.<field>}`."
+            "description": "Secret name: 1 to 64 lowercase letters, digits, or `-`."
+          },
+          "replaces": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional existing `custom_secret` holding the same canonical host to\ndelete and replace atomically in one transaction."
           }
         },
         "additionalProperties": false
@@ -30390,7 +30728,7 @@
       },
       "StoredSecretResponse": {
         "type": "object",
-        "description": "What a create and a replace both answer with.\n\nOne shape for both verbs because both say the same thing — which name now\nholds a secret — and the status code is what distinguishes them.",
+        "description": "What a create and a replace both answer with.",
         "required": [
           "name"
         ],
@@ -32455,15 +32793,8 @@
       },
       "WorkspaceCapabilities": {
         "type": "object",
-        "description": "Public, non-secret inventory of what a fleet's workspace already has connected.\n\nCarries provider ids, MCP slugs/names, and vault secret key names ONLY —\nnever secret bytes, tokens, or URLs.",
+        "description": "Public, non-secret inventory of what a fleet's workspace already has connected.\n\nCarries sign-in display names with their canonical hosts and MCP slugs/names\nONLY — never secret bytes, tokens, or URLs.",
         "properties": {
-          "connected_integrations": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Connected OAuth/App integration ids (e.g. `github`, `slack`, `linear`)."
-          },
           "mcp_servers": {
             "type": "array",
             "items": {
@@ -32471,12 +32802,12 @@
             },
             "description": "Enabled remote HTTPS MCP servers in this workspace."
           },
-          "secret_names": {
+          "sign_ins": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/SignInSummary"
             },
-            "description": "Available custom workspace vault secret key names (never values)."
+            "description": "Connected apps and host-bound custom secrets the egress guard can attach\nunder this fleet's egress posture."
           }
         }
       },

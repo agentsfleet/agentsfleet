@@ -79,6 +79,10 @@ SPEC AUTHORING RULES (the one comment that survives):
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/active/M273_003_P1_API_DOCS_INFRA_UI_NOTIFY_THROUGH_A_CONNECTED_PUSHOVER.md` | EDIT | This spec |
+| `./VERSION` | EDIT | Release version bump to 0.180.0 |
+| `cli/package.json` | EDIT | Synced version 0.180.0 |
+| `rustd/Cargo.toml` | EDIT | Synced workspace version 0.180.0 |
+| `rustd/Cargo.lock` | EDIT | Synced workspace package versions to 0.180.0 |
 | `rustd/crates/daemon/afd_api_runner/src/handler/runner/effect.rs` | EDIT | Add `NOTIFY` tool constant for effect claim (G3) |
 | `rustd/crates/daemon/afd_fleet/src/run/effect/mod.rs` | EDIT | Reuse existing effect claim for `notify` if needed (G3) |
 | `rustd/crates/daemon/afd_fleet/src/run/deliver/tests.rs` | EDIT | Dimension 3.3 pushover non-delivery test (M273_003 Amendment) |
