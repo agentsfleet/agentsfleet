@@ -265,6 +265,9 @@ pub const MESSAGE_IMAGE_INVALID: ErrorCode = ErrorCode::declare("UZ-AGT-026");
 /// The fleet's selected model cannot receive image messages (409).
 pub const MESSAGE_IMAGE_UNSUPPORTED: ErrorCode = ErrorCode::declare("UZ-AGT-027");
 
+/// Upload storage is unconfigured or unreachable, so file attachments cannot be accepted (503).
+pub const UPLOAD_STORAGE_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-AGT-028");
+
 /// A fleet asked to steer itself.
 ///
 /// A 409 with `current_state: "self"`: the sender is the target, so the work

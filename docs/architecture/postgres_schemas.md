@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-12-12
+verified: 2026-12-18
 executable: false
 ---
 
@@ -13,7 +13,7 @@ executable: false
 ## What it is
 
 This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
-Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (57 tables across 9 schemas).
+Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (58 tables across 9 schemas).
 
 ## Why it exists
 
@@ -76,7 +76,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | Schema | Owns |
 |---|---|
 | `identity` | Accounts, people, workspaces, memberships, invites (API keys and CLI sessions live in Clerk) |
-| `fleet` | Fleets, their triggers, schedules, approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
+| `fleet` | Fleets, their triggers, schedules, file uploads (`uploads`), approval cards (`approvals`) and durable tasks (`tasks`, `task_items`, `task_inputs`, `task_commits`) |
 | `loops` | Execution threads (`threads`), hot turn queue (`active_turns`), append-only transcript (`done_turns`), run records (`runs`), tool items (`items`), outbound connector replies (`done_connector_turns`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `connector` | Outside accounts, channel bindings, fleet-to-service grants |
@@ -106,7 +106,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ```
  identity.workspaces ◀── fleets
- fleet.fleets ◀── triggers, schedules, activity_counters (1:1), loops.threads,
+ fleet.fleets ◀── triggers, schedules, uploads, activity_counters (1:1), loops.threads,
                   approvals ──▶ connector.integration_grants,
                   tasks (1:1 with loops.threads via fk_tasks_thread) ◀── task_items, task_inputs, task_commits
 ```
@@ -116,6 +116,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 | `fleets` | The agent a workspace talks to: name, `tenant_model_id`, `http_egress`, `package_domains` | `UNIQUE (workspace_id, name)`; `status` is `active` or `archived`; no instructions column |
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
+| `uploads` | Uploaded conversation files pointing to `[checkpoint.storage]` objects | Composite `(fleet_id, workspace_id)` foreign key (`ON DELETE CASCADE`); delete trigger queues `runner.checkpoint_purges` |
 | `approvals` | A card waiting for a person (`approval_type`, `summary`, `impact`, `resolution` JSONB) | No `DELETE` grant; goes only with its fleet |
 | `activity_counters` | Dashboard totals for event counts and budget spend | `loops.active_turns` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |
 | `tasks` | One durable objective, its limits, lifecycle, `reply` JSONB and `wait_state` JSONB | Attached 1:1 to a `loops.threads` row (`id = thread_id`, `fk_tasks_thread`, `thread_type = 'task'`); `checkpoint_id` points at its recovery generation |
@@ -224,9 +225,9 @@ The API switches to that role inside the transaction.
 ### Deletion matrix
 
 - **User.** Goes: memberships; Clerk revokes their OIDC refresh tokens and user-scoped `ak_` API keys at the identity provider. Stays: usage events.
-- **Fleet purge.** Goes: lanes, active_turns, done_turns, items, approvals, done_connector_turns, schedules, triggers, grants, channels, memory, active runs, task rows and checkpoints.
+- **Fleet purge.** Goes: lanes, active_turns, done_turns, items, approvals, done_connector_turns, schedules, triggers, uploads, grants, channels, memory, active runs, task rows and checkpoints.
   Stays: usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
-  Unreferenced objects enter storage collection; remote purges stay tracked.
+  Deleted uploads and unreferenced checkpoint objects queue remote deletion in `runner.checkpoint_purges`.
 - **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
   Stays: usage events, task and commit receipts, retry receipts, checkpoint purges.
 - **Tenant (account erasure).** Goes: workspaces as above, users, wallet, tenant models, invites, and runners with their connections and history.

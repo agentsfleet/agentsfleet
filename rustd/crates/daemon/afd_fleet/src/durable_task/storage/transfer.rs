@@ -15,6 +15,15 @@ use object_store::{
 use serde::Serialize;
 use std::{collections::BTreeMap, time::Duration};
 
+/// Outcome of a create-only upload write (`If-None-Match: *`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PutUploadOutcome {
+    /// This call created the bucket object.
+    Created,
+    /// The bucket already held an object at this key (create-only precondition).
+    AlreadyExists,
+}
+
 /// Transfer material is supervisor-only, never model-visible activity.
 #[derive(Serialize)]
 pub(crate) struct Authorization {
@@ -51,6 +60,36 @@ impl R2CheckpointStore {
     /// unavailable for checkpoints.
     pub async fn verify_bucket(&self) -> Result<()> {
         self.session().await?.verify_bucket().await
+    }
+
+    /// Writes `bytes` create-only (`If-None-Match: *`) under `workspaces/<workspace>/objects/<upload_id>`.
+    pub(crate) async fn put_upload(
+        &self,
+        workspace: &Uuid7,
+        upload_id: &Uuid7,
+        bytes: Bytes,
+    ) -> Result<()> {
+        let _outcome = self
+            .session()
+            .await?
+            .put_upload(workspace, upload_id, bytes)
+            .await?;
+        Ok(())
+    }
+
+    /// Signs a GET download URL for `workspaces/<workspace>/objects/<upload_id>` valid for `lifetime`.
+    pub(crate) async fn sign_upload_download(
+        &self,
+        workspace: &Uuid7,
+        upload_id: &Uuid7,
+        lifetime: Duration,
+    ) -> Result<String> {
+        let auth = self
+            .session()
+            .await?
+            .download(workspace, upload_id, lifetime)
+            .await?;
+        Ok(auth.url)
     }
 }
 
@@ -145,6 +184,31 @@ impl StorageSession<'_> {
                 super::signing::upload(self, &object_path(workspace, object), &headers, lifetime)
                     .await?;
             Ok(Authorization { url, headers })
+        })
+        .await
+    }
+
+    pub(crate) async fn put_upload(
+        &self,
+        workspace: &Uuid7,
+        upload_id: &Uuid7,
+        bytes: Bytes,
+    ) -> Result<PutUploadOutcome> {
+        bounded::operation("put_upload", async {
+            self.verify_bucket().await?;
+            let path = object_path(workspace, upload_id);
+            let opts = PutOptions {
+                mode: PutMode::Create,
+                ..PutOptions::default()
+            };
+            match self.backend.put_opts(&path, bytes.into(), opts).await {
+                Ok(_result) => Ok(PutUploadOutcome::Created),
+                Err(
+                    object_store::Error::AlreadyExists { .. }
+                    | object_store::Error::Precondition { .. },
+                ) => Ok(PutUploadOutcome::AlreadyExists),
+                Err(error) => Err(error.into()),
+            }
         })
         .await
     }

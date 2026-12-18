@@ -170,3 +170,5 @@ mod integration_run_issue_capacity;
 mod integration_checkpoint_maintenance_wake;
 #[path = "integration_memory_capture_race.rs"]
 mod integration_memory_capture_race;
+#[path = "integration_uploads/mod.rs"]
+mod integration_uploads;

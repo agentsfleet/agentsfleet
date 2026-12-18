@@ -68,6 +68,21 @@ async fn assert_cross_workspace_inserts_refused(
         &bad_memory,
         "fk_entries_fleet_workspace"
     ));
+
+    let bad_upload = sqlx::query(
+        "INSERT INTO fleet.uploads (id, workspace_id, fleet_id, name, media_type, size_bytes, sha256, bucket_reference, stored_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'q3.pdf', 'application/pdf', 12, '00', 'bucket', now(), now(), now())",
+    )
+    .bind(mint_id())
+    .bind(ws_b)
+    .bind(fleet_a)
+    .execute(&mut *connection)
+    .await
+    .expect_err("cross-workspace upload must violate fk_uploads_fleet_workspace");
+    assert!(violates_foreign_key(
+        &bad_upload,
+        "fk_uploads_fleet_workspace"
+    ));
 }
 
 async fn assert_cascade_uses_indexes(
@@ -98,6 +113,15 @@ async fn assert_cascade_uses_indexes(
     .fetch_all(&mut *tx)
     .await
     .unwrap();
+    let upload_plan: Vec<String> = sqlx::query_scalar(
+        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.uploads \
+         WHERE fleet_id = $1 AND workspace_id = $2",
+    )
+    .bind(fleet_a)
+    .bind(ws_a)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
     tx.rollback().await.unwrap();
     let memory_text = memory_plan.join("\n");
     assert!(
@@ -108,6 +132,11 @@ async fn assert_cascade_uses_indexes(
     assert!(
         trigger_text.contains("Index"),
         "fleet.triggers cascade path must use an index:\n{trigger_text}"
+    );
+    let upload_text = upload_plan.join("\n");
+    assert!(
+        upload_text.contains("Index"),
+        "fleet.uploads cascade path must use an index:\n{upload_text}"
     );
 }
 
@@ -140,6 +169,18 @@ async fn test_scope_fks_enforce_workspace_match_and_cascade_through_indexes() {
     .await
     .unwrap();
 
+    let upload_id = mint_id();
+    sqlx::query(
+        "INSERT INTO fleet.uploads (id, workspace_id, fleet_id, name, media_type, size_bytes, sha256, bucket_reference, stored_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'q3.pdf', 'application/pdf', 12, '00', 'bucket-ref', now(), now(), now())",
+    )
+    .bind(&upload_id)
+    .bind(&ws_a)
+    .bind(&fleet_a)
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+
     assert_cascade_uses_indexes(&mut connection, &ws_a, &fleet_a).await;
 
     sqlx::query("DELETE FROM identity.workspaces WHERE id = $1")
@@ -147,15 +188,22 @@ async fn test_scope_fks_enforce_workspace_match_and_cascade_through_indexes() {
         .execute(&mut *connection)
         .await
         .unwrap();
-    let remaining: (i64, i64) = sqlx::query_as(
+    let remaining: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM fleet.triggers WHERE fleet_id = $1), \
-                (SELECT count(*) FROM memory.entries WHERE fleet_id = $1)",
+                (SELECT count(*) FROM memory.entries WHERE fleet_id = $1), \
+                (SELECT count(*) FROM fleet.uploads WHERE fleet_id = $1), \
+                (SELECT count(*) FROM runner.checkpoint_purges WHERE checkpoint_object_id = $2)",
     )
     .bind(&fleet_a)
+    .bind(&upload_id)
     .fetch_one(&mut *connection)
     .await
     .unwrap();
-    assert_eq!(remaining, (0, 0), "workspace delete cascades both children");
+    assert_eq!(
+        remaining,
+        (0, 0, 0, 1),
+        "workspace delete cascades all three children and queues upload purge"
+    );
 
     drop(connection);
     db.close().await;

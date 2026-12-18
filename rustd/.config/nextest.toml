@@ -80,6 +80,8 @@ filter = '''
 | test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
 | test(/^integration_steer_races::/)
 | test(/^integration_subagents::/)
+| test(/^integration_uploads::/)
+| test(/^integration_fleet_routes::/)
 '''
 threads-required = "num-test-threads"
 

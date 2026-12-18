@@ -299,6 +299,15 @@ pub(super) const FLEET: &[Problem] = &[
         user_message: None,
     },
     Problem {
+        code: error_code::UPLOAD_STORAGE_UNAVAILABLE,
+        status: 503,
+        title: "Upload storage unavailable",
+        hint: "File storage is not configured or could not be reached. Configure `[checkpoint.storage]` or retry once storage recovers.",
+        user_message: Some(
+            "File uploads aren't available right now. Check that storage is configured, or try again in a moment.",
+        ),
+    },
+    Problem {
         code: error_code::FLEET_STEER_SELF,
         status: 409,
         title: "Fleet cannot steer itself",

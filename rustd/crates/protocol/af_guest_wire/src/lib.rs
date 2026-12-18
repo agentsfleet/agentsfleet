@@ -23,6 +23,7 @@ pub mod error;
 pub mod protocol;
 pub mod timing;
 pub mod tree;
+pub mod uploads;
 
 mod ending;
 mod entry;
