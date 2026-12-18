@@ -147,8 +147,16 @@ impl McpServers {
         conn: &mut sqlx::PgConnection,
         workspace: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
+        let hosted_keys: Vec<&str> = crate::provider::Provider::ALL
+            .iter()
+            .filter(|provider| provider.mcp_resource().is_some())
+            .map(|provider| provider.grant_key())
+            .collect();
         let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(workspace)
+            .bind(afd_vault::Kind::CustomSecret.as_str())
+            .bind(afd_vault::Kind::Connection.as_str())
+            .bind(&hosted_keys)
             .fetch_all(conn)
             .await?;
         Ok(rows.into_iter().map(EnabledRow::into_enabled).collect())

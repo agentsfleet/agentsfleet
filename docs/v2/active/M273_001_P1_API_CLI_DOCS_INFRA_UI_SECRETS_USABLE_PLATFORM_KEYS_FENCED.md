@@ -102,6 +102,11 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_ingress/src/secret.rs` | EDIT | Read `webhook_secret` kind (G1) |
 | `rustd/crates/daemon/afd_connector/src/grant/mod.rs` | EDIT | State `Kind::Connection` on grant write (G1) |
 | `rustd/crates/daemon/afd_connector/src/mcp/refresh.rs` | EDIT | State `Kind::Connection` on hosted MCP refresh (G1) |
+| `rustd/crates/daemon/afd_connector/src/mcp/sql/list_enabled_servers.sql` | EDIT | Admit `custom_secret` or hosted MCP `connection` rows via bound kinds (P1-5) |
+| `rustd/crates/daemon/afd_api/tests/integration_ingress_live.rs` | EDIT | Expect `kind` field in `secret_opened` diagnostic event (G1) |
+| `rustd/crates/daemon/afd_api/tests/ingress_live/declared.rs` | EDIT | Assert 65-byte `credential_name` is refused at binding parse and platform read without DB access (G1) |
+| `rustd/crates/daemon/afd_credential/tests/integration_rotation/provider_resolution.rs` | EDIT | Seed static fixture row as `custom_secret` rather than `connection` (G1) |
+| `rustd/crates/e2e/af_e2e/tests/integration_runner_access.rs` | EDIT | Seal GitHub fixture handle with `Kind::Connection` (G1) |
 | `rustd/crates/daemon/afd_connector/src/webhook_reg.rs` | EDIT | Jira manual fallback reads `webhook_secret` and renamed app key (G1, G5) |
 | `rustd/crates/daemon/afd_credential/src/secrets/rotate.rs` | EDIT | State `Kind::Connection` on rotation rewrite (G1) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/storage/keys.rs` | EDIT | State `Kind::EncryptionKey` on checkpoint key write (G1) |

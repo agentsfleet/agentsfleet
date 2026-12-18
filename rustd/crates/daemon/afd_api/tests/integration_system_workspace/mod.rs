@@ -77,8 +77,7 @@ impl Fixture {
     pub(super) fn router(&self, scopes: ScopeSet, with_system: bool) -> Router {
         let mut fleet = Fleet::live(self.database.clone(), &self.subject, scopes)
             .with_live_api_key(&self.token, &self.subject)
-            .with_owned_workspace(self.tenant_ws.clone())
-            .with_owned_workspace(self.system_ws.clone());
+            .with_live_ownership();
         if with_system {
             fleet = fleet.with_platform_admin(self.system_ws.clone());
         }

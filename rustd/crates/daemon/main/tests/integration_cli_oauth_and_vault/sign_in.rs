@@ -50,10 +50,11 @@ impl Harness {
             .insert(&mut *conn)
             .await
             .expect("workspace");
+        let subject = format!("{SIGN_IN_SUBJECT}_{user_id}");
         UserSeed::new(
             &user_id,
             &tenant_id,
-            SIGN_IN_SUBJECT,
+            &subject,
             &format!("sign-in-{user_id}@example.test"),
         )
         .insert(&mut *conn)
@@ -89,7 +90,7 @@ impl Harness {
             .expect("daemon boots");
         let exp = af_core::clock::now().as_second() + 300;
         let token = mock_clerk::sign_jwt(&json!({
-            "iss": provider_base, "aud": CLIENT_ID, "sub": SIGN_IN_SUBJECT, "exp": exp,
+            "iss": provider_base, "aud": CLIENT_ID, "sub": subject, "exp": exp,
         }));
         let base = format!("http://{}", booted.address);
         Self {

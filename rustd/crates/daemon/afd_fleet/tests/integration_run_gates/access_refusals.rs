@@ -135,13 +135,13 @@ async fn integration_request_access_refuses_a_model_key() {
     fixtures
         .store_secret_kind(
             &live.workspace,
-            "anthropic",
+            "openai",
             afd_vault::Kind::ProviderKey,
-            &json!({"provider": "anthropic", "api_key": "sk-ant-fixture"}),
+            &json!({"provider": "openai", "api_key": "sk-openai-fixture"}),
         )
         .await;
 
-    let asked = live.ask(&fixtures, "anthropic", None).await;
+    let asked = live.ask(&fixtures, "openai", None).await;
 
     assert!(
         asked.is_err(),

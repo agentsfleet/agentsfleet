@@ -147,7 +147,9 @@ async fn an_undeclared_connector_is_never_injected() {
 #[tokio::test]
 async fn declared_credentials_batch_static_and_mintable_rows_without_leaking_handles() {
     let fixture = Fixture::create().await;
-    fixture.seed("static", br#"{"token":"stored-value"}"#).await;
+    fixture
+        .seed_with_shape("static", br#"{"token":"stored-value"}"#, None, None)
+        .await;
     fixture
         .seed(
             "github",
