@@ -153,21 +153,22 @@ impl RunService {
             .await?
             .ok_or_else(run_not_found)?;
         // A run mints explicit fleet grants AND non-revoked workspace-connected
-        // non-GitHub integrations (GitHub always requires a repository binding).
+        // unscoped integrations (connectors whose descriptor asks for a scope
+        // always require an explicit grant).
         if purpose == Purpose::Runner
             && !scope
                 .integrations
                 .iter()
                 .any(|name| name.as_str() == request.integration)
         {
-            let workspace_default = request.integration
-                != crate::policy::approved::CREDENTIAL_GITHUB
-                && !scope.revoked.contains(request.integration.as_ref())
+            let workspace_default = !scope.revoked.contains(request.integration.as_ref())
                 && self
                     .broker
                     .connectors()
                     .resolve(&request.integration)
-                    .is_some();
+                    .is_some_and(|connector| {
+                        connector.scope() == afd_credential::secrets::Scope::None
+                    });
             if workspace_default {
                 scope
                     .integrations
@@ -195,7 +196,16 @@ impl RunService {
                     })
                     .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,
             );
-        } else if request.integration == "github" && purpose == Purpose::Runner && scope.tasked {
+        } else if purpose == Purpose::Runner
+            && scope.tasked
+            && self
+                .broker
+                .connectors()
+                .resolve(&request.integration)
+                .is_some_and(|connector| {
+                    connector.scope() == afd_credential::secrets::Scope::Repositories
+                })
+        {
             scope.binding = scope
                 .binding
                 .as_ref()

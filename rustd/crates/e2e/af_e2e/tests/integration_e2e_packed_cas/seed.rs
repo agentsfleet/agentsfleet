@@ -31,10 +31,11 @@ pub(super) async fn seed_s3_custody(scene: &Scenario, admin: &Uuid7) {
         "secret_access_key": SECRET_KEY,
     })
     .to_string();
-    crate::definition_install::seal(
+    crate::definition_install::seal_kind(
         &scene.booted,
         admin,
         CREDENTIAL_NAME,
+        afd_vault::Kind::PlatformKey,
         &pair,
         scene.seeded_at,
     )

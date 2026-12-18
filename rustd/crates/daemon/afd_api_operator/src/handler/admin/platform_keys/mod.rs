@@ -30,6 +30,7 @@ const DETAIL_WORKSPACE_ID: &str = "source_workspace_id must be a canonical UUIDv
 const DETAIL_BASE_URL: &str = "base_url invalid: openai-compatible needs an https SSRF-safe URL; a named provider must omit it";
 const DETAIL_WORKSPACE_UNKNOWN: &str =
     "source_workspace_id does not reference an existing workspace";
+const DETAIL_SOURCE_NOT_SYSTEM_WORKSPACE: &str = "source_workspace_id must be the system workspace";
 const DETAIL_MODEL_UNKNOWN: &str =
     "model is not a priced catalogue row for this provider; add it to /admin/models first";
 
@@ -87,6 +88,12 @@ pub(crate) async fn set<D: OperatorPlane>(
     let provider = request.provider.into_owned();
     let model = request.model.into_owned();
     let workspace = request.source_workspace_id;
+    if services.platform_admin_workspace() != Some(&workspace) {
+        return reject(
+            error_code::INVALID_REQUEST,
+            DETAIL_SOURCE_NOT_SYSTEM_WORKSPACE,
+        );
+    }
     let input = PlatformKeyInput {
         provider: provider.clone(),
         source_workspace_id: workspace.clone(),

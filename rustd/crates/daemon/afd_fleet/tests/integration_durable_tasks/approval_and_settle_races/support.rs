@@ -126,6 +126,7 @@ pub(super) async fn raise_secret_card(case: &Case, name: &str) -> Uuid7 {
                 name,
                 kind: GrantKind::Secret,
                 scope: None,
+                hosts: &[],
                 turn: &case.held.turn_id,
                 call: None,
                 connection_consent: false,

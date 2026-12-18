@@ -106,7 +106,11 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ```text
    signed in as <varies> — <varies>
    ```
-   Verify `agentsfleet whoami` lists the platform scopes and `agentsfleet workspace list --json` shows `WS_ID`; select it with `agentsfleet workspace use "$WS_ID"`.
+   Verify `agentsfleet whoami` lists the platform scopes, then create a dedicated fleetless `system` workspace (never reuse the administrator's personal workspace) and select it with `agentsfleet workspace use "$WS_ID"`:
+   ```bash
+   WS_ID="$(agentsfleet workspace create --name system --json | jq -r '.workspace_id')"
+   agentsfleet workspace use "$WS_ID"
+   ```
 3. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin`: export `op item get agentsfleet-admin --vault "$VAULT" --format json` to a `0600` temp file `<TEMPLATE_FILE>` (from `mktemp`), update the field, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
 4. Set `PLATFORM_ADMIN_WORKSPACE_ID` on Fly via stdin pipe (never argv) and wait for `/readyz` HTTP 200:
    ```bash
@@ -127,7 +131,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ✅ model.platform_models has <varies> currently priced row(s) in env: <ENV>
    ✅ model-catalogue apply complete (env: <ENV>)
    ```
-2. Sync all 18 admin workspace vault bags in one command (connector apps, `smtp-relay`, `memory-openai`, `posthog-analytics`, `approval-signing`, `typesafe`, `cloudflare-r2`, `parallel`, `exa`, `blazeinfer`, `openrouter`, `anthropic`):
+2. Sync all 18 system workspace vault bags in one command (`app-*`, `mail-smtp`, `memory-openai`, `analytics-posthog`, `approval-signing`, `decision-typesafe`, `storage-r2`, `search-parallel`, `search-exa`, `model-blazeinfer`, `model-openrouter`, `model-anthropic`):
    ```bash
    ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
      ./playbooks/lib/platform_secret_sync.sh all
@@ -161,7 +165,7 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ```text
    ✓ Updated variable DEV_RUNNER_READY for agentsfleet/agentsfleet
    ```
-3. Redeploy `dev` so the daemon restarts and loads startup-read vault bags (`github-app`, `posthog-analytics`):
+3. Redeploy `dev` so the daemon restarts and loads startup-read vault bags (`app-github`, `analytics-posthog`):
    ```bash
    gh workflow run deploy-dev.yml
    ```

@@ -167,6 +167,7 @@ async fn integration_jira_inbound_bearer_and_hmac_events() {
         .seal(
             &fixture.admin,
             &Provider::Jira.app_key(),
+            afd_vault::Kind::PlatformKey,
             r#"{"client_id":"jira-cid","client_secret":"jira-platform-oauth-client-secret"}"#,
         )
         .await;
@@ -174,7 +175,8 @@ async fn integration_jira_inbound_bearer_and_hmac_events() {
         .seal(
             &fixture.workspace,
             "jira-webhook-secret",
-            r#"{"secret":"jira-manual-admin-secret"}"#,
+            afd_vault::Kind::WebhookSecret,
+            r#"{"webhook_secret":"jira-manual-admin-secret"}"#,
         )
         .await;
     let cloud = format!("cloud-jira-{}", mint_id());

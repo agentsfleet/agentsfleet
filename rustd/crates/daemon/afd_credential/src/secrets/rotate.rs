@@ -90,7 +90,7 @@ pub async fn rotate_refresh_token(
                 return Ok(None);
             }
             handle.replace_string(FIELD_REFRESH_TOKEN, replacement);
-            SecretBody::from_object(&handle)
+            SecretBody::from_object(&handle, afd_vault::Kind::Connection)
                 .map(Some)
                 .map_err(|_shape| vault_data_invalid())
         })

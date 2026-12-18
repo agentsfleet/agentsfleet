@@ -125,7 +125,7 @@ impl McpServers {
                     &record.endpoint_url,
                     record.auth_kind,
                 )?;
-                self.ensure_secret_exists(&record.workspace_id, &parsed_name)
+                self.ensure_secret_exists(&record.workspace_id, &parsed_name, &record.endpoint_url)
                     .await?;
                 let bytes = self
                     .vault

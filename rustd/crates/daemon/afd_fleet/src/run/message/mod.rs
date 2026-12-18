@@ -156,7 +156,7 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
-        let scrub = Scrub::of(StaticSecrets::of_map(declared.secrets_map()).values())?;
+        let scrub = Scrub::of_values(StaticSecrets::of_map(declared.secrets_map()).values())?;
         Ok(scrub.text(text).into_owned())
     }
 }

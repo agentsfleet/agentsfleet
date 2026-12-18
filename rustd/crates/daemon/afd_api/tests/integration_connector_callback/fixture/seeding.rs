@@ -95,7 +95,8 @@ impl Fixture {
             .create(
                 &self.admin,
                 &SecretName::parse(key).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                &SecretBody::parse(&raw, Kind::PlatformKey)
+                    .expect("the fixture credential is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;

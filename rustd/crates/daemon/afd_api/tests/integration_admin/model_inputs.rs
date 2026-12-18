@@ -97,6 +97,7 @@ async fn admin_router(fixture: &Fixture) -> axum::Router {
         ScopeSet::from_scopes(&Scope::ALL),
     )
     .with_live_api_key(&fixture.token, SUBJECT)
+    .with_platform_admin(fixture.workspace.clone())
     .router();
     let set_default = send(
         &router,

@@ -32,4 +32,10 @@ pub trait OperatorPlane: Shared {
     /// Every workspace's checkpoint key: a rotation writes a new one and
     /// retires what the old one sealed.
     fn checkpoint_keys(&self) -> &afd_fleet::durable_task::storage::CheckpointKeys;
+
+    /// The system workspace holding this deployment's platform secrets and
+    /// platform model keys, or `None` when unset.
+    fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
+        None
+    }
 }

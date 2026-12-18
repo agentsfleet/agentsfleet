@@ -66,6 +66,7 @@ fn a_test_registry_answers_where_the_shipped_one_does_not() {
             token_url: "https://accounts.example.test/oauth/token",
         },
         &["api.acme.example"],
+        super::Scope::None,
     ));
 
     assert!(mintable(&Registry, &json!({"integration": "acme"})).is_none());

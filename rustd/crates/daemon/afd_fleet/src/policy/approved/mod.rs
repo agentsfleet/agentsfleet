@@ -12,12 +12,10 @@ use std::collections::BTreeSet;
 use af_core::id::Uuid7;
 use af_fleet_runtime::config::RepositoryBinding;
 use afd_api_wire::grant::{grant_type, status};
+use afd_credential::secrets::{Connectors, Scope};
 use sqlx::PgConnection;
 
 use crate::error::{Result, query};
-
-/// The integration name a repository-scoped GitHub grant is stored under.
-pub const CREDENTIAL_GITHUB: &str = "github";
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_APPROVED: &str = "approved grants";
@@ -97,25 +95,26 @@ impl Approved {
         Ok(rows.into_iter().collect())
     }
 
-    /// Merges non-revoked workspace connected integrations (excluding GitHub,
-    /// which requires a repository binding scope) and workspace static vault
-    /// secrets into this fleet's approved grant set so workspace setup grants
-    /// access directly without per-fleet approval cards.
+    /// Merges non-revoked workspace connected integrations whose descriptor
+    /// takes [`Scope::None`] and workspace static vault secrets into this
+    /// fleet's approved grant set so workspace setup grants access directly
+    /// without per-fleet approval cards.
     ///
-    /// Preserves any existing fleet grant (including repository-scoped GitHub
-    /// bindings) and honors every explicit per-fleet `revoked` entry.
+    /// Preserves any existing fleet grant (including repository-scoped bindings)
+    /// and honors every explicit per-fleet `revoked` entry.
     #[must_use]
     pub fn with_workspace_defaults(
         mut self,
         revoked: &BTreeSet<String>,
         declared: &afd_credential::secrets::Declared,
+        connectors: &dyn Connectors,
     ) -> Self {
         for mintable in declared.mintable() {
             let name = mintable.name.as_ref();
-            if name != CREDENTIAL_GITHUB
-                && !revoked.contains(name)
-                && !self.holds(name, grant_type::INTEGRATION)
-            {
+            let unscoped = connectors
+                .resolve(&mintable.integration)
+                .is_some_and(|connector| connector.scope() == Scope::None);
+            if unscoped && !revoked.contains(name) && !self.holds(name, grant_type::INTEGRATION) {
                 self.0.push(ApprovedGrant {
                     name: name.to_owned(),
                     grant_type: grant_type::INTEGRATION.to_owned(),
@@ -160,19 +159,32 @@ impl Approved {
             .any(|grant| grant.name == name && grant.grant_type == grant_type)
     }
 
-    /// The repository binding the approved GitHub scope builds, or `None`
-    /// when GitHub is not approved.
+    /// The repository binding from any approved repository-scoped connector
+    /// grant, or `None` when none is approved.
     ///
     /// # Errors
-    /// A stored scope the parser refuses. The request parsed it before a
-    /// person approved it, so this is a row nothing in this daemon writes, and
-    /// it fails the run until a person asks for the access again.
+    /// A stored scope the parser refuses fails the run until asked again.
     pub fn repository_binding(&self) -> Result<Option<RepositoryBinding>> {
+        self.repository_binding_with(&afd_credential::secrets::Registry::SHIPPED)
+    }
+
+    /// As [`Self::repository_binding`], asking `connectors` which integration
+    /// rows take [`Scope::Repositories`].
+    ///
+    /// # Errors
+    /// As [`Self::repository_binding`].
+    pub fn repository_binding_with(
+        &self,
+        connectors: &dyn Connectors,
+    ) -> Result<Option<RepositoryBinding>> {
         Ok(self
             .0
             .iter()
             .find(|grant| {
-                grant.name == CREDENTIAL_GITHUB && grant.grant_type == grant_type::INTEGRATION
+                grant.grant_type == grant_type::INTEGRATION
+                    && connectors
+                        .resolve(&grant.name)
+                        .is_some_and(|connector| connector.scope() == Scope::Repositories)
             })
             .and_then(|grant| grant.scope.as_deref())
             .map(RepositoryBinding::parse)

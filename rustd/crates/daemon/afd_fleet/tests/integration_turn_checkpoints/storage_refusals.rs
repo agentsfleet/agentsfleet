@@ -9,7 +9,7 @@ use super::{
 };
 use af_core::{error_code, test_util::trace::Capture};
 use afd_fleet::durable_task::storage::{CheckpointStorageConfig, R2CheckpointStore};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::{Value, json, value::RawValue};
 
 /// The event an existing bag that cannot be used is reported under.
@@ -23,7 +23,7 @@ async fn store(case: &Case, server: &Server, bag: Option<Value>) -> Checked<R2Ch
             .create(
                 &case.acquired.workspace_id,
                 &SecretName::parse("checkpoint-test")?,
-                &SecretBody::parse(&RawValue::from_string(bag.to_string())?)?,
+                &SecretBody::parse(&RawValue::from_string(bag.to_string())?, Kind::PlatformKey)?,
                 af_core::clock::now(),
             )
             .await?;

@@ -60,12 +60,21 @@ fn a_wider_request_is_not_covered() {
 
 #[test]
 fn a_secret_host_must_name_a_reachable_host() {
-    for stored in [
-        json!({"token": "t"}),
-        json!({"token": "t", "host": "api.sentry.io"}),
-        json!({"token": "t", "host": "https://API.Sentry.io:443/api"}),
+    for (stored, expected) in [
+        (
+            json!({"token": "t", "host": "api.sentry.io"}),
+            "api.sentry.io",
+        ),
+        (
+            json!({"token": "t", "host": "https://API.Sentry.io:443/api"}),
+            "api.sentry.io",
+        ),
     ] {
-        assert!(readable_host(&stored).is_ok(), "{stored}");
+        assert_eq!(
+            readable_host(&stored).ok().as_deref(),
+            Some(expected),
+            "{stored}"
+        );
     }
     for stored in [
         json!({"token": "t", "host": 443}),
@@ -79,4 +88,48 @@ fn a_secret_host_must_name_a_reachable_host() {
             "{stored}"
         );
     }
+}
+
+#[test]
+fn should_refuse_access_to_secret_without_host() {
+    let refused =
+        readable_host(&json!({"token": "t"})).expect_err("a host-less secret cannot be asked for");
+    assert_eq!(refused.code(), af_core::error_code::INVALID_REQUEST);
+    assert!(
+        refused.detail().contains("agentsfleet secrets update"),
+        "{}",
+        refused.detail()
+    );
+}
+
+#[test]
+fn a_scope_is_taken_only_where_the_row_says_so() {
+    use afd_credential::secrets::{Connector as _, Connectors as _, Exchange, Registry, Scope};
+
+    assert_eq!(
+        Registry::SHIPPED.resolve("github").map(|c| c.scope()),
+        Some(Scope::Repositories)
+    );
+    assert_eq!(
+        Registry::SHIPPED.resolve("linear").map(|c| c.scope()),
+        Some(Scope::None)
+    );
+
+    #[derive(Debug)]
+    struct CustomScoped;
+    impl afd_credential::secrets::Connector for CustomScoped {
+        fn name(&self) -> &str {
+            "forge"
+        }
+        fn exchange(&self) -> Exchange {
+            Exchange::GithubApp
+        }
+        fn allowed_hosts(&self) -> &[&'static str] {
+            &["api.forge.example"]
+        }
+        fn scope(&self) -> Scope {
+            Scope::Repositories
+        }
+    }
+    assert_eq!(CustomScoped.scope(), Scope::Repositories);
 }

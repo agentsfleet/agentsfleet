@@ -77,6 +77,7 @@ fn inspect_one(
 ) -> CredentialInspection {
     let Generation {
         name,
+        kind: _,
         plaintext,
         generation: resolution_version,
     } = opened;

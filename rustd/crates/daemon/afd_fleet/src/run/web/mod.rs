@@ -39,13 +39,22 @@ pub enum VendorName {
 }
 
 impl VendorName {
-    /// The platform vault name, ledger key, and safe telemetry label.
+    /// Every search vendor known to this daemon.
+    pub const ALL: &'static [Self] = &[Self::Parallel, Self::Exa];
+
+    /// The ledger key and safe telemetry label (`parallel`, `exa`).
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Parallel => "parallel",
             Self::Exa => "exa",
         }
+    }
+
+    /// The system-workspace platform vault bag name (`search-parallel`, `search-exa`).
+    #[must_use]
+    pub fn vault_name(self) -> String {
+        afd_vault::platform::search_key(self.name())
     }
 }
 

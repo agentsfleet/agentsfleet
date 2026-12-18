@@ -21,12 +21,18 @@ const FLEET_RUNNERS = "/v1/admin/runners";
 const RUNNER_TIER = "firecracker";
 const MODELS = "/v1/admin/models";
 const PLATFORM_KEYS = "/v1/admin/platform-keys";
-// Each connector app's bag and its fields, read from one development vault.
-const CONNECTOR_APPS: Readonly<Record<string, readonly string[]>> = {
-  "github-app": ["app_id", "app_slug", "client_id", "client_secret", "private_key_pem", "webhook_secret"],
-  "linear-app": ["client_id", "client_secret"],
-  "slack-app": ["client_id", "client_secret", "signing_secret"],
-};
+const SYSTEM_WORKSPACE_NAME = "system";
+// Each connector app's vault bag, its 1Password item, env prefix, and fields.
+const CONNECTOR_APPS: readonly {
+  readonly bag: string;
+  readonly item: string;
+  readonly envPrefix: string;
+  readonly fields: readonly string[];
+}[] = [
+  { bag: "app-github", item: "github-app", envPrefix: "LOCAL_GITHUB_", fields: ["app_id", "app_slug", "client_id", "client_secret", "private_key_pem", "webhook_secret"] },
+  { bag: "app-linear", item: "linear-app", envPrefix: "LOCAL_LINEAR_", fields: ["client_id", "client_secret"] },
+  { bag: "app-slack", item: "slack-app", envPrefix: "LOCAL_SLACK_", fields: ["client_id", "client_secret", "signing_secret"] },
+];
 const SIGNING_SECRET = "approval-signing";
 const SIGNING_BYTES = 32;
 const registrationSchema = z.object({ runner_id: z.uuidv7(), runner_token: z.string().startsWith("agt_r") });
@@ -81,10 +87,8 @@ export async function platformSession() {
     const request = api(base, sessionJwt);
     try {
       const { keys } = await request<{ keys: PlatformKey[] }>(HTTP_METHOD.get, PLATFORM_KEYS);
-      const workspaceId = await workspace(request);
-      if (workspaceId !== delivery.workspace_id)
-        throw new LocalBootstrapError("platform fixture session belongs to a different workspace");
-      return { base, namespace, request, sessionId, workspaceId, keys };
+      const workspaceId = await systemWorkspace(request, delivery.workspace_id, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
+      return { base, namespace, request, sessionId, primaryWorkspaceId: delivery.workspace_id, workspaceId, keys };
     } catch (error) {
       await revokeSession(sessionId);
       // Clerk's dev webhook can race the local replay and replace the fixture's
@@ -95,11 +99,21 @@ export async function platformSession() {
   }
 }
 
-async function workspace(request: Request): Promise<string> {
-  const result = await request<{ items: { id: string; role: string }[] }>(HTTP_METHOD.get, "/v1/tenants/me/workspaces");
+/** Finds or creates a dedicated fleetless `system` workspace separate from the user's primary workspace. */
+export async function systemWorkspace(request: Request, primaryId: string, configuredId?: string): Promise<string> {
+  const result = await request<{ items: { id: string; name?: string; role: string }[] }>(HTTP_METHOD.get, "/v1/tenants/me/workspaces");
   const owned = result.items.filter((row) => row.role === "owner");
-  if (owned.length !== 1) throw new LocalBootstrapError("local platform fixture must own exactly one workspace");
-  return z.uuidv7().parse(owned[0]?.id);
+  if (!owned.some((row) => row.id === primaryId))
+    throw new LocalBootstrapError("platform fixture session belongs to a different workspace");
+  if (configuredId) {
+    const match = owned.find((row) => row.id === configuredId);
+    if (!match) throw new LocalBootstrapError("configured system workspace is not owned by the platform fixture");
+    return z.uuidv7().parse(match.id);
+  }
+  const existing = owned.find((row) => row.id !== primaryId && row.name === SYSTEM_WORKSPACE_NAME);
+  if (existing) return z.uuidv7().parse(existing.id);
+  const created = await request<{ workspace_id: string }>(HTTP_METHOD.post, "/v1/workspaces", { name: SYSTEM_WORKSPACE_NAME });
+  return z.uuidv7().parse(created.workspace_id);
 }
 
 async function catalogueModel(request: Request, provider: string, model: string): Promise<string | undefined> {
@@ -129,7 +143,7 @@ export async function configureModel(request: Request, workspaceId: string, keys
     const { provider, model_name, prices, inference, ...metadata } = row;
     await request(HTTP_METHOD.post, MODELS, { provider, model_id: model_name, metadata, prices, inference });
   }
-  await saveSecret(request, workspaceId, PROVIDER, { provider: PROVIDER, api_key: key, model: MODEL });
+  await saveSecret(request, workspaceId, `model-${PROVIDER}`, "provider_key", { provider: PROVIDER, api_key: key, model: MODEL });
   await request("PUT", PLATFORM_KEYS, { provider: PROVIDER, source_workspace_id: workspaceId, model: MODEL });
 }
 
@@ -146,27 +160,28 @@ export async function configureDecisions(request: Request, workspaceId: string, 
     // The created model's fields are flattened into the reply (AdminModelCreated).
     ?? z.object({ id: z.string() }).parse(await request<unknown>(HTTP_METHOD.post, MODELS, decisionModel())).id;
   if (!configuredWorkspace || configuredWorkspace === workspaceId)
-    await saveSecret(request, workspaceId, DECISION_PROVIDER, { api_key: key });
+    await saveSecret(request, workspaceId, `decision-${DECISION_PROVIDER}`, "platform_key", { api_key: key });
   return id;
 }
 
 /** Runs only on a fresh acceptance database, so later runs never touch 1Password. */
 export async function configureConnector(request: Request, workspaceId: string, op: Op = runOp): Promise<void> {
   let vault: string | undefined;
-  for (const [bag, fields] of Object.entries(CONNECTOR_APPS)) {
-    const given = givenFields(bag, fields);
-    if (given) { await saveSecret(request, workspaceId, bag, given); continue; }
-    vault ??= process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT || await connectorVault(op);
-    const data: Record<string, string> = {};
-    for (const field of fields) data[field] = await op(["read", "--no-newline", `op://${vault}/${bag}/${field}`]);
-    if (!Object.values(data).every(Boolean)) throw new LocalBootstrapError(`development ${bag} fields are required for initial connector setup`);
-    await saveSecret(request, workspaceId, bag, data);
+  for (const { bag, item, envPrefix, fields } of CONNECTOR_APPS) {
+    const given = givenFields(envPrefix, fields);
+    if (given) { await saveSecret(request, workspaceId, bag, "platform_key", given); continue; }
+    await saveSecret(request, workspaceId, bag, "platform_key", async () => {
+      vault ??= process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT || await connectorVault(op);
+      const data: Record<string, string> = {};
+      for (const field of fields) data[field] = await op(["read", "--no-newline", `op://${vault}/${item}/${field}`]);
+      if (!Object.values(data).every(Boolean)) throw new LocalBootstrapError(`development ${item} fields are required for initial connector setup`);
+      return data;
+    });
   }
 }
 
 /** A caller that resolved every field (a burst machine) passes them in as LOCAL_<APP>_<FIELD>. */
-function givenFields(bag: string, fields: readonly string[]): Record<string, string> | undefined {
-  const prefix = `LOCAL_${bag.split("-")[0]?.toUpperCase()}_`;
+function givenFields(prefix: string, fields: readonly string[]): Record<string, string> | undefined {
   const given: Record<string, string> = Object.fromEntries(fields.map(field => [field, process.env[`${prefix}${field.toUpperCase()}`] ?? ""]));
   return Object.values(given).every(Boolean) ? given : undefined;
 }
@@ -184,7 +199,7 @@ async function connectorVault(op: Op): Promise<string> {
 /** Only the dedicated local fixture may gain a signing bag; retries keep its key. */
 export async function configureSigning(request: Request, workspaceId: string, configuredWorkspace?: string): Promise<void> {
   if (configuredWorkspace && configuredWorkspace !== workspaceId) return;
-  await saveSecret(request, workspaceId, SIGNING_SECRET, {webhook_secret: randomBytes(SIGNING_BYTES).toString("hex")});
+  await saveSecret(request, workspaceId, SIGNING_SECRET, "platform_key", {webhook_secret: randomBytes(SIGNING_BYTES).toString("hex")});
 }
 
 async function requireFreshHost(request: Request, host: string): Promise<void> {
@@ -250,24 +265,26 @@ export async function bootstrap(): Promise<void> {
   const { revokeSession } = await clerkAdmin();
   const { base, namespace, request, sessionId, workspaceId, keys } = await platformSession();
   try {
+    const configured = process.env.PLATFORM_ADMIN_WORKSPACE_ID;
+    if (!configured) {
+      await persistWorkspace(envFile, workspaceId);
+      console.log("Dedicated system workspace created; restart daemon before seeding platform keys.");
+      return;
+    }
     if (process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT) {
       const state = z.string().min(1).parse(process.env.LOCAL_ACCEPTANCE_STATE);
-      const storage = await configureCiCheckpoints(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID,
+      const storage = await configureCiCheckpoints(request, workspaceId, configured,
         runOp, process.env.ACCEPTANCE_CI_CHECKPOINT_VAULT);
       await writeFile(join(state, "ci-checkpoints.toml"), checkpointToml(storage), {mode: 0o600});
     }
-    await configureWebVendors(request, workspaceId, runOp, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
+    await configureWebVendors(request, workspaceId, runOp, configured);
     await configureModel(request, workspaceId, keys);
-    const decision = await configureDecisions(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
-    await configureSigning(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
-    if (process.env.PLATFORM_ADMIN_WORKSPACE_ID) {
-      const entries = await request<{ configured: boolean }[]>(HTTP_METHOD.get, `/v1/workspaces/${workspaceId}/connectors`);
-      if (!entries.some(entry => entry.configured))
-        throw new LocalBootstrapError("configured platform credential workspace has no ready connector; repair its provider bags before acceptance");
-    } else {
-      await configureConnector(request, workspaceId);
-      await persistWorkspace(envFile, workspaceId);
-    }
+    const decision = await configureDecisions(request, workspaceId, configured);
+    await configureSigning(request, workspaceId, configured);
+    await configureConnector(request, workspaceId);
+    const entries = await request<{ configured: boolean }[]>(HTTP_METHOD.get, `/v1/workspaces/${workspaceId}/connectors`);
+    if (!entries.some(entry => entry.configured))
+      throw new LocalBootstrapError("configured platform credential workspace has no ready connector; repair its provider bags before acceptance");
     await enroll(request, base, namespace, record, decision);
     console.log("Local platform model, decision model, web vendors, connector, and runner configuration ready.");
   } finally {

@@ -110,23 +110,30 @@ if [ -n "${FAIL_BAG:-}" ] && [ "$bag_name" = "$FAIL_BAG" ]; then
   exit 22
 fi
 
-# The exact keys each bag must carry; one check below applies the list.
+# The exact keys and kind each bag must carry; one check below applies the list.
+expected_kind="platform_key"
+expected_provider=""
 case "$bag_name" in
-  github-app) expected='["app_id","app_slug","client_id","client_secret","private_key_pem","webhook_secret"]' ;;
-  slack-app | linear-app) expected='["client_id","client_secret","signing_secret"]' ;;
-  smtp-relay) expected='["from_address","host","password","port","username"]' ;;
-  zoho-app | jira-app | notion-mcp-app | sentry-mcp-app) expected='["client_id","client_secret"]' ;;
+  app-github) expected='["app_id","app_slug","client_id","client_secret","private_key_pem","webhook_secret"]' ;;
+  app-slack | app-linear) expected='["client_id","client_secret","signing_secret"]' ;;
+  mail-smtp) expected='["from_address","host","password","port","username"]' ;;
+  app-zoho | app-jira | app-notion-mcp | app-sentry-mcp) expected='["client_id","client_secret"]' ;;
   approval-signing) expected='["webhook_secret"]' ;;
-  typesafe | parallel | exa | memory-openai | posthog-analytics) expected='["api_key"]' ;;
-  blazeinfer | openrouter | anthropic) expected='["api_key","provider"]' ;;
-  cloudflare-r2) expected='["access_key_id","secret_access_key"]' ;;
+  decision-typesafe | search-parallel | search-exa | memory-openai | analytics-posthog) expected='["api_key"]' ;;
+  model-blazeinfer | model-openrouter | model-anthropic)
+    expected='["api_key","provider"]'
+    expected_kind="provider_key"
+    expected_provider="${bag_name#model-}"
+    ;;
+  storage-r2) expected='["access_key_id","secret_access_key"]' ;;
   *) expected="" ;;
 esac
 if [ -n "$expected" ]; then
-  jq -e --arg bag "$bag_name" --argjson expected "$expected" '
+  jq -e --arg bag "$bag_name" --arg method "$method" --arg kind "$expected_kind" --arg prov "$expected_provider" --argjson expected "$expected" '
     (.name == $bag or .data != null)
+    and ($method != "POST" or .kind == $kind)
     and ((.data // {}) | keys == $expected)
-    and ((.data // {}) as $data | ($data | has("provider") | not) or $data.provider == $bag)
+    and ((.data // {}) as $data | ($data | has("provider") | not) or $data.provider == $prov)
   ' "$payload" >/dev/null
 fi
 
@@ -157,7 +164,7 @@ test_requires_explicit_write_approval() {
   local output status=0
   output="$(
     env PATH="$stub_dir:$PATH" ENV=dev ALLOW_VAULT_READS=1 \
-      bash "$script_under_test" github-app 2>&1
+      bash "$script_under_test" app-github 2>&1
   )" || status=$?
 
   if [ "$status" -ne 1 ] || [[ "$output" != *"write approval required"* ]]; then
@@ -171,7 +178,7 @@ test_creates_complete_github_bag_without_leaking() {
   local name="creates complete GitHub bag without leaking"
   : >"$work_dir/calls"
   local output status=0
-  output="$(run_sync github-app 0)" || status=$?
+  output="$(run_sync app-github 0)" || status=$?
 
   if [ "$status" -ne 0 ]; then
     bad "$name" "$output"
@@ -190,12 +197,12 @@ test_replaces_existing_bag_in_one_put() {
   local name="replaces existing bag in one PUT"
   : >"$work_dir/calls"
   local output status=0
-  output="$(run_sync github-app 1)" || status=$?
+  output="$(run_sync app-github 1)" || status=$?
 
   if [ "$status" -ne 0 ]; then
     bad "$name" "$output"
   elif ! grep -Fq \
-    'PUT|https://api-dev.agentsfleet.net/v1/workspaces/0190f5a2-4b2d-7c11-8d5e-2a5f31d98210/secrets/github-app' \
+    'PUT|https://api-dev.agentsfleet.net/v1/workspaces/0190f5a2-4b2d-7c11-8d5e-2a5f31d98210/secrets/app-github' \
     "$work_dir/calls"; then
     bad "$name" "replacement did not use the item route"
   else
@@ -206,7 +213,7 @@ test_replaces_existing_bag_in_one_put() {
 test_maps_every_provider_field_name() {
   local name="maps every provider field name"
   local secret_name output status
-  local -a secret_names=(slack-app zoho-app jira-app linear-app notion-mcp-app sentry-mcp-app memory-openai posthog-analytics approval-signing typesafe cloudflare-r2 parallel exa blazeinfer openrouter anthropic)
+  local -a secret_names=(app-slack app-zoho app-jira app-linear app-notion-mcp app-sentry-mcp memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
   for secret_name in "${secret_names[@]}"; do
     : >"$work_dir/calls"
     status=0
@@ -220,10 +227,10 @@ test_maps_every_provider_field_name() {
 }
 
 test_secret_sync_maps_smtp_relay() {
-  local name="maps exactly the five smtp-relay fields"
+  local name="maps exactly the five mail-smtp fields"
   local output status=0
   : >"$work_dir/calls"
-  output="$(run_sync smtp-relay 0)" || status=$?
+  output="$(run_sync mail-smtp 0)" || status=$?
   if [ "$status" -ne 0 ]; then
     bad "$name" "$output"
   elif [[ "$output" == *provider-secret-sentinel* ]]; then
@@ -237,10 +244,11 @@ test_rejects_invalid_inputs_before_writes() {
   local name="rejects invalid inputs before writes"
   local arguments case_entry expected output status
   local -a cases=(
-    'github-app|OP_API_KEY=bad|api-key is missing or malformed'
-    'github-app|OP_WORKSPACE_ID=bad|is not UUIDv7'
-    'slack-app|EMPTY_REF_MATCH=client_secret|empty 1Password field'
+    'app-github|OP_API_KEY=bad|api-key is missing or malformed'
+    'app-github|OP_WORKSPACE_ID=bad|is not UUIDv7'
+    'app-slack|EMPTY_REF_MATCH=client_secret|empty 1Password field'
     'unknown||unsupported platform secret'
+    'github-app||unsupported platform secret'
   )
   for case_entry in "${cases[@]}"; do
     arguments="${case_entry#*|}"
@@ -261,45 +269,25 @@ test_rejects_invalid_inputs_before_writes() {
 }
 
 test_rejects_invalid_environment() {
-  local name="rejects invalid environment"
-  local output status=0
-  output="$(
-    env \
-      PATH="$stub_dir:$PATH" \
-      ENV=staging \
-      ALLOW_VAULT_READS=1 \
-      ALLOW_PLATFORM_SECRET_WRITES=1 \
-      bash "$script_under_test" github-app 2>&1
-  )" || status=$?
-  if [ "$status" -ne 2 ] || [[ "$output" != *"ENV must be dev or prod"* ]]; then
-    bad "$name" "$output"
-  else
-    ok "$name"
-  fi
+  local name="rejects invalid environment" output status=0
+  output="$(env PATH="$stub_dir:$PATH" ENV=staging ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 bash "$script_under_test" app-github 2>&1)" || status=$?
+  if [ "$status" -ne 2 ] || [[ "$output" != *"ENV must be dev or prod"* ]]; then bad "$name" "$output"; else ok "$name"; fi
 }
 
 test_rejects_failed_or_mismatched_api_responses() {
-  local name="rejects failed or mismatched API responses"
-  local output status=0
-  output="$(run_sync github-app 0 CURL_FAIL=1)" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "a failed list request passed"
-    return
-  fi
+  local name="rejects failed or mismatched API responses" output status=0
+  output="$(run_sync app-github 0 CURL_FAIL=1)" || status=$?
+  if [ "$status" -eq 0 ]; then bad "$name" "a failed list request passed"; return; fi
   status=0
-  output="$(run_sync github-app 0 RESPONSE_NAME=wrong)" || status=$?
-  if [ "$status" -eq 0 ]; then
-    bad "$name" "a mismatched write response passed"
-  else
-    ok "$name"
-  fi
+  output="$(run_sync app-github 0 RESPONSE_NAME=wrong)" || status=$?
+  if [ "$status" -eq 0 ]; then bad "$name" "a mismatched write response passed"; else ok "$name"; fi
 }
 
 test_ignores_ambient_api_endpoint_override() {
   local name="ignores ambient API endpoint override"
   local output status=0
   : >"$work_dir/calls"
-  output="$(run_sync github-app 0 API_BASE=https://attacker.example)" || status=$?
+  output="$(run_sync app-github 0 API_BASE=https://attacker.example)" || status=$?
   if [ "$status" -ne 0 ]; then
     bad "$name" "$output"
   elif grep -Eq attacker.example "$work_dir/calls"; then
@@ -317,16 +305,16 @@ test_all_target_syncs_every_bag_and_fails_closed() {
   : >"$synced_log"
   output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log")" || status=$?
   local expected_bags=(
-    github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app
-    smtp-relay memory-openai posthog-analytics approval-signing typesafe
-    cloudflare-r2 parallel exa blazeinfer openrouter anthropic
+    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp
+    mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe
+    storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic
   )
   if [ "$status" -ne 0 ]; then bad "$name" "all target failed unexpectedly: $output"; return; fi
   for bag in "${expected_bags[@]}"; do
     if ! grep -qx "$bag" "$synced_log"; then bad "$name" "all target skipped bag $bag"; return; fi
   done
   status=0
-  output="$(run_sync all 0 EXPECTED_NAME="" FAIL_BAG="posthog-analytics")" || status=$?
+  output="$(run_sync all 0 EXPECTED_NAME="" FAIL_BAG="analytics-posthog")" || status=$?
   if [ "$status" -eq 0 ]; then bad "$name" "all target did not fail closed when a bag write failed"
   else ok "$name"; fi
 }

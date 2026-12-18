@@ -364,8 +364,11 @@ dependencies = [
  "af_crypto",
  "af_wire",
  "aho-corasick",
+ "base64 0.23.1",
+ "http",
  "serde_json",
  "thiserror 2.0.21",
+ "url",
  "zeroize",
 ]
 
@@ -636,6 +639,7 @@ version = "0.160.0"
 dependencies = [
  "af_core",
  "af_crypto",
+ "af_egress",
  "af_fleet_runtime",
  "af_observability",
  "af_validate",
@@ -805,6 +809,7 @@ dependencies = [
  "af_fleet_runtime",
  "af_observability",
  "af_providers",
+ "af_secrets",
  "af_validate",
  "af_webhook",
  "af_wire",
@@ -1328,6 +1333,8 @@ version = "0.160.0"
 dependencies = [
  "af_core",
  "af_crypto",
+ "af_secrets",
+ "af_validate",
  "afd_db",
  "afd_turns",
  "garde",

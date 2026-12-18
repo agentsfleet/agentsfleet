@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one Slack app per environment and stores it as the `slack-app` bag.
+Creates one Slack app per environment and stores it as the `app-slack` bag (`kind: platform_key`).
 Distribute production only after development acceptance passes.
 Indy owns Slack settings and 1Password; the agent syncs and verifies.
 
@@ -60,7 +60,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 3. Indy waits until **Event Subscriptions** shows **Verified**; Slack checks the URL against the live handler.
 4. For production only, Indy completes [Slack app distribution](https://docs.slack.dev/app-management/distribution/).
 5. Indy stores the `slack-app` fields: `client_id`, `client_secret`, `signing_secret`.
-6. The agent syncs `slack-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag).
+6. The agent syncs `app-slack` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag).
    `agentsfleetd` reads this bag per request, so no restart is needed.
 
 Slack's flow is described in [Installing with Open Authorization (OAuth)](https://docs.slack.dev/authentication/installing-with-oauth/).

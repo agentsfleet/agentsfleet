@@ -128,7 +128,7 @@ fn webhook(source: &str, verifier: Option<raw::Verifier>) -> raw::Trigger {
         source: Some(source.to_owned()),
         events: Some(vec!["push".to_owned()]),
         repositories: Some(vec!["agentsfleet/agentsfleet".to_owned()]),
-        credential_name: Some("github_app".to_owned()),
+        credential_name: Some("github-webhook".to_owned()),
         verifier,
     }
 }

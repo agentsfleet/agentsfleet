@@ -64,7 +64,7 @@ fn the_vault_key_is_the_source_when_the_row_names_none() {
 #[test]
 fn a_rows_secret_name_is_the_vault_key() {
     let named = StoredTrigger {
-        secret_name: Some("sentry_hook".to_owned()),
+        secret_name: Some("sentry-hook".to_owned()),
         verifier_scheme: Some("body-hex-sha256".to_owned()),
         verifier_header: Some("Sentry-Hook-Signature".to_owned()),
         ..row("sentry")
@@ -73,7 +73,7 @@ fn a_rows_secret_name_is_the_vault_key() {
     let binding = binding_of(&named);
 
     assert_eq!(binding.source(), "sentry", "the provider is unchanged");
-    assert_eq!(binding.credential_name(), "sentry_hook");
+    assert_eq!(binding.credential_name(), "sentry-hook");
     assert_eq!(binding.family(), af_webhook::Family::BodyHexSha256);
     assert_eq!(
         binding.signature_header(),
@@ -86,7 +86,7 @@ fn a_rows_secret_name_is_the_vault_key() {
 #[test]
 fn a_custom_source_resolves_to_its_declared_recipe() {
     let zendesk = StoredTrigger {
-        secret_name: Some("zendesk_svix".to_owned()),
+        secret_name: Some("zendesk-svix".to_owned()),
         verifier_scheme: Some("svix-v1".to_owned()),
         ..row("zendesk")
     };

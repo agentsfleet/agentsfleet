@@ -44,7 +44,11 @@ pub const SECRET_REFERENCED_BY_MODEL_ENTRIES: ErrorCode = ErrorCode::declare("UZ
 pub const SECRET_NAME_TAKEN: ErrorCode = ErrorCode::declare("UZ-VAULT-005");
 
 /// The name is one the daemon alone writes, such as a workspace's checkpoint key.
+/// The secret name is reserved by the platform (`encryption-checkpoint`, or a connector grant key).
 pub const SECRET_NAME_RESERVED: ErrorCode = ErrorCode::declare("UZ-VAULT-006");
+
+/// Another sign-in or connected app already holds this canonical host in the workspace (409).
+pub const SECRET_HOST_TAKEN: ErrorCode = ErrorCode::declare("UZ-VAULT-007");
 
 /// The path named a fleet this daemon has no row for.
 ///
@@ -220,3 +224,7 @@ pub const STARTUP_ENV_CHECK: ErrorCode = ErrorCode::declare("UZ-STARTUP-001");
 /// started, and an orchestrator restarting it is the right response where a
 /// client backing off is the right response to the other.
 pub const STARTUP_DB_CONNECT: ErrorCode = ErrorCode::declare("UZ-STARTUP-003");
+
+/// The workspace named by `PLATFORM_ADMIN_WORKSPACE_ID` holds a fleet, or an
+/// active platform default sources from another workspace.
+pub const STARTUP_SYSTEM_WORKSPACE: ErrorCode = ErrorCode::declare("UZ-STARTUP-006");

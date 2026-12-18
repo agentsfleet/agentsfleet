@@ -35,7 +35,7 @@ use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{ModelSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -350,7 +350,8 @@ impl Fixture {
             .create(
                 &self.workspace,
                 &SecretName::parse(CREDENTIAL).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                &SecretBody::parse(&raw, Kind::ProviderKey)
+                    .expect("the fixture credential is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await

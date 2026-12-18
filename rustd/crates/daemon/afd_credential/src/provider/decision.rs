@@ -48,9 +48,10 @@ impl Providers {
         admin: &Uuid7,
         api: DecisionApi,
     ) -> Result<SecretString> {
+        let bag_name = bag(api);
         let read = self
             .vault()
-            .bag::<DecisionKey>(Some(admin), bag(api))
+            .bag::<DecisionKey>(Some(admin), &bag_name)
             .await?;
         read.map(|key| key.0).map_err(|fault| refused(api, fault))
     }
@@ -66,9 +67,10 @@ impl Providers {
         admin: &Uuid7,
         api: DecisionApi,
     ) -> Result<SecretString> {
+        let bag_name = bag(api);
         let read = self
             .vault()
-            .bag_on::<DecisionKey>(connection, admin, bag(api))
+            .bag_on::<DecisionKey>(connection, admin, &bag_name)
             .await?;
         read.map(|key| key.0).map_err(|fault| refused(api, fault))
     }
@@ -93,15 +95,21 @@ fn refused(api: DecisionApi, fault: BagFault) -> crate::Error {
 /// Names the bag and the fault, never a value.
 fn warn(api: DecisionApi, fault: BagFault) {
     let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    fault.warn("decision_credential_unusable", bag(api), error_code);
+    let bag_name = bag(api);
+    fault.warn("decision_credential_unusable", &bag_name, error_code);
 }
 
-/// Fixed bag names are independent of tenant model names and endpoint text.
-const fn bag(api: DecisionApi) -> &'static str {
-    match api {
+/// Every decision-provider identifier known to the daemon, for closed-list checks.
+pub const DECISION_API_IDS: &[&str] = &["typesafe", "openai", "perplexity", "cloudflare"];
+
+/// Fixed bag names derived from the shared `decision-` prefix.
+#[must_use]
+pub(super) fn bag(api: DecisionApi) -> String {
+    let vendor = match api {
         DecisionApi::Typesafe => "typesafe",
         DecisionApi::Openai => "openai",
         DecisionApi::Perplexity => "perplexity",
         DecisionApi::Cloudflare => "cloudflare",
-    }
+    };
+    afd_vault::platform::decision_key(vendor)
 }

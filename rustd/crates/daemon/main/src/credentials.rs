@@ -7,8 +7,8 @@
 //!
 //! # Platform credentials are vault ROWS, not environment knobs
 //!
-//! Each connector's platform credential is one row in the admin workspace —
-//! `github-app`, `zoho-app`, and so on — so adding a connector adds a row an
+//! Each connector's platform credential is one row in the system workspace —
+//! `app-github`, `app-zoho`, and so on — so adding a connector adds a row an
 //! operator writes through the product, never a deployment variable, a schema
 //! change, or an edit here. The one knob is WHICH workspace holds them.
 //!

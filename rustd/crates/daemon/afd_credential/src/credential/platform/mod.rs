@@ -127,14 +127,6 @@ impl Platform {
     }
 }
 
-/// The vault key one connector's platform credential is held under.
-///
-/// `github-app`, `zoho-app`, and so on — the connector's own declared name plus
-/// a fixed stem, which is the reason adding a connector adds a vault ROW
-/// rather than an environment knob. Two deployments
-/// of this product hold different apps; neither holds a different config shape.
-const APP_KEY_STEM: &str = "-app";
-
 /// A GitHub App as its vault row states it.
 ///
 /// The id is read as a STRING because that is what the connect callback wrote,
@@ -174,7 +166,7 @@ impl Platform {
         let mut platform = Self::empty();
         for declared in Registry.declared() {
             let name = declared.name();
-            let key = format!("{name}{APP_KEY_STEM}");
+            let key = afd_vault::platform::app_key(name);
             match declared.exchange() {
                 Exchange::GithubApp => {
                     if let Some(GithubRow(app)) = read(vault, admin_workspace, &key).await {

@@ -25,7 +25,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_vault::Kind;
+use afd_vault::{Kind, WIRE_KIND_UNPLACEABLE};
 
 use crate::support::Lane;
 
@@ -36,8 +36,8 @@ const PROVIDER_KEY: &str = r#"{"provider":"anthropic","api_key":"sk-live"}"#;
 const CUSTOM_ENDPOINT: &str =
     r#"{"provider":"openai-compatible","base_url":"https://gw.example.com/v1","api_key":"sk"}"#;
 
-/// A credential holding no key at all.
-const KEYLESS: &str = r#"{"note":"not a provider credential"}"#;
+/// A custom sign-in holding no `api_key`.
+const KEYLESS: &str = r#"{"token":"tok-live"}"#;
 
 /// Each named credential comes back with the projection the write path stored,
 /// and `has_key` reports key PRESENCE without the key.
@@ -48,9 +48,11 @@ const KEYLESS: &str = r#"{"note":"not a provider credential"}"#;
 #[tokio::test]
 async fn should_describe_each_named_credential_from_its_projection() {
     let lane = Lane::create().await;
-    lane.store("anthropic-key", PROVIDER_KEY).await;
-    lane.store("gateway", CUSTOM_ENDPOINT).await;
-    lane.store("a-note", KEYLESS).await;
+    lane.store("anthropic-key", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
+    lane.store("gateway", Kind::CustomEndpoint, CUSTOM_ENDPOINT)
+        .await;
+    lane.store("a-note", Kind::CustomSecret, KEYLESS).await;
 
     let described = lane
         .keyless_directory()
@@ -63,12 +65,12 @@ async fn should_describe_each_named_credential_from_its_projection() {
     let key = described
         .get("anthropic-key")
         .expect("the provider key is described");
-    assert_eq!(key.kind(), Kind::ProviderKey);
+    assert_eq!(key.kind(), Some(Kind::ProviderKey));
     assert_eq!(key.provider(), Some("anthropic"));
     assert!(key.has_key, "a provider key holds one");
 
     let gateway = described.get("gateway").expect("the endpoint is described");
-    assert_eq!(gateway.kind(), Kind::CustomEndpoint);
+    assert_eq!(gateway.kind(), Some(Kind::CustomEndpoint));
     assert_eq!(
         gateway.base_url(),
         Some("https://gw.example.com/v1"),
@@ -78,7 +80,7 @@ async fn should_describe_each_named_credential_from_its_projection() {
     let note = described
         .get("a-note")
         .expect("the opaque secret is described");
-    assert_eq!(note.kind(), Kind::CustomSecret);
+    assert_eq!(note.kind(), Some(Kind::CustomSecret));
     assert!(
         !note.has_key,
         "a body with no key must not report one — this is the column the page \
@@ -98,7 +100,7 @@ async fn should_describe_each_named_credential_from_its_projection() {
 #[tokio::test]
 async fn should_omit_a_name_with_no_row_rather_than_failing_or_blanking_it() {
     let lane = Lane::create().await;
-    lane.store("present", PROVIDER_KEY).await;
+    lane.store("present", Kind::ProviderKey, PROVIDER_KEY).await;
 
     let described = lane
         .keyless_directory()
@@ -145,11 +147,12 @@ async fn should_answer_empty_input_without_a_round_trip() {
 #[tokio::test]
 async fn should_degrade_a_row_this_build_cannot_label_and_shed_its_descriptors() {
     let lane = Lane::create().await;
-    lane.store("labelled", PROVIDER_KEY).await;
+    lane.store("labelled", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
     lane.seed_projected_row(
         "unlabelled",
         "labelled",
-        None,
+        "future_kind",
         Some("anthropic"),
         Some("https://gw.example.com/v1"),
         Some(true),
@@ -163,7 +166,8 @@ async fn should_degrade_a_row_this_build_cannot_label_and_shed_its_descriptors()
         .expect("an un-labelled row lists rather than failing");
 
     let row = described.get("unlabelled").expect("the row is described");
-    assert_eq!(row.kind(), Kind::CustomSecret);
+    assert_eq!(row.kind(), None);
+    assert_eq!(row.wire_kind(), WIRE_KIND_UNPLACEABLE);
     assert_eq!(
         row.provider(),
         None,
@@ -187,7 +191,8 @@ async fn should_degrade_a_row_this_build_cannot_label_and_shed_its_descriptors()
 #[tokio::test]
 async fn should_describe_only_rows_in_the_workspace_it_was_asked_about() {
     let lane = Lane::create().await;
-    lane.store("shared-name", PROVIDER_KEY).await;
+    lane.store("shared-name", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
     let elsewhere = lane.another_workspace().await;
 
     let described = lane

@@ -250,35 +250,27 @@ fn parse_required_secret(secret_name: Option<&str>) -> Result<SecretName> {
         .map_err(|_invalid| raise::mcp_invalid_input("secret_name is not a valid vault name"))
 }
 
-/// Extracts the bearer/header credential string from a sealed workspace vault JSON object.
+/// Extracts the bearer/header token from a sealed workspace vault JSON object.
+///
+/// Accepts a valid `custom_secret` `{token}` sign-in shape or a hosted MCP
+/// OAuth `connection` carrying `access_token`. Never guesses arbitrary field names.
 #[must_use]
 pub fn extract_secret_token(plaintext: &[u8]) -> Option<SecretString> {
     let value: serde_json::Value = serde_json::from_slice(plaintext).ok()?;
     let object = value.as_object()?;
-    if object
-        .get("provider")
-        .is_some_and(serde_json::Value::is_string)
-    {
+    if let Ok(sign_in) = af_secrets::SignIn::parse(object) {
+        return sign_in
+            .token()
+            .map(|token| SecretString::new(token.to_owned()));
+    }
+    if object.contains_key("provider") {
         return None;
     }
-    for preferred in ["token", "access_token", "api_key", "key", "value", "bearer"] {
-        if let Some(found) = object.get(preferred).and_then(serde_json::Value::as_str)
-            && !found.is_empty()
-        {
-            return Some(SecretString::new(found.to_owned()));
-        }
-    }
-    let mut non_host = object
-        .iter()
-        .filter(|(k, _)| {
-            !k.eq_ignore_ascii_case("host") && !k.eq_ignore_ascii_case("refresh_token")
-        })
-        .filter_map(|(_, v)| v.as_str().filter(|s| !s.is_empty()));
-    let only = non_host.next()?;
-    if non_host.next().is_some() {
-        return None;
-    }
-    Some(SecretString::new(only.to_owned()))
+    object
+        .get("access_token")
+        .and_then(serde_json::Value::as_str)
+        .filter(|token| !token.is_empty())
+        .map(|token| SecretString::new(token.to_owned()))
 }
 
 #[cfg(test)]

@@ -114,7 +114,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/main/src/preflight/config.rs` | EDIT | Validate `[checkpoint.storage] credential_name` is `storage-<slug>` (G5) |
 | `rustd/crates/daemon/main/src/preflight/knobs.rs` | EDIT | Update storage credential comment/default (G5) |
 | `rustd/crates/daemon/main/src/outbound/integration_rotation.rs` | EDIT | State `Kind::Connection` on rotation rewrite (G1) |
-| `rustd/crates/foundation/af_observability/src/product/telemetry/mod.rs` | EDIT | Rename old analytics key references (G5) |
+| `rustd/crates/protocol/af_observability/src/product/telemetry/mod.rs` | EDIT | Rename old analytics key references (G5) |
 | `deploy/local/acceptance.sh` | EDIT | Two-step local bootstrap so `PLATFORM_ADMIN_WORKSPACE_ID` is active before seeding platform keys (Gap 4) |
 | `deploy/local/bootstrap.fixture.ts` | EDIT | System workspace fixture for local bootstrap tests (G6) |
 | `.agents/skills/setup-environment/SKILL.md` | EDIT | Rename old platform key names (G5) |
@@ -173,7 +173,109 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api_operator/src/handler/admin/platform_keys/mod.rs` | EDIT | A platform default's source must be the system workspace (§4) |
 | `rustd/crates/daemon/afd_fleet/src/run/deliver/tests.rs` | EDIT | A `platform_key` is never delivered; secret names renamed (§1, §4) |
 | `rustd/crates/daemon/afd_api/tests/integration_workspace_secrets.rs` | EDIT | Name, kind and system-workspace tests (§1–§4) |
-| `rustd/crates/daemon/afd_api/tests/integration_system_workspace.rs` | CREATE | Fleet refusal, scope and kind fence (§4) |
+| `rustd/crates/daemon/afd_api/tests/integration_system_workspace/mod.rs` | CREATE | Fleet refusal, scope, kind, and closed platform-name fence (§4) |
+| `rustd/crates/daemon/afd_api/tests/integration_system_workspace/host_sign_in.rs` | CREATE | Host uniqueness, atomic `replaces`, connected-app conflict, and fail-closed `Unplaceable` rows (§4) |
+| `rustd/crates/daemon/afd_api/tests/admin_plane/mod.rs` | EDIT | Configure platform admin workspace for system-workspace checks (§4) |
+| `rustd/crates/daemon/afd_api/tests/harness/services.rs` | EDIT | Expose system-workspace fixture builder and host lookups (§4) |
+| `rustd/crates/daemon/afd_api/tests/integration_admin.rs` | EDIT | Configure platform admin workspace and non-system refusal tests (§4) |
+| `rustd/crates/daemon/afd_api/tests/integration_admin/model_inputs.rs` | EDIT | Configure platform admin workspace on model-input fixtures (§4) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_callback/fixture/mod.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_status/checks.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_status/mcp_probe.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/access.rs` | EDIT | Include `hosts` field on access card requests (G2) |
+| `rustd/crates/daemon/afd_api/tests/integration_symmetric_connectors_dynamic.rs` | EDIT | State `Kind` and `webhook_secret` shape (G1) |
+| `rustd/crates/daemon/afd_api/tests/runner_plane/integration_mint_fence.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/tenant_plane_suite.rs` | EDIT | Wire `integration_system_workspace` module (§4) |
+| `rustd/crates/daemon/afd_api/tests/workspace_secrets/input.rs` | EDIT | State `kind` and sign-in shapes in tenant secret inputs (§1, §3) |
+| `rustd/crates/daemon/afd_api/tests/workspace_secrets/mod.rs` | EDIT | State `kind`, sign-in shapes, and host conflict assertions (§1–§4) |
+| `rustd/crates/daemon/afd_api_operator/src/plane.rs` | EDIT | Expose `platform_admin_workspace` on operator plane (§4) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/connector/connect.rs` | EDIT | Courtesy host-conflict check before starting OAuth connect (G2, P1-4) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/secret/delete.rs` | CREATE | `DELETE /secrets/{name}` handler (FLL split) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/secret/host.rs` | CREATE | Host-binding, `replaces`, and connected-app conflict helpers (FLL split) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/secret/support_tests.rs` | CREATE | Unit tests for secret input parsing and kind validation (FLL split) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/model_entry/render/mod.rs` | EDIT | Match new `Classified` variants (G1) |
+| `rustd/crates/daemon/afd_api_tenant/src/services/mod.rs` | EDIT | Expose host-holder lookup and atomic `create_replacing` on tenant service trait (G2) |
+| `rustd/crates/daemon/afd_api_tenant/src/services/plane.rs` | EDIT | Wire `platform_admin_workspace` and new secret service methods (§4) |
+| `rustd/crates/daemon/afd_api_tenant/src/services/vault.rs` | EDIT | Implement `create_replacing`, `replace_locked`, and host-holder lookups (§3, G2) |
+| `rustd/crates/daemon/afd_approval/src/request/tests.rs` | EDIT | Cover `hosts` on access card evidence (G2) |
+| `rustd/crates/daemon/afd_approval/tests/integration_grant_card_uniqueness.rs` | EDIT | Include `hosts` in `Wanted` fixture (G2) |
+| `rustd/crates/daemon/afd_approval/tests/support/grant_lane.rs` | EDIT | Include `hosts` in `Wanted` fixture (G2) |
+| `rustd/crates/daemon/afd_connector/src/mcp/mod.rs` | EDIT | Declare `secret_check` submodule (FLL split) |
+| `rustd/crates/daemon/afd_connector/src/mcp/secret_check.rs` | CREATE | Check MCP credential `Kind` and courtesy host match (P1-5, P2-10) |
+| `rustd/crates/daemon/afd_connector/src/mcp/store_probe.rs` | EDIT | Pass `endpoint_url` to `ensure_secret_exists` (P2-10) |
+| `rustd/crates/daemon/afd_connector/tests/integration_connect_roundtrip/main.rs` | EDIT | State `Kind` in `SecretBody::parse` and `app-*` names (G1, G5) |
+| `rustd/crates/daemon/afd_connector/tests/integration_platform_app/main.rs` | EDIT | State `Kind` and `app-*` names (G1, G5) |
+| `rustd/crates/daemon/afd_credential/Cargo.toml` | EDIT | Add `af_secrets` dependency for sign-in host extraction (G2) |
+| `rustd/crates/daemon/afd_credential/src/provider/mod.rs` | EDIT | Expose `Providers` decision key lookup with `decision-*` names (G5) |
+| `rustd/crates/daemon/afd_api_wire/tests/redaction.rs` | EDIT | State `kind` in `StoreSecretRequest` redaction fixture (G1) |
+| `rustd/crates/daemon/afd_connector/tests/integration_connect_roundtrip/handle_shapes.rs` | EDIT | Use `Scrub::of_values` with `StaticSecrets::values()` (G2) |
+| `rustd/crates/daemon/afd_credential/src/secrets/connector/hosts.rs` | CREATE | Per-connector allowed API host lists (FLL split) |
+| `rustd/crates/daemon/afd_credential/src/secrets/connector/tests.rs` | EDIT | Test `Descriptor::scope` and allowed hosts (G2) |
+| `rustd/crates/daemon/afd_credential/src/secrets/inspect/mod.rs` | EDIT | Match explicit `Kind` and `Unplaceable` fail-closed (G1) |
+| `rustd/crates/daemon/afd_credential/tests/integration_rotation/main.rs` | EDIT | State `Kind` and `model-*` / `decision-*` names (G1, G5) |
+| `rustd/crates/daemon/afd_credential/tests/integration_rotation/registry_page.rs` | EDIT | Assert `Option<Kind>` on classified entries (G1) |
+| `rustd/crates/daemon/afd_credential/tests/platform_key_cache/cases.rs` | EDIT | State `Kind` and `app-*` names (G1, G5) |
+| `rustd/crates/daemon/afd_db/tests/integration_migrate/model_workspace.rs` | EDIT | Include `meta_kind` on raw `vault.secrets` fixture inserts (P1-1) |
+| `rustd/crates/daemon/afd_fleet/src/policy/approved/tests.rs` | EDIT | Test connector `Scope::Repositories` instead of hardcoded `"github"` (G2) |
+| `rustd/crates/daemon/afd_fleet/src/run/deliver/select.rs` | CREATE | Kind-based credential selection and capability projection (FLL split, G1, P1-5) |
+| `rustd/crates/daemon/afd_fleet/src/run/message/mod.rs` | EDIT | Use `Scrub::of_values` for sign-in and derived value masking (G2) |
+| `rustd/crates/daemon/afd_fleet/src/run/report/ingest.rs` | EDIT | State `Kind` where opening/inspecting vault rows (G1) |
+| `rustd/crates/daemon/afd_fleet/src/run/web/tests.rs` | EDIT | Update search platform bag names to `search-parallel`/`search-exa` (G5) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_credential_mint/mod.rs` | EDIT | State `Kind::Connection` and `app-*` names (G1, G5) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/approval_and_settle_races/support.rs` | EDIT | State `Kind` and `decision-typesafe` name (G1, G5) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_consent.rs` | EDIT | State `Kind` and `hosts` on access fixtures (G1, G2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_refusals.rs` | EDIT | State `Kind` and `platform_key` ask refusal coverage (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_scopes.rs` | EDIT | State `Kind::Connection` and connector scope checks (G1, G2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/patch.rs` | EDIT | Include `meta_kind` on raw fixture insert (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/tenant_keys.rs` | EDIT | State `Kind` and `model-*` names (G1, G5) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_triggers.rs` | EDIT | State `Kind::WebhookSecret` with `webhook_secret` body (G1) |
+| `rustd/crates/daemon/afd_fleet_lifecycle/src/error/mod.rs` | EDIT | Map `SystemWorkspace` refusal to `UZ-AGT-029` (§4) |
+| `rustd/crates/daemon/afd_http/src/handler/refusal/mod.rs` | EDIT | Add `conflict_sentence` helper for `UZ-VAULT-007` (G2) |
+| `rustd/crates/daemon/afd_http/src/services/mod.rs` | EDIT | Re-export updated ingress constants (G5) |
+| `rustd/crates/daemon/afd_mail/src/mailer/tests/relay_read.rs` | EDIT | Rename `smtp-relay` to `mail-smtp` (G5) |
+| `rustd/crates/daemon/afd_vault/src/classified_tests.rs` | CREATE | Unit tests for `Classified` and `Unplaceable` fail-closed (FLL split) |
+| `rustd/crates/daemon/afd_vault/src/delete.rs` | EDIT | Add conditional `delete_replacing_in` (P1-3) |
+| `rustd/crates/daemon/afd_vault/src/error/tests.rs` | EDIT | Cover new vault error kinds (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/projection/tests.rs` | EDIT | Test explicit kind projections and host/shape gating (G1, P2-6) |
+| `rustd/crates/daemon/afd_vault/src/replace_host.rs` | CREATE | `ReplaceHost` and atomic `Vault::create_replacing` (FLL split, P1-3, P2-8) |
+| `rustd/crates/daemon/afd_vault/src/secret_tests.rs` | CREATE | Unit tests for `SecretName` and `SecretBody` (FLL split) |
+| `rustd/crates/daemon/afd_vault/src/sql/carry_revoked_grants.sql` | CREATE | Carry revoked fleet grants on atomic host replacement (P2-8) |
+| `rustd/crates/daemon/afd_vault/src/sql/clear_superseded_grants.sql` | CREATE | Clear superseded grants before carrying revokes (P2-8) |
+| `rustd/crates/daemon/afd_vault/src/sql/lock_secret_kind.sql` | CREATE | Row-lock `meta_kind` before `PUT` replace (P1-2) |
+| `rustd/crates/daemon/afd_vault/src/sql/repoint_mcp_secret.sql` | CREATE | Repoint MCP servers on atomic host replacement (P2-8) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_host_holder.sql` | CREATE | Keyless lookup of `custom_secret` holding a host (P2-7) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_host_holders.sql` | CREATE | Keyless lookup of `custom_secret` rows holding any host in a list (P1-4) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_scoped_secret_descriptors.sql` | EDIT | Select `meta_host` and `meta_shape` (G2) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_shared_generations.sql` | EDIT | Select `meta_kind` for rotation guard (P1-2) |
+| `rustd/crates/daemon/afd_vault/tests/integration_bag.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_vault/tests/integration_describe_named.rs` | EDIT | State `Kind` and assert host/shape projections (G1, G2) |
+| `rustd/crates/daemon/afd_vault/tests/integration_list_no_decrypt.rs` | EDIT | State `Kind` and verify keyless host-holder reads (G1, G2) |
+| `rustd/crates/daemon/afd_vault/tests/integration_locked.rs` | EDIT | State `Kind` and test `meta_kind` mismatch guard (G1, P1-2) |
+| `rustd/crates/daemon/afd_vault/tests/integration_projection_parity.rs` | EDIT | State `Kind` and verify canonical host parity (G1, P2-9) |
+| `rustd/crates/daemon/afd_vault/tests/integration_secret_fk.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_vault/tests/integration_workspace_scope.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/main/src/plane/mod.rs` | EDIT | Keep under FLL cap while passing `admin_workspace` (§4) |
+| `rustd/crates/daemon/main/src/plane/services.rs` | EDIT | Wire `platform_admin_workspace` into operator/tenant planes (§4) |
+| `rustd/crates/daemon/main/src/preflight/checkpoint.rs` | EDIT | Validate `[checkpoint.storage] credential_name` with `PlatformName::parse_storage` (G5) |
+| `rustd/crates/daemon/main/src/serve/mod.rs` | EDIT | Call `verify_system_workspace` before serving (G6) |
+| `rustd/crates/daemon/main/tests/daemon_suite.rs` | EDIT | Register `integration_platform_keys` (G5, G6) |
+| `rustd/crates/daemon/main/tests/preflight_optional.rs` | EDIT | Update storage credential name fixture to `storage-r2` (G5) |
+| `rustd/crates/e2e/af_e2e/tests/integration_e2e_packed_cas/s3_server.rs` | EDIT | Update storage credential name to `storage-r2` (G5) |
+| `rustd/crates/e2e/af_e2e/tests/integration_e2e_packed_cas/seed.rs` | EDIT | State `Kind` and `storage-r2` name (G1, G5) |
+| `rustd/crates/e2e/af_e2e/tests/integration_runner_triggers.rs` | EDIT | State `Kind::WebhookSecret` with `webhook_secret` body (G1) |
+| `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_tenant.rs` | EDIT | State `Kind` and `model-*` names (G1, G5) |
+| `rustd/crates/e2e/af_e2e/tests/support/custody.rs` | EDIT | Rename storage vault bag to `storage-r2-ci` (G5) |
+| `rustd/crates/e2e/af_e2e/tests/support/definition_install/mod.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/e2e/af_e2e/tests/support/e2e_seed_keys.rs` | EDIT | State `Kind` and `model-*` names (G1, G5) |
+| `rustd/crates/e2e/af_e2e/tests/support/e2e_verbs.rs` | EDIT | State `Kind` and `decision-typesafe`/`search-*` names (G1, G5) |
+| `rustd/crates/foundation/af_core/src/problem/mod.rs` | EDIT | Register `startup` problem family (FLL split) |
+| `rustd/crates/foundation/af_core/src/problem/startup.rs` | CREATE | `UZ-STARTUP-*` problem entries including `UZ-STARTUP-006` (FLL split, G6) |
+| `rustd/crates/foundation/af_validate/src/lib.rs` | EDIT | Export `slug` validation helper (§1) |
+| `rustd/crates/harness/af_secrets/src/sign_in/parse.rs` | CREATE | Sign-in field parsing and idempotent `canonical_host` (FLL split, G2, P3-12) |
+| `rustd/crates/harness/af_secrets/tests/statics.rs` | EDIT | Cover sign-in masking including derived Basic auth and headers (G2) |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/raw/mod.rs` | EDIT | Keep trigger name rule aligned with `slug` (§1) |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/trigger/tests.rs` | EDIT | Test trigger `credential_name` slug validation (G6) |
+| `rustd/crates/protocol/af_fleet_runtime/tests/error_surface.rs` | EDIT | Drop deleted `InvalidCredentialRef` surface assertion (§1) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_durable_tasks/access.rs` | EDIT | `alpha_key` … renamed to the rule (§1) |
 | `rustd/crates/daemon/afd_connector/tests/integration_mcp_servers/main.rs` | EDIT | `sentry_tok` renamed (§1) |
 | `rustd/crates/daemon/afd_connector/tests/integration_mcp_servers/probe_and_edges.rs` | EDIT | `sentry_tok`, `service_tok` renamed (§1) |
@@ -219,6 +321,65 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/architecture/checkpoints.md` | EDIT | The key's new name (§2) |
 | `docs/development.md` | EDIT | The acceptance recovery steps name the system workspace (§5) |
 | `VERSION`, `cli/package.json`, `rustd/Cargo.toml` | EDIT | The next minor after `origin/main` at build, via `make sync-version` |
+| `.github/workflows/deploy-dev-verify.yml` | EDIT | Sync step arguments: `decision-typesafe`, `search-parallel`, `search-exa` (Part 2 §6) |
+| `deploy/fly/agentsfleetd-dev/agentsfleetd.toml` | EDIT | `credential_name = "storage-r2"` (Part 2 §6) |
+| `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` | EDIT | `credential_name = "storage-r2"` (Part 2 §6) |
+| `deploy/local/bootstrap-secrets.test.ts` | EDIT | New platform row names (Part 2 §6) |
+| `deploy/local/bootstrap.test.ts` | EDIT | New platform row names (Part 2 §6) |
+| `deploy/self-host/deployment.env.example` | EDIT | System workspace keys (Part 2 §6) |
+| `docs/architecture/config_reference.md` | EDIT | `[identity]`, `[checkpoint.storage]` (Part 2 §6) |
+| `docs/architecture/durable_tasks.md` | EDIT | Decision profiles (Part 2 §6) |
+| `docs/architecture/models.md` | EDIT | Resolving a run's model (Part 2 §3, §6) |
+| `docs/architecture/postgres_schemas.md` | EDIT | `model` join (Part 2 §3) |
+| `docs/architecture/run_flow.md` | EDIT | `app-github.webhook_secret` (Part 2 §6) |
+| `playbooks/SELF_HOST.md` | EDIT | Keys section (Part 2 §6) |
+| `playbooks/operations/github_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/jira_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/linear_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/model_catalogue/001_playbook.md` | EDIT | Seed the decision model (Part 2 §6) |
+| `playbooks/operations/notion_mcp_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/sentry_mcp_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/slack_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/smtp_relay_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `playbooks/operations/zoho_app_registration/001_playbook.md` | EDIT | Row name (Part 2 §6) |
+| `rustd/crates/daemon/afd_api/tests/app_ingress_live/fixture.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_api/tests/runner_plane/integration_durable_task_routes/fixture.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/app_route.rs` | EDIT | `Provider::app_key` (Part 2 §2) |
+| `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/verify_platform.rs` | EDIT | `afd_vault::platform::APPROVAL_SIGNING` (Part 2 §2) |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/connector/mod.rs` | EDIT | Reader of signing key (Part 2 §2) |
+| `rustd/crates/daemon/afd_credential/src/catalogue/sql/page.sql` | EDIT | Drop `key_name = p.provider` (Part 2 §3) |
+| `rustd/crates/daemon/afd_credential/src/credential/platform/mod.rs` | EDIT | Delete `APP_KEY_STEM` (Part 2 §2) |
+| `rustd/crates/daemon/afd_credential/src/credential/platform/tests.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_credential/src/provider/decision.rs` | EDIT | `decision-*` names (Part 2 §2) |
+| `rustd/crates/daemon/afd_credential/src/provider/registered/sql/lock_platform_credential.sql` | EDIT | Drop `key_name = p.provider` (Part 2 §3) |
+| `rustd/crates/daemon/afd_credential/src/provider/registered/sql/platform.sql` | EDIT | Drop `key_name = p.provider` (Part 2 §3) |
+| `rustd/crates/daemon/afd_credential/tests/integration_rotation/decision_keys.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_credential/tests/integration_rotation/rotation.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_turn_head.sql` | EDIT | Drop `key_name = p.provider` (Part 2 §3) |
+| `rustd/crates/daemon/afd_fleet/src/run/sql/run/claim_ready_lane.sql` | EDIT | Drop `key_name = p.provider` (Part 2 §3) |
+| `rustd/crates/daemon/afd_fleet/src/run/web/credential.rs` | EDIT | Read vault name from vendor (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/src/run/web/mod.rs` | EDIT | Separate vendor label and vault name (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/fixture.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/github_authority.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/outages.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_consent_decision.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/web/fallback.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/web/scenario.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_http/src/services/ingress/mod.rs` | EDIT | Delete second `APPROVAL_IDENTITY` (Part 2 §2) |
+| `rustd/crates/daemon/afd_http/src/services/ingress/tests.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/daemon/afd_mail/src/mailer/mod.rs` | EDIT | Read `MAIL_SMTP` (Part 2 §2) |
+| `rustd/crates/daemon/afd_mail/src/relay/mod.rs` | EDIT | Delete `SMTP_RELAY_BAG`; read `MAIL_SMTP` (Part 2 §2) |
+| `rustd/crates/daemon/afd_memory/src/backend/hybrid/mod.rs` | EDIT | Delete `VAULT_BAG_NAME` (Part 2 §2) |
+| `rustd/crates/daemon/afd_vault/src/platform/mod.rs` | CREATE | Fixed names, prefixes, `PlatformName` (Part 2 §1) |
+| `rustd/crates/daemon/afd_vault/src/platform/tests.rs` | CREATE | `PlatformName` tests (Part 2 §1) |
+| `rustd/crates/daemon/main/src/plane/memory_key.rs` | EDIT | Reader and log text (Part 2 §2) |
+| `rustd/crates/daemon/main/src/serve/optional.rs` | EDIT | Delete `POSTHOG_VAULT_BAG_NAME` (Part 2 §2) |
+| `rustd/crates/daemon/main/src/serve/runtime/mod.rs` | EDIT | System-workspace boot check (`UZ-STARTUP-006`; G5/G6) |
+| `rustd/crates/daemon/main/tests/integration_platform_keys.rs` | CREATE | Platform key readers and boot-check tests (Part 2 §2, G6) |
+| `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_definitions/host_approval/boundaries.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_durable_tasks/another_host.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_durable_tasks/failing_check.rs` | EDIT | New platform row names (Part 2 §2) |
+| `rustd/crates/e2e/af_e2e/tests/support/definition_install/slack.rs` | EDIT | New platform row names (Part 2 §2) |
 
 ## Applicable Rules
 

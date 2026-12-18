@@ -12,7 +12,7 @@ use hyper::Method;
 use serde_json::json;
 
 use super::script::{DEST, GUIDE, ORIGIN, SENTINEL};
-use crate::definition_install::{install_on, seal};
+use crate::definition_install::install_on;
 use crate::e2e::{DATABASE_LANE_KNOB, EPHEMERAL, SCENARIOS, Scenario, daemon_environment, lane};
 use crate::https::{Reply, Route, Upstream};
 use crate::integration_tenant_registry::provider_listener;
@@ -140,11 +140,12 @@ impl Vendors {
                 .to_string();
         let scene = install_on(booted, guard, ("delegating-triager", &[], None), &request).await;
         seed_posture(&scene, &admin, public).await;
-        for name in ["parallel", "exa"] {
-            seal(
+        for name in ["search-parallel", "search-exa"] {
+            crate::definition_install::seal_kind(
                 &scene.booted,
                 &admin,
                 name,
+                afd_vault::Kind::PlatformKey,
                 r#"{"api_key":"fixture-web-key"}"#,
                 scene.seeded_at,
             )

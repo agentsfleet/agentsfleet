@@ -34,6 +34,8 @@ afd_db.workspace = true
 # `compute_peppered` is the primitive: a connect signing secret is an
 # operator-supplied string rather than a fixed-width key.
 af_crypto.workspace = true
+# Sign-in shapes and canonical host parsing for MCP secret checks.
+af_secrets.workspace = true
 # Where a grant is sealed. The KEY-holding half: the platform app credentials
 # have to be opened to spend them at the vendor.
 afd_vault.workspace = true
@@ -87,8 +89,6 @@ axum = { workspace = true, features = ["json"] }
 af_crypto = { workspace = true, features = ["test-util"] }
 # In-memory OTLP histogram capture for MCP probe latency assertions.
 af_observability = { workspace = true, features = ["test-util"] }
-# Prove landed connector vault payloads leave public metadata out of `Scrub`.
-af_secrets.workspace = true
 
 [lints]
 workspace = true

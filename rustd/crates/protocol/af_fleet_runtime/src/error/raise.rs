@@ -102,14 +102,6 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             .into(),
         ),
         (
-            "invalid credential ref",
-            ErrorKind::InvalidCredentialRef {
-                name: "not a ref".into(),
-                reason: REASON,
-            }
-            .into(),
-        ),
-        (
             "invalid trigger set",
             ErrorKind::InvalidTriggerSet { reason: REASON }.into(),
         ),

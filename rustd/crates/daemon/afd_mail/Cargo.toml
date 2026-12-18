@@ -1,6 +1,6 @@
 [package]
 name = "afd_mail"
-description = "Product email: renders the invite from this repository's templates and sends it over SMTP through the relay the smtp-relay platform bag names."
+description = "Product email: renders the invite from this repository's templates and sends it over SMTP through the relay the mail-smtp platform bag names."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -27,11 +27,11 @@ af_crypto.workspace = true
 # `InviteEmailOutcome`: what a send comes to is the value the invite route
 # records and reports, one type rather than a copy mapped field for field.
 af_observability.workspace = true
-# Where the `smtp-relay` bag is read from: the admin workspace's vault.
+# Where the `mail-smtp` bag is read from: the admin workspace's vault.
 afd_vault.workspace = true
 askama.workspace = true
 lettre.workspace = true
-# The `smtp-relay` bag, read by derive rather than walked field by field.
+# The `mail-smtp` bag, read by derive rather than walked field by field.
 serde.workspace = true
 # The complete-bag fixture `test_util` builds; nothing else here decodes JSON.
 serde_json = { workspace = true, optional = true }

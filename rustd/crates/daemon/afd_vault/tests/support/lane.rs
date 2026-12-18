@@ -28,7 +28,7 @@ use af_crypto::secret::Kek;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_vault::{Directory, SecretBody, SecretName, Vault};
+use afd_vault::{Directory, Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
 use serde_json::value::RawValue;
 use sqlx::Row as _;
@@ -98,9 +98,9 @@ impl Lane {
     }
 
     /// Stores one secret through the production write path.
-    pub(crate) async fn store(&self, name: &str, data: &str) {
+    pub(crate) async fn store(&self, name: &str, kind: Kind, data: &str) {
         self.vault
-            .create(&self.workspace, &named(name), &body(data), MINTED_AT)
+            .create(&self.workspace, &named(name), &body(kind, data), MINTED_AT)
             .await
             .expect("the fixture secret must store");
     }
@@ -194,7 +194,7 @@ impl Lane {
         &self,
         name: &str,
         borrow_envelope_from: &str,
-        kind: Option<&str>,
+        kind: &str,
         provider: Option<&str>,
         base_url: Option<&str>,
         has_key: Option<bool>,
@@ -312,7 +312,7 @@ pub(crate) fn named(name: &str) -> SecretName {
 }
 
 /// A parsed secret body, for the same reason.
-pub(crate) fn body(json: &str) -> SecretBody {
+pub(crate) fn body(kind: Kind, json: &str) -> SecretBody {
     let raw = RawValue::from_string(json.to_owned()).expect("the fixture body is valid JSON");
-    SecretBody::parse(&raw).expect("the fixture body is a non-empty object within bounds")
+    SecretBody::parse(&raw, kind).expect("the fixture body is a valid object for its kind")
 }

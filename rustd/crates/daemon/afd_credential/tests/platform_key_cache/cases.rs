@@ -48,7 +48,7 @@ async fn tenant_model_reference_reads_every_run() {
             MODEL,
             KeyRef {
                 workspace_id: &lane.workspace,
-                name: PROVIDER,
+                name: MODEL_KEY_NAME,
             },
             NOW,
         )

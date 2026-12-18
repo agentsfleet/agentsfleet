@@ -47,6 +47,15 @@ pub enum Supply {
     OnDemand,
 }
 
+/// Whether a connector's grant asks for an extra scope at access-request time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// No scope argument is accepted.
+    None,
+    /// Repository list and read/write access (for example GitHub).
+    Repositories,
+}
+
 /// What the run path needs to know about one connector.
 ///
 /// Object-safe on purpose: a registry holds these as `dyn`, so a declared
@@ -72,6 +81,11 @@ pub trait Connector: Debug + Send + Sync {
     /// Canonical API destination hosts permitted to receive a token minted by
     /// this connector. Empty fails closed for minted tokens.
     fn allowed_hosts(&self) -> &[&'static str];
+
+    /// Whether requesting access to this connector takes a scope.
+    fn scope(&self) -> Scope {
+        Scope::None
+    }
 
     /// How its credential reaches the runner.
     ///
@@ -130,7 +144,7 @@ pub enum Exchange {
     },
 }
 
-/// One connector's contract, as declared data.
+/// One connector's definition, as declared data.
 ///
 /// The shape a crate-backed implementation converges on: whatever client
 /// eventually performs a GitHub exchange still answers these same two
@@ -144,17 +158,21 @@ pub struct Descriptor {
     exchange: Exchange,
     /// See [`Connector::allowed_hosts`].
     allowed_hosts: &'static [&'static str],
+    /// See [`Connector::scope`].
+    scope: Scope,
 }
 
 impl Descriptor {
     /// How this connector mints, for the broker to dispatch on.
-    ///
-    /// Inherent AND a trait method: a caller holding a concrete descriptor gets
-    /// a `const` answer, and one holding `&dyn Connector` — which is every
-    /// caller the registry serves — gets the same value through the trait.
     #[must_use]
     pub const fn exchange(&self) -> Exchange {
         self.exchange
+    }
+
+    /// Whether this connector's grant takes a scope.
+    #[must_use]
+    pub const fn scope(&self) -> Scope {
+        self.scope
     }
 }
 
@@ -171,30 +189,23 @@ impl Connector for Descriptor {
         self.allowed_hosts
     }
 
-    // `supply` is the trait's provided method, derived from `exchange` and
-    // never declared alongside it. The two are the same fact asked twice —
-    // anything with an exchange to perform is fetched on demand, and the one
-    // thing without an exchange ships as it stands. Storing both would let a
-    // row say `Stored` and `OnDemand` at once, and the run path and the
-    // broker would then disagree about the same connector.
+    fn scope(&self) -> Scope {
+        self.scope
+    }
 }
 
 impl Descriptor {
-    /// Declares one connector.
-    ///
-    /// `const` so [`DECLARED`] stays a compile-time table, and private because
-    /// the shipped set is this module's to state — a caller wanting a connector
-    /// of its own implements [`Connector`], which is the seam that exists for
-    /// it.
     const fn new(
         name: &'static str,
         exchange: Exchange,
         allowed_hosts: &'static [&'static str],
+        scope: Scope,
     ) -> Self {
         Self {
             name,
             exchange,
             allowed_hosts,
+            scope,
         }
     }
 }
@@ -221,41 +232,28 @@ const LINEAR_TOKEN_URL: &str = "https://api.linear.app/oauth/token";
 /// would be a row nothing dispatches on. They resolve to nothing and take the
 /// same fail-safe path a typo does, which is what [`mintable`] is careful
 /// about.
-/// Destination API hosts permitted to receive minted tokens per shipped connector.
-const GITHUB_API_HOSTS: &[&str] = &["api.github.com", "uploads.github.com"];
-const ZOHO_API_HOSTS: &[&str] = &[
-    "desk.zoho.com",
-    "desk.zoho.eu",
-    "desk.zoho.in",
-    "desk.zoho.com.au",
-    "desk.zoho.com.cn",
-    "desk.zoho.jp",
-    "desk.zohocloud.ca",
-    "www.zohoapis.com",
-    "www.zohoapis.eu",
-    "www.zohoapis.in",
-    "www.zohoapis.com.au",
-    "www.zohoapis.com.cn",
-    "www.zohoapis.jp",
-    "www.zohoapis.ca",
-];
-const JIRA_API_HOSTS: &[&str] = &["api.atlassian.com"];
-const LINEAR_API_HOSTS: &[&str] = &["api.linear.app"];
+mod hosts;
+use self::hosts::{GITHUB_API_HOSTS, JIRA_API_HOSTS, LINEAR_API_HOSTS, ZOHO_API_HOSTS};
 
 const DECLARED: &[Descriptor] = &[
     // A stored personal access token or equivalent, usable as it stands.
-    Descriptor::new("static", Exchange::Stored, &[]),
+    Descriptor::new("static", Exchange::Stored, &[], Scope::None),
     // GitHub: an App JWT exchanged for a repository-scoped installation token.
-    Descriptor::new("github", Exchange::GithubApp, GITHUB_API_HOSTS),
+    Descriptor::new(
+        "github",
+        Exchange::GithubApp,
+        GITHUB_API_HOSTS,
+        Scope::Repositories,
+    ),
     // Zoho, Jira and Linear: one exchange, three providers, differing by a
-    // single URL — which is the property that has to survive the next one
-    // being added, and the reason the exchange is a field rather than a type.
+    // single URL.
     Descriptor::new(
         "zoho",
         Exchange::OAuthRefresh {
             token_url: ZOHO_TOKEN_URL,
         },
         ZOHO_API_HOSTS,
+        Scope::None,
     ),
     Descriptor::new(
         "jira",
@@ -263,6 +261,7 @@ const DECLARED: &[Descriptor] = &[
             token_url: JIRA_TOKEN_URL,
         },
         JIRA_API_HOSTS,
+        Scope::None,
     ),
     Descriptor::new(
         "linear",
@@ -270,6 +269,7 @@ const DECLARED: &[Descriptor] = &[
             token_url: LINEAR_TOKEN_URL,
         },
         LINEAR_API_HOSTS,
+        Scope::None,
     ),
 ];
 

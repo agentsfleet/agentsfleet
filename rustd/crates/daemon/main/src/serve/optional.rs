@@ -5,13 +5,11 @@ use af_crypto::secret::SecretString;
 use af_observability::Analytics;
 use afd_vault::Vault;
 use afd_vault::bag::{self, Bag, BagFault};
+use afd_vault::platform::ANALYTICS_POSTHOG;
 
 use crate::identity::Capabilities;
 
-/// Admin workspace vault bag holding the `PostHog` project API key (`{"api_key":"..."}`).
-pub const POSTHOG_VAULT_BAG_NAME: &str = "posthog-analytics";
-
-/// Warn event logged when `posthog-analytics` exists in the vault but is unreadable or malformed.
+/// Warn event logged when `analytics-posthog` exists in the vault but is unreadable or malformed.
 const EVENT_POSTHOG_BAG_UNUSABLE: &str = "posthog_analytics_bag_unusable";
 
 struct PostHogAnalyticsKey(SecretString);
@@ -64,15 +62,15 @@ pub(super) fn announce_identity(capabilities: &Capabilities) {
     }
 }
 
-/// Loads `PostHog` product analytics ONCE post-database from the admin workspace's
-/// `posthog-analytics` vault bag, degrading silently when absent or unconfigured.
+/// Loads `PostHog` product analytics ONCE post-database from the system workspace's
+/// `analytics-posthog` vault bag, degrading silently when absent or unconfigured.
 pub async fn open_analytics(
     vault: &Vault,
     admin_workspace: Option<&Uuid7>,
     host: Option<&str>,
 ) -> Analytics {
     match vault
-        .bag::<PostHogAnalyticsKey>(admin_workspace, POSTHOG_VAULT_BAG_NAME)
+        .bag::<PostHogAnalyticsKey>(admin_workspace, ANALYTICS_POSTHOG)
         .await
     {
         Ok(Ok(key)) => Analytics::resolve(key.0.expose().trim(), host).await,
@@ -80,13 +78,13 @@ pub async fn open_analytics(
         Ok(Err(fault)) => {
             fault.warn(
                 EVENT_POSTHOG_BAG_UNUSABLE,
-                POSTHOG_VAULT_BAG_NAME,
+                ANALYTICS_POSTHOG,
                 af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
             );
             Analytics::silent()
         }
         Err(err) => {
-            let bag_name = POSTHOG_VAULT_BAG_NAME;
+            let bag_name = ANALYTICS_POSTHOG;
             let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
             let reason = err.to_string();
             let event = EVENT_POSTHOG_BAG_UNUSABLE;

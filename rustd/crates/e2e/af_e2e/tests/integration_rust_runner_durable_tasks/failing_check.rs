@@ -41,10 +41,11 @@ pub(super) async fn installation(scene: &Scenario) -> u64 {
 /// Seals the platform App's webhook secret into the platform workspace
 /// `admin`, where a GitHub delivery is verified.
 pub(super) async fn seal_webhook_secret(scene: &Scenario, admin: &Uuid7) {
-    crate::definition_install::seal(
+    crate::definition_install::seal_kind(
         &scene.booted,
         admin,
-        "github-app",
+        "app-github",
+        afd_vault::Kind::PlatformKey,
         &json!({"webhook_secret": WEBHOOK_SECRET}).to_string(),
         scene.seeded_at,
     )

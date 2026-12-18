@@ -21,7 +21,7 @@ fn row(trigger_type: TriggerKind, source: &str) -> TriggerRow {
         repositories: None,
         verifier_scheme: None,
         verifier_header: None,
-        secret_name: Some("sentry_hook".to_owned()),
+        secret_name: Some("sentry-hook".to_owned()),
         channel: None,
         created_at: jiff::Timestamp::UNIX_EPOCH,
     }
@@ -65,5 +65,5 @@ fn a_shown_trigger_names_no_signing_secret() {
     let body =
         serde_json::to_string(&stored.shown(DEPLOYMENT, &fleet)).expect("a trigger serializes");
 
-    assert!(!body.contains("sentry_hook"), "{body}");
+    assert!(!body.contains("sentry-hook"), "{body}");
 }

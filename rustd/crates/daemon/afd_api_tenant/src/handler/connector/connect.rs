@@ -19,6 +19,7 @@ use std::sync::Arc;
 use afd_api_wire::connector::ConsentRedirect;
 use afd_connector::callback::relay_uri;
 use afd_connector::{Started, Starting};
+use afd_credential::secrets::connector::{Connectors as _, Registry};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
@@ -26,7 +27,7 @@ use axum::response::{IntoResponse as _, Response};
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _};
+use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
 
 /// `POST …/connectors/{provider}/connect`.
 ///
@@ -52,6 +53,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
         (status = 200, description = afd_http::openapi::OK, body = ConsentRedirect<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
+        (status = 409, description = afd_http::openapi::CONFLICT),
         afd_http::openapi::GuardedFailures,
     ),
 ))]
@@ -68,6 +70,26 @@ pub(crate) async fn start<D: TenantPlane>(
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
+    if let Some(connector) = Registry::SHIPPED.resolve(provider.id()) {
+        let allowed_hosts = connector.allowed_hosts();
+        if !allowed_hosts.is_empty() {
+            let holders = services
+                .secrets()
+                .find_host_holders(&owned.workspace, allowed_hosts)
+                .await
+                .map_err(Refusal::at(EVENT_WRITE))?;
+            if let Some((secret_name, host)) = holders.first() {
+                return Err(Refusal::conflict_sentence(
+                    af_core::error_code::SECRET_HOST_TAKEN,
+                    format!(
+                        "secret '{secret_name}' already signs in to {host}; delete or update it before connecting {}",
+                        provider.display_name()
+                    ),
+                    "host_held",
+                ));
+            }
+        }
+    }
     let secret = state_secret(&services, admin).await?;
     let redirect_uri = relay_uri(services.dashboard(), provider);
 

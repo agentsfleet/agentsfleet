@@ -22,6 +22,8 @@ ignored = ["jiff-sqlx"]
 workspace = true
 
 [dependencies]
+af_validate.workspace = true
+af_secrets.workspace = true
 afd_turns.workspace = true
 # Identifiers, the clock the write stamps rows with, and the registry codes.
 af_core = { workspace = true, features = ["sqlx"] }
@@ -34,7 +36,7 @@ af_crypto.workspace = true
 afd_db.workspace = true
 # A bag's `Stored` schema is a serde struct — see `bag`.
 serde.workspace = true
-# The stored plaintext is a JSON OBJECT by contract, and the projection is read
+# The stored plaintext is a JSON OBJECT, and the projection is read
 # out of the same parse the ciphertext is produced from.
 serde_json.workspace = true
 sqlx = { workspace = true, features = ["derive"] }

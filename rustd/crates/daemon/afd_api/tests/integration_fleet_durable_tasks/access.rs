@@ -15,14 +15,14 @@ use super::fixture::DurableTasks;
 use crate::harness::{Fleet, json_body, send};
 
 /// Asked for by the fleet and waiting on a person: it grants nothing yet.
-const ALPHA: &str = "alpha_key";
+const ALPHA: &str = "alpha-key";
 /// Approved for the fleet.
-const BETA: &str = "beta_key";
+const BETA: &str = "beta-key";
 /// Never asked for.
-const GAMMA: &str = "gamma_key";
+const GAMMA: &str = "gamma-key";
 /// A provider key. It reaches a run through the fleet's model, so a grant
 /// list cannot say who uses it.
-const DELTA: &str = "delta_key";
+const DELTA: &str = "delta-key";
 
 async fn run(
     fixture: &DurableTasks<'_>,
@@ -154,14 +154,14 @@ async fn secret_access_projection_matches_execution_policy() {
     );
     let token = json!({"token": "fixture-value"});
     let provider_key = json!({"provider": "anthropic", "api_key": "fixture-value"});
-    for (name, data) in [
-        (ALPHA, &token),
-        (BETA, &token),
-        (GAMMA, &token),
-        (DELTA, &provider_key),
+    for (name, kind, data) in [
+        (ALPHA, "custom_secret", &token),
+        (BETA, "custom_secret", &token),
+        (GAMMA, "custom_secret", &token),
+        (DELTA, "provider_key", &provider_key),
     ] {
         let path = format!("/v1/workspaces/{}/secrets", fixture.base.workspace);
-        let body = json!({"name": name, "data": data}).to_string();
+        let body = json!({"name": name, "kind": kind, "data": data}).to_string();
         let stored = send(
             &owner,
             Method::POST,

@@ -156,6 +156,13 @@ pub trait TenantPlane: Shared {
     /// needs one fails closed rather than guessing.
     fn platform_admin_workspace(&self) -> Option<&Uuid7>;
 
+    /// The configured `[checkpoint.storage] credential_name` (`storage-<slug>`),
+    /// or [`afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL`] when checkpoint
+    /// storage is not configured.
+    fn storage_credential_name(&self) -> &str {
+        afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL
+    }
+
     /// Where a PERSON goes, as distinct from where this daemon answers: every
     /// connector redirect and an invite's accept link are built from it,
     /// parsed at boot so no request re-parses it.

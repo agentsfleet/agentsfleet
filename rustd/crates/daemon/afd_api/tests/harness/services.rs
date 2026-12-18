@@ -283,6 +283,10 @@ impl OperatorPlane for Fleet {
     fn checkpoint_keys(&self) -> &afd_fleet::durable_task::storage::CheckpointKeys {
         &self.checkpoint_keys
     }
+
+    fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
+        self.platform_admin.as_ref()
+    }
 }
 
 impl IngressPlane for Fleet {

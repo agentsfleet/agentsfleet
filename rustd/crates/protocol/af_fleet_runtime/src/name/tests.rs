@@ -3,10 +3,7 @@
     clippy::assertions_on_result_states,
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
-use super::{
-    CredentialName, FleetName, MAX_CREDENTIAL_LEN, MAX_NAME_LEN, REASON_CREDENTIAL_CHARSET,
-    REASON_EMPTY, REASON_NAME_CHARSET, REASON_TOO_LONG,
-};
+use super::{FleetName, MAX_NAME_LEN, REASON_EMPTY, REASON_NAME_CHARSET, REASON_TOO_LONG};
 
 #[test]
 fn a_kebab_slug_is_a_fleet_name() {
@@ -44,34 +41,10 @@ fn an_empty_name_is_refused() {
 }
 
 #[test]
-fn a_credential_reference_admits_underscores_and_refuses_dashes() {
-    assert!(CredentialName::parse("GITHUB_TOKEN_1").is_ok());
-    assert!(
-        CredentialName::parse("github-token").is_err(),
-        "the vault row name is built from this, so the charset is closed"
-    );
-}
-
-#[test]
-fn a_credential_reference_at_the_bound_is_accepted() {
-    let at_bound = "a".repeat(MAX_CREDENTIAL_LEN);
-
-    assert!(CredentialName::parse(&at_bound).is_ok());
-    assert!(CredentialName::parse(&format!("{at_bound}b")).is_err());
-}
-
-#[test]
 fn validated_names_display_as_authored() {
     let fleet = FleetName::parse("reviewer").expect("fleet name is valid");
-    let credential = CredentialName::parse("GITHUB_TOKEN").expect("credential name is valid");
 
     assert_eq!(fleet.to_string(), "reviewer");
-    assert_eq!(credential.to_string(), "GITHUB_TOKEN");
-}
-
-#[test]
-fn an_empty_credential_reference_is_refused() {
-    assert!(CredentialName::parse("").is_err());
 }
 
 #[test]
@@ -96,29 +69,13 @@ fn a_refused_fleet_name_says_which_rule_it_broke() {
 }
 
 #[test]
-fn a_refused_credential_reference_says_its_own_charset_rule() {
-    let charset = CredentialName::parse("github-token").expect_err("dashes are refused");
-
-    assert!(
-        charset.to_string().ends_with(REASON_CREDENTIAL_CHARSET),
-        "a reference is refused by the reference charset, not the name one: {charset}"
-    );
-}
-
-#[test]
 fn the_length_rule_is_asked_before_the_charset_rule() {
     let long_and_mis_spelled = "A".repeat(MAX_NAME_LEN + 1);
-    let long_and_dashed = "-".repeat(MAX_CREDENTIAL_LEN + 1);
 
     let name = FleetName::parse(&long_and_mis_spelled).expect_err("it breaks two rules");
-    let reference = CredentialName::parse(&long_and_dashed).expect_err("it breaks two rules");
 
     assert!(
         name.to_string().ends_with(REASON_TOO_LONG),
         "length is asked first, so the author shortens before re-spelling: {name}"
-    );
-    assert!(
-        reference.to_string().ends_with(REASON_TOO_LONG),
-        "both callers ask the rules in the same order: {reference}"
     );
 }

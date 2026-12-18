@@ -128,7 +128,7 @@ fn should_strip_mcp_tools_for_unprivileged_subagent() {
             slug: Cow::Borrowed("linear"),
             endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
             auth_kind: Cow::Borrowed("bearer_secret"),
-            secret_name: Some(Cow::Borrowed("linear_token")),
+            secret_name: Some(Cow::Borrowed("linear-token")),
             auth_header: None,
         }],
         provider: Cow::Borrowed("openai"),

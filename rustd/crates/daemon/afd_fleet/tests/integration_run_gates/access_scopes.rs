@@ -43,7 +43,12 @@ async fn a_scope_on_anything_but_github_is_refused() {
     let body = json!({"host": "sentry.io", "token": "fixture"});
     fixtures.store_secret(&live.workspace, SENTRY, &body).await;
     fixtures
-        .store_secret(&live.workspace, LINEAR, &linear_handle())
+        .store_secret_kind(
+            &live.workspace,
+            LINEAR,
+            afd_vault::Kind::Connection,
+            &linear_handle(),
+        )
         .await;
     let scope = Some(json!({"repositories": ["org/app"], "access": "read"}));
 
@@ -65,7 +70,12 @@ async fn an_unowned_integration_handle_raises_one_card() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
     fixtures
-        .store_secret(&live.workspace, LINEAR, &linear_handle())
+        .store_secret_kind(
+            &live.workspace,
+            LINEAR,
+            afd_vault::Kind::Connection,
+            &linear_handle(),
+        )
         .await;
 
     let asked = live
@@ -99,7 +109,12 @@ async fn a_handle_filed_under_another_name_is_not_connected() {
     let misfiled = "github-ops";
     let handle = json!({"integration": GITHUB, "installation_id": "4242"});
     fixtures
-        .store_secret(&live.workspace, misfiled, &handle)
+        .store_secret_kind(
+            &live.workspace,
+            misfiled,
+            afd_vault::Kind::Connection,
+            &handle,
+        )
         .await;
 
     let asked = live.ask(&fixtures, misfiled, None).await;

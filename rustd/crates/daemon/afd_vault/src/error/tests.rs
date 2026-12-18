@@ -57,7 +57,16 @@ fn only_a_datastore_that_would_not_answer_and_a_failed_statement_are_retryable()
         super::ErrorKind::DataTooLarge,
         super::ErrorKind::NotFound,
         super::ErrorKind::NameTaken,
+        super::ErrorKind::HostTaken,
         super::ErrorKind::StillReferenced,
+        super::ErrorKind::ProviderRequired,
+        super::ErrorKind::ProviderMustBeCustomEndpoint,
+        super::ErrorKind::CustomEndpointProviderRequired,
+        super::ErrorKind::ProviderNotAllowed,
+        super::ErrorKind::WebhookSecretInvalid,
+        super::ErrorKind::PlatformNameInvalid,
+        super::ErrorKind::KindMismatch,
+        super::ErrorKind::Unplaceable,
     ] {
         let label = format!("{refused:?}");
         assert!(!Error::from(refused).is_retryable(), "{label}");

@@ -18,25 +18,33 @@ export async function runOp(args: string[]): Promise<string> {
   return output;
 }
 
+export type SecretKind = "custom_secret" | "provider_key" | "custom_endpoint" | "platform_key" | "webhook_secret";
+
 /** An existing encrypted bag survives repeat setup with or without machine credentials. */
-export async function saveSecret(request: Request, workspaceId: string, name: string, data: Bag | (() => Bag | Promise<Bag>)): Promise<void> {
+export async function saveSecret(
+  request: Request,
+  workspaceId: string,
+  name: string,
+  kind: SecretKind,
+  data: Bag | (() => Bag | Promise<Bag>),
+): Promise<void> {
   const path = `/v1/workspaces/${workspaceId}/secrets`;
   const {secrets} = SecretNames.parse(await request<unknown>("GET", path));
   if (!secrets.some(row => row.name === name)) {
-    await request("POST", path, {name, data: typeof data === "function" ? await data() : data});
+    await request("POST", path, {name, kind, data: typeof data === "function" ? await data() : data});
   }
 }
 
-/** Only the dedicated platform-admin fixture owns the paid search vendor keys. */
+/** Only the dedicated system workspace owns the paid search vendor keys. */
 export async function configureWebVendors(request: Request, workspaceId: string, op: Op, configuredWorkspace?: string): Promise<void> {
   if (configuredWorkspace && configuredWorkspace !== workspaceId) return;
   const vault = process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT;
-  for (const name of ["parallel", "exa"]) {
-    const variable = `${name.toUpperCase()}_API_KEY`;
+  for (const vendor of ["parallel", "exa"]) {
+    const variable = `${vendor.toUpperCase()}_API_KEY`;
     const supplied = process.env[variable];
-    if (name === "exa" && !supplied && !vault) continue;
-    await saveSecret(request, workspaceId, name, async () => {
-      const key = supplied || (vault && await op(["read", "--no-newline", `op://${vault}/${name}/credential`]));
+    if (vendor === "exa" && !supplied && !vault) continue;
+    await saveSecret(request, workspaceId, `search-${vendor}`, "platform_key", async () => {
+      const key = supplied || (vault && await op(["read", "--no-newline", `op://${vault}/${vendor}/credential`]));
       if (!key) throw new LocalBootstrapError(`supply ${variable} or a development vault credential for initial web search setup`);
       return {api_key: key};
     });

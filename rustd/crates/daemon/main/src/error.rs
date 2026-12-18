@@ -177,6 +177,13 @@ pub enum BootFailure {
     /// in the build — this workspace selects its TLS backend at compile time.
     #[error("agentsfleetd cannot boot: an outbound HTTP client would not build")]
     HttpClient(#[from] reqwest::Error),
+    /// The configured system workspace holds a fleet or an active platform
+    /// default sources from another workspace.
+    #[error("agentsfleetd cannot boot: system workspace invariant violated: {reason}")]
+    SystemWorkspace {
+        /// What invariant was violated.
+        reason: String,
+    },
 }
 
 impl From<af_otlp::Error> for BootFailure {
@@ -207,6 +214,7 @@ impl BootFailure {
             Self::Listen(_) | Self::RunnerStream(_) => "listen",
             Self::Exporter(_) | Self::Contract(_) => "telemetry",
             Self::HttpClient(_) => "http_client",
+            Self::SystemWorkspace { .. } => "system_workspace",
         }
     }
 
@@ -221,6 +229,7 @@ impl BootFailure {
             Self::Environment(_) => af_core::error_code::STARTUP_ENV_CHECK,
             Self::Database(_) => af_core::error_code::STARTUP_DB_CONNECT,
             Self::Bus(_) => af_core::error_code::STARTUP_BUS_CONNECT,
+            Self::SystemWorkspace { .. } => af_core::error_code::STARTUP_SYSTEM_WORKSPACE,
             Self::Listen(_)
             | Self::RunnerStream(_)
             | Self::Exporter(_)

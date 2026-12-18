@@ -1,0 +1,42 @@
+use super::{parse_writable_kind, writable_checkpoint, writable_name};
+use afd_vault::{Kind, SecretName};
+use axum::response::IntoResponse as _;
+
+#[test]
+fn only_the_checkpoint_key_name_is_refused_as_reserved() {
+    let reserved = SecretName::parse(afd_vault::CHECKPOINT_KEY_NAME);
+    let refused = reserved
+        .map(|name| writable_checkpoint(&name).map_err(|refusal| refusal.into_response().status()));
+    assert!(matches!(refused, Ok(Err(http::StatusCode::FORBIDDEN))));
+    for free in ["encryption-checkpoint2", "checkpoint", "stripe"] {
+        let passed = SecretName::parse(free).map(|name| writable_name(&name).is_ok());
+        assert!(matches!(passed, Ok(true)), "{free}");
+    }
+    let connector = SecretName::parse("github");
+    let conn_refused = connector
+        .map(|name| writable_name(&name).map_err(|refusal| refusal.into_response().status()));
+    assert!(matches!(
+        conn_refused,
+        Ok(Err(http::StatusCode::BAD_REQUEST))
+    ));
+}
+
+#[test]
+fn writable_kinds_accept_five_and_refuse_internal_kinds() {
+    for raw in [
+        "custom_secret",
+        "provider_key",
+        "custom_endpoint",
+        "platform_key",
+        "webhook_secret",
+    ] {
+        assert!(parse_writable_kind(raw).is_ok(), "{raw}");
+    }
+    for raw in ["connection", "encryption_key", "unknown", ""] {
+        assert!(parse_writable_kind(raw).is_err(), "{raw}");
+    }
+    assert_eq!(
+        parse_writable_kind("custom_secret").ok(),
+        Some(Kind::CustomSecret)
+    );
+}

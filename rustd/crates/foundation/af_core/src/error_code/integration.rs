@@ -213,3 +213,18 @@ pub const CONNECTOR_INSTALLATION_OWNERSHIP: ErrorCode = ErrorCode::declare("UZ-C
 /// vendor answering, and the answer being none or several. This is the vendor
 /// declining to answer at all.
 pub const CONNECTOR_INSTALLATION_LISTING_FAILED: ErrorCode = ErrorCode::declare("UZ-CONN-009");
+
+/// The workspace has no Pushover connection to send notifications to (409).
+pub const NOTIFY_NOT_CONNECTED: ErrorCode = ErrorCode::declare("UZ-CONN-010");
+
+/// The deployment has not configured `app-pushover` in the system workspace (503).
+pub const NOTIFY_UNCONFIGURED: ErrorCode = ErrorCode::declare("UZ-CONN-011");
+
+/// Pushover rejected the notification send with a non-429 client error (502).
+pub const NOTIFY_VENDOR_REFUSED: ErrorCode = ErrorCode::declare("UZ-CONN-012");
+
+/// The deployment's shared Pushover monthly message allowance is exhausted (429).
+pub const NOTIFY_ALLOWANCE_EXHAUSTED: ErrorCode = ErrorCode::declare("UZ-CONN-013");
+
+/// The outbound notification call timed out, returned 5xx, or could not reach Pushover (502).
+pub const NOTIFY_DEADLINE_EXCEEDED: ErrorCode = ErrorCode::declare("UZ-CONN-014");

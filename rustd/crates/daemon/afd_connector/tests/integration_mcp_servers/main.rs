@@ -13,6 +13,7 @@ mod probe_and_edges;
 
 use af_core::error_code;
 use afd_connector::mcp::{McpEndpointUrl, McpServerPatch};
+use afd_vault::Kind;
 
 use self::fixture::{Fixture, NOW, sample_server};
 
@@ -23,7 +24,7 @@ async fn should_reject_missing_mcp_secret() {
         .servers
         .create(
             &fx.workspace,
-            sample_server("sentry", Some("missing_key")),
+            sample_server("sentry", Some("missing-key")),
             NOW,
         )
         .await
@@ -35,10 +36,18 @@ async fn should_reject_missing_mcp_secret() {
 #[tokio::test]
 async fn model_keys_and_platform_handles_cannot_be_used_as_mcp_credentials() {
     let fx = Fixture::setup().await;
-    fx.seed_secret("model-key", r#"{"provider":"openai","api_key":"example"}"#)
-        .await;
-    fx.seed_secret("github", r#"{"integration":"github","token":"example"}"#)
-        .await;
+    fx.seed_secret(
+        "model-key",
+        Kind::ProviderKey,
+        r#"{"provider":"openai","api_key":"example"}"#,
+    )
+    .await;
+    fx.seed_secret(
+        "github",
+        Kind::Connection,
+        r#"{"integration":"github","token":"example"}"#,
+    )
+    .await;
     for name in ["model-key", "github"] {
         let refusal = fx
             .servers
@@ -69,13 +78,17 @@ async fn should_reject_duplicate_mcp_slug() {
 #[tokio::test]
 async fn integration_mcp_probe_discovers_tools() {
     let fx = Fixture::setup().await;
-    fx.seed_secret("sentry_tok", r#"{"token":"sntry_live_token"}"#)
-        .await;
+    fx.seed_secret(
+        "sentry-tok",
+        Kind::CustomSecret,
+        r#"{"token":"sntry_live_token"}"#,
+    )
+    .await;
     let created = fx
         .servers
         .create(
             &fx.workspace,
-            sample_server("sentry", Some("sentry_tok")),
+            sample_server("sentry", Some("sentry-tok")),
             NOW,
         )
         .await

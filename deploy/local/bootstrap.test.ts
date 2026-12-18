@@ -119,7 +119,7 @@ describe("daemon environment file", () => {
 describe("hosted task checkpoints", () => {
   const vault = "test-dev-vault";
   const account = "a".repeat(32);
-  const storage = {endpoint: `https://${account}.r2.cloudflarestorage.com`, bucket: "test-ci", credential_name: "cloudflare-r2-ci"};
+  const storage = {endpoint: `https://${account}.r2.cloudflarestorage.com`, bucket: "test-ci", credential_name: "storage-r2-ci"};
 
   test("the platform workspace owns the access pair while the daemon TOML contains only its location", async () => {
     const key = crypto.randomUUID();
@@ -219,6 +219,7 @@ test("local bootstrap refreshes the platform fixture when the first session lose
   process.env.CLERK_SECRET_KEY = "clerk-test-value";
   process.env.CLERK_WEBHOOK_SECRET = `whsec_${Buffer.alloc(32).toString("base64")}`;
   const workspaceId = "01900000-0000-7000-8000-0000000000a1";
+  const systemWorkspaceId = "01900000-0000-7000-8000-0000000000a2";
   const metadata = { tenant_id: workspaceId, scopes: "workspace:admin" };
   const operations: string[] = [];
   let session = 0;
@@ -250,13 +251,21 @@ test("local bootstrap refreshes the platform fixture when the first session lose
         operations.push("check platform keys");
         return new Headers(init?.headers).get("Authorization") === "Bearer with-grant"
           ? Response.json({ keys: [] }) : new Response(null, { status: 403 });
-      case "GET /v1/tenants/me/workspaces": return Response.json({ items: [{ id: workspaceId, role: "owner" }] });
+      case "GET /v1/tenants/me/workspaces": return Response.json({ items: [{ id: workspaceId, name: "personal", role: "owner" }] });
+      case "POST /v1/workspaces": {
+        const body = JSON.parse(String(init?.body));
+        expect(body).toEqual({ name: "system" });
+        operations.push("create system workspace");
+        return Response.json({ workspace_id: systemWorkspaceId, name: "system", request_id: "req" });
+      }
       default: throw new Error(`unexpected fixture request ${route}`);
     }
   }));
 
   const context = await platformSession();
   expect(context.sessionId).toBe("fixture-session-2");
-  expect(context.workspaceId).toBe(workspaceId);
-  expect(operations).toEqual(["replay", "grant", "check platform keys", "revoke first session", "replay", "grant", "check platform keys"]);
+  expect(context.primaryWorkspaceId).toBe(workspaceId);
+  expect(context.workspaceId).toBe(systemWorkspaceId);
+  expect(context.workspaceId).not.toBe(context.primaryWorkspaceId);
+  expect(operations).toEqual(["replay", "grant", "check platform keys", "revoke first session", "replay", "grant", "check platform keys", "create system workspace"]);
 });

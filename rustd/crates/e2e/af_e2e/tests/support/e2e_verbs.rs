@@ -20,7 +20,7 @@ use afd_connector::test_util::FakeSlack;
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use serde_json::{Value, json};
 
-use crate::definition_install::seal;
+use crate::definition_install::seal_kind;
 use crate::e2e::{ACTOR, REQUEST_JSON, Scenario};
 
 /// The bot token a scenario's Slack grant carries.
@@ -37,10 +37,11 @@ pub(crate) const THREAD: &str = "1712345678.000200";
 pub(crate) async fn seal_slack_grant(scene: &Scenario) {
     let now = af_core::clock::now();
     let body = json!({"bot_token": BOT_TOKEN});
-    seal(
+    seal_kind(
         &scene.booted,
         &scene.workspace,
         Provider::Slack.grant_key(),
+        afd_vault::Kind::Connection,
         &body.to_string(),
         now,
     )

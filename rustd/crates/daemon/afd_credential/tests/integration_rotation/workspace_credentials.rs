@@ -7,7 +7,7 @@ use af_crypto::entropy::Entropy;
 use afd_credential::provider::KeyRef;
 use afd_credential::provider::{Activation, Added, Entry, Providers, Selection, registered_model};
 use afd_db::test_util::{ModelSeed, WorkspaceSeed, mint_id};
-use afd_vault::{Deleted, Directory, SecretBody, SecretName, Vault};
+use afd_vault::{Deleted, Directory, Kind, SecretBody, SecretName, Vault};
 
 use super::registry::providers;
 use super::{Fixture, NOW};
@@ -44,7 +44,7 @@ async fn save_key(fixture: &Fixture, workspace: &Uuid7, key: &str) {
     .create(
         workspace,
         &SecretName::parse(NAME).expect("fixture name"),
-        &SecretBody::parse(&raw).expect("fixture provider credential"),
+        &SecretBody::parse(&raw, Kind::ProviderKey).expect("fixture provider credential"),
         NOW,
     )
     .await

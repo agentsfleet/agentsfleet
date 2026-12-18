@@ -12,7 +12,7 @@ use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -74,14 +74,14 @@ impl SymmetricFixture {
             .expect("fleet seeds");
     }
 
-    pub(super) async fn seal(&self, workspace: &Uuid7, key: &str, body: &str) {
+    pub(super) async fn seal(&self, workspace: &Uuid7, key: &str, kind: Kind, body: &str) {
         let raw = serde_json::value::RawValue::from_string(body.to_owned()).expect("json body");
         let vault = harness::vault(self.database.clone());
         vault
             .create(
                 workspace,
                 &SecretName::parse(key).expect("secret name"),
-                &SecretBody::parse(&raw).expect("secret body"),
+                &SecretBody::parse(&raw, kind).expect("secret body"),
                 jiff::Timestamp::from_second(harness::frozen_unix_seconds()).expect("frozen ts"),
             )
             .await
@@ -249,6 +249,7 @@ async fn integration_linear_inbound_event_and_replay() {
         .seal(
             &fixture.admin,
             &Provider::Linear.app_key(),
+            Kind::PlatformKey,
             r#"{"client_id":"cid","client_secret":"csec","signing_secret":"linear-signing-secret-fixture"}"#,
         )
         .await;
@@ -360,6 +361,7 @@ async fn signed_linear_events_without_a_matching_subscription_open_no_turns() {
         .seal(
             &fixture.admin,
             &Provider::Linear.app_key(),
+            Kind::PlatformKey,
             &json!({"client_id":"cid","client_secret":"fixture","signing_secret":secret})
                 .to_string(),
         )

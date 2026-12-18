@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one Zoho server-based client per environment and stores it as the `zoho-app` bag.
+Creates one Zoho server-based client per environment and stores it as the `app-zoho` bag (`kind: platform_key`).
 Repeat for production only after development acceptance.
 Indy owns Zoho settings and 1Password; the agent syncs and verifies.
 
@@ -27,7 +27,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 1. Indy creates a **Server-based Application** with the table's callback URL.
    Add no per-region callback; the callback finds the data center and stores its regional accounts base.
 2. Indy stores the `zoho-app` fields: `client_id`, `client_secret`.
-3. The agent syncs `zoho-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
+3. The agent syncs `app-zoho` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
 The connect request asks for `Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE`; the client registration stores no scopes.

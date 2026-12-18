@@ -60,3 +60,11 @@ fn a_vendor_client_configuration_error_is_preserved_for_the_operator() {
             .local_read_permitted()
     );
 }
+
+#[test]
+fn vendor_label_and_vault_name_differ() {
+    assert_eq!(super::VendorName::Parallel.name(), "parallel");
+    assert_eq!(super::VendorName::Parallel.vault_name(), "search-parallel");
+    assert_eq!(super::VendorName::Exa.name(), "exa");
+    assert_eq!(super::VendorName::Exa.vault_name(), "search-exa");
+}

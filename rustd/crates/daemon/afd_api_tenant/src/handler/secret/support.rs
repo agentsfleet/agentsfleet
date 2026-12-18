@@ -1,29 +1,47 @@
-//! The shapes and refusals the secret verbs share.
-//!
-//! Split from `secret.rs` for the file-length cap. These three are the parts no
-//! single verb owns: a refusal sentence two deletes could raise, the projection
-//! the list emits, and the body reader both writing verbs go through so their
-//! refusals are one sentence rather than two spellings of it.
+//! Shared shapes, policy checks, and refusals for the workspace secret verbs.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 
+use af_core::error_code::{INVALID_REQUEST, SECRET_NAME_RESERVED};
+use af_core::id::Uuid7;
+use afd_api_wire::secret::StoreSecretRequest;
 use afd_auth::{Principal, Scope, require_scope};
 use afd_connector::Provider;
 use afd_fleet_lifecycle::SecretAccess;
-use afd_vault::{Kind, SecretName, SecretSummary};
-use axum::body::Bytes;
-
 use afd_http::handler::Refusable;
+use afd_vault::platform::{PlatformName, model_key};
+use afd_vault::{Kind, SecretBody, SecretName, SecretSummary};
+use axum::body::Bytes;
+use serde::Deserialize;
+use serde_json::value::RawValue;
 
 use crate::handler::Refusal;
 
 use super::{DETAIL_BODY_REQUIRED, DETAIL_MALFORMED_JSON, EVENT_DELETE, STATE_REFERENCED};
 
+const PLATFORM_KEY_ADMIN: &[Scope] = &[Scope::PlatformKeyAdmin];
+const DISCONNECT: &[Scope] = &[Scope::ConnectorWrite];
+
+/// Refusal sentence for writes to the daemon-managed checkpoint key.
+pub(super) const DETAIL_NAME_RESERVED: &str =
+    "this secret is managed by the platform; it cannot be created, replaced or deleted";
+/// Guard sentence for deleting a connector row by secret name.
+pub(super) const DETAIL_DISCONNECT_SCOPE: &str = "Requires scope connector:write";
+const DETAIL_PLATFORM_KEY_SCOPE: &str = "Requires scope platform-key:admin";
+const DETAIL_KIND_REQUIRED: &str = "kind is required; use custom_secret, provider_key, custom_endpoint, platform_key, or webhook_secret";
+const DETAIL_KIND_INVALID: &str = "unknown kind; use custom_secret, provider_key, custom_endpoint, platform_key, or webhook_secret";
+const DETAIL_KIND_CONNECTION: &str =
+    "connection secrets are managed by Connectors and cannot be written directly";
+const DETAIL_KIND_ENCRYPTION_KEY: &str =
+    "encryption_key secrets are managed by the platform and cannot be written directly";
+const DETAIL_SYSTEM_WORKSPACE_KIND: &str =
+    "the system workspace accepts only platform_key, provider_key, or custom_endpoint";
+const DETAIL_PLATFORM_KEY_OUTSIDE_SYSTEM: &str =
+    "platform_key secrets can only be stored in the system workspace";
+const DETAIL_UNKNOWN_PLATFORM_KEY: &str = "unknown platform_key name; use one of mail-smtp, memory-openai, analytics-posthog, approval-signing, or a known app-, decision-, search-, or storage- key";
+
 /// One stored projection, as the list emits it.
-///
-/// Access is answered only for a custom secret. A provider key or endpoint
-/// reaches a run through the fleet's model, not through the names its setup
-/// declares, so the declared names cannot say which fleets use it.
 pub(super) fn summary<'a>(
     held: &'a SecretSummary,
     access: Option<&'a SecretAccess>,
@@ -31,11 +49,13 @@ pub(super) fn summary<'a>(
     afd_api_wire::secret::SecretSummary {
         name: Cow::Borrowed(&held.name),
         created_at: held.created_at,
-        kind: held.kind().as_str(),
+        kind: held.wire_kind(),
         provider: held.provider().map(Cow::Borrowed),
         base_url: held.base_url().map(Cow::Borrowed),
+        host: held.host().map(Cow::Borrowed),
+        shape: held.shape_str(),
         available_to: access
-            .filter(|_| held.kind() == Kind::CustomSecret)
+            .filter(|_| held.kind() == Some(Kind::CustomSecret))
             .map(|access| {
                 access.get(held.name.as_str()).map_or_default(|fleets| {
                     fleets
@@ -50,13 +70,8 @@ pub(super) fn summary<'a>(
     }
 }
 
-/// Reads a request body as `T`, refusing anything that is not an object.
-///
-/// Shared by both writing verbs so their two refusals are one sentence. An
-/// EMPTY body is told apart from a malformed one: the fleet install can default
-/// to `{}` because every field there is optional, and here there would be no
-/// secret to store.
-pub(super) fn read_body<'b, T: serde::Deserialize<'b>>(body: &'b Bytes) -> Result<T, Refusal> {
+/// Reads a generic JSON request body, refusing empty or malformed payloads.
+pub(super) fn read_body<'b, T: Deserialize<'b>>(body: &'b Bytes) -> Result<T, Refusal> {
     if body.is_empty() {
         return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
     }
@@ -64,38 +79,174 @@ pub(super) fn read_body<'b, T: serde::Deserialize<'b>>(body: &'b Bytes) -> Resul
         .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_JSON))
 }
 
+/// Reads a `POST /secrets` body, distinguishing a missing `kind` field from malformed JSON.
+pub(super) fn read_store_body<'b>(body: &'b Bytes) -> Result<StoreSecretRequest<'b>, Refusal> {
+    if body.is_empty() {
+        return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
+    }
+    if let Ok(parsed) = afd_http::handler::read_body::<StoreSecretRequest<'b>>(body) {
+        return Ok(parsed);
+    }
+    if let Ok(map) = serde_json::from_slice::<BTreeMap<&str, &RawValue>>(body) {
+        let has_kind = map
+            .get("kind")
+            .is_some_and(|raw| raw.get().starts_with('"'));
+        if map.contains_key("name") && map.contains_key("data") && !has_kind {
+            return Err(Refusal::malformed(DETAIL_KIND_REQUIRED));
+        }
+    }
+    Err(Refusal::malformed(DETAIL_MALFORMED_JSON))
+}
+
 /// The connector whose connection `name` holds, if it is a grant key.
 pub(super) fn connection_named(name: &SecretName) -> Option<Provider> {
     Provider::parse(name.as_str()).filter(|provider| provider.grant_key() == name.as_str())
 }
 
-/// The sentence a write to a name the daemon alone writes is refused with.
-pub(super) const DETAIL_NAME_RESERVED: &str =
-    "this secret is managed by the platform; it cannot be created, replaced or deleted";
-
-/// Refuses a tenant write to the workspace's checkpoint key.
-///
-/// The row lives in the tenant's own vault and the list shows it, but its
-/// bytes seal every checkpoint the workspace holds: a tenant write would leave
-/// those checkpoints unreadable, or put the key in a tenant's hands.
-pub(super) fn writable(name: &SecretName) -> Result<(), Refusal> {
+/// Refuses any write (create, replace, delete) to the workspace's checkpoint key.
+pub(super) fn writable_checkpoint(name: &SecretName) -> Result<(), Refusal> {
     if name.as_str() == afd_vault::CHECKPOINT_KEY_NAME {
-        return Err(Refusal::coded(
-            af_core::error_code::SECRET_NAME_RESERVED,
-            DETAIL_NAME_RESERVED,
+        return Err(Refusal::coded(SECRET_NAME_RESERVED, DETAIL_NAME_RESERVED));
+    }
+    Ok(())
+}
+
+/// Refuses create or replace targeting the checkpoint key or a connector provider id.
+pub(super) fn writable_name(name: &SecretName) -> Result<(), Refusal> {
+    writable_checkpoint(name)?;
+    if let Some(provider) = Provider::parse(name.as_str()) {
+        return Err(Refusal::coded_sentence(
+            INVALID_REQUEST,
+            format!(
+                "{} is reserved for the {} connector; connect {} from Connectors instead",
+                provider.id(),
+                provider.display_name(),
+                provider.display_name()
+            ),
         ));
     }
     Ok(())
 }
 
-/// What deleting a connection by its secret name needs beside `secret:write`.
-///
-/// That delete IS the connector's Disconnect, so it asks what Disconnect's own
-/// route row asks; otherwise a key scoped to secrets could unplug a connector.
-const DISCONNECT: &[Scope] = &[Scope::ConnectorWrite];
+/// Parses the `kind` stated on a create request, refusing non-route-writable kinds.
+pub(super) fn parse_writable_kind(raw: &str) -> Result<Kind, Refusal> {
+    match Kind::parse(raw) {
+        Some(kind) if kind.is_route_writable() => Ok(kind),
+        Some(Kind::Connection) => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_CONNECTION)),
+        Some(Kind::EncryptionKey) => {
+            Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY))
+        }
+        _ => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_INVALID)),
+    }
+}
 
-/// The guard's own sentence for that requirement, so both refusals read alike.
-pub(super) const DETAIL_DISCONNECT_SCOPE: &str = "Requires scope connector:write";
+/// Refuses non-route-writable kinds discovered on an existing row during `PUT`.
+pub(super) fn check_stored_kind_writable(kind: Kind) -> Result<(), Refusal> {
+    if kind.is_route_writable() {
+        return Ok(());
+    }
+    match kind {
+        Kind::Connection => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_CONNECTION)),
+        Kind::EncryptionKey => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY)),
+        _ => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_INVALID)),
+    }
+}
+
+/// Requires `platform-key:admin` for any secret mutation inside the system workspace.
+pub(super) fn require_system_scope(
+    principal: &Principal,
+    workspace: &Uuid7,
+    route: &'static str,
+    name: &SecretName,
+) -> Result<(), Refusal> {
+    require_scope(principal, PLATFORM_KEY_ADMIN).map_err(|denied| {
+        log_system_refusal(workspace, route, name.as_str(), "missing_scope");
+        Refusal::coded(denied.code(), DETAIL_PLATFORM_KEY_SCOPE)
+    })
+}
+
+/// Enforces workspace-role and closed platform-key-name rules on create.
+pub(super) fn writable_create(
+    principal: &Principal,
+    workspace: &Uuid7,
+    is_system: bool,
+    name: &SecretName,
+    kind: Kind,
+    storage_credential_name: &str,
+) -> Result<(), Refusal> {
+    if !is_system {
+        if kind == Kind::PlatformKey {
+            return Err(Refusal::coded(
+                INVALID_REQUEST,
+                DETAIL_PLATFORM_KEY_OUTSIDE_SYSTEM,
+            ));
+        }
+        return Ok(());
+    }
+    require_system_scope(principal, workspace, "store", name)?;
+    match kind {
+        Kind::PlatformKey => check_known_platform_name(workspace, name, storage_credential_name),
+        Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
+        Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
+            log_system_refusal(workspace, "store", name.as_str(), "disallowed_kind");
+            Err(Refusal::coded(
+                INVALID_REQUEST,
+                DETAIL_SYSTEM_WORKSPACE_KIND,
+            ))
+        }
+    }
+}
+
+fn check_known_platform_name(
+    workspace: &Uuid7,
+    name: &SecretName,
+    storage_credential_name: &str,
+) -> Result<(), Refusal> {
+    let connectors: Vec<&str> = Provider::ALL.iter().map(|p| p.id()).collect();
+    let search_vendors: Vec<&str> = afd_fleet::run::web::VendorName::ALL
+        .iter()
+        .map(|v| v.name())
+        .collect();
+    PlatformName::parse_known(
+        name.as_str(),
+        &connectors,
+        afd_credential::provider::DECISION_API_IDS,
+        &search_vendors,
+        Some(storage_credential_name),
+    )
+    .map(|_| ())
+    .map_err(|_| {
+        log_system_refusal(
+            workspace,
+            "store",
+            name.as_str(),
+            "unknown_platform_key_name",
+        );
+        Refusal::coded(INVALID_REQUEST, DETAIL_UNKNOWN_PLATFORM_KEY)
+    })
+}
+
+/// Enforces `model-<provider>` naming for model keys stored in the system workspace.
+pub(super) fn check_system_model_name(
+    workspace: &Uuid7,
+    is_system: bool,
+    route: &'static str,
+    name: &SecretName,
+    body: &SecretBody,
+) -> Result<(), Refusal> {
+    if !is_system || !matches!(body.kind(), Kind::ProviderKey | Kind::CustomEndpoint) {
+        return Ok(());
+    }
+    let expected = model_key(body.provider().unwrap_or_default());
+    if name.as_str() != expected {
+        log_system_refusal(workspace, route, name.as_str(), "model_key_name_mismatch");
+        return Err(Refusal::coded_sentence(
+            INVALID_REQUEST,
+            format!("model keys in the system workspace must be named {expected}"),
+        ));
+    }
+    Ok(())
+}
 
 /// Refuses a caller who may write secrets but may not disconnect a connector.
 pub(super) fn may_disconnect(principal: &Principal) -> Result<(), Refusal> {
@@ -112,23 +263,21 @@ pub(super) fn delete_refusal<E: Refusable>(referenced: bool, refused: E) -> Refu
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::writable;
-    use afd_vault::SecretName;
-    use axum::response::IntoResponse as _;
-
-    /// The checkpoint key's name is refused as reserved, and any other name,
-    /// a near-miss among them, passes.
-    #[test]
-    fn only_the_checkpoint_key_name_is_refused_as_reserved() {
-        let reserved = SecretName::parse(afd_vault::CHECKPOINT_KEY_NAME);
-        let refused = reserved
-            .map(|name| writable(&name).map_err(|refusal| refusal.into_response().status()));
-        assert!(matches!(refused, Ok(Err(http::StatusCode::FORBIDDEN))));
-        for free in ["checkpoint_key2", "Checkpoint_key", "github", "checkpoint"] {
-            let passed = SecretName::parse(free).map(|name| writable(&name).is_ok());
-            assert!(matches!(passed, Ok(true)), "{free}");
-        }
-    }
+fn log_system_refusal(
+    workspace: &Uuid7,
+    route: &'static str,
+    secret_name: &str,
+    reason: &'static str,
+) {
+    tracing::warn!(
+        event = "system_workspace_write_refused",
+        workspace = workspace.as_str(),
+        route,
+        secret_name,
+        reason
+    );
 }
+
+#[cfg(test)]
+#[path = "support_tests.rs"]
+mod tests;

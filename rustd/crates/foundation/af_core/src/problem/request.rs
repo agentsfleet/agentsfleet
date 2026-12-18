@@ -109,6 +109,15 @@ pub(super) const REQUEST: &[Problem] = &[
             "That name belongs to a secret the platform manages for this workspace. Choose another name.",
         ),
     },
+    Problem {
+        code: error_code::SECRET_HOST_TAKEN,
+        status: 409,
+        title: "Host sign-in already held",
+        hint: "Each host has at most one sign-in per workspace. Pass `replaces` with the current holder's name (CLI `--replace`), or disconnect the connected app first.",
+        user_message: Some(
+            "Another sign-in already holds that host. Confirm replacing it, or disconnect the connected app first.",
+        ),
+    },
     // The webhook family carries no dashboard sentence, and that is a fact
     // about who reads it rather than an omission: every one of these is
     // rendered in a PROVIDER's delivery log — GitHub's, Slack's, Svix's — to an
@@ -307,36 +316,5 @@ pub(super) const REQUEST: &[Problem] = &[
         title: TITLE_REQUEST_FAILED,
         hint: "A database query failed. Check the err= field and database logs.",
         user_message: Some("We couldn't finish that request. Try again shortly."),
-    },
-    Problem {
-        code: error_code::STARTUP_ENV_CHECK,
-        status: 500,
-        title: "Required settings missing",
-        hint: "Required environment variables are missing. Run 'agentsfleetd doctor' to see which ones.",
-        // Pre-listen: this is reported to the product analytics and to stderr,
-        // never as an HTTP response, so there is no dashboard to render a
-        // sentence into.
-        user_message: None,
-    },
-    Problem {
-        code: error_code::STARTUP_DB_CONNECT,
-        status: 500,
-        title: "Data service unavailable",
-        hint: "Database is unreachable. Check that DATABASE_URL is set and the database accepts connections.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::STARTUP_MIGRATION_CHECK,
-        status: 500,
-        title: "Stored data is not ready",
-        hint: "Database migration state could not be verified. Check database connectivity.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::STARTUP_BUS_CONNECT,
-        status: 500,
-        title: "Event service unavailable",
-        hint: "The message bus is unreachable. Check that NATS_URL is set and a NATS seed accepts connections. Run 'agentsfleetd doctor' to verify.",
-        user_message: None,
     },
 ];

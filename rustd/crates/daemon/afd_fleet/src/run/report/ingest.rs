@@ -77,8 +77,8 @@ impl RunService {
         let entries = self.vault.directory().list(workspace_id).await?;
         let names: Vec<_> = entries
             .iter()
+            .filter(|entry| entry.kind() == Some(afd_vault::Kind::CustomSecret))
             .map(|entry| entry.name.as_str())
-            .filter(|name| *name != afd_vault::CHECKPOINT_KEY_NAME)
             .collect();
         let declared = afd_credential::secrets::declared(
             &self.vault,
@@ -87,7 +87,7 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
-        Ok(Scrub::of(
+        Ok(Scrub::of_values(
             StaticSecrets::of_map(declared.secrets_map()).values(),
         )?)
     }

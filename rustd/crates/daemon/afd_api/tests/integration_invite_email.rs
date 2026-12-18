@@ -16,10 +16,10 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use af_observability::{InviteEmailOutcome, Recorded, Telemetry};
 use afd_db::test_util::mint_id;
+use afd_mail::IDEMPOTENCY_HEADER;
 use afd_mail::test_util::{FakeRelay, LOOPBACK, Session, bag_json};
-use afd_mail::{IDEMPOTENCY_HEADER, SMTP_RELAY_BAG};
 use afd_tenant::team::{EMAIL_STATUS_FAILED, EMAIL_STATUS_SENT, EMAIL_STATUS_UNCONFIGURED};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use axum::Router;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -31,7 +31,7 @@ use crate::integration_workspace_members::fixture::{Members, owner_scopes};
 const STALL_DEADLINE: Duration = Duration::from_millis(500);
 
 /// John's daemon, with John's workspace as the platform admin when `relay`
-/// names a port: the `smtp-relay` bag is sealed there, pointing at it.
+/// names a port: the `mail-smtp` bag is sealed there, pointing at it.
 ///
 /// A builder, so a case chains the one seam it is about — a send deadline, a
 /// broken team-store call, recorded analytics — before it routes.
@@ -52,12 +52,12 @@ async fn seal_relay(members: &Members, port: u16) {
     let sealed = vault(members.database.clone())
         .create(
             &members.john.workspace,
-            &SecretName::parse(SMTP_RELAY_BAG).expect("a storable name"),
-            &SecretBody::parse(&raw).expect("a storable body"),
+            &SecretName::parse(afd_vault::platform::MAIL_SMTP).expect("a storable name"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("a storable body"),
             afd_db::test_util::SEEDED_AT,
         )
         .await;
-    assert!(sealed.is_ok(), "the smtp-relay bag seals: {sealed:?}");
+    assert!(sealed.is_ok(), "the mail-smtp bag seals: {sealed:?}");
 }
 
 /// John invites a fresh address; the 201 and the address it went to.

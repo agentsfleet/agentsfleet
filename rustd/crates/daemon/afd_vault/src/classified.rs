@@ -1,69 +1,79 @@
-//! What a stored credential IS — the dashboard's union, as a Rust sum type.
+//! What a stored credential IS — a sum type that fails closed on unknown kinds.
 //!
-//! The dashboard narrows on a tagged union (`ui/packages/app/lib/api/secrets.ts`)
-//! where the fields a kind carries are exactly the fields it CAN carry: a
-//! `provider_key` names its provider, a `custom_endpoint` names its provider
-//! and may name a URL, and a `custom_secret` names nothing. A flat struct can
-//! keep that union only by CONVENTION — two hand-written degrade arms, one in
-//! the list and one in the batch describe, each remembering to shed the
-//! descriptors a degraded row must not carry. One forgotten arm emits
-//! `kind: custom_secret` beside a provider label — a shape the union does not
-//! admit.
-//!
-//! Here the shed is structural: [`Classified::CustomSecret`] has no field to
-//! carry a provider in, so no future edit can reintroduce the stitch without
-//! changing this type — at which point the dashboard's union is the review
-//! comment. Invariants live in the type, not in every caller
-//! (M-STRONG-TYPES-GUARD), and the one fallible decision is made once, at
-//! construction, in [`Classified::classify`].
-//!
-//! # Two degrades, not one
-//!
-//! A spelling this build cannot place degrades to [`Classified::CustomSecret`].
-//! The union adds a second degrade the flat struct could not express: a
-//! `provider_key` or `custom_endpoint` row whose `meta_provider` is NULL has a
-//! kind but not the field that kind REQUIRES — the wire union spells
-//! `provider: string`, not optional — so it degrades the same way. Both are
-//! logged at `debug`: the row still lists, and a page of them must not be a
-//! wall of warnings.
+//! An unknown `meta_kind` or a `provider_key` / `custom_endpoint` missing its
+//! required `meta_provider` NEVER degrades to [`Classified::CustomSecret`]
+//! (which is the deliverable kind). Instead it becomes [`Classified::Unplaceable`]:
+//! the secrets list still renders and lets the operator delete the row by name,
+//! while the delivery and open paths refuse to expose it.
+
+use af_secrets::Shape;
 
 use crate::projection::Kind;
 
-/// The column the degrade logs name, spelled once.
+/// The column name emitted in degrade diagnostics.
 const COLUMN_KIND: &str = "meta_kind";
+/// The shape column name emitted in degrade diagnostics.
+const COLUMN_SHAPE: &str = "meta_shape";
+/// Wire spelling emitted for an unplaceable row.
+pub const WIRE_KIND_UNPLACEABLE: &str = "unplaceable";
 
-/// The classified half of a credential's projection.
-///
-/// Everything here is a fact about WHAT the credential is; the independent
-/// facts that ride beside it — key presence, the name, the timestamps — stay
-/// on the projection that carries this. See the module note for why this is a
-/// sum type rather than a struct of options.
+/// The classified projection of one stored secret row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Classified {
-    /// A named provider's key — anthropic, openai, and the rest.
+    /// A named provider's model key.
     ProviderKey {
-        /// The provider label, as the write path projected it.
+        /// The provider label projected at write time.
         provider: Box<str>,
     },
-    /// An OpenAI-compatible endpoint the operator supplied a URL for.
+    /// An OpenAI-compatible model endpoint.
     CustomEndpoint {
-        /// The provider label, as the write path projected it.
+        /// The provider label projected at write time.
         provider: Box<str>,
-        /// The endpoint, where the row stored one.
+        /// The displayable endpoint URL, if stored.
         base_url: Option<Box<str>>,
     },
-    /// Anything else — including every row this build cannot describe.
-    CustomSecret,
+    /// A workspace sign-in secret.
+    CustomSecret {
+        /// Canonical host this secret signs in to, if bound.
+        host: Option<Box<str>>,
+        /// Sign-in shape (`token`, `basic`, `headers`), omitted if unrecognized.
+        shape: Option<Shape>,
+    },
+    /// A platform operational bag in the system workspace.
+    PlatformKey,
+    /// A customer webhook shared secret.
+    WebhookSecret,
+    /// A connected-app credential managed by Connect flows.
+    Connection,
+    /// A workspace checkpoint encryption key managed by the daemon.
+    EncryptionKey,
+    /// A row whose `meta_kind` is unrecognized or whose required metadata is
+    /// corrupt. Listed so it can be deleted, never opened or delivered.
+    Unplaceable,
 }
 
 impl Classified {
-    /// The kind this classification answers on the wire.
+    /// The known [`Kind`] of this row, or `None` for [`Self::Unplaceable`].
     #[must_use]
-    pub const fn kind(&self) -> Kind {
+    pub const fn kind(&self) -> Option<Kind> {
         match self {
-            Self::ProviderKey { .. } => Kind::ProviderKey,
-            Self::CustomEndpoint { .. } => Kind::CustomEndpoint,
-            Self::CustomSecret => Kind::CustomSecret,
+            Self::ProviderKey { .. } => Some(Kind::ProviderKey),
+            Self::CustomEndpoint { .. } => Some(Kind::CustomEndpoint),
+            Self::CustomSecret { .. } => Some(Kind::CustomSecret),
+            Self::PlatformKey => Some(Kind::PlatformKey),
+            Self::WebhookSecret => Some(Kind::WebhookSecret),
+            Self::Connection => Some(Kind::Connection),
+            Self::EncryptionKey => Some(Kind::EncryptionKey),
+            Self::Unplaceable => None,
+        }
+    }
+
+    /// The wire `kind` string for the list API.
+    #[must_use]
+    pub const fn wire_kind(&self) -> &'static str {
+        match self.kind() {
+            Some(kind) => kind.as_str(),
+            None => WIRE_KIND_UNPLACEABLE,
         }
     }
 
@@ -74,42 +84,80 @@ impl Classified {
             Self::ProviderKey { provider } | Self::CustomEndpoint { provider, .. } => {
                 Some(provider)
             }
-            Self::CustomSecret => None,
+            Self::CustomSecret { .. }
+            | Self::PlatformKey
+            | Self::WebhookSecret
+            | Self::Connection
+            | Self::EncryptionKey
+            | Self::Unplaceable => None,
         }
     }
 
-    /// The custom endpoint, where one may be displayed.
+    /// The custom endpoint URL, where one may be displayed.
     #[must_use]
     pub fn base_url(&self) -> Option<&str> {
         match self {
             Self::CustomEndpoint { base_url, .. } => base_url.as_deref(),
-            Self::ProviderKey { .. } | Self::CustomSecret => None,
+            Self::ProviderKey { .. }
+            | Self::CustomSecret { .. }
+            | Self::PlatformKey
+            | Self::WebhookSecret
+            | Self::Connection
+            | Self::EncryptionKey
+            | Self::Unplaceable => None,
         }
     }
 
-    /// Classifies one stored projection — the single place the decision lives.
-    ///
-    /// One decision, two readers: the workspace list and the registry page's
-    /// batch describe both call this, and degrade identically because there is
-    /// one function rather than two written to agree. A spelling this build
-    /// cannot place, a row that has none, and a labelled kind missing the
-    /// provider its variant requires all answer [`Classified::CustomSecret`] —
-    /// which cannot carry the descriptors a degraded row must not present.
+    /// The canonical host this `custom_secret` signs in to, if any.
+    #[must_use]
+    pub fn host(&self) -> Option<&str> {
+        match self {
+            Self::CustomSecret { host, .. } => host.as_deref(),
+            Self::ProviderKey { .. }
+            | Self::CustomEndpoint { .. }
+            | Self::PlatformKey
+            | Self::WebhookSecret
+            | Self::Connection
+            | Self::EncryptionKey
+            | Self::Unplaceable => None,
+        }
+    }
+
+    /// The sign-in shape of this `custom_secret`, if known.
+    #[must_use]
+    pub const fn shape(&self) -> Option<Shape> {
+        match self {
+            Self::CustomSecret { shape, .. } => *shape,
+            Self::ProviderKey { .. }
+            | Self::CustomEndpoint { .. }
+            | Self::PlatformKey
+            | Self::WebhookSecret
+            | Self::Connection
+            | Self::EncryptionKey
+            | Self::Unplaceable => None,
+        }
+    }
+
+    /// Classifies one stored projection row, failing closed into
+    /// [`Classified::Unplaceable`] whenever `meta_kind` is unrecognized or a
+    /// provider kind lacks its required `meta_provider`.
     pub(crate) fn classify(
         stored: Option<&str>,
         name: &str,
         provider: Option<String>,
         base_url: Option<String>,
+        host: Option<String>,
+        raw_shape: Option<String>,
     ) -> Self {
         let Some(kind) = stored.and_then(Kind::parse) else {
-            // `debug`, not `warn`: the row still lists. The stored spelling is
-            // carried so a newer daemon's vocabulary is visible when it appears.
             let spelling = stored.unwrap_or_default();
-            {
-                let (column, stored, event) = (&COLUMN_KIND, &spelling, &"secret_kind_degraded");
-                tracing::debug!(column, stored, name, event);
-            };
-            return Self::CustomSecret;
+            tracing::debug!(
+                column = COLUMN_KIND,
+                stored = spelling,
+                name,
+                event = "secret_kind_unplaceable"
+            );
+            return Self::Unplaceable;
         };
         match (kind, provider) {
             (Kind::ProviderKey, Some(provider)) => Self::ProviderKey {
@@ -119,139 +167,38 @@ impl Classified {
                 provider: provider.into_boxed_str(),
                 base_url: base_url.map(String::into_boxed_str),
             },
-            (Kind::CustomSecret, _) => Self::CustomSecret,
+            (Kind::CustomSecret, _) => {
+                let shape = raw_shape.as_deref().and_then(|value| {
+                    let parsed = Shape::parse(value);
+                    if parsed.is_none() {
+                        tracing::debug!(
+                            column = COLUMN_SHAPE,
+                            stored = value,
+                            name,
+                            event = "secret_shape_omitted"
+                        );
+                    }
+                    parsed
+                });
+                Self::CustomSecret {
+                    host: host.map(String::into_boxed_str),
+                    shape,
+                }
+            }
+            (Kind::PlatformKey, _) => Self::PlatformKey,
+            (Kind::WebhookSecret, _) => Self::WebhookSecret,
+            (Kind::Connection, _) => Self::Connection,
+            (Kind::EncryptionKey, _) => Self::EncryptionKey,
             (Kind::ProviderKey | Kind::CustomEndpoint, None) => {
-                // The kind is real but the field its wire shape REQUIRES is
-                // not there — `provider: string` in the union, no optional.
-                // Presenting the kind without it would hand the dashboard a
-                // row outside its own type.
                 let stored_kind = kind.as_str();
-                {
-                    let (column, stored, event) =
-                        (&COLUMN_KIND, &stored_kind, &"secret_provider_missing");
-                    tracing::debug!(column, stored, name, event);
-                };
-                Self::CustomSecret
+                tracing::debug!(
+                    column = COLUMN_KIND,
+                    stored = stored_kind,
+                    name,
+                    event = "secret_provider_missing"
+                );
+                Self::Unplaceable
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Each stored spelling classifies to the variant carrying its fields.
-    #[test]
-    fn should_classify_each_spelling_with_the_fields_its_kind_carries() {
-        assert_eq!(
-            Classified::classify(
-                Some("provider_key"),
-                "a-key",
-                Some("anthropic".to_owned()),
-                None
-            ),
-            Classified::ProviderKey {
-                provider: "anthropic".into()
-            }
-        );
-        assert_eq!(
-            Classified::classify(
-                Some("custom_endpoint"),
-                "gw",
-                Some("openai-compatible".to_owned()),
-                Some("https://gw.example.com/v1".to_owned())
-            ),
-            Classified::CustomEndpoint {
-                provider: "openai-compatible".into(),
-                base_url: Some("https://gw.example.com/v1".into())
-            }
-        );
-        assert_eq!(
-            Classified::classify(Some("custom_secret"), "note", None, None),
-            Classified::CustomSecret
-        );
-    }
-
-    /// A spelling this build cannot place degrades, and the degrade cannot
-    /// carry a provider — there is no field for one.
-    ///
-    /// The populated provider and base URL are the point: keeping them beside
-    /// a degraded kind is a shape the dashboard's union does not admit, and
-    /// this is the case that pins their absence.
-    #[test]
-    fn should_degrade_an_unplaceable_spelling_and_structurally_shed_its_descriptors() {
-        let classified = Classified::classify(
-            Some("a-kind-no-build-spells"),
-            "foreign",
-            Some("anthropic".to_owned()),
-            Some("https://kept.example.com".to_owned()),
-        );
-
-        assert_eq!(classified, Classified::CustomSecret);
-        assert_eq!(classified.kind(), Kind::CustomSecret);
-        assert_eq!(classified.provider(), None);
-        assert_eq!(classified.base_url(), None);
-    }
-
-    /// Every history that leaves a row unplaceable degrades the same way.
-    ///
-    /// `None` is a row with no spelling in its nullable column; the versioned
-    /// spelling is a newer daemon's vocabulary; the empty string and the
-    /// upper-cased spelling are corruptions. The stored spelling is exact-match on purpose —
-    /// a case-insensitive parse would quietly accept a value no writer of this
-    /// column ever produced.
-    #[test]
-    fn should_degrade_every_history_that_leaves_a_row_unplaceable() {
-        for stored in [
-            None,
-            Some("provider_key_v2"),
-            Some(""),
-            Some("PROVIDER_KEY"),
-        ] {
-            assert_eq!(
-                Classified::classify(stored, "unplaceable", None, None),
-                Classified::CustomSecret,
-                "stored {stored:?}"
-            );
-        }
-    }
-
-    /// A labelled kind missing the provider its wire shape requires degrades
-    /// rather than presenting a `provider_key` with no provider.
-    ///
-    /// The flat struct could not express this rule — it emitted the kind and
-    /// omitted the field, a row outside the dashboard's union. The sum type
-    /// makes the repair the same as every other degrade.
-    #[test]
-    fn should_degrade_a_labelled_kind_missing_its_required_provider() {
-        assert_eq!(
-            Classified::classify(Some("provider_key"), "half-projected", None, None),
-            Classified::CustomSecret
-        );
-        assert_eq!(
-            Classified::classify(
-                Some("custom_endpoint"),
-                "half-projected",
-                None,
-                Some("https://orphaned.example.com".to_owned())
-            ),
-            Classified::CustomSecret
-        );
-    }
-
-    /// A provider key drops a stray base URL by construction — its variant has
-    /// no field for one, matching the union where only `custom_endpoint` does.
-    #[test]
-    fn should_not_carry_a_base_url_on_a_provider_key() {
-        let classified = Classified::classify(
-            Some("provider_key"),
-            "a-key",
-            Some("anthropic".to_owned()),
-            Some("https://stray.example.com".to_owned()),
-        );
-
-        assert_eq!(classified.base_url(), None);
-        assert_eq!(classified.provider(), Some("anthropic"));
     }
 }

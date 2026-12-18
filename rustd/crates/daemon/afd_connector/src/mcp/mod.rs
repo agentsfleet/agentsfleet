@@ -6,6 +6,7 @@ pub mod probe;
 pub mod record;
 mod refresh;
 mod row;
+mod secret_check;
 pub mod store;
 mod store_probe;
 

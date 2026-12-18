@@ -48,6 +48,12 @@ pub(crate) use self::kind::ErrorKind;
 const STATE_ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 
 impl Error {
+    /// Refuses fleet creation inside the deployment's system workspace (`UZ-AGT-029`).
+    #[must_use]
+    pub fn system_workspace() -> Self {
+        ErrorKind::SystemWorkspace.into()
+    }
+
     /// The selected model when the first message's images were refused.
     #[must_use]
     pub fn image_model(&self) -> Option<&str> {
@@ -83,6 +89,7 @@ impl Error {
             ErrorKind::Approval { source } => (source.code(), titled(source.code())),
             ErrorKind::Triggers { source } => (source.code(), source.detail()),
             ErrorKind::Hidden => titled_answer(error_code::AUTH_FORBIDDEN),
+            ErrorKind::SystemWorkspace => titled_answer(error_code::FLEET_SYSTEM_WORKSPACE),
             ErrorKind::NameExists => titled_answer(error_code::AGENTSFLEET_NAME_EXISTS),
             ErrorKind::Stale { .. } => titled_answer(error_code::FLEET_STALE),
             ErrorKind::Precondition => titled_answer(error_code::FLEET_PRECONDITION),

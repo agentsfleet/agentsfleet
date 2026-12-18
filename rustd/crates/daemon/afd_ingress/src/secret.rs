@@ -20,8 +20,8 @@
 use af_core::error_code;
 use af_core::id::Uuid7;
 use af_crypto::secret::{SecretBytes, SecretString};
-use afd_vault::SecretName;
-use afd_vault::bag::{Bag, BagFault, secret, usable};
+use afd_vault::bag::{Bag, BagFault, parse as parse_bag, secret, usable};
+use afd_vault::{Kind, SecretName};
 use serde::Deserialize;
 
 use crate::Ingress;
@@ -45,8 +45,12 @@ impl Ingress {
     /// Reports a datastore that would not answer and an envelope that would not
     /// open. Neither is the sender's fault, and neither is told to them.
     pub async fn signing_secret(&self, binding: &Binding) -> Result<Option<SecretBytes>> {
-        self.webhook_secret(binding.workspace(), binding.credential_name())
-            .await
+        self.webhook_secret(
+            binding.workspace(),
+            binding.credential_name(),
+            Kind::WebhookSecret,
+        )
+        .await
     }
 
     /// The App's own signing secret, held by the platform admin workspace.
@@ -74,26 +78,35 @@ impl Ingress {
         admin_workspace: &Uuid7,
         key: &str,
     ) -> Result<Option<SecretBytes>> {
-        self.webhook_secret(admin_workspace, key).await
+        self.webhook_secret(admin_workspace, key, Kind::PlatformKey)
+            .await
     }
 
-    /// A workspace credential's `webhook_secret`, by key name, or nothing.
-    ///
-    /// Every fault — no row, a name the vault would refuse, a body that is not
-    /// an object, an absent or empty field — is `None`: it came from a fleet's
-    /// stored document or this deployment's setup, so it is a misconfiguration
-    /// to fail closed on, not an incident to wake an operator with at delivery
-    /// time.
-    async fn webhook_secret(&self, workspace: &Uuid7, key: &str) -> Result<Option<SecretBytes>> {
-        // The name came from a fleet's own document, which may spell one longer
-        // than the vault holds: no secret, and no build-fault line for it.
-        if SecretName::parse(key).is_err() {
+    async fn webhook_secret(
+        &self,
+        workspace: &Uuid7,
+        key: &str,
+        expected_kind: Kind,
+    ) -> Result<Option<SecretBytes>> {
+        let Ok(secret_name) = SecretName::parse(key) else {
+            return Ok(None);
+        };
+        let Some(opened) = self.vault.load_with_kind(workspace, &secret_name).await? else {
+            return Ok(None);
+        };
+        if opened.kind != expected_kind {
+            let error_code = error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str();
+            tracing::warn!(
+                event = EVENT_SECRET_UNUSABLE,
+                error_code,
+                bag = key,
+                expected = expected_kind.as_str(),
+                actual = opened.kind.as_str(),
+                "secret kind does not match webhook verifier expectation"
+            );
             return Ok(None);
         }
-        let read = self
-            .vault
-            .bag::<WebhookSecret>(Some(workspace), key)
-            .await?;
+        let read = parse_bag::<WebhookSecret>(&opened.bytes);
         let error_code = error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str();
         Ok(usable(read, key, EVENT_SECRET_UNUSABLE, error_code).map(|found| found.0))
     }

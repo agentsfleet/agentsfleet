@@ -21,7 +21,7 @@ use lettre::message::Mailbox;
 use crate::deliver::{self, Attempted, Delivery, IdempotencyKey, Mailer};
 use afd_vault::bag::BagFault;
 
-use crate::relay::{Relay, SMTP_RELAY_BAG, Server, TlsCache};
+use crate::relay::{Relay, Server, TlsCache};
 use crate::{InviteLetter, render_invite};
 
 /// How long one invite send may take, when nothing configures it: the relay
@@ -97,7 +97,9 @@ impl InviteMailer {
 
     /// The relay the admin workspace's bag names, or why there is none.
     async fn relay(&self, admin: Option<&Uuid7>) -> RelayRead {
-        self.vault.bag::<Relay>(admin, SMTP_RELAY_BAG).await
+        self.vault
+            .bag::<Relay>(admin, afd_vault::platform::MAIL_SMTP)
+            .await
     }
 }
 
@@ -256,7 +258,7 @@ impl<'a> Attempt<'a> {
         let fault = bag_fault.name();
         let field = bag_fault.field();
         {
-            let (error_code, bag, event) = (&code, &SMTP_RELAY_BAG, &EVENT_FAILED);
+            let (error_code, bag, event) = (&code, &afd_vault::platform::MAIL_SMTP, &EVENT_FAILED);
             tracing::error!(
                 error_code,
                 invite_id,

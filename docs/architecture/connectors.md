@@ -127,8 +127,8 @@ If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VA
 
 1. **Signed state.** The daemon signs `state` with the approval signing secret, checks it in constant time and accepts it once. Forged, expired, reused or mismatched values return 400 `UZ-CONN-002`.
 2. **GitHub installation proof.** The callback exchanges the code for a user token and checks which installations it can reach. If it reaches zero or several, the daemon returns 403 `UZ-CONN-008`.
-3. **Platform app secrets.** Each `<provider>-app` entry stays in the admin workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
-4. **Provider verification.** The daemon checks GitHub (`github-app.webhook_secret`), Slack (`slack-app.signing_secret`), Linear (`linear-app.signing_secret`), Jira JSON Web Tokens (JWTs) (`jira-app.client_secret`), and Zoho regional JWKS. Incoming routes never accept a workspace or user API token instead of provider verification.
+3. **Platform app secrets.** Each `app-<provider>` (`platform_key`) entry stays in the system workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
+4. **Provider verification.** The daemon checks GitHub (`app-github.webhook_secret`), Slack (`app-slack.signing_secret`), Linear (`app-linear.signing_secret`), Jira JSON Web Tokens (JWTs) (`app-jira.client_secret`), and Zoho regional JWKS. Incoming routes never accept a workspace or user API token instead of provider verification.
 5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
 6. **The grant.** A fleet needs an [approved grant](user_flow.md#access) to call a provider.
 
@@ -147,7 +147,7 @@ browser install callback               machine event ingress
 signed single-use state                GitHub App signature
 ```
 
-The `github-app` bag in the admin vault holds the App's identity.
+The `app-github` bag in the system workspace vault holds the App's identity.
 
 | Field | Role |
 |---|---|

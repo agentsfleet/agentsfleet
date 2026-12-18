@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one Linear Open Authorization (OAuth) 2.0 application per environment and stores it as the `linear-app` bag.
+Creates one Linear Open Authorization (OAuth) 2.0 application per environment and stores it as the `app-linear` bag (`kind: platform_key`).
 Repeat for production only after development acceptance.
 Indy owns Linear settings and 1Password; the agent syncs and verifies.
 
@@ -28,7 +28,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 2. Indy keeps client-credentials access off; tenants use the authorization-code flow.
 3. Indy configures the Linear application webhook URL to `<API_BASE>/v1/connectors/linear/events` subscribed to **Issues** and **Comments**, and records the signing secret.
 4. Indy stores the `linear-app` fields: `client_id`, `client_secret`, `signing_secret`.
-5. The agent syncs `linear-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
+5. The agent syncs `app-linear` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
 The connect request asks for `read,comments:create`.

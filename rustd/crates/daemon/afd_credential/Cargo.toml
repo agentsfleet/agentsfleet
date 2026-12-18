@@ -31,6 +31,8 @@ af_providers.workspace = true
 # the provider store builds its vault from, and the SHA-256 a minted token's
 # cache scope is keyed by.
 af_crypto.workspace = true
+# Shared sign-in shapes and field names (`host`, `token`).
+af_secrets.workspace = true
 # The secret store: by-name and locked reads, share-locked inspection, the
 # refresh-token rewrite and the typed bag reader. The registry page renders
 # provider, kind, endpoint and key PRESENCE for a page of entries through its

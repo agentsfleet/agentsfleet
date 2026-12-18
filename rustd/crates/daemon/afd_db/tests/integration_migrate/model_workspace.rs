@@ -51,9 +51,9 @@ async fn selected_model(connection: &mut PgConnection) -> (Uuid7, Uuid7, Uuid7) 
     sqlx::query(
         "INSERT INTO vault.secrets
          (id, workspace_id, key_name, kek_version, dek_ciphertext, dek_nonce, dek_tag,
-          secret_nonce, secret_ciphertext, secret_tag, created_at, updated_at)
+          secret_nonce, secret_ciphertext, secret_tag, meta_kind, created_at, updated_at)
          VALUES ($1, $2, 'key', 1, '\\x00'::bytea, '\\x00'::bytea, '\\x00'::bytea,
-                 '\\x00'::bytea, '\\x00'::bytea, '\\x00'::bytea, now(), now())",
+                 '\\x00'::bytea, '\\x00'::bytea, '\\x00'::bytea, 'provider_key', now(), now())",
     )
     .bind(&secret)
     .bind(&workspace)

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { LocalBootstrapError, runOp, saveSecret, type Op, type Request } from "./bootstrap-vault";
 
 const ITEM = "cloudflare-r2-ci";
+const CREDENTIAL_NAME = "storage-r2-ci";
 const account = z.string().regex(/^[a-f0-9]{32}$/);
 const bucket = z.string().min(3).max(63).regex(/^[a-z0-9][a-z0-9.-]+[a-z0-9]$/);
 
@@ -15,7 +16,7 @@ async function field(op: Op, vault: string, name: string): Promise<string> {
 
 async function location(op: Op, vault: string) {
   const id = account.parse(await field(op, vault, "account-id"));
-  return {endpoint: `https://${id}.r2.cloudflarestorage.com`, bucket: bucket.parse(await field(op, vault, "bucket")), credential_name: ITEM};
+  return {endpoint: `https://${id}.r2.cloudflarestorage.com`, bucket: bucket.parse(await field(op, vault, "bucket")), credential_name: CREDENTIAL_NAME};
 }
 
 /** The private location is selected on the daemon's post-bootstrap restart. */
@@ -31,7 +32,7 @@ async function accessPair(op: Op, vault: string) {
 export async function configureCiCheckpoints(request: Request, workspaceId: string, configured: string | undefined, op: Op, vault: string) {
   if (configured && configured !== workspaceId) throw new LocalBootstrapError("CI checkpoint storage requires the configured platform workspace");
   const storage = await location(op, vault);
-  await saveSecret(request, workspaceId, ITEM, () => accessPair(op, vault));
+  await saveSecret(request, workspaceId, CREDENTIAL_NAME, "platform_key", () => accessPair(op, vault));
   return storage;
 }
 

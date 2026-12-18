@@ -220,13 +220,13 @@ fn should_admit_egress_by_three_postures_only() -> Outcome {
 #[test]
 fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcome {
     let approved = approved(&[], &[], None);
-    let declared = Declared::with_parts([("sentry_tok", json!({"token": "sntryu_abc"}))], []);
+    let declared = Declared::with_parts([("sentry-tok", json!({"token": "sntryu_abc"}))], []);
     let resolved = provider(None);
     let mcp = [af_wire::policy::McpServerPolicy {
         slug: Cow::Borrowed("sentry"),
         endpoint_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
         auth_kind: Cow::Borrowed("bearer_secret"),
-        secret_name: Some(Cow::Borrowed("sentry_tok")),
+        secret_name: Some(Cow::Borrowed("sentry-tok")),
         auth_header: None,
     }];
     let policy = ready(Inputs {
@@ -239,7 +239,7 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
     assert_eq!(policy.mcp_servers.len(), 1);
     assert_eq!(
         policy.secrets_map,
-        Some(json!({"sentry_tok": {"token": "sntryu_abc"}}))
+        Some(json!({"sentry-tok": {"token": "sntryu_abc"}}))
     );
     Ok(())
 }
@@ -248,19 +248,18 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
 fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome {
     let declared = Declared::with_parts(
         [],
-        [
-            ("github", "github"),
-            ("linear", "linear"),
-            ("slack", "slack"),
-        ],
+        [("github", "github"), ("linear", "linear"), ("jira", "jira")],
     );
-    let effective =
-        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let effective = Approved::none().with_workspace_defaults(
+        &std::collections::BTreeSet::new(),
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
     let resolved = provider(None);
     let policy = ready(inputs(&effective, &declared, &resolved))?;
 
     let names: Vec<&str> = policy.mintable.iter().map(|m| m.name.as_ref()).collect();
-    assert_eq!(names, ["linear", "slack"]);
+    assert_eq!(names, ["linear", "jira"]);
     Ok(())
 }
 
@@ -268,12 +267,19 @@ fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome 
 fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
     let declared = Declared::with_parts(
         [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
-        [("linear", "linear"), ("slack", "slack")],
+        [("linear", "linear"), ("jira", "jira")],
     );
     let revoked = std::collections::BTreeSet::from(["linear".to_owned(), "grafana".to_owned()]);
-    let fleet_a = Approved::none().with_workspace_defaults(&revoked, &declared);
-    let fleet_b =
-        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let fleet_a = Approved::none().with_workspace_defaults(
+        &revoked,
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
+    let fleet_b = Approved::none().with_workspace_defaults(
+        &std::collections::BTreeSet::new(),
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
     let resolved = provider(None);
 
     let policy_a = ready(inputs(&fleet_a, &declared, &resolved))?;
@@ -285,7 +291,7 @@ fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
             .iter()
             .map(|m| m.name.as_ref())
             .collect::<Vec<_>>(),
-        ["slack"]
+        ["jira"]
     );
     assert!(policy_a.secrets_map.is_none());
     assert_eq!(
@@ -294,7 +300,7 @@ fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
             .iter()
             .map(|m| m.name.as_ref())
             .collect::<Vec<_>>(),
-        ["linear", "slack"]
+        ["linear", "jira"]
     );
     assert!(policy_b.secrets_map.is_some());
     Ok(())
@@ -309,8 +315,11 @@ fn integration_static_secret_works_without_approval_card() -> Outcome {
         )],
         [],
     );
-    let effective =
-        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let effective = Approved::none().with_workspace_defaults(
+        &std::collections::BTreeSet::new(),
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
     let resolved = provider(None);
     let policy = ready(inputs(&effective, &declared, &resolved))?;
 

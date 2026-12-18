@@ -36,6 +36,9 @@ pub(crate) enum ErrorKind {
     #[error("the caller is not a current member of the workspace")]
     Hidden,
 
+    #[error("fleets cannot be created in the system workspace")]
+    SystemWorkspace,
+
     #[error("the fleet is archived, and archive is terminal")]
     Archived,
 

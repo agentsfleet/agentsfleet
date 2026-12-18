@@ -12,17 +12,26 @@ CREATE TABLE vault.secrets (
     secret_nonce       BYTEA   NOT NULL,
     secret_ciphertext  BYTEA   NOT NULL,
     secret_tag         BYTEA   NOT NULL,
-    meta_kind          TEXT,
+    meta_kind          TEXT    NOT NULL,
     meta_provider      TEXT,
     meta_base_url      TEXT,
     meta_has_key       BOOLEAN,
+    meta_host          TEXT,
+    meta_shape         TEXT,
     created_at         TIMESTAMPTZ(3)  NOT NULL,
     updated_at         TIMESTAMPTZ(3)  NOT NULL,
     CONSTRAINT uq_secrets_workspace_id_key_name UNIQUE (workspace_id, key_name),
     -- Supports `model.tenant_models`'s composite `(secret_id, workspace_id)` FK so every
     -- model entry proves workspace provenance while workspace deletion sets both columns NULL.
-    CONSTRAINT uq_secrets_id_workspace_id UNIQUE (id, workspace_id)
+    CONSTRAINT uq_secrets_id_workspace_id UNIQUE (id, workspace_id),
+    -- Only a `custom_secret` carries a host or sign-in shape; a host without a shape cannot exist.
+    CONSTRAINT ck_secrets_meta_host_requires_shape CHECK (meta_host IS NULL OR meta_shape IS NOT NULL)
 );
+
+-- At most one sign-in secret per canonical host within a workspace.
+CREATE UNIQUE INDEX uq_secrets_workspace_id_meta_host
+    ON vault.secrets (workspace_id, meta_host)
+    WHERE meta_host IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON vault.secrets TO api_runtime;
 

@@ -108,14 +108,14 @@ async fn a_github_request_without_a_scope_is_refused() {
     fixtures.cleanup().await;
 }
 
-// Value: protects=a secret whose host field no request could reach cannot be
-// asked for; fails_when=the host is put in the egress allow list unread;
+// Value: protects=a secret without a host cannot be requested via request_access;
+// fails_when=a host-less secret writes a grant or card;
 // seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_secret_with_an_unreadable_host_cannot_be_requested() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
-    let body = json!({"host": "not a host at all", "token": "fixture"});
+    let body = json!({"token": "fixture"});
     fixtures.store_secret(&live.workspace, SENTRY, &body).await;
 
     let asked = live.ask(&fixtures, SENTRY, None).await;

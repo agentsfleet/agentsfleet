@@ -24,7 +24,11 @@ export const SCRIPT = [
 export const LOCAL_API = "http://127.0.0.1";
 export const FIXTURE_WORKSPACE = "local-fixture";
 export const SECRETS_PATH = `/v1/workspaces/${FIXTURE_WORKSPACE}/secrets`;
-export const SECRET_BAG = z.strictObject({ name: z.string(), data: z.record(z.string(), z.string()) });
+export const SECRET_BAG = z.strictObject({
+  name: z.string(),
+  kind: z.enum(["custom_secret", "provider_key", "custom_endpoint", "platform_key", "webhook_secret"]),
+  data: z.record(z.string(), z.string()),
+});
 export const GITHUB_FIELDS = ["app_id", "app_slug", "client_id", "client_secret", "private_key_pem", "webhook_secret"];
 export const GITHUB_NAMES = GITHUB_FIELDS.map((field) => `LOCAL_GITHUB_${field.toUpperCase()}`);
 export const LINEAR_FIELDS = ["client_id", "client_secret"];

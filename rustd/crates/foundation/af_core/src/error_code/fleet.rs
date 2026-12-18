@@ -265,6 +265,12 @@ pub const MESSAGE_IMAGE_INVALID: ErrorCode = ErrorCode::declare("UZ-AGT-026");
 /// The fleet's selected model cannot receive image messages (409).
 pub const MESSAGE_IMAGE_UNSUPPORTED: ErrorCode = ErrorCode::declare("UZ-AGT-027");
 
+/// A fleet create targeted the deployment's system workspace (403).
+///
+/// The workspace named by `PLATFORM_ADMIN_WORKSPACE_ID` holds platform keys
+/// only and never runs fleets. `UZ-AGT-028` is reserved for `M272_002`.
+pub const FLEET_SYSTEM_WORKSPACE: ErrorCode = ErrorCode::declare("UZ-AGT-029");
+
 /// A fleet asked to steer itself.
 ///
 /// A 409 with `current_state: "self"`: the sender is the target, so the work

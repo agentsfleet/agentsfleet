@@ -64,17 +64,17 @@ describe("fixture secret bags", () => {
       saved = [];
       await configureConnector(request, FIXTURE_WORKSPACE, op);
     };
-    const fromOp = (vault: string, bag: string, fields: string[]) =>
-      ({ name: bag, data: Object.fromEntries(fields.map((field) => [field, `from-op:op://${vault}/${bag}/${field}`])) });
+    const fromOp = (vault: string, bag: string, item: string, fields: string[]) =>
+      ({ name: bag, kind: "platform_key", data: Object.fromEntries(fields.map((field) => [field, `from-op:op://${vault}/${item}/${field}`])) });
 
     // A burst machine passes every field of every app in: no 1Password at all.
     for (const name of APP_NAMES) process.env[name] = `given-${name}`;
     await run();
     expect(calls).toEqual([]);
     expect(saved).toEqual([
-      { name: "github-app", data: Object.fromEntries(GITHUB_FIELDS.map((field, index) => [field, `given-${GITHUB_NAMES[index]}`])) },
-      { name: "linear-app", data: Object.fromEntries(LINEAR_FIELDS.map((field, index) => [field, `given-${LINEAR_NAMES[index]}`])) },
-      { name: "slack-app", data: Object.fromEntries(SLACK_FIELDS.map((field, index) => [field, `given-${SLACK_NAMES[index]}`])) },
+      { name: "app-github", kind: "platform_key", data: Object.fromEntries(GITHUB_FIELDS.map((field, index) => [field, `given-${GITHUB_NAMES[index]}`])) },
+      { name: "app-linear", kind: "platform_key", data: Object.fromEntries(LINEAR_FIELDS.map((field, index) => [field, `given-${LINEAR_NAMES[index]}`])) },
+      { name: "app-slack", kind: "platform_key", data: Object.fromEntries(SLACK_FIELDS.map((field, index) => [field, `given-${SLACK_NAMES[index]}`])) },
     ]);
 
     // One GitHub field missing: all six come from 1Password, never a mix; Linear and Slack stay the caller's.
@@ -83,16 +83,19 @@ describe("fixture secret bags", () => {
     await run();
     expect(calls[0]).toEqual(["item", "list", "--format", "json"]);
     expect(calls.slice(1)).toEqual(GITHUB_FIELDS.map((field) => ["read", "--no-newline", `op://vault-dev/github-app/${field}`]));
-    expect(saved[0]).toEqual(fromOp("vault-dev", "github-app", GITHUB_FIELDS));
-    expect(saved.slice(1)).toMatchObject([{ name: "linear-app" }, { name: "slack-app" }]);
+    expect(saved[0]).toEqual(fromOp("vault-dev", "app-github", "github-app", GITHUB_FIELDS));
+    expect(saved.slice(1)).toMatchObject([{ name: "app-linear", kind: "platform_key" }, { name: "app-slack", kind: "platform_key" }]);
 
     // A named vault skips discovery and serves every app.
     for (const name of APP_NAMES) delete process.env[name];
     process.env.ACCEPTANCE_LOCAL_CONNECTOR_VAULT = "chosen";
     await run();
     expect(calls).toHaveLength(GITHUB_FIELDS.length + LINEAR_FIELDS.length + SLACK_FIELDS.length);
-    expect(saved).toEqual([fromOp("chosen", "github-app", GITHUB_FIELDS), fromOp("chosen", "linear-app", LINEAR_FIELDS),
-      fromOp("chosen", "slack-app", SLACK_FIELDS)]);
+    expect(saved).toEqual([
+      fromOp("chosen", "app-github", "github-app", GITHUB_FIELDS),
+      fromOp("chosen", "app-linear", "linear-app", LINEAR_FIELDS),
+      fromOp("chosen", "app-slack", "slack-app", SLACK_FIELDS),
+    ]);
   });
 });
 
@@ -137,12 +140,12 @@ describe("task goal check", () => {
     // The statements decide done, so the profile carries thresholds for waiting and continuing only.
     expect(decision.decision.profile.goal).toEqual({ questions_revision: "dt-goal-v1", statement_min_bps: 9500,
       continue_action: { probability_bps: 8000, confidence_bps: 7000 }, wait: { probability_bps: 8500, confidence_bps: 7500 } });
-    expect(saved).toEqual({ name: "typesafe", data: { api_key: "ts_test_only" } });
+    expect(saved).toEqual({ name: "decision-typesafe", kind: "platform_key", data: { api_key: "ts_test_only" } });
 
     // A rerun reuses both: no second model, no replaced key.
     const again = fakeRequest((method, path) => {
       if (method === "GET" && path === MODELS_PATH) return { models: [modelRow], next_cursor: null };
-      if (method === "GET" && path === SECRETS_PATH) return { secrets: [{ name: "typesafe" }] };
+      if (method === "GET" && path === SECRETS_PATH) return { secrets: [{ name: "decision-typesafe" }] };
       return expect.unreachable(`a configured check must not write: ${method} ${path}`);
     });
     expect(await configureDecisions(again, FIXTURE_WORKSPACE)).toBe(DECISION_ID);
@@ -182,7 +185,7 @@ describe("platform model", () => {
       inference: { inputs: ["text", "image", "pdf"] },
     });
     expect(created).not.toHaveProperty("inputs_source_url");
-    expect(saved).toEqual({ name: "anthropic",
+    expect(saved).toEqual({ name: "model-anthropic", kind: "provider_key",
       data: { provider: "anthropic", api_key: "sk-ant-test-only", model: "claude-haiku-5-5" } });
     expect(chosen).toEqual({ provider: "anthropic", source_workspace_id: FIXTURE_WORKSPACE, model: "claude-haiku-5-5" });
 
@@ -216,16 +219,16 @@ describe("platform web vendor keys", () => {
     const second = crypto.randomUUID();
     process.env.PARALLEL_API_KEY = first;
     await configureWebVendors(request, FIXTURE_WORKSPACE, noOp);
-    expect([...bags]).toEqual([["parallel", {api_key: first}]]);
+    expect([...bags]).toEqual([["search-parallel", {api_key: first}]]);
     delete process.env.PARALLEL_API_KEY;
     process.env.EXA_API_KEY = second;
     await configureWebVendors(request, FIXTURE_WORKSPACE, noOp, FIXTURE_WORKSPACE);
-    expect([...bags]).toEqual([["parallel", {api_key: first}], ["exa", {api_key: second}]]);
+    expect([...bags]).toEqual([["search-parallel", {api_key: first}], ["search-exa", {api_key: second}]]);
     process.env.PARALLEL_API_KEY = crypto.randomUUID();
     process.env.EXA_API_KEY = crypto.randomUUID();
     await configureWebVendors(request, FIXTURE_WORKSPACE, noOp, FIXTURE_WORKSPACE);
-    expect(bags.get("parallel")).toEqual({api_key: first});
-    expect(bags.get("exa")).toEqual({api_key: second});
+    expect(bags.get("search-parallel")).toEqual({api_key: first});
+    expect(bags.get("search-exa")).toEqual({api_key: second});
   });
 
   test("on-demand acceptance reads missing vendor bags from the configured development vault", async () => {
@@ -240,7 +243,7 @@ describe("platform web vendor keys", () => {
       ["read", "--no-newline", "op://ZMB_CD_DEV/parallel/credential"],
       ["read", "--no-newline", "op://ZMB_CD_DEV/exa/credential"],
     ]);
-    expect([...bags]).toEqual([["parallel", {api_key: "fixture-key-1"}], ["exa", {api_key: "fixture-key-2"}]]);
+    expect([...bags]).toEqual([["search-parallel", {api_key: "fixture-key-1"}], ["search-exa", {api_key: "fixture-key-2"}]]);
     await configureWebVendors(request, FIXTURE_WORKSPACE, noOp, FIXTURE_WORKSPACE);
   });
 
@@ -252,7 +255,7 @@ describe("platform web vendor keys", () => {
       return "";
     };
     await expect(configureWebVendors(request, FIXTURE_WORKSPACE, readEmpty)).rejects.toThrow(/EXA_API_KEY/);
-    expect([...bags]).toEqual([["parallel", {api_key: process.env.PARALLEL_API_KEY}]]);
+    expect([...bags]).toEqual([["search-parallel", {api_key: process.env.PARALLEL_API_KEY}]]);
   });
 
   test("a fresh platform workspace requires Parallel and a different fixture receives neither key", async () => {

@@ -48,6 +48,7 @@ async fn exercise_admin(fixture: &Fixture) {
         ScopeSet::from_scopes(&Scope::ALL),
     )
     .with_live_api_key(&fixture.token, SUBJECT)
+    .with_platform_admin(fixture.workspace.clone())
     .router();
     exercise_models(&router, &fixture.token).await;
     decision_models::lifecycle(&router, fixture).await;
@@ -95,7 +96,8 @@ async fn an_absent_source_workspace_is_named_as_absent(
     fixture: &Fixture,
     collection: &str,
 ) {
-    let unknown = send(
+    // A non-system source workspace is refused with 400 UZ-REQ-001 before hitting Postgres.
+    let foreign = send(
         router,
         Method::PUT,
         collection,
@@ -108,11 +110,41 @@ async fn an_absent_source_workspace_is_named_as_absent(
         .to_string(),
     )
     .await;
+    assert_eq!(foreign.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(foreign)
+            .await
+            .get("error_code")
+            .and_then(Value::as_str),
+        Some("UZ-REQ-001"),
+        "a source_workspace_id other than the system workspace is refused"
+    );
+
+    // When PLATFORM_ADMIN_WORKSPACE_ID points at a workspace that does not exist,
+    // the store reports UZ-PROVIDER-011 rather than folding it into UZ-REQ-001.
+    let absent = mint_id();
+    let absent_router = Fleet::live(
+        fixture.database.clone(),
+        SUBJECT,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_live_api_key(&fixture.token, SUBJECT)
+    .with_platform_admin(absent.clone())
+    .router();
+    let unknown = send(
+        &absent_router,
+        Method::PUT,
+        collection,
+        Some(&fixture.token),
+        &serde_json::json!({
+            "provider": fixture.provider,
+            "source_workspace_id": absent,
+            "model": fixture.platform_model,
+        })
+        .to_string(),
+    )
+    .await;
     assert_eq!(unknown.status(), StatusCode::BAD_REQUEST);
-    // The status alone never distinguished this from a malformed body. An id
-    // that parses but names no workspace is not the caller mistyping something,
-    // and telling them to re-check their input sends them looking at a value
-    // that was already correct.
     assert_eq!(
         json_body(unknown)
             .await

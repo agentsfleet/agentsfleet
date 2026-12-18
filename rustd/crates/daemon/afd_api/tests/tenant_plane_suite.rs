@@ -66,6 +66,7 @@ mod integration_invite_email;
 mod integration_invite_email_mailpit;
 #[path = "integration_invite_email_send.rs"]
 mod integration_invite_email_send;
+mod integration_system_workspace;
 #[path = "integration_team_routes.rs"]
 mod integration_team_routes;
 #[path = "integration_team_routes_scope.rs"]

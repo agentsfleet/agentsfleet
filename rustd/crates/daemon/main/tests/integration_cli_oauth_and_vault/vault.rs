@@ -1,4 +1,4 @@
-//! Admin workspace vault loading for `posthog-analytics`.
+//! Admin workspace vault loading for `analytics-posthog`.
 
 use std::sync::Arc;
 
@@ -7,8 +7,9 @@ use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName, Vault};
-use agentsfleetd::serve::{POSTHOG_VAULT_BAG_NAME, open_analytics};
+use afd_vault::platform::ANALYTICS_POSTHOG;
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
+use agentsfleetd::serve::open_analytics;
 use agentsfleetd::test_util::install_subscriber;
 
 use super::GOOD_KEK;
@@ -29,7 +30,7 @@ async fn seed_admin_workspace(owner: &afd_db::Db) -> af_core::id::Uuid7 {
 
 fn secret_body(json_text: &str) -> SecretBody {
     let raw = serde_json::value::RawValue::from_string(json_text.to_owned()).expect("raw json");
-    SecretBody::parse(&raw).expect("body")
+    SecretBody::parse(&raw, Kind::PlatformKey).expect("body")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -46,7 +47,7 @@ async fn integration_posthog_analytics_loads_from_admin_vault() {
     let db = lane.open(DbRole::Api, &[]).await;
     let kek = Arc::new(Kek::from_hex(GOOD_KEK).expect("good kek"));
     let vault = Vault::new(db.clone(), kek, Entropy::new());
-    let bag_name = SecretName::parse(POSTHOG_VAULT_BAG_NAME).expect("valid bag name");
+    let bag_name = SecretName::parse(ANALYTICS_POSTHOG).expect("valid bag name");
 
     assert!(
         !open_analytics(&vault, Some(&admin_ws), None)

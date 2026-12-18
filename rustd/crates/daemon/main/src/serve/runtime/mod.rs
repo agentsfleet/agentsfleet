@@ -39,7 +39,7 @@ pub(super) struct Runtime {
     /// The answer-delivery worker's own pool, built with the plane's before
     /// anything was spawned.
     pub(super) outbound_client: reqwest::Client,
-    /// Product analytics resolved once post-database from the `posthog-analytics` admin vault bag.
+    /// Product analytics resolved once post-database from the `analytics-posthog` system vault bag.
     pub(super) analytics: Analytics,
 }
 
@@ -48,6 +48,9 @@ mod plane;
 pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFailure> {
     let clients = open_clients(config)?;
     let database = open_database(config).await?;
+    if let Some(system_workspace) = config.platform_admin_workspace() {
+        verify_system_workspace(&database, system_workspace).await?;
+    }
     let identity = crate::identity::resolve(
         config.identity(),
         config.runtime.operations.tuning.identity(),
@@ -125,6 +128,46 @@ async fn open_database(config: &BootConfig) -> Result<Db, BootFailure> {
     // both. `warm` reports its shortfall through `pool_warm_incomplete`.
     database.warm().await;
     Ok(database)
+}
+
+/// Refuses boot when the configured system workspace holds any fleet or an
+/// active platform model default sources from another workspace.
+async fn verify_system_workspace(
+    database: &Db,
+    system_workspace: &af_core::id::Uuid7,
+) -> Result<(), BootFailure> {
+    let page = afd_fleet_lifecycle::Fleets::new(database.clone())
+        .page(system_workspace, None, 1)
+        .await
+        .map_err(|err| BootFailure::SystemWorkspace {
+            reason: format!("could not inspect fleets in system workspace: {err}"),
+        })?;
+    if !page.rows.is_empty() {
+        return Err(BootFailure::SystemWorkspace {
+            reason: format!(
+                "system workspace {system_workspace} holds at least one fleet; \
+                 point PLATFORM_ADMIN_WORKSPACE_ID at a dedicated fleetless workspace"
+            ),
+        });
+    }
+    let defaults = afd_admin::PlatformKeys::new(database.clone())
+        .list()
+        .await
+        .map_err(|err| BootFailure::SystemWorkspace {
+            reason: format!("could not inspect platform model defaults: {err}"),
+        })?;
+    if let Some(foreign) = defaults
+        .iter()
+        .find(|row| row.active && &row.source_workspace_id != system_workspace)
+    {
+        return Err(BootFailure::SystemWorkspace {
+            reason: format!(
+                "active platform default '{}' sources from workspace {} instead of system workspace {system_workspace}",
+                foreign.provider, foreign.source_workspace_id
+            ),
+        });
+    }
+    Ok(())
 }
 
 /// The credential broker, minting through the platform admin workspace's

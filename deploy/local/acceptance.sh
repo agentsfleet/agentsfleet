@@ -91,6 +91,14 @@ acceptance_daemon_environment
 export LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE="$LOCAL_DEV_ENV_FILE"
 export LOCAL_DEV_ENV_FILE="$LOCAL_ACCEPTANCE_STATE/daemon.env"
 make --no-print-directory _ensure-local-daemon
+if [ -z "${PLATFORM_ADMIN_WORKSPACE_ID:-}" ]; then
+  acceptance_platform
+  set -a
+  source "$LOCAL_ACCEPTANCE_BOOTSTRAP_ENV_FILE"
+  set +a
+  # Restart the daemon so it recognizes the dedicated system workspace before seeding platform keys.
+  make --no-print-directory _ensure-local-daemon
+fi
 acceptance_platform
 unset parallel_bootstrap_key exa_bootstrap_key
 # The platform workspace and its credential bags now exist.

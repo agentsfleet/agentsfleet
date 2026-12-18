@@ -59,6 +59,7 @@ pub struct ServingPlane {
     /// What a signup event from the identity provider is verified against.
     identity_webhook_secret: Option<SecretBytes>,
     platform_admin_workspace: Option<Uuid7>,
+    storage_credential_name: Box<str>,
     live: Live,
     analytics: Analytics,
     /// The page sizes every list route is bounded by (`[server]`).
@@ -190,23 +191,33 @@ impl ServingPlane {
                 tuning: tuning.clone(),
             },
         );
-        let native = build_native(
-            &database,
+        let storage_credential_name: Box<str> = parts
+            .checkpoint_storage
+            .as_ref()
+            .map_or(afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL, |cfg| {
+                cfg.credential_name.as_str()
+            })
+            .into();
+        let native = construction::NativeInputs {
+            mcp: outbound.connectors.mcp(),
+            runtime: parts.runtime,
+            database: &database,
             kek,
-            (common.providers, common.biller, common.github_client),
-            outbound.connectors.mcp(),
-            parts.runtime,
-            parts.bus.clone(),
-            parts.broker,
-            parts.runner_wake,
-            durable_task_turns,
-            parts.platform_admin_workspace.clone(),
-            parts.checkpoint_storage,
+            providers: common.providers,
+            bus: parts.bus.clone(),
+            broker: parts.broker,
+            biller: common.biller,
+            wake: parts.runner_wake,
+            turns: durable_task_turns,
+            admin_workspace: parts.platform_admin_workspace.clone(),
+            storage_config: parts.checkpoint_storage,
+            client: common.github_client,
             memory_client,
-            parts.live.stream_limit().clone(),
-            parts.frame_memory,
-            parts.analytics.clone(),
-        );
+            stream_limit: parts.live.stream_limit().clone(),
+            frame_memory: parts.frame_memory,
+            analytics: parts.analytics.clone(),
+        }
+        .build();
         let runner_commands = parts.bus.clone();
         Self {
             creations: common.creations,
@@ -233,6 +244,7 @@ impl ServingPlane {
             tasks: native.tasks,
             identity_webhook_secret: parts.identity_webhook_secret,
             platform_admin_workspace: parts.platform_admin_workspace,
+            storage_credential_name,
             live: parts.live,
             analytics: parts.analytics,
             pages: construction::pages(&tuning.api),
@@ -257,54 +269,6 @@ fn build_stores(
         stores::admin(database),
         stores::activity(database, kek, &common.turns),
     )
-}
-
-#[expect(
-    clippy::too_many_arguments,
-    reason = "forwarding owned PlaneParts slices into NativeInputs keeps ServingPlane::new readable"
-)]
-fn build_native(
-    database: &afd_db::Db,
-    kek: Arc<af_crypto::secret::Kek>,
-    shared: (
-        afd_credential::provider::Providers,
-        Arc<dyn afd_billing::biller::Biller>,
-        reqwest::Client,
-    ),
-    mcp: afd_connector::mcp::McpServers,
-    runtime: crate::preflight::RuntimeSettings,
-    bus: afd_bus::Handle,
-    broker: Arc<afd_credential::credential::Broker>,
-    wake: afd_bus::wake::Wake,
-    turns: afd_turns::Turns,
-    admin_workspace: Option<Uuid7>,
-    storage_config: Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
-    memory_client: reqwest::Client,
-    stream_limit: afd_sse::StreamLimit,
-    frame_memory: af_stream::MemoryLimits,
-    analytics: Analytics,
-) -> construction::Native {
-    let (providers, biller, client) = shared;
-    construction::NativeInputs {
-        mcp,
-        runtime,
-        database,
-        kek,
-        providers,
-        bus,
-        broker,
-        biller,
-        wake,
-        turns,
-        admin_workspace,
-        storage_config,
-        client,
-        memory_client,
-        stream_limit,
-        frame_memory,
-        analytics,
-    }
-    .build()
 }
 
 fn authenticator(

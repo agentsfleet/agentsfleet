@@ -19,7 +19,7 @@ use afd_fleet::durable_task::{
     DurableTaskDependencies, DurableTaskLifecycle as _, DurableTaskRefusal, DurableTaskRun,
     DurableTasks,
 };
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::{Value, json, value::RawValue};
 
 use super::access::Live;
@@ -31,7 +31,7 @@ use super::*;
 use crate::report_seed::FIXTURE_KEK_HEX;
 
 /// The vault bag the platform-admin workspace keeps a decision call's key in.
-const DECISION_KEY_BAG: &str = "typesafe";
+const DECISION_KEY_BAG: &str = "decision-typesafe";
 
 /// The status a newly issued reservation's document carries.
 const DISPATCH: &str = "dispatch";
@@ -198,7 +198,7 @@ async fn deciding_tasks(fixtures: &Fixtures, admin: &Uuid7) -> DurableTasks {
         .create(
             admin,
             &SecretName::parse(DECISION_KEY_BAG).expect("a bag name"),
-            &SecretBody::parse(&body).expect("a secret object"),
+            &SecretBody::parse(&body, Kind::PlatformKey).expect("a secret object"),
             clock::now(),
         )
         .await
