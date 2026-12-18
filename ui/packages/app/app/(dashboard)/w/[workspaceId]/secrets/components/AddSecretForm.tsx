@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -169,7 +169,7 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
   const router = useRouter();
   const [apiError, setApiError] = useState<string | null>(null);
   const [hostConflict, setHostConflict] = useState<HostConflict | null>(null);
-  const [pending, startTransition] = useTransition();
+  const [pending, setPending] = useState(false);
   const defaults: FormValues = {
     name: initialName, shape: initialShape, host: initialHost,
     secretValue: "", username: "", password: "", headers: [{ key: "", value: "" }],
@@ -179,8 +179,9 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
   const submitPayload = (name: string, data: Record<string, unknown>, replaces?: string): void => {
     setApiError(null);
     setHostConflict(null);
+    setPending(true);
     onPendingChange?.(true);
-    startTransition(async () => {
+    void (async () => {
       try {
         const result = mode === SECRET_FORM_MODE.REPLACE
           ? await replaceSecretAction(workspaceId, name, data)
@@ -202,8 +203,11 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
         router.refresh();
       } catch {
         setApiError("The secret save could not be confirmed. Check Manage secrets before trying again.");
-      } finally { onPendingChange?.(false); }
-    });
+      } finally {
+        setPending(false);
+        onPendingChange?.(false);
+      }
+    })();
   };
 
   const onSubmit = (values: FormValues): void => {
