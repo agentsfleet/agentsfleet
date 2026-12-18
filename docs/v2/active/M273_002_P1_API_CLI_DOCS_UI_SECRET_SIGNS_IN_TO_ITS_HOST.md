@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 18, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, a fleet can use a saved key only by guessing a placeholder's name, field and placement, and keys sent as `X-API-Key` or as a username and password cannot be used at all
 
@@ -83,7 +83,40 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 | File | Action | Why |
 |------|--------|-----|
-| `docs/v2/pending/M273_002_P1_API_CLI_DOCS_UI_SECRET_SIGNS_IN_TO_ITS_HOST.md` | CREATE | This spec |
+| `docs/v2/active/M273_002_P1_API_CLI_DOCS_UI_SECRET_SIGNS_IN_TO_ITS_HOST.md` | EDIT | This spec |
+| `rustd/crates/daemon/afd_db/schema/20261108121000_vault_secrets.sql` | EDIT | `meta_kind NOT NULL`, `meta_host`, `meta_shape`, `ck_secrets_meta_host_requires_shape`, `uq_secrets_workspace_id_meta_host` (Indy-approved) |
+| `docs/architecture/data_model.html` | EDIT | Audit and update `vault.secrets` columns, check constraint and unique index (Indy-approved) |
+| `rustd/crates/foundation/af_core/src/error_code/request.rs` | EDIT | `SECRET_HOST_TAKEN` (`UZ-VAULT-007`) (Indy-approved) |
+| `rustd/crates/foundation/af_core/src/error_code/mod.rs` | EDIT | `REGISTRY` row for `UZ-VAULT-007` |
+| `rustd/crates/foundation/af_core/src/problem/request.rs` | EDIT | Problem entry for `UZ-VAULT-007` |
+| `rustd/crates/daemon/afd_api_tenant/Cargo.toml` | EDIT | Add `af_egress.workspace = true` (G2) |
+| `rustd/crates/daemon/afd_connector/Cargo.toml` | EDIT | Add `af_egress.workspace = true` / `af_secrets.workspace = true` for canonical host and sign-in checks (G2) |
+| `rustd/crates/daemon/afd_connector/src/connect.rs` | EDIT | Courtesy host collision check against saved `custom_secret` rows (G2, P1-4) |
+| `rustd/crates/daemon/afd_connector/src/mcp/sql/eligible_secret.sql` | EDIT | Bind expected kind in Rust (`connection` for hosted MCP resource, else `custom_secret`) (P1-5) |
+| `rustd/crates/harness/af_egress/Cargo.toml` | EDIT | Remove placeholder wording/deps if needed (G2) |
+| `rustd/crates/harness/af_egress/src/host.rs` | EDIT | Idempotent canonical host handling including bare IPv6 (P3-12) |
+| `rustd/crates/harness/af_egress/src/network/policy/tests.rs` | EDIT | `Placement` → `SignInChoice` (M273_002 Amendment) |
+| `rustd/crates/harness/af_egress/src/testing/tests.rs` | EDIT | Remove placeholder / `Placement` references (M273_002 Amendment) |
+| `rustd/crates/harness/af_egress/src/testing/upstream/tests.rs` | EDIT | `Placement` → `SignInChoice` (M273_002 Amendment) |
+| `rustd/guffbolt/README.md` | EDIT | Update outbound/http_request sign-in documentation (M273_002 Amendment) |
+| `rustd/guffbolt/GUIDE.md` | EDIT | Update outbound/http_request sign-in documentation (M273_002 Amendment) |
+| `rustd/guffbolt/src/tools/outbound/local_tests/mod.rs` | EDIT | `Placement` → `SignInChoice` (M273_002 Amendment) |
+| `rustd/guffbolt/tests/public_api/network/local_outbound.rs` | EDIT | Remove placeholder references (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_connector/src/provider.rs` | EDIT | Remove placeholder doc wording (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_credential/src/provider/managed.rs` | EDIT | Remove placeholder doc wording (M273_002 Amendment) |
+| `rustd/crates/runner/afr_tools/src/verbs/fenced_tests.rs` | EDIT | Plain requests, no placeholders (M273_002 Amendment) |
+| `rustd/crates/runner/afr_tools/src/web_fetch/tests.rs` | EDIT | Plain requests, no placeholders (M273_002 Amendment) |
+| `rustd/crates/runner/main/examples/kernel_lane/supervisor_model.rs` | EDIT | Plain requests, no placeholders (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_callback/mod.rs` | EDIT | Update `secret_names`/`connected_integrations` assertions (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_callback/second_time.rs` | EDIT | Update `secret_names`/`connected_integrations` assertions (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_callback/fixture/seeding.rs` | EDIT | Update `secret_names`/`connected_integrations` helpers (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_github/replacement.rs` | EDIT | Update `secret_names`/`connected_integrations` assertions (M273_002 Amendment) |
+| `docs/architecture/high_level.md` | EDIT | Remove placeholder references (M273_002 Amendment) |
+| `docs/human_app.html` | EDIT | Remove placeholder references (M273_002 Amendment) |
+| `ui/packages/app/lib/api/connectors.ts` | EDIT | Remove placeholder references (M273_002 Amendment) |
+| `ui/packages/app/tests/e2e/acceptance/fleet-model.spec.ts` | EDIT | Remove placeholder references (M273_002 Amendment) |
+| `ui/packages/app/tests/e2e/acceptance/measured-layout.spec.ts` | EDIT | Remove placeholder references (M273_002 Amendment) |
+| `ui/packages/app/tests/e2e/acceptance/models-pagination-race.spec.ts` | EDIT | Remove placeholder references (M273_002 Amendment) |
 | `rustd/crates/harness/af_secrets/src/sign_in/mod.rs` | CREATE | The three shapes, their headers and their derived values (§1) |
 | `rustd/crates/harness/af_secrets/src/sign_in/tests.rs` | CREATE | Shape tests (§1) |
 | `rustd/crates/harness/af_secrets/src/lib.rs` | EDIT | Export `sign_in` (§1) |
@@ -96,8 +129,8 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api_wire/src/secret.rs` | EDIT | `host` and `shape` on the summary (§6) |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/secret/mod.rs` | EDIT | Store and replace check the shape for the kind (§1) |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/secret/support.rs` | EDIT | The summary carries host and shape (§6) |
-| `rustd/crates/harness/af_egress/src/signin/mod.rs` | CREATE | Host → sign-ins for one run; choice and attachment (§2) |
-| `rustd/crates/harness/af_egress/src/signin/tests.rs` | CREATE | Lookup, ambiguity and conflict tests (§2) |
+| `rustd/crates/harness/af_egress/src/sign_in/mod.rs` | CREATE | Host → sign-in lookup for one run; connection-wins collision rule (§2, G2, P1-4) |
+| `rustd/crates/harness/af_egress/src/sign_in/tests.rs` | CREATE | Lookup, conflict and connection-wins tests (§2, G2) |
 | `rustd/crates/harness/af_egress/src/placeholder/mod.rs` | DELETE | The grammar is gone (§2) |
 | `rustd/crates/harness/af_egress/src/placeholder/tests.rs` | DELETE | With it (§2) |
 | `rustd/crates/harness/af_egress/src/policy/mod.rs` | EDIT | `Placement` → `SignInChoice`; pipeline uses the lookup (§2) |
@@ -155,7 +188,6 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_connector/src/mcp/model.rs` | EDIT | Guess list deleted (§5) |
 | `rustd/crates/daemon/afd_connector/src/mcp/store.rs` | EDIT | A secret's host must match the server's (§5) |
 | `rustd/crates/daemon/afd_connector/src/mcp/model_tests.rs` | EDIT | MCP sign-in tests (§5) |
-| `rustd/crates/daemon/afd_db/schema/20261108122100_connector_integration_grants.sql` | EDIT | Comment only: the deleted `host` grant type (§7) |
 | `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/sign_in.rs` | CREATE | Store, list and access integration tests (§1, §4, §6) |
 | `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/mod.rs` | EDIT | Registers `sign_in` |
 | `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_repairs.rs` | EDIT | Plain requests (§3) |
@@ -467,6 +499,8 @@ The M268_003 consent rules stay: saving a secret signs in every fleet in the wor
     - `request_access` refuses a model key and a host-less secret.
 - **Model reviews** — not run yet; EGM stages 5 to 9 run on the three M273 specs together.
 - **Deferrals and transfers** — none.
+- > Owner (Indy, Dec 18, 2026: 10:46 PM IST (05:16 PM UTC)): "Yes — add meta_host, meta_shape, and partial unique index to 20261108121000_vault_secrets.sql + update data_model.html" [trigger: schema] — context: Keep Directory keyless/zero-decrypt and enforce atomic one-sign-in-per-host on vault.secrets
+- > Owner (Indy, Dec 18, 2026: 10:46 PM IST (05:16 PM UTC)): "Yes — pin UZ-VAULT-007 (409 host held), UZ-STARTUP-006, UZ-CONN-010..014, and refuse conflicting host on PUT with 409" [trigger: api-wire] — context: Pin new M273 error codes and PUT host-conflict 409 behavior
 
 ## Amendments after review (binding; Dec 18, 2026)
 

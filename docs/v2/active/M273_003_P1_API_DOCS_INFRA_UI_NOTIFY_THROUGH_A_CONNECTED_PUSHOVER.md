@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 18, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, every fleet is offered `notify`, and it cannot work for anyone: it needs a secret under a name and with fields that no page, command or document mentions
 
@@ -78,7 +78,17 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 | File | Action | Why |
 |------|--------|-----|
-| `docs/v2/pending/M273_003_P1_API_DOCS_UI_NOTIFY_THROUGH_A_CONNECTED_PUSHOVER.md` | CREATE | This spec |
+| `docs/v2/active/M273_003_P1_API_DOCS_INFRA_UI_NOTIFY_THROUGH_A_CONNECTED_PUSHOVER.md` | EDIT | This spec |
+| `rustd/crates/daemon/afd_api_runner/src/handler/runner/effect.rs` | EDIT | Add `NOTIFY` tool constant for effect claim (G3) |
+| `rustd/crates/daemon/afd_fleet/src/run/effect/mod.rs` | EDIT | Reuse existing effect claim for `notify` if needed (G3) |
+| `rustd/crates/daemon/afd_fleet/src/run/deliver/tests.rs` | EDIT | Dimension 3.3 pushover non-delivery test (M273_003 Amendment) |
+| `rustd/crates/runner/afr_tools/src/verbs/fenced.rs` | EDIT | Mask `notify` message and title before leaving runner (G3) |
+| `rustd/crates/runner/afr_tools/src/backed/mcp_tests.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
+| `rustd/crates/runner/afr_supervisor/src/config/tuning.rs` | EDIT | Const assert `NOTIFY_DEADLINE` under `CALL_TIMEOUT_MIN_SECONDS` (G3) |
+| `rustd/guffbolt/src/tools/mcp/http_tests.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
+| `rustd/guffbolt/tests/public_api/network/mcp_http.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
+| `rustd/guffbolt/tests/public_api/network/mod.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
+| `ui/packages/app/app/api/connectors/[provider]/callback/route.ts` | EDIT | Move `pushover_user_key` from query into POST JSON body without logging (G4) |
 | `rustd/crates/daemon/afd_connector/src/provider.rs` | EDIT | The `Pushover` row; the doc's provider count (§1) |
 | `rustd/crates/daemon/afd_connector/src/registry/mod.rs` | EDIT | `Archetype::Subscription`; no event ingress; a state binding (§1) |
 | `rustd/crates/daemon/afd_connector/src/registry/tests.rs` | EDIT | The registry suite covers the new row (§1) |

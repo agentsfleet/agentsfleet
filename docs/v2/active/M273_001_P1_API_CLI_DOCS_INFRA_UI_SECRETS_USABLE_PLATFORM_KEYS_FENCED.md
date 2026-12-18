@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 18, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, the deployment's own keys sit in a workspace that runs fleets, and a secret can be saved under a name or a kind that nothing can use
 
@@ -77,7 +77,79 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 | File | Action | Why |
 |------|--------|-----|
-| `docs/v2/pending/M273_001_P1_API_CLI_DOCS_UI_SECRETS_USABLE_PLATFORM_KEYS_FENCED.md` | CREATE | This spec. It moves to `active/` at build and is removed into Notion at close |
+| `docs/v2/active/M273_001_P1_API_CLI_DOCS_INFRA_UI_SECRETS_USABLE_PLATFORM_KEYS_FENCED.md` | EDIT | This spec. Moves `pending/` → `active/` at build and closes into Notion at close |
+| `rustd/Cargo.lock` | EDIT | Workspace dependency lockfile (G6) |
+| `rustd/Cargo.toml` | EDIT | Workspace version and dependency comments (G5) |
+| `rustd/crates/foundation/af_core/src/error_code/request.rs` | EDIT | `STARTUP_SYSTEM_WORKSPACE` (`UZ-STARTUP-006`) (G6) |
+| `rustd/crates/foundation/af_core/src/problem/request.rs` | EDIT | Problem entry for `UZ-STARTUP-006` (G6) |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/raw/trigger.rs` | EDIT | Parse trigger `credential_name` as `SecretName` (G6) |
+| `rustd/crates/daemon/afd_vault/src/classified.rs` | EDIT | All seven kinds plus `Classified::Unplaceable` fail-closed (G1, P1-1) |
+| `rustd/crates/daemon/afd_vault/src/load.rs` | EDIT | Return `Kind` with opened envelopes for delivery and access checks (G1) |
+| `rustd/crates/daemon/afd_vault/src/read.rs` | EDIT | Read all kinds and `meta_host`/`meta_shape` (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/write.rs` | EDIT | Persist kind-gated projection and atomic `replaces` (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/locked.rs` | EDIT | Require 1 updated row on rewrite under `meta_kind` guard (G1, P1-2) |
+| `rustd/crates/daemon/afd_vault/src/describe.rs` | EDIT | Support all seven kinds and `Unplaceable` (G1) |
+| `rustd/crates/daemon/afd_vault/src/error/mod.rs` | EDIT | `KindMismatch`, `HostTaken` error kinds (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/sql/mod.rs` | EDIT | SQL statements for kind-guarded update, projections, and conditional delete (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/sql/insert_secret_if_absent.sql` | EDIT | Persist `meta_host`, `meta_shape` (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/sql/update_secret.sql` | EDIT | Add `AND meta_kind = $10` and `meta_host`/`meta_shape` (G1, G2) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_secret_projections.sql` | EDIT | Select `meta_host`, `meta_shape` (G2) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_secret_descriptors.sql` | EDIT | Select `meta_host`, `meta_shape` if needed (G1) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_secret_envelope.sql` | EDIT | Select `meta_kind` alongside envelope (G1) |
+| `rustd/crates/daemon/afd_vault/src/sql/select_named_envelopes.sql` | EDIT | Select `meta_kind` alongside envelopes (G1) |
+| `rustd/crates/daemon/afd_vault/src/sql/lock_secret_envelope.sql` | EDIT | Select `meta_kind` under row lock (G1, P1-2) |
+| `rustd/crates/daemon/afd_vault/src/sql/delete_secret_if_held.sql` | CREATE | Conditional delete by workspace, name, kind and host (G2, P1-3) |
+| `rustd/crates/daemon/afd_ingress/src/secret.rs` | EDIT | Read `webhook_secret` kind (G1) |
+| `rustd/crates/daemon/afd_connector/src/grant/mod.rs` | EDIT | State `Kind::Connection` on grant write (G1) |
+| `rustd/crates/daemon/afd_connector/src/mcp/refresh.rs` | EDIT | State `Kind::Connection` on hosted MCP refresh (G1) |
+| `rustd/crates/daemon/afd_connector/src/webhook_reg.rs` | EDIT | Jira manual fallback reads `webhook_secret` and renamed app key (G1, G5) |
+| `rustd/crates/daemon/afd_credential/src/secrets/rotate.rs` | EDIT | State `Kind::Connection` on rotation rewrite (G1) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/storage/keys.rs` | EDIT | State `Kind::EncryptionKey` on checkpoint key write (G1) |
+| `rustd/crates/daemon/afd_mail/Cargo.toml` | EDIT | Rename old key references in manifest/docs (G5) |
+| `rustd/crates/daemon/afd_mail/src/lib.rs` | EDIT | Rename old key references (G5) |
+| `rustd/crates/daemon/afd_mail/src/test_util.rs` | EDIT | Rename `smtp-relay` to `mail-smtp` (G5) |
+| `rustd/crates/daemon/main/src/credentials.rs` | EDIT | Rename old platform key references (G5) |
+| `rustd/crates/daemon/main/src/error.rs` | EDIT | `BootFailure` arm for `UZ-STARTUP-006` system workspace check (G6) |
+| `rustd/crates/daemon/main/src/plane/platform.rs` | EDIT | Rename old platform key references (G5) |
+| `rustd/crates/daemon/main/src/preflight/config.rs` | EDIT | Validate `[checkpoint.storage] credential_name` is `storage-<slug>` (G5) |
+| `rustd/crates/daemon/main/src/preflight/knobs.rs` | EDIT | Update storage credential comment/default (G5) |
+| `rustd/crates/daemon/main/src/outbound/integration_rotation.rs` | EDIT | State `Kind::Connection` on rotation rewrite (G1) |
+| `rustd/crates/foundation/af_observability/src/product/telemetry/mod.rs` | EDIT | Rename old analytics key references (G5) |
+| `deploy/local/acceptance.sh` | EDIT | Two-step local bootstrap so `PLATFORM_ADMIN_WORKSPACE_ID` is active before seeding platform keys (Gap 4) |
+| `deploy/local/bootstrap.fixture.ts` | EDIT | System workspace fixture for local bootstrap tests (G6) |
+| `.agents/skills/setup-environment/SKILL.md` | EDIT | Rename old platform key names (G5) |
+| `rustd/crates/daemon/afd_api/tests/approval_callback_live/fixture.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/connector_events_live/fixture.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/ingress_live/fixture.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_callback/fixture/seeding.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_github/mod.rs` | EDIT | Rename old app key name (G5) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_status/mod.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/seed.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_invite_email.rs` | EDIT | State `Kind` and rename `mail-smtp` (G1, G5) |
+| `rustd/crates/daemon/afd_api/tests/integration_slack_mention/fixture.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_symmetric_connectors.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_tenant_models.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/integration_tenant_provider.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_api/tests/runner_plane/integration_durable_task_routes/fixture/storage.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_connector/src/grant/parse/tests.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_connector/tests/integration_mcp_servers/fixture.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_credential/tests/integration_platform_key_cache.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_credential/tests/integration_rotation/workspace_credentials.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/checkpoint_custody/restore.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/checkpoint_remote/config.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/preflight/storage.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/run_recovery/support.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_turn_checkpoints/storage.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_turn_checkpoints/storage_refusals.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet/tests/support/fleet_grants.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_fleet_lifecycle/tests/integration_fleet/seed.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_outbound/tests/integration_slack_poster/fixture.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_vault/tests/integration_reference_lock.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/afd_vault/tests/support/lane.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/vault.rs` | EDIT | State `Kind` and rename old platform keys (G1, G5) |
+| `rustd/crates/e2e/af_e2e/tests/integration_recovery_process/population.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `rustd/crates/e2e/af_e2e/tests/support/definition_install/seed.rs` | EDIT | State `Kind` in `SecretBody::parse` (G1) |
+| `ui/packages/app/tests/e2e/acceptance/connect-app-journey.spec.ts` | EDIT | Rename old platform key names (G5) |
 | `rustd/crates/foundation/af_validate/src/rules/mod.rs` | EDIT | `slug`: the one name predicate and its sentence (§1) |
 | `rustd/crates/foundation/af_validate/src/rules/tests.rs` | EDIT | Predicate tests (§1) |
 | `rustd/crates/protocol/af_fleet_runtime/src/name/mod.rs` | EDIT | `FleetName` uses the shared predicate; `CredentialName` deleted (§1) |
@@ -352,6 +424,8 @@ Hits that share a spelling but not the meaning, and stay: the `checkpoint-key/ro
 - **Deferrals and transfers** — none.
 
 ---
+- > Owner (Indy, Dec 18, 2026: 10:46 PM IST (05:16 PM UTC)): "Yes — edit deploy-dev-verify.yml and both Fly agentsfleetd.toml files (leave release.yml untouched)" [trigger: ci-cd] — context: Update deploy-dev-verify.yml sync args to decision-typesafe/search-parallel/search-exa and Fly toml credential_name to storage-r2
+- > Owner (Indy, Dec 18, 2026: 10:46 PM IST (05:16 PM UTC)): "Follow workflow.memory: update active/ Files Changed for amendments + gap files, and close into Notion (delete from active/) at CHORE(close)" [trigger: scope] — context: Reconcile active/ Files Changed with Dec 18 Amendments and gap files; close finished specs into Notion per workflow.memory
 
 # Part 2 — Every platform key is named for its purpose (formerly M273_001)
 
@@ -438,8 +512,7 @@ Discovery search, run from the root (SPEC-BLAST): `git grep -n -w -E 'smtp-relay
 | `rustd/crates/daemon/afd_fleet/src/run/sql/run/claim_ready_lane.sql` | EDIT | Same (§3) |
 | `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_turn_head.sql` | EDIT | Same (§3) |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/secret/support.rs` | EDIT | A `platform_key` name must be on the list; a provider kind there is `model-<provider>` (§4) |
-| `rustd/crates/daemon/main/src/serve/runtime/key_report.rs` | CREATE | The boot report (§5) |
-| `rustd/crates/daemon/main/src/serve/runtime/mod.rs` | EDIT | Calls it after the vault opens (§5) |
+| `rustd/crates/daemon/main/src/serve/runtime/mod.rs` | EDIT | System-workspace boot check (`UZ-STARTUP-006`; boot report cut per G5) |
 | `playbooks/lib/platform_secret_sync.sh` | EDIT | Writes the new row names; 1Password item names unchanged (§6) |
 | `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Comments that name a synced row (§6) |
 | `deploy/local/bootstrap.ts` | EDIT | New row names (§6) |
