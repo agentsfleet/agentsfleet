@@ -3,7 +3,7 @@ import path from "node:path";
 
 const built = await Bun.build({
   entrypoints: ["tests/e2e/fixtures/chat-browser-probe.tsx"], target: "browser", format: "esm", minify: true,
-  define: {"process.env": "{}", "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": '"https://api-test.agentsfleet.net"'},
+  define: {"process.env": "{}", "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_API_URL": "location.origin", "process.env.NEXT_PUBLIC_APP_URL": "location.origin"},
   plugins: [{name: "server-action-http-boundary", setup(build) {
     build.onResolve({filter: /^\.\.\/mcp-actions$/},
       () => ({path: path.join(import.meta.dirname, "mcp-browser-actions.ts")}));

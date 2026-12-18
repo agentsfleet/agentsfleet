@@ -1,20 +1,17 @@
-use super::{MessageImage, TurnKind, images_of};
+use super::{TurnKind, has_uploads, uploads_of};
 
 #[test]
-fn a_stored_image_keeps_its_contents_out_of_debug_output() {
-    let request =
-        r#"{"message":"What colour?","images":[{"media_type":"image/png","data":"aW1hZ2U="}]}"#;
-    let images = images_of(request);
+fn uploads_of_reads_stored_upload_ids_and_ignores_missing_field() {
+    let request = r#"{"message":"","uploads":["019a0000-0000-7000-8000-000000000001"]}"#;
+    assert!(has_uploads(request));
     assert_eq!(
-        images,
-        [MessageImage {
-            media_type: "image/png".into(),
-            data: "aW1hZ2U=".into()
-        }]
+        uploads_of(request),
+        vec!["019a0000-0000-7000-8000-000000000001".to_owned()]
     );
+    assert!(!has_uploads(r#"{"message":"text only"}"#));
     assert_eq!(
-        format!("{images:?}"),
-        "[MessageImage { encoded_bytes: 8, .. }]"
+        uploads_of(r#"{"message":"text only"}"#),
+        Vec::<String>::new()
     );
 }
 

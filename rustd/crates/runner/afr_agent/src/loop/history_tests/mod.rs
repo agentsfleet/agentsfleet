@@ -27,7 +27,7 @@ pub(super) fn with_history(turns: &[(&str, &str)]) -> RunPayload<'static> {
     run.history = (1..)
         .zip(turns)
         .map(|(sequence, (message, answer))| Turn {
-            images: Vec::new(),
+            uploads: Vec::new(),
             sequence,
             actor: "steer:fixture".into(),
             event_type: Some(TurnKind::Chat),
@@ -130,7 +130,7 @@ fn test_history_message_matches_its_first_reading() {
     ] {
         let mut run = payload(&[], unbounded());
         run.event.request_json = request.into();
-        let message = Prompt::new(&run, &afr_memory::Seed::default(), false, true).message;
+        let message = Prompt::new(&run, &afr_memory::Seed::default(), false).message;
         assert_eq!(message, message_of(request));
     }
 }

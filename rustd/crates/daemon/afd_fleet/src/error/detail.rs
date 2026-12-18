@@ -136,6 +136,24 @@ pub const DETAIL_MESSAGE_NO_CHANNEL: &str =
 pub const DETAIL_GRANT_REQUIRED: &str =
     "No approved integration grant for this fleet and integration";
 
+/// The refusal when file upload storage is unconfigured or unreachable.
+pub const DETAIL_UPLOAD_STORAGE_UNAVAILABLE: &str =
+    "Upload storage is not configured or cannot be reached";
+
+/// The refusal when an uploaded file exceeds the 20 MiB per-file ceiling.
+pub const DETAIL_UPLOAD_TOO_LARGE: &str = "Uploaded file exceeds the 20 MiB per-file limit";
+
+/// The refusal when a retried message `operation_id` carries different file bytes or name.
+pub const DETAIL_UPLOAD_MESSAGE_CONFLICT: &str =
+    "operation_id was already used with a different file";
+
+/// The refusal when a retried creation `operation_id` carries different file bytes or name.
+pub const DETAIL_UPLOAD_CREATE_CONFLICT: &str =
+    "operation_id was already used to create a fleet with a different file";
+
+/// The refusal when the target fleet does not exist in the workspace.
+pub const DETAIL_UPLOAD_FLEET_NOT_FOUND: &str = "Fleet not found";
+
 // One sentence per code, everywhere: two sentences for one code is the drift
 // RULE UFS names, and a caller matching on the code cannot act on which
 // handler it came from. The device-flow login and tenant api-key sentences

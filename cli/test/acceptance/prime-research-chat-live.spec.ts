@@ -98,7 +98,7 @@ if (!isLive) {
       const refused = await session.run(["fleet", "steer", fleetId, WHITESPACE_MESSAGE, "--json"]);
       assert.equal(refused.code, EXIT_CODE.ValidationError, `spaces were sent as a message: ${refused.stdout}`);
       assert.equal(refusalCode(refused), REJECTION_CODE.invalidArgument);
-      assert.match(refused.stderr, /message is required/iu);
+      assert.match(refused.stderr, /message or --attach is required/iu);
       assert.equal((await turnsOf(session, fleetId)).length, before, "a refused message must write no turn");
     });
   });

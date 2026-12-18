@@ -57,7 +57,7 @@ fn prompt(run: &RunPayload<'_>) -> Prompt {
         .tools
         .iter()
         .any(|tool| published(tool).is_some_and(|entry| entry.runtime() == Runtime::Sandbox));
-    Prompt::new(run, &Seed::default(), sandbox, true)
+    Prompt::new(run, &Seed::default(), sandbox)
 }
 
 #[test]

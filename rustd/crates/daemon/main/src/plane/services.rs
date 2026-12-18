@@ -172,6 +172,10 @@ impl TenantPlane for ServingPlane {
         &self.subagents
     }
 
+    fn uploads(&self) -> &afd_fleet::upload::Uploads {
+        &self.uploads
+    }
+
     fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }

@@ -42,6 +42,16 @@ impl Fleet {
         self
     }
 
+    /// Configures a live R2 fixture store for multipart upload route tests.
+    pub(crate) fn with_upload_storage(
+        mut self,
+        database: Db,
+        storage: Arc<afd_fleet::durable_task::storage::R2CheckpointStore>,
+    ) -> Self {
+        self.uploads = afd_fleet::upload::Uploads::new(database, Some(storage), Entropy::new());
+        self
+    }
+
     fn stores(database: Db, api_keys: InMemoryApiKeys) -> Self {
         let Inputs {
             database,
@@ -80,6 +90,7 @@ impl Fleet {
             ),
             runs: NoWork::default(),
             tasks: tasks(&database, &bus, &ledger),
+            uploads: afd_fleet::upload::Uploads::new(database.clone(), None, Entropy::new()),
             subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
             creations: setup::creations(&database, &ledger),
             workspaces: Ownership::Stub(OneWorkspace::fixed()),

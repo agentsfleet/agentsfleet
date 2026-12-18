@@ -6,6 +6,7 @@
 
 mod create;
 mod delete;
+mod files;
 mod model;
 mod models;
 mod patch;

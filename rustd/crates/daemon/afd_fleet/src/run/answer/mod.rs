@@ -9,7 +9,7 @@ use af_core::id::Uuid7;
 use af_wire::decision::DecisionAssignment;
 use af_wire::memory::MemoryLoadResponse;
 use af_wire::policy::ExecutionPolicy;
-use af_wire::run::{Owner, RunPayload, Turn};
+use af_wire::run::{Owner, RunPayload, RunUpload, Turn};
 use af_wire::turn::{TurnEnvelope, TurnKind};
 
 use crate::run::envelope::Acquired;
@@ -58,6 +58,8 @@ pub(super) struct Context<'a> {
     pub(super) share_overlays: Vec<af_wire::subagent_verb::ShareOverlay<'static>>,
     /// Public names of workspace integrations, MCP servers, and vault secrets.
     pub(super) workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
+    /// Uploaded files attached to the current turn, with signed download links.
+    pub(super) uploads: Vec<RunUpload>,
 }
 
 /// Assemble the issued payload while its policy still borrows the admitted work.
@@ -102,6 +104,7 @@ pub(super) fn payload<'a>(
         subagent: context.subagent,
         share_overlays: context.share_overlays,
         workspace_capabilities: context.workspace_capabilities,
+        uploads: context.uploads,
     }
 }
 

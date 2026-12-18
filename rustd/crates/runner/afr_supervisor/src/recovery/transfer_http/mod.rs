@@ -5,7 +5,7 @@ use af_wire::durable_task::{
 };
 use axum::http::{Method, StatusCode};
 use std::time::Duration;
-pub(in crate::recovery) mod server;
+pub(crate) mod server;
 use server::Server;
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTENT: &[u8] = b"ciphertext-with-authentication-tag";
@@ -231,6 +231,56 @@ async fn upload_bounds_and_malformed_signed_headers_fail_before_any_socket() -> 
         let mut transfer = authority(target);
         transfer.headers.insert(name.to_owned(), value.to_owned());
         refused(transfers.upload(&transfer, CONTENT.to_vec()).await)?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn upload_downloads_enforce_https_exact_length_and_ceiling() -> Result<()> {
+    let transfers = Transfers::new()?;
+    let big = transfers
+        .download_upload(
+            "https://upload.invalid/big",
+            af_guest_wire::uploads::MAX_UPLOAD_BYTES + 1,
+        )
+        .await;
+    refused(big)?;
+    let plain = transfers
+        .download_upload("http://upload.invalid/plain", 4)
+        .await;
+    refused(plain)?;
+
+    let ok_server = Server::start(StatusCode::OK, CONTENT.to_vec(), false).await?;
+    let got = ok_server
+        .transfers
+        .download_upload(&ok_server.url, CONTENT.len() as u64)
+        .await?;
+    assert_eq!(got, CONTENT);
+    ok_server.finish().await?;
+
+    for (status, body, expected, chunked) in [
+        (
+            StatusCode::FORBIDDEN,
+            CONTENT.to_vec(),
+            CONTENT.len() as u64,
+            false,
+        ),
+        (
+            StatusCode::OK,
+            CONTENT.to_vec(),
+            (CONTENT.len() as u64) - 1,
+            true,
+        ),
+        (
+            StatusCode::OK,
+            CONTENT.to_vec(),
+            (CONTENT.len() as u64) + 1,
+            true,
+        ),
+    ] {
+        let srv = Server::start(status, body, chunked).await?;
+        refused(srv.transfers.download_upload(&srv.url, expected).await)?;
+        srv.finish().await?;
     }
     Ok(())
 }

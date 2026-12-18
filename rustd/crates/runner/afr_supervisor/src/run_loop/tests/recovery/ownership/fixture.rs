@@ -10,6 +10,7 @@ pub(super) struct Fixture {
     egress: Egress,
     bound: Bound,
     stop: CancellationToken,
+    uploads: OnceLock<Vec<afr_agent::PreparedUpload>>,
 }
 
 impl Fixture {
@@ -74,6 +75,7 @@ impl Fixture {
             egress: test_support::assigned(af_wire::runner::NetworkPolicy::AllowAll, &[]),
             bound: Bound::Host,
             stop: CancellationToken::new(),
+            uploads: OnceLock::new(),
         })
     }
 
@@ -99,6 +101,7 @@ impl Fixture {
         Build {
             prepared_durable_task: Some(&self.prepared),
             recovery,
+            uploads: &self.uploads,
             key: &self.key,
             limits: Limits::default(),
             bound: &self.bound,

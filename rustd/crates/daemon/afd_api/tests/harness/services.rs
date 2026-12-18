@@ -167,6 +167,10 @@ impl TenantPlane for Fleet {
         &self.subagents
     }
 
+    fn uploads(&self) -> &afd_fleet::upload::Uploads {
+        &self.uploads
+    }
+
     fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }

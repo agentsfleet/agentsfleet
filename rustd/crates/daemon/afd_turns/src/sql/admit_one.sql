@@ -80,6 +80,34 @@ already_sent AS MATERIALIZED (
         LIMIT 1
     ) prev
 ),
+-- 4b. Verify every upload id named in `request_json->'uploads'` is stored on this fleet.
+named_uploads AS MATERIALIZED (
+    SELECT elem AS raw_id
+    FROM jsonb_array_elements_text(
+        CASE WHEN jsonb_typeof($9::jsonb -> 'uploads') = 'array'
+             THEN $9::jsonb -> 'uploads'
+             ELSE '[]'::jsonb
+        END
+    ) AS elem
+),
+uploads_check AS MATERIALIZED (
+    SELECT (NOT ($9::jsonb ? 'uploads') OR jsonb_typeof($9::jsonb -> 'uploads') = 'array')
+       AND NOT EXISTS (
+           SELECT 1
+           FROM named_uploads nu
+           WHERE NOT EXISTS (
+               SELECT 1
+               FROM fleet.uploads u
+               WHERE u.id = CASE
+                       WHEN nu.raw_id ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                       THEN nu.raw_id::uuid
+                     END
+                 AND u.workspace_id = $3
+                 AND u.fleet_id = $2
+                 AND u.stored_at IS NOT NULL
+           )
+       ) AS valid
+),
 -- 5. Insert into hot `loops.active_turns` only when every check passes.
 --    Durable-task continuations carry no direct reply destination and keep empty default
 --    `durable_task_activity`. Stamp `et.generation` only when the asking turn's generation
@@ -110,6 +138,7 @@ new_message AS (
     LEFT JOIN earlier_task et ON true
     WHERE NOT EXISTS (SELECT 1 FROM already_sent)
       AND ($15::text IS NULL OR fleet_row.status = $15::text)
+      AND (SELECT valid FROM uploads_check)
       AND $11::bigint < $10::bigint
     ON CONFLICT ON CONSTRAINT uq_active_turns_thread_id_producer_producer_key
     DO UPDATE SET updated_at = EXCLUDED.updated_at
@@ -196,6 +225,7 @@ cancelled_timers AS (
 -- 9. Exactly one answer row, whatever happened above.
 SELECT EXISTS (SELECT 1 FROM fleet_row) AS fleet_found,
        (SELECT status FROM fleet_row) AS status,
+       (SELECT valid FROM uploads_check) AS uploads_valid,
        COALESCE(n.inserted, false) AS inserted,
        COALESCE(n.id, s.id) AS id,
        COALESCE(n.digest, s.digest) AS digest,

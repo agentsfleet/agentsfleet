@@ -6,6 +6,7 @@
 @import "../components/shared/overflow-label.css";
 @import "@agentsfleet/design-system/night-watch.css";
 @import "./(auth)/account-scene.css";
+@import "./fleet-chrome.css";
 
 /* Tailwind scans the sibling design-system package for utility classes used
  * in shared primitives. Without this, Button/Card/etc. ship unstyled. */
@@ -166,9 +167,6 @@ code, pre, kbd { font-family: var(--ff-mono); }
   scrollbar-gutter: auto;
 }
 
-.app-sidebar { background: radial-gradient(ellipse at 0 88%, var(--pulse-glow), transparent 72%); }
-.fleet-light { width: 8px; height: 8px; flex: none; background: var(--text-dim); border-radius: 50%; }
-.fleet-light[data-state=active] { background: var(--pulse); box-shadow: 0 0 0 4px var(--pulse-glow); }
 .fleet-chat-heading, [data-resource-header] {
   background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
 }
@@ -237,70 +235,6 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .approval-choice:disabled > span { color: var(--text-dim); }
 @media (hover: hover) {
   .approval-choice:enabled:hover > span { box-shadow: inset 0 0 0 1px currentColor; }
-}
-/* Keep a single landscape flush with the Summary frame as work changes. */
-.fleet-summary-banner {
-  position: relative;
-  margin: calc(-1 * var(--summary-inset)) calc(-1 * var(--summary-inset)) var(--summary-inset);
-}
-.fleet-summary-banner .watch-sky[data-variant="summary"] {
-  height: 104px;
-  margin: 0;
-  border-radius: calc(var(--r-lg) - 1px) calc(var(--r-lg) - 1px) 0 0;
-}
-.fleet-summary-banner .watch-title {
-  padding: 14px var(--summary-inset);
-  font-size: 18px;
-  line-height: 1.3;
-  letter-spacing: -.035em;
-  font-weight: 750;
-}
-.fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 65%; width: 14px; top: 15%; }
-.fleet-summary-banner .clouds { animation: none; }
-@media (max-width: 42.5rem) {
-  .fleet-summary-banner .watch-sky[data-variant="summary"] { height: 128px; }
-  .fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 43%; top: 34%; width: 13px; }
-}
-.fleet-summary[hidden] { display: none; }
-.chat-summary-controls { display: flex; justify-content: flex-end; padding-inline: var(--sp-lg); }
-.chat-summary-controls button { gap: var(--sp-sm); color: var(--pulse); }
-/* Keep the chat centered and the Summary toggle aligned on either kind of scrollbar. */
-@media (min-width: 42.5625rem) {
-  .chat-summary-controls { padding-block: var(--sp-sm); }
-  .with-summary {
-    --pane-edge: var(--sp-lg);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--summary-width);
-    column-gap: var(--sp-lg);
-    padding-inline: var(--pane-edge);
-    scrollbar-gutter: stable both-edges;
-  }
-  .chat-summary-controls.with-summary { overflow: hidden; }
-  .chat-summary-controls.with-summary button {
-    grid-column: 2;
-    justify-self: start;
-    padding-inline: 0;
-    border: 0;
-  }
-  .fleet-thread-viewport.with-summary { margin-bottom: var(--pane-edge); }
-  /* A sticky frame shares the log and footer's grid area without wrapping
-     them in another scroll container or changing the native turn anchor. */
-  .fleet-thread-viewport.with-summary::before {
-    content: "";
-    position: sticky;
-    top: 0;
-    grid-area: 1 / 1 / 3 / 2;
-    align-self: start;
-    height: 100cqh;
-    border: 1px solid var(--border);
-    border-radius: var(--r-lg);
-    background: linear-gradient(var(--bg), transparent var(--sp-xl));
-    pointer-events: none;
-    z-index: 11;
-  }
-}
-@media (min-width: 68.8125rem) {
-  .with-summary { --pane-edge: 1.25rem; column-gap: var(--sp-xl); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .app-sidebar a svg { transition: scale .18s ease-out; }

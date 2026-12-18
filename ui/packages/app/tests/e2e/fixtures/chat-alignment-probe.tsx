@@ -20,7 +20,7 @@ import { RENDER_KIND, RENDER_KIND_KEY } from "@/components/domain/conversation/t
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { CONTEXT_STATE } from "@/lib/context-progress";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
-import { FLEET_DETAIL, WORKSPACE, FLEET_ID } from "@/tests/helpers/fleet-fixtures";
+import { FLEET_DETAIL, WORKSPACE, FLEET_ID, SCHEDULE } from "@/tests/helpers/fleet-fixtures";
 import { FleetListsProvider } from "@/components/domain/fleet/FleetListsProvider";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
 import { FleetScopeProvider } from "@/components/domain/conversation/stream/FleetScope";
@@ -80,6 +80,20 @@ const recoveryActivity = {items: (["preparing", "scanning", "verifying", "saved"
 }))};
 
 function toolReceiptTurn(scenario: string) {
+  if (scenario === "restore") {
+    const plan = [
+      {step: "Restore workspace", status: "completed"},
+      {step: "Verify title", status: "completed"},
+      {step: "Waiting for CI", status: "in_progress"},
+    ];
+    const tools = savedToolTrace([
+      ...linkwardenToolCases,
+      {name: "spawn", label: "Verify", arguments: {task: "Workspace verifier"}, output: ['{"child_id":7}']},
+      {name: "wait_agent", label: "Verify", arguments: {child_id: 7}, output: ['{"status":"done","answer":"Verified"}']},
+      {name: "update_plan", label: "Update plan", arguments: {plan}, output: ["Updated"]},
+    ]);
+    return rowToTurn(row({tool_calls: tools, wall_ms: 3000, response_text: "The workspace matched."}));
+  }
   if (scenario === "mcp") return rowToTurn(row({tool_calls: savedToolTrace([
     {name: "tool_search", label: "Search tools", arguments: {query: "issues"}, output: ["mcp__linear__list_issues: List issues", "These tools are offered from your next step."]},
     {name: "mcp__linear__list_issues", label: "List issues", arguments: {query: "regression", headers: {"Authorization": "sensitive-fixture"}}, output: ['{"title":"Restore check"}']},
@@ -108,14 +122,14 @@ export function ChatAlignmentFixture() {
   const runtime = useExternalStoreRuntime({messages, convertMessage: (message: ThreadMessageLike) => message,
     onNew: async message => {setMessages(previous => [...previous, {id: `sent-${previous.length}`, role: "user", content: message.content,
       metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}}]);}});
-  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
+  const work = scaleWork ? <ChangesSummary changes={SCALE_CHANGES} /> : <DurableTaskPanel lists={geometry ? <FleetListSections workspace={WORKSPACE} /> : null} workspaceId={WORKSPACE} fleetId={FLEET_ID} subject="fixture-owner" revision={0} turns={receiptTurns}
     sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     {connectionStatus === CONNECTION_STATUS.CONNECTING && <button className="fixed top-0 right-0 z-50" onClick={() => setConnectionStatus(CONNECTION_STATUS.LIVE)}>Connect stream</button>}
     <FleetThreadPanel status={connectionStatus}>
     <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
     <AssistantRuntimeProvider runtime={runtime} config={toolCases ? FLEET_CHAT_CONFIG : undefined}><FleetConversationLayout work={geometry
-      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: [], triggers: [], grants}}>{work}<FleetListSections /></FleetListsProvider>
+      ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: toolCases === "restore" ? [{...SCHEDULE, description: "Daily check", next_run_at: "2026-12-08T12:30:00Z"}] : [], triggers: [], grants}}>{work}</FleetListsProvider>
       : work}>
       <FleetThreadViewport modelLabel="MiniMax M3.1 Flash" turnsCount={messages.length} connectionStatus={connectionStatus}
         pending={[]} onRetry={() => setConnectionStatus(CONNECTION_STATUS.LIVE)} onResend={() => {}} onDismiss={() => {}} onRestored={() => {}} onDraft={() => {}} />
@@ -173,7 +187,7 @@ function ChatFixtureShell({children}: {children: ReactNode}) {
   const path = new URLSearchParams(location.search).has("secrets") ? "secrets" : `fleets/${FLEET_ID}`;
   return <PathnameContext value={`/w/${WORKSPACE}/${path}`}><SearchParamsContext value={new URLSearchParams()}>
     {step < 2 && <button className="fixed top-0 right-0 z-50" onClick={() => setStep(step + 1)}>Advance opening</button>}
-    <TooltipProvider><ShellFrame workspaces={[{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}]}>
+    <TooltipProvider><ShellFrame billing={{balance_nanos: "5000000000", is_exhausted: false, exhausted_at: null, updated_at: "2026-01-01T00:00:00Z"}} workspaces={[{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}]}>
       <SenderLabelProvider senderLabel="ci-repairer"><SenderNamesProvider names={senderNamesFrom("fixture-owner", [])}>
         {step === 0 ? <FleetRouteLoading /> : <div data-fleet-workspace className="flex h-full min-h-0 flex-col">
           <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />

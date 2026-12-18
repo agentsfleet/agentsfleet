@@ -121,6 +121,7 @@ mod integration_run_issue_lock_wait;
 mod integration_run_issue_refusals;
 #[path = "integration_run_issue_stop.rs"]
 mod integration_run_issue_stop;
+mod integration_run_issue_uploads;
 #[path = "integration_run_plan.rs"]
 mod integration_run_plan;
 #[path = "integration_run_release.rs"]
@@ -170,3 +171,5 @@ mod integration_run_issue_capacity;
 mod integration_checkpoint_maintenance_wake;
 #[path = "integration_memory_capture_race.rs"]
 mod integration_memory_capture_race;
+#[path = "integration_uploads/mod.rs"]
+mod integration_uploads;

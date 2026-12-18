@@ -43,8 +43,8 @@ pub(in crate::recovery) struct Seen {
     pub(in crate::recovery) bytes: Bytes,
 }
 pub(crate) struct Server {
-    pub(super) transfers: Transfers,
-    pub(in crate::recovery) url: String,
+    pub(crate) transfers: Transfers,
+    pub(crate) url: String,
     pub(in crate::recovery) seen: mpsc::UnboundedReceiver<Seen>,
     worker: JoinHandle<Result<()>>,
     stop: oneshot::Sender<()>,
@@ -52,11 +52,7 @@ pub(crate) struct Server {
     expected: usize,
 }
 impl Server {
-    pub(in crate::recovery) async fn start(
-        status: StatusCode,
-        body: Vec<u8>,
-        chunked: bool,
-    ) -> Result<Self> {
+    pub(crate) async fn start(status: StatusCode, body: Vec<u8>, chunked: bool) -> Result<Self> {
         Self::with_headers(status, body, chunked, HeaderMap::new()).await
     }
 

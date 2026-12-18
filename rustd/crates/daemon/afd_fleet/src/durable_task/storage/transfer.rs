@@ -52,6 +52,34 @@ impl R2CheckpointStore {
     pub async fn verify_bucket(&self) -> Result<()> {
         self.session().await?.verify_bucket().await
     }
+
+    /// Writes `bytes` create-only (`If-None-Match: *`) under `workspaces/<workspace>/objects/<upload_id>`.
+    pub(crate) async fn put_upload(
+        &self,
+        workspace: &Uuid7,
+        upload_id: &Uuid7,
+        bytes: Bytes,
+    ) -> Result<()> {
+        self.session()
+            .await?
+            .put_upload(workspace, upload_id, bytes)
+            .await
+    }
+
+    /// Signs a GET download URL for `workspaces/<workspace>/objects/<upload_id>` valid for `lifetime`.
+    pub(crate) async fn sign_upload_download(
+        &self,
+        workspace: &Uuid7,
+        upload_id: &Uuid7,
+        lifetime: Duration,
+    ) -> Result<String> {
+        let auth = self
+            .session()
+            .await?
+            .download(workspace, upload_id, lifetime)
+            .await?;
+        Ok(auth.url)
+    }
 }
 
 impl StorageSession<'_> {
@@ -145,6 +173,31 @@ impl StorageSession<'_> {
                 super::signing::upload(self, &object_path(workspace, object), &headers, lifetime)
                     .await?;
             Ok(Authorization { url, headers })
+        })
+        .await
+    }
+
+    pub(crate) async fn put_upload(
+        &self,
+        workspace: &Uuid7,
+        upload_id: &Uuid7,
+        bytes: Bytes,
+    ) -> Result<()> {
+        bounded::operation("put_upload", async {
+            self.verify_bucket().await?;
+            let path = object_path(workspace, upload_id);
+            let opts = PutOptions {
+                mode: PutMode::Create,
+                ..PutOptions::default()
+            };
+            match self.backend.put_opts(&path, bytes.into(), opts).await {
+                Ok(_result) => Ok(()),
+                Err(
+                    object_store::Error::AlreadyExists { .. }
+                    | object_store::Error::Precondition { .. },
+                ) => Ok(()),
+                Err(error) => Err(error.into()),
+            }
         })
         .await
     }

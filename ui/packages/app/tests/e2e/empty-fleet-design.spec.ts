@@ -35,7 +35,7 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
   if (isMobile) {
     for (const [surface, sendName] of [[form, "Send"], [design.locator(".composer"), "Send message"]] as const) {
       const controls = surface.getByRole("button", {name: sendName, exact: true})
-        .or(surface.getByRole("button", {name: "Attach an image", exact: true}))
+        .or(surface.getByRole("button", {name: "Attach files", exact: true}))
         .or(surface.getByRole("button", {name: "Mention a fleet"}))
         .or(surface.getByRole("combobox", {name: "Fleet model"}));
       await expect(controls).toHaveCount(4);

@@ -1,5 +1,6 @@
 "use client";
 
+import type { TurnUpload } from "@/lib/api/message-files";
 import { useCallback, useEffect, useRef, useLayoutEffect, useSyncExternalStore } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import type { TurnRow } from "@/lib/api/turns";
@@ -32,7 +33,7 @@ export type UseFleetTurnStreamResult = {
   turns: FleetTurn[];
   workTurns: readonly FleetTurn[];
   connectionStatus: ConnectionStatus;
-  appendOptimistic: (text: string, actor: string, sentAs?: string) => string;
+  appendOptimistic: (text: string, actor: string, sentAs?: string, uploads?: readonly TurnUpload[]) => string;
   reconcileOptimistic: (tempId: string, realTurnId: string, replayed: boolean, foldedInto?: string | null) => boolean;
   discardOptimistic: (tempId: string) => void;
   retryConnection: () => void;
@@ -79,8 +80,8 @@ export function useFleetTurnStream(
   }, [streams, fleetId, initial]);
 
   const appendOptimistic = useCallback(
-    (text: string, actor: string, sentAs?: string) =>
-      streams.appendOptimistic(fleetId, text, actor, sentAs),
+    (text: string, actor: string, sentAs?: string, uploads?: readonly TurnUpload[]) =>
+      streams.appendOptimistic(fleetId, text, actor, sentAs, uploads),
     [streams, fleetId],
   );
   const reconcileOptimistic = useCallback(
@@ -137,6 +138,7 @@ export function convertTurn(turn: FleetTurn): ThreadMessageLike {
     metadata: {
       custom: {
         actor: turn.actor,
+        uploads: turn.uploads,
         requestJson: turn.custom?.requestJson,
         status: turn.status,
         // Waiting for a runner: this tab's own send before the daemon opened

@@ -39,7 +39,6 @@ pub(super) async fn resolve(
     connection: &mut PgConnection,
     tenant: &Uuid7,
     requested: Option<&str>,
-    has_images: bool,
 ) -> Result<Option<Uuid7>> {
     let model_id = match requested {
         Some(reference) => parse_ref(reference)?,
@@ -50,12 +49,9 @@ pub(super) async fn resolve(
             .map_err(query(CONTEXT))?,
     };
     let reference = model_id.as_ref().map_or(PLATFORM_MODEL_REF, Uuid7::as_str);
-    let model = runtime_model(connection, tenant, reference)
+    runtime_model(connection, tenant, reference)
         .await?
         .ok_or(ErrorKind::Model)?;
-    if has_images && model.inference.api == af_wire::inference::InferenceApi::Chat {
-        return Err(ErrorKind::ImageModel { model: model.model }.into());
-    }
     Ok(model_id)
 }
 

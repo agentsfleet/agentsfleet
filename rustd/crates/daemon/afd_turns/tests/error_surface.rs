@@ -16,13 +16,14 @@ use afd_turns::error::one_of_each_kind;
 /// How many carry a `source()` — the chain an operator follows to the cause.
 /// Five: a lock or statement timeout keeps its cause.
 const WITH_SOURCE: usize = 5;
-/// How many distinct registry codes the kinds report between them. Five: the
-/// three internal codes, a missing fleet (`UZ-AGT-009`) and a fleet that takes
-/// no work (`UZ-AGT-012`), which are the ledger's refusals.
-const DISTINCT_CODES: usize = 5;
+/// How many distinct registry codes the kinds report between them. Six: the
+/// three internal codes, a missing fleet (`UZ-AGT-009`), a fleet that takes
+/// no work (`UZ-AGT-012`), and an unstored or foreign upload (`UZ-REQ-001`),
+/// which are the ledger's refusals.
+const DISTINCT_CODES: usize = 6;
 /// How many sentences a caller can be handed: the three shared ones and the
-/// two refusals'.
-const SENTENCES: usize = 5;
+/// three refusals'.
+const SENTENCES: usize = 6;
 /// The kinds a caller retries: an outage, capacity, and a statement that gave
 /// up waiting under the login's bounds.
 const RETRYABLE: usize = 4;

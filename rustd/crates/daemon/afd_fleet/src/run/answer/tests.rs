@@ -11,6 +11,7 @@
 use std::borrow::Cow;
 
 use af_wire::policy::{ContextBudget, ExecutionPolicy, NetworkPolicy};
+use af_wire::run::RunUpload;
 use af_wire::turn::TurnKind;
 use serde_json::Value;
 
@@ -73,6 +74,14 @@ fn rendered(resume_park: bool) -> Value {
 /// The same answer, from a replica that does or does not resume a dead run's
 /// ordinary turn from its save.
 fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
+    rendered_with_uploads(resume_park, resume_from_checkpoint, Vec::new())
+}
+
+fn rendered_with_uploads(
+    resume_park: bool,
+    resume_from_checkpoint: bool,
+    uploads: Vec<RunUpload>,
+) -> Value {
     let acquired = Acquired {
         predecessor_run_id: None,
         resume_park,
@@ -101,6 +110,7 @@ fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
             subagent: None,
             share_overlays: Vec::new(),
             workspace_capabilities: None,
+            uploads,
         },
     );
     serde_json::to_value(af_wire::protocol::Down::Run {
@@ -141,4 +151,25 @@ fn a_rendered_run_says_whether_a_save_can_resume_its_turn() {
             "the assignment's resume_from_checkpoint is {resume}"
         );
     }
+}
+
+#[test]
+fn a_rendered_run_carries_its_uploads() {
+    let upload = RunUpload {
+        id: "019a0000-0000-7000-8000-000000000099".to_owned(),
+        name: Some("report.pdf".to_owned()),
+        media_type: "application/pdf".to_owned(),
+        size_bytes: 512,
+        sha256: "ab".repeat(32),
+        url: Some("https://bucket.example.test/obj".to_owned()),
+    };
+    let rendered = rendered_with_uploads(false, false, vec![upload]);
+    assert_eq!(
+        rendered.pointer("/run/uploads/0/name"),
+        Some(&Value::String("report.pdf".to_owned()))
+    );
+    assert_eq!(
+        rendered.pointer("/run/uploads/0/url"),
+        Some(&Value::String("https://bucket.example.test/obj".to_owned()))
+    );
 }

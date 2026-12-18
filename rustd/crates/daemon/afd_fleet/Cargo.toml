@@ -136,6 +136,8 @@ af_fleet_runtime.workspace = true
 # entropy surface, never through a second call to the operating system.
 af_crypto.workspace = true
 hex.workspace = true
+# Magic-byte media-type detection for uploaded conversation files.
+infer.workspace = true
 # The wire shapes this plane answers with. Frozen by M175; consumed, never
 # authored here.
 afd_api_wire.workspace = true

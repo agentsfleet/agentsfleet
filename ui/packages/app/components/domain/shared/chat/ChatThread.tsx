@@ -1,7 +1,7 @@
 "use client";
 
-import { use, useId, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
-import { flushSync } from "react-dom";
+import { use, useId, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
 import { ThreadPrimitive, useAui } from "@assistant-ui/react";
 import { ArrowDownIcon, SidebarSimpleIcon } from "@phosphor-icons/react/ssr";
 import { Button, Section, WatchSky, cn } from "@agentsfleet/design-system";
@@ -28,6 +28,17 @@ export function ChatThread({children, footer, label, testId, question, centered 
 }) {
   const summary = use(FleetSummaryContext);
   const {panelId, hidden, setHidden, columns, viewport, log, returnToChat, revealSummary} = useSummaryNavigation(summary);
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const workspace = viewport.current?.closest("[data-fleet-workspace]");
+    setHeaderSlot(workspace?.querySelector<HTMLElement>("[data-summary-slot]") ?? null);
+  }, [viewport]);
+  const controls = <div className={cn("chat-summary-controls", columns && "with-summary")}>
+    <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
+      <SidebarSimpleIcon aria-hidden="true" />Summary
+    </Button>
+    <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => revealSummary()}>Summary</Button>
+  </div>;
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
   const aui = useAui();
@@ -38,12 +49,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
   return <ThreadPrimitive.Root asChild data-testid={testId}>
     <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
-      {summary && <div className={cn("chat-summary-controls", columns && "with-summary")}>
-        <Button type="button" variant="ghost" size="sm" className="hidden summary:inline-flex" aria-expanded={!hidden} aria-controls={panelId} onClick={() => setHidden(!hidden)}>
-          <SidebarSimpleIcon aria-hidden="true" />Summary
-        </Button>
-        <Button type="button" variant="ghost" size="sm" className="summary:hidden" aria-controls={panelId} onClick={() => revealSummary()}>Summary</Button>
-      </div>}
+      {summary && (headerSlot ? createPortal(controls, headerSlot) : controls)}
       <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" autoScroll={false} scrollToBottomOnInitialize={false}
         onScroll={readAtStart} onTouchMove={readAtStart} onWheel={event => {if (event.deltaY < 0) readAtStart(event);}}
         role="presentation" className={cn("fleet-thread-viewport flex min-h-0 flex-1 flex-col overflow-y-auto [container-type:size]", columns &&

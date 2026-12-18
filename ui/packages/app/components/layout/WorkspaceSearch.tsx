@@ -4,12 +4,13 @@ import type { RecentCollection } from "@/lib/api/recent-collection";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from "@agentsfleet/design-system";
-import { MagnifyingGlassIcon, ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
+import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
 import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { workspacePath } from "@/lib/workspace-routes";
 import { serviceDestinations } from "@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions";
+import { SearchIcon } from "./RailIcons";
 import { AppsIcon } from "./AppsIcon";
 import { ACCOUNT_NAV } from "./account-menu-data";
 import { PRIMARY_NAV, resolveHref } from "./sidebar-navigation-data";
@@ -31,9 +32,9 @@ export function WorkspaceSearch({workspace, collapsed}: {workspace: string; coll
   return <Dialog open={open} onOpenChange={setOpen}>
     <DialogTrigger asChild>
       <Button variant="ghost" aria-label="Search fleets and pages" title="Search fleets and pages" aria-keyshortcuts="Control+k Meta+k"
-        className="mx-sm min-h-11 px-0 md:mx-lg md:justify-start md:px-lg [&_svg]:size-5">
-        <MagnifyingGlassIcon aria-hidden="true" />
-        {!collapsed && <><span className="hidden md:block">Search</span><kbd className="ml-auto hidden text-eyebrow text-text-dim md:block">⌘ / Ctrl K</kbd></>}
+        className="rail-action mx-sm min-h-11 px-0 md:mx-md md:px-md [&_svg]:size-5">
+        <SearchIcon aria-hidden="true" />
+        {!collapsed && <><span className="hidden md:block">Search</span><kbd aria-hidden="true" className="ml-auto hidden text-text-dim md:block after:content-['Ctrl_K']" /></>}
       </Button>
     </DialogTrigger>
     <DialogContent onKeyDown={event => {

@@ -24,3 +24,35 @@ test("a pre-encoded request body reaches the server unchanged", async () => {
     expect(bodies).toEqual([encoded]);
   } finally { await server.stop(true); }
 });
+
+test("a FormData body omits application/json Content-Type and arrives as multipart", async () => {
+  const seen: { contentType: string; request: string; fileName: string }[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => {
+    const contentType = request.headers.get("content-type") ?? "";
+    const form = await request.formData();
+    const reqPart = form.get("request") as Blob;
+    const filePart = form.get("file") as File;
+    seen.push({ contentType, request: await reqPart.text(), fileName: filePart.name });
+    return Response.json({ uploaded: true });
+  } });
+  const origin = `http://127.0.0.1:${server.port}`;
+  const config = Layer.succeed(CliConfig, {
+    apiUrl: origin, dashboardUrl: origin, accessToken: Option.none(), jsonMode: false, noOpen: true,
+    telemetryPosthogKey: "", telemetryPosthogHost: origin,
+  });
+  const form = new FormData();
+  form.append("request", new Blob(['{"message":""}'], { type: "application/json" }));
+  form.append("file", new Blob(["abc"], { type: "application/octet-stream" }), "note.txt");
+  try {
+    const response = await Effect.runPromise(Effect.gen(function* () {
+      const http = yield* HttpClient;
+      return yield* http.request({ path: "/upload", method: "POST", body: form });
+    }).pipe(Effect.provide(Layer.provide(httpClientLayer, config))));
+    expect(response).toEqual({ uploaded: true });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.contentType).toMatch(/^multipart\/form-data; boundary=/);
+    expect(seen[0]?.contentType).not.toContain("application/json");
+    expect(seen[0]?.request).toBe('{"message":""}');
+    expect(seen[0]?.fileName).toBe("note.txt");
+  } finally { await server.stop(true); }
+});

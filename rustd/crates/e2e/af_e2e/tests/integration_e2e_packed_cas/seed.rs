@@ -17,7 +17,7 @@ use crate::e2e::Scenario;
 use crate::e2e_seed::scenario_enrolment;
 
 /// Seeds the platform admin workspace and its encrypted S3 access-pair secret.
-pub(super) async fn seed_s3_custody(scene: &Scenario, admin: &Uuid7) {
+pub(crate) async fn seed_s3_custody(scene: &Scenario, admin: &Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     WorkspaceSeed::new(admin, &scene.tenant)
         .name("platform-packed-cas-e2e")
@@ -58,7 +58,7 @@ pub(super) async fn installation_id(scene: &Scenario) -> u64 {
 
 /// Moves the fixture's initial chat turn out of `loops.active_turns` so the seeded
 /// durable task claims immediately.
-pub(super) async fn settle_initial_turn(scene: &Scenario) {
+pub(crate) async fn settle_initial_turn(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query(
         "WITH moved AS (DELETE FROM loops.active_turns WHERE id = $1 RETURNING *) \

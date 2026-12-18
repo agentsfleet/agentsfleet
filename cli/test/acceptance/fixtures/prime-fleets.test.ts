@@ -52,6 +52,13 @@ describe("the prime set's loader", () => {
     expect(decodePrimeFleet(WHOLE)).toEqual(WHOLE);
   });
 
+  it("decodes file_cases with both committed files and generated entries", () => {
+    const research = primeFleet("research-chat");
+    expect(research.file_cases?.length).toBe(6);
+    expect(research.file_cases?.some((entry) => "generated" in entry && entry.generated)).toBe(true);
+    expect(() => decodePrimeFleet({ ...WHOLE, file_cases: [{ question: "missing file", answer: "1" }] })).toThrow();
+  });
+
   it("refuses a fleet with no first message", () => {
     const { first_message: _dropped, ...rest } = WHOLE;
     expect(() => decodePrimeFleet(rest)).toThrow(/first_message/u);

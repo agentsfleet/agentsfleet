@@ -132,12 +132,15 @@ const toCliError = (
 const buildHeaders = (
   base: Record<string, string> | undefined,
   token: Redacted.Redacted<string> | undefined,
+  multipart: boolean,
 ): Record<string, string> => {
   const auth =
     token !== undefined
       ? authHeaders({ token: Redacted.value(token) })
       : { "Content-Type": "application/json" };
-  return { ...auth, ...(base ?? {}) };
+  const headers: Record<string, string> = { ...auth, ...(base ?? {}) };
+  if (multipart) delete headers["Content-Type"];
+  return headers;
 };
 
 // A request that is slow or flaky is the thing an operator needs to see, and
@@ -206,11 +209,12 @@ const makeLive = (
     input: HttpRequestInput,
   ): Effect.Effect<T, NetworkError | ServerError> => {
     const url = `${apiUrl.replace(/\/$/, "")}${input.path}`;
-    const headers = buildHeaders(input.headers, input.token);
+    const multipart = input.body instanceof FormData;
+    const headers = buildHeaders(input.headers, input.token, multipart);
     const body =
       input.body === undefined
         ? undefined
-        : isString(input.body)
+        : multipart || isString(input.body)
           ? input.body
           : JSON.stringify(input.body);
     const method = input.method ?? HTTP_METHOD.get;

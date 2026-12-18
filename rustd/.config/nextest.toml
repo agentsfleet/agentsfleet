@@ -76,10 +76,13 @@ filter = '''
 | binary_id(afd_gateway::integration_skip_locked_lanes)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)
+| test(/^integration_run_issue_uploads::/)
 | test(/^integration_ledger_queue::(contention|lost_rings|ordering)::/)
 | test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
 | test(/^integration_steer_races::/)
 | test(/^integration_subagents::/)
+| test(/^integration_uploads::/)
+| test(/^integration_fleet_routes::/)
 '''
 threads-required = "num-test-threads"
 

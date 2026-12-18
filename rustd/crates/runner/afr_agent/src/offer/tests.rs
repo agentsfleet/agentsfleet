@@ -91,11 +91,10 @@ async fn picture_tools_are_offered_only_to_a_model_that_lists_image() {
         let request = sent.first().unwrap();
         let expected: &[&str] = if image_input { &["image"] } else { &[] };
         assert_eq!(request.tools, expected);
-        assert_eq!(
-            request
+        assert!(
+            !request
                 .instructions
-                .contains("This model cannot read images."),
-            !image_input
+                .contains("This model cannot read images.")
         );
     }
 }

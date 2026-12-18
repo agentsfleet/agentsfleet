@@ -10,8 +10,8 @@ import { runtimeModelLabel, type WorkspaceModel } from "@/lib/api/workspace-mode
 import { dashboardWorkspaces } from "@/lib/auth/workspace-refusal";
 import { RejectedSession } from "@/components/layout/RejectedSession";
 import { FleetWorkspace } from "@/components/domain/fleet/FleetWorkspace";
-import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
-import { FleetNetworkSection } from "@/components/domain/network/FleetNetworkSection";
+import FleetListSectionsDynamic from "@/components/domain/fleet/FleetListSectionsDynamic";
+import FleetNetworkSectionDynamic from "@/components/domain/network/FleetNetworkSectionDynamic";
 import { getTenantBillingCached } from "@/lib/api/tenant_billing";
 import { startChatData, type ChatViewData } from "./components/view-data";
 import { ChatView } from "./components/ChatView";
@@ -102,7 +102,7 @@ async function loadChatView(
       fleetId={fleet.id}
       schedules={fleet.schedules}
       senderLabel={fleet.name}
-      lists={<><Suspense fallback={<FleetListSections />}><FleetMcpAccess workspace={workspaceId} /></Suspense><FleetNetworkSection /></>}
+      lists={<><Suspense fallback={<FleetListSectionsDynamic workspace={workspaceId} />}><FleetMcpAccess workspace={workspaceId} /></Suspense><FleetNetworkSectionDynamic /></>}
       modelLabel={runtimeModelLabel(models, fleet.model_ref)}
       initial={turns}
       historyCursor={threadResult?.next_cursor ?? null}

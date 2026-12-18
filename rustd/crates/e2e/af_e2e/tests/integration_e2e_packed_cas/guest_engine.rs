@@ -24,12 +24,12 @@ const TOOLBOX_DIGEST: &str = "11111111111111111111111111111111111111111111111111
 const GUEST_AGENT_DIGEST: &str = "2222222222222222222222222222222222222222222222222222222222222222";
 
 #[derive(Debug, Clone)]
-pub(super) struct EmptyGuestEngine {
+pub(crate) struct EmptyGuestEngine {
     pub(super) prepared_count: Arc<AtomicUsize>,
 }
 
 impl EmptyGuestEngine {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             prepared_count: Arc::new(AtomicUsize::new(0)),
         }

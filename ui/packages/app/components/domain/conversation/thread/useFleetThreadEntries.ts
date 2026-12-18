@@ -52,16 +52,15 @@ export type FleetThreadEntries = {
 export function useFleetThreadEntries(
   turns: FleetTurn[],
   convertTurn: (turn: FleetTurn) => ThreadMessageLike,
-  breakBefore?: ReadonlySet<string>,
 ): FleetThreadEntries {
   // The previous result is fed back in so unchanged runs keep their identity
   // across a streaming frame — see `groupThreadTurns` on why that matters.
   const previous = useRef<ThreadEntry[]>([]);
   const groupedEntries = useMemo(() => {
-    const next = groupThreadTurns(turns, previous.current, breakBefore);
+    const next = groupThreadTurns(turns, previous.current);
     previous.current = next;
     return next;
-  }, [turns, breakBefore]);
+  }, [turns]);
   // The trigger each split turn rendered last, by key: a streamed reply
   // replaces its turn, and the trigger keeps its object while `convertTurn`
   // renders it the same.

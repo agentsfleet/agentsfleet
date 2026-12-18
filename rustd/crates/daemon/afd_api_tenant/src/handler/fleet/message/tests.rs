@@ -210,4 +210,27 @@ fn an_expanded_row_serves_its_stored_trace_or_null() {
         Some(&serde_json::Value::Null),
         "not recorded is an explicit null, never an absent key"
     );
+    assert!(served.get("uploads").is_none());
+
+    let upload_id = entry_id(9);
+    let mut with_uploads = row(3, 2);
+    with_uploads.request_json = serde_json::json!({
+        "message": "",
+        "uploads": [upload_id.to_string()],
+    })
+    .to_string();
+    let mut map = std::collections::BTreeMap::new();
+    map.insert(
+        upload_id.clone(),
+        af_wire::turn::TurnUpload {
+            id: upload_id.to_string(),
+            name: Some("q3.pdf".to_owned()),
+            media_type: "application/pdf".to_owned(),
+            size_bytes: 128,
+        },
+    );
+    let rows = [with_uploads];
+    let served = super::page_with_uploads(&rows, 10, &map);
+    assert_eq!(served.items[0].uploads.len(), 1);
+    assert_eq!(served.items[0].uploads[0].name.as_deref(), Some("q3.pdf"));
 }

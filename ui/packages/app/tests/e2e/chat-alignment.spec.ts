@@ -72,21 +72,15 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   }
 });
 
-test("long GitHub grants show every repository and the access mode without expanding", async ({page, chatProbe}) => {
+test("long GitHub grants show every repository and expose the access mode on hover", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
   const access = page.getByRole("region", {name: "Can access"});
   const scope = access.getByText(/agentsfleet\/linkwarden, .* · Read and write/, {exact: true});
   await expect(scope).toBeVisible();
-  const modeFits = await scope.evaluate(element => {
-    const tail = element.lastChild;
-    if (!tail || !tail.textContent) return false;
-    const mode = document.createRange();
-    mode.setStart(tail, tail.textContent.lastIndexOf("Read and write"));
-    mode.setEnd(tail, tail.textContent.length);
-    return mode.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
-  });
-  expect(modeFits).toBe(true);
+  await expect(scope).toHaveAttribute("title", / · Read and write$/);
+  await expect(scope.locator(".sr-only")).toHaveText("· Read and write");
+  expect(await scope.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(access.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"})).toBeVisible();
 });
 
@@ -112,9 +106,9 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(model).toHaveText("MiniMax M3.1 Flash");
   const modelBox = await model.boundingBox();
   const sendBox = await send.boundingBox();
-  expect(modelBox).not.toBeNull(); expect(sendBox).not.toBeNull();
-  expect(Math.abs(modelBox!.y + modelBox!.height / 2 - sendBox!.y - sendBox!.height / 2)).toBeLessThan(8);
-  expect(sendBox!.x - modelBox!.x - modelBox!.width).toBeGreaterThan(16);
+  if (!modelBox || !sendBox) throw new Error("Missing composer model or send bounds.");
+  expect(Math.abs(modelBox.y + modelBox.height / 2 - sendBox.y - sendBox.height / 2)).toBeLessThan(8);
+  expect(sendBox.x - modelBox.x - modelBox.width).toBeGreaterThan(16);
   await page.getByRole("button", {name: "Fleet actions", exact: true}).click();
   await expect(page.getByRole("menuitem", {name: "Edit setup", exact: true})).toHaveCount(0);
   await page.keyboard.press("Escape");
@@ -134,6 +128,37 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({path: info.outputPath("fleet-summary.png"), scale: "css", animations: "disabled"});
   await expect(input).toHaveValue("Keep my exact unsent instruction");
+});
+
+test("the expanded task keeps its icons inset and its recovery facts close to the divider", async ({page, chatProbe, isMobile}) => {
+  await page.setViewportSize({width: isMobile ? 390 : 1440, height: 900});
+  await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=linkwarden");
+  const tasks = page.getByRole("region", {name: "Durable tasks"});
+  const row = tasks.locator(".summary-task-row");
+  await row.getByRole("button", {name: /Validate the Linkwarden repair/}).click();
+  await expect(row.getByRole("button", {name: "Pause"})).toHaveCSS("opacity", "1");
+  const goal = tasks.locator("summary").filter({hasText: "Goal and checks"});
+  await expect(goal.locator("svg")).toHaveCount(2);
+  await expect.poll(() => tasks.evaluate(section => {
+    const bounds = (selector: string) => {
+      const target = section.querySelector(selector);
+      if (!target) throw new Error(`Missing element ${selector}`);
+      return target.getBoundingClientRect();
+    };
+    const highlight = bounds(".summary-task-row");
+    const glyph = bounds("[data-task-heading] svg");
+    return [glyph.left - highlight.left, highlight.right - bounds("fieldset").right,
+      bounds("summary svg").left - glyph.left, section.getBoundingClientRect().bottom - bounds(".task-facts").bottom,
+      bounds("fieldset svg").right - bounds("summary svg:last-child").right];
+  })).toEqual([8, 8, 0, 12, 0]);
+  const panel = page.getByRole("complementary", {name: "Summary"});
+  for (const name of ["Changes", "Background processes", "Wakes on", "Can access", "Remembers", "Sources"]) {
+    const region = panel.getByRole("region", {name, exact: true});
+    await expect(region).toHaveCSS("height", isMobile ? "81px" : "73px");
+    await expect(region.getByRole("heading")).toHaveCSS("color", await tasks.locator("h2").evaluate(h => getComputedStyle(h).color));
+  }
+  await goal.click();
+  await expect(tasks.getByRole("heading", {name: "Completion checks"})).toBeVisible();
 });
 
 test("the reconnect flap stays centered above the draft in both themes", async ({page, chatProbe}, info) => {
@@ -231,12 +256,12 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   const disclosure = nav.locator("summary").filter({hasText: "Your Fleets"});
   await expect(disclosure.locator("svg")).toHaveCount(1);
   await expect(fleet.locator("svg")).toHaveCount(0);
-  await expect(fleet.locator("span").first()).toHaveCSS("font-weight", "600");
-  const edges = await Promise.all([disclosure.locator("span").first(), fleet.locator("span").first(),
-    nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")].map(item => item.boundingBox()));
-  for (const edge of edges) expect(edge?.x).toBe(edges[0]?.x);
-  const [fleetBox, rail] = await Promise.all([fleet.boundingBox(), nav.boundingBox()]);
-  if (!fleetBox || !rail) throw new Error("The fleet row should have visible bounds.");
+  await expect(fleet.locator("span").first()).toHaveCSS("font-weight", mobile ? "600" : "650");
+  const [disclosureEdge, fleetEdge, secretsEdge, fleetBox, rail] = await Promise.all([
+    requireBox(disclosure.locator("span").first()), requireBox(fleet.locator("span").first()),
+    requireBox(nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")), requireBox(fleet), requireBox(nav)]);
+  expect(secretsEdge.x).toBe(disclosureEdge.x);
+  expect(fleetEdge.x).toBe(disclosureEdge.x + (mobile ? 0 : 4));
   expect(fleetBox.x + fleetBox.width).toBeLessThan(rail.x + rail.width);
   await disclosure.focus();
   await page.keyboard.press("Enter");
@@ -294,3 +319,9 @@ test("context compaction uses one quiet progress line without a second thinking 
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(label).toHaveCSS("animation-name", "none");
 });
+
+async function requireBox(target: {boundingBox(): Promise<{x: number; width: number} | null>}) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("Expected visible rail bounds.");
+  return box;
+}

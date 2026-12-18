@@ -17,6 +17,16 @@ const APPROVAL: ActivityElementData = {
 };
 
 describe("registered fleet chat elements", () => {
+  it("shows saved names and sizes for a file-only turn", () => {
+    const uploads = ["q3.pdf", null].map((name, index) => ({id: String(index), name, media_type: "application/pdf", size_bytes: 1024}));
+    mockStream([ev({id: "files", role: "user", actor: "steer:owner", uploads})]);
+    renderThread();
+    expect(screen.getByText("q3.pdf")).toBeTruthy();
+    expect(screen.getByText("Unnamed file")).toBeTruthy();
+    expect(screen.getAllByText("1 KiB")).toHaveLength(2);
+    expect(screen.queryByText("Content preview unavailable.")).toBeNull();
+  });
+
   it("renders a recorded schedule creation with its message and cadence", () => {
     mockStream([ev({id: "schedule-created", role: "system", actor: "system", status: FLEET_ACTIVITY.status,
       custom: {requestJson: JSON.stringify({...SCHEDULE_SNAPSHOT, kind: ACTIVITY_KIND.scheduleChanged, change: "created"})}})]);

@@ -51,7 +51,7 @@ export type FetchImpl = (url: string, init?: RequestInit) => Promise<Response>;
 export interface ApiRequestOptions {
   method?: string;
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | FormData;
   timeoutMs?: number;
   fetchImpl?: FetchImpl | undefined;
   signal?: AbortSignal | undefined;

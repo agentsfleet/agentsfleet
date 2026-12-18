@@ -9,11 +9,13 @@ setupRegistryTests();
 
 describe("fleet-stream-registry — optimistic mutations", () => {
   it("keeps a server trigger while carrying local submit timing through a raced reconciliation", () => {
-    const temp = optimisticRow("temp", "local trigger", "steer:operator");
-    const server = { ...temp, id: "real", text: "server trigger", status: "received" as const };
+    const uploads = [{id: "local:0", name: "memo.pdf", size_bytes: 4, media_type: "application/pdf"}];
+    const temp = optimisticRow("temp", "local trigger", "steer:operator", undefined, uploads);
+    const server = { ...temp, uploads: undefined, id: "real", text: "server trigger", status: "received" as const };
     const reconciled = reconcileRows([temp, server], "temp", "real");
     expect(reconciled.turns).toHaveLength(1);
-    expect(reconciled.turns[0]).toMatchObject({ text: "server trigger", submittedAtMs: temp.submittedAtMs });
+    expect(reconcileRows([temp, {...server, uploads: []}], "temp", "real").turns[0]?.uploads).toEqual([]);
+    expect(reconciled.turns[0]).toMatchObject({ text: "server trigger", uploads, submittedAtMs: temp.submittedAtMs });
   });
 
   it("leaves an already present server row alone when the optimistic row has gone", () => {

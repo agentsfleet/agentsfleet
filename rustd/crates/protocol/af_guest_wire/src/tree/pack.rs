@@ -67,6 +67,12 @@ struct Packing<W: io::Write> {
 impl<W: io::Write> Packing<W> {
     /// Packs one entry, and what is below it when it is a directory.
     fn entry(&mut self, dir: &Dir, path: &Path) -> Result<()> {
+        if path
+            .to_str()
+            .is_some_and(crate::uploads::is_uploads_relative_path)
+        {
+            return Ok(());
+        }
         let found = dir.symlink_metadata(path).map_err(confined)?;
         let mut header = Header::new_gnu();
         header.set_size(0);
@@ -128,7 +134,14 @@ impl<W: io::Write> Packing<W> {
         }
         names.sort();
         for name in names {
-            self.entry(dir, &path.join(name))?;
+            let child = path.join(name);
+            if child
+                .to_str()
+                .is_some_and(crate::uploads::is_uploads_relative_path)
+            {
+                continue;
+            }
+            self.entry(dir, &child)?;
         }
         Ok(())
     }

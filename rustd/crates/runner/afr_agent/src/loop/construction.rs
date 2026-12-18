@@ -145,8 +145,8 @@ pub(super) fn opening(
     scrub: &af_secrets::Scrub,
     mut saved: Option<&mut context::Saved>,
     history: &[Turn<'_>],
+    prepared_uploads: &[crate::engine::PreparedUpload],
     calls: bool,
-    image_input: bool,
     answered: bool,
 ) -> crate::error::Result<Vec<Message>> {
     let mut messages = Vec::new();
@@ -161,12 +161,12 @@ pub(super) fn opening(
         let ends_at_call = answered && calls && Some(index) == asking && ends_at_access_call(turn);
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
-        let images = if image_input {
-            super::message_images::decode(&turn.images)?
-        } else {
-            Vec::new()
-        };
-        messages.push(super::message_images::user_message(text, images));
+        messages.push(super::uploads::history_user_message(
+            scrub,
+            text,
+            &turn.uploads,
+            prepared_uploads,
+        ));
         let mut answer = String::new();
         for call in &turn.calls {
             if calls {

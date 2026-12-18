@@ -56,7 +56,7 @@ dependencies = [
 
 [[package]]
 name = "af_cgroup"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "backon",
@@ -66,7 +66,7 @@ dependencies = [
 
 [[package]]
 name = "af_chunk_store"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "af_config"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "garde",
@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "af_context"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "af_core"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_validate",
  "aws-lc-rs",
@@ -130,7 +130,7 @@ dependencies = [
 
 [[package]]
 name = "af_crypto"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "aws-lc-rs",
@@ -144,7 +144,7 @@ dependencies = [
 
 [[package]]
 name = "af_e2e"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "aes-gcm",
  "af_context",
@@ -223,7 +223,7 @@ dependencies = [
 
 [[package]]
 name = "af_egress"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -252,7 +252,7 @@ dependencies = [
 
 [[package]]
 name = "af_fleet_runtime"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "af_guest_wire"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "base64 0.23.1",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "af_observability"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -310,7 +310,7 @@ dependencies = [
 
 [[package]]
 name = "af_otlp"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -329,7 +329,7 @@ dependencies = [
 
 [[package]]
 name = "af_providers"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -358,7 +358,7 @@ dependencies = [
 
 [[package]]
 name = "af_secrets"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -371,7 +371,7 @@ dependencies = [
 
 [[package]]
 name = "af_stream"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -408,7 +408,7 @@ dependencies = [
 
 [[package]]
 name = "af_validate"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "garde",
  "serde",
@@ -418,7 +418,7 @@ dependencies = [
 
 [[package]]
 name = "af_webhook"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "af_wire"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_validate",
  "const_format",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "afd_admin"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -539,7 +539,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_ingress"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -574,7 +574,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_operator"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_validate",
@@ -598,7 +598,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_runner"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -632,7 +632,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_tenant"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -660,11 +660,9 @@ dependencies = [
  "afd_turns",
  "afd_vault",
  "axum",
- "base64 0.23.1",
  "const_format",
  "futures-util",
  "garde",
- "guffbolt",
  "headers",
  "http",
  "jiff 1.1.1",
@@ -677,7 +675,7 @@ dependencies = [
 
 [[package]]
 name = "afd_api_wire"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_validate",
  "af_wire",
@@ -690,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "afd_approval"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -713,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "afd_auth"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -725,7 +723,7 @@ dependencies = [
 
 [[package]]
 name = "afd_billing"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -746,7 +744,7 @@ dependencies = [
 
 [[package]]
 name = "afd_bus"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -767,7 +765,7 @@ dependencies = [
 
 [[package]]
 name = "afd_connector"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -798,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "afd_credential"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -832,7 +830,7 @@ dependencies = [
 
 [[package]]
 name = "afd_cron"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -861,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "afd_db"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_fleet_runtime",
@@ -881,7 +879,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_chunk_store",
  "af_context",
@@ -925,6 +923,7 @@ dependencies = [
  "guffbolt",
  "hex",
  "http",
+ "infer",
  "jiff 1.1.1",
  "jiff-sqlx",
  "jsonwebtoken",
@@ -949,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_lifecycle"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -979,7 +978,7 @@ dependencies = [
 
 [[package]]
 name = "afd_fleet_ops"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -994,7 +993,7 @@ dependencies = [
 
 [[package]]
 name = "afd_gateway"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1040,7 +1039,7 @@ dependencies = [
 
 [[package]]
 name = "afd_http"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1071,14 +1070,15 @@ dependencies = [
  "afd_vault",
  "axum",
  "axum-client-ip",
+ "futures-util",
  "garde",
  "hex",
  "http",
+ "http-body-util",
  "jiff 1.1.1",
  "percent-encoding",
  "serde",
  "serde_json",
- "sqlx",
  "tokio",
  "tower",
  "tower-http 0.7.1",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "afd_identity"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1108,7 +1108,7 @@ dependencies = [
 
 [[package]]
 name = "afd_ingress"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1136,7 +1136,7 @@ dependencies = [
 
 [[package]]
 name = "afd_mail"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1155,7 +1155,7 @@ dependencies = [
 
 [[package]]
 name = "afd_memory"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "afd_outbound"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "afd_runner"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1240,7 +1240,7 @@ dependencies = [
 
 [[package]]
 name = "afd_sse"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "afd_state"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "afd_api_wire",
@@ -1272,7 +1272,7 @@ dependencies = [
 
 [[package]]
 name = "afd_tenant"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1297,7 +1297,7 @@ dependencies = [
 
 [[package]]
 name = "afd_turns"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "afd_vault"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "afg_agent"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1373,7 +1373,7 @@ dependencies = [
 
 [[package]]
 name = "afg_entry"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1400,7 +1400,7 @@ dependencies = [
 
 [[package]]
 name = "afr_agent"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_context",
  "af_core",
@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "afr_cgroup"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_cgroup",
  "af_core",
@@ -1460,7 +1460,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1484,7 +1484,7 @@ dependencies = [
 
 [[package]]
 name = "afr_engine_firecracker"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1514,7 +1514,7 @@ dependencies = [
 
 [[package]]
 name = "afr_firewall"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "afr_engine",
@@ -1531,7 +1531,7 @@ dependencies = [
 
 [[package]]
 name = "afr_guest_client"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1555,7 +1555,7 @@ dependencies = [
 
 [[package]]
 name = "afr_image"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_crypto",
@@ -1579,7 +1579,7 @@ dependencies = [
 
 [[package]]
 name = "afr_memory"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_secrets",
@@ -1598,7 +1598,7 @@ dependencies = [
 
 [[package]]
 name = "afr_supervisor"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_chunk_store",
  "af_core",
@@ -1658,7 +1658,7 @@ dependencies = [
 
 [[package]]
 name = "afr_telemetry"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_observability",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "afr_tools"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_core",
  "af_egress",
@@ -1712,7 +1712,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleet_runner"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_cgroup",
  "af_chunk_store",
@@ -1763,7 +1763,7 @@ dependencies = [
 
 [[package]]
 name = "agentsfleetd"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "af_config",
  "af_core",
@@ -2305,6 +2305,7 @@ dependencies = [
  "matchit",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
@@ -2668,6 +2669,17 @@ dependencies = [
  "thrift_codec",
  "tokio",
  "trackable",
+]
+
+[[package]]
+name = "cfb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -4997,7 +5009,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "axum",
  "bytes",
@@ -5029,7 +5041,7 @@ dependencies = [
 
 [[package]]
 name = "guffbolt-ai"
-version = "0.160.0"
+version = "0.170.0"
 dependencies = [
  "aws-lc-rs",
  "axum",
@@ -5573,6 +5585,15 @@ dependencies = [
  "hashbrown 0.17.2",
  "serde",
  "serde_core",
+]
+
+[[package]]
+name = "infer"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4200d433cbd5178df7797c9c2e75b348b728e39631cf14520d1e2fc424201f4"
+dependencies = [
+ "cfb",
 ]
 
 [[package]]
@@ -6218,6 +6239,23 @@ checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "multer"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
+dependencies = [
+ "bytes",
+ "encoding_rs",
+ "futures-util",
+ "http",
+ "httparse",
+ "memchr",
+ "mime",
+ "spin 0.9.9",
+ "version_check",
 ]
 
 [[package]]

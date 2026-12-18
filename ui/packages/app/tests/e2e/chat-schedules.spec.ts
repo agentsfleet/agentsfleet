@@ -165,7 +165,7 @@ test("tablet navigation preserves a draft and the full next wake-up at either ra
   await expect(nav).toHaveCSS("width", "72px");
   expect((await draft.boundingBox())!.width).toBeGreaterThan(300);
   await expect(page.getByRole("complementary", {name: "Summary"})).toBeInViewport();
-  const attach = composer.getByRole("button", {name: "Attach an image or preview file"});
+  const attach = composer.getByRole("button", {name: "Attach files"});
   await expect(attach).toHaveCSS("width", hasTouch ? "44px" : "36px");
   await expect(attach).toHaveCSS("height", hasTouch ? "44px" : "36px");
   await expect(attach.locator("svg")).toHaveCSS("width", "18px");

@@ -13,14 +13,11 @@ const NAME_MAX_BYTES: usize = 64;
 #[derive(Debug, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CreateFleetRequest {
-    /// What to say to the new fleet: 1 to 1,048,576 characters, with no NUL
-    /// character, counted on the decoded text.
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
+    /// What to say to the new fleet: 0 to 1,048,576 characters, with no NUL
+    /// character, counted on the decoded text. May be empty only when multipart
+    /// files are attached.
+    #[garde(length(chars, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub message: String,
-    /// Images accompanying the first message.
-    #[serde(default)]
-    #[garde(skip)]
-    pub images: Vec<af_wire::turn::MessageImage>,
     /// Required retry identifier: a version 7 universally unique identifier
     /// (UUID). A retry with the same `operation_id` and request answers the
     /// first fleet; the same key with other text answers 409 `UZ-FLEET-004`.
@@ -44,6 +41,19 @@ pub struct CreateFleetRequest {
     )]
     #[garde(inner(length(bytes, min = 1, max = NAME_MAX_BYTES)))]
     pub name: Option<String>,
+}
+
+/// Multipart `POST /v1/workspaces/{workspace_id}/fleets` body: a leading
+/// `request` JSON part followed by zero or more `file` parts up to 20 MiB each.
+#[cfg(feature = "openapi")]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateFleetMultipart {
+    /// Leading JSON part matching `CreateFleetRequest`.
+    pub request: CreateFleetRequest,
+    /// Zero or more uploaded file parts (up to 20 MiB per file).
+    #[schema(value_type = Option<Vec<String>>, format = Binary, nullable = false)]
+    pub file: Option<Vec<Vec<u8>>>,
 }
 
 /// `PATCH` a fleet under its required resource tag. An omitted field keeps its
