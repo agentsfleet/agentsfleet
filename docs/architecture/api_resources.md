@@ -106,9 +106,11 @@ When attaching files via `multipart/form-data`, `message` may be empty.
 The daemon rejects longer messages with `UZ-REQ-004`.
 
 `POST W/fleets` and `POST F/messages` accept `application/json` or `multipart/form-data`.
-Multipart requests begin with a `request` JSON part (requiring a Universally Unique Identifier version 7 (UUIDv7) `operation_id` and bounded by `TEXT_BODY_BYTES_MAX`), followed by zero or more `file` parts up to 20 MiB each (`413 UZ-REQ-002` on overflow).
-The daemon stores each file sequentially in private object storage before reading the next; deployments without object storage reject files with `503 UZ-AGT-028` while still accepting text requests.
-Inline `images` fields and codes `UZ-AGT-026`/`UZ-AGT-027` are retired; `GET F/messages`, `GET F/turns/{turn_id}`, and `PATCH F/turns/{turn_id}` return `uploads: [{id, name, media_type, size_bytes}]` on `TurnDetail`.
+Multipart requests begin with a `request` JSON part carrying a Universally Unique Identifier version 7 (UUIDv7) `operation_id` bounded by `TEXT_BODY_BYTES_MAX`.
+Zero or more `file` parts follow, up to 20 MiB each (`413 UZ-REQ-002` on overflow).
+The daemon stores each file sequentially in private object storage before reading the next.
+Deployments without object storage reject files with `503 UZ-AGT-028` while still accepting text requests.
+`GET F/messages`, `GET F/turns/{turn_id}`, and `PATCH F/turns/{turn_id}` return `uploads: [{id, name, media_type, size_bytes}]` on `TurnDetail`.
 
 A JSON request body containing one text can use up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
 The runner receives the run and its text in one frame of at most 32 MiB.

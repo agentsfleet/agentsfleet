@@ -34,13 +34,17 @@ const Wake = z.discriminatedUnion("kind", [
   z.strictObject({kind: z.literal("app_event"), source: Text, events: z.array(Text).min(1)}),
   z.strictObject({kind: z.literal("mention"), source: Text}),
 ]);
+const FileCase = z.union([
+  z.strictObject({file: Text, question: Text, answer: Text}),
+  z.strictObject({generated: z.literal(true), question: Text, answer: Text}),
+]);
 const PrimeFleetSchema = z.strictObject({
   name: Text, journey: Text, about: Text, first_message: Text,
   follow_ups: z.array(Text), remembers: z.array(Text), asks_for: z.array(Access),
   wakes_on: z.array(Wake), steers: z.array(Text), proves: z.array(Text).min(1),
   // The one repository a fleet that works on GitHub is given, as `owner/name`.
   repository: Text.optional(),
-  image_png: Text.optional(),
+  file_cases: z.array(FileCase).min(1).optional(),
 });
 export type PrimeFleet = z.infer<typeof PrimeFleetSchema>;
 type Wake = z.infer<typeof Wake>;
