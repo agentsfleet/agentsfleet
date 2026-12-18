@@ -12,7 +12,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 **Milestone:** M272
 **Workstream:** 003
 **Date:** Dec 17, 2026
-**Status:** PENDING
+**Status:** IN_PROGRESS
 **Priority:** P1, a person cannot attach a Portable Document Format (PDF), text, or Office file from the dashboard or Command-Line Interface (CLI), and the sandbox lacks document converters
 **Categories:** CLI, DOCS, INFRA, UI
 **Batch:** B3, ships with M272_002 in PR 2 after M272_001 (including the signed Linux toolbox) lands on `main` (Option 1)
@@ -142,9 +142,12 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/architecture/runner_execution.md` | EDIT | Document `.agentsfleet/uploads/<id>/<name>` placement, toolbox `poppler-utils`/`pandoc` converters, and `inputs`-gated `screenshot`/`image` (§3) |
 | `docs/architecture/web_app.md` | EDIT | Update Cross-Origin Resource Sharing (CORS) route count (10 to 11 with `WorkspaceRoute::Fleets`), direct-only multipart sends (no `/live` proxy fallback), and removal of `/live/.../uploads` stub (§3) |
 | `docs/DESIGN_SYSTEM.md` | EDIT | Replace authorized preview-upload stub section (5 files / 5 MiB / temporary receipt) with real 20 MiB multipart file attachments & saved turn chips (§3) |
+| `./VERSION` | EDIT | Bump version to `0.170.0` for PR 2 (§3) |
+| `cli/package.json` | EDIT | Sync CLI version to `0.170.0` via `make sync-version` (§3) |
+| `rustd/guffbolt/Cargo.toml` | EDIT | Sync workspace package version reference if touched by `0.170.0` (§3) |
+| `rustd/guffbolt/Cargo.lock` | EDIT | Sync lockfile version for `0.170.0` (§3) |
 | `~/Projects/docs/api-reference/error-codes.mdx` | EDIT | Remove `UZ-AGT-026` & `UZ-AGT-027`; add `UZ-AGT-028` (`503`, Upload storage unavailable) (§3) |
 | `~/Projects/docs/cli/agentsfleet.mdx` | EDIT | Replace `--image <PATH>` with repeatable `--attach <PATH>` (up to 20 MiB each) and optional `<MESSAGE>` on `fleet create` & `fleet steer` (§3) |
-| `~/Projects/docs/fleets/secrets.mdx` | EDIT | Update `UZ-VAULT-006` note to list both `checkpoint_key` and `upload_key` (§3) |
 | `~/Projects/docs/fleets/running.mdx` | EDIT | Document attaching files in chat, API multipart, and CLI `--attach` (§3) |
 | `~/Projects/docs/fleets/model-providers.mdx` | EDIT | Document `inputs` capability list on model configuration (§3) |
 | `~/Projects/docs/changelog.mdx` | EDIT | Add M272 user-facing changelog entry (§3) |
@@ -182,8 +185,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `make lint-all` | yes — TypeScript, shell, Rust kernel lane, docs change | Fix findings in code; add no suppression |
 | `make test-unit` (100% TypeScript coverage on dashboard and CLI) | yes — UI and CLI change | Test every new branch across all updated streaming, composer, and CLI test files; delete tests of deleted stub/preview files |
 | `make dry-app` | yes — dashboard composer, creation, and chips change | Point dry-app browser probe at local direct API with test token source; update Playwright dry specs and `docs/human_app.html` |
-| Toolbox image cap (425,000,000 bytes) & `make test-kernel` | yes — `poppler-utils` and `pandoc` `3.14` added | Build on Linux and measure; if over cap, stop and ask Indy (cap lives in Continuous Integration (CI)) |
-| `docs.language` | yes — `docs/DESIGN_SYSTEM.md`, 3 architecture pages, 6 `~/Projects/docs` pages change | Write every page to `docs.md`; add no exemption |
+| `docs.language` | yes — `docs/DESIGN_SYSTEM.md`, 3 architecture pages, 5 `~/Projects/docs` pages change | Write every page to `docs.md`; add no exemption |
 | `orly gate work` stop-triggers | yes — CLI wire shape, `acceptance-on-demand.yml` secret, paid acceptance run | Record Indy's rulings with `orly note --trigger` before committing |
 | File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | Keep `message-files.ts` concise in both dashboard and CLI |
 | `gitleaks detect --redact --no-banner` | yes — workflow secret reference added | Reference `BLAZEINFER_API_KEY` only via `op://.../blazeinfer/credential` |
@@ -316,9 +318,9 @@ N/A: no new product or operator telemetry events added in this Workstream (uploa
 ## Discovery (consult log)
 
 - **Consults** — Indy's rulings of Dec 17, 2026 are quoted below (note: the initial two-spec estimate in quote #17 became three Workstreams — M272_001, M272_002, M272_003 — once all 483 files were listed one per row under the 500-line cap). Per-file inventory on Dec 17, 2026: 06:15 PM Indian Standard Time (IST) (12:45 PM Coordinated Universal Time (UTC)) surfaced `docs/human_app.html` (checked by `ux-conversations.spec.ts`), `deploy/local/bootstrap.sh`, dry-app browser probes, CLI help formatter, 7 UI unit test files, and all 6 `~/Projects/docs` pages.
-- **Agent defaults awaiting Indy's sign-off** — stop-triggers needing recorded rulings before commits: 1. `BLAZEINFER_API_KEY` (`blazeinfer/credential` in dev 1Password) in `.orly/orly.json` and `.github/workflows/acceptance-on-demand.yml`. 2. Paid Linux acceptance run authorization for Dimension 3.1 (R1); signed-toolbox ordering is settled by Indy's ruling `a)` below (land and sign the §1 toolbox update on `main` before running R1). 3. Replacing CLI `--image` with `--attach` (public CLI wire shape). 4. Audio and video read only by a model listing the kind.
-- **Model reviews** — Original draft passed all 5 Elephant-Goldfish Model (EGM) stages Dec 17, 2026 (stages 5–7 claude-fable-5-2: 83 findings; stage 8 claude-opus-5-5: 7; stage 9 claude-opus-5-5: 84; every blocker/major applied; declined: keeping uploads in checkpoints, capping files per message). Post-split adversarial review (gemini-pro, Dec 17, 2026: 06:37 PM IST (01:07 PM UTC) & re-review 06:47 PM IST (01:17 PM UTC)) found 16 + 11 authoring findings (4 blockers, 15 majors, 8 nits); all 27 applied (6 negative/boundary Dimensions + prompt Dimension lifting failure paths ≥50%, broken `http.ts` row fixed, 14 missing probe/CLI/UI-test files added, 9 daemon/schema/auth docs moved to M272_002, `build.sh`/`toolbox.rs`/`fleet-stream-frames.ts` roles fixed, signed-toolbox release-ordering ruled `a)` by Indy, 1Password path pinned, acronyms/Provenance/Dead Code Sweep fixed; verbatim owner quote #17 kept untouched per rule).
-- **Open blockers** — 1. `unverified:` the Linux toolbox image fits under 425,000,000 bytes with `poppler-utils` and `pandoc` `3.14`; building on Linux settles it. 2. `unverified:` the dev deployment has `[checkpoint.storage]` configured; its settings settle it.
+- **Agent defaults awaiting Indy's sign-off** — all settled by Indy's Dec 18, 2026 rulings below (`Go A`).
+- **Model reviews** — Original draft passed all 5 Elephant-Goldfish Model (EGM) stages Dec 17, 2026 (stages 5–7 claude-fable-5-2: 83 findings; stage 8 claude-opus-5-5: 7; stage 9 claude-opus-5-5: 84; every blocker/major applied; declined: keeping uploads in checkpoints, capping files per message). Post-split adversarial review (gemini-pro, Dec 17, 2026: 06:37 PM IST (01:07 PM UTC) & re-review 06:47 PM IST (01:17 PM UTC)) found 16 + 11 authoring findings (4 blockers, 15 majors, 8 nits); all 27 applied.
+- **Open blockers** — none (toolbox cap `449,187,840` ≤ `500,000,000` bytes passed on Linux in PR #933; `[checkpoint.storage]` verified in both dev and prod deploy TOML).
 - **Deferrals and transfers** — none.
 - > Owner (Indy, Dec 17, 2026: 12:02 PM IST (06:32 AM UTC)): "yes 1 call" — context: Ruled Dec 17, 2026: 11:55 AM IST (06:25 UTC). A message carries its files in one request, as a picture travels today; no separate upload route is built
 - > Owner (Indy, Dec 17, 2026: 12:03 PM IST (06:33 AM UTC)): "20 MiB for everything" — context: Ruled Dec 17, 2026: 10:37 AM IST (05:07 UTC). One ceiling of 20 MiB for a file of any kind
@@ -332,3 +334,5 @@ N/A: no new product or operator telemetry events added in this Workstream (uploa
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "a)" — context: Ruled Dec 17, 2026: 08:38 PM IST (03:08 PM UTC) on signed-toolbox ordering for R1: land and sign the §1 toolbox update (poppler-utils and pandoc 3.14) on main first before running R1 (make acceptance SUITE=all)
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "3- A we do the test in M272_003" — context: Ruled Dec 17, 2026: 08:59 PM IST (03:29 PM UTC) on SPEC-E2E: M272_003's live six-file end-to-end acceptance suite serves as the single Pull Request's end-to-end proof for M272_001 as well
 - > Owner (Indy, Dec 18, 2026: 09:21 AM IST (03:51 AM UTC)): "Option 1" — context: Ruled Dec 18, 2026: 09:20 AM IST (03:50 UTC) choosing Option 1: move §1 Linux toolbox converters (poppler-utils, pandoc 3.14, prompt guidance, and kernel trials) into M272_001 §5 for PR 1; keep dashboard, CLI, docs, and live acceptance here to ship with M272_002 in PR 2
+- > Owner (Indy, Dec 18, 2026: 04:29 PM IST (10:59 AM UTC)): "I prefer 1 single PR" — context: Ruled Dec 18, 2026: 04:12 PM IST (10:42 UTC). Ship M272_002 and M272_003 together in one PR (0.170.0).
+- > Owner (Indy, Dec 18, 2026: 04:29 PM IST (10:59 AM UTC)): "Go A" — context: Ruled Dec 18, 2026: 04:22 PM IST (10:52 UTC). Approved all M272_003 stop-triggers: replacing --image with --attach, wiring BLAZEINFER_API_KEY in .orly/orly.json and acceptance-on-demand.yml, and running paid Linux 6-file live acceptance.
