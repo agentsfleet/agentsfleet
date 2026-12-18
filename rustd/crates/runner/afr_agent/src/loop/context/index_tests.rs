@@ -1,7 +1,7 @@
 //! Count actual encoder input and verify the mutable tail's source identity.
 #![expect(clippy::unwrap_used, reason = "fixture failure fails the proof")]
 use super::Index;
-use guffbolt::{Message, Replay};
+use guffbolt::{Message, Part, Replay};
 
 fn answer() -> Message {
     Message::Assistant {
@@ -15,11 +15,11 @@ fn answer() -> Message {
 fn runtime_history_encoding_is_linear_across_growing_conversations() {
     for turns in [4, 40, 400] {
         let mut index = Index::new(0);
-        let mut messages = vec![Message::User("current request".into())];
+        let mut messages = vec![Message::user("current request")];
         let mut encoded = 0;
         for _ in 0..turns {
             messages.push(answer());
-            messages.push(Message::User("next".into()));
+            messages.push(Message::user("next"));
             index
                 .refresh_with(&messages, |group| {
                     encoded += group.len();
@@ -42,15 +42,13 @@ fn runtime_history_encoding_is_linear_across_growing_conversations() {
 #[test]
 fn runtime_history_index_invalidates_changed_pending_input() {
     let mut index = Index::new(0);
-    let mut messages = vec![
-        Message::User("pinned".into()),
-        answer(),
-        Message::User("pending".into()),
-    ];
+    let mut messages = vec![Message::user("pinned"), answer(), Message::user("pending")];
     index.refresh(&messages).unwrap();
     let original = index.groups.last().unwrap().0.text.clone();
     let first = index.groups.first().unwrap().0.clone();
-    if let Some(Message::User(pending)) = messages.last_mut() {
+    if let Some(Message::User { parts }) = messages.last_mut()
+        && let Some(Part::Text(pending)) = parts.last_mut()
+    {
         pending.push_str("\nnew child input");
     }
     index.refresh(&messages).unwrap();
@@ -75,12 +73,8 @@ fn runtime_history_index_invalidates_changed_pending_input() {
 fn runtime_history_indexes_are_owned_by_independent_conversations() {
     let mut first = Index::new(0);
     let mut second = Index::new(0);
-    first
-        .refresh(&[Message::User("pinned".into()), answer()])
-        .unwrap();
-    second
-        .refresh(&[Message::User("another request".into())])
-        .unwrap();
+    first.refresh(&[Message::user("pinned"), answer()]).unwrap();
+    second.refresh(&[Message::user("another request")]).unwrap();
     assert_eq!(first.groups.len(), 1);
     assert_eq!(second.groups.len(), 0);
 }
@@ -90,11 +84,11 @@ fn runtime_history_indexes_are_owned_by_independent_conversations() {
 fn runtime_history_refuses_truncation_before_the_pending_group() {
     let mut index = Index::new(0);
     let messages = [
-        Message::User("pinned".into()),
+        Message::user("pinned"),
         answer(),
-        Message::User("completed request".into()),
+        Message::user("completed request"),
         answer(),
-        Message::User("pending".into()),
+        Message::user("pending"),
     ];
     index.refresh(&messages).unwrap();
     assert!(index.refresh(&messages[..2]).unwrap_err().is_stale());

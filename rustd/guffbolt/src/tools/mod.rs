@@ -62,7 +62,6 @@ pub mod notify;
 pub mod outbound;
 pub mod plan;
 pub mod process;
-pub mod propose;
 pub mod schedule;
 pub mod search;
 pub mod subagents;

@@ -58,13 +58,13 @@ async fn test_history_leads_the_conversation() {
     assert_eq!(
         with.messages,
         [
-            Message::User(ASKED.to_owned()),
+            Message::user(ASKED),
             Message::Assistant {
                 text: ANSWERED.to_owned(),
                 calls: Vec::new(),
                 replay: Replay::default(),
             },
-            Message::User(CURRENT.to_owned()),
+            Message::user(CURRENT),
         ]
     );
     assert_eq!(with.instructions, without.instructions);
@@ -86,10 +86,10 @@ async fn a_task_turn_reads_as_that_tasks() {
 
     let sent = first_request(&run).await;
 
-    assert_eq!(sent.messages[0], Message::User(ASKED.to_owned()));
+    assert_eq!(sent.messages[0], Message::user(ASKED));
     assert_eq!(
         sent.messages[2],
-        Message::User(format!(
+        Message::user(format!(
             "[Task «lint-fixer» {TASK}] {} Continue the task.",
             guffbolt::HARNESS_TAG
         ))
@@ -109,7 +109,7 @@ async fn test_history_is_scrubbed() {
     assert_eq!(
         sent.messages[..2],
         [
-            Message::User(clean(&asked).into_inner()),
+            Message::user(clean(&asked).into_inner()),
             Message::Assistant {
                 text: clean(&answered).into_inner(),
                 calls: Vec::new(),
@@ -165,7 +165,7 @@ async fn a_delivered_turn_is_told_its_source() {
         run.event.event_type = kind;
         run.event.actor = actor.into();
         let sent = first_request(&run).await;
-        assert_eq!(sent.messages, [Message::User(expected.to_owned())]);
+        assert_eq!(sent.messages, [Message::user(expected)]);
     }
 }
 

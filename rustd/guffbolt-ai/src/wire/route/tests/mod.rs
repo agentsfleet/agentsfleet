@@ -1,6 +1,7 @@
 #![expect(clippy::unwrap_used, reason = "fixtures fail loudly on invalid setup")]
 
 use super::*;
+use crate::Kind;
 mod admission;
 mod codecs;
 mod counting;
@@ -91,18 +92,39 @@ fn tool_support_follows_the_selected_sdk_api_and_dialect() {
     }
 }
 
-/// Chat completions take text alone; every other API delivers a tool's images,
-/// inside the result or in the user message rig's history adapter adds.
+/// Route inputs follow `rig-core`'s wire and dialect capabilities.
 #[test]
-fn only_chat_completions_drop_a_tools_images() {
-    for (api, carries) in [
-        (InferenceApi::Chat, false),
-        (InferenceApi::Responses, true),
-        (InferenceApi::Messages, true),
-        (InferenceApi::Gemini, true),
-        (InferenceApi::Ollama, true),
-    ] {
-        assert_eq!(api.carries_images(), carries, "{api:?}");
+fn route_inputs_match_each_wires_media_support() {
+    let cases = [
+        (InferenceApi::Chat, None, Inputs::ALL),
+        (InferenceApi::Chat, Some("deepseek"), Inputs::TEXT),
+        (
+            InferenceApi::Chat,
+            Some("openai"),
+            Inputs::TEXT_AND_IMAGE.with(Kind::Pdf).with(Kind::Audio),
+        ),
+        (
+            InferenceApi::Responses,
+            None,
+            Inputs::TEXT_AND_IMAGE.with(Kind::Pdf),
+        ),
+        (
+            InferenceApi::Messages,
+            None,
+            Inputs::TEXT_AND_IMAGE.with(Kind::Pdf),
+        ),
+        (InferenceApi::Gemini, None, Inputs::ALL),
+        (InferenceApi::Ollama, None, Inputs::TEXT_AND_IMAGE),
+    ];
+    for (api, dialect, expected) in cases {
+        let mut value = settings(api);
+        value.dialect = dialect.map(str::to_owned);
+        let route = routed(&value, 100).unwrap();
+        assert_eq!(
+            route.inputs("owner/model-next"),
+            expected,
+            "{api:?} {dialect:?}"
+        );
     }
 }
 

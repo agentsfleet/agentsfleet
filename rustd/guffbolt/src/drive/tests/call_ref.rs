@@ -125,11 +125,7 @@ async fn a_retried_call_keeps_its_call_ref() {
         "the retry adds no second effect"
     );
     assert_eq!(answered(&ending), Some("Published."));
-    let result = Message::ToolResult {
-        call_id: "call-1-1".to_owned(),
-        output: "published".to_owned(),
-        image: None,
-    };
+    let result = Message::tool_result("call-1-1", "published");
     assert!(
         run.messages().contains(&result),
         "the model reads the retry's success: {:?}",

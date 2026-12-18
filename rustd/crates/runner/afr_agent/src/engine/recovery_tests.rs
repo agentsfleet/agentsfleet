@@ -85,7 +85,7 @@ fn incomplete_or_unknown_history_never_becomes_an_empty_successful_resume() -> c
         "model",
         "provider",
         RootRecovery {
-            messages: vec![Message::User("retained work".to_owned())],
+            messages: vec![Message::user("retained work")],
             ..RootRecovery::default()
         },
     )?;
@@ -125,7 +125,7 @@ fn rich_history_retains_driver_answers_and_pinned_input_index() -> crate::Result
         serde_json::from_value(serde_json::json!({"answers": [text], "completed_steps": 1}))?;
     let root = RootRecovery {
         messages: vec![
-            Message::User("request".to_owned()),
+            Message::user("request"),
             Message::Assistant {
                 text,
                 calls: vec![],
@@ -160,7 +160,7 @@ fn rich_history_retains_driver_answers_and_pinned_input_index() -> crate::Result
 
 fn prior_work() -> Vec<Message> {
     vec![
-        Message::User(format!("old input {}", crate::fixture::API_KEY)),
+        Message::user(format!("old input {}", crate::fixture::API_KEY)),
         Message::Assistant {
             text: "Observed the failure".to_owned(),
             calls: vec![Call {
@@ -170,11 +170,7 @@ fn prior_work() -> Vec<Message> {
             }],
             replay: Replay::default(),
         },
-        Message::ToolResult {
-            call_id: "c1".to_owned(),
-            output: format!("result {}", crate::fixture::GITHUB_TOKEN),
-            image: None,
-        },
+        Message::tool_result("c1", format!("result {}", crate::fixture::GITHUB_TOKEN)),
     ]
 }
 
@@ -189,7 +185,7 @@ fn history_past_its_byte_limit_is_neither_captured_nor_restored() -> crate::Resu
         "model",
         "provider",
         RootRecovery {
-            messages: vec![Message::User("x".repeat(HISTORY_LIMIT))],
+            messages: vec![Message::user("x".repeat(HISTORY_LIMIT))],
             ..RootRecovery::default()
         },
     );
@@ -225,7 +221,7 @@ fn durable_task_history_carrying_ordinary_folds_is_not_restored() -> crate::Resu
         "model",
         "provider",
         RootRecovery {
-            messages: vec![Message::User("retained work".to_owned())],
+            messages: vec![Message::user("retained work")],
             folds: vec![af_wire::run::FoldRef {
                 turn_id: af_wire::run::CheckpointOperationId(
                     "019f0000-0000-7000-8000-000000000007".to_owned(),
@@ -270,7 +266,7 @@ fn child(id: u64, status: guffbolt::agents::Status) -> crate::Result<guffbolt::a
         tools: vec![],
         steps: 0,
         status,
-        transcript: vec![Message::User(format!(
+        transcript: vec![Message::user(format!(
             "child task with {}",
             crate::fixture::API_KEY
         ))],
@@ -290,7 +286,7 @@ fn with_children(
     children: Vec<guffbolt::agents::Counted>,
 ) -> RootRecovery {
     let mut root = RootRecovery {
-        messages: vec![Message::User("retained work".to_owned())],
+        messages: vec![Message::user("retained work")],
         ..RootRecovery::default()
     };
     *root.driver.children_mut() = guffbolt::agents::Census {
@@ -351,12 +347,12 @@ fn a_root_whose_saved_state_contradicts_itself_is_not_captured() -> crate::Resul
         sequence,
     };
     let unordered = RootRecovery {
-        messages: vec![Message::User("retained work".to_owned())],
+        messages: vec![Message::user("retained work")],
         folds: vec![fold(7, 2), fold(8, 1)],
         ..RootRecovery::default()
     };
     let overpinned = RootRecovery {
-        messages: vec![Message::User("retained work".to_owned())],
+        messages: vec![Message::user("retained work")],
         pinned: 2,
         ..RootRecovery::default()
     };

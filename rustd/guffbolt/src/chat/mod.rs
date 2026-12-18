@@ -19,7 +19,7 @@ use crate::step::{Ending, Listen};
 use crate::tool::{Tool, ToolFuture, Tools};
 use crate::transcript::{CallRef, Transcript};
 use crate::window::Window;
-use guffbolt_ai::{Call, Chunk, Model, Request, TextKind, ToolSpec};
+use guffbolt_ai::{Call, Chunk, Inputs, Model, Request, TextKind, ToolSpec};
 
 /// A conversation over model `M`: its instructions, its tools, the
 /// transcript it keeps and its stop.
@@ -295,8 +295,8 @@ impl<M: Model> Model for Lifted<M> {
             .boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        self.0.accepts_images()
+    fn inputs(&self) -> Inputs {
+        self.0.inputs()
     }
 }
 

@@ -19,7 +19,7 @@ use crate::observe::{CallEnd, Observe};
 use crate::step::{Sleeping, Step, Waiting};
 use crate::tool::{ErrorCode, ToolFuture, ToolOutput};
 use crate::transcript::CallRef;
-use guffbolt_ai::{Call, Message};
+use guffbolt_ai::{Call, Message, Part};
 
 /// What a second question in one step reads back: one is asked at a time.
 const ONE_QUESTION: &str = "another call of this step already asked the person a question; \
@@ -134,11 +134,12 @@ async fn record_output<C: Conversation + ?Sized>(
             summary: output.text.clone(),
         });
     }
-    // The image a call read rides its result alone.
+    let mut parts = Vec::with_capacity(1 + output.media.len());
+    parts.push(Part::Text(output.text));
+    parts.extend(output.media.into_iter().map(Part::Media));
     outcome.results.push(Message::ToolResult {
         call_id: call.id.clone(),
-        output: output.text,
-        image: output.image,
+        parts,
     });
     conversation.called().await;
 }

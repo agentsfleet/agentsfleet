@@ -56,7 +56,7 @@ impl Harness<'_, '_> {
                 if matches!(effect.state, DurableTaskEffectState::Confirmed) {
                     self.confirmed_effect_watermark = effect.ordinal;
                 }
-                self.transcript.push(guffbolt::Message::User(
+                self.transcript.push(guffbolt::Message::user(
                     self.shared
                         .scrub
                         .clean(

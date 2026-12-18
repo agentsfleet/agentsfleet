@@ -11,6 +11,7 @@ use super::{Models, Provider, Spec};
 use crate::Model as _;
 #[cfg(any(feature = "minimax", feature = "gemini", feature = "fireworks"))]
 use crate::providers;
+use crate::{Inputs, Kind};
 
 #[cfg(feature = "minimax")]
 const FLASH: &str = "MiniMax-M3.1-Flash";
@@ -105,11 +106,10 @@ fn an_unregistered_provider_is_refused() {
     assert_eq!(missing.to_string(), "provider minimax is not registered");
 }
 
-// Value: a model offers images only when its row reads them and its wire
-// carries them.
+// Value: a model claims inputs only when its row reads them and its wire carries them.
 #[cfg(feature = "minimax")]
 #[test]
-fn accepts_images_follows_the_row_and_the_wire() {
+fn inputs_follow_the_row_and_the_wire() {
     let models = Models::new().with(providers::minimax());
     let messages = models.connect_with_key("minimax", FLASH, "k").unwrap();
     let route = crate::wire::Route::new(
@@ -128,15 +128,14 @@ fn accepts_images_follows_the_row_and_the_wire() {
     );
     let text_only = Models::new()
         .with(providers::minimax().with_spec(Spec {
-            images: false,
+            inputs: Inputs::TEXT,
             ..models.get("minimax", FLASH).unwrap()
         }))
         .connect_with_key("minimax", FLASH, "k")
         .unwrap();
-
-    assert!(messages.accepts_images());
-    assert!(!chat.accepts_images());
-    assert!(!text_only.accepts_images());
+    assert!(messages.inputs().contains(Kind::Image));
+    assert!(chat.inputs().contains(Kind::Image));
+    assert_eq!(text_only.inputs(), Inputs::TEXT);
 }
 
 // Value: a connected model is bounded by its row's numbers, on the
@@ -184,13 +183,13 @@ fn an_added_row_is_served_and_still_checked() {
         id: "MiniMax-Next".into(),
         context_tokens: 4096,
         max_output_tokens: 1024,
-        images: false,
+        inputs: Inputs::TEXT,
     };
     let oversized = Spec {
         id: FLASH.into(),
         context_tokens: 10,
         max_output_tokens: 20,
-        images: true,
+        inputs: Inputs::TEXT_AND_IMAGE,
     };
     let models = Models::new().with(
         providers::minimax()
@@ -254,7 +253,7 @@ fn a_custom_provider_reads_its_own_key_variable() {
                 id: "local-model".into(),
                 context_tokens: 1000,
                 max_output_tokens: 100,
-                images: false,
+                inputs: Inputs::TEXT,
             });
     let models = Models::new().with(provider);
     let model = models
@@ -338,4 +337,30 @@ fn catalogue_listing_replaces_the_built_in_row_without_duplicates() {
         .collect();
     assert_eq!(listed, [replacement]);
     assert_ne!(original.spec(FLASH).unwrap().max_output_tokens, 10);
+}
+
+#[test]
+fn a_catalogue_row_with_the_images_key_fails_to_parse() {
+    use std::error::Error as _;
+    static LEGACY: super::Catalog = super::Catalog::new(
+        r#"[{"id":"legacy-vision","context_tokens":128000,"max_output_tokens":8192,"images":true}]"#,
+    );
+    let provider = Provider::new(
+        "legacy",
+        crate::wire::Api::Chat,
+        None,
+        "https://legacy.example/v1",
+        ("LEGACY_API_KEY", true),
+        &LEGACY,
+    );
+    let err = provider.specs().unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "the model catalogue of provider legacy cannot be read"
+    );
+    let cause = err.source().unwrap().to_string();
+    assert!(
+        cause.contains("unknown field `images`") && cause.contains("line 1"),
+        "{cause}"
+    );
 }

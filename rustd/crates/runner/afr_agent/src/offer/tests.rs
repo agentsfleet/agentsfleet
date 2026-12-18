@@ -13,8 +13,8 @@ use afr_tools::catalog::{
     TASK_START, UPDATE_PLAN, WEB_SEARCH,
 };
 use afr_tools::{Backends, Catalog, Run};
-use guffbolt::ToolSpec;
 use guffbolt::tools::subagents::SUBAGENT_TOOLS as TOOLS;
+use guffbolt::{Inputs, ToolSpec};
 use tokio_util::sync::CancellationToken;
 
 use super::{names, tools};
@@ -59,8 +59,20 @@ fn the_offered_tool_specs_match_their_golden_file() {
     );
 }
 
+// Dimension 3.4 — picture tools follow `inputs`: text alone offers neither
+// `image` nor `screenshot`, while text+image with a browser offers both.
 #[tokio::test]
-async fn a_run_on_a_text_only_wire_is_not_offered_image() {
+async fn picture_tools_are_offered_only_to_a_model_that_lists_image() {
+    let policy = [
+        BROWSER.name(),
+        BROWSER_OPEN.name(),
+        SCREENSHOT.name(),
+        IMAGE.name(),
+    ];
+    let run = payload(&policy, unbounded());
+    assert_eq!(names(&run, true, Inputs::TEXT), &policy[..2]);
+    assert_eq!(names(&run, true, Inputs::TEXT_AND_IMAGE), &policy[..]);
+
     for image_input in [true, false] {
         let script = Script::new([vec![say("done")]]);
         let script = if image_input {
@@ -118,8 +130,8 @@ fn a_run_that_has_a_browser_offers_screenshot_only_on_image_wires() {
         IMAGE.name(),
     ];
     let run = payload(&policy, unbounded());
-    assert_eq!(names(&run, true, true), policy);
-    assert_eq!(names(&run, true, false), policy[..2]);
+    assert_eq!(names(&run, true, Inputs::TEXT_AND_IMAGE), policy);
+    assert_eq!(names(&run, true, Inputs::TEXT), policy[..2]);
 }
 
 #[test]
@@ -258,7 +270,11 @@ async fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
 
         let _ended = drive(&engine, &run, &CancellationToken::new()).await;
 
-        assert_eq!(names(&run, false, true), offered, "judged: {judged}");
+        assert_eq!(
+            names(&run, false, Inputs::TEXT_AND_IMAGE),
+            offered,
+            "judged: {judged}"
+        );
         let asked = script
             .sent()
             .first()

@@ -12,7 +12,7 @@ use afr_tools::{
     Catalog,
     catalog::{MEMORY_FORGET, MEMORY_LIST, MEMORY_RECALL, MEMORY_STORE},
 };
-use guffbolt::Message;
+use guffbolt::{Message, Part};
 use serde_json::json;
 use std::{borrow::Cow, sync::Arc};
 use tokio_util::sync::CancellationToken;
@@ -24,7 +24,7 @@ fn read_back(messages: &[Message]) -> Vec<&str> {
     messages
         .iter()
         .filter_map(|message| match message {
-            Message::ToolResult { output, .. } => Some(output.as_str()),
+            Message::ToolResult { parts, .. } => parts.iter().find_map(Part::as_text),
             _other => None,
         })
         .collect()

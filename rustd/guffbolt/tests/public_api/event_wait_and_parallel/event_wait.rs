@@ -7,9 +7,9 @@ use guffbolt::tools::env::LocalEnv;
 use guffbolt::tools::process::Sessions;
 use guffbolt::tools::{Context, ContextTool, ToolsConfig};
 use guffbolt::{
-    Call, CallRef, Conversation, DriveState, Ending, EventWaitSource as _, Input, Message, Plain,
-    Request, RuntimeEvent, SessionsEventSource, ToolFuture, ToolSpec, Tools, Transcript,
-    Unobserved, Window, drive,
+    Call, CallRef, Conversation, DriveState, Ending, Input, Message, Part, Plain, Request,
+    RuntimeEvent, ToolFuture, ToolSpec, Tools, Transcript, Unobserved, Window, drive,
+    format_process_event,
 };
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -90,13 +90,19 @@ impl Conversation for ProcessConv<'_> {
     }
     fn has_active_background_work(&self) -> bool {
         match &self.runtime {
-            Runtime::Sessions(sessions) => SessionsEventSource::new(sessions).has_active_work(),
+            Runtime::Sessions(sessions) => sessions.has_pending_work(),
             Runtime::Signals { pending, .. } => !pending.is_empty(),
         }
     }
     async fn next_runtime_event(&mut self) -> Option<RuntimeEvent> {
         match &mut self.runtime {
-            Runtime::Sessions(sessions) => SessionsEventSource::new(sessions).next_event().await,
+            Runtime::Sessions(sessions) => {
+                if !sessions.has_pending_work() {
+                    return None;
+                }
+                let event = sessions.next_event().await;
+                Some(RuntimeEvent::Process(format_process_event(&event)))
+            }
             Runtime::Signals { pending, input } => match pending.pop_front()? {
                 Signal::Inbox(new) => {
                     *input = new;
@@ -152,7 +158,10 @@ async fn test_drive_waits_reactively_at_zero_tokens_for_background_process() {
         "zero polling turns while waiting"
     );
     let saw_exited = conv.transcript.messages().iter().any(|msg| match msg {
-        Message::User(text) => text.contains("[ProcessEvent: Exited]") && text.contains("built-ok"),
+        Message::User { parts } => parts
+            .iter()
+            .filter_map(Part::as_text)
+            .any(|text| text.contains("[ProcessEvent: Exited]") && text.contains("built-ok")),
         _ => false,
     });
     assert!(saw_exited, "ProcessEvent::Exited delivered to transcript");
@@ -258,18 +267,18 @@ async fn event_wait_delivers_child_and_inbox_messages_before_the_following_model
         assert_eq!(sent.len(), 3);
         return;
     };
-    assert!(child.messages.iter().any(
-        |message| matches!(message, Message::User(text) if text.contains("Child task completed"))
-    ));
-    assert!(inbox.messages.iter().any(
-        |message| matches!(message, Message::User(text) if text.contains("Include the summary"))
-    ));
+    assert!(child.messages.iter().any(|message| {
+        matches!(message, Message::User { parts }
+            if parts.iter().filter_map(Part::as_text).any(|text| text.contains("Child task completed")))
+    }));
+    assert!(inbox.messages.iter().any(|message| {
+        matches!(message, Message::User { parts }
+            if parts.iter().filter_map(Part::as_text).any(|text| text.contains("Include the summary")))
+    }));
 }
 
-#[tokio::test]
-async fn sessions_event_source_returns_none_without_open_jobs() {
+#[test]
+fn idle_sessions_report_no_pending_work() {
     let sessions = Sessions::default();
-    let mut source = SessionsEventSource::new(&sessions);
-    assert!(!source.has_active_work());
-    assert_eq!(source.next_event().await, None);
+    assert!(!sessions.has_pending_work());
 }

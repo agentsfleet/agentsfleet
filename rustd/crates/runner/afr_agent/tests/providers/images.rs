@@ -179,15 +179,35 @@ async fn no_offered_tool_refuses_every_call() {
     assert_eq!(wire.images(&seen[3].body), ["image/png"]);
 }
 
-/// The runner withholds image tools from text-only models.
+/// The runner offers image tools on Chat Completions when `inputs` lists `image`,
+/// and withholds them when `inputs` is `["text"]`.
 #[tokio::test]
-async fn the_chat_wire_is_not_offered_the_image_tool() {
+async fn a_text_only_model_is_not_offered_the_image_tool() {
     let wire = Wire::Chat;
     let mut fake = Fake::serve(vec![wire.answer(ANSWER)]).await;
     let assigned = payload(&wire.provider(), &[IMAGE.name()], "look at the screenshot");
     let (output, _frames) = run_with(&hosting(&fake), &assigned, None).await;
     assert!(matches!(output.result.outcome, ResultOutcome::Completed(_)));
     let seen = fake.seen();
+    assert!(seen[0].body.to_string().contains("\"name\":\"image\""));
+
+    let mut text_only_fake = Fake::serve(vec![wire.answer(ANSWER)]).await;
+    let mut text_only = payload(&wire.provider(), &[IMAGE.name()], "look at the screenshot");
+    text_only.policy.inference = Some(af_wire::inference::ModelInference {
+        api: af_wire::inference::InferenceApi::Chat,
+        base_url: format!("{}/v1", text_only_fake.base),
+        dialect: None,
+        max_output_tokens: 4096,
+        inputs: vec![af_wire::inference::InputKind::Text],
+    });
+    let (transport, _sent) = RecordingTransport::replying(200, "");
+    let engine = Loop::new(
+        Catalog::hosted(Arc::new(transport)),
+        af_providers::Connector::with_client(text_only_fake.client.clone()),
+    );
+    let (output, _frames) = run_with(&engine, &text_only, None).await;
+    assert!(matches!(output.result.outcome, ResultOutcome::Completed(_)));
+    let seen = text_only_fake.seen();
     assert!(!seen[0].body.to_string().contains("\"name\":\"image\""));
 }
 

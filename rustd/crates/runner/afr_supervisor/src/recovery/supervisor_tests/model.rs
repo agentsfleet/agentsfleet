@@ -4,7 +4,7 @@ use super::fixture::{CONTENT, FILE, PREFIX};
 use af_providers::{Connect, Provider};
 use af_wire::run::RunPayload;
 use futures_util::{StreamExt as _, stream::BoxStream};
-use guffbolt::{Chunk, End, Message, Request};
+use guffbolt::{Chunk, End, Inputs, Message, Request};
 use std::{
     path::PathBuf,
     sync::{
@@ -45,12 +45,11 @@ impl guffbolt::Model for ObservingModel {
             std::fs::read(self.root.join(FILE)).ok().as_deref(),
             Some(CONTENT)
         );
-        assert!(
-            request
-                .messages
-                .iter()
-                .any(|item| matches!(item, Message::User(text) if text.contains(PREFIX)))
-        );
+        assert!(request.messages.iter().any(|item| matches!(
+            item,
+            Message::User { parts }
+                if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains(PREFIX)))
+        )));
         self.calls.fetch_add(1, Ordering::SeqCst);
         futures_util::stream::iter([
             Ok(Chunk::Text {
@@ -66,7 +65,7 @@ impl guffbolt::Model for ObservingModel {
         ])
         .boxed()
     }
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> Inputs {
+        Inputs::TEXT
     }
 }

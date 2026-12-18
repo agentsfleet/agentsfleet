@@ -23,7 +23,7 @@ use http::header::{HeaderMap, RETRY_AFTER};
 use http::{Response, StatusCode};
 
 use super::observe::Observer;
-use super::transport::{Body, Send, SendError, Sent};
+use super::transport::{Body, SendError, Sender, Sent};
 
 /// Three sends of one request, and three openings of one turn.
 const ATTEMPTS: usize = 3;
@@ -107,16 +107,16 @@ pub struct Retrying {
     pub wait: Duration,
 }
 
-/// A [`Send`] that sends again under a [`Retry`].
+/// A [`Sender`] that sends again under a [`Retry`].
 pub(crate) struct Retried {
-    inner: Arc<dyn Send>,
+    inner: Arc<dyn Sender>,
     retry: Retry,
     observer: Option<Arc<dyn Observer>>,
 }
 
 impl Retried {
     pub(crate) fn new(
-        inner: Arc<dyn Send>,
+        inner: Arc<dyn Sender>,
         retry: Retry,
         observer: Option<Arc<dyn Observer>>,
     ) -> Self {
@@ -128,7 +128,7 @@ impl Retried {
     }
 }
 
-impl Send for Retried {
+impl Sender for Retried {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
         let inner = Arc::clone(&self.inner);
         let observer = self.observer.clone();
@@ -201,7 +201,7 @@ impl Unanswered {
 /// # Errors
 /// The last transport failure, for a send that never got a status.
 async fn send(
-    inner: &dyn Send,
+    inner: &dyn Sender,
     build: impl Fn() -> http::Request<Bytes> + Sync,
     observer: Option<&dyn Observer>,
     settings: Retry,

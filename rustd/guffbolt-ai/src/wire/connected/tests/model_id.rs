@@ -8,7 +8,7 @@ use super::*;
 #[tokio::test]
 async fn a_request_naming_no_model_is_counted_and_sent_as_the_connected_one() {
     let (turns, physical, _recorder) = turns();
-    let messages = [Message::User("private source ".repeat(SOURCE_REPEATS))];
+    let messages = [Message::user("private source ".repeat(SOURCE_REPEATS))];
     let unnamed = Request {
         model: "",
         ..request(&messages)

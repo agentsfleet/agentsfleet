@@ -98,8 +98,9 @@ impl AgentEngine for Loop {
     async fn run(&self, run: AgentRun<'_>) -> Result<RunOutput> {
         let policy = &run.run.policy;
         let provider = self.connect.connect(run.run)?;
-        let image_input = provider.accepts_images();
-        let names = crate::offer::names(run.run, run.browser.is_some(), image_input);
+        let inputs = provider.inputs();
+        let image_input = inputs.contains(guffbolt::Kind::Image);
+        let names = crate::offer::names(run.run, run.browser.is_some(), inputs);
         let selection = self.catalog.select(&names)?;
         let scrub = Scrub::new(policy)?;
         let span = spans::invoke_agent(policy);

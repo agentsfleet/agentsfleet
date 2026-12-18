@@ -139,7 +139,7 @@ impl Chat {
             pending: Vec::new(),
             fit: None,
             background_active: false,
-            transcript: Transcript::new(vec![Message::User(opening.to_owned())]),
+            transcript: Transcript::new(vec![Message::user(opening)]),
         }
     }
 

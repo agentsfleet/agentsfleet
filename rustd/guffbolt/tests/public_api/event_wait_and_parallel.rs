@@ -23,7 +23,7 @@ const WRITE_A: &str = "file_write";
 
 fn transcript_with(prompt: &str) -> Transcript {
     let mut t = Transcript::default();
-    t.push(Message::User(prompt.to_owned()));
+    t.push(Message::user(prompt));
     t
 }
 
@@ -195,7 +195,7 @@ async fn test_drive_runs_read_only_tools_parallel_ordered_and_cancels_cleanly() 
         .messages()
         .iter()
         .filter_map(|msg| match msg {
-            Message::ToolResult { output, .. } => Some(output.as_str()),
+            Message::ToolResult { parts, .. } => parts.iter().find_map(guffbolt::Part::as_text),
             _ => None,
         })
         .collect();

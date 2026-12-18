@@ -96,8 +96,10 @@ async fn verify_resumed_answer(via_continuation: bool) -> crate::Result<()> {
         .messages;
     assert!(messages.windows(2).any(|pair| matches!(pair, [
         guffbolt::Message::Assistant { calls, .. },
-        guffbolt::Message::ToolResult { call_id: answered, output, .. },
-    ] if calls.iter().any(|call| call.id == call_id) && answered == call_id && output == answer)));
+        guffbolt::Message::ToolResult { call_id: answered, parts },
+    ] if calls.iter().any(|call| call.id == call_id)
+        && answered == call_id
+        && *parts == [guffbolt::Part::text(answer)])));
     assert_eq!(
         result
             .task
@@ -148,7 +150,17 @@ async fn every_accepted_input_page_is_applied_and_answered_before_action() -> cr
         .first()
         .ok_or_else(crate::decision::unavailable)?
         .messages;
-    assert_eq!(messages.iter().filter(|message| matches!(message,guffbolt::Message::User(text) if text.contains("accepted_durable_task_input"))).count(),2);
+    assert_eq!(
+        messages
+            .iter()
+            .filter(|message| matches!(
+                message,
+                guffbolt::Message::User { parts }
+                    if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("accepted_durable_task_input")))
+            ))
+            .count(),
+        2
+    );
     Ok(())
 }
 
@@ -175,7 +187,11 @@ async fn applied_input_is_restored_without_duplicate_application_or_reply() -> c
             .expect("fixture mutex is unpoisoned")
             .is_empty()
     );
-    assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(|message| matches!(message,guffbolt::Message::User(text) if text.contains("Do not remove tests")))));
+    assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(|message| matches!(
+        message,
+        guffbolt::Message::User { parts }
+            if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("Do not remove tests")))
+    ))));
     Ok(())
 }
 
@@ -231,7 +247,11 @@ async fn uncertain_effect_is_read_by_original_identity_before_any_new_action() -
             *native.reads.lock().expect("fixture mutex is unpoisoned"),
             vec![ITEM.to_owned()]
         );
-        assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(|message| matches!(message,guffbolt::Message::User(text) if text.contains("native_publication_receipt")))));
+        assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(|message| matches!(
+            message,
+            guffbolt::Message::User { parts }
+                if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("native_publication_receipt")))
+        ))));
     }
     Ok(())
 }
@@ -315,8 +335,11 @@ async fn a_resumed_run_calls_the_model_before_any_goal_check() -> crate::Result<
     let output = execute(&script, &native, Some(&recovered)).await?;
     let sent = script.sent();
     let first = sent.first().ok_or_else(crate::decision::unavailable)?;
-    assert!(first.messages.iter().any(|message| matches!(message,
-        guffbolt::Message::User(text) if text.contains("Preserve the existing tests"))));
+    assert!(first.messages.iter().any(|message| matches!(
+        message,
+        guffbolt::Message::User { parts }
+            if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("Preserve the existing tests")))
+    )));
     assert_eq!(judged(&native), vec![serde_json::json!(RESUMED)]);
     assert_eq!(output.result.content, RESUMED);
     Ok(())
@@ -367,7 +390,7 @@ async fn a_task_reads_the_text_the_fleet_wrote() -> crate::Result<()> {
         .messages
         .iter()
         .filter_map(|message| match message {
-            guffbolt::Message::User(text) => Some(text.as_str()),
+            guffbolt::Message::User { parts } => parts.iter().find_map(guffbolt::Part::as_text),
             _ => None,
         })
         .collect();

@@ -139,9 +139,11 @@ async fn resuming_after_moved_head_tells_the_model_and_records_restored_checkpoi
     assert!(
         first_req.messages.iter().any(|message| matches!(
             message,
-            guffbolt::Message::User(text)
-                if text.contains("The pull request head moved to commit")
-                    && text.contains(&"d".repeat(40))
+            guffbolt::Message::User { parts }
+                if parts.iter().any(|part| part.as_text().is_some_and(|text| {
+                    text.contains("The pull request head moved to commit")
+                        && text.contains(&"d".repeat(40))
+                }))
         )),
         "resumed prompt should carry moved-head note: {:?}",
         first_req.messages

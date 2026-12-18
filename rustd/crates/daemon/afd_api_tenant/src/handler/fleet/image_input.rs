@@ -5,7 +5,10 @@ use af_wire::protocol::{CONTROL_MESSAGE_BYTES_MAX, MESSAGE_BYTES_MAX};
 use af_wire::turn::MessageImage;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use garde::Unvalidated;
-use guffbolt::{ImageKind, tools::files::image::message_image};
+use guffbolt::{
+    Kind, MediaType,
+    tools::files::image::{message_image, sniffed},
+};
 
 use crate::handler::Refusal;
 
@@ -57,12 +60,18 @@ fn check(image: &MessageImage) -> Result<(), Refusal> {
     let bounded = Unvalidated::new(Encoded { data: &image.data })
         .validate()
         .map_err(|_encoded| invalid("Each image must contain 1 byte to 5 MiB of data"))?;
-    let kind = ImageKind::from_media_type(&image.media_type)
+    let kind = MediaType::from_media_type(&image.media_type)
+        .filter(|media_type| media_type.kind() == Kind::Image)
         .ok_or_else(|| invalid("Attach a PNG, JPEG, GIF or WebP image"))?;
     let data = STANDARD
         .decode(bounded.data)
         .map_err(|_invalid_base64| invalid("Image data must be standard base64"))?;
-    message_image(kind, data.into())
+    if sniffed(&data) != Some(kind) {
+        return Err(invalid(
+            "The attached image does not match its declared media type",
+        ));
+    }
+    message_image(data.into())
         .map(drop)
         .map_err(|failure| Refusal::coded_sentence(error_code::MESSAGE_IMAGE_INVALID, failure.text))
 }

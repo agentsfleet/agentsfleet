@@ -64,7 +64,7 @@ async fn a_loop_stopped_before_it_starts_ends_stopped_and_keeps_no_step() {
 
     assert!(matches!(ending, Ending::Stopped), "{ending:?}");
     assert_eq!(ending.kind(), "stopped");
-    assert_eq!(chat.transcript.messages(), [Message::User("go".to_owned())]);
+    assert_eq!(chat.transcript.messages(), [Message::user("go")]);
     assert_eq!(lock(&chat.desk.notes).len(), 0, "the step's call never ran");
     assert_eq!(state.completed_steps(), 0);
 }
@@ -138,7 +138,7 @@ async fn the_observer_hears_each_call_end_and_a_stop_raised_mid_step_ends_the_lo
             .sent_by(KEY)
             .first()
             .map(|sent| sent.messages.clone()),
-        Some(vec![Message::User("go\n\nfrom the inbox".to_owned())]),
+        Some(vec![Message::user("go\n\nfrom the inbox")]),
         "input joins the last user message"
     );
 }

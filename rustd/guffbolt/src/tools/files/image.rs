@@ -36,7 +36,7 @@ use super::{Answer, failed, inside, settled};
 use crate::tool::ToolOutput;
 use crate::tools::env::Env;
 use crate::tools::{Context, Handler, Limits, Schema, code};
-use guffbolt_ai::{Image, ImageKind};
+use guffbolt_ai::{Media, MediaType};
 
 /// How a PNG begins.
 pub const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -51,8 +51,9 @@ const WEBP_MAGIC: &[u8] = b"WEBP";
 const WEBP_MAGIC_AT: usize = 8;
 /// What a call reads back when the model's wire takes no image.
 const NO_IMAGE_INPUT: &str = "this model's wire takes no image in a tool result";
-/// Maximum decoded pixel allocation accepted by `image` to bound decompression bombs.
-const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum decoded pixel allocation accepted by `image` to bound decompression
+/// bombs while accommodating a 6000x4000 RGBA photo (~96 MiB plus decoder buffers).
+const MAX_DECODE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
 /// Maximum source pixel dimension decoded before refusing a picture.
 const MAX_DECODE_DIMENSION: u32 = 16_384;
 /// The quality a scaled JPEG is written at.
@@ -64,24 +65,48 @@ const ICC_COLOR_SPACE: core::ops::Range<usize> = 16..20;
 /// mislabel the pixels written.
 const ICC_RGB: &[u8] = b"RGB ";
 
-/// The kind of image the wires take that `bytes` begin as, if any.
-#[must_use]
-pub fn sniffed(bytes: &[u8]) -> Option<ImageKind> {
+/// Closed four-format picture tag used internally for decode/encode dispatch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PictureFormat {
+    Png,
+    Jpeg,
+    Gif,
+    Webp,
+}
+
+impl PictureFormat {
+    const fn media_type(self) -> MediaType {
+        match self {
+            Self::Png => MediaType::Png,
+            Self::Jpeg => MediaType::Jpeg,
+            Self::Gif => MediaType::Gif,
+            Self::Webp => MediaType::Webp,
+        }
+    }
+}
+
+fn sniff_format(bytes: &[u8]) -> Option<PictureFormat> {
     let webp = bytes.starts_with(RIFF_MAGIC)
         && bytes
             .get(WEBP_MAGIC_AT..WEBP_MAGIC_AT + WEBP_MAGIC.len())
             .is_some_and(|word| word == WEBP_MAGIC);
     if bytes.starts_with(PNG_MAGIC) {
-        Some(ImageKind::Png)
+        Some(PictureFormat::Png)
     } else if bytes.starts_with(JPEG_MAGIC) {
-        Some(ImageKind::Jpeg)
+        Some(PictureFormat::Jpeg)
     } else if bytes.starts_with(GIF_MAGIC) {
-        Some(ImageKind::Gif)
+        Some(PictureFormat::Gif)
     } else if webp {
-        Some(ImageKind::Webp)
+        Some(PictureFormat::Webp)
     } else {
         None
     }
+}
+
+/// The image media type the wires take that `bytes` begin as, if any.
+#[must_use]
+pub fn sniffed(bytes: &[u8]) -> Option<MediaType> {
+    sniff_format(bytes).map(PictureFormat::media_type)
 }
 
 /// `image`'s arguments.
@@ -177,14 +202,14 @@ async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> A
             &format!("{path} is longer than {most} bytes"),
         ));
     }
-    let kind = sniffed(&fetched.data).ok_or_else(|| {
+    let kind = sniff_format(&fetched.data).ok_or_else(|| {
         ToolOutput::failed(
             code::NOT_AN_IMAGE,
             &format!("{path} is not a PNG, JPEG, GIF or WebP image"),
         )
     })?;
     let shown = fitted(path, kind, fetched.data, bounds.max_dimension)?;
-    let bytes = shown.image.data.len();
+    let bytes = shown.media.data.len();
     let scaled = shown
         .scaled
         .map_or_else(String::new, |scaled| format!(", scaled from {scaled}"));
@@ -197,36 +222,36 @@ async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> A
     }
     let attached = ToolOutput::succeeded(format!(
         "Attached {path} ({bytes} bytes, {}{scaled}) for your next step",
-        shown.image.kind.media_type()
+        shown.media.media_type.media_type()
     ));
-    Ok(attached.with_image(shown.image))
+    Ok(attached.with_media(shown.media))
 }
 
 pub(crate) fn no_image_input() -> ToolOutput {
     ToolOutput::failed(code::IMAGE_INPUT_UNAVAILABLE, NO_IMAGE_INPUT)
 }
 
-pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Image, ToolOutput> {
-    let image = fitted(
+pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Media, ToolOutput> {
+    let media = fitted(
         "The screenshot",
-        ImageKind::Png,
+        PictureFormat::Png,
         data,
         limits.max_image_dimension,
     )?
-    .image;
+    .media;
     let max_bytes = limits.max_image_bytes;
-    if u64::try_from(image.data.len()).unwrap_or(u64::MAX) > max_bytes {
+    if u64::try_from(media.data.len()).unwrap_or(u64::MAX) > max_bytes {
         return Err(ToolOutput::failed(
             code::FILE_TOO_LARGE,
             &format!("The fitted screenshot exceeds {max_bytes} bytes"),
         ));
     }
-    Ok(image)
+    Ok(media)
 }
 
 /// The picture the model is shown, and how it was scaled when it was.
 struct Shown {
-    image: Image,
+    media: Media,
     scaled: Option<Scaled>,
 }
 
@@ -280,7 +305,7 @@ impl Metadata {
 /// be written.
 fn fitted(
     path: &str,
-    kind: ImageKind,
+    kind: PictureFormat,
     data: Bytes,
     max_dimension: u32,
 ) -> Result<Shown, ToolOutput> {
@@ -309,7 +334,7 @@ fn fitted(
     let from = (picture.width(), picture.height());
     if from.0 <= max_dimension && from.1 <= max_dimension {
         return Ok(Shown {
-            image: Image { kind, data },
+            media: Media::new(kind.media_type(), data),
             scaled: None,
         });
     }
@@ -321,48 +346,45 @@ fn fitted(
     let kind = written_as(kind);
     let data = rewritten(path, kind, scaled, encoded(&resized, kind, metadata))?;
     Ok(Shown {
-        image: Image { kind, data },
+        media: Media::new(kind.media_type(), data),
         scaled: Some(scaled),
     })
 }
 
-/// Decode and, if necessary, resize a message attachment for the model.
+/// Sniff, decode, resize to 2048 px if needed, and weigh a message picture
+/// attachment against the 5 MiB Messages wire ceiling.
 ///
 /// # Errors
-/// The declared kind differs from the bytes, decoding or resizing failed, or
-/// the image exceeds the provider's byte limit before or after resizing.
-pub fn message_image(kind: ImageKind, data: Bytes) -> Result<Image, ToolOutput> {
-    let within_limit = |bytes: &Bytes| {
-        u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= Limits::DEFAULT.max_image_bytes
-    };
-    let too_large = || ToolOutput::failed(code::FILE_TOO_LARGE, "An attached image exceeds 5 MiB");
-    if !within_limit(&data) {
-        return Err(too_large());
-    }
-    if sniffed(&data) != Some(kind) {
-        return Err(ToolOutput::failed(
+/// The bytes do not begin with or decode as a supported picture format, or the
+/// fitted picture still exceeds 5 MiB.
+pub fn message_image(data: Bytes) -> Result<Media, ToolOutput> {
+    let kind = sniff_format(&data).ok_or_else(|| {
+        ToolOutput::failed(
             code::NOT_AN_IMAGE,
-            "The attached image does not match its declared media type",
-        ));
-    }
-    let image = fitted(
+            "The attached file is not a PNG, JPEG, GIF or WebP image",
+        )
+    })?;
+    let media = fitted(
         "The attached image",
         kind,
         data,
         Limits::DEFAULT.max_image_dimension,
     )?
-    .image;
-    if !within_limit(&image.data) {
-        return Err(too_large());
+    .media;
+    if u64::try_from(media.data.len()).unwrap_or(u64::MAX) > Limits::DEFAULT.max_image_bytes {
+        return Err(ToolOutput::failed(
+            code::FILE_TOO_LARGE,
+            "An attached image exceeds 5 MiB",
+        ));
     }
-    Ok(image)
+    Ok(media)
 }
 
 /// The bytes `written`, the picture at `path` scaled by `scaled` and written
 /// again as `kind`; a write that failed is refused naming both.
 fn rewritten(
     path: &str,
-    kind: ImageKind,
+    kind: PictureFormat,
     scaled: Scaled,
     written: Result<Vec<u8>, ImageError>,
 ) -> Result<Bytes, ToolOutput> {
@@ -382,17 +404,17 @@ fn rewritten(
 /// a PNG as eight-bit RGBA.
 fn encoded(
     image: &DynamicImage,
-    kind: ImageKind,
+    kind: PictureFormat,
     metadata: Metadata,
 ) -> Result<Vec<u8>, ImageError> {
     let mut buffer = Vec::new();
     match kind {
-        ImageKind::Jpeg => {
+        PictureFormat::Jpeg => {
             let mut encoder = JpegEncoder::new_with_quality(&mut buffer, JPEG_QUALITY);
             metadata.apply(&mut encoder)?;
             encoder.encode_image(image)?;
         }
-        ImageKind::Webp => {
+        PictureFormat::Webp => {
             let rgba = image.to_rgba8();
             let mut encoder = WebPEncoder::new_lossless(&mut buffer);
             metadata.apply(&mut encoder)?;
@@ -403,7 +425,7 @@ fn encoded(
                 ExtendedColorType::Rgba8,
             )?;
         }
-        ImageKind::Png | ImageKind::Gif => {
+        PictureFormat::Png | PictureFormat::Gif => {
             let rgba = image.to_rgba8();
             let mut encoder = PngEncoder::new(&mut buffer);
             metadata.apply(&mut encoder)?;
@@ -420,30 +442,30 @@ fn encoded(
 
 /// The kind a scaled `kind` picture is written as: its own, but a GIF, which
 /// decodes to its first frame and is written as a PNG.
-const fn written_as(kind: ImageKind) -> ImageKind {
+const fn written_as(kind: PictureFormat) -> PictureFormat {
     match kind {
-        ImageKind::Gif => ImageKind::Png,
-        ImageKind::Png | ImageKind::Jpeg | ImageKind::Webp => kind,
+        PictureFormat::Gif => PictureFormat::Png,
+        PictureFormat::Png | PictureFormat::Jpeg | PictureFormat::Webp => kind,
     }
 }
 
 /// The decoder `kind` is read with.
-const fn format_of(kind: ImageKind) -> ImageFormat {
+const fn format_of(kind: PictureFormat) -> ImageFormat {
     match kind {
-        ImageKind::Png => ImageFormat::Png,
-        ImageKind::Jpeg => ImageFormat::Jpeg,
-        ImageKind::Gif => ImageFormat::Gif,
-        ImageKind::Webp => ImageFormat::WebP,
+        PictureFormat::Png => ImageFormat::Png,
+        PictureFormat::Jpeg => ImageFormat::Jpeg,
+        PictureFormat::Gif => ImageFormat::Gif,
+        PictureFormat::Webp => ImageFormat::WebP,
     }
 }
 
 /// What a refusal calls `kind`.
-const fn named(kind: ImageKind) -> &'static str {
+const fn named(kind: PictureFormat) -> &'static str {
     match kind {
-        ImageKind::Png => "PNG",
-        ImageKind::Jpeg => "JPEG",
-        ImageKind::Gif => "GIF",
-        ImageKind::Webp => "WebP",
+        PictureFormat::Png => "PNG",
+        PictureFormat::Jpeg => "JPEG",
+        PictureFormat::Gif => "GIF",
+        PictureFormat::Webp => "WebP",
     }
 }
 

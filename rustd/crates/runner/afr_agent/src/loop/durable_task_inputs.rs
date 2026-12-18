@@ -30,7 +30,7 @@ impl Harness<'_, '_> {
                 let answers_question = self.driver.waiting().is_some();
                 if !answers_question {
                     let text = serde_json::json!({ "accepted_durable_task_input": input });
-                    self.transcript.push(guffbolt::Message::User(
+                    self.transcript.push(guffbolt::Message::user(
                         self.shared.scrub.clean(text.to_string()).into_inner(),
                     ));
                 }

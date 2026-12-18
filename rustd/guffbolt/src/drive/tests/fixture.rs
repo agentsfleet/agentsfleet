@@ -212,9 +212,10 @@ impl Scripted {
     /// Whether call `index` (from 0) was sent `text` in a user message.
     pub(super) fn call_read(&self, index: usize, text: &str) -> bool {
         self.sent().get(index).is_some_and(|messages| {
-            messages
-                .iter()
-                .any(|message| matches!(message, Message::User(said) if said.contains(text)))
+            messages.iter().any(|message| {
+                matches!(message, Message::User { parts }
+                    if parts.iter().filter_map(guffbolt_ai::Part::as_text).any(|said| said.contains(text)))
+            })
         })
     }
 

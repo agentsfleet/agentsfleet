@@ -67,8 +67,10 @@ impl Model for Worker {
 
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, Result<Chunk, Unfinished>> {
         let task = match request.messages.last() {
-            Some(Message::User(task)) => task
-                .split_once('\n')
+            Some(Message::User { parts }) => parts
+                .iter()
+                .find_map(crate::Part::as_text)
+                .and_then(|task| task.split_once('\n'))
                 .filter(|(source, _)| *source == crate::HARNESS_TAG)
                 .map_or("", |(_, body)| body),
             _ => "",
@@ -88,8 +90,8 @@ impl Model for Worker {
             .boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> guffbolt_ai::Inputs {
+        guffbolt_ai::Inputs::TEXT
     }
 }
 

@@ -3,7 +3,7 @@
     reason = "the transport under test wraps a plain loopback client; the egress guard and afd_identity::direct are not what these tests prove"
 )]
 
-use guffbolt_ai::wire::transport::Send as _;
+use guffbolt_ai::wire::transport::Sender as _;
 
 use super::{guarded, logged};
 

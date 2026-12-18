@@ -37,7 +37,7 @@ pub(super) struct Model<'a, 'run> {
 impl Summarizer for Model<'_, '_> {
     fn summarize<'a>(&'a mut self, task: &'a Compaction) -> PortFuture<'a, Summary> {
         Box::pin(async move {
-            let messages = [Message::User(task.input()?)];
+            let messages = [Message::user(task.input()?)];
             let request = Request {
                 model: self.shared.model,
                 instructions: af_context::SUMMARY_INSTRUCTIONS,

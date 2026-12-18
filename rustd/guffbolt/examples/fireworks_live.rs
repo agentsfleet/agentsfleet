@@ -23,7 +23,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use futures_util::StreamExt as _;
 use futures_util::stream::{self, BoxStream};
 use guffbolt::{Chat, Describe, Ending, Tool, ToolFuture, ToolOutput, Tools};
-use guffbolt_ai::{Chunk, Message, Model, Models, Request, Spec, TextKind, ToolSpec, providers};
+use guffbolt_ai::{
+    Chunk, Inputs, Message, Model, Models, Request, Spec, TextKind, ToolSpec, providers,
+};
 use serde_json::{Value, json};
 
 const MODEL: &str = "accounts/fireworks/models/glm-5p3-flash";
@@ -106,8 +108,8 @@ impl Model for Metered {
             .boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        self.model.accepts_images()
+    fn inputs(&self) -> Inputs {
+        self.model.inputs()
     }
 }
 
@@ -171,7 +173,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         id: MODEL.to_owned(),
         context_tokens: 1_048_576,
         max_output_tokens: 1_048_576,
-        images: true,
+        inputs: Inputs::TEXT_AND_IMAGE,
     };
     let models = Models::new().with(providers::fireworks().with_spec(spec));
     let spent = Arc::new(AtomicU64::new(0));
@@ -184,8 +186,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     println!("1. guffbolt-ai alone: one streamed step");
     let model = metered()?;
-    let messages = [Message::User(
-        "Name three primary colours, comma separated.".to_owned(),
+    let messages = [Message::user(
+        "Name three primary colours, comma separated.",
     )];
     let request = Request {
         model: MODEL,

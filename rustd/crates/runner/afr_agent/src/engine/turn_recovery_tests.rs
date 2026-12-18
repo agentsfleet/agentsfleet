@@ -4,7 +4,7 @@ use super::{RootRecovery, TurnRecovery, TurnSnapshot};
 use af_wire::run::{
     CheckpointOperationId, FoldRef, RunPayload, TaskSource, TurnResume, TurnWorkspace,
 };
-use guffbolt::{Message, Replay};
+use guffbolt::{Message, Part, Replay};
 
 pub(super) fn id(number: u32) -> CheckpointOperationId {
     CheckpointOperationId(format!("019f0000-0000-7000-8000-{number:012x}"))
@@ -25,7 +25,7 @@ pub(super) fn root() -> crate::Result<RootRecovery> {
     }))?;
     Ok(RootRecovery {
         messages: vec![
-            Message::User("request and incorporated follow-up".to_owned()),
+            Message::user("request and incorporated follow-up"),
             Message::Assistant {
                 text: "accepted answer A".to_owned(),
                 calls: vec![],
@@ -129,8 +129,9 @@ fn a_restore_under_another_model_drops_signed_reasoning() -> crate::Result<()> {
         assert!(!has_replay(&root), "{model} {provider:?}");
         assert!(matches!(
             root.messages.as_slice(),
-            [Message::User(asked), Message::Assistant { text, .. }]
-                if asked == "request and incorporated follow-up" && text == "accepted answer A"
+            [Message::User { parts }, Message::Assistant { text, .. }]
+                if parts.as_slice() == [Part::text("request and incorporated follow-up")]
+                    && text == "accepted answer A"
         ));
         assert_eq!(root.driver.answers().len(), 1);
     }
@@ -208,7 +209,7 @@ fn capture_requires_plain_authority_and_a_bounded_complete_root() -> crate::Resu
                     bytes: 1,
                 });
             }
-            _ => root.messages.push(Message::User(
+            _ => root.messages.push(Message::user(
                 "x".repeat(af_wire::protocol::MESSAGE_BYTES_MAX),
             )),
         }

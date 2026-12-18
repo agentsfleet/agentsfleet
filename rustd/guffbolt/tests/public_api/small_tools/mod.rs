@@ -10,14 +10,11 @@ use guffbolt::agents::{Agents, Caps, SPAWN_AGENT, TOOLS, WAIT_AGENT};
 use guffbolt::tools::memory::{
     Forgot, Memory, MemoryFuture, MemoryRefused, MemoryStore, Reach, Remembered,
 };
-use guffbolt::tools::propose::{Document, Kept, Propose, Refusal};
 use guffbolt::tools::{
     Backend, Context, ContextTool, Handler, LocalChannel, LocalMemory, LocalScheduler, Schema,
     ToolsConfig, Typed, Wake, code,
 };
-use guffbolt::{
-    CallRef, Describe, DriveState, Ending, ErrorCode, Plain, ToolOutput, ToolSpec, Tools,
-};
+use guffbolt::{CallRef, Describe, DriveState, Ending, Plain, ToolOutput, Tools};
 use serde_json::{Value, json};
 
 use crate::family::{Family, ROOT, agent, at, user};

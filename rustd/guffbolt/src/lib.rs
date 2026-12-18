@@ -42,10 +42,9 @@
 //! call itself, so each ends once: a call the loop's stop cuts short, or whose
 //! future is dropped, ends [`CallOutcome::Interrupted`].
 //!
-//! A message is text and media ([`input`]). Media a model cannot take reaches
-//! it through the embedder's [`input::MediaReader`]: a voice note as its
-//! transcript, a document as its text, or a note naming the part when the
-//! embedder reads no such kind ([`input::Unread`]).
+//! A message is text and media ([`Part`]). Each model lists the input kinds
+//! it accepts ([`Model::inputs`]), and request building substitutes a
+//! deterministic not-sent line for any part a connection cannot carry.
 //!
 //! Whatever a run of one kind adds, such as a long task's new inputs, its time
 //! budget and its goal checks, is an [`Extension`]. A run of no special kind
@@ -87,7 +86,6 @@ mod chat;
 mod conversation;
 mod drive;
 mod extension;
-pub mod input;
 mod observe;
 mod step;
 mod tool;
@@ -98,12 +96,12 @@ mod window;
 
 pub use self::chat::{Chat, ChatFailure};
 pub use self::conversation::Conversation;
-pub use self::drive::{
-    ANSWER_JOIN, DriveState, EventWaitSource, HARNESS_TAG, Input, MAX_PARALLEL_READ_CALLS, Mark,
-    RuntimeEvent, drive, is_read_only_parallel,
-};
 #[cfg(feature = "tools")]
-pub use self::drive::{SessionsEventSource, format_process_event};
+pub use self::drive::format_process_event;
+pub use self::drive::{
+    ANSWER_JOIN, DriveState, HARNESS_TAG, Input, MAX_PARALLEL_READ_CALLS, Mark, RuntimeEvent,
+    drive, is_read_only_parallel,
+};
 pub use self::extension::{Answer, Budget, Extension, Plain};
 pub use self::observe::{CallEnd, CallOutcome, Observe, StepEnd, StepOutcome, Unobserved};
 pub use self::step::{Ending, Listen, Sleeping, Step, Waiting};
@@ -113,7 +111,8 @@ pub use self::window::{Fitted, Window};
 /// The provider side's types, under guffbolt's own paths: guffbolt-ai owns
 /// them, so a provider crate implements [`Model`] without the loop.
 pub use guffbolt_ai::{
-    Call, Chunk, End, Image, ImageKind, Message, Model, Replay, Request, TextKind, ToolSpec, Usage,
+    Call, Chunk, End, Inputs, Kind, Media, MediaType, Message, Model, Part, Replay, Request,
+    TextKind, ToolSpec, Usage,
 };
 
 /// The guide's examples run as doctests in the unit lane. The guide covers

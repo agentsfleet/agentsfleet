@@ -42,7 +42,7 @@ impl guffbolt::Model for Model {
         ])
         .boxed()
     }
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> guffbolt::Inputs {
+        guffbolt::Inputs::TEXT
     }
 }

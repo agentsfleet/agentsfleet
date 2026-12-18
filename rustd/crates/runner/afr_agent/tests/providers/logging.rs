@@ -24,7 +24,7 @@ async fn recorded(reply: Reply, filtered: bool) -> String {
     let fake = Fake::serve(vec![reply]).await;
     let held = payload(&Wire::Chat.provider(), &[], "hello");
     let provider = connector(&fake).connect(&held).unwrap();
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
     let request = Request {
         model: "configured-model",
         instructions: "Read the run.",

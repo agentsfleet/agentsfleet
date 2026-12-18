@@ -15,7 +15,7 @@ use af_wire::policy::ExecutionPolicy;
 use af_wire::run::RunPayload;
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
-use guffbolt::{Call, Chunk, End, Message, Model, Request, TextKind, Usage};
+use guffbolt::{Call, Chunk, End, Inputs, Message, Model, Request, TextKind, Usage};
 
 use super::RECEIVER_HELD;
 
@@ -83,9 +83,9 @@ impl Script {
         }])
     }
 
-    /// The same model, whose wire takes no image with a call's result.
+    /// The same model, reading text alone.
     pub(crate) fn text_only(mut self) -> Self {
-        self.replay.images = false;
+        self.replay.inputs = Inputs::TEXT;
         self
     }
 
@@ -99,7 +99,7 @@ impl Script {
             replay: Replay {
                 turns,
                 sent,
-                images: true,
+                inputs: Inputs::TEXT_AND_IMAGE,
             },
             received: Mutex::new(received),
             seen: Mutex::default(),
@@ -125,8 +125,8 @@ impl Script {
 pub(crate) struct Replay {
     turns: Arc<Turns>,
     sent: mpsc::Sender<Sent>,
-    /// Whether its wire takes an image with a call's result.
-    images: bool,
+    /// The input kinds the scripted model reads.
+    inputs: Inputs,
 }
 
 impl Connect for Replay {
@@ -180,8 +180,8 @@ impl Model for Replay {
         futures_util::stream::iter(turn.unwrap_or_default()).boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        self.images
+    fn inputs(&self) -> Inputs {
+        self.inputs
     }
 }
 

@@ -145,7 +145,7 @@ fn a_census_comes_back_whole_and_reads_only_under_its_own_pause() {
     let (agents, _requests) = Agents::new(CAPS);
     let (other, _other_requests) = Agents::new(CAPS);
     let transcript = vec![
-        Message::User("count".to_owned()),
+        Message::user("count"),
         Message::Assistant {
             text: "one".to_owned(),
             calls: Vec::new(),

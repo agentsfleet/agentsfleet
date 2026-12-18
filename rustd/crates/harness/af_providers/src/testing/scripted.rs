@@ -18,7 +18,7 @@ use af_wire::policy::ExecutionPolicy;
 use af_wire::run::RunPayload;
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
-use guffbolt::{Call, Chunk, End, Message, Model, Request, TextKind, Usage};
+use guffbolt::{Call, Chunk, End, Inputs, Message, Model, Part, Request, TextKind, Usage};
 
 /// Tokens every scripted turn reports, so the report's sums are non-zero.
 const TURN_USAGE: Usage = Usage {
@@ -121,15 +121,22 @@ impl Model for FakeModel {
     }
 
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, crate::Result<Chunk>> {
+        let joined_text = |parts: &[Part]| {
+            parts
+                .iter()
+                .filter_map(Part::as_text)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
         let results = (request.messages.iter())
             .filter_map(|message| match message {
-                Message::ToolResult { output, .. } => Some(output.clone()),
-                Message::User(_) | Message::UserImages { .. } | Message::Assistant { .. } => None,
+                Message::ToolResult { parts, .. } => Some(joined_text(parts)),
+                Message::User { .. } | Message::Assistant { .. } => None,
             })
             .collect();
         let user = (request.messages.iter())
             .filter_map(|message| match message {
-                Message::User(text) | Message::UserImages { text, .. } => Some(text.clone()),
+                Message::User { parts } => Some(joined_text(parts)),
                 Message::ToolResult { .. } | Message::Assistant { .. } => None,
             })
             .collect();
@@ -151,8 +158,8 @@ impl Model for FakeModel {
         futures_util::stream::iter(turn.into_iter().chain(ended).map(Ok)).boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        true
+    fn inputs(&self) -> Inputs {
+        Inputs::TEXT_AND_IMAGE
     }
 }
 

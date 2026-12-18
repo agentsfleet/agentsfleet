@@ -97,17 +97,13 @@ fn continuation(chunks: Vec<Chunk>) -> Vec<Message> {
         })
         .unwrap();
     vec![
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         Message::Assistant {
             text: String::new(),
             calls,
             replay,
         },
-        Message::ToolResult {
-            call_id: id,
-            output: ANSWER.to_owned(),
-            image: None,
-        },
+        Message::tool_result(id, ANSWER),
     ]
 }
 
@@ -119,7 +115,7 @@ async fn test_native_gemini_continues_tool_calls() {
     ])
     .await;
     let connector = connector(&fake, InferenceApi::Gemini);
-    let chunks = streamed(&connector, GOOGLE, &[Message::User(QUESTION.to_owned())]).await;
+    let chunks = streamed(&connector, GOOGLE, &[Message::user(QUESTION)]).await;
     let messages = continuation(chunks);
     streamed(&connector, GOOGLE, &messages).await;
     let seen = fake.seen();
@@ -169,7 +165,7 @@ async fn test_native_gemini_preserves_signed_answer_parts() {
     ])
     .await;
     let connector = connector(&fake, InferenceApi::Gemini);
-    let chunks = streamed(&connector, GOOGLE, &[Message::User(QUESTION.to_owned())]).await;
+    let chunks = streamed(&connector, GOOGLE, &[Message::user(QUESTION)]).await;
     let replay = chunks
         .into_iter()
         .find_map(|chunk| match chunk {
@@ -178,13 +174,13 @@ async fn test_native_gemini_preserves_signed_answer_parts() {
         })
         .unwrap();
     let messages = [
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         Message::Assistant {
             text: ANSWER.to_owned(),
             calls: Vec::new(),
             replay,
         },
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
     ];
     streamed(&connector, GOOGLE, &messages).await;
     let seen = fake.seen();
@@ -204,7 +200,7 @@ async fn test_native_ollama_streams_and_continues_the_exact_model_tag() {
     ])
     .await;
     let connector = connector(&fake, InferenceApi::Ollama);
-    let chunks = streamed(&connector, OLLAMA, &[Message::User(QUESTION.to_owned())]).await;
+    let chunks = streamed(&connector, OLLAMA, &[Message::user(QUESTION)]).await;
     let messages = continuation(chunks);
     streamed(&connector, OLLAMA, &messages).await;
     let seen = fake.seen();

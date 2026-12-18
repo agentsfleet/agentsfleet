@@ -1,4 +1,4 @@
-//! The wires: one model's [`Route`], the [`transport::Send`] its requests go
+//! The wires: one model's [`Route`], the [`transport::Sender`] its requests go
 //! through, and [`Connected`], the [`Model`](crate::Model) that streams its
 //! turns.
 //!
@@ -7,7 +7,7 @@
 //!    ├─ request:  Request ──► rig's CompletionRequest for the route's Api
 //!    ├─ count:    measured locally; near the window, confirmed by the
 //!    │            provider's own count endpoint where it has one
-//!    ├─ stream:   rig encodes, Send carries it (Retry before any byte is
+//!    ├─ stream:   rig encodes, Sender carries it (Retry before any byte is
 //!    │            read), rig decodes events under the idle deadline
 //!    └─ reopen:   a turn the provider ended early, before anything visible
 //!                 went out and before any spend was known, opens again
@@ -21,8 +21,8 @@ mod budget;
 mod connected;
 mod count;
 mod document;
-mod image;
 mod json;
+mod media;
 mod observe;
 #[cfg(test)]
 mod recorder;

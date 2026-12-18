@@ -264,7 +264,10 @@ async fn resume_last_user(run: &RunPayload<'_>, saved: &TurnRecovery) -> String 
         .iter()
         .rev()
         .find_map(|msg| match msg {
-            guffbolt::Message::User(text) => Some(text.clone()),
+            guffbolt::Message::User { parts } => parts
+                .iter()
+                .find_map(guffbolt::Part::as_text)
+                .map(str::to_owned),
             _ => None,
         })
         .unwrap()

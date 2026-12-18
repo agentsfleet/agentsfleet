@@ -30,8 +30,8 @@ use super::retry::{Retried, Retry};
 use super::route::Route;
 use super::stream::{StreamTurn, TurnControl};
 use super::timeouts::Timeouts;
-use super::transport::{HttpTransport, Send};
-use crate::{Chunk, Error, Model, Request, Result};
+use super::transport::{HttpTransport, Sender};
+use crate::{Chunk, Error, Inputs, Model, Request, Result};
 
 /// A [`Route`] with its key and transport: the [`Model`] its turns stream
 /// from.
@@ -39,12 +39,12 @@ pub struct Connected {
     route: Route,
     model: Box<str>,
     key: Key,
-    transport: Arc<dyn Send>,
+    transport: Arc<dyn Sender>,
     reply_bound: Option<usize>,
     retry: Retry,
     timeouts: Timeouts,
     observer: Option<Arc<dyn Observer>>,
-    images: bool,
+    inputs: Inputs,
 }
 
 /// The provider's key, never printed.
@@ -64,7 +64,7 @@ impl Connected {
     /// `transport`: once each, with no reply bound, under the default
     /// [`Retry`] and [`Timeouts`].
     #[must_use]
-    pub fn new(route: Route, model: &str, key: &str, transport: impl Send + 'static) -> Self {
+    pub fn new(route: Route, model: &str, key: &str, transport: impl Sender + 'static) -> Self {
         Self {
             route,
             model: model.into(),
@@ -74,13 +74,13 @@ impl Connected {
             retry: Retry::DEFAULT,
             timeouts: Timeouts::DEFAULT,
             observer: None,
-            images: true,
+            inputs: Inputs::TEXT_AND_IMAGE,
         }
     }
 
     /// The same model, its requests sent through `transport` instead.
     #[must_use]
-    pub fn with_transport(mut self, transport: impl Send + 'static) -> Self {
+    pub fn with_transport(mut self, transport: impl Sender + 'static) -> Self {
         self.transport = Arc::new(transport);
         self
     }
@@ -114,12 +114,11 @@ impl Connected {
         self
     }
 
-    /// The same model, its results' images offered only when `images`: a
-    /// catalogue row says whether the model reads them, and the route's
-    /// [`Api`](super::Api) whether its wire carries them.
-    #[cfg(feature = "reqwest")]
-    pub(crate) const fn with_images(mut self, images: bool) -> Self {
-        self.images = images;
+    /// The same model, declaring the [`Inputs`] it accepts. Effective inputs
+    /// are always intersected with what the route's wire can carry.
+    #[must_use]
+    pub const fn with_inputs(mut self, inputs: Inputs) -> Self {
+        self.inputs = inputs;
         self
     }
 
@@ -135,7 +134,7 @@ impl Connected {
     /// The conversation cannot be sent, the input leaves no room to answer,
     /// or rig could not start the reply.
     fn open(&self, request: &Request<'_>) -> Result<StreamTurn> {
-        let built = request::request(self.route.api(), request)?;
+        let built = request::request(&self.route, self.inputs, request)?;
         let control = TurnControl {
             timeouts: self.timeouts,
             observer: self.observer.clone(),
@@ -176,7 +175,7 @@ impl Model for Connected {
 
     fn measure(&self, request: Request<'_>) -> Result<u64> {
         let request = self.own(request);
-        let body = request::request(self.route.api(), &request)?;
+        let body = request::request(&self.route, self.inputs, &request)?;
         self.route.measure_input(request.model, &body)
     }
 
@@ -185,8 +184,8 @@ impl Model for Connected {
         stream::unfold(Pass::Opening(1), move |pass| pass.next(self, request)).boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        self.images && self.route.api().carries_images()
+    fn inputs(&self) -> Inputs {
+        self.inputs.intersect(self.route.inputs(&self.model))
     }
 }
 

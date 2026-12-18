@@ -23,13 +23,13 @@ async fn removing_a_tool_call_cannot_restore_its_native_provider_item() {
         panic!("the provider's tool turn must finish");
     };
     let messages = [
-        Message::User("Start".into()),
+        Message::user("Start"),
         Message::Assistant {
             text: "Tool call removed".into(),
             calls: Vec::new(),
             replay: end.replay,
         },
-        Message::User("Continue".into()),
+        Message::user("Continue"),
     ];
     let next = chunks(streamed(&fake, wire, &messages).await);
     assert!(matches!(next.last(), Some(Chunk::End(_))));

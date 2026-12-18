@@ -1,27 +1,78 @@
-//! Message attachments must fit both as supplied and after resizing.
+//! Message picture attachments sniff their format from bytes, resize down to
+//! 2048 px before weighing, and refuse pictures still over 5 MiB or non-images
+//! (Dimensions 3.1, 3.2, 3.3).
 
-use ::image::{Rgba, RgbaImage};
-use guffbolt::ImageKind;
+use ::image::codecs::jpeg::JpegEncoder;
+use ::image::{ExtendedColorType, ImageEncoder as _, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
+use guffbolt::MediaType;
 use guffbolt::tools::code;
 use guffbolt::tools::files::image::message_image;
 
 use super::IMAGE_MAX;
 use super::image::{MAX_SIDE, encoded, picture};
 
+/// Dimension 3.1 — a large JPEG photo over the 5 MiB bound is resized to fit
+/// 2048 px before weighing, so a real camera photo reaches the model.
 #[test]
-fn a_message_attachment_checks_its_declared_format_and_size_before_forwarding() {
-    let png = encoded(&picture(3, 2), ImageKind::Png);
-    let attached = message_image(ImageKind::Png, png.clone().into()).expect("valid attachment");
-    assert_eq!(attached.data.as_ref(), png.as_slice());
-    let mismatch = message_image(ImageKind::Gif, png.clone().into()).expect_err("mislabeled PNG");
-    assert_eq!(
-        mismatch.text,
-        "[not_an_image] The attached image does not match its declared media type"
+fn a_photo_over_the_byte_bound_is_resized_before_it_is_weighed() {
+    let mut state = 0x9e37_79b9_u32;
+    let photo = RgbImage::from_fn(6000, 4000, |x, y| {
+        // Mix coarse gradients with deterministic grain so a 6000x4000 JPEG
+        // weighs over 8 MiB at high quality while resizing cleanly under 5 MiB.
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        let [g0, g1, g2, _] = state.to_le_bytes();
+        let [rx, ..] = (x / 24).to_le_bytes();
+        let [gy, ..] = (y / 16).to_le_bytes();
+        let [bxy, ..] = ((x + y) / 40).to_le_bytes();
+        Rgb([
+            rx.wrapping_add(g0 & 0x3f),
+            gy.wrapping_add(g1 & 0x3f),
+            bxy.wrapping_add(g2 & 0x3f),
+        ])
+    });
+    let mut jpeg = Vec::new();
+    JpegEncoder::new_with_quality(&mut jpeg, 92)
+        .write_image(photo.as_raw(), 6000, 4000, ExtendedColorType::Rgb8)
+        .expect("encode 6000x4000 JPEG");
+    assert!(
+        jpeg.len() > IMAGE_MAX,
+        "source photo must exceed 5 MiB before resize: {} bytes",
+        jpeg.len()
     );
 
-    let mut oversized = png;
-    oversized.resize(IMAGE_MAX + 1, 0);
-    let refused = message_image(ImageKind::Png, oversized.into()).expect_err("too many bytes");
+    let attached = message_image(jpeg.into()).expect("resized photo fits under 5 MiB");
+    assert_eq!(attached.media_type, MediaType::Jpeg);
+    assert!(
+        attached.data.len() <= IMAGE_MAX,
+        "fitted photo stays under 5 MiB: {} bytes",
+        attached.data.len()
+    );
+    let decoded = ::image::load_from_memory_with_format(&attached.data, ImageFormat::Jpeg)
+        .expect("fitted JPEG decodes");
+    assert_eq!(decoded.width().max(decoded.height()), MAX_SIDE);
+}
+
+/// Dimension 3.2 — a picture that still exceeds 5 MiB at 2048 px is refused
+/// with `FILE_TOO_LARGE`.
+#[test]
+fn a_picture_still_too_heavy_once_resized_is_refused() {
+    let mut state = 0x9e37_79b9_u32;
+    let pixels = RgbaImage::from_fn(MAX_SIDE, MAX_SIDE, |_x, _y| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        Rgba(state.to_le_bytes())
+    });
+    let png = encoded(&pixels, MediaType::Png);
+    assert!(
+        png.len() > IMAGE_MAX,
+        "noise PNG exceeds 5 MiB: {}",
+        png.len()
+    );
+
+    let refused = message_image(png.into()).expect_err("heavy 2048x2048 PNG is refused");
     assert_eq!(refused.error_code, Some(code::FILE_TOO_LARGE));
     assert_eq!(
         refused.text,
@@ -29,10 +80,22 @@ fn a_message_attachment_checks_its_declared_format_and_size_before_forwarding() 
     );
 }
 
+/// Dimension 3.3 — non-image bytes such as a PDF are refused from magic bytes
+/// with `NOT_AN_IMAGE`.
 #[test]
-fn a_compact_gif_is_refused_if_its_resized_png_exceeds_the_attachment_limit() {
-    // Sixteen colors keep the input compact. Resizing mixes the colors into
-    // many more values, which take more space in the lossless PNG output.
+fn bytes_that_are_not_a_picture_are_refused() {
+    let pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF";
+    let refused = message_image(pdf.as_slice().into()).expect_err("PDF is not a picture");
+    assert_eq!(refused.error_code, Some(code::NOT_AN_IMAGE));
+}
+
+#[test]
+fn a_small_picture_passes_through_and_oversized_scaled_gif_is_refused() {
+    let png = encoded(&picture(3, 2), MediaType::Png);
+    let attached = message_image(png.clone().into()).expect("valid PNG passes through");
+    assert_eq!(attached.media_type, MediaType::Png);
+    assert_eq!(attached.data.as_ref(), png.as_slice());
+
     let side = MAX_SIDE + 2;
     let mut state = 0x9e37_79b9_u32;
     let pixels = RgbaImage::from_fn(side, side, |_x, _y| {
@@ -48,19 +111,9 @@ fn a_compact_gif_is_refused_if_its_resized_png_exceeds_the_attachment_limit() {
             255,
         ])
     });
-    let gif = encoded(&pixels, ImageKind::Gif);
-    assert!(
-        gif.len() <= IMAGE_MAX,
-        "the unscaled GIF fits: {} bytes",
-        gif.len()
-    );
+    let gif = encoded(&pixels, MediaType::Gif);
+    assert!(gif.len() <= IMAGE_MAX, "unscaled GIF fits: {}", gif.len());
 
-    let refused =
-        message_image(ImageKind::Gif, gif.into()).expect_err("the scaled PNG is too large");
-
+    let refused = message_image(gif.into()).expect_err("scaled PNG exceeds 5 MiB");
     assert_eq!(refused.error_code, Some(code::FILE_TOO_LARGE));
-    assert_eq!(
-        refused.text,
-        "[file_too_large] An attached image exceeds 5 MiB"
-    );
 }

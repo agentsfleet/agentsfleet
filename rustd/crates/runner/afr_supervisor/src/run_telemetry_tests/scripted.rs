@@ -64,7 +64,7 @@ impl guffbolt::Model for Scripted {
         futures_util::stream::iter(Self::turn(index).into_iter().map(Ok)).boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> guffbolt::Inputs {
+        guffbolt::Inputs::TEXT
     }
 }

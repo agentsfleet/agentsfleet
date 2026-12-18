@@ -77,7 +77,7 @@ async fn turn(connector: &impl Connect, provider: &str) -> Vec<af_providers::Res
         description: "Record the plan.",
         parameters: &parameters,
     }];
-    let messages = [Message::User(ASKED.to_owned())];
+    let messages = [Message::user(ASKED)];
     let request = Request {
         model: MODEL,
         instructions: INSTRUCTIONS,

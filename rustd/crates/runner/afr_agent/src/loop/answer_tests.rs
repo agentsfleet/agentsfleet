@@ -72,7 +72,7 @@ fn saved(
 ) -> TurnRecovery {
     let root = RootRecovery {
         messages: vec![
-            Message::User("Clean up the merged branches".to_owned()),
+            Message::user("Clean up the merged branches"),
             Message::Assistant {
                 text,
                 calls,
@@ -121,7 +121,7 @@ async fn a_fresh_answering_run_sends_the_answer_once_as_its_message() {
 
     let (messages, count) = first_messages(&script);
     assert_eq!(count, 1, "{messages:?}");
-    assert_eq!(messages.last(), Some(&Message::User(ANSWER.to_owned())));
+    assert_eq!(messages.last(), Some(&Message::user(ANSWER)));
 }
 
 /// Both decisions reach the model beside the original instructions even when no checkpoint exists.
@@ -151,13 +151,13 @@ async fn a_checkpoint_free_credential_decision_keeps_the_persons_request() {
         assert_eq!(
             messages,
             vec![
-                Message::User(request.to_owned()),
+                Message::user(request),
                 Message::Assistant {
                     text: waiting.to_owned(),
                     calls: Vec::new(),
                     replay: Replay::default()
                 },
-                Message::User(decision.to_owned()),
+                Message::user(decision),
             ]
         );
     }
@@ -173,11 +173,7 @@ async fn a_resumed_answering_run_sends_the_answer_once_as_the_asking_calls_resul
     assert_eq!(count, 1, "{messages:?}");
     assert_eq!(
         messages.last(),
-        Some(&Message::ToolResult {
-            call_id: ASKING_CALL.to_owned(),
-            output: ANSWER.to_owned(),
-            image: None,
-        })
+        Some(&Message::tool_result(ASKING_CALL, ANSWER))
     );
 }
 
@@ -190,7 +186,7 @@ async fn a_resumed_run_with_no_question_waiting_reads_the_answer_as_a_message() 
     let recovered = asked_in_words(&mut run);
     let (messages, count) = resumed(&run, &recovered).await;
     assert_eq!(count, 1, "{messages:?}");
-    assert_eq!(messages.last(), Some(&Message::User(ANSWER.to_owned())));
+    assert_eq!(messages.last(), Some(&Message::user(ANSWER)));
 }
 
 /// The first request a run resuming `recovered` sent, and how many times the

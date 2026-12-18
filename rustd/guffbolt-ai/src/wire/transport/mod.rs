@@ -1,4 +1,4 @@
-//! The transport seam: [`Send`] carries one request and answers its streamed
+//! The transport seam: [`Sender`] carries one request and answers its streamed
 //! response, in `http`'s types and never rig's, so a rig upgrade does not
 //! break an embedder's transport.
 //!
@@ -38,17 +38,17 @@ pub type Body = BoxStream<'static, Result<Bytes, SendError>>;
 pub type Sent = BoxFuture<'static, Result<Response<Body>, SendError>>;
 
 /// The failure a send, or a body read, carries as its cause.
-pub type Cause = Box<dyn StdError + core::marker::Send + Sync>;
+pub type Cause = Box<dyn StdError + Send + Sync>;
 
 /// One physical send. It sends once: retrying is the caller's
 /// ([`Retry`](super::Retry)).
-pub trait Send: core::marker::Send + Sync {
+pub trait Sender: Send + Sync {
     /// Sends `request` and answers the response without collecting its body.
     fn send(&self, request: Request<Bytes>) -> Sent;
 }
 
 /// A shared transport sends as the one it shares.
-impl<T: Send + ?Sized> Send for Arc<T> {
+impl<T: Sender + ?Sized> Sender for Arc<T> {
     fn send(&self, request: Request<Bytes>) -> Sent {
         (**self).send(request)
     }
@@ -113,11 +113,11 @@ impl StdError for SendError {
 #[cfg(test)]
 mod tests;
 
-/// The rig HTTP adapter over a [`Send`]. Diagnostics never include the
+/// The rig HTTP adapter over a [`Sender`]. Diagnostics never include the
 /// request or response body.
 #[derive(Clone)]
 pub(crate) struct HttpTransport {
-    physical: Arc<dyn Send>,
+    physical: Arc<dyn Sender>,
     status: Arc<AtomicU16>,
     bound: Option<usize>,
 }
@@ -133,7 +133,7 @@ impl Debug for HttpTransport {
 impl HttpTransport {
     /// Wraps the caller's physical sender, reading every reply whole.
     #[must_use]
-    pub(crate) fn new(physical: Arc<dyn Send>) -> Self {
+    pub(crate) fn new(physical: Arc<dyn Sender>) -> Self {
         Self {
             physical,
             status: Arc::new(AtomicU16::new(0)),
