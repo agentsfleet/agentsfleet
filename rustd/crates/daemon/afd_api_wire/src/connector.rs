@@ -47,6 +47,9 @@ pub const ARCHETYPE_OAUTH2: &str = "oauth2";
 /// The wire spelling of a connector whose flow is an App installation.
 pub const ARCHETYPE_APP_INSTALL: &str = "app_install";
 
+/// The wire spelling of a connector whose flow is a vendor subscription.
+pub const ARCHETYPE_SUBSCRIPTION: &str = "subscription";
+
 // Every other field of the stored handle is the broker's business, and none of
 // it belongs in a document a browser holds.
 /// One provider's connection, as a status read returns it.
@@ -90,6 +93,31 @@ pub struct CatalogueEntry<'a> {
 pub struct ConsentRedirect<'a> {
     /// Provider authorization URL containing signed, one-time connection state.
     pub install_url: Cow<'a, str>,
+}
+
+/// Optional JSON body sent by the dashboard relay on subscription connector callbacks.
+///
+/// Carries the Pushover subscription user key out of the URL query string so it
+/// is never captured in proxy or HTTP access logs.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConnectorCallbackBody {
+    /// Subscription user key returned by Pushover.
+    #[serde(default)]
+    pub pushover_user_key: Option<String>,
+    /// True when the subscriber unsubscribed at Pushover.
+    #[serde(default)]
+    pub pushover_unsubscribed: Option<bool>,
+}
+
+impl std::fmt::Debug for ConnectorCallbackBody {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectorCallbackBody")
+            .field("has_pushover_user_key", &self.pushover_user_key.is_some())
+            .field("pushover_unsubscribed", &self.pushover_unsubscribed)
+            .finish()
+    }
 }
 
 /// The provider connected successfully, but no dashboard redirect was available. The

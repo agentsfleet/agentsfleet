@@ -36,6 +36,8 @@ fn inputs<'a>(
         judged: false,
         durable_task: false,
         mcp_servers: &[],
+        pushover_connected: false,
+        notify_configured: false,
     }
 }
 
@@ -49,7 +51,7 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     let policy = ready(inputs(&approved, &declared, &resolved))?;
 
     assert_eq!(policy.tools, catalog::offered(false));
-    assert_eq!(policy.tools.len(), 33);
+    assert_eq!(policy.tools.len(), 32);
     // `null` tells the tool bridge nothing was approved; `{}` would claim
     // something was and resolved to nothing.
     assert!(policy.secrets_map.is_none());
@@ -403,5 +405,28 @@ fn the_context_budget_comes_from_the_resolved_model() -> Outcome {
         serde_json::to_value(&policy)?.get("model_context_tokens"),
         Some(&json!(RESOLVED_CAP_TOKENS))
     );
+    Ok(())
+}
+
+#[test]
+fn should_offer_notify_only_when_connected_and_configured() -> Outcome {
+    let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
+    for (connected, configured, expected) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, true),
+    ] {
+        let policy = ready(Inputs {
+            pushover_connected: connected,
+            notify_configured: configured,
+            ..inputs(&approved, &declared, &resolved)
+        })?;
+        let offered = policy.tools.iter().any(|tool| tool == catalog::NOTIFY);
+        assert_eq!(
+            offered, expected,
+            "connected={connected}, configured={configured}"
+        );
+    }
     Ok(())
 }

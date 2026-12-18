@@ -114,6 +114,9 @@ impl Grants {
             };
             return Ok(Connection::from_slack(stored.expose(), &install.metadata));
         }
+        if provider == Provider::Pushover {
+            return Ok(Connection::from_pushover(stored.expose()));
+        }
         if provider.mcp_resource().is_some() {
             let hosted = hosted_mcp_slugs_on(&mut connection, workspace).await?;
             return Ok(hosted

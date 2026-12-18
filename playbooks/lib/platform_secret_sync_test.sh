@@ -118,6 +118,7 @@ case "$bag_name" in
   app-slack | app-linear) expected='["client_id","client_secret","signing_secret"]' ;;
   mail-smtp) expected='["from_address","host","password","port","username"]' ;;
   app-zoho | app-jira | app-notion-mcp | app-sentry-mcp) expected='["client_id","client_secret"]' ;;
+  app-pushover) expected='["subscription_code","token"]' ;;
   approval-signing) expected='["webhook_secret"]' ;;
   decision-typesafe | search-parallel | search-exa | memory-openai | analytics-posthog) expected='["api_key"]' ;;
   model-blazeinfer | model-openrouter | model-anthropic)
@@ -213,7 +214,7 @@ test_replaces_existing_bag_in_one_put() {
 test_maps_every_provider_field_name() {
   local name="maps every provider field name"
   local secret_name output status
-  local -a secret_names=(app-slack app-zoho app-jira app-linear app-notion-mcp app-sentry-mcp memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
+  local -a secret_names=(app-slack app-zoho app-jira app-linear app-notion-mcp app-sentry-mcp app-pushover memory-openai analytics-posthog approval-signing decision-typesafe storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic)
   for secret_name in "${secret_names[@]}"; do
     : >"$work_dir/calls"
     status=0
@@ -305,7 +306,7 @@ test_all_target_syncs_every_bag_and_fails_closed() {
   : >"$synced_log"
   output="$(run_sync all 0 EXPECTED_NAME="" SYNCED_LOG="$synced_log")" || status=$?
   local expected_bags=(
-    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp
+    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover
     mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe
     storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic
   )

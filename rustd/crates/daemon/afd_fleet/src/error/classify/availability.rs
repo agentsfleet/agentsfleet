@@ -77,6 +77,7 @@ impl Error {
             | ErrorKind::ConnectorReconnectRequired
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
+            | ErrorKind::Notify { .. }
             | ErrorKind::GrantRequired => false,
         }
     }
@@ -144,6 +145,7 @@ impl Error {
             | ErrorKind::ConnectorReconnectRequired
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
+            | ErrorKind::Notify { .. }
             | ErrorKind::GrantRequired
             | ErrorKind::Memory { .. } => None,
         }
@@ -209,6 +211,7 @@ impl Error {
             | ErrorKind::ConnectorReconnectRequired
             | ErrorKind::ConnectorMintFailed
             | ErrorKind::Web { .. }
+            | ErrorKind::Notify { .. }
             | ErrorKind::GrantRequired
             | ErrorKind::Memory { .. } => None,
         }

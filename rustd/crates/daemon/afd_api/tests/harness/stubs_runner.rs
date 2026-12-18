@@ -208,7 +208,9 @@ impl RunPlane for NoWork {
         async move {
             match live {
                 Some(service) => service.standing(runner_id, run_id, fencing_token).await,
-                None => Err(afd_fleet::Error::run_not_found()),
+                None => Err(self
+                    .refusal
+                    .map_or_else(afd_fleet::Error::run_not_found, |f| f())),
             }
         }
     }
@@ -221,6 +223,38 @@ impl RunPlane for NoWork {
         _request: &af_wire::message_verb::MessageRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<afd_outbound::Interim>> + Send {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
+    }
+
+    /// Forwards to a live `RunService` when mounted, otherwise refuses with `run_not_found`.
+    fn notify(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        request: &af_wire::notify::NotifyRequest<'_>,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::notify::NotifyDelivered>> + Send {
+        let live = self.live.clone();
+        let standing = standing.clone();
+        let message = request.message.clone().into_owned();
+        let title = request.title.as_deref().map(str::to_owned);
+        let item_id = request.item_id.clone().into_owned();
+        let fencing_token = request.fencing_token;
+        let call_number = request.call_number;
+        let priority = request.priority;
+        async move {
+            match live {
+                Some(service) => {
+                    let owned = af_wire::notify::NotifyRequest {
+                        fencing_token,
+                        item_id: item_id.into(),
+                        call_number,
+                        message: message.into(),
+                        title: title.map(Into::into),
+                        priority,
+                    };
+                    service.notify(&standing, &owned).await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 
     /// Refused unless backed by a live `RunService`.

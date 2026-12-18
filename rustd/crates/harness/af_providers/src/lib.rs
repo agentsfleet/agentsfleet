@@ -18,6 +18,7 @@
 
 pub mod decision;
 pub mod error;
+pub mod notify;
 pub mod observe;
 pub mod settings;
 #[cfg(any(test, feature = "test-util"))]

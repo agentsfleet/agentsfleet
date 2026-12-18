@@ -91,6 +91,10 @@ pub const SCHEDULE_RUNS_SUFFIX: &str = "runs";
 /// the event's thread before the answer. See [`RUN_ITEMS_SUFFIX`].
 pub const RUN_MESSAGES_SUFFIX: &str = "messages";
 
+/// Trailing segment of the per-run notifications sub-resource: a push
+/// notification sent by the daemon on behalf of the held run.
+pub const RUN_NOTIFICATIONS_SUFFIX: &str = "notifications";
+
 /// Trailing segment of the per-run steers sub-resource: work the held
 /// fleet puts on another fleet in its workspace. See [`RUN_ITEMS_SUFFIX`].
 pub const RUN_STEERS_SUFFIX: &str = "steers";
@@ -158,6 +162,9 @@ pub const RUN_EXTRACTS: &str = concatcp!(RUN, RUN_EXTRACTS_SUFFIX);
 
 /// `POST` — a line said to the held event's thread.
 pub const RUN_MESSAGES: &str = concatcp!(RUN, RUN_MESSAGES_SUFFIX);
+
+/// `POST` — a push notification sent by the daemon for the held run.
+pub const RUN_NOTIFICATIONS: &str = concatcp!(RUN, RUN_NOTIFICATIONS_SUFFIX);
 
 /// `POST` — work the held fleet puts on another fleet in its workspace.
 pub const RUN_STEERS: &str = concatcp!(RUN, RUN_STEERS_SUFFIX);

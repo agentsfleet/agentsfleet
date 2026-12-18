@@ -21,7 +21,7 @@ secret_name="${1:-}"
 
 if [ "$secret_name" = "all" ]; then
   for bag in \
-    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp \
+    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover \
     mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe \
     storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic; do
     bash "$0" "$bag"
@@ -99,6 +99,14 @@ case "$secret_name" in
       "client_id|linear-app/client_id"
       "client_secret|linear-app/client_secret"
       "signing_secret|linear-app/signing_secret"
+    )
+    ;;
+  app-pushover)
+    # Platform Pushover application token and subscription code. Read from the
+    # system workspace when starting a Pushover connect and sending notifications.
+    field_refs=(
+      "token|pushover-app/token"
+      "subscription_code|pushover-app/subscription_code"
     )
     ;;
   memory-openai)

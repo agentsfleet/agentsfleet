@@ -74,6 +74,7 @@ pub mod registry;
 pub mod slack;
 pub mod sql;
 pub mod state;
+pub mod subscription;
 #[cfg(feature = "test-util")]
 pub mod test_util;
 pub mod webhook_jwks;
@@ -81,7 +82,7 @@ pub mod webhook_reg;
 pub mod webhook_registrar;
 pub mod zoho;
 
-pub use self::app::PlatformApp;
+pub use self::app::{PlatformApp, SubscriptionCredentials};
 pub use self::callback::Dashboard;
 pub use self::complete::{Finishing, Landed};
 pub use self::connect::{Connectors, Spent, Started, Starting, Timing};
@@ -93,7 +94,9 @@ pub use self::grant::{
     StaleWebhook,
 };
 pub use self::provider::Provider;
-pub use self::registry::{AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding};
+pub use self::registry::{
+    AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding, SubscriptionFlow,
+};
 pub use self::state::{Rejected, Verified};
 pub use self::webhook_jwks::{JwksFetchError, WebhookJwks};
 pub use self::webhook_registrar::{WebhookRefresher, WebhookRegistrar, refresher_for};

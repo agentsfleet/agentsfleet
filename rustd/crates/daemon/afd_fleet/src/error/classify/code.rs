@@ -111,6 +111,7 @@ impl Error {
                 error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED
             }
             ErrorKind::Web { ref reason, .. } => reason.code(),
+            ErrorKind::Notify { ref reason } => reason.code(),
             ErrorKind::GrantRequired => error_code::GRANT_NOT_FOUND,
         }
     }

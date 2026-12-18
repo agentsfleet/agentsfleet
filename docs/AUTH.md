@@ -1409,6 +1409,7 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 - **Zoho Desk, Jira, Linear** (M108) are OAuth-2.0 code exchanges that issue a **refresh token**. The callback trades the `code` for `{access_token, refresh_token, expires_in}` and vaults a refresh handle. Jira's hook additionally resolves the Atlassian **cloud id** via the accessible-resources probe (bounded); Zoho captures its data-center label.
 
   The broker later mints fresh access tokens from the refresh handle (see *Broker refresh-mint* below). The runner never sees the refresh token.
+- **Pushover** is a **subscription** connector (`Archetype::Subscription`). The deployment holds one platform application bag `app-pushover` (`{token, subscription_code}`, kind `platform_key`) in the system workspace. Clicking **Connect** redirects the browser to `https://pushover.net/subscribe/<subscription_code>` with our signed single-use state in `success` and `failure`. On return, the dashboard callback strips `pushover_user_key` from the query and sends it in a POST JSON body (never logged) to `POST /v1/connectors/pushover/callback`. The daemon verifies and spends the state, validates the key against `https://api.pushover.net/1/users/validate.json`, and seals `{integration: "pushover", user_key, connected_at_ms}` (kind `connection`) under `pushover` in the workspace vault. An unsubscribe return (`pushover_unsubscribed=1`) takes precedence and forgets the workspace connection. The daemon sends notifications directly via `POST /v1/runners/me/runs/{run_id}/notifications`; neither the application token nor the user key ever reaches a runner or model.
 - **Datadog, Grafana, Fly are not connectors**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace `custom_secret`, not a connector.
 
   There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
@@ -1417,7 +1418,7 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
 The rows themselves:
 
-- **Per-install handle** `<provider>` in the **workspace** vault: Slack keeps only `{bot_token}`, and hosted MCP (`notion-mcp`, `sentry-mcp`) keeps only token fields. GitHub stores `{integration, installation_id, connected_at_ms}`. Refresh providers store `{integration, refresh_token, connected_at_ms}` plus broker refresh or webhook signing fields.
+- **Per-install handle** `<provider>` in the **workspace** vault: Slack keeps only `{bot_token}`, hosted MCP (`notion-mcp`, `sentry-mcp`) keeps only token fields, and Pushover keeps `{integration, user_key, connected_at_ms}` (never sent to a runner). GitHub stores `{integration, installation_id, connected_at_ms}`. Refresh providers store `{integration, refresh_token, connected_at_ms}` plus broker refresh or webhook signing fields.
 
   Public account IDs (`cloud_id`, `org_id`) live in `connector.installs.external_account_id`. Display and routing fields (`team_name`, `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`) live in `connector.installs.metadata`. When Linear or Zoho org discovery returns `None`, fallback display fields stay on the brokered handle.
 
@@ -1445,7 +1446,7 @@ Disconnect changes only `agentsfleet`. It does not revoke provider authorization
 
 The provider app is **one per connector, shared across every tenant**. Its secrets live in the **system-workspace** vault under `app-<provider>` (`afd_vault::platform::app_key`), in the workspace the `PLATFORM_ADMIN_WORKSPACE_ID` knob names (`rustd/crates/daemon/main/src/preflight/knobs.rs`).
 
-The bag is per-provider. `app-slack` holds `{client_id, client_secret, signing_secret}`. `app-github` holds `{app_id, private_key_pem, app_slug, webhook_secret, client_id, client_secret}`: the private key signs outbound App identity, the webhook secret verifies inbound deliveries, and the client credentials exchange the one-time user-authorization code. The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (with `signing_secret` for Linear).
+The bag is per-provider. `app-slack` holds `{client_id, client_secret, signing_secret}`. `app-github` holds `{app_id, private_key_pem, app_slug, webhook_secret, client_id, client_secret}`: the private key signs outbound App identity, the webhook secret verifies inbound deliveries, and the client credentials exchange the one-time user-authorization code. The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (with `signing_secret` for Linear). `app-pushover` holds `{token, subscription_code}` (`platform_key`).
 
 Datadog, Grafana and Fly are not connectors and have no `app-<provider>` bag. Catastrophic fields never touch a per-tenant surface.
 

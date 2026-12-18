@@ -1,0 +1,140 @@
+//! Runner notifications route (`POST /v1/runners/me/runs/{run_id}/notifications`):
+//! authentication guard, strict input validation, and ProblemResponse mapping
+//! for `UZ-CONN-010..014`.
+
+use af_core::error_code::{self, ErrorCode};
+use afd_auth::directory::Liveness;
+use afd_fleet::run::notify::Failure;
+use axum::Router;
+use http::{Method, StatusCode};
+use serde_json::Value;
+
+use super::{RUN_ID, RUNNER_TOKEN, TENANT_KEY};
+use crate::harness::{Fleet, code_of, json_body, runner_id, send};
+
+const ITEM_ID: &str = "01924f4e-0000-7000-8000-00000000c111";
+
+fn notify_path() -> String {
+    format!("/v1/runners/me/runs/{RUN_ID}/notifications")
+}
+
+fn valid_body() -> String {
+    format!(
+        r#"{{"fencing_token":7,"item_id":"{ITEM_ID}","call_number":1,"message":"Deploy done","priority":"normal"}}"#
+    )
+}
+
+fn router_with_refusal(refusal: fn() -> afd_fleet::Error) -> Router {
+    Fleet::new()
+        .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
+        .with_run_refusal(refusal)
+        .router()
+}
+
+#[tokio::test]
+async fn notify_route_requires_runner_bearer_and_rejects_tenant_credentials() {
+    let router = Fleet::new()
+        .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
+        .router();
+
+    for bearer in [None, Some(TENANT_KEY)] {
+        let reply = send(&router, Method::POST, &notify_path(), bearer, &valid_body()).await;
+        assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(code_of(reply).await, error_code::RUN_INVALID_RUNNER_TOKEN.as_str());
+    }
+}
+
+#[tokio::test]
+async fn notify_route_rejects_malformed_empty_nul_unknown_fields_and_bad_item_id() {
+    let router = Fleet::new()
+        .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
+        .router();
+
+    let bad_bodies = [
+        "{",
+        r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":""}"#,
+        r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":"hi","title":"a\u0000b"}"#,
+        r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":"hi","token":"secret"}"#,
+        r#"{"fencing_token":7,"item_id":"not-a-uuid","call_number":1,"message":"hi"}"#,
+    ];
+
+    for body in bad_bodies {
+        let reply = send(
+            &router,
+            Method::POST,
+            &notify_path(),
+            Some(RUNNER_TOKEN),
+            body,
+        )
+        .await;
+        assert_eq!(reply.status(), StatusCode::BAD_REQUEST, "body: {body}");
+        assert_eq!(code_of(reply).await, error_code::INVALID_REQUEST.as_str());
+    }
+}
+
+#[tokio::test]
+async fn notify_route_renders_each_notify_problem_code_and_status() {
+    let cases: &[(fn() -> afd_fleet::Error, StatusCode, ErrorCode, Option<&str>)] = &[
+        (
+            || Failure::NotConnected.into(),
+            StatusCode::CONFLICT,
+            error_code::NOTIFY_NOT_CONNECTED,
+            None,
+        ),
+        (
+            || Failure::Unconfigured.into(),
+            StatusCode::SERVICE_UNAVAILABLE,
+            error_code::NOTIFY_UNCONFIGURED,
+            None,
+        ),
+        (
+            || Failure::AllowanceExhausted.into(),
+            StatusCode::TOO_MANY_REQUESTS,
+            error_code::NOTIFY_ALLOWANCE_EXHAUSTED,
+            None,
+        ),
+        (
+            || {
+                Failure::VendorRefused {
+                    status: 400,
+                    detail: "invalid user".to_owned(),
+                }
+                .into()
+            },
+            StatusCode::BAD_GATEWAY,
+            error_code::NOTIFY_VENDOR_REFUSED,
+            Some("HTTP 400"),
+        ),
+        (
+            || Failure::DeadlineExceeded.into(),
+            StatusCode::BAD_GATEWAY,
+            error_code::NOTIFY_DEADLINE_EXCEEDED,
+            None,
+        ),
+    ];
+
+    for &(make_err, expected_status, expected_code, expected_detail) in cases {
+        let router = router_with_refusal(make_err);
+        let reply = send(
+            &router,
+            Method::POST,
+            &notify_path(),
+            Some(RUNNER_TOKEN),
+            &valid_body(),
+        )
+        .await;
+        assert_eq!(reply.status(), expected_status);
+        let problem = json_body(reply).await;
+        assert_eq!(
+            problem.get("error_code").and_then(Value::as_str),
+            Some(expected_code.as_str())
+        );
+        if let Some(needle) = expected_detail {
+            let detail = problem
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            assert!(detail.contains(needle), "detail `{detail}` missing `{needle}`");
+        }
+    }
+}

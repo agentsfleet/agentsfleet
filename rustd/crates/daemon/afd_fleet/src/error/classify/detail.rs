@@ -87,6 +87,7 @@ impl Error {
             ErrorKind::ConnectorReconnectRequired => DETAIL_CONNECTOR_RECONNECT,
             ErrorKind::ConnectorMintFailed => DETAIL_CONNECTOR_MINT_FAILED,
             ErrorKind::Web { ref reason, .. } => reason.sentence(),
+            ErrorKind::Notify { ref reason } => reason.sentence(),
             ErrorKind::GrantRequired => DETAIL_GRANT_REQUIRED,
         }
     }

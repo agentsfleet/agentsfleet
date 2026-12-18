@@ -22,6 +22,9 @@ use crate::services::{RunPlane as _, RunnerPlane};
 /// The tool a message's item names.
 pub(super) const MESSAGE: &str = "message";
 
+/// The tool a notification's item names.
+pub(super) const NOTIFY: &str = "notify";
+
 /// The tool a schedule create's item names.
 pub(super) const SCHEDULE_CREATE: &str = "schedule_create";
 

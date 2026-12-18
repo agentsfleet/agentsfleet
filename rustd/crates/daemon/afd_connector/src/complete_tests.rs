@@ -1,16 +1,17 @@
 use super::token_endpoint;
 use crate::provider::Provider;
+use crate::registry::Archetype;
 
 /// Zoho's endpoint follows the callback's data centre; nobody else's does.
 #[test]
 fn only_zoho_redeems_at_a_per_callback_endpoint() {
     assert_eq!(
-        token_endpoint(Provider::Zoho, Some("eu")),
-        "https://accounts.zoho.eu/oauth/v2/token",
+        token_endpoint(Provider::Zoho, Some("eu")).as_deref(),
+        Some("https://accounts.zoho.eu/oauth/v2/token"),
     );
     assert_eq!(
-        token_endpoint(Provider::Zoho, None),
-        "https://accounts.zoho.com/oauth/v2/token",
+        token_endpoint(Provider::Zoho, None).as_deref(),
+        Some("https://accounts.zoho.com/oauth/v2/token"),
     );
 
     for provider in [Provider::Slack, Provider::Jira, Provider::Linear] {
@@ -22,14 +23,18 @@ fn only_zoho_redeems_at_a_per_callback_endpoint() {
     }
 }
 
-/// Every provider resolves to an endpoint that is a URL.
+/// Every exchange provider resolves to an HTTPS endpoint; subscription providers have none.
 #[test]
 fn every_provider_redeems_somewhere() {
     for provider in Provider::ALL.iter().copied() {
-        assert!(
-            token_endpoint(provider, None).starts_with("https://"),
-            "`{provider}` redeems nowhere",
-        );
+        match provider.archetype() {
+            Archetype::Oauth2(_) | Archetype::AppInstall(_) => assert!(
+                token_endpoint(provider, None)
+                    .is_some_and(|url| url.starts_with("https://")),
+                "`{provider}` redeems nowhere",
+            ),
+            Archetype::Subscription(_) => assert_eq!(token_endpoint(provider, None), None),
+        }
     }
 }
 

@@ -115,7 +115,9 @@ mod tests {
     fn flow(provider: Provider) -> crate::registry::Oauth2Flow {
         match provider.archetype() {
             Archetype::Oauth2(flow) => flow,
-            Archetype::AppInstall(_) => panic!("`{provider}` is not an OAuth connector"),
+            Archetype::AppInstall(_) | Archetype::Subscription(_) => {
+                panic!("`{provider}` is not an OAuth connector")
+            }
         }
     }
 

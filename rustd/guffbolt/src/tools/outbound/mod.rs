@@ -154,6 +154,16 @@ pub fn client(timeout: Duration, lookup: Arc<dyn Resolve>) -> reqwest::ClientBui
 ///
 /// `tool` names the tool asking, for the hook's records. Each method
 /// answers a boxed future so a tool holds any hook as `&dyn Outbound`.
+///
+/// The trait exposes no secret-reading method, so no tool can read a
+/// credential field outside the egress guard:
+///
+/// ```compile_fail
+/// use guffbolt::tools::outbound::Outbound;
+/// async fn cannot_read_secret(outbound: &dyn Outbound) {
+///     let _ = outbound.secret("http_request", "api", "token").await;
+/// }
+/// ```
 pub trait Outbound: Send + Sync + fmt::Debug {
     /// Admits `request`, sends it and answers what came back, masked; a
     /// refusal is the code and sentence the model reads.
@@ -166,15 +176,6 @@ pub trait Outbound: Send + Sync + fmt::Debug {
     /// `text` with every secret the hook placed masked; `text` itself when
     /// none is in it.
     fn mask(&self, text: String) -> Pin<Box<dyn Future<Output = String> + Send + '_>>;
-
-    /// The `field` of the secret `name`, for a tool that places a credential
-    /// itself, such as in a body.
-    fn secret<'a>(
-        &'a self,
-        tool: &'a str,
-        name: &'a str,
-        field: &'a str,
-    ) -> OutboundFuture<'a, String>;
 
     /// Admits a connection to `url`, for a client that speaks to a server
     /// itself, such as an MCP client; the answer says where and with what.

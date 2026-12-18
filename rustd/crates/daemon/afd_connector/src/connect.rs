@@ -205,50 +205,81 @@ impl Connectors {
     /// Reports a host short of entropy, a store that would not remember the
     /// nonce, and a vault that would not answer for this deployment's app.
     pub async fn start(&self, starting: Starting<'_>, now: Timestamp) -> Result<Started> {
-        let Starting {
-            admin,
-            workspace,
-            provider,
-            subject,
-            redirect_uri,
-            secret,
-        } = starting;
-        let Some(credentials) = self.app.credentials(admin, provider).await? else {
+        match starting.provider.archetype() {
+            Archetype::Subscription(flow) => {
+                let Some(creds) = self
+                    .app
+                    .subscription_credentials(starting.admin, starting.provider)
+                    .await?
+                else {
+                    return Ok(Started::NotConfigured);
+                };
+                let (state, _nonce) = self.issue_state(&starting, now).await?;
+                Self::log_connect_initiated(starting.workspace, starting.provider);
+                Ok(crate::subscription::subscribe_url(
+                    flow,
+                    &creds.subscription_code,
+                    starting.redirect_uri,
+                    &state,
+                )
+                .map_or(Started::NotConfigured, Started::Consent))
+            }
+            Archetype::Oauth2(flow) => self.start_oauth(starting, flow, now).await,
+            Archetype::AppInstall(install) => {
+                let flow = crate::registry::Oauth2Flow {
+                    authorize_endpoint: install.authorize_endpoint,
+                    token_endpoint: install.token_endpoint,
+                    scopes: "",
+                    extra_query: &[],
+                    refresh: false,
+                };
+                self.start_oauth(starting, flow, now).await
+            }
+        }
+    }
+
+    async fn start_oauth(
+        &self,
+        starting: Starting<'_>,
+        flow: crate::registry::Oauth2Flow,
+        now: Timestamp,
+    ) -> Result<Started> {
+        let Some(credentials) = self
+            .app
+            .credentials(starting.admin, starting.provider)
+            .await?
+        else {
             return Ok(Started::NotConfigured);
         };
+        let (state, nonce) = self.issue_state(&starting, now).await?;
+        Self::log_connect_initiated(starting.workspace, starting.provider);
+        Ok(
+            oauth::authorize_url(flow, &credentials.client_id, starting.redirect_uri, &state)
+                .and_then(|url| {
+                    crate::mcp::hosted::authorize(starting.provider, url, &credentials, &nonce)
+                })
+                .map_or(Started::NotConfigured, Started::Consent),
+        )
+    }
 
-        let binding = provider.state_binding();
+    async fn issue_state(&self, starting: &Starting<'_>, now: Timestamp) -> Result<(String, String)> {
+        let binding = starting.provider.state_binding();
         let nonce = nonce::mint(&self.entropy)?;
         let ttl = self.timing.state_ttl;
         let state = state::sign(
             binding,
-            secret,
-            workspace.as_str(),
-            subject,
+            starting.secret,
+            starting.workspace.as_str(),
+            starting.subject,
             &nonce,
             now,
             ttl,
         );
-        nonce::remember(&self.database, provider, &nonce, ttl).await?;
+        nonce::remember(&self.database, starting.provider, &nonce, ttl).await?;
+        Ok((state, nonce))
+    }
 
-        // Both archetypes start the same way — a consent screen carrying a
-        // signed state — and differ only in what the code is redeemed FOR. The
-        // match is here rather than a field on the flow because a third
-        // archetype must fail to compile until somebody says where it sends a
-        // person.
-        let flow = match provider.archetype() {
-            Archetype::Oauth2(flow) => flow,
-            Archetype::AppInstall(install) => crate::registry::Oauth2Flow {
-                authorize_endpoint: install.authorize_endpoint,
-                token_endpoint: install.token_endpoint,
-                // A GitHub App carries its own permissions rather than OAuth
-                // scopes, so there is no list.
-                scopes: "",
-                extra_query: &[],
-                refresh: false,
-            },
-        };
-
+    fn log_connect_initiated(workspace: &Uuid7, provider: Provider) {
         // Hoisted: the `log` bridge duplicates field expressions and llvm-cov
         // scores the dead copy.
         let workspace_id = workspace.as_str();
@@ -257,14 +288,6 @@ impl Connectors {
             let event = &"connector_connect_initiated";
             tracing::debug!(workspace_id, provider = provider_id, event);
         };
-        // Every shipped endpoint parses — `crate::registry`'s suite pins each
-        // one — so only a registry edit that broke one reaches the refusal,
-        // and refusing the connect beats sending a person to nowhere.
-        Ok(
-            oauth::authorize_url(flow, &credentials.client_id, redirect_uri, &state)
-                .and_then(|url| crate::mcp::hosted::authorize(provider, url, &credentials, &nonce))
-                .map_or(Started::NotConfigured, Started::Consent),
-        )
     }
 
     /// Verifies a presented state and that this is the person who started it.

@@ -8,8 +8,8 @@
 //!       ├─ memory ────────────────────────────► with_memory ───► memory_*
 //!       ├─ verbs, guard ─► Fenced ────────────► with_scheduler ─► schedule
 //!       │                                    ├► with_channel ───► message
+//!       │                                    ├► with_notifier ──► notify
 //!       │                                    └► with_subagents ─► define/invoke/send/manage
-//!       └─ guard, transport ─► Pushover ──────► with_notifier ──► notify
 //!                                    │
 //!                     build(names the run offers) ─► RunTools
 //! ```
@@ -20,6 +20,7 @@
 //! call instead.
 
 mod mcp;
+mod notify;
 mod search;
 
 use std::fmt;
@@ -38,7 +39,6 @@ use crate::catalog::{TOOL_SEARCH, builds};
 use crate::egress::Egressed;
 use crate::error::{self, Result};
 use crate::generic::{Generic, LazySandboxEnv, RunBrowser};
-use crate::pushover::Pushover;
 use crate::run::Run;
 use crate::runtime::RunTool;
 use crate::verbs::Fenced;
@@ -53,14 +53,13 @@ pub struct Backends<'b, 'run> {
     browser: RunBrowser<'b>,
     outbound: Egressed<'b, 'run>,
     fenced: Fenced<'b, 'run>,
-    pushover: Pushover<'b, 'run>,
 }
 
 impl<'b, 'run> Backends<'b, 'run> {
     /// The backends of `run`: the sandbox `agent` hands over, held to the
     /// sizes `run` names, its memory and sessions, its verbs as its scheduler,
-    /// channel, and async subagent backend, and its guard sending web requests
-    /// and Pushover notifications through `transport`.
+    /// channel, notifier, and async subagent backend, and its guard sending web
+    /// requests through `transport`.
     #[must_use]
     pub const fn new(
         run: &'b Run<'run>,
@@ -73,7 +72,6 @@ impl<'b, 'run> Backends<'b, 'run> {
             browser: RunBrowser::new(run.browser, run.run_id),
             outbound: Egressed::new(transport, run),
             fenced: Fenced::new(run),
-            pushover: Pushover::new(Egressed::new(transport, run)),
         }
     }
 
@@ -104,7 +102,7 @@ impl<'b, 'run> Backends<'b, 'run> {
             .with_scheduler(&self.fenced)
             .with_channel(&self.fenced)
             .with_subagents(&self.fenced)
-            .with_notifier(&self.pushover)
+            .with_notifier(&self.fenced)
             .with_limits(run.limits);
         // In the one repository the run holds; with several, the model names
         // one itself.

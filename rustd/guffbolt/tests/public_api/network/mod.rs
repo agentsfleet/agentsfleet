@@ -114,18 +114,6 @@ impl Outbound for Canned {
         Box::pin(std::future::ready(text.replace(PLACED, "[masked]")))
     }
 
-    fn secret<'a>(
-        &'a self,
-        _tool: &'a str,
-        name: &'a str,
-        _field: &'a str,
-    ) -> OutboundFuture<'a, String> {
-        Box::pin(std::future::ready(Err(Refused::new(
-            code::SECRET_NOT_FOUND,
-            format!("no secret {name}"),
-        ))))
-    }
-
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
         Box::pin(std::future::ready(Ok(Admitted {
             url: url.to_owned(),

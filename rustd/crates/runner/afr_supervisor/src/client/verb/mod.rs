@@ -73,6 +73,8 @@ pub(crate) enum Verb {
     TimerCancel,
     /// A line said to the held turn's thread.
     Message,
+    /// A push notification delivered through the daemon.
+    Notify,
     /// The held fleet's workspace's fleets.
     FleetList,
     /// One fleet's recent turns, as the held fleet reads them.
@@ -184,6 +186,7 @@ impl Verb {
             | Self::Items
             | Self::TimerCreate
             | Self::Message
+            | Self::Notify
             | Self::FleetSteer
             | Self::TriggerAdd
             | Self::Access
@@ -226,6 +229,7 @@ impl Verb {
             Self::TimerList => "timer_list",
             Self::TimerCancel => "timer_cancel",
             Self::Message => "message",
+            Self::Notify => "notify",
             Self::FleetList => "fleet_list",
             Self::FleetTurns => "fleet_turns",
             Self::FleetSteer => "fleet_steer",
@@ -284,6 +288,7 @@ impl Verb {
             | Self::TimerList
             | Self::TimerCancel
             | Self::Message
+            | Self::Notify
             | Self::FleetList
             | Self::FleetTurns
             | Self::FleetSteer

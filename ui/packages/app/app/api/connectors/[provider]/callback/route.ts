@@ -15,7 +15,11 @@ const PROVIDER_ID_PATTERN = /^[a-z][a-z0-9_-]{0,63}$/;
 const COMPLETE_PATH_PREFIX = "/v1/connectors/";
 const COMPLETE_PATH_SUFFIX = "/callback";
 const AUTHORIZATION_HEADER = "Authorization";
+const CONTENT_TYPE_HEADER = "Content-Type";
+const JSON_CONTENT_TYPE = "application/json";
 const BEARER_PREFIX = "Bearer ";
+const PUSHOVER_USER_KEY_PARAM = "pushover_user_key";
+const PUSHOVER_UNSUBSCRIBED_PARAM = "pushover_unsubscribed";
 const REDIRECT_STATUS = 302;
 const INVALID_PROVIDER_STATUS = 400;
 const STATE_REFUSED_STATUS = 400;
@@ -42,18 +46,34 @@ async function relay(req: Request, provider: string, signal: AbortSignal): Promi
   // A late credential answer must not redeem a code after the recovery page.
   signal.throwIfAborted();
   if (!token) return failed(req, provider, "session");
-  if (new URL(req.url).searchParams.has("error")) return failed(req, provider, "denied");
+  const incoming = new URL(req.url);
+  if (incoming.searchParams.has("error")) return failed(req, provider, "denied");
   const upstream = new URL(`${COMPLETE_PATH_PREFIX}${provider}${COMPLETE_PATH_SUFFIX}`, requireApiOrigin());
-  upstream.search = new URL(req.url).search;
+  const forwardParams = new URLSearchParams(incoming.searchParams);
+  const userKey = forwardParams.get(PUSHOVER_USER_KEY_PARAM);
+  const unsubscribedRaw = forwardParams.get(PUSHOVER_UNSUBSCRIBED_PARAM);
+  // Keep pushover_user_key out of the upstream URL query so proxy/access logs never record it.
+  forwardParams.delete(PUSHOVER_USER_KEY_PARAM);
+  forwardParams.delete(PUSHOVER_UNSUBSCRIBED_PARAM);
+  upstream.search = forwardParams.toString();
+
+  const bodyPayload: { pushover_user_key?: string; pushover_unsubscribed?: boolean } = {};
+  if (userKey !== null) bodyPayload.pushover_user_key = userKey;
+  if (unsubscribedRaw === "1" || unsubscribedRaw === "true") bodyPayload.pushover_unsubscribed = true;
+  const hasJsonBody = Object.keys(bodyPayload).length > 0;
+
   const response = await withServerSpan(
     "connector.oauth.callback",
     { "connector.provider": provider },
     async (traceparent, recordAttr) => {
+      const headers: Record<string, string> = {
+        [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}`,
+        traceparent,
+      };
+      if (hasJsonBody) headers[CONTENT_TYPE_HEADER] = JSON_CONTENT_TYPE;
       const res = await fetch(upstream, {
-        headers: {
-          [AUTHORIZATION_HEADER]: `${BEARER_PREFIX}${token}`,
-          traceparent,
-        },
+        ...(hasJsonBody ? { body: JSON.stringify(bodyPayload) } : {}),
+        headers,
         method: "POST", redirect: "manual", signal,
       });
       recordAttr("http.response.status_code", res.status);

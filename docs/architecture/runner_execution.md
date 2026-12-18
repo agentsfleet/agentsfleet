@@ -119,9 +119,9 @@ If the model calls a tool outside the policy, the call fails and the run continu
 
 | Tool | Runs in | Notes |
 |---|---|---|
-| `http_request` | Supervisor, through the run's egress guard | Credentials go only in `Authorization` |
+| `http_request` | Supervisor, through the run's egress guard | Sign-ins attach automatically by destination host (`token`, `basic`, or custom `headers`); cross-origin redirects never gain a sign-in |
 | `web_fetch` | Supervisor or daemon | Hosts named in the run policy are read locally. A public fleet sends other HTTPS pages to Parallel Extract. |
-| `notify` | Supervisor | Needs an approved `pushover` secret whose `host` is `api.pushover.net` |
+| `notify` | Daemon, through a fenced run verb (`POST /v1/runners/me/runs/{run_id}/notifications`) | Offered only when the workspace holds a `pushover` connection and the system workspace holds `app-pushover`; neither key reaches the runner or model; claimed once per turn under `run::effect`; not gated by `http_egress` |
 | `web_search` | Daemon, through a fenced run verb | Every model uses the same function tool. A public fleet searches through Parallel Fast first, with Exa as fallback. |
 | `memory_store`, `memory_recall`, `memory_list`, `memory_forget` | Supervisor | Only an explicit `core` category is pinned into later prompts |
 | `request_access` | Supervisor, through a fenced run verb | A new request pauses the asking turn. An existing pending request or an already approved grant lets the turn continue. |

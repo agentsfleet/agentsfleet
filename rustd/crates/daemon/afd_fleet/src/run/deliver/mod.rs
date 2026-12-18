@@ -82,6 +82,9 @@ impl RunService {
         } else {
             Self::repair_branch(checked.acquired.turn_id.as_str(), binding.as_ref())
         };
+        let (pushover_connected, notify_configured) = self
+            .notify_readiness(&checked.acquired.workspace_id, &vault_entries)
+            .await?;
         let mut policy = match build::assemble(build::Inputs {
             network: Network {
                 http_egress: checked.installed.http_egress,
@@ -95,6 +98,8 @@ impl RunService {
             judged: checked.acquired.opened.judged,
             durable_task,
             mcp_servers: &mcp_policies,
+            pushover_connected,
+            notify_configured,
         }) {
             Ok(policy) => policy,
             Err(misconfigured) => {

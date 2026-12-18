@@ -93,6 +93,7 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::Extracts => post(handler::runner::web::extract::<D>),
         RunnerRoute::Access => post(handler::runner::access::request::<D>),
         RunnerRoute::Messages => post(handler::runner::message::handle::<D>),
+        RunnerRoute::Notifications => post(handler::runner::notify::handle::<D>),
         // A fleet's message to another carries text up to the one ceiling,
         // past axum's 2 MiB default once escaped.
         RunnerRoute::Steers => post(handler::runner::fleet_steer::handle::<D>)

@@ -87,9 +87,19 @@ pub struct AppInstall {
     pub token_endpoint: &'static str,
 }
 
+/// A subscription-shaped connector: the browser subscribes at the vendor and
+/// returns a user key that is validated before storage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SubscriptionFlow {
+    /// Base URL where the browser subscribes (`{subscription_base_url}{subscription_code}`).
+    pub subscription_base_url: &'static str,
+    /// Endpoint where the returned user key is validated before landing.
+    pub validate_url: &'static str,
+}
+
 /// Which flow a provider runs.
 ///
-/// A closed enum so every consumer's `match` is exhaustive: a third archetype
+/// A closed enum so every consumer's `match` is exhaustive: a new archetype
 /// cannot land half-wired, because every site that dispatches on this one fails
 /// to compile until it says what the new one does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +108,8 @@ pub enum Archetype {
     Oauth2(Oauth2Flow),
     /// An App installed on an account, proven by a user authorization.
     AppInstall(AppInstall),
+    /// A vendor subscription returning a user key validated without OAuth exchange.
+    Subscription(SubscriptionFlow),
 }
 
 /// The one-time exchange a provider runs before it will deliver events.
@@ -232,6 +244,10 @@ impl Provider {
                 extra_query: &[],
                 refresh: true,
             }),
+            Self::Pushover => Archetype::Subscription(SubscriptionFlow {
+                subscription_base_url: "https://pushover.net/subscribe/",
+                validate_url: "https://api.pushover.net/1/users/validate.json",
+            }),
         }
     }
 
@@ -268,7 +284,7 @@ impl Provider {
                 validation_get: true,
                 refresh_after_secs: None,
             }),
-            Self::GitHub | Self::NotionMcp | Self::SentryMcp => None,
+            Self::GitHub | Self::NotionMcp | Self::SentryMcp | Self::Pushover => None,
         }
     }
 
@@ -300,6 +316,9 @@ impl Provider {
             },
             Self::Linear => StateBinding {
                 domain_prefix: "linear:v1:",
+            },
+            Self::Pushover => StateBinding {
+                domain_prefix: "pushover:v1:",
             },
         }
     }

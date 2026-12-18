@@ -135,6 +135,9 @@ const CHECKPOINT_KEY_ADDITIONS: usize = 1;
 /// Fenced searches and page extracts through platform web vendors.
 const RUN_WEB_ADDITIONS: usize = 2;
 
+/// Fenced push notifications through the connected notification vendor.
+const RUN_NOTIFY_ADDITIONS: usize = 1;
+
 /// Fenced runner PostgreSQL timers: list/create collection and cancel member.
 const RUN_TIMER_ADDITIONS: usize = 2;
 
@@ -171,6 +174,7 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + FLEET_SELF_SERVICE_ADDITIONS
     + CHECKPOINT_KEY_ADDITIONS
     + RUN_WEB_ADDITIONS
+    + RUN_NOTIFY_ADDITIONS
     + RUN_TIMER_ADDITIONS
     + SUBAGENT_ADDITIONS
     + MCP_SERVER_ADDITIONS

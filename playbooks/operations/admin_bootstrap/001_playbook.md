@@ -73,7 +73,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 
 ```bash
 ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
-# or sync all 18 bags at once:
+# or sync all declared platform bags at once:
 ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all
 ```
 
@@ -92,6 +92,7 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `app-slack` | `slack-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | Per request |
 | `app-linear` | `linear-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | At startup / per webhook |
 | `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp` | `<provider>-app` item: `client_id`, `client_secret` (`platform_key`) | At startup |
+| `app-pushover` | `pushover-app`: `token`, `subscription_code` (`platform_key`) | Per Pushover connect and `notify` send |
 | `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` (`platform_key`) | Per semantic recall / async ingest |
 | `analytics-posthog` | `posthog-{env}`: `credential`, stored as `api_key` (`platform_key`) | Once post-database at boot (degrades silently when absent) |
 | `decision-typesafe` | `typesafe`: `credential`, stored as `api_key` (`platform_key`) | Per decision call |

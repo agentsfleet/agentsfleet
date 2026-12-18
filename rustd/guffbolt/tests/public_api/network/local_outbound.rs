@@ -124,9 +124,6 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
     let masked = outbound
         .mask("ada sent s3cret, and s3cret again".to_owned())
         .await;
-    let token = outbound.secret("http_request", "api", "token").await;
-    let no_field = outbound.secret("http_request", "api", "password").await;
-    let no_secret = outbound.secret("http_request", "db", "token").await;
     let admitted = outbound.connect("mcp", "https://docs.test/mcp").await;
     let plain = outbound.connect("mcp", "http://docs.test/mcp").await;
     let resolved: Vec<SocketAddr> = outbound
@@ -139,21 +136,6 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
     assert_eq!(
         masked, "[masked] sent [masked], and [masked] again",
         "a blank secret masks nothing"
-    );
-    assert_eq!(token, Ok("s3cret".to_owned()));
-    assert_eq!(
-        no_field,
-        Err(Refused::new(
-            code::SECRET_NOT_FOUND,
-            "no secret api with a field password"
-        ))
-    );
-    assert_eq!(
-        no_secret,
-        Err(Refused::new(
-            code::SECRET_NOT_FOUND,
-            "no secret db with a field token"
-        ))
     );
     assert_eq!(
         admitted,

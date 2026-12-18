@@ -8,6 +8,8 @@ pub(crate) enum ErrorKind {
         #[source]
         source: Option<Box<dyn std::error::Error + Send + Sync>>,
     },
+    #[error("{reason}")]
+    Notify { reason: crate::run::notify::Failure },
     #[error("a saved usage count cannot be represented as a nonnegative metric")]
     UsageCount {
         #[source]

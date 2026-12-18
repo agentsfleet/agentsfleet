@@ -296,3 +296,42 @@ fn should_list_only_sendable_sign_ins_in_capabilities() {
         "restricted egress hides unreachable sign-in hosts"
     );
 }
+
+#[test]
+fn should_not_deliver_the_pushover_connection() {
+    let entries = [
+        summary("pushover", Classified::Connection),
+        summary("app-pushover", Classified::PlatformKey),
+        summary(
+            "api-token",
+            Classified::CustomSecret {
+                host: Some("api.example.com".into()),
+                shape: Some(Shape::Token),
+            },
+        ),
+    ];
+    let approved: crate::policy::approved::Approved = [
+        crate::policy::approved::ApprovedGrant {
+            name: "pushover".to_owned(),
+            grant_type: grant_type::SECRET.to_owned(),
+            scope: None,
+        },
+        crate::policy::approved::ApprovedGrant {
+            name: "app-pushover".to_owned(),
+            grant_type: grant_type::SECRET.to_owned(),
+            scope: None,
+        },
+    ]
+    .into_iter()
+    .collect();
+    let names = super::collect_credential_names(
+        &approved,
+        &BTreeSet::new(),
+        &[],
+        &entries,
+        &Registry::SHIPPED,
+    );
+    assert_eq!(names, ["api-token"]);
+    assert!(!names.iter().any(|name| *name == "pushover"));
+    assert!(!names.iter().any(|name| *name == "app-pushover"));
+}

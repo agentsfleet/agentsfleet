@@ -75,7 +75,7 @@ impl Clients {
 
 #[derive(Debug, Clone)]
 pub(super) struct Web {
-    admin: Option<Uuid7>,
+    pub(super) admin: Option<Uuid7>,
     clock: Arc<dyn Clock>,
     // Two possible keys, one for each vendor, shared across all runs on this daemon.
     cooling: Cache<VendorName, jiff::Timestamp>,

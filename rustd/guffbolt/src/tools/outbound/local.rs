@@ -325,12 +325,6 @@ impl Outbound for LocalOutbound {
         Box::pin(std::future::ready(self.masked(text)))
     }
 
-    fn secret<'a>(&'a self, _tool: &'a str, name: &'a str, field: &'a str) -> OutboundFuture<'a, String> {
-        let found = self.secrets.get(name).and_then(|fields| fields.get(field)).cloned()
-            .ok_or_else(|| Refused::new(code::SECRET_NOT_FOUND, format!("no secret {name} with a field {field}")));
-        Box::pin(std::future::ready(found))
-    }
-
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
         let admitted = self.admitted(url).map(|url| Admitted { url: url.into(), headers: Vec::new() });
         Box::pin(std::future::ready(admitted))

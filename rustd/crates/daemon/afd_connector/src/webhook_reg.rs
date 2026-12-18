@@ -53,7 +53,8 @@ pub const fn webhook_secret_key(provider: Provider) -> Option<&'static str> {
         | Provider::GitHub
         | Provider::Linear
         | Provider::NotionMcp
-        | Provider::SentryMcp => None,
+        | Provider::SentryMcp
+        | Provider::Pushover => None,
     }
 }
 

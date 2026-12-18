@@ -60,6 +60,7 @@ mod decision_unread;
 mod faults;
 mod history;
 mod lapses;
+mod notify;
 mod patch;
 mod restart;
 pub(crate) mod seed;

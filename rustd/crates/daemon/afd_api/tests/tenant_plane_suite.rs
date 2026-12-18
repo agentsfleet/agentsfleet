@@ -17,6 +17,8 @@ mod integration_connector_callback;
 mod integration_connector_github;
 #[path = "integration_connector_refresh.rs"]
 mod integration_connector_refresh;
+#[path = "integration_connector_pushover.rs"]
+mod integration_connector_pushover;
 mod integration_connector_status;
 
 #[path = "integration_current_user.rs"]

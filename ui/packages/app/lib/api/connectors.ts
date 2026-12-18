@@ -60,6 +60,7 @@ export async function disconnectConnector(
 export const CONNECTOR_ARCHETYPE = {
   oauth2: "oauth2",
   appInstall: "app_install",
+  subscription: "subscription",
 } as const;
 
 export type ConnectorArchetype = (typeof CONNECTOR_ARCHETYPE)[keyof typeof CONNECTOR_ARCHETYPE];

@@ -88,6 +88,32 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/guffbolt/src/tools/mcp/http_tests.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
 | `rustd/guffbolt/tests/public_api/network/mcp_http.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
 | `rustd/guffbolt/tests/public_api/network/mod.rs` | EDIT | Remove `Outbound::secret` impl (G3) |
+| `rustd/guffbolt/tests/public_api/network/local_outbound.rs` | EDIT | Remove `Outbound::secret` test assertions (G3) |
+| `rustd/crates/daemon/afd_connector/src/app_tests.rs` | CREATE | Split `app.rs` unit tests to stay within FLL while adding `SubscriptionApp` tests |
+| `rustd/crates/daemon/afd_connector/src/lib.rs` | EDIT | Export `subscription`, `SubscriptionCredentials`, and `SubscriptionFlow` |
+| `rustd/crates/daemon/afd_connector/src/complete_tests.rs` | EDIT | Handle `Archetype::Subscription` in token endpoint tests |
+| `rustd/crates/daemon/afd_connector/src/grant/catalogue.rs` | EDIT | Read Pushover connection handles in workspace catalogue |
+| `rustd/crates/daemon/afd_connector/src/grant/holding.rs` | EDIT | Read Pushover connection handle in `Grants::connection` |
+| `rustd/crates/daemon/afd_connector/src/oauth.rs` | EDIT | Exhaustive `Archetype::Subscription` match in unit test helper |
+| `rustd/crates/daemon/afd_connector/tests/integration_connect_roundtrip/cases.rs` | EDIT | Pass subscription fields on `Finishing` |
+| `rustd/crates/daemon/afd_connector/tests/integration_vendor_contract.rs` | EDIT | Skip subscription archetype in OAuth token-endpoint probe |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/connector/catalogue.rs` | EDIT | Render `ARCHETYPE_SUBSCRIPTION` wire spelling |
+| `rustd/crates/daemon/afd_api_tenant/src/handler/connector/landing.rs` | EDIT | Render `disconnected` landing response on unsubscribe return |
+| `rustd/crates/daemon/afd_api/tests/harness/stubs_runner.rs` | EDIT | Implement `RunPlane::notify` and refusal propagation on `NoWork` |
+| `rustd/crates/daemon/afd_api/tests/tenant_plane_suite.rs` | EDIT | Register `integration_connector_pushover` module |
+| `rustd/crates/daemon/afd_fleet/src/error/mod.rs` | EDIT | Add `Error::notify_failure` accessor |
+| `rustd/crates/daemon/afd_fleet/src/error/kind.rs` | EDIT | Add `ErrorKind::Notify` variant |
+| `rustd/crates/daemon/afd_fleet/src/error/classify/code.rs` | EDIT | Classify `ErrorKind::Notify` error codes |
+| `rustd/crates/daemon/afd_fleet/src/error/classify/detail.rs` | EDIT | Classify `ErrorKind::Notify` safe sentences |
+| `rustd/crates/daemon/afd_fleet/src/error/classify/availability.rs` | EDIT | Exhaustive `ErrorKind::Notify` match |
+| `rustd/crates/daemon/afd_fleet/src/error/classify/decision.rs` | EDIT | Exhaustive `ErrorKind::Notify` match |
+| `rustd/crates/daemon/afd_fleet/src/error/classify/durable_task.rs` | EDIT | Exhaustive `ErrorKind::Notify` match |
+| `rustd/crates/daemon/afd_fleet/src/run/store.rs` | EDIT | Hold lazy notification vendor runtime on `Runs` |
+| `rustd/crates/daemon/afd_fleet/src/run/web/mod.rs` | EDIT | Expose system workspace handle to sibling `run::notify` module |
+| `rustd/crates/daemon/afd_fleet/src/run/mint/claim_tests.rs` | EDIT | Allow daemon-side `Provider::Pushover` beside `Slack` and hosted MCP |
+| `rustd/crates/daemon/afd_outbound/src/poster/tests.rs` | EDIT | Assert non-conversational `Provider::Pushover` answers `Permanent` |
+| `rustd/crates/runner/afr_supervisor/src/client/verb/all.rs` | EDIT | Include `Verb::Notify` in exhaustive verb test roster |
+| `rustd/crates/runner/afr_supervisor/src/test_util/mod.rs` | EDIT | Exhaustive `Verb::Notify` arm in test reply stub |
 | `ui/packages/app/app/api/connectors/[provider]/callback/route.ts` | EDIT | Move `pushover_user_key` from query into POST JSON body without logging (G4) |
 | `rustd/crates/daemon/afd_connector/src/provider.rs` | EDIT | The `Pushover` row; the doc's provider count (§1) |
 | `rustd/crates/daemon/afd_connector/src/registry/mod.rs` | EDIT | `Archetype::Subscription`; no event ingress; a state binding (§1) |

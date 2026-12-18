@@ -31,6 +31,14 @@ struct HostedMcpVault<'a> {
     access_token: Option<&'a serde_json::value::RawValue>,
 }
 
+#[derive(Deserialize)]
+struct PushoverVault<'a> {
+    #[serde(borrow)]
+    integration: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow)]
+    user_key: Option<&'a serde_json::value::RawValue>,
+}
+
 fn has_non_empty_json_str(raw: Option<&serde_json::value::RawValue>) -> bool {
     raw.is_some_and(|value| {
         let bytes = value.get().as_bytes();
@@ -67,6 +75,16 @@ impl Connection {
     pub(super) fn from_hosted_mcp(bytes: &[u8]) -> Option<Self> {
         let vault: HostedMcpVault<'_> = serde_json::from_slice(bytes).ok()?;
         has_non_empty_json_str(vault.access_token).then_some(Self { label: None })
+    }
+
+    /// Reads a Pushover subscription connection backed by a valid vault handle
+    /// carrying `integration == "pushover"` and a non-empty `user_key`, without
+    /// allocating the key onto the heap.
+    pub(super) fn from_pushover(bytes: &[u8]) -> Option<Self> {
+        let vault: PushoverVault<'_> = serde_json::from_slice(bytes).ok()?;
+        (vault.integration.as_deref() == Some(Provider::Pushover.id())
+            && has_non_empty_json_str(vault.user_key))
+        .then_some(Self { label: None })
     }
 
     /// Reads public metadata from `connector.installs.metadata` first, falling
@@ -122,6 +140,8 @@ impl Grants {
                     installs
                         .get(provider.id())
                         .and_then(|meta| Connection::from_slack(bytes, meta))
+                } else if *provider == Provider::Pushover {
+                    Connection::from_pushover(bytes)
                 } else if provider.mcp_resource().is_some() {
                     hosted_mcp
                         .contains(provider.id())
@@ -206,5 +226,25 @@ mod tests {
             Some(Connection { label: None })
         );
         assert_eq!(Connection::from_hosted_mcp(br"{}"), None);
+    }
+
+    #[test]
+    fn pushover_connections_require_integration_marker_and_non_empty_user_key() {
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"pushover","user_key":"u123"}"#),
+            Some(Connection { label: None })
+        );
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"pushover","user_key":""}"#),
+            None
+        );
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"pushover"}"#),
+            None
+        );
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"slack","user_key":"u123"}"#),
+            None
+        );
     }
 }

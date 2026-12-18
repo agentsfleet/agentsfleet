@@ -50,6 +50,7 @@ afd_http::plane_collector! {
         crate::handler::runner::memory::load,
         crate::handler::runner::memory::recall,
         crate::handler::runner::message::handle,
+        crate::handler::runner::notify::handle,
         crate::handler::runner::fleet_steer::handle,
         crate::handler::runner::fleets::list,
         crate::handler::runner::fleets::events,

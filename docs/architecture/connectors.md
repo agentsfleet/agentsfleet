@@ -77,6 +77,7 @@ Each provider has an ID and display name. The same ID appears in the route, the 
 |---|---|---|---|---|
 | `Oauth2` | The user gives consent. The daemon exchanges a code for a token. | `slack`, `zoho`, `jira`, `linear` and [hosted MCP providers](#hosted-mcp-sign-in) | `/v1/connectors/{provider}/events` (`Mention` for Slack and `AppEvent` for Linear, Jira and Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
 | `AppInstall` | The user's authorization proves access to an App installation. | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` checks for duplicate comments on pull requests and issues. |
+| `Subscription` | The user subscribes at the vendor and returns a user key, relayed in a POST JSON body and validated before storage. | `pushover` | None | Daemon sends notifications via `POST /v1/runners/me/runs/{run_id}/notifications` under `run::effect`. |
 
 Each outbound comment includes `<!-- agentsfleet:turn:<turn_id> -->`.
 The worker checks that marker before retrying a comment.
@@ -94,7 +95,7 @@ If a renewal fails, the 1-hour claim lease lets a replica retry on the next swee
 
 `Provider::parse(segment)` reads the provider ID from the route.
 An unknown ID returns 404 `UZ-CONN-004`.
-If the provider exists but the admin vault lacks its `<provider>-app` entry, the daemon returns 503 `UZ-CONN-001`.
+If the provider exists but the system workspace lacks a valid `app-<provider>` entry, the daemon returns 503 `UZ-CONN-001`.
 
 Unit tests check that each ID maps back to its provider and each display name is unique.
 Every OAuth provider must request at least one scope.
@@ -248,9 +249,9 @@ Set Slack deadlines for posting, reading threads and checking earlier answers un
 ### Adding a provider
 
 1. Add one `Provider` variant to `catalogue!`, with its id and display name.
-2. Add its arm to `Provider::archetype()`, as `Archetype::Oauth2(..)` or `Archetype::AppInstall(..)`, and to `state_binding()` and `event_ingress()`.
-3. Add its arm to `complete::read`, which parses the provider's answer into a saved handle.
-4. Create the `<provider>-app` bag in the admin vault.
+2. Add its arm to `Provider::archetype()`, as `Archetype::Oauth2(..)`, `Archetype::AppInstall(..)`, or `Archetype::Subscription(..)`, and to `state_binding()` and `event_ingress()`.
+3. Add its completion handling in `complete` (`read` or subscription validation) to produce the saved handle.
+4. Create the `app-<provider>` bag in the system workspace vault.
 5. Test how the provider parses and saves credentials. Existing route tests cover the shared sign-in flow.
 
 The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.

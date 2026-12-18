@@ -107,23 +107,6 @@ impl Outbound for Egressed<'_, '_> {
         Box::pin(masked(self.run, text))
     }
 
-    fn secret<'a>(
-        &'a self,
-        tool: &'a str,
-        name: &'a str,
-        field: &'a str,
-    ) -> OutboundFuture<'a, String> {
-        Box::pin(async move {
-            let statics = self.run.egress.lock().await.statics();
-            statics
-                .field(name, field)
-                .map(str::to_owned)
-                .ok_or_else(|| {
-                    refused(tool, self.run.run_id, &Error::secret_not_found(name, field))
-                })
-        })
-    }
-
     fn connect<'a>(&'a self, tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
         Box::pin(async move {
             let draft = Draft {

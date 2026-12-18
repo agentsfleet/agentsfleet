@@ -64,6 +64,7 @@ pub mod instant;
 pub mod memory;
 pub mod message_verb;
 pub mod nanos;
+pub mod notify;
 pub mod paths;
 pub mod policy;
 pub mod protocol;

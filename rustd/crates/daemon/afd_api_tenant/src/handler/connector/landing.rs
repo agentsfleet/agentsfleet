@@ -8,7 +8,7 @@
 //! So this answers `200` with `{"status":"connected"}` instead.
 
 use af_core::id::Uuid7;
-use afd_api_wire::connector::{Connected, STATUS_CONNECTED};
+use afd_api_wire::connector::{Connected, STATUS_CONNECTED, STATUS_NOT_CONNECTED};
 use afd_connector::callback;
 use axum::Json;
 use axum::response::{IntoResponse as _, Response};
@@ -22,6 +22,19 @@ use crate::services::TenantPlane;
 /// when no such page can be named.
 pub(super) fn connected<D: TenantPlane>(services: &D, workspace: &Uuid7) -> Response {
     found(&callback::connected_url(services.dashboard(), workspace)).unwrap_or_else(sealed)
+}
+
+/// Where a person lands once an unsubscribe callback has disconnected the provider.
+pub(super) fn disconnected<D: TenantPlane>(services: &D, workspace: &Uuid7) -> Response {
+    found(&callback::connected_url(services.dashboard(), workspace)).unwrap_or_else(|| {
+        (
+            StatusCode::OK,
+            Json(Connected {
+                status: STATUS_NOT_CONNECTED.into(),
+            }),
+        )
+            .into_response()
+    })
 }
 
 /// A redirect to `destination`, when it can be written as a header.

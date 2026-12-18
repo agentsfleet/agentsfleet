@@ -39,6 +39,10 @@ pub struct Inputs<'a> {
     pub durable_task: bool,
     /// Enabled remote HTTPS MCP servers configured on the fleet's workspace.
     pub mcp_servers: &'a [McpServerPolicy<'a>],
+    /// Whether the workspace holds a valid `pushover` connection.
+    pub pushover_connected: bool,
+    /// Whether the deployment has configured `app-pushover` in the system workspace.
+    pub notify_configured: bool,
 }
 
 /// The policy this run runs under.
@@ -71,9 +75,10 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         inference: inputs.provider.inference.clone(),
         model_context_tokens: inputs.provider.context_cap_tokens,
         network_policy: network(inputs.network),
-        tools: catalog::offered_with_mcp(
+        tools: catalog::offered_for(
             inputs.judged && !inputs.durable_task,
             !inputs.mcp_servers.is_empty(),
+            inputs.pushover_connected && inputs.notify_configured,
         ),
         // The tool bridge needs null when no static credential was approved.
         secrets_map: Some(statics)

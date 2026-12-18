@@ -90,6 +90,8 @@ catalogue! {
     SentryMcp => id: "sentry-mcp", display: "Sentry";
     /// Linear.
     Linear => id: "linear", display: "Linear";
+    /// Pushover, connected by subscription to deliver phone notifications.
+    Pushover => id: "pushover", display: "Pushover";
 }
 
 impl Provider {

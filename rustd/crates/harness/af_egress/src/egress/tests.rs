@@ -5,8 +5,8 @@ use serde_json::json;
 use super::Egress;
 use crate::error::raise;
 use crate::fixture::{
-    BRANCH, ELASTIC, GITHUB, GRAFANA, GRAFANA_TOKEN, PUSHOVER_TOKEN, PUSHOVER_USER, RUN_ID, START,
-    Shown, TOKEN_LIFETIME, policy, shown,
+    BRANCH, ELASTIC, GITHUB, GRAFANA, GRAFANA_TOKEN, RUN_ID, START, Shown, TOKEN_LIFETIME, policy,
+    shown,
 };
 use crate::policy::Draft;
 use crate::sign_in::SignInChoice;
@@ -216,13 +216,7 @@ async fn should_print_no_secret_in_its_debug_after_a_mint() {
     let printed = format!("{egress:?} {prepared:?}");
 
     assert_eq!(mint.asked(), 1);
-    for secret in [
-        MINTED,
-        GRAFANA_TOKEN,
-        PUSHOVER_TOKEN,
-        PUSHOVER_USER,
-        "es_live_key",
-    ] {
+    for secret in [MINTED, GRAFANA_TOKEN, "es_live_key"] {
         assert!(!printed.contains(secret), "{secret} printed in {printed}");
     }
 }
