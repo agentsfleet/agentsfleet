@@ -75,6 +75,7 @@ async fn execute(
 ) -> afr_agent::RunOutput {
     engine
         .run(afr_agent::AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             run,

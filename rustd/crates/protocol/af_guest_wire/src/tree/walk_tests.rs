@@ -171,3 +171,50 @@ fn a_rewritten_file_and_a_repointed_link_are_changed() {
     assert_eq!(paths(&walked.roots), ["file", "link"]);
     assert_eq!(walked.changed_bytes, 5);
 }
+
+#[test]
+fn uploads_directory_is_excluded_from_full_and_followed_walks() {
+    let (root, dir) = workspace();
+    fs::create_dir_all(root.path().join(".agentsfleet/uploads/u1")).unwrap();
+    fs::write(
+        root.path().join(".agentsfleet/uploads/u1/shot.png"),
+        b"1234567890",
+    )
+    .unwrap();
+    fs::write(root.path().join("keep.txt"), b"ok").unwrap();
+
+    let walked = walk(&dir, None).unwrap();
+    assert!(
+        walked
+            .snapshot
+            .seen
+            .keys()
+            .all(|path| !path.to_str().unwrap().contains("uploads")),
+        "uploads must not enter snapshot: {:?}",
+        walked.snapshot.seen
+    );
+    assert_eq!(walked.changed_bytes, 2);
+
+    let mut before = walked.snapshot;
+    before.tick = (i64::MAX, 0);
+    fs::write(
+        root.path().join(".agentsfleet/uploads/u1/second.pdf"),
+        b"pdf-bytes",
+    )
+    .unwrap();
+    let mut touches = crate::tree::track::Touches::default();
+    touches.take(
+        1,
+        crate::tree::track::Tracked::Touched(vec![crate::tree::track::Touched {
+            path: Some(PathBuf::from(".agentsfleet/uploads/u1/second.pdf")),
+            inode: None,
+            bound: true,
+            held: false,
+        }]),
+    );
+    let followed = crate::tree::follow::follow(&dir, &before, &touches, identity::tick())
+        .unwrap()
+        .unwrap();
+    assert_eq!(followed.roots, Vec::<PathBuf>::new());
+    assert_eq!(followed.changed_bytes, 0);
+}

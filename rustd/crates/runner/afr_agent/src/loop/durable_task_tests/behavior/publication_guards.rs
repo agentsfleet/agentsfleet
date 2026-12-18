@@ -22,6 +22,7 @@ pub(super) async fn execute(
     };
     engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             run: &this_run,

@@ -313,3 +313,33 @@ fn the_scan_asks_once_per_file_how_its_name_is_saved() -> crate::Result<()> {
     assert_eq!(catalog.chunks.len(), 1, "equal bytes are one chunk");
     Ok(())
 }
+
+#[test]
+fn uploads_directory_is_excluded_from_checkpoint_inventory_and_chunks() -> crate::Result<()> {
+    let root = tempfile::tempdir()?;
+    fs::create_dir_all(root.path().join(".agentsfleet/uploads/u1"))?;
+    fs::write(
+        root.path().join(".agentsfleet/uploads/u1/report.pdf"),
+        vec![b'p'; 64 * 1024],
+    )?;
+    fs::write(root.path().join("kept.txt"), b"hello")?;
+    let catalog = Catalog::build(
+        Some(&Arc::new(Workspace::open(root.path())?)),
+        Zeroizing::new(Vec::new()),
+        Vec::new(),
+        &tokio_util::sync::CancellationToken::new(),
+    )?;
+    let paths: Vec<_> = catalog
+        .pages(None, af_wire::durable_task::CHECKPOINT_PAGE_BYTES)?
+        .into_iter()
+        .flat_map(|page| page.entries)
+        .map(|entry| entry.path().to_owned())
+        .collect();
+    assert!(
+        paths.iter().all(|p| !p.contains("uploads")),
+        "uploads must never enter checkpoint pages: {paths:?}"
+    );
+    assert_eq!(catalog.logical_bytes, 5);
+    assert_eq!(catalog.chunks.len(), 1);
+    Ok(())
+}

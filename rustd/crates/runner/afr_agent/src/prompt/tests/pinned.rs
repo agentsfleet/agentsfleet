@@ -32,7 +32,7 @@ fn prompted(window: &[MemoryDelta<'_>], shared: &[SharedMemory<'_>]) -> Prompt {
         publish: false,
         recall: None,
     };
-    Prompt::new(&payload(&[], unbounded()), &memory, false, true)
+    Prompt::new(&payload(&[], unbounded()), &memory, false)
 }
 
 /// A run whose load carried two pinned entries is told who it is, then both

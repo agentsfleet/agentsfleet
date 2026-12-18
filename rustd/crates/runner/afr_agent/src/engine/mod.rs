@@ -114,6 +114,31 @@ pub trait Checkpoint: Send + Sync + fmt::Debug {
     async fn push(&self, memory: Vec<MemoryDelta<'static>>) -> Result<()>;
 }
 
+/// How a turn's uploaded file fared during runner fetch, digest check, and sandbox placement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UploadPlacement {
+    /// Verified bytes were placed (or already existed at matching size) in the sandbox.
+    Placed,
+    /// Fetch, digest verification, or sandbox write failed; carries a bounded safe reason.
+    Unplaced {
+        /// Safe reason rendered in the model-visible not-placed line.
+        reason: String,
+    },
+}
+
+/// One upload prepared by the supervisor for an agent run (current or history turn).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreparedUpload {
+    /// Upload identifier matching [`af_wire::run::RunUpload::id`].
+    pub id: String,
+    /// Placement outcome inside the run's sandbox.
+    pub placement: UploadPlacement,
+    /// Verified plaintext bytes for a current-turn upload (retained even if sandbox
+    /// placement failed so listed media kinds still reach the model). `None` for
+    /// history turns or when fetch or digest verification failed.
+    pub verified_bytes: Option<bytes::Bytes>,
+}
+
 /// Everything one run is given.
 pub struct AgentRun<'run> {
     /// Optional live capture owner; absence cannot acknowledge a checkpoint.
@@ -126,6 +151,8 @@ pub struct AgentRun<'run> {
     pub prepared_durable_task: Option<&'run crate::PreparedDurableTask>,
     /// The run being run.
     pub run: &'run RunPayload<'run>,
+    /// Supervisor-prepared uploads (placement outcomes and verified current-turn bytes).
+    pub uploads: &'run [PreparedUpload],
     /// The fleet's memory, loaded before the run started, and where a
     /// recall past it asks.
     pub memory: Seed<'run>,

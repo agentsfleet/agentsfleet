@@ -83,8 +83,6 @@ mod steer;
 pub use self::answer::QuestionAnswer;
 
 pub use self::message::{MESSAGE, message_of};
-mod image;
-pub use self::image::{MessageImage, has_images, images_of};
 
 /// One uploaded file attached to a turn, as returned by turn and thread reads.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -177,6 +177,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/runner/afr_supervisor/src/run_loop/build.rs` | EDIT | Run upload fetch & placement during sandbox build (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/workspace.rs` | EDIT | Pass placed-upload outcomes from workspace preparation to the agent run (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/drive.rs` | EDIT | Pass placed uploads into `AgentRun { ... }` (§3) |
+| `rustd/crates/runner/afr_supervisor/src/run_loop/work.rs` | EDIT | Forward grouped `(memory, uploads)` tuple into `drive::run` (§3) |
 | `rustd/crates/runner/afr_supervisor/src/verbs/tests/decision/loop_boundary/mod.rs` | EDIT | Add `uploads` field to `AgentRun { ... }` literal (§3) |
 | `rustd/crates/runner/afr_agent/src/loop/message_images.rs` | DELETE | Retire inline `MessageImage` decoding & `MESSAGE_IMAGE_UNSUPPORTED` refusal (§3) |
 | `rustd/crates/runner/afr_agent/src/loop/uploads.rs` | CREATE | Build current-turn media parts (only for model `inputs` kinds; pictures through `message_image`), path lines, not-placed lines, and history path-only lines (§3) |
@@ -235,6 +236,18 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/protocol/af_guest_wire/src/tree/walk_tests.rs` | EDIT | Unit test proving `.agentsfleet/uploads` is omitted from guest workspace walks (§3) |
 | `rustd/crates/runner/afr_agent/Cargo.toml` | EDIT | Move `base64` from `[dependencies]` to `[dev-dependencies]` once `message_images.rs` is deleted (§3) |
 | `rustd/crates/runner/afr_agent/tests/providers/images.rs` | EDIT | Update inline-image provider test to use uploaded turn media delivery (§3) |
+| `rustd/crates/runner/afr_agent/src/lib.rs` | EDIT | Re-export `PreparedUpload` and `UploadPlacement` from `engine` (§3) |
+| `rustd/crates/runner/afr_agent/src/fixture/model.rs` | EDIT | Add `Script::with_inputs` helper for multi-kind upload loop tests (§3) |
+| `rustd/crates/runner/afr_agent/src/prompt/tests/pinned.rs` | EDIT | Drop removed `image_input` parameter from `Prompt::new` call (§3) |
+| `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_durable_tasks/unjudged.rs` | EDIT | Add `uploads: &[]` field to `AgentRun` literal (§3) |
+| `rustd/crates/e2e/af_e2e/tests/integration_e2e_packed_cas/mod.rs` | EDIT | Expose shared `s3_server`, `guest_engine`, and `seed` modules `pub(crate)` for `integration_message_files` (§3) |
+| `rustd/crates/e2e/af_e2e/tests/integration_e2e_packed_cas/s3_server.rs` | EDIT | Expose `S3Server` helpers `pub(crate)` for `integration_message_files` (§3) |
+| `rustd/crates/e2e/af_e2e/tests/integration_e2e_packed_cas/guest_engine.rs` | EDIT | Expose `EmptyGuestEngine` `pub(crate)` for `integration_message_files` (§3) |
+| `rustd/crates/e2e/af_e2e/tests/integration_e2e_packed_cas/seed.rs` | EDIT | Expose `seed_s3_custody` and `settle_initial_turn` `pub(crate)` for `integration_message_files` (§3) |
+| `rustd/crates/runner/afr_agent/src/loop/guidance_tests.rs` | EDIT | Drop removed `image_input` argument from `Prompt::new` calls (§3) |
+| `rustd/crates/runner/afr_supervisor/src/recovery/mod.rs` | EDIT | Re-export test `TransferTestServer` for `run_loop/uploads_tests.rs` (§3) |
+| `rustd/crates/runner/afr_supervisor/src/run_loop/tests/recovery/ownership/fixture.rs` | EDIT | Add `uploads` field to `Build` initializer (§3) |
+| `rustd/crates/runner/afr_supervisor/src/recovery/transfer_http/server.rs` | EDIT | Expose test `Server` fields and `start` `pub(crate)` for `run_loop/uploads_tests.rs` (§3) |
 | `docs/architecture/postgres_schemas.md` | EDIT | Document `fleet.uploads` table, composite foreign key, and delete trigger queuing `runner.checkpoint_purges` (§1) |
 | `docs/architecture/data_model.html` | EDIT | Add `fleet.uploads` table, composite foreign key, and index metadata (zero dead columns; `inputs` lives in `inference` `jsonb`) (§1) |
 | `docs/architecture/checkpoints.md` | EDIT | Document shared `[checkpoint.storage]` bucket, R2 SSE-S3 upload storage, purge queue reuse, and `.agentsfleet/uploads` exclusion (§1) |
@@ -323,17 +336,17 @@ Turn admission checks in its own transaction that every named upload is stored a
 
 Current-turn user messages carry text, one path line per file, and `Part::Media` for kinds in `Model::inputs()` (pictures pass through `message_image`; refused pictures stay paths; verified current-turn bytes still go as parts even if sandbox placement fails). Failed fetch/verify/place emits the not-placed line and logs `upload_unplaced` while the run continues. `history` turns emit path lines only (no media parts). Provider request refusal fails the run loudly. Runner picture refusal (`message_images.rs`) and `"This model cannot read images."` are deleted.
 
-- **Dimension 3.1** — Chat Completions fleet sees its picture → Test `a_chat_model_fleet_is_shown_the_picture_it_was_sent` (integration, `af_e2e`, booted daemon + real supervisor/agent + in-process guest + `s3_server.rs` + scripted model, no Kernel-based Virtual Machine (KVM) needed): Chat model listing image sent PNG → request holds picture part and path line. False pass rejected: path alone.
-- **Dimension 3.2** — unlisted kind is path line only → Test `a_pdf_the_model_does_not_list_is_named_by_its_path_alone` (unit): text+image inputs, 1 PDF → path line, no PDF part. False pass rejected: run refused.
-- **Dimension 3.3** — listed kind is part + path → Test `a_pdf_the_model_lists_is_sent_and_named` (unit): inputs with `pdf` → PDF part and path line. False pass rejected: part without path.
-- **Dimension 3.4** — present file not re-fetched → Test `a_file_already_in_the_sandbox_is_not_fetched_again` (unit): upload present at size → no download/write; guest walk and checkpoint save omit uploads folder. False pass rejected: fetched every run or billed to checkpoint spool.
-- **Dimension 3.5** — failed fetch does not fail run → Test `a_file_that_cannot_be_fetched_is_said_so_in_its_line_and_the_run_goes_on` (unit): link 403 and missing-link upload → not-placed lines, no parts, run finishes. False pass rejected: path claimed present.
-- **Dimension 3.6** — tampered bytes go nowhere → Test `a_fetched_file_that_fails_its_digest_is_neither_placed_nor_sent` (unit): flipped byte → no write, no part. False pass rejected: digest checked after write.
-- **Dimension 3.7** — full sandbox does not fail run → Test `a_file_the_sandbox_cannot_hold_is_said_so_and_the_run_goes_on` (unit): write fails for PNG on image model → not-placed line, picture part still sent, run continues. False pass rejected: failed run.
-- **Dimension 3.8** — earlier turn is path line only → Test `an_earlier_turns_file_is_named_by_its_path_and_sent_as_no_part` (unit): history PNG on image model → path line, no part. False pass rejected: history parts re-sent.
-- **Dimension 3.9** — fleet-scoped links only → Test `a_run_is_given_links_for_its_own_fleets_uploads_alone` (integration): turn naming another fleet's upload → no link issued. False pass rejected: workspace-wide lookup.
-- **Dimension 3.10** — link outlives slow restore → Test `an_upload_link_is_still_valid_after_a_restore_that_used_its_whole_budget` (unit, `afd_fleet/src/run/deliver/uploads.rs`): 15m window → T+75m; 90m window → T+150m. False pass rejected: fixed lifetime.
-- **Dimension 3.11** — refused provider request fails loudly → Test `a_provider_that_refuses_the_parts_ends_the_run_with_its_failure` (unit): provider `413` → run fails with that error. False pass rejected: silent retry without parts.
+- **Dimension 3.1** *(DONE)* — Chat Completions fleet sees its picture → Test `a_chat_model_fleet_is_shown_the_picture_it_was_sent` (integration, `af_e2e`, booted daemon + real supervisor/agent + in-process guest + `s3_server.rs` + scripted model, no Kernel-based Virtual Machine (KVM) needed): Chat model listing image sent PNG → request holds picture part and path line. False pass rejected: path alone.
+- **Dimension 3.2** *(DONE)* — unlisted kind is path line only → Test `a_pdf_the_model_does_not_list_is_named_by_its_path_alone` (unit): text+image inputs, 1 PDF → path line, no PDF part. False pass rejected: run refused.
+- **Dimension 3.3** *(DONE)* — listed kind is part + path → Test `a_pdf_the_model_lists_is_sent_and_named` (unit): inputs with `pdf` → PDF part and path line. False pass rejected: part without path.
+- **Dimension 3.4** *(DONE)* — present file not re-fetched → Test `a_file_already_in_the_sandbox_is_not_fetched_again` (unit): upload present at size → no download/write; guest walk and checkpoint save omit uploads folder. False pass rejected: fetched every run or billed to checkpoint spool.
+- **Dimension 3.5** *(DONE)* — failed fetch does not fail run → Test `a_file_that_cannot_be_fetched_is_said_so_in_its_line_and_the_run_goes_on` (unit): link 403 and missing-link upload → not-placed lines, no parts, run finishes. False pass rejected: path claimed present.
+- **Dimension 3.6** *(DONE)* — tampered bytes go nowhere → Test `a_fetched_file_that_fails_its_digest_is_neither_placed_nor_sent` (unit): flipped byte → no write, no part. False pass rejected: digest checked after write.
+- **Dimension 3.7** *(DONE)* — full sandbox does not fail run → Test `a_file_the_sandbox_cannot_hold_is_said_so_and_the_run_goes_on` (unit): write fails for PNG on image model → not-placed line, picture part still sent, run continues. False pass rejected: failed run.
+- **Dimension 3.8** *(DONE)* — earlier turn is path line only → Test `an_earlier_turns_file_is_named_by_its_path_and_sent_as_no_part` (unit): history PNG on image model → path line, no part. False pass rejected: history parts re-sent.
+- **Dimension 3.9** *(DONE)* — fleet-scoped links only → Test `a_run_is_given_links_for_its_own_fleets_uploads_alone` (integration): turn naming another fleet's upload → no link issued. False pass rejected: workspace-wide lookup.
+- **Dimension 3.10** *(DONE)* — link outlives slow restore → Test `an_upload_link_is_still_valid_after_a_restore_that_used_its_whole_budget` (unit, `afd_fleet/src/run/deliver/uploads.rs`): 15m window → T+75m; 90m window → T+150m. False pass rejected: fixed lifetime.
+- **Dimension 3.11** *(DONE)* — refused provider request fails loudly → Test `a_provider_that_refuses_the_parts_ends_the_run_with_its_failure` (unit): provider `413` → run fails with that error. False pass rejected: silent retry without parts.
 
 ## Interfaces
 

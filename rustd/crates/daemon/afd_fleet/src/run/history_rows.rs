@@ -99,8 +99,18 @@ pub(super) fn turn(row: FinishedTurn, calls: Vec<CallRow>) -> Option<Turn<'stati
         actor: Cow::Owned(row.actor),
         event_type,
         message: Cow::Owned(message_of(&row.request_json).into_owned()),
-        images: if event_type == Some(TurnKind::Chat) {
-            af_wire::turn::images_of(&row.request_json)
+        uploads: if event_type == Some(TurnKind::Chat) {
+            af_wire::turn::uploads_of(&row.request_json)
+                .into_iter()
+                .map(|id| af_wire::run::RunUpload {
+                    id,
+                    name: None,
+                    media_type: String::new(),
+                    size_bytes: 0,
+                    sha256: String::new(),
+                    url: None,
+                })
+                .collect()
         } else {
             Vec::new()
         },

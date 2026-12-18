@@ -56,6 +56,7 @@ mod segments;
 mod settle;
 mod subagent_workspace;
 mod turn_recovery;
+mod uploads;
 mod work;
 mod workspace;
 

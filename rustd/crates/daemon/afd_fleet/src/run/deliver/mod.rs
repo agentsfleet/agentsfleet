@@ -215,6 +215,7 @@ impl RunService {
 
 mod issue;
 mod queue_wait;
+mod uploads;
 mod window;
 
 /// The `runner_run_issued` line, with how long the event waited for a runner.

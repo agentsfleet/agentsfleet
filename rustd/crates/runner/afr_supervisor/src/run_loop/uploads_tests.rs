@@ -1,0 +1,296 @@
+#![expect(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    reason = "test module: a failed precondition should fail the test loudly"
+)]
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use af_guest_wire::error::{Result as GuestResult, file_calls_unsupported};
+use af_guest_wire::{DirEntry, EntryKind, FileContent, Listing};
+use af_wire::run::{RunPayload, RunUpload, Turn};
+use af_wire::turn::TurnKind;
+use afr_agent::UploadPlacement;
+use afr_guest_client::{GuestAgent, Process, ProcessId, Spawn};
+use axum::http::StatusCode;
+use bytes::Bytes;
+
+use super::{has_uploads, prepare_run_uploads};
+use crate::recovery::{TransferTestServer as Server, Transfers};
+
+#[derive(Debug, Default)]
+struct FakeGuest {
+    files: Mutex<BTreeMap<String, Bytes>>,
+    writes: AtomicUsize,
+    fail_writes: bool,
+}
+
+impl FakeGuest {
+    fn with_file(path: &str, bytes: &[u8]) -> Self {
+        let mut files = BTreeMap::new();
+        files.insert(path.to_owned(), Bytes::copy_from_slice(bytes));
+        Self {
+            files: Mutex::new(files),
+            writes: AtomicUsize::new(0),
+            fail_writes: false,
+        }
+    }
+
+    fn failing_writes() -> Self {
+        Self {
+            files: Mutex::new(BTreeMap::new()),
+            writes: AtomicUsize::new(0),
+            fail_writes: true,
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl GuestAgent for FakeGuest {
+    async fn spawn(&self, _spawn: &Spawn) -> GuestResult<Process> {
+        Err(file_calls_unsupported())
+    }
+
+    async fn write(&self, _process: ProcessId, _data: Bytes) -> GuestResult<()> {
+        Err(file_calls_unsupported())
+    }
+
+    async fn kill(&self, _process: ProcessId) -> GuestResult<()> {
+        Err(file_calls_unsupported())
+    }
+
+    async fn list_dir(&self, path: &str) -> GuestResult<Listing> {
+        let prefix = format!("{path}/");
+        let entries = self
+            .files
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|(k, v)| {
+                let name = k.strip_prefix(&prefix)?;
+                (!name.contains('/')).then(|| DirEntry {
+                    name: name.to_owned(),
+                    kind: EntryKind::File,
+                    size: v.len() as u64,
+                })
+            })
+            .collect();
+        Ok(Listing {
+            entries,
+            truncated: false,
+        })
+    }
+
+    async fn read_file(&self, path: &str, _max_bytes: u64) -> GuestResult<FileContent> {
+        let data = self
+            .files
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or_else(file_calls_unsupported)?;
+        Ok(FileContent {
+            data,
+            truncated: false,
+        })
+    }
+
+    async fn write_file(&self, path: &str, data: Bytes) -> GuestResult<()> {
+        self.writes.fetch_add(1, Ordering::SeqCst);
+        if self.fail_writes {
+            return Err(file_calls_unsupported());
+        }
+        self.files.lock().unwrap().insert(path.to_owned(), data);
+        Ok(())
+    }
+}
+
+fn bare_payload() -> RunPayload<'static> {
+    let raw = r#"{"run_id":"r1","fencing_token":1,"run_expires_at":"1970-01-01T00:00:00.000Z",
+        "event":{"turn_id":"t1","fleet_id":"f1","workspace_id":"w1","actor":"steer:u",
+        "event_type":"chat","request_json":"{\"message\":\"hi\"}","created_at":"1970-01-01T00:00:00.000Z"},
+        "policy":{"network_policy":{},"tools":[],"secrets_map":null,"mintable":[],"provider":"p",
+        "api_key":"k","inference_host":"h","base_url":null,"repository_binding":null,
+        "context":{"tool_window":1,"memory_checkpoint_every":1,"stage_chunk_threshold":0.5,"model":"m","context_cap_tokens":0}},
+        "name":"fleet","history":[],"resume_park":false,"resume_from_checkpoint":false,"inputs_waiting":false,
+        "owner":{"kind":"fleet","fleet_id":"f1"}}"#;
+    serde_json::from_str(raw).unwrap()
+}
+
+fn descriptor(id: &str, name: Option<&str>, bytes: &[u8], url: Option<String>) -> RunUpload {
+    RunUpload {
+        id: id.to_owned(),
+        name: name.map(str::to_owned),
+        media_type: "image/png".to_owned(),
+        size_bytes: bytes.len() as u64,
+        sha256: af_core::etag::sha256_hex(bytes),
+        url,
+    }
+}
+
+#[tokio::test]
+async fn a_file_already_in_the_sandbox_is_not_fetched_again() {
+    let data = b"already-present-bytes";
+    let guest = FakeGuest::with_file(".agentsfleet/uploads/u-present/shot.png", data);
+    let mut payload = bare_payload();
+    assert!(!has_uploads(&payload));
+    payload.history.push(Turn {
+        sequence: 1,
+        actor: Cow::Borrowed("steer:u"),
+        event_type: Some(TurnKind::Chat),
+        message: Cow::Borrowed("hi"),
+        uploads: vec![descriptor(
+            "u-present",
+            Some("shot.png"),
+            data,
+            Some("https://127.0.0.1:1/never-fetched".to_owned()),
+        )],
+        calls: Vec::new(),
+        answer: Cow::Borrowed("ok"),
+        task: None,
+    });
+    assert!(has_uploads(&payload));
+
+    let transfers = Transfers::new().unwrap();
+    let prepared = prepare_run_uploads("r1", &transfers, &payload, Some(&guest)).await;
+    assert_eq!(prepared.len(), 1);
+    assert_eq!(prepared[0].placement, UploadPlacement::Placed);
+    assert_eq!(prepared[0].verified_bytes, None);
+    assert_eq!(
+        guest.writes.load(Ordering::SeqCst),
+        0,
+        "must not rewrite present file"
+    );
+
+    // Current turn already placed also reads verified bytes locally without fetching.
+    payload.uploads = vec![descriptor(
+        "u-present",
+        Some("shot.png"),
+        data,
+        Some("https://127.0.0.1:1/never-fetched".to_owned()),
+    )];
+    let prepared = prepare_run_uploads("r1", &transfers, &payload, Some(&guest)).await;
+    assert_eq!(prepared[0].placement, UploadPlacement::Placed);
+    assert_eq!(prepared[0].verified_bytes.as_deref(), Some(data.as_slice()));
+    assert_eq!(guest.writes.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn a_fetched_file_that_fails_its_digest_is_neither_placed_nor_sent() {
+    let original = b"authentic-bytes";
+    let tampered = b"authentic-byteX";
+    let srv = Server::start(StatusCode::OK, tampered.to_vec(), false)
+        .await
+        .unwrap();
+    let guest = FakeGuest::default();
+    let mut payload = bare_payload();
+    payload.uploads = vec![descriptor(
+        "u-tampered",
+        Some("secret.png"),
+        original,
+        Some(srv.url.clone()),
+    )];
+
+    let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
+    srv.finish().await.unwrap();
+
+    assert_eq!(prepared.len(), 1);
+    assert_eq!(
+        prepared[0].placement,
+        UploadPlacement::Unplaced {
+            reason: "digest mismatch".to_owned()
+        }
+    );
+    assert_eq!(prepared[0].verified_bytes, None);
+    assert_eq!(
+        guest.writes.load(Ordering::SeqCst),
+        0,
+        "digest must be checked before write"
+    );
+}
+
+#[tokio::test]
+async fn a_file_the_sandbox_cannot_hold_retains_verified_current_bytes() {
+    let data = b"verified-png-bytes";
+    let srv = Server::start(StatusCode::OK, data.to_vec(), false)
+        .await
+        .unwrap();
+    let guest = FakeGuest::failing_writes();
+    let mut payload = bare_payload();
+    payload.uploads = vec![descriptor(
+        "u-cur",
+        Some("shot.png"),
+        data,
+        Some(srv.url.clone()),
+    )];
+    let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
+    srv.finish().await.unwrap();
+
+    assert_eq!(
+        prepared[0].placement,
+        UploadPlacement::Unplaced {
+            reason: "sandbox write failed".to_owned()
+        }
+    );
+    assert_eq!(prepared[0].verified_bytes.as_deref(), Some(data.as_slice()));
+
+    // Missing URL and sandbox-unavailable branches also stay non-fatal.
+    let srv2 = Server::start(StatusCode::OK, data.to_vec(), false)
+        .await
+        .unwrap();
+    let mut no_sandbox = bare_payload();
+    no_sandbox.uploads = vec![
+        descriptor("u-nosb", Some("a.png"), data, Some(srv2.url.clone())),
+        descriptor("u-nolink", Some("b.png"), data, None),
+    ];
+    let prepared2 = prepare_run_uploads("r1", &srv2.transfers, &no_sandbox, None).await;
+    srv2.finish().await.unwrap();
+    assert_eq!(
+        prepared2[0].placement,
+        UploadPlacement::Unplaced {
+            reason: "sandbox unavailable".to_owned()
+        }
+    );
+    assert_eq!(
+        prepared2[0].verified_bytes.as_deref(),
+        Some(data.as_slice())
+    );
+    assert_eq!(
+        prepared2[1].placement,
+        UploadPlacement::Unplaced {
+            reason: "download link unavailable".to_owned()
+        }
+    );
+    assert_eq!(prepared2[1].verified_bytes, None);
+}
+
+#[tokio::test]
+async fn a_valid_download_is_verified_and_placed_under_uploads_dir() {
+    let data = b"fresh-upload";
+    let srv = Server::start(StatusCode::OK, data.to_vec(), false)
+        .await
+        .unwrap();
+    let guest = FakeGuest::default();
+    let mut payload = bare_payload();
+    payload.uploads = vec![descriptor(
+        "u-fresh",
+        Some("../tricky/name.pdf"),
+        data,
+        Some(srv.url.clone()),
+    )];
+    let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
+    srv.finish().await.unwrap();
+
+    assert_eq!(prepared[0].placement, UploadPlacement::Placed);
+    assert_eq!(prepared[0].verified_bytes.as_deref(), Some(data.as_slice()));
+    let stored = guest.files.lock().unwrap();
+    assert_eq!(
+        stored
+            .get(".agentsfleet/uploads/u-fresh/.._tricky_name.pdf")
+            .map(Bytes::as_ref),
+        Some(data.as_slice())
+    );
+}

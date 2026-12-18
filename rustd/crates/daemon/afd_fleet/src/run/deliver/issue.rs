@@ -11,15 +11,13 @@ use af_wire::{
 };
 use jiff::Timestamp;
 
-use crate::{
-    Result,
-    run::{
-        AssignedRun, Billed, Issued, Target,
-        answer::{Context, payload},
-        envelope::Acquired,
-        history,
-        pull::{Assigned, CheckedFleetWork, RunService, Step, assignment_lost},
-    },
+use crate::Result;
+use crate::run::{
+    AssignedRun, Billed, Issued, Target,
+    answer::{Context, payload},
+    envelope::Acquired,
+    history,
+    pull::{Assigned, CheckedFleetWork, RunService, Step, assignment_lost},
 };
 
 /// The default task source could not be read; the run issues without one.
@@ -45,17 +43,18 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
+        let billed = Billed {
+            tenant_id: &checked.billed.tenant_id,
+            posture: checked.billed.posture.as_str(),
+            provider: &checked.billed.provider,
+            model: &checked.billed.model,
+        };
         let issued = match self
             .runs
             .issue_with_id(
                 runner,
                 &checked.acquired,
-                Billed {
-                    tenant_id: &checked.billed.tenant_id,
-                    posture: checked.billed.posture.as_str(),
-                    provider: &checked.billed.provider,
-                    model: &checked.billed.model,
-                },
+                billed,
                 checked.attempt_id.clone(),
                 now,
             )
@@ -70,12 +69,8 @@ impl RunService {
                 .await;
         }
         af_observability::producers::fleet::runner::run_taken(runner.as_str());
-        super::log_issued(
-            runner,
-            &issued.run_id,
-            &checked.acquired,
-            super::queue_wait::issued_at(now, began),
-        );
+        let issued_at = super::queue_wait::issued_at(now, began);
+        super::log_issued(runner, &issued.run_id, &checked.acquired, issued_at);
         Box::pin(self.render_assignment(runner, checked, prepared, issued, emit)).await
     }
 
@@ -129,9 +124,20 @@ impl RunService {
         } else {
             (None, None)
         };
-        let history = self
+        let mut history = self
             .assignment_history(checked, turn_resume.is_some(), after_sequence)
             .await;
+        let uploads = super::uploads::resolve_run_uploads(
+            self.runs.pool(),
+            self.turn_checkpoints.upload_storage(),
+            &checked.acquired.workspace_id,
+            &checked.acquired.fleet_id,
+            &checked.acquired.request_json,
+            checked.event_type,
+            &mut history,
+            self.runs.limits().turn_checkpoints.transfer_window,
+        )
+        .await;
         let memory = self.window_for(&checked.acquired).await;
         let task_source = self.task_source(checked, &issued).await;
         let subagent = crate::subagent::context_for_acquired(&checked.acquired);
@@ -162,33 +168,28 @@ impl RunService {
                 subagent,
                 share_overlays,
                 workspace_capabilities,
+                uploads,
             },
         ));
         Ok(Step::Go(Assigned(emit(body, metadata))))
     }
 
-    /// The fleet's unfinished tasks, which a person's message may steer: read
-    /// only for a judged run that holds no task, so any other run skips it.
+    /// Reads unfinished tasks for a judged non-task run.
     async fn unfinished_tasks(
         &self,
         checked: &CheckedFleetWork,
         issued: &Issued,
     ) -> Result<Vec<DurableTaskInputCandidate>> {
-        if issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged {
-            let mut connection = self.runs.pool().acquire().await?;
-            crate::durable_task::inputs::unfinished(
-                &mut connection,
-                &checked.acquired.fleet_id,
-                &checked.acquired.workspace_id,
-            )
-            .await
-        } else {
-            Ok(Vec::new())
+        if !(issued.decision.is_some() && issued.task.is_none() && checked.acquired.opened.judged) {
+            return Ok(Vec::new());
         }
+        let mut connection = self.runs.pool().acquire().await?;
+        let acq = &checked.acquired;
+        crate::durable_task::inputs::unfinished(&mut connection, &acq.fleet_id, &acq.workspace_id)
+            .await
     }
 
-    /// Default `task_source` for `task_start`; best-effort so a read failure
-    /// still lets the run issue without a default.
+    /// Best-effort default `task_source` for `task_start`.
     async fn task_source(&self, checked: &CheckedFleetWork, issued: &Issued) -> Option<TaskSource> {
         if issued.decision.is_none() || issued.task.is_some() {
             return None;
@@ -198,10 +199,11 @@ impl RunService {
             .await
             .unwrap_or_else(|failure| {
                 let Logged { error_code, reason } = failure.logged();
+                let fleet_id = acquired.fleet_id.as_str();
                 tracing::warn!(
                     event = EVENT_TASK_SOURCE_UNREAD,
                     error_code,
-                    fleet_id = acquired.fleet_id.as_str(),
+                    fleet_id,
                     reason,
                     "the run issues without a default task source; the read failed"
                 );
@@ -209,10 +211,7 @@ impl RunService {
             })
     }
 
-    /// The fleet chat's saved compaction summary and, when its identity matches
-    /// this run's model, window and fixed prompt, the turn sequence watermark
-    /// past which history must be read. Best-effort: a read failure returns
-    /// `(None, None)` so the run carries full history and falls back to RPC.
+    /// Best-effort saved chat compaction summary and sequence watermark.
     async fn load_chat_compaction(
         &self,
         checked: &CheckedFleetWork,
@@ -236,29 +235,26 @@ impl RunService {
                     .is_some_and(|identity| saved.belongs_to(&identity))
             })
             .and_then(|saved| i64::try_from(saved.covered_through).ok());
-        let resource_version = checkpoint.as_ref().map_or(0, |saved| saved.generation);
-        let document = checkpoint
-            .as_ref()
-            .and_then(|saved| serde_json::to_value(saved).ok());
         let response = af_wire::context::ContextLoadResponse {
             scope,
-            resource_version,
-            checkpoint: document,
+            resource_version: checkpoint.as_ref().map_or(0, |s| s.generation),
+            checkpoint: checkpoint
+                .as_ref()
+                .and_then(|s| serde_json::to_value(s).ok()),
         };
         (Some(response), after_sequence)
     }
 
-    /// The task source of the turn that opened `acquired`'s chain, if it has one.
     async fn origin_task_source(&self, acquired: &Acquired) -> Result<Option<TaskSource>> {
-        let mut connection = self.runs.pool().acquire().await?;
-        Ok(crate::run::origin::load(
-            &mut connection,
+        let mut conn = self.runs.pool().acquire().await?;
+        let origin = crate::run::origin::load(
+            &mut conn,
             &acquired.turn_id,
             &acquired.fleet_id,
             &acquired.workspace_id,
         )
-        .await?
-        .and_then(|origin| origin.task_source()))
+        .await?;
+        Ok(origin.and_then(|o| o.task_source()))
     }
 }
 
@@ -318,9 +314,6 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
     }
 }
 
-/// The task tools need a judge: a run that carries no decision profile — its
-/// host is not task-capable, or the profile went between the assignment and
-/// the issue — is offered none.
 fn withhold_task_tools(tools: &mut Vec<std::borrow::Cow<'_, str>>, judged: bool) {
     if !judged {
         tools.retain(|tool| !crate::policy::catalog::TASK_TOOLS.contains(&tool.as_ref()));
@@ -329,31 +322,25 @@ fn withhold_task_tools(tools: &mut Vec<std::borrow::Cow<'_, str>>, judged: bool)
 
 #[cfg(test)]
 mod tests {
+    use super::withhold_task_tools;
     use crate::policy::catalog::{TASK_TOOLS, offered};
 
-    use super::withhold_task_tools;
-
-    fn task_tools(tools: &[std::borrow::Cow<'_, str>]) -> usize {
-        tools
-            .iter()
-            .filter(|tool| TASK_TOOLS.contains(&tool.as_ref()))
-            .count()
-    }
-
-    // Withhold task tools when no judge profile is present.
     #[test]
     fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
-        let mut incapable = offered(false);
-        let mut unprofiled = offered(true);
-        let mut judged = offered(true);
-
+        let count = |tools: &[std::borrow::Cow<'_, str>]| {
+            tools
+                .iter()
+                .filter(|t| TASK_TOOLS.contains(&t.as_ref()))
+                .count()
+        };
+        let (mut incapable, mut unprofiled, mut judged) =
+            (offered(false), offered(true), offered(true));
         withhold_task_tools(&mut incapable, false);
         withhold_task_tools(&mut unprofiled, false);
         withhold_task_tools(&mut judged, true);
-
-        assert_eq!(task_tools(&incapable), 0);
-        assert_eq!(task_tools(&unprofiled), 0);
-        assert_eq!(task_tools(&judged), TASK_TOOLS.len());
+        assert_eq!(count(&incapable), 0);
+        assert_eq!(count(&unprofiled), 0);
+        assert_eq!(count(&judged), TASK_TOOLS.len());
         assert_eq!(unprofiled.len(), incapable.len(), "only the task tools go");
     }
 }

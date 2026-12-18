@@ -168,13 +168,24 @@ impl Run<'_> {
                         .into();
                 }
             };
+            let prepared_uploads = if super::uploads::has_uploads(self.payload) {
+                super::uploads::prepare_run_uploads(
+                    self.ids.run.as_str(),
+                    &self.lessee.recovery.transfers,
+                    self.payload,
+                    None,
+                )
+                .await
+            } else {
+                Vec::new()
+            };
             let (capture, owner) = super::recovery_boundary::BoundaryOwner::new(
                 self,
                 super::recovery_boundary::Workspace::ApiOnly,
             );
             owner
                 .beside(self.drive(
-                    seed,
+                    (seed, &prepared_uploads),
                     (&none, false),
                     sink,
                     prepared,

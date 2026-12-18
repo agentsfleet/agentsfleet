@@ -27,8 +27,20 @@ impl Catalog {
                 return Err(error::config("checkpoint inventory cancelled"));
             }
             match change? {
-                Change::Entry(entry) => self.add_entry(entry, build_cache)?,
-                Change::Chunk { key, bytes } => self.ingest_chunk(key, bytes).await?,
+                Change::Entry(entry) => {
+                    if af_guest_wire::uploads::is_uploads_relative_path(entry.path()) {
+                        self.close_file()?;
+                        continue;
+                    }
+                    self.add_entry(entry, build_cache)?;
+                }
+                Change::Chunk { key, bytes } => {
+                    let ChunkKey::File { path, .. } = &key;
+                    if af_guest_wire::uploads::is_uploads_relative_path(path) {
+                        continue;
+                    }
+                    self.ingest_chunk(key, bytes).await?;
+                }
             }
         }
         self.close_file()?;
