@@ -117,7 +117,9 @@ Check `kind` to identify the credential. The API returns `custom_endpoint` for `
 
 ### Routing from saved settings
 
-If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect`, `max_output_tokens`, and an optional `inputs` list drawn from `text`, `image`, `pdf`, `audio`, and `video`. An omitted `inputs` list defaults to `text` and `image`. Every explicit list must include `text` with no duplicate kinds. The provider and model names identify the row without choosing its endpoint or request format.
+If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect`, `max_output_tokens`, and an optional `inputs` list. The provider and model names identify the row without choosing its endpoint or request format.
+
+The `inputs` list draws from `text`, `image`, `pdf`, `audio`, and `video`. An omitted `inputs` list defaults to `text` and `image`. Every explicit list must include `text` with no duplicate kinds.
 
 Administrators can see entries with missing settings, but fleets cannot use them. `af_providers::settings::Configured` validates the settings and builds a `guffbolt_ai::wire::Route`.
 
@@ -135,7 +137,9 @@ Signed-in accounts can read the catalogue with `GET /v1/models`. Pass `next_curs
 
 A catalogue entry can be missing from the fleet's model picker. The picker lists only eligible owner entries and the enabled platform default.
 
-Review the curated entries in `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`. A Bun validator checks each identity, source, exact decimal rate, date range, context evidence, and any stated `inputs` proof. Entries declare `inference.inputs` only when the model differs from `text` and `image`, paired with a top-level `inputs_source_url` on the provider's official host; the seeder drops `inputs_source_url` before writing to Postgres. A zero rate needs an end date.
+Review the curated entries in `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`. A Bun validator checks each identity, source, exact decimal rate, date range, context evidence, and stated `inputs` proof. A zero rate needs an end date.
+
+Entries declare `inference.inputs` only when the model differs from `text` and `image`. Each stated list pairs with a top-level `inputs_source_url` on the provider's official host. The seeder drops `inputs_source_url` before writing to Postgres.
 
 Follow the [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md) to review the changes and apply them in one transaction. Record the source and time for each context window using the provider's models API or OpenRouter's public listing.
 

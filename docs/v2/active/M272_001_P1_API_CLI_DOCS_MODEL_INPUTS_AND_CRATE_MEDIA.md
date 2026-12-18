@@ -337,8 +337,8 @@ Three extension points no workspace crate uses are deleted whole: the `EventWait
 
 `rustd/guffbolt-ai/README.md`, `rustd/guffbolt/README.md`, and `rustd/guffbolt/GUIDE.md` are rewritten for a reader building a harness. The order is: connect a model, send text and a file, add a tool, run the loop, observe it. Every `rust` block in the three documents compiles and runs as a doctest, and `rustd/guffbolt/README.md` joins the doctest list in `rustd/guffbolt/src/lib.rs`.
 
-- **Dimension 4.1** — the documents compile → Test `ReadmeDoctests` (unit, doctest lane): every `rust` block of the three documents → compiles and runs. False pass rejected: blocks marked `ignore`.
-- **Dimension 4.2** — the documents name nothing removed → Test `the_documents_name_nothing_that_was_removed` (unit): the three documents → none of the removed names, while the same check finds a removed name inserted into a test copy. False pass rejected: a search that matches nothing anywhere.
+- **Dimension 4.1** — DONE — the documents compile → Test `ReadmeDoctests` (unit, doctest lane): every `rust` block of the three documents → compiles and runs. False pass rejected: blocks marked `ignore`.
+- **Dimension 4.2** — DONE — the documents name nothing removed → Test `the_documents_name_nothing_that_was_removed` (unit): the three documents → none of the removed names, while the same check finds a removed name inserted into a test copy. False pass rejected: a search that matches nothing anywhere.
 
 ## Interfaces
 

@@ -115,8 +115,11 @@ pub use guffbolt_ai::{
     TextKind, ToolSpec, Usage,
 };
 
-/// The guide's examples run as doctests in the unit lane. The guide covers
-/// the `tools` feature, so the lane builds the examples with all features.
+/// The README and guide examples run as doctests in the unit lane. Both
+/// documents cover the `tools` feature, so the lane builds them with all
+/// features enabled.
 #[cfg(all(doctest, feature = "tools"))]
+#[doc = include_str!("../README.md")]
+#[doc = ""]
 #[doc = include_str!("../GUIDE.md")]
 pub struct ReadmeDoctests;
