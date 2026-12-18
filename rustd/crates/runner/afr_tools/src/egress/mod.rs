@@ -1,27 +1,28 @@
 //! The run's egress guard as `guffbolt`'s outbound hook: every request a
 //! generic tool drafts is admitted, sent and masked here.
 //!
-//! `http_request`, `web_fetch` and the Pushover notifier behind `notify`
-//! differ only in the request they draft and how they word the answer;
-//! admission, the transport, the mask and the refusal's code and log line are
-//! the guard's, so they live here once, and an MCP connection is admitted by
-//! the same policy.
+//! `http_request`, `web_fetch` and the notifier differ only in the request
+//! they draft and how they word the answer; admission, the transport, the mask
+//! and the refusal's code and log line are the guard's, so they live here once,
+//! and an MCP connection is admitted by the same policy.
 
 use std::borrow::Cow;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use af_egress::redirect::{Chain, Stop};
-use af_egress::{Draft, Error, Inbound, Placement, Refusal, Transport};
+use af_egress::{Draft, Error, Inbound, Refusal, SignInChoice, Transport};
 use guffbolt::tools::code;
 use guffbolt::tools::outbound::{
-    Admitted, Outbound, OutboundFuture, Placement as Placing, Redirects, Refused, Request, Response,
+    Admitted, Outbound, OutboundFuture, Redirects, Refused, Request, Response,
+    SignInChoice as OutboundSignInChoice,
 };
 
 use crate::run::Run;
 use crate::runtime::ToolErrorCode;
 
 mod browser;
+mod mcp;
 mod web;
 
 pub use self::browser::{BrowserHost, check_browser_request};
@@ -49,7 +50,7 @@ impl From<Refusal> for ToolErrorCode {
             Refusal::MethodNotAllowed => Self::MethodNotAllowed,
             Refusal::HostNotAllowed => Self::HostNotAllowed,
             Refusal::EgressDenied => Self::EgressDenied,
-            Refusal::PlacementNotAllowed => Self::CredentialPlacementNotAllowed,
+            Refusal::SignInConflict => Self::CredentialHeaderConflict,
             Refusal::CredentialHostNotAllowed => Self::CredentialHostNotAllowed,
             Refusal::SecretNotFound => Self::SecretNotFound,
             Refusal::CredentialMintRefused => Self::CredentialMintRefused,
@@ -89,9 +90,9 @@ impl Outbound for Egressed<'_, '_> {
                 url: request.url,
                 headers: request.headers,
                 body: request.body,
-                placement: match request.placement {
-                    Placing::Authorization => Placement::Authorization,
-                    Placing::Nowhere => Placement::Nowhere,
+                sign_in: match request.sign_in {
+                    OutboundSignInChoice::Automatic => SignInChoice::Automatic,
+                    OutboundSignInChoice::Never => SignInChoice::Never,
                 },
             };
             let inbound = match redirects {
@@ -130,91 +131,17 @@ impl Outbound for Egressed<'_, '_> {
                 url: url.to_owned(),
                 headers: Vec::new(),
                 body: None,
-                placement: Placement::Nowhere,
+                sign_in: SignInChoice::Never,
             };
             let prepared = self.run.egress.lock().await.prepare(draft).await;
             let outbound = prepared.map_err(|failure| refused(tool, self.run.run_id, &failure))?;
             let admitted_url = outbound.url().to_string();
-            let headers = resolve_mcp_headers(tool, self.run, url, &admitted_url).await?;
+            let headers = mcp::resolve_mcp_headers(tool, self.run, url, &admitted_url).await?;
             Ok(Admitted {
                 url: admitted_url,
                 headers,
             })
         })
-    }
-}
-
-/// Resolves authentication headers for a configured workspace MCP server.
-async fn resolve_mcp_headers(
-    tool: &str,
-    run: &Run<'_>,
-    requested_url: &str,
-    admitted_url: &str,
-) -> Result<Vec<(String, String)>, Refused> {
-    let Some(server) = run
-        .mcp_servers
-        .iter()
-        .find(|s| s.endpoint_url == requested_url || s.endpoint_url == admitted_url)
-    else {
-        return Ok(Vec::new());
-    };
-    let auth_kind = server.auth_kind.as_ref();
-    if auth_kind == "none" {
-        return Ok(Vec::new());
-    }
-    let Some(secret_name) = server.secret_name.as_deref() else {
-        return Err(refused(
-            tool,
-            run.run_id,
-            &Error::secret_not_found(server.slug.as_ref(), "token"),
-        ));
-    };
-    let token = {
-        let egress = run.egress.lock().await;
-        let statics = egress.statics();
-        let missing = || {
-            refused(
-                tool,
-                run.run_id,
-                &Error::secret_not_found(secret_name, "token"),
-            )
-        };
-        if statics.field(secret_name, "provider").is_some() {
-            return Err(missing());
-        }
-        let token = ["token", "access_token", "api_key", "key", "value", "bearer"]
-            .into_iter()
-            .find_map(|field| {
-                statics
-                    .field(secret_name, field)
-                    .filter(|value| !value.is_empty())
-            })
-            .or_else(|| {
-                let fields = statics.field_names(secret_name)?;
-                let mut values = fields
-                    .into_iter()
-                    .filter(|field| {
-                        !field.eq_ignore_ascii_case("host")
-                            && !field.eq_ignore_ascii_case("refresh_token")
-                    })
-                    .filter_map(|field| {
-                        statics.field(secret_name, field).filter(|s| !s.is_empty())
-                    });
-                let only = values.next()?;
-                values.next().is_none().then_some(only)
-            });
-        token.map(str::to_owned).ok_or_else(missing)?
-    };
-    match auth_kind {
-        "bearer_secret" => Ok(vec![(
-            "authorization".to_owned(),
-            format!("Bearer {token}"),
-        )]),
-        "header_secret" => {
-            let header_name = server.auth_header.as_deref().unwrap_or("x-api-key");
-            Ok(vec![(header_name.to_owned(), token)])
-        }
-        _other => Ok(Vec::new()),
     }
 }
 
@@ -231,7 +158,7 @@ fn response(inbound: Inbound) -> Response {
 }
 
 /// `draft`, admitted by the run's guard and sent through `transport`, its
-/// answer masked for every token the run minted.
+/// answer masked for every declared and minted secret.
 async fn send(
     tool: &str,
     transport: &dyn Transport,
@@ -283,7 +210,7 @@ async fn get_chain(
     run: &Run<'_>,
     draft: Draft,
 ) -> Result<(Inbound, Option<String>), Refused> {
-    let placement = draft.placement;
+    let initial_sign_in = draft.sign_in;
     let headers = draft.headers.clone();
     let mut outbound = run
         .egress
@@ -292,7 +219,7 @@ async fn get_chain(
         .prepare(draft)
         .await
         .map_err(|failure| refused(tool, run.run_id, &failure))?;
-    let mut chain = Chain::new(outbound.url(), headers, transport.limits());
+    let mut chain = Chain::new(outbound.url(), headers, initial_sign_in, transport.limits());
     loop {
         let mut inbound = transport
             .send(outbound.for_redirect_read())
@@ -301,14 +228,14 @@ async fn get_chain(
         let next = chain
             .next(&mut inbound)
             .map_err(|reason| stopped(reason, &chain, &inbound))?;
-        let Some(mut draft) = next else {
+        let Some(draft) = next else {
             mask_response(run, &mut inbound).await;
             chain.finish();
             let final_origin = chain.started().then(|| chain.origin());
             return Ok((inbound, final_origin));
         };
-        draft.placement = placement;
-        // Every target is re-admitted; a network wait never holds this run guard.
+        // `Chain::next` owns `draft.sign_in` (cross-origin switches permanently
+        // to `SignInChoice::Never` and must never be overwritten here).
         outbound = run
             .egress
             .lock()
@@ -369,7 +296,7 @@ async fn mask_response(run: &Run<'_>, inbound: &mut Inbound) {
     }
 }
 
-/// `text` with every token the run minted masked; `text` itself when none
+/// `text` with every declared and minted secret masked; `text` itself when none
 /// is in it.
 pub(crate) async fn masked(run: &Run<'_>, text: String) -> String {
     let mask = run.egress.lock().await.mask(&text);
@@ -381,8 +308,7 @@ pub(crate) async fn masked(run: &Run<'_>, text: String) -> String {
 }
 
 /// A refusal as the model reads it, its code first and its sentence after,
-/// logged as `tool_refused` under run `run_id`. A client that was never
-/// built sends nothing, so it reads as a request that got no answer.
+/// logged as `tool_refused` under run `run_id`.
 pub(crate) fn refused(tool: &str, run_id: &str, failure: &Error) -> Refused {
     let code = log_refusal(tool, run_id, failure);
     Refused::new(code.into(), failure.detail())

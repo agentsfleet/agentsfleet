@@ -94,8 +94,7 @@ describe("EditSecretDialog dismiss guard", () => {
         onOpenChange,
       }),
     );
-    fireEvent.change(screen.getByLabelText("Field 1 name"), {target: {value: "api_key"}});
-    fireEvent.change(screen.getByLabelText("Field 1 value"), {target: {value: "replacement-test-value"}});
+    fireEvent.change(screen.getByLabelText("Token"), {target: {value: "replacement-test-value"}});
     fireEvent.click(screen.getByRole("button", {name: "Replace value"}));
     await waitFor(() => {
       expect(document.querySelector('button[aria-busy="true"]')).not.toBeNull();
@@ -151,7 +150,7 @@ describe("AddSecretDialog", () => {
   it("explains one-time storage before the first value is entered", async () => {
     await renderDialog();
     await userEvent.setup().click(screen.getByRole("button", {name: "Add secret"}));
-    expect(await screen.findByLabelText("Value")).toHaveProperty("type", "password");
+    expect(await screen.findByLabelText("Token")).toHaveProperty("type", "password");
     expect(screen.getAllByText("Secret values are hidden after saving. You can replace them later.")).toHaveLength(1);
   });
 
@@ -163,7 +162,7 @@ describe("AddSecretDialog", () => {
     await user.click(screen.getByRole("button", { name: "Add secret" }));
     await waitFor(() => expect(screen.getByLabelText(/^name$/i)).toBeTruthy());
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Value"), "sk-test");
+    await user.type(screen.getByLabelText("Token"), "sk-test");
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add secret" }));
     expect(screen.getByRole("button", {name: "Close"})).toHaveProperty("disabled", true);
     await user.keyboard("{Escape}");
@@ -202,18 +201,18 @@ describe("AddSecretForm component", () => {
       "../app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretForm"
     );
     render(React.createElement(AddSecretForm, { workspaceId: "ws_1" } as never));
-    await userEvent.setup().click(screen.getByRole("button", {name: "Use named fields"}));
+    await userEvent.setup().click(screen.getByRole("radio", {name: "Custom headers"}));
   }
 
   const ADD_SECRET = { name: /^add secret$/i } as const;
-  const ADD_FIELD = { name: "Add field" } as const;
+  const ADD_HEADER = { name: "Add header" } as const;
 
-  it("renders secret name, one field row, add-field, and submit", async () => {
+  it("renders secret name, one header row, add-header, and submit", async () => {
     await renderForm();
     expect(screen.getByLabelText(/^name$/i)).toBeTruthy();
-    expect(screen.getByLabelText("Field 1 name")).toBeTruthy();
-    expect(screen.getByLabelText("Field 1 value")).toBeTruthy();
-    expect(screen.getByRole("button", ADD_FIELD)).toBeTruthy();
+    expect(screen.getByLabelText("Header 1 name")).toBeTruthy();
+    expect(screen.getByLabelText("Header 1 value")).toBeTruthy();
+    expect(screen.getByRole("button", ADD_HEADER)).toBeTruthy();
     expect(screen.getByRole("button", ADD_SECRET)).toBeTruthy();
   });
 
@@ -223,21 +222,21 @@ describe("AddSecretForm component", () => {
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() => {
       expect(screen.getByText(/Secret name is required/i)).toBeTruthy();
-      expect(screen.getByText(/Field name is required/i)).toBeTruthy();
+      expect(screen.getByText(/Header name is required/i)).toBeTruthy();
       expect(screen.getByText(/Value is required/i)).toBeTruthy();
     });
     expect(createSecretActionMock).not.toHaveBeenCalled();
   });
 
-  it("rejects an invalid (non-identifier) field name", async () => {
+  it("rejects an invalid HTTP header name", async () => {
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Field 1 name"), "bad name");
-    await user.type(screen.getByLabelText("Field 1 value"), "v");
+    await user.type(screen.getByLabelText("Header 1 name"), "bad name");
+    await user.type(screen.getByLabelText("Header 1 value"), "v");
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() =>
-      expect(screen.getByText(/Letters, numbers, and underscores only/i)).toBeTruthy(),
+      expect(screen.getByText(/Invalid HTTP header name/i)).toBeTruthy(),
     );
     expect(createSecretActionMock).not.toHaveBeenCalled();
   });
@@ -246,55 +245,57 @@ describe("AddSecretForm component", () => {
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "has space");
-    await user.type(screen.getByLabelText("Field 1 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 1 value"), "v");
+    await user.type(screen.getByLabelText("Header 1 name"), "X-Api-Key");
+    await user.type(screen.getByLabelText("Header 1 value"), "v");
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() =>
-      expect(screen.getByText(/Letters, numbers, dashes, and underscores only/i)).toBeTruthy(),
+      expect(screen.getByText(/Lowercase letters, numbers, and dashes only/i)).toBeTruthy(),
     );
     expect(createSecretActionMock).not.toHaveBeenCalled();
   });
 
-  it("adds and removes field rows (remove disabled at one row)", async () => {
+  it("adds and removes header rows (remove disabled at one row)", async () => {
     const user = userEvent.setup();
     await renderForm();
-    expect((screen.getByLabelText("Remove field 1") as HTMLButtonElement).disabled).toBe(true);
-    await user.click(screen.getByRole("button", ADD_FIELD));
-    expect(screen.getByLabelText("Field 2 name")).toBeTruthy();
-    expect((screen.getByLabelText("Remove field 1") as HTMLButtonElement).disabled).toBe(false);
-    await user.click(screen.getByLabelText("Remove field 2"));
-    await waitFor(() => expect(screen.queryByLabelText("Field 2 name")).toBeNull());
+    expect((screen.getByLabelText("Remove header 1") as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("button", ADD_HEADER));
+    expect(screen.getByLabelText("Header 2 name")).toBeTruthy();
+    expect((screen.getByLabelText("Remove header 1") as HTMLButtonElement).disabled).toBe(false);
+    await user.click(screen.getByLabelText("Remove header 2"));
+    await waitFor(() => expect(screen.queryByLabelText("Header 2 name")).toBeNull());
   });
 
-  it("rejects duplicate field names", async () => {
+  it("rejects duplicate header names", async () => {
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Field 1 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 1 value"), "a");
-    await user.click(screen.getByRole("button", ADD_FIELD));
-    await user.type(screen.getByLabelText("Field 2 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 2 value"), "b");
+    await user.type(screen.getByLabelText("Header 1 name"), "X-Api-Key");
+    await user.type(screen.getByLabelText("Header 1 value"), "a");
+    await user.click(screen.getByRole("button", ADD_HEADER));
+    await user.type(screen.getByLabelText("Header 2 name"), "x-api-key");
+    await user.type(screen.getByLabelText("Header 2 value"), "b");
     await user.click(screen.getByRole("button", ADD_SECRET));
-    await waitFor(() => expect(screen.getByText(/Duplicate field name/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText(/Duplicate header name/i)).toBeTruthy());
     expect(createSecretActionMock).not.toHaveBeenCalled();
   });
 
-  it("happy path: assembles the JSON object, calls the action, refreshes; no secret in analytics", async () => {
+  it("happy path: assembles the headers sign-in object, calls the action, refreshes; no secret in analytics", async () => {
     createSecretActionMock.mockResolvedValue({ ok: true, data: { name: "stripe" } });
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Field 1 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 1 value"), "sk-test");
-    await user.click(screen.getByRole("button", ADD_FIELD));
-    await user.type(screen.getByLabelText("Field 2 name"), "webhook");
-    await user.type(screen.getByLabelText("Field 2 value"), "whsec");
+    await user.type(screen.getByLabelText("Sends to"), "api.stripe.com");
+    await user.type(screen.getByLabelText("Header 1 name"), "X-Api-Key");
+    await user.type(screen.getByLabelText("Header 1 value"), "sk-test");
+    await user.click(screen.getByRole("button", ADD_HEADER));
+    await user.type(screen.getByLabelText("Header 2 name"), "X-Tenant");
+    await user.type(screen.getByLabelText("Header 2 value"), "whsec");
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() =>
       expect(createSecretActionMock).toHaveBeenCalledWith("ws_1", {
         name: "stripe",
-        data: { api_key: "sk-test", webhook: "whsec" },
+        kind: "custom_secret",
+        data: { headers: { "X-Api-Key": "sk-test", "X-Tenant": "whsec" }, host: "api.stripe.com" },
       }),
     );
     await waitFor(() => expect(routerRefresh).toHaveBeenCalled());
@@ -310,8 +311,8 @@ describe("AddSecretForm component", () => {
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Field 1 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 1 value"), "v");
+    await user.type(screen.getByLabelText("Header 1 name"), "X-Api-Key");
+    await user.type(screen.getByLabelText("Header 1 value"), "v");
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() => expect(screen.getByText(/data too large/i)).toBeTruthy());
     expect(captureProductEventMock).not.toHaveBeenCalled();
@@ -322,8 +323,8 @@ describe("AddSecretForm component", () => {
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Field 1 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 1 value"), "v");
+    await user.type(screen.getByLabelText("Header 1 name"), "X-Api-Key");
+    await user.type(screen.getByLabelText("Header 1 value"), "v");
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() => expect(screen.getByText(/Couldn't store the secret/i)).toBeTruthy());
   });
@@ -333,8 +334,8 @@ describe("AddSecretForm component", () => {
     const user = userEvent.setup();
     await renderForm();
     await user.type(screen.getByLabelText(/^name$/i), "stripe");
-    await user.type(screen.getByLabelText("Field 1 name"), "api_key");
-    await user.type(screen.getByLabelText("Field 1 value"), "v");
+    await user.type(screen.getByLabelText("Header 1 name"), "X-Api-Key");
+    await user.type(screen.getByLabelText("Header 1 value"), "v");
     await user.click(screen.getByRole("button", ADD_SECRET));
     await waitFor(() => expect(screen.getByText(/Not authenticated/i)).toBeTruthy());
   });

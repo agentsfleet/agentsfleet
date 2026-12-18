@@ -63,7 +63,14 @@ impl RunService {
         declared.omit_hosts_claimed_by_connections(&mcp_secret_names);
         let approved =
             approved.with_workspace_defaults(&revoked, &declared, self.broker.connectors());
-        let capabilities = build_workspace_capabilities(&declared, &enabled_mcp);
+        let capabilities = build_workspace_capabilities(
+            &declared,
+            &enabled_mcp,
+            Network {
+                http_egress: checked.installed.http_egress,
+                package_domains: checked.installed.package_domains,
+            },
+        );
         let binding = approved
             .repository_binding_with(self.broker.connectors())
             .ok()

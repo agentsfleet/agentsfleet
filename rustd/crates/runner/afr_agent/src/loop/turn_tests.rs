@@ -219,8 +219,7 @@ async fn a_credential_minted_during_a_run_is_logged_under_the_runs_run() {
         vec![call(
             "a",
             HTTP_REQUEST.name(),
-            serde_json::json!({"url": "https://api.github.com/repos/acme/widgets/pulls",
-                "headers": {"Authorization": "Bearer ${secrets.github.token}"}}),
+            serde_json::json!({"url": "https://api.github.com/repos/acme/widgets/pulls"}),
         )],
         vec![say("done")],
     ]);

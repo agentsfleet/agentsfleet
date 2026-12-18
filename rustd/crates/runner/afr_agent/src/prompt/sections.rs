@@ -71,20 +71,31 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, image_input: bo
     block
 }
 
-/// Renders connected apps, deduplicated MCP servers, and vault secret names (never values).
+/// Renders reachable signed-in hosts (display name + canonical host) and
+/// deduplicated MCP servers — never secret values.
 pub(super) fn integrations_block(
     capabilities: Option<&WorkspaceCapabilities<'_>>,
     mcp_servers: &[McpServerPolicy<'_>],
 ) -> Option<String> {
     let mut lines = Vec::new();
     if let Some(caps) = capabilities {
-        if !caps.connected_integrations.is_empty() {
-            let names: Vec<&str> = caps
-                .connected_integrations
-                .iter()
-                .map(AsRef::as_ref)
+        let mut entries: Vec<(&str, &str)> = caps
+            .sign_ins
+            .iter()
+            .flat_map(|sign_in| {
+                sign_in
+                    .hosts
+                    .iter()
+                    .map(move |host| (host.as_ref(), sign_in.name.as_ref()))
+            })
+            .collect();
+        entries.sort_unstable();
+        if !entries.is_empty() {
+            let formatted: Vec<String> = entries
+                .into_iter()
+                .map(|(host, name)| format!("{host} ({name})"))
                 .collect();
-            lines.push(format!("Connected apps: {}", names.join(", ")));
+            lines.push(format!("Signed in to: {}", formatted.join(", ")));
         }
         if !caps.mcp_servers.is_empty() {
             let servers: Vec<String> = caps
@@ -93,10 +104,6 @@ pub(super) fn integrations_block(
                 .map(|s| format!("{} ({})", s.display_name, s.slug))
                 .collect();
             lines.push(format!("MCP servers: {}", servers.join(", ")));
-        }
-        if !caps.secret_names.is_empty() {
-            let names: Vec<&str> = caps.secret_names.iter().map(AsRef::as_ref).collect();
-            lines.push(format!("Vault secrets: {}", names.join(", ")));
         }
     }
     if lines.iter().all(|l| !l.starts_with("MCP servers:")) && !mcp_servers.is_empty() {

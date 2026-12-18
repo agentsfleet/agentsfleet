@@ -19,7 +19,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{LIVE_SUBJECT, UNPROVISIONED_SUBJECT};
+use super::{LIVE_SUBJECT, SIGN_IN_SUBJECT, UNPROVISIONED_SUBJECT};
 
 const KID: &str = "cli-oauth-fixture-key";
 
@@ -223,6 +223,16 @@ pub(crate) async fn start() -> (String, Arc<MockClerkState>, tokio::task::JoinHa
                     Json(json!({
                         "id": sub,
                         "public_metadata": { "scopes": "apikey:admin" }
+                    })),
+                )
+                    .into_response(),
+                SIGN_IN_SUBJECT => (
+                    StatusCode::OK,
+                    Json(json!({
+                        "id": sub,
+                        "public_metadata": {
+                            "scopes": "secret:read secret:write fleet:read fleet:write"
+                        }
                     })),
                 )
                     .into_response(),

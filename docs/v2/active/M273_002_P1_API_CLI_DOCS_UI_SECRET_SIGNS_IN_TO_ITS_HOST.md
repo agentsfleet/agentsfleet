@@ -222,6 +222,33 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/architecture/capabilities.md` | EDIT | The run's policy (§7) |
 | `docs/architecture/connectors.md` | EDIT | Connected apps sign in by host (§7) |
 | `docs/architecture/user_flow.md` | EDIT | Access section (§7) |
+| `cli/src/constants/custom-endpoint.ts` | EDIT | Shared secret kind and host field constants (§6) |
+| `cli/src/program/tree/flags.ts` | EDIT | Add `--kind`, `--host`, and `--replace` flags (§6, G1, G2) |
+| `cli/src/program/tree/secrets.command.ts` | EDIT | Wire `--kind`, `--host`, `--replace` on `create` and `--host` on `update` (§6, G1, G2) |
+| `cli/test/fleet-secret-data.unit.test.ts` | EDIT | Unit tests for `--host`/`host` conflict, `--kind`, and `--replace` validation (§6) |
+| `cli/test/grant.integration.test.ts` | EDIT | Update grant revoke message assertion to match next-run wording (§7) |
+| `rustd/Cargo.toml` | EDIT | Remove placeholder wording from workspace manifest (M273_002 Amendment) |
+| `rustd/crates/daemon/afd_fleet/src/policy/approved/tests.rs` | EDIT | Remove `const GITHUB: &str` literal for R8 (§4) |
+| `rustd/crates/daemon/afd_fleet/src/run/deliver/select.rs` | EDIT | Build reachable `sign_ins` capabilities (§3, §4) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/access_refusals.rs` | EDIT | Integration test `integration_request_access_refuses_a_model_key` (§4) |
+| `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/mock_clerk.rs` | EDIT | Add `SIGN_IN_SUBJECT` scopes for live sign-in integration tests (§1, §6) |
+| `rustd/crates/harness/af_egress/src/redirect/privacy/tests.rs` | EDIT | `Placement` → `SignInChoice` in redirect privacy tests (§2) |
+| `rustd/crates/protocol/af_wire/src/run/mod.rs` | EDIT | Export `SignInSummary` alongside `WorkspaceCapabilities` (§3) |
+| `rustd/crates/runner/afr_agent/src/offer/tests.rs` | EDIT | Add `offered_tool_text_names_no_placeholder` and `request_access_text_states_signed_in_hosts_and_consent` (§3, §7) |
+| `rustd/crates/runner/afr_tools/src/egress/mcp.rs` | CREATE | Extract MCP auth resolution using `SignIn::headers` and connect-time host fence (§5, FLL) |
+| `rustd/crates/runner/afr_tools/src/pushover/mod.rs` | EDIT | Temporary `SignInChoice::Never` bridge before M273_003 deletes `pushover/` (§3) |
+| `rustd/crates/runner/main/examples/kernel_lane/supervisor_trials.rs` | EDIT | Plain requests and `CredentialHeaderConflict` in kernel lane example (§3) |
+| `rustd/guffbolt/src/tools/code.rs` | EDIT | Add `CREDENTIAL_HEADER_CONFLICT` code (§2, §3) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/secrets/actions.ts` | EDIT | Forward `CreateSecretBody` carrying explicit `kind` and optional `replaces` (§6, G1, G2) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/settings/models/components/model-creation-operations.ts` | EDIT | Pass explicit `provider_key` / `custom_endpoint` kind on model key creation (G1) |
+| `ui/packages/app/lib/api/secrets.test.ts` | EDIT | Include explicit `kind` in `createSecret` API client tests (§6, G1) |
+| `ui/packages/app/lib/api/secrets.ts` | EDIT | Add `host`, `shape`, `kind`, and `replaces` to dashboard API types (§6, G1, G2) |
+| `ui/packages/app/tests/e2e/acceptance/prime-live-connectors.spec.ts` | EDIT | Remove deleted `GITHUB_GRANT` import (§4) |
+| `ui/packages/app/tests/models-registry-add-custom.test.tsx` | EDIT | Expect explicit `kind: "custom_endpoint"` in model creation test (G1) |
+| `ui/packages/app/tests/models-registry-add-key.test.tsx` | EDIT | Expect explicit `kind: "provider_key"` in model creation test (G1) |
+| `ui/packages/app/tests/secrets-actions.test.ts` | EDIT | Include explicit `kind` in server action forwarding test (G1) |
+| `ui/packages/app/tests/secrets-components.test.ts` | EDIT | Update `AddSecretForm` and `EditSecretDialog` component tests for 3 sign-in shapes (§6) |
+| `ui/packages/app/tests/secrets-page.test.ts` | EDIT | Update `SecretsDescription` assertion for workspace sign-in copy (§7) |
 
 ## Applicable Rules
 

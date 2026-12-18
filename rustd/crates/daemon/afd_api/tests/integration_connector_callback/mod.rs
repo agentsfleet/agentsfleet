@@ -266,7 +266,7 @@ async fn a_completed_connect_seals_the_grant_under_the_providers_own_key() {
     assert!(landed.headers().contains_key(header::LOCATION));
 
     assert_eq!(
-        fixture.secret_names().await,
+        fixture.stored_secret_names().await,
         vec![PROVIDER.grant_key().to_owned()],
         "the grant is sealed under the provider's own key, which is the name a \
          runner opens it by when a fleet declares the integration"

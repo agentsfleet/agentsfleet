@@ -249,8 +249,50 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
     assert!(super::hosted_mcp_allowed(&enabled).contains("notion-mcp"));
 
     let declared = afd_credential::secrets::Declared::default();
-    let caps = super::build_workspace_capabilities(&declared, &enabled)
+    let public_net = crate::policy::Network {
+        http_egress: af_fleet_runtime::config::HttpEgress::Public,
+        package_domains: false,
+    };
+    let caps = super::build_workspace_capabilities(&declared, &enabled, public_net)
         .expect("enabled MCP server produces workspace capabilities");
     assert_eq!(caps.mcp_servers.len(), 2);
-    assert!(super::build_workspace_capabilities(&declared, &[]).is_none());
+    assert!(super::build_workspace_capabilities(&declared, &[], public_net).is_none());
+}
+
+#[test]
+fn should_list_only_sendable_sign_ins_in_capabilities() {
+    use afd_credential::secrets::Declared;
+    use serde_json::json;
+
+    let declared = Declared::with_parts(
+        [
+            (
+                "grafana",
+                json!({"token": "tok-1", "host": "randy.grafana.net"}),
+            ),
+            ("mcp-only", json!({"token": "tok-mcp"})),
+        ],
+        [("github", "github")],
+    );
+
+    let public_net = crate::policy::Network {
+        http_egress: af_fleet_runtime::config::HttpEgress::Public,
+        package_domains: false,
+    };
+    let caps = super::build_workspace_capabilities(&declared, &[], public_net)
+        .expect("public egress exposes sendable sign-ins");
+    assert_eq!(caps.sign_ins.len(), 2);
+    assert_eq!(caps.sign_ins[0].name, "github");
+    assert_eq!(caps.sign_ins[0].hosts, ["api.github.com", "uploads.github.com"]);
+    assert_eq!(caps.sign_ins[1].name, "grafana");
+    assert_eq!(caps.sign_ins[1].hosts, ["randy.grafana.net"]);
+
+    let restricted_net = crate::policy::Network {
+        http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
+        package_domains: false,
+    };
+    assert!(
+        super::build_workspace_capabilities(&declared, &[], restricted_net).is_none(),
+        "restricted egress hides unreachable sign-in hosts"
+    );
 }

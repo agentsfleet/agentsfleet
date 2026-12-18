@@ -25,7 +25,7 @@ async fn local_outbound_follows_a_redirect_to_a_public_host() {
 }
 
 #[tokio::test]
-async fn local_outbound_sends_authorization_only_to_the_original_origin() {
+async fn local_outbound_signs_in_only_on_the_bound_host() {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("loopback listener");
@@ -34,13 +34,9 @@ async fn local_outbound_sends_authorization_only_to_the_original_origin() {
     let arrived = "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\narrived";
     let (address, root, seen) = serve(listener, &[("/start", &onward), ("/next", arrived)]);
     let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root)
-        .with_secret("test", "value", "credential-fixture");
+        .with_bearer(PUBLIC, "credential-fixture");
     let mut request = get("https://public.test/start");
-    request.headers.push((
-        "Authorization".to_owned(),
-        "Bearer ${secrets.test.value}".to_owned(),
-    ));
-    request.placement = Placement::Authorization;
+    request.sign_in = SignInChoice::Automatic;
 
     let response = outbound
         .send("http_request", request)
@@ -62,6 +58,18 @@ async fn local_outbound_sends_authorization_only_to_the_original_origin() {
             .expect("redirect request")
             .contains("authorization:")
     );
+
+    // A conflicting header is refused before sending.
+    let mut conflicting = get("https://public.test/start");
+    conflicting.sign_in = SignInChoice::Automatic;
+    conflicting
+        .headers
+        .push(("Authorization".to_owned(), "Bearer override".to_owned()));
+    let refused = outbound
+        .send("http_request", conflicting)
+        .await
+        .expect_err("header conflict");
+    assert_eq!(refused.code, code::CREDENTIAL_HEADER_CONFLICT);
 }
 
 #[tokio::test]

@@ -15,6 +15,7 @@
 
 mod config;
 mod mock_clerk;
+mod sign_in;
 mod vault;
 
 use af_core::env::MapEnv;
@@ -31,6 +32,7 @@ pub(crate) const GOOD_KEK: &str =
 pub(crate) const AUDIENCE: &str = "https://api.oauth-fixture.test";
 pub(crate) const CLIENT_ID: &str = "pub_cli_client_fixture";
 pub(crate) const LIVE_SUBJECT: &str = "user_live_oauth_scopes";
+pub(crate) const SIGN_IN_SUBJECT: &str = "user_live_sign_in_secrets";
 pub(crate) const DELETED_SUBJECT: &str = "user_deleted_in_clerk";
 pub(crate) const UNPROVISIONED_SUBJECT: &str = "user_not_in_agentsfleet_db";
 

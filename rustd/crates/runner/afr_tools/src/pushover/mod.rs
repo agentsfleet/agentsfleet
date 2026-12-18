@@ -11,7 +11,7 @@ use guffbolt::CallRef;
 use guffbolt::tools::Refusal;
 use guffbolt::tools::code;
 use guffbolt::tools::notify::{Notification, Notifier, NotifyFuture, Priority};
-use guffbolt::tools::outbound::{Outbound as _, Placement, Redirects, Request};
+use guffbolt::tools::outbound::{Outbound as _, Redirects, Request, SignInChoice};
 use serde::Serialize;
 
 use crate::egress::Egressed;
@@ -85,7 +85,7 @@ impl<'b, 'run> Pushover<'b, 'run> {
             url: MESSAGES_URL.to_owned(),
             headers: vec![(JSON.0.to_owned(), JSON.1.to_owned())],
             body: Some(written),
-            placement: Placement::Nowhere,
+            sign_in: SignInChoice::Never,
             redirects: Redirects::Stop,
         };
         let inbound = self

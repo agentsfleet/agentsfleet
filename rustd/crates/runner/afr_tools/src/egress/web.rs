@@ -3,7 +3,7 @@
 use std::{borrow::Cow, time::Duration};
 
 use af_core::{error_code, problem::Problem};
-use af_egress::{Draft, Placement, Refusal};
+use af_egress::{Draft, Refusal, SignInChoice};
 use guffbolt::tools::outbound::{Refused, Response};
 use guffbolt::tools::web::SearchResult;
 use tokio::time::{Instant, timeout, timeout_at};
@@ -154,7 +154,7 @@ impl Egressed<'_, '_> {
             url: url.to_owned(),
             headers: Vec::new(),
             body: None,
-            placement: Placement::Nowhere,
+            sign_in: SignInChoice::Never,
         };
         let (page, origin) = timeout(
             remaining.min(transport.limits().request_timeout),

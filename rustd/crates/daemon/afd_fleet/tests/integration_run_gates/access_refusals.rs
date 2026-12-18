@@ -125,6 +125,32 @@ async fn a_secret_with_an_unreadable_host_cannot_be_requested() {
     fixtures.cleanup().await;
 }
 
+// Value: protects=a workspace model key cannot be requested via request_access;
+// fails_when=a provider_key writes a grant or card;
+// seam=`RunService::request_access` over live Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_request_access_refuses_a_model_key() {
+    let fixtures = Fixtures::create().await;
+    let live = Live::issue(&fixtures).await;
+    fixtures
+        .store_secret_kind(
+            &live.workspace,
+            "anthropic",
+            afd_vault::Kind::ProviderKey,
+            &json!({"provider": "anthropic", "api_key": "sk-ant-fixture"}),
+        )
+        .await;
+
+    let asked = live.ask(&fixtures, "anthropic", None).await;
+
+    assert!(
+        asked.is_err(),
+        "request_access must refuse a provider_key model secret"
+    );
+    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
+    fixtures.cleanup().await;
+}
+
 // Value: protects=a request inside the approved GitHub scope is answered at
 // once with no card; fails_when=a covered request asks a person again;
 // seam=`RunService::request_access` over live Postgres, the grant approved.

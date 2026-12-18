@@ -1,13 +1,15 @@
 use af_core::clock::FixedClock;
 use reqwest::header::AUTHORIZATION;
+use serde_json::json;
 
 use super::Egress;
 use crate::error::raise;
 use crate::fixture::{
-    BRANCH, GITHUB, GRAFANA_TOKEN, PUSHOVER_TOKEN, PUSHOVER_USER, RUN_ID, START, Shown,
-    TOKEN_LIFETIME, policy, shown,
+    BRANCH, ELASTIC, GITHUB, GRAFANA, GRAFANA_TOKEN, PUSHOVER_TOKEN, PUSHOVER_USER, RUN_ID, START,
+    Shown, TOKEN_LIFETIME, policy, shown,
 };
-use crate::policy::{Draft, Placement};
+use crate::policy::Draft;
+use crate::sign_in::SignInChoice;
 use crate::testing::CountingMint;
 
 const MINTED: &str = "ghs_minted_token";
@@ -20,12 +22,19 @@ fn post(url: &str, body: &str) -> Draft {
     Draft {
         method: POST.to_owned(),
         url: url.to_owned(),
-        headers: vec![(
-            "Authorization".to_owned(),
-            "Bearer ${secrets.github.token}".to_owned(),
-        )],
+        headers: Vec::new(),
         body: Some(body.to_owned()),
-        placement: Placement::Authorization,
+        sign_in: SignInChoice::Automatic,
+    }
+}
+
+fn get(url: &str) -> Draft {
+    Draft {
+        method: "GET".to_owned(),
+        url: url.to_owned(),
+        headers: Vec::new(),
+        body: None,
+        sign_in: SignInChoice::Automatic,
     }
 }
 
@@ -41,13 +50,110 @@ async fn prepare(draft: Draft) -> Result<String, Shown> {
         .await
         .map(|outbound| {
             let authorization = outbound.headers().get(AUTHORIZATION);
-            assert!(authorization.is_some_and(reqwest::header::HeaderValue::is_sensitive));
+            if let Some(value) = authorization {
+                assert!(value.is_sensitive());
+            }
             authorization
                 .and_then(|value| value.to_str().ok())
                 .unwrap_or_default()
                 .to_owned()
         })
         .map_err(|error| shown(&error))
+}
+
+#[tokio::test]
+async fn should_attach_the_one_sign_in_for_the_host() {
+    let header = prepare(get(&format!("https://{GRAFANA}/api/health"))).await;
+    assert_eq!(header, Ok(format!("Bearer {GRAFANA_TOKEN}")));
+}
+
+#[tokio::test]
+async fn should_send_no_credential_to_a_host_without_a_sign_in() {
+    let header = prepare(get("https://unclaimed.example/public")).await;
+    assert_eq!(header, Ok(String::new()));
+}
+
+#[tokio::test]
+async fn should_send_basic_and_custom_header_sign_ins() {
+    let mut policy = policy();
+    if let Some(map) = policy.secrets_map.as_mut().and_then(serde_json::Value::as_object_mut) {
+        map.insert(
+            "jira-basic".to_owned(),
+            json!({"username": "ops", "password": "secret-password", "host": "basic.example"}),
+        );
+    }
+    let clock = FixedClock::at(START);
+    let mint = CountingMint::never();
+    let mut egress = Egress::new(RUN_ID, &policy, &mint, &clock);
+
+    let basic = egress
+        .prepare(get("https://basic.example/rest/api"))
+        .await
+        .expect("basic sign-in attaches");
+    // Standard base64 of "ops:secret-password".
+    let expected_pair = "b3BzOnNlY3JldC1wYXNzd29yZA==";
+    let auth = basic.headers().get(AUTHORIZATION).expect("Authorization header");
+    assert!(auth.is_sensitive());
+    assert_eq!(auth.to_str().ok(), Some(format!("Basic {expected_pair}").as_str()));
+
+    let custom = egress
+        .prepare(get(&format!("https://{ELASTIC}/_search")))
+        .await
+        .expect("custom header sign-in attaches");
+    let api_key = custom.headers().get("x-api-key").expect("X-API-Key header");
+    assert!(api_key.is_sensitive());
+    assert_eq!(api_key.to_str().ok(), Some("es_live_key"));
+    assert!(custom.headers().get(AUTHORIZATION).is_none());
+}
+
+#[tokio::test]
+async fn should_mask_derived_and_header_values_in_an_echo() {
+    let mut policy = policy();
+    if let Some(map) = policy.secrets_map.as_mut().and_then(serde_json::Value::as_object_mut) {
+        map.insert(
+            "jira-basic".to_owned(),
+            json!({"username": "ops", "password": "secret-password", "host": "basic.example"}),
+        );
+    }
+    let clock = FixedClock::at(START);
+    let mint = CountingMint::never();
+    let egress = Egress::new(RUN_ID, &policy, &mint, &clock);
+    let pair = "b3BzOnNlY3JldC1wYXNzd29yZA==";
+    let echoed = format!("Authorization: Basic {pair}\nX-API-Key: es_live_key\n");
+
+    let masked = egress.mask(&echoed);
+    assert!(!masked.contains(pair), "derived basic pair leaked: {masked}");
+    assert!(!masked.contains("es_live_key"), "header value leaked: {masked}");
+    assert!(masked.contains("«secret:jira-basic.basic»"), "{masked}");
+    assert!(masked.contains("«secret:elastic.headers.x-api-key»"), "{masked}");
+}
+
+#[tokio::test]
+async fn should_attach_a_minted_bearer_on_each_allowed_host() {
+    let policy = policy();
+    let clock = FixedClock::at(START);
+    let mint = CountingMint::answering(MINTED, TOKEN_LIFETIME, clock.clone());
+    let mut egress = Egress::new(RUN_ID, &policy, &mint, &clock);
+
+    for url in [
+        "https://api.github.com/user",
+        "https://api.github.com/repos/acme/widgets",
+        "https://uploads.github.com/repos/acme/widgets/releases",
+    ] {
+        let out = egress.prepare(get(url)).await.expect("github request");
+        assert_eq!(
+            out.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()),
+            Some(format!("Bearer {MINTED}").as_str()),
+            "{url}"
+        );
+    }
+    assert_eq!(mint.asked(), 1, "minted once across allowed hosts");
+
+    let other = egress
+        .prepare(get("https://other.example/data"))
+        .await
+        .expect("other host allowed without sign-in");
+    assert!(other.headers().get(AUTHORIZATION).is_none());
 }
 
 #[tokio::test]

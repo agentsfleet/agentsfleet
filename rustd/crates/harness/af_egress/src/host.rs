@@ -26,17 +26,9 @@ pub(crate) fn canonical_url(mut url: Url) -> Result<Url, url::ParseError> {
     Ok(url)
 }
 
-/// Match an already canonical URL host against a configured bare hostname.
-pub(crate) fn names_host(configured: &str, canonical: &str) -> bool {
-    configured
-        .strip_suffix('.')
-        .unwrap_or(configured)
-        .eq_ignore_ascii_case(canonical)
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{canonical_host, names_host};
+    use super::canonical_host;
 
     #[test]
     fn canonical_host_normalizes_bare_hosts_urls_and_literals() {
@@ -52,8 +44,6 @@ mod tests {
         for (input, expected) in cases {
             assert_eq!(canonical_host(input).as_deref(), expected, "{input}");
         }
-        assert!(names_host("API.GitHub.com.", "api.github.com"));
-        assert!(!names_host("api.github.com", "evil.example"));
     }
 
     #[test]

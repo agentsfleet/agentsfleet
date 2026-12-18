@@ -40,10 +40,9 @@ macro_rules! catalogue {
     )+) => {
         /// A third party this deployment can connect a workspace to.
         ///
-        /// Five, and the count is deliberate rather than incidental: api-key
-        /// providers (Datadog, Grafana, Fly) are workspace secrets referenced
-        /// as `${secrets.<name>.<field>}` and are not connectors, so there is
-        /// no `api_key` archetype.
+        /// API-key providers (Datadog, Grafana, Fly) are workspace `custom_secret`
+        /// sign-ins bound to their destination host and are not connectors, so
+        /// there is no `api_key` archetype.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Provider {
             $($(#[doc = $doc])+ $variant,)+

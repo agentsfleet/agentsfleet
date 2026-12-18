@@ -1409,11 +1409,11 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 - **Zoho Desk, Jira, Linear** (M108) are OAuth-2.0 code exchanges that issue a **refresh token**. The callback trades the `code` for `{access_token, refresh_token, expires_in}` and vaults a refresh handle. Jira's hook additionally resolves the Atlassian **cloud id** via the accessible-resources probe (bounded); Zoho captures its data-center label.
 
   The broker later mints fresh access tokens from the refresh handle (see *Broker refresh-mint* below). The runner never sees the refresh token.
-- **Datadog, Grafana, Fly are not connectors**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace secret, not a connector.
+- **Datadog, Grafana, Fly are not connectors**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace `custom_secret`, not a connector.
 
-  There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a plain workspace secret with `agentsfleet secrets create <name>`.
+  There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
 
-  The fleet's reviewed setup names it under `credentials`, so a tool call references it as `${secrets.<name>.<field>}` like any other tool secret. It never touches the connect/callback surface.
+  Every `custom_secret` uses one of those three sign-in shapes plus an optional canonical `host` (at most one sign-in per host per workspace). When a fleet sends a plain `http_request` to that host, the runner's egress guard attaches the sign-in headers automatically; the model never sees, names, writes, or places a credential. A host-less `custom_secret` is usable only by an enabled remote HTTPS MCP server that references it. Saving a secret signs in every fleet in the workspace unless revoked for that fleet; revoking a grant takes effect from the fleet's next run, while a run in progress keeps what it was issued. It never touches the connect/callback surface.
 
 The rows themselves:
 

@@ -1,24 +1,14 @@
 import { request } from "./client";
-import type { SECRET_KIND } from "./secrets-types";
+import type { SECRET_KIND, SecretKind, SignInShape } from "./secrets-types";
 
 // Workspace secret vault. The plaintext body stays opaque — never returned
-// on read — but the list now carries a non-secret metadata *projection* the
-// server derives by decrypting each body and extracting everything but
-// `api_key` (see rustd/crates/daemon/afd_vault/src/projection/mod.rs, and the sum type
-// it feeds in rustd/crates/daemon/afd_vault/src/classified.rs). The client reads
-// that projection instead of guessing what each secret is.
+// on read — and list reads project non-secret metadata directly from the
+// stored columns without decrypting any row.
 
-// Common descriptors every secret carries regardless of kind. Display-only
-// surfaces (the secret list, the vault table) read just these.
 interface SecretBase {
   name: string;
   /** Epoch milliseconds — `vault.secrets.created_at`, serialized as int64. */
   created_at: string;
-  /**
-   * Active fleets in this workspace whose saved setup declares this secret: the
-   * list a run resolves, never a textual reference. Absent when the caller may
-   * not read fleets; an empty array is a recorded "no fleet uses it".
-   */
   available_to?: SecretFleet[];
 }
 
@@ -28,16 +18,6 @@ export interface SecretFleet {
   name: string;
 }
 
-/**
- * A vault secret as the list projects it — a tagged union keyed by server
- * `kind`. The server decides what each secret *is* (by the stored `provider`
- * field, never the user-chosen name), so the client classifies by reading `kind`
- * and never re-derives it from a name or provider string (spec Invariant #3).
- * `api_key` is structurally absent: the projection has no field for it.
- *
- * Optional `model`/`base_url` ride the `emit_null_optional_fields=false` wire
- * shape — a secret that never stored them simply omits the key.
- */
 export type Secret =
   | ({ kind: typeof SECRET_KIND.provider_key; provider: string; model?: string } & SecretBase)
   | ({
@@ -46,10 +26,26 @@ export type Secret =
       model?: string;
       base_url?: string;
     } & SecretBase)
-  | ({ kind: typeof SECRET_KIND.custom_secret } & SecretBase);
+  | ({
+      kind: typeof SECRET_KIND.custom_secret;
+      host?: string;
+      shape?: SignInShape;
+    } & SecretBase)
+  | ({ kind: typeof SECRET_KIND.platform_key } & SecretBase)
+  | ({ kind: typeof SECRET_KIND.webhook_secret } & SecretBase)
+  | ({ kind: typeof SECRET_KIND.connection } & SecretBase)
+  | ({ kind: typeof SECRET_KIND.encryption_key } & SecretBase)
+  | ({ kind: typeof SECRET_KIND.unplaceable } & SecretBase);
 
 export interface SecretListResponse {
   secrets: Secret[];
+}
+
+export interface CreateSecretBody {
+  name: string;
+  kind: SecretKind;
+  data: Record<string, unknown>;
+  replaces?: string;
 }
 
 export async function listSecrets(
@@ -65,7 +61,7 @@ export async function listSecrets(
 
 export async function createSecret(
   workspaceId: string,
-  body: { name: string; data: Record<string, unknown> },
+  body: CreateSecretBody,
   token: string,
 ): Promise<{ name: string }> {
   return request<{ name: string }>(
@@ -77,10 +73,7 @@ export async function createSecret(
 
 /**
  * Replace a stored secret's whole body — `PUT …/secrets/{name}` with
- * `{ data }`, the same shape `create` sends. Replacement is total: a field
- * absent from `data` is absent from the stored secret afterwards, which is
- * the only honest write on a resource that can never be read back. A name the
- * workspace does not hold returns a typed 404 and creates nothing.
+ * `{ data }`. Replacement is total and keeps the stored kind unchanged.
  */
 export async function replaceSecret(
   workspaceId: string,

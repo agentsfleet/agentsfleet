@@ -40,11 +40,11 @@ async fn web_fetch_reads_a_page_as_text_and_masks_what_decoding_reveals() {
                 url: "https://docs.test/page".to_owned(),
                 headers: Vec::new(),
                 body: None,
-                placement: Placement::Nowhere,
+                sign_in: SignInChoice::Never,
                 redirects: Redirects::Follow,
             }
         )],
-        "a fetch carries no header, no body and no placeholder, and re-admits each redirect"
+        "a fetch carries no header, no body and no sign-in, and re-admits each redirect"
     );
 }
 

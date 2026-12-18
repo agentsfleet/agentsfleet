@@ -1,10 +1,11 @@
-//! Where a placeholder's value comes from, for one run.
+//! Where a sign-in's header values come from, for one run.
 //!
-//! A static credential is read from `secrets_map`. A mintable one is minted
-//! through the daemon the first time a request needs it and kept until shortly
-//! before it expires, so three calls needing `github` mint once. The cache is
-//! a plain map the run owns: a run's calls run one after another, lent
-//! the run by `&mut`, so no two can race to mint and no lock is needed.
+//! A static sign-in is read from `secrets_map` through `af_secrets::SignIn`. A
+//! mintable connection is minted through the daemon the first time a request
+//! needs it and kept until shortly before it expires, so three calls needing
+//! `github` mint once. The cache is a plain map the run owns: a run's calls run
+//! one after another, lent the run by `&mut`, so no two can race to mint and no
+//! lock is needed.
 //!
 //! Every minted token joins one masker, built with the same [`Scrub`] the loop
 //! applies, so a response echoing a token reads `«secret:NAME.token»` before
@@ -18,10 +19,9 @@ use std::time::Duration;
 use af_core::clock::{self, Clock};
 use af_secrets::{FIELD_TOKEN, Scrub, Secret};
 
-use crate::error::{Result, raise};
+use crate::error::{Error, Result, raise};
 use crate::mint::{Mint, Minted};
-use crate::placeholder::{self, SecretRef};
-use crate::policy::EgressPolicy;
+use crate::sign_in::HostSignIn;
 
 /// How long before its expiry a minted token is minted again, so a request
 /// never leaves carrying a token the daemon is about to stop honouring.
@@ -74,33 +74,33 @@ impl<'run> Vault<'run> {
         }
     }
 
-    /// `template` with every placeholder replaced by its value, minting what
-    /// `policy` says is minted and is not yet held fresh.
-    pub(crate) async fn fill(
+    /// Resolves the HTTP `(name, secret value)` headers to attach for `chosen`,
+    /// minting once when `chosen` is a connected app.
+    pub(crate) async fn sign_in_headers(
         &mut self,
-        policy: EgressPolicy<'_>,
-        template: &str,
-    ) -> Result<Secret> {
-        let wanted = placeholder::parse(template).unwrap_or_default();
-        for secret in &wanted {
-            if let Some(mintable) = policy.mints(secret.name) {
-                self.hold(secret.name, &mintable.integration).await?;
+        chosen: &HostSignIn<'_>,
+    ) -> Result<Vec<(String, Secret)>> {
+        match chosen {
+            HostSignIn::Mintable { name, integration } => {
+                self.hold(name, integration).await?;
+                let token = self
+                    .minted
+                    .get(*name)
+                    .map(Minted::expose)
+                    .ok_or_else(|| Error::secret_not_found(name, FIELD_TOKEN))?;
+                Ok(vec![(
+                    "authorization".to_owned(),
+                    Secret::new(format!("Bearer {token}")),
+                )])
+            }
+            HostSignIn::Static { sign_in, .. } => {
+                let pairs = sign_in.headers();
+                Ok(pairs
+                    .into_iter()
+                    .map(|(name, value)| (name, Secret::new(value)))
+                    .collect())
             }
         }
-        let statics = policy.statics();
-        let value = |secret: SecretRef<'_>| match policy.mints(secret.name) {
-            Some(_minted) if secret.field == FIELD_TOKEN => {
-                self.minted.get(secret.name).map(Minted::expose)
-            }
-            Some(_minted) => None,
-            None => statics.field(secret.name, secret.field),
-        };
-        if let Some(missing) = wanted.iter().find(|secret| value(**secret).is_none()) {
-            return Err(policy.unknown(*missing));
-        }
-        Ok(Secret::new(
-            placeholder::substitute(template, value).into_owned(),
-        ))
     }
 
     /// `text` with every minted token masked.

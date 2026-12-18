@@ -263,10 +263,22 @@ describe("SecretsList — deleting a connection's secret", () => {
   });
 });
 
-it("keeps all workspace secrets visible without making extra requests", () => {
-  renderList(twoSecrets());
-  expect(screen.getByRole("button", {name: "Manage openai"})).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Manage anthropic"})).toBeTruthy();
-  expect(refreshMock).not.toHaveBeenCalled();
-  expect(deleteSecretActionMock).not.toHaveBeenCalled();
-});
+  it("keeps all workspace secrets visible without making extra requests", () => {
+    renderList(twoSecrets());
+    expect(screen.getByRole("button", {name: "Manage openai"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Manage anthropic"})).toBeTruthy();
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(deleteSecretActionMock).not.toHaveBeenCalled();
+  });
+
+  it("shows Sends to and MCP servers only", () => {
+    renderList([
+      { kind: SECRET_KIND.custom_secret, name: "grafana", host: "randy.grafana.net", shape: "token", created_at: CREATED_AT },
+      { kind: SECRET_KIND.custom_secret, name: "mcp-key", shape: "token", created_at: CREATED_AT },
+    ]);
+    expect(screen.getByText("Sends to")).toBeTruthy();
+    const grafanaRow = within(screen.getByText("grafana").closest("tr") as HTMLElement);
+    expect(grafanaRow.getByText("randy.grafana.net")).toBeTruthy();
+    const mcpRow = within(screen.getByText("mcp-key").closest("tr") as HTMLElement);
+    expect(mcpRow.getByText("MCP servers only")).toBeTruthy();
+  });

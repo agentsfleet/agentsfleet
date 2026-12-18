@@ -126,7 +126,6 @@ async fn a_minted_token_is_masked_out_of_a_timer_prompt_and_message() {
     let (minting, _sent) = replying(200, "ok");
     let read = json!({
         "url": "https://api.github.com/repos/acme/widgets/",
-        "headers": {"Authorization": "Bearer ${secrets.github.token}"},
     });
     let request = sending(&HTTP_REQUEST, minting);
     assert_eq!(call(&request, &run, read).await.error_code, None);

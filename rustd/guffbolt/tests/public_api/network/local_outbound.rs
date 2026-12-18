@@ -79,14 +79,14 @@ async fn local_outbound_refuses_a_name_that_resolves_private_or_not_at_all() {
     let lookup = Arc::new(Fixed::default().answering("inside.test", "10.0.0.7:443"));
     let outbound = LocalOutbound::resolving(Allowlist::Any, Arc::<Fixed>::clone(&lookup))
         .expect("the client builds")
-        .with_secret("api", "token", "s3cret");
+        .with_bearer("inside.test", "s3cret");
     let tools = web(&outbound, &["http_request"]);
 
     let inside = dispatch(
         &tools,
         "http_request",
         json!({"url": "https://inside.test/v1", "method": "POST", "body": "{}",
-               "headers": {"Authorization": "Bearer ${secrets.api.token}", "X-Trace": "1"}}),
+               "headers": {"X-Trace": "1"}}),
     )
     .await;
     let nowhere = dispatch(

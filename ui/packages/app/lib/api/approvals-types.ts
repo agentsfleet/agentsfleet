@@ -35,3 +35,9 @@ export const APPROVAL_GATE_TYPE = {
   QUESTION: "question",
   ACCESS: "integration_grant",
 } as const;
+
+export type AccessGrantEvidence = {
+  service?: string;
+  kind?: string;
+  hosts?: readonly string[];
+};

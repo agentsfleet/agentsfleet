@@ -3,8 +3,9 @@
 
 use super::{CountingMint, RecordingTransport};
 use crate::{
+    SignInChoice,
     egress::Egress,
-    policy::{Draft, Placement},
+    policy::Draft,
     transport::Transport as _,
 };
 use af_core::clock::FixedClock;
@@ -22,15 +23,9 @@ async fn fixed_replies_record_the_exact_prepared_request() {
     let draft = Draft {
         method: "GET".into(),
         url: "https://demo-grafana.internal/api/health".into(),
-        headers: vec![
-            (
-                "Authorization".into(),
-                "Bearer ${secrets.grafana.token}".into(),
-            ),
-            ("x-request-id".into(), "trace-proof".into()),
-        ],
+        headers: vec![("x-request-id".into(), "trace-proof".into())],
         body: Some("request body".into()),
-        placement: Placement::Authorization,
+        sign_in: SignInChoice::Automatic,
     };
     let outbound = egress
         .prepare(draft)

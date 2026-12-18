@@ -636,8 +636,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["form", "r
 # Keep checkout features narrow: `worktree-mutation` also pulls `status`,
 # `dirwalk` and removal support that this checkout does not call.
 gix = { version = "0.90.0", default-features = false, features = ["sha1"] }
-# The credential placeholder grammar, `${secrets.NAME.FIELD}`, matched and
-# substituted in one pass by the egress guard (Indy, Oct 03: "Use regex").
+# Escaping redirect privacy patterns and text-search matching.
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 # The glob `find` and `grep` match a path against: ripgrep's matcher, not a
 # hand-written glob-to-regex translation.

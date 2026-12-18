@@ -13,13 +13,13 @@ fn expected(name: &str) -> (Option<Refusal>, ErrorCode) {
     let refused = |refusal| (Some(refusal), error_code::INVALID_REQUEST);
     match name {
         "client" => (None, error_code::INTERNAL_OPERATION_FAILED),
-        "invalid url" => refused(Refusal::InvalidUrl),
+        "invalid url" | "userinfo not allowed" => refused(Refusal::InvalidUrl),
         "invalid header" => refused(Refusal::InvalidHeader),
         "https required" => refused(Refusal::HttpsRequired),
         "method not allowed" => refused(Refusal::MethodNotAllowed),
         "host not allowed" => refused(Refusal::HostNotAllowed),
         "egress denied" => refused(Refusal::EgressDenied),
-        "placement not allowed" => refused(Refusal::PlacementNotAllowed),
+        "sign in conflict" => refused(Refusal::SignInConflict),
         "credential host not allowed" => refused(Refusal::CredentialHostNotAllowed),
         "secret not found" | "secret field not found" => {
             (Some(Refusal::SecretNotFound), error_code::SECRET_NOT_FOUND)

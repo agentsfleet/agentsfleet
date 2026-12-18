@@ -69,3 +69,9 @@ it("retains the scope of a credential whose saved row has no kind", async () => 
   card({service: "github"});
   expect(await screen.findByText("Read and write")).toBeTruthy();
 });
+
+it("shows where the fleet is signed in", () => {
+  card({service: "grafana", kind: "secret", hosts: ["randy.grafana.net"]}, false);
+  expect(field("Access")).toBe("grafana");
+  expect(field("Signs in to")).toBe("randy.grafana.net");
+});

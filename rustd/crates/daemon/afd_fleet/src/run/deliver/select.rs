@@ -128,12 +128,49 @@ pub(super) fn collect_credential_names<'a>(
 pub(super) fn build_workspace_capabilities(
     declared: &afd_credential::secrets::Declared,
     enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+    network: crate::policy::Network,
 ) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
-    let connected_integrations: Vec<Cow<'static, str>> = declared
-        .mintable()
-        .iter()
-        .map(|entry| Cow::Owned(entry.name.as_ref().to_owned()))
-        .collect();
+    let host_reachable = |host: &str| {
+        network.http_egress == af_fleet_runtime::config::HttpEgress::Public
+            || (network.package_domains
+                && af_wire::policy::PACKAGE_MANAGER_DOMAINS.contains(&host))
+    };
+
+    let mut sign_ins: Vec<af_wire::run::SignInSummary<'static>> = Vec::new();
+    for entry in declared.mintable() {
+        let hosts: Vec<Cow<'static, str>> = entry
+            .allowed_hosts
+            .iter()
+            .filter_map(|raw| af_egress::canonical_host(raw))
+            .filter(|host| host_reachable(host))
+            .map(Cow::Owned)
+            .collect();
+        if hosts.is_empty() {
+            continue;
+        }
+        sign_ins.push(af_wire::run::SignInSummary {
+            name: Cow::Owned(entry.name.as_ref().to_owned()),
+            hosts,
+        });
+    }
+    for (name, value) in declared.secrets_map() {
+        let Some(fields) = value.as_object() else {
+            continue;
+        };
+        let Ok(sign_in) = af_secrets::SignIn::parse(fields) else {
+            continue;
+        };
+        let Some(host) = sign_in.host() else {
+            continue;
+        };
+        if !host_reachable(host) {
+            continue;
+        }
+        sign_ins.push(af_wire::run::SignInSummary {
+            name: Cow::Owned(name.clone()),
+            hosts: vec![Cow::Owned(host.to_owned())],
+        });
+    }
     let mcp_servers: Vec<af_wire::run::McpCapability<'static>> = enabled_mcp
         .iter()
         .map(|server| af_wire::run::McpCapability {
@@ -141,15 +178,9 @@ pub(super) fn build_workspace_capabilities(
             display_name: Cow::Owned(server.display_name.clone()),
         })
         .collect();
-    let secret_names: Vec<Cow<'static, str>> = declared
-        .secrets_map()
-        .keys()
-        .map(|name| Cow::Owned(name.clone()))
-        .collect();
     let capabilities = af_wire::run::WorkspaceCapabilities {
-        connected_integrations,
+        sign_ins,
         mcp_servers,
-        secret_names,
     };
     (!capabilities.is_empty()).then_some(capabilities)
 }

@@ -219,7 +219,7 @@ async fn credentials_minted_after_the_ledger_opens_are_masked_in_web_activity_an
     use af_core::clock::FixedClock;
     use af_egress::fixture::{START, TOKEN_LIFETIME, policy};
     use af_egress::testing::CountingMint;
-    use af_egress::{Draft, Egress, Placement};
+    use af_egress::{Draft, Egress};
     let clock = FixedClock::at(START);
     let token = "ephemeral-test-value";
     let mint = CountingMint::answering(token, TOKEN_LIFETIME, clock.clone());
@@ -235,12 +235,9 @@ async fn credentials_minted_after_the_ledger_opens_are_masked_in_web_activity_an
         .prepare(Draft {
             method: "GET".into(),
             url: "https://api.github.com/repos/acme/widgets/contents/README.md".into(),
-            headers: vec![(
-                "Authorization".into(),
-                "Bearer ${secrets.github.token}".into(),
-            )],
+            headers: Vec::new(),
             body: None,
-            placement: Placement::Authorization,
+            sign_in: af_egress::SignInChoice::Automatic,
         })
         .await?;
     assert_eq!(mint.asked(), 1);

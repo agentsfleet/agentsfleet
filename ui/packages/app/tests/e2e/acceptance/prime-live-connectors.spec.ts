@@ -12,7 +12,7 @@
 import type { TurnDetail } from "@/lib/api/turns";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
-import { GITHUB_GRANT, TRIGGER_KIND, TriggerSchema } from "@/lib/api/fleet-detail";
+import { TRIGGER_KIND, TriggerSchema } from "@/lib/api/fleet-detail";
 import { clientFor } from "./fixtures/api-client";
 import { connectedWorkspaceId } from "./fixtures/connected-workspace";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
@@ -79,7 +79,7 @@ test.describe(`prime fleet ${fixture.name}`, () => {
       test.setTimeout(STEP_TIMEOUT_MS);
       if (!repository) throw new Error(`${fixture.name}.json names no repository`);
       githubToken = requiredVariable("ACCEPTANCE_GITHUB_TOKEN");
-      workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: GITHUB_GRANT, provider: "GitHub"});
+      workspaceId = await connectedWorkspaceId(PRIME_PERSON, {id: "github", provider: "GitHub"});
       baseBranch = (await callGithub(githubToken, "GET", repoPath, RepositorySchema)).default_branch;
       fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture,
         `${fixture.first_message} The GitHub repository is ${repository}, and pull requests open against ${baseBranch}. Call trigger_add now with kind "app_event", source "github", repositories ["${repository}"], and events ["pull_request", "issue_comment"], and call request_access for GitHub read access on ${repository}.`));

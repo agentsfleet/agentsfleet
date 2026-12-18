@@ -59,6 +59,28 @@ fn the_offered_tool_specs_match_their_golden_file() {
     );
 }
 
+#[test]
+fn offered_tool_text_names_no_placeholder() {
+    let golden = include_str!("../../tests/golden/offered_tools.json");
+    assert!(
+        !golden.contains(concat!("${", "secrets")),
+        "offered tool specifications must never mention secret placeholders"
+    );
+}
+
+#[test]
+fn request_access_text_states_signed_in_hosts_and_consent() {
+    let golden: Vec<serde_json::Value> =
+        serde_json::from_str(include_str!("../../tests/golden/offered_tools.json")).unwrap();
+    let desc = golden
+        .iter()
+        .find(|row| row["name"] == "request_access")
+        .and_then(|row| row["description"].as_str())
+        .unwrap();
+    assert!(desc.contains("Signed in to:"), "{desc}");
+    assert!(!desc.contains("secrets pause for a person"), "{desc}");
+}
+
 // Picture tools follow `inputs`: text alone offers neither `image` nor
 // `screenshot`, while text+image with a browser offers both.
 #[tokio::test]

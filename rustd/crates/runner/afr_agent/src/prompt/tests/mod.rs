@@ -69,36 +69,44 @@ fn should_ask_the_events_message_under_the_fixed_text() {
 }
 
 #[test]
-fn should_include_workspace_names_and_never_values_in_prompt() {
-    use af_wire::run::{McpCapability, WorkspaceCapabilities};
+fn should_render_signed_in_hosts_and_names() {
+    use af_wire::run::{McpCapability, SignInSummary, WorkspaceCapabilities};
 
     let mut run = payload(&[], unbounded());
     run.workspace_capabilities = Some(WorkspaceCapabilities {
-        connected_integrations: vec![Cow::Borrowed("github"), Cow::Borrowed("slack")],
+        sign_ins: vec![
+            SignInSummary {
+                name: Cow::Borrowed("grafana"),
+                hosts: vec![Cow::Borrowed("randy.grafana.net")],
+            },
+            SignInSummary {
+                name: Cow::Borrowed("GitHub"),
+                hosts: vec![
+                    Cow::Borrowed("uploads.github.com"),
+                    Cow::Borrowed("api.github.com"),
+                ],
+            },
+        ],
         mcp_servers: vec![McpCapability {
             slug: Cow::Borrowed("linear"),
             display_name: Cow::Borrowed("Linear MCP"),
         }],
-        secret_names: vec![Cow::Borrowed("grafana"), Cow::Borrowed("squirrel-stash")],
     });
 
     let rendered = prompt(&run);
 
     assert!(rendered.instructions.contains("## Workspace integrations"));
     assert!(
-        rendered
-            .instructions
-            .contains("Connected apps: github, slack")
+        rendered.instructions.contains(
+            "Signed in to: api.github.com (GitHub), randy.grafana.net (grafana), uploads.github.com (GitHub)"
+        ),
+        "{}",
+        rendered.instructions
     );
     assert!(
         rendered
             .instructions
             .contains("MCP servers: Linear MCP (linear)")
-    );
-    assert!(
-        rendered
-            .instructions
-            .contains("Vault secrets: grafana, squirrel-stash")
     );
     assert!(
         !rendered.instructions.contains(crate::fixture::GITHUB_TOKEN),
@@ -322,19 +330,12 @@ fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
     run.policy.tools = vec![Cow::Borrowed("tool_search"), Cow::Borrowed("memory_recall")];
     run.policy.network_policy.package_manager_domains = true;
     run.policy.mcp_servers = vec![McpServerPolicy {
-        slug: Cow::Borrowed("linear"),
-        endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
-        auth_kind: Cow::Borrowed("none"),
-        secret_name: None,
-        auth_header: None,
+        slug: Cow::Borrowed("linear"), endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
+        auth_kind: Cow::Borrowed("none"), secret_name: None, auth_header: None,
     }];
     run.workspace_capabilities = Some(WorkspaceCapabilities {
-        connected_integrations: Vec::new(),
-        mcp_servers: vec![McpCapability {
-            slug: Cow::Borrowed("linear"),
-            display_name: Cow::Borrowed("Linear MCP"),
-        }],
-        secret_names: Vec::new(),
+        sign_ins: Vec::new(),
+        mcp_servers: vec![McpCapability { slug: Cow::Borrowed("linear"), display_name: Cow::Borrowed("Linear MCP") }],
     });
 
     let rendered = prompt(&run).instructions;

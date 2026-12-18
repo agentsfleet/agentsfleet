@@ -120,7 +120,7 @@ The daemon sends work over that connection. The runner connects to neither Postg
 - **One attempt per lane.** The [scheduler](thread_model.md#loopsthreads-and-runnerparks) assigns each chat, task or subagent lane to one runner at a time.
 - **Instructions.** The model sees the fleet’s instructions, conversation and pinned memory.
 - **Access.** The runner enforces the fleet’s permissions and network settings. A prompt cannot grant access to a repository.
-- **Secrets.** The runner replaces `${secrets.NAME.FIELD}` with the value just before sending the request. This happens outside the sandbox.
+- **Secrets.** The runner's egress guard attaches sign-in headers by destination host just before sending `http_request`. This happens outside the sandbox; the model sends plain requests and never sees credential bytes.
 - **Questions and approvals.** The daemon saves a card for `ask_user` and access requests that require a decision. A reply resumes the work.
 - **Long conversations.** The runner summarizes older history as the request approaches the model’s input limit. It keeps the instructions, pinned memory and tools.
 

@@ -89,7 +89,7 @@ async fn a_reconnect_replaces_the_sealed_grant_rather_than_refusing() {
     );
 
     assert_eq!(
-        fixture.secret_names().await,
+        fixture.stored_secret_names().await,
         vec![PROVIDER.grant_key().to_owned()],
         "one name, so a runner cannot open the token that was rotated away"
     );

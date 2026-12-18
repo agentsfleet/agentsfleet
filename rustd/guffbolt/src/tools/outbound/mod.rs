@@ -41,14 +41,13 @@ pub const RESPONSE_MAX_BYTES: usize = 1024 * 1024;
 /// One outbound call's work.
 pub type OutboundFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Refused>> + Send + 'a>>;
 
-/// Where a request may carry a credential placeholder the hook puts in
-/// place as it sends.
+/// Whether a request may have the host's bound sign-in attached at send time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    /// In the `Authorization` header only.
-    Authorization,
-    /// Nowhere: the request carries no placeholder.
-    Nowhere,
+pub enum SignInChoice {
+    /// Attach the sign-in bound to the request's host, if any.
+    Automatic,
+    /// Never attach a sign-in.
+    Never,
 }
 
 /// Whether a request's redirects are followed.
@@ -71,8 +70,8 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     /// The body, sent as written.
     pub body: Option<String>,
-    /// Where a credential placeholder may stand.
-    pub placement: Placement,
+    /// Whether the hook attaches the host's sign-in.
+    pub sign_in: SignInChoice,
     /// Whether its redirects are followed.
     pub redirects: Redirects,
 }

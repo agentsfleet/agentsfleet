@@ -43,7 +43,7 @@ afterEach(() => vi.resetAllMocks());
 describe("secret server actions — thin withToken forwarders", () => {
   it("createSecretAction threads the token last and returns the wrapped result", async () => {
     createSecretMock.mockResolvedValueOnce({ name: "openai" });
-    const body = { name: "openai", data: { api_key: "sk-xxx" } };
+    const body = { name: "openai", kind: "provider_key" as const, data: { api_key: "sk-xxx" } };
     const r = await createSecretAction("ws-1", body);
     expect(r).toEqual({ ok: true, data: { name: "openai" } });
     expect(createSecretMock).toHaveBeenCalledWith("ws-1", body, "tok");

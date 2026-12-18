@@ -23,8 +23,8 @@ use guffbolt::tools::mcp::{
     ListMcpResourceTemplates, ListMcpResources, ReadMcpResource, Server, tool_name,
 };
 use guffbolt::tools::outbound::{
-    Admitted, Allowlist, LocalOutbound, Outbound, OutboundFuture, Placement, Redirects, Refused,
-    Request, Response,
+    Admitted, Allowlist, LocalOutbound, Outbound, OutboundFuture, Redirects, Refused, Request,
+    Response, SignInChoice,
 };
 use guffbolt::tools::{Context, ContextTool, ToolsConfig, Typed, code};
 use guffbolt::{CallRef, ToolOutput, Tools};

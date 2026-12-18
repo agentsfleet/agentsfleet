@@ -118,7 +118,7 @@ fn refused(lane: &Lane) -> Result<(), Failed> {
     finished(&observed, 1)?;
     for (id, code) in [
         ("push", ToolErrorCode::SubcommandNotAllowed),
-        ("origin", ToolErrorCode::CredentialHostNotAllowed),
+        ("origin", ToolErrorCode::CredentialHeaderConflict),
         ("invalid", ToolErrorCode::InvalidArguments),
         (SCHEDULE, ToolErrorCode::InvalidArguments),
     ] {

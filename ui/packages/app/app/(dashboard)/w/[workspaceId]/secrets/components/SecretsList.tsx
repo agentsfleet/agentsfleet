@@ -12,10 +12,11 @@ import { KeyIcon } from "@phosphor-icons/react/ssr";
 import { deleteSecretAction } from "../actions";
 import { directVoidOrAction } from "@/lib/auth/browser-api";
 import type { Secret } from "@/lib/api/secrets";
+import { SECRET_KIND } from "@/lib/api/secrets-types";
 import { isDefiniteRefusal } from "@/lib/api/errors";
 import { presentErrorString } from "@/lib/errors";
 import EditSecretDialogDynamic from "@/components/domain/shared/dialogs/EditSecretDialogDynamic";
-import { SecretAccessCell, SecretActions, SecretNameCell, secretType } from "./secret-row-cells";
+import { SecretAccessCell, SecretActions, SecretHostCell, SecretNameCell, secretType } from "./secret-row-cells";
 import {
   DELETE_CONNECTION_CONFIRM,
   DELETE_SECRET_CONFIRM,
@@ -45,6 +46,7 @@ function buildColumns({
   return [
     {key: "name", primary: true, header: "Name", cell: secret => <SecretNameCell secret={secret} />},
     {key: "type", header: "Type", hideOnMobile: true, cell: secret => secretType(secret)},
+    {key: "host", header: "Sends to", hideOnMobile: true, cell: secret => <SecretHostCell secret={secret} />},
     {key: "value", header: "Value", hideOnMobile: true, cell: () => <span className="text-text-dim">Hidden</span>},
     {key: "scope", header: "Available to", hideOnMobile: true, cell: secret => <SecretAccessCell secret={secret} />},
     {key: "actions", header: <span className="sr-only">Actions</span>, numeric: true, cell: secret => <SecretActions secret={secret} pending={pending}
@@ -63,7 +65,7 @@ function SecretDialogs({
   onConfirmDelete,
 }: {
   workspaceId: string;
-  editTarget: string | null;
+  editTarget: Secret | null;
   target: string | null;
   connection: string | undefined;
   error: string | null;
@@ -71,11 +73,15 @@ function SecretDialogs({
   onDeleteClose: () => void;
   onConfirmDelete: (name: string) => Promise<void>;
 }) {
+  const initialHost = editTarget?.kind === SECRET_KIND.custom_secret ? editTarget.host : undefined;
+  const initialShape = editTarget?.kind === SECRET_KIND.custom_secret ? editTarget.shape : undefined;
   return (
     <>
       <EditSecretDialogDynamic
         workspaceId={workspaceId}
-        name={editTarget ?? ""}
+        name={editTarget?.name ?? ""}
+        initialHost={initialHost}
+        initialShape={initialShape}
         open={editTarget !== null}
         onOpenChange={onEditClose}
       />
@@ -197,7 +203,7 @@ export default function SecretsList({
       )}
       <SecretDialogs
         workspaceId={workspaceId}
-        editTarget={editTarget}
+        editTarget={editTarget !== null ? (secrets.find((s) => s.name === editTarget) ?? { kind: SECRET_KIND.custom_secret, name: editTarget, created_at: "" }) : null}
         target={target}
         connection={target !== null && Object.hasOwn(connections, target) ? connections[target] : undefined}
         error={error}

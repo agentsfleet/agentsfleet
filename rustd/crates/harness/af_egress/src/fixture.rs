@@ -96,7 +96,10 @@ fn secrets() -> Value {
         ),
         (
             "elastic",
-            credential(&[("api_key", "es_live_key"), (FIELD_HOST, ELASTIC)]),
+            serde_json::json!({
+                "headers": { "X-API-Key": "es_live_key" },
+                "host": ELASTIC,
+            }),
         ),
         ("unbound", credential(&[(FIELD_TOKEN, "no_host_token")])),
         (

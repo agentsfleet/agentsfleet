@@ -5,9 +5,10 @@ use hyper::Method;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use super::{Reply, Route, Upstream};
+use crate::SignInChoice;
 use crate::egress::Egress;
 use crate::fixture::{GRAFANA, policy};
-use crate::policy::{Draft, Placement};
+use crate::policy::Draft;
 use crate::refusal::Refusal;
 use crate::testing::CountingMint;
 use crate::transport::Transport as _;
@@ -21,7 +22,7 @@ async fn health(egress: &mut Egress<'_>) -> crate::Outbound {
             url: format!("https://{GRAFANA}/api/health"),
             headers: Vec::new(),
             body: None,
-            placement: Placement::Authorization,
+            sign_in: SignInChoice::Automatic,
         })
         .await
         .expect("the fixture policy allows Grafana")

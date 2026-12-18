@@ -107,7 +107,7 @@ fn grafana_call() -> Call {
     call(
         "grafana",
         "http_request",
-        request(GET, "https://${secrets.grafana.host}/api/search"),
+        request(GET, &format!("https://{}/api/search", af_egress::fixture::GRAFANA)),
     )
 }
 
@@ -117,7 +117,11 @@ pub(crate) fn refused_calls() -> Vec<Call> {
         call(
             ORIGIN,
             "http_request",
-            request(GET, "https://other.example.test/api/search"),
+            json!({
+                "method": GET,
+                "url": format!("https://{}/api/search", af_egress::fixture::GRAFANA),
+                "headers": { "Authorization": "Bearer caller-override" }
+            }),
         ),
         call("invalid", GIT, json!({ ARGS: true })),
         call(
@@ -139,5 +143,5 @@ pub(crate) fn mutations() -> Vec<Call> {
 }
 
 fn request(method: &str, url: &str) -> Value {
-    json!({ "method": method, "url": url, "headers": { "Authorization": "Bearer ${secrets.grafana.token}" } })
+    json!({ "method": method, "url": url })
 }
