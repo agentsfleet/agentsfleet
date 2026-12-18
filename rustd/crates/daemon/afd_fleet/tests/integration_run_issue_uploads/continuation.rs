@@ -134,7 +134,6 @@ async fn enqueue_resuming_continuation(
     workspace: &Uuid7,
     run_id: &Uuid7,
     chat_turn: &Uuid7,
-    chat_request_json: &str,
 ) {
     let mut conn = fixtures.database.acquire().await.expect("db");
     for (sql, id) in [
@@ -160,7 +159,7 @@ async fn enqueue_resuming_continuation(
         status: af_core::turn::status::PROCESSED,
     };
     TurnSeed::new(fleet, workspace, chat_turn, kind)
-        .request_json(chat_request_json)
+        .request_json("{}")
         .at(fixtures.enrolled_at())
         .insert(&mut *conn)
         .await
@@ -200,7 +199,7 @@ async fn a_checkpointed_continuation_receives_all_fleet_uploads_in_order() {
         (&workspace, &fleet, &chat_turn),
     )
     .await;
-    enqueue_resuming_continuation(&fixtures, &fleet, &workspace, &run_id, &chat_turn, "{}").await;
+    enqueue_resuming_continuation(&fixtures, &fleet, &workspace, &run_id, &chat_turn).await;
     let (_, cont_body) = assign_next(&fixtures, &plane, &runner, &fleet).await;
     assert!(cont_body.get("turn_resume").is_some_and(|v| !v.is_null()));
     let mut expected = [first, second];

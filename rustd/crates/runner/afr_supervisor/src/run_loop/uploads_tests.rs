@@ -24,6 +24,7 @@ use crate::recovery::{TransferTestServer as Server, Transfers};
 #[derive(Debug, Default)]
 struct FakeGuest {
     files: Mutex<BTreeMap<String, Bytes>>,
+    reads: AtomicUsize,
     writes: AtomicUsize,
     fail_writes: bool,
     reported_size: Option<u64>,
@@ -82,6 +83,7 @@ impl GuestAgent for FakeGuest {
     }
 
     async fn read_file(&self, path: &str, _: u64) -> GuestResult<FileContent> {
+        self.reads.fetch_add(1, Ordering::SeqCst);
         let data = self
             .files
             .lock()
@@ -188,6 +190,7 @@ async fn a_file_already_in_the_sandbox_is_not_fetched_again() {
     let big = prepare_run_uploads("r1", &transfers, &big_payload, Some(&big_guest)).await;
     assert_eq!(big[0].placement, unplaced("download link unavailable"));
     assert_eq!(big[0].verified_bytes, None);
+    assert_eq!(big_guest.reads.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

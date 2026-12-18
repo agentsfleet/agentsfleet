@@ -244,6 +244,11 @@ mod tests {
             single_attempt: false,
         };
         assert_eq!(estimate(req(&tiny))?, estimate(req(&huge))?);
+        Ok(())
+    }
+
+    #[test]
+    fn non_base64_media_and_text_documents_are_left_unchanged() {
         let url_img = UserContent::Image(rig_core::message::Image {
             data: DocumentSourceKind::Url("https://example.test/a.png".to_owned()),
             ..Default::default()
@@ -256,6 +261,5 @@ mod tests {
         assert!(!has_base64(&url_img) && !has_base64(&text_doc));
         assert_eq!(scrub_user_content(&url_img), url_img);
         assert_eq!(scrub_user_content(&text_doc), text_doc);
-        Ok(())
     }
 }

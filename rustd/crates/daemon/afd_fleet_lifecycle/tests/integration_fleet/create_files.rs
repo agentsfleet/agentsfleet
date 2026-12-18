@@ -233,28 +233,105 @@ async fn derived_name_collision_in_ensure_fleet_retries_once() {
     f.cleanup().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn concurrent_ensure_fleet_with_same_operation_id_replays_cleanly() {
-    let fixture = Fixture::create().await;
-    for _ in 0..4 {
-        let op = mint();
-        let req = file_create_request(&op, &fixture.model, "");
-        let ts = now();
-        let (first, second, third, fourth) = tokio::join!(
-            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
-            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
-            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
-            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
-        );
-        let results = [
-            first.expect("concurrent ensure_fleet 1"),
-            second.expect("concurrent ensure_fleet 2"),
-            third.expect("concurrent ensure_fleet 3"),
-            fourth.expect("concurrent ensure_fleet 4"),
-        ];
-        let first_id = results.first().expect("first result").0.clone();
-        assert!(results.iter().all(|(id, _)| *id == first_id));
-        assert_eq!(results.iter().filter(|(_, replayed)| !*replayed).count(), 1);
+#[derive(sqlx::FromRow)]
+struct FileReceipt {
+    scope: String,
+    operation_id: Uuid7,
+    request_digest: String,
+    resource_id: Uuid7,
+}
+
+async fn wait_for_receipt_blocker(f: &Fixture, pid: i32) -> bool {
+    for _ in 0..400 {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(pid)
+        .fetch_one(&mut *f.connection().await)
+        .await
+        .expect("activity view");
+        if blocked {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    fixture.cleanup().await;
+    false
+}
+
+async fn take_receipt(f: &Fixture) -> FileReceipt {
+    sqlx::query_as(
+        "DELETE FROM loops.replay_receipts WHERE scope LIKE $1 \
+         RETURNING scope, operation_id, request_digest, resource_id",
+    )
+    .bind(format!("{}:%", f.workspace))
+    .fetch_one(&mut *f.connection().await)
+    .await
+    .expect("winner receipt")
+}
+
+async fn hold_uncommitted_receipt(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    filed: &FileReceipt,
+) -> i32 {
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut **tx)
+        .await
+        .expect("pid");
+    sqlx::query(
+        "INSERT INTO loops.replay_receipts (scope, operation_id, request_digest, resource_id, created_at) \
+         VALUES ($1, $2, $3, $4, now())",
+    )
+    .bind(&filed.scope)
+    .bind(&filed.operation_id)
+    .bind(&filed.request_digest)
+    .bind(&filed.resource_id)
+    .execute(&mut **tx)
+    .await
+    .expect("uncommitted receipt");
+    pid
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_ensure_fleet_that_loses_the_receipt_race_answers_the_winners_fleet() {
+    let f = Fixture::create().await;
+    let req = std::sync::Arc::new(file_create_request(&mint(), &f.model, ""));
+    let (winner_id, replayed) = f
+        .creations
+        .ensure_fleet(f.access(), &req, now())
+        .await
+        .expect("winner");
+    assert!(!replayed);
+    let filed = take_receipt(&f).await;
+
+    let mut conn = f.connection().await;
+    let mut sibling = sqlx::Connection::begin(&mut *conn)
+        .await
+        .expect("sibling tx");
+    let pid = hold_uncommitted_receipt(&mut sibling, &filed).await;
+    let loser = tokio::spawn({
+        let (creations, req, ws, sub) = (
+            f.creations.clone(),
+            std::sync::Arc::clone(&req),
+            f.workspace.clone(),
+            f.owner.to_string(),
+        );
+        async move {
+            let access = afd_fleet_lifecycle::Access {
+                workspace: &ws,
+                subject: &sub,
+                verified: None,
+            };
+            creations.ensure_fleet(access, &req, now()).await
+        }
+    });
+    assert!(
+        wait_for_receipt_blocker(&f, pid).await,
+        "loser waited on held receipt"
+    );
+    sibling.commit().await.expect("commit receipt");
+    drop(conn);
+    let (loser_id, loser_replayed) = loser.await.expect("join").expect("loser replayed");
+    assert_eq!((loser_id, loser_replayed), (winner_id, true));
+    assert_eq!(f.counts().await, (1, 1, 0));
+    f.cleanup().await;
 }

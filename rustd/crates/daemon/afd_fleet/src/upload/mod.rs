@@ -294,6 +294,7 @@ mod tests {
             bucket_reference: "b".to_owned(),
             stored_at: None,
         };
-        let _err = row_to_stored(bad).expect_err("negative size must fail");
+        let err = row_to_stored(bad).expect_err("negative size must fail");
+        assert_eq!(err.code(), af_core::error_code::INTERNAL_DB_QUERY);
     }
 }

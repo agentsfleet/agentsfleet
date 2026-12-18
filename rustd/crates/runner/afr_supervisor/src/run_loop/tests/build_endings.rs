@@ -246,6 +246,7 @@ async fn test_a_runner_that_stopped_leasing_waits_for_no_build() {
 
 #[tokio::test(start_paused = true)]
 async fn test_failed_build_and_api_only_runs_prepare_uploads() {
+    let capture = Capture::install();
     let mut with_upload = payload(RUN_ID, FLEET_ID);
     with_upload.uploads = vec![af_wire::run::RunUpload {
         id: "u-build".to_owned(),
@@ -268,4 +269,16 @@ async fn test_failed_build_and_api_only_runs_prepare_uploads() {
     let mut api_rig = rig(healthy, FakeEngine::default(), Behaviour::Talks);
     api_rig.run(&api_only).await.unwrap();
     assert_eq!(reported(&api_rig.calls())[OUTCOME], PROCESSED);
+
+    let unplaced: Vec<_> = capture
+        .events()
+        .into_iter()
+        .filter(|event| event.field("event") == Some("upload_unplaced"))
+        .collect();
+    assert_eq!(unplaced.len(), 2, "both runs must prepare uploads");
+    assert!(
+        unplaced
+            .iter()
+            .all(|event| event.field("upload_id") == Some("u-build"))
+    );
 }

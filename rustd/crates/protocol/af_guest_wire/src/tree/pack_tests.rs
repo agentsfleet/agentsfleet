@@ -111,7 +111,15 @@ fn uploads_tree_is_excluded_from_full_and_delta_packs() {
         !delta_paths.iter().any(|p| p.contains("uploads")),
         "delta pack must omit uploads: {delta_paths:?}"
     );
+}
 
+#[test]
+fn direct_uploads_root_pack_produces_empty_stream() {
+    let scratch = tempfile::tempdir().unwrap();
+    let uploads = scratch.path().join(".agentsfleet/uploads/u1");
+    fs::create_dir_all(&uploads).unwrap();
+    fs::write(uploads.join("q3.pdf"), b"%PDF-1.4").unwrap();
+    let dir = Dir::open_ambient_dir(scratch.path(), ambient_authority()).unwrap();
     let mut direct = Vec::new();
     pack(
         &dir,

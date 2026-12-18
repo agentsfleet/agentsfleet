@@ -4,7 +4,7 @@ use std::convert::Infallible;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use af_core::error_code;
+use af_core::{error_code, id::Uuid7};
 use axum::body::{Body, Bytes};
 use futures_util::{StreamExt as _, stream};
 use http::{Method, Request, StatusCode, header};
@@ -216,41 +216,35 @@ async fn multipart_steer_covers_replay_conflict_and_malformed_request() {
     f.cleanup().await;
 }
 
-#[tokio::test]
-async fn multipart_create_and_steer_refuse_uppercase_op_and_unreachable_bucket() {
-    let f = Fixture::create().await;
-    let router = f.router_with_unreachable_uploads().await;
-    let upper_op = mint().as_str().to_ascii_uppercase();
-    let upper_req = json!({"message": "", "operation_id": upper_op, "model_ref": f.model});
-    let upper_body = build_multipart(&[
-        (
-            "request",
-            None,
-            Some("application/json"),
-            upper_req.to_string().as_bytes(),
-        ),
+fn create_png_multipart(model: &Uuid7, op: &str) -> Vec<u8> {
+    let req = json!({"message": "", "operation_id": op, "model_ref": model}).to_string();
+    build_multipart(&[
+        ("request", None, Some("application/json"), req.as_bytes()),
         ("file", Some("a.png"), Some("image/png"), TINY_PNG),
-    ]);
-    let upper_resp =
-        Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, upper_body).await;
-    assert_eq!(upper_resp.status(), StatusCode::BAD_REQUEST);
+    ])
+}
+
+#[tokio::test]
+async fn multipart_create_refuses_uppercase_operation_id() {
+    let f = Fixture::create().await;
+    let (router, _) = f.router_with_uploads().await;
+    let body = create_png_multipart(&f.model, &mint().as_str().to_ascii_uppercase());
+    let resp = Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, body).await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
-        json_body(upper_resp).await["error_code"],
+        json_body(resp).await["error_code"],
         error_code::INVALID_REQUEST.as_str()
     );
+    assert_eq!(upload_row_count(&f).await, 0);
+    f.cleanup().await;
+}
 
-    let create_req = json!({"message": "", "operation_id": mint(), "model_ref": f.model});
-    let create_body = build_multipart(&[
-        (
-            "request",
-            None,
-            Some("application/json"),
-            create_req.to_string().as_bytes(),
-        ),
-        ("file", Some("a.png"), Some("image/png"), TINY_PNG),
-    ]);
-    let create_down =
-        Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, create_body).await;
+#[tokio::test]
+async fn multipart_create_and_steer_refuse_unreachable_bucket_without_residual_state() {
+    let f = Fixture::create().await;
+    let router = f.router_with_unreachable_uploads().await;
+    let body = create_png_multipart(&f.model, mint().as_str());
+    let create_down = Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, body).await;
     assert_eq!(create_down.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         json_body(create_down).await["error_code"],
@@ -259,18 +253,24 @@ async fn multipart_create_and_steer_refuse_uppercase_op_and_unreachable_bucket()
 
     let fleet_id = new_fleet_id(&f, &router, &f.token).await;
     let steer_url = format!("{}/messages", f.fleet(&fleet_id));
-    let steer_down = Fixture::send_multipart(
-        &router,
-        &steer_url,
-        &f.token,
-        BOUNDARY,
-        msg_multipart(&mint(), "", "b.png", TINY_PNG),
-    )
-    .await;
+    let steer_body = msg_multipart(&mint(), "", "b.png", TINY_PNG);
+    let steer_down =
+        Fixture::send_multipart(&router, &steer_url, &f.token, BOUNDARY, steer_body).await;
     assert_eq!(steer_down.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
         json_body(steer_down).await["error_code"],
         error_code::UPLOAD_STORAGE_UNAVAILABLE.as_str()
     );
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM fleet.uploads WHERE workspace_id = $1 AND stored_at IS NOT NULL",
+    )
+    .bind(&f.workspace)
+    .fetch_one(&mut *f.db.acquire().await.expect("conn"))
+    .await
+    .expect("stored uploads");
+    assert_eq!(stored, 0);
+    let msgs = send(&router, Method::GET, &steer_url, Some(&f.token), "").await;
+    let items = json_body(msgs).await;
+    assert_eq!(items["items"].as_array().expect("items").len(), 1);
     f.cleanup().await;
 }
