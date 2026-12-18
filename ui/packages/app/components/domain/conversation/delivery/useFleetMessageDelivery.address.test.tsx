@@ -294,4 +294,28 @@ describe("an addressed chat message", () => {
     expect(screen.queryByText(notice)).toBeNull();
     expect(getPendingSends(scope)).toEqual([]);
   });
+
+  it("routes a file-only addressed message to the named fleet", async () => {
+    const api = await import("@/lib/auth/browser-api");
+    const direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(
+      Response.json({ status: "accepted", turn_id: TURN_ID, replayed: false }, { status: 202 }),
+    );
+    daemon(() => listOf(summary(BOB, BOB_NAME)));
+    try {
+      const { hook, openFleet } = chat();
+      const file = new File(["pdf"], "q3.pdf", { type: "application/pdf" });
+      await act(async () => {
+        await hook.result.current.delivery.onNew({
+          ...message("@agentbob"),
+          attachments: [{ id: "att-1", type: "file", name: file.name, contentType: file.type, file, status: { type: "complete" }, content: [] }],
+        });
+      });
+      expect(lookups()).toEqual([BOB_LOOKUP]);
+      expect(direct).toHaveBeenCalledTimes(1);
+      expect(direct.mock.calls[0]?.[0]).toBe(`/v1/workspaces/${WORKSPACE}/fleets/${BOB}/messages`);
+      expect(openFleet).toHaveBeenCalledExactlyOnceWith(BOB);
+    } finally {
+      direct.mockRestore();
+    }
+  });
 });

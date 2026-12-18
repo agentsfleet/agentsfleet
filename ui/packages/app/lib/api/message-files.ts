@@ -6,7 +6,7 @@ import { z } from "zod";
 export const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 export const DIRECT_FILES_UNAVAILABLE = "Files need a signed-in browser session with direct API access.";
 export const TurnUploadSchema = z.object({
-  id: z.string(), name: z.string().nullable(), media_type: z.string(), size_bytes: z.number().int().nonnegative(),
+  id: z.string(), name: z.string().nullish().transform((value) => value ?? null), media_type: z.string(), size_bytes: z.number().int().nonnegative(),
 });
 export type TurnUpload = z.infer<typeof TurnUploadSchema>;
 
@@ -16,8 +16,9 @@ export function formatUploadSize(bytes: number): string {
   return `${Number((bytes / (1024 * 1024)).toFixed(1))} MiB`;
 }
 
-function checkSize(file: File): void {
-  if (file.size > MAX_UPLOAD_BYTES) throw new Error(`${file.name} exceeds the 20 MiB file limit.`);
+export function oversizeFileError(files: readonly File[]): string | null {
+  const oversize = files.find(file => file.size > MAX_UPLOAD_BYTES);
+  return oversize ? oversizeMessage(oversize) : null;
 }
 
 export function buildMultipartRequest(request: object, files: readonly File[]): FormData {
@@ -59,4 +60,12 @@ export class FileAttachmentAdapter implements AttachmentAdapter {
   }
 
   async remove(): Promise<void> { /* The composer owns the only staged copy. */ }
+}
+
+function oversizeMessage(file: File): string {
+  return `${file.name} exceeds the 20 MiB file limit.`;
+}
+
+function checkSize(file: File): void {
+  if (file.size > MAX_UPLOAD_BYTES) throw new Error(oversizeMessage(file));
 }

@@ -123,6 +123,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `ui/packages/app/app/(dashboard)/w/[workspaceId]/fleets/[id]/components/FleetMcpAccess.tsx` | EDIT | Align access actions with the Summary rows (§1) |
 | `ui/packages/app/app/(dashboard)/w/[workspaceId]/fleets/[id]/page.tsx` | EDIT | Connect workspace scheduling actions to the Summary (§1) |
 | `ui/packages/app/app/globals.css` | EDIT | Load dashboard layout styles (§1) |
+| `ui/packages/app/components/domain/conversation/delivery/useFleetMessageRoute.ts` | EDIT | Allow `@fleet` addressed sends carrying files with empty trailing text (§1) |
 | `ui/packages/app/components/domain/conversation/delivery/useFleetSteerQueue.ts` | EDIT | Restore files and text after a rejected queued send (§1) |
 | `ui/packages/app/components/domain/conversation/summary/WorkContextSections.tsx` | EDIT | Keep related PRs and published outputs distinct around fleet details (§1) |
 | `ui/packages/app/components/domain/fleet/FleetListSections.tsx` | EDIT | Show compact repository links and wakeup controls (§1) |
@@ -149,6 +150,26 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `ui/packages/app/tests/balance-link.test.tsx` | EDIT | Verify credit styling (§1) |
 | `ui/packages/app/tests/e2e/chat-alignment.spec.ts` | EDIT | Check chat and sidebar alignment (§1) |
 | `ui/packages/app/tests/e2e/fixtures/chat-alignment-probe.tsx` | EDIT | Exercise Summary controls with Linkwarden sample records (§1) |
+| `ui/packages/app/components/domain/fleet/FleetListSectionsDynamic.tsx` | CREATE | Lazy client shim keeping deferred fleet lists inside the route bundle budget (§1) |
+| `ui/packages/app/components/domain/network/FleetNetworkSectionDynamic.tsx` | CREATE | Lazy client shim keeping deferred network switches inside the route bundle budget (§1) |
+| `ui/packages/app/components/domain/shared/dialogs/CreateModelFormDynamic.tsx` | CREATE | Lazy client shim keeping model creation form inside the route bundle budget (§1) |
+| `ui/packages/app/components/domain/shared/summary/SummaryValue.tsx` | CREATE | Standalone summary value helper without pulling link icon into fleet entry bundle (§1) |
+| `ui/packages/app/components/account/SessionSettings.tsx` | EDIT | Defer active-sessions panel behind `next/dynamic` to stay inside security route budget (§1) |
+| `ui/packages/app/components/account/SessionSettingsView.tsx` | CREATE | Split active-sessions panel for lazy client loading (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog.tsx` | EDIT | Defer dialog header icon to stay inside secrets route budget (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialogHeader.tsx` | CREATE | Deferred add-secret dialog header keeping `LockKeyIcon` out of initial chunk (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/secrets/components/SecretDialogs.tsx` | CREATE | Deferred secrets edit/delete dialogs keeping initial route chunk under budget (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsList.tsx` | EDIT | Load `SecretDialogs` dynamically to stay inside secrets route budget (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/settings/models/components/AddModelEntryDialog.tsx` | EDIT | Load `CreateModelForm` dynamically to stay inside models route budget (§1) |
+| `ui/packages/app/tests/account-settings.test.tsx` | EDIT | Import `SessionSettingsView` from split module (§1) |
+| `ui/packages/app/tests/e2e/fixtures/account-settings-probe.tsx` | EDIT | Import `SessionSettingsView` from split module (§1) |
+| `ui/packages/app/tests/fleet-thread-dynamic.test.ts` | EDIT | Cover deferred fleet summary and model-form dynamic shims (§1) |
+| `ui/packages/app/tests/helpers/models-registry-add-fixtures.tsx` | EDIT | Mock `CreateModelFormDynamic` to render `CreateModelForm` synchronously in unit tests (§1) |
+| `ui/packages/app/tests/helpers/models-registry-fixtures.tsx` | EDIT | Mock `CreateModelFormDynamic` to render `CreateModelForm` synchronously in unit tests (§1) |
+| `ui/packages/app/tests/mcp-access.test.tsx` | EDIT | Stub `FleetListSectionsDynamic` in MCP access unit test (§1) |
+| `ui/packages/app/tests/models-provider-loading.test.tsx` | EDIT | Mock `CreateModelFormDynamic` in provider-loading unit test (§1) |
+| `ui/packages/app/tests/models-registry-created-activation.test.tsx` | EDIT | Await dynamically mounted model-creation form fields (§1) |
+| `ui/packages/app/tests/secrets-components.test.ts` | EDIT | Await dynamically mounted add-secret dialog heading (§1) |
 | `ui/packages/app/tests/e2e/fleet-summary-layout.spec.ts` | EDIT | Compare sidebar and Summary with the approved reference (§1) |
 | `docs/human_app.html` | EDIT | Update static design reference composer (`attachLabel` & `#file-input` `accept`) verified by `ux-conversations.spec.ts` & `empty-fleet-design.spec.ts` (§1) |
 | `cli/src/commands/fleet/message-image.ts` | DELETE | Retire single-image 5 MiB base64 helper (§2) |
@@ -164,7 +185,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `cli/test/services-http-body.unit.test.ts` | EDIT | Add unit test confirming `HttpClient` sends `FormData` without `Content-Type: application/json` (§2) |
 | `cli/test/acceptance/options-metavar.spec.ts` | EDIT | Verify `--attach <path>` metavar in `fleet create --help` / `fleet steer --help` (§2) |
 | `deploy/local/acceptance.sh` | EDIT | Pass `BLAZEINFER_API_KEY` to acceptance suites while unsetting other provider keys (§3) |
-| `deploy/local/bootstrap.sh` | EDIT | Include `fleet.uploads` in Continuous Integration (CI) checkpoint cleanup query (§3) |
+| `deploy/local/bootstrap.sh` | EDIT | Include `fleet.uploads` in Continuous Integration (CI) checkpoint cleanup query and drop nonexistent `completed_at` predicate (§3) |
+| `deploy/local/bootstrap.ts` | EDIT | Seed `blazeinfer` `deepseek-ai/deepseek-v4.1-flash-1214` into `model.platform_models` idempotently during acceptance bootstrap (§3) |
+| `deploy/local/bootstrap-secrets.test.ts` | EDIT | Cover idempotent `blazeinfer` catalogue model seeding in bootstrap unit tests (§3) |
 | `.orly/orly.json` | EDIT | Add `BLAZEINFER_API_KEY` (`op://ZMB_CD_DEV/blazeinfer/credential`) to `burst.secrets` (§3) |
 | `.github/workflows/acceptance-on-demand.yml` | EDIT | Load `BLAZEINFER_API_KEY` (`op://${{ vars.VAULT_DEV }}/blazeinfer/credential`) via `1password/load-secrets-action` (§3) |
 | `tests/fixtures/fleets/research-chat.json` | EDIT | Replace `image_png` with `file_cases` (five committed fixture files plus generated 9 MiB JPEG entry) (§3) |

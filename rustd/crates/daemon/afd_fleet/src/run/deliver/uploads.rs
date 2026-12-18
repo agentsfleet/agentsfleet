@@ -12,7 +12,7 @@ use af_wire::turn::{TurnKind, uploads_of};
 use afd_db::Db;
 
 use crate::durable_task::storage::R2CheckpointStore;
-use crate::upload::Uploads;
+use crate::upload::{StoredUpload, Uploads};
 
 const EVENT_UPLOAD_LOOKUP_FAILED: &str = "run_upload_lookup_failed";
 const EVENT_UPLOAD_SIGN_FAILED: &str = "run_upload_sign_failed";
@@ -24,7 +24,8 @@ pub(crate) fn link_lifetime(transfer_window: Duration) -> Duration {
 }
 
 /// Resolves fleet-scoped stored upload metadata and signed download URLs for the
-/// current turn and all history turns in one query.
+/// current turn, history turns, or checkpointed continuations in one query and one
+/// storage signing session.
 ///
 /// Any upload ID outside `(workspace_id, fleet_id)` or lacking `stored_at` is
 /// dropped. Signing failures omit `url` rather than failing run issue.
@@ -39,9 +40,20 @@ pub(super) async fn resolve_run_uploads(
     fleet_id: &Uuid7,
     current_request_json: &str,
     current_kind: TurnKind,
+    checkpointed_continuation: bool,
     history: &mut [Turn<'_>],
     transfer_window: Duration,
 ) -> Vec<RunUpload> {
+    let lifetime = link_lifetime(transfer_window);
+    if checkpointed_continuation {
+        let Some(rows) = load_fleet_uploads(pool, workspace_id, fleet_id).await else {
+            return Vec::new();
+        };
+        return sign_uploads(storage, workspace_id, fleet_id, rows, lifetime)
+            .await
+            .into_values()
+            .collect();
+    }
     let current_ids = if current_kind == TurnKind::Chat {
         uploads_of(current_request_json)
     } else {
@@ -49,54 +61,88 @@ pub(super) async fn resolve_run_uploads(
     };
     let unique_ids = collect_unique_ids(&current_ids, history);
     if unique_ids.is_empty() {
-        for turn in history {
-            turn.uploads.clear();
-        }
+        clear_history_uploads(history);
         return Vec::new();
     }
-    let rows = match Uploads::new(pool.clone(), None, Entropy::new())
-        .list_by_ids(workspace_id, fleet_id, &unique_ids)
+    let Some(rows) = load_upload_rows(pool, workspace_id, fleet_id, &unique_ids).await else {
+        clear_history_uploads(history);
+        return Vec::new();
+    };
+    let resolved = sign_uploads(storage, workspace_id, fleet_id, rows, lifetime).await;
+    hydrate_turns(&current_ids, history, &resolved)
+}
+
+async fn load_upload_rows(
+    pool: &Db,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    unique_ids: &[Uuid7],
+) -> Option<Vec<StoredUpload>> {
+    match Uploads::new(pool.clone(), None, Entropy::new())
+        .list_by_ids(workspace_id, fleet_id, unique_ids)
         .await
     {
-        Ok(rows) => rows,
+        Ok(rows) => Some(rows),
         Err(failure) => {
-            let Logged { error_code, reason } = failure.logged();
-            let fleet = fleet_id.as_str();
-            tracing::warn!(
-                event = EVENT_UPLOAD_LOOKUP_FAILED,
-                error_code,
-                fleet_id = fleet,
-                reason,
-                "run issues without upload metadata; upload lookup failed"
-            );
-            for turn in history {
-                turn.uploads.clear();
-            }
-            return Vec::new();
+            log_lookup_failure(fleet_id, &failure);
+            None
         }
-    };
+    }
+}
 
-    let lifetime = link_lifetime(transfer_window);
+async fn load_fleet_uploads(
+    pool: &Db,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+) -> Option<Vec<StoredUpload>> {
+    match Uploads::new(pool.clone(), None, Entropy::new())
+        .list_for_fleet(workspace_id, fleet_id)
+        .await
+    {
+        Ok(rows) => Some(rows),
+        Err(failure) => {
+            log_lookup_failure(fleet_id, &failure);
+            None
+        }
+    }
+}
+
+fn log_lookup_failure(fleet_id: &Uuid7, failure: &crate::Error) {
+    let Logged { error_code, reason } = failure.logged();
+    let fleet = fleet_id.as_str();
+    tracing::warn!(
+        event = EVENT_UPLOAD_LOOKUP_FAILED,
+        error_code,
+        fleet_id = fleet,
+        reason,
+        "run issues without upload metadata; upload lookup failed"
+    );
+}
+
+async fn sign_uploads(
+    storage: Option<&R2CheckpointStore>,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    rows: Vec<StoredUpload>,
+    lifetime: Duration,
+) -> HashMap<String, RunUpload> {
+    let session = match storage {
+        Some(store) if !rows.is_empty() => match store.session().await {
+            Ok(session) => Some(session),
+            Err(failure) => {
+                log_sign_failure(fleet_id, None, &failure);
+                None
+            }
+        },
+        _ => None,
+    };
     let mut resolved = HashMap::with_capacity(rows.len());
     for row in rows {
-        let url = match storage {
-            Some(store) => match store
-                .sign_upload_download(workspace_id, &row.id, lifetime)
-                .await
-            {
-                Ok(signed) => Some(signed),
+        let url = match session.as_ref() {
+            Some(active) => match active.download(workspace_id, &row.id, lifetime).await {
+                Ok(auth) => Some(auth.url),
                 Err(failure) => {
-                    let Logged { error_code, reason } = failure.logged();
-                    let fleet = fleet_id.as_str();
-                    let upload = row.id.as_str();
-                    tracing::warn!(
-                        event = EVENT_UPLOAD_SIGN_FAILED,
-                        error_code,
-                        fleet_id = fleet,
-                        upload_id = upload,
-                        reason,
-                        "upload link signing failed; omitting url so run continues"
-                    );
+                    log_sign_failure(fleet_id, Some(&row.id), &failure);
                     None
                 }
             },
@@ -115,19 +161,45 @@ pub(super) async fn resolve_run_uploads(
             },
         );
     }
+    resolved
+}
 
+fn log_sign_failure(fleet_id: &Uuid7, upload_id: Option<&Uuid7>, failure: &crate::Error) {
+    let Logged { error_code, reason } = failure.logged();
+    let fleet = fleet_id.as_str();
+    let upload = upload_id.map(Uuid7::as_str);
+    tracing::warn!(
+        event = EVENT_UPLOAD_SIGN_FAILED,
+        error_code,
+        fleet_id = fleet,
+        upload_id = upload,
+        reason,
+        "upload link signing failed; omitting url so run continues"
+    );
+}
+
+fn hydrate_turns(
+    current_ids: &[String],
+    history: &mut [Turn<'_>],
+    resolved: &HashMap<String, RunUpload>,
+) -> Vec<RunUpload> {
     for turn in history {
-        let hydrated: Vec<RunUpload> = turn
+        turn.uploads = turn
             .uploads
             .iter()
             .filter_map(|stub| resolved.get(&stub.id).cloned())
             .collect();
-        turn.uploads = hydrated;
     }
     current_ids
         .iter()
         .filter_map(|id| resolved.get(id).cloned())
         .collect()
+}
+
+fn clear_history_uploads(history: &mut [Turn<'_>]) {
+    for turn in history {
+        turn.uploads.clear();
+    }
 }
 
 fn collect_unique_ids(current_ids: &[String], history: &[Turn<'_>]) -> Vec<Uuid7> {

@@ -303,46 +303,48 @@ async function postMultipartTurn(workspaceId: string, fleetId: string, form: For
   return Accepted.parse(await res.json());
 }
 
-test.describe.serial("research-chat file_cases on blazeinfer open-weight model", () => {
-  test.setTimeout(STEP_TIMEOUT_MS);
-  let workspaceId = "", secretName = "", modelRef = "", fleetId = "";
+if (process.env.LOCAL_ACCEPTANCE_STATE || process.env.BLAZEINFER_API_KEY) {
+  test.describe.serial("research-chat file_cases on blazeinfer open-weight model", () => {
+    test.setTimeout(STEP_TIMEOUT_MS);
+    let workspaceId = "", secretName = "", modelRef = "", fleetId = "";
 
-  test.beforeAll(async () => {
-    const apiKey = process.env.BLAZEINFER_API_KEY;
-    if (!apiKey) throw new Error("BLAZEINFER_API_KEY is required for research-chat file_cases");
-    workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
-    const client = clientFor(PRIME_PERSON);
-    secretName = `blazeinfer-files-${uniqueTag()}`;
-    await client.post(`/v1/workspaces/${workspaceId}/secrets`, {name: secretName, data: {provider: "blazeinfer", api_key: apiKey}});
-    modelRef = z.object({id: z.uuid()}).parse(await client.post<unknown>("/v1/tenants/me/models", {
-      workspace_id: workspaceId, model_id: BLAZE_MODEL_ID, secret_ref: secretName,
-    })).id;
-    const created = await createFixtureFleet(PRIME_PERSON, workspaceId, {
-      name: `${fixture.name}-files-${uniqueTag()}`, message: "Answer every question strictly from the attached file contents.", modelRef,
+    test.beforeAll(async () => {
+      const apiKey = process.env.BLAZEINFER_API_KEY;
+      if (!apiKey) throw new Error("BLAZEINFER_API_KEY is required for research-chat file_cases");
+      workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
+      const client = clientFor(PRIME_PERSON);
+      secretName = `blazeinfer-files-${uniqueTag()}`;
+      await client.post(`/v1/workspaces/${workspaceId}/secrets`, {name: secretName, data: {provider: "blazeinfer", api_key: apiKey}});
+      modelRef = z.object({id: z.uuid()}).parse(await client.post<unknown>("/v1/tenants/me/models", {
+        workspace_id: workspaceId, model_id: BLAZE_MODEL_ID, secret_ref: secretName,
+      })).id;
+      const created = await createFixtureFleet(PRIME_PERSON, workspaceId, {
+        name: `${fixture.name}-files-${uniqueTag()}`, message: "Answer every question strictly from the attached file contents.", modelRef,
+      });
+      expect(created.fleet.model_ref).toBe(modelRef);
+      fleetId = created.fleet.id;
+      assertPassed(classifyTerminalTurn(await awaitTerminalTurn(workspaceId, fleetId, {turn_id: created.turnId})));
     });
-    expect(created.fleet.model_ref).toBe(modelRef);
-    fleetId = created.fleet.id;
-    assertPassed(classifyTerminalTurn(await awaitTerminalTurn(workspaceId, fleetId, {turn_id: created.turnId})));
-  });
 
-  test.afterAll(async () => {
-    const client = clientFor(PRIME_PERSON);
-    if (fleetId) await purgeFixtureFleet(PRIME_PERSON, workspaceId, fleetId);
-    if (modelRef) await client.delete(`/v1/tenants/me/models/${modelRef}`).catch(() => undefined);
-    if (secretName) await client.delete(`/v1/workspaces/${workspaceId}/secrets/${encodeURIComponent(secretName)}`).catch(() => undefined);
-  });
-
-  for (const fileCase of fixture.file_cases ?? []) {
-    const label = "file" in fileCase ? fileCase.file : "generated-9mib.jpg";
-    test(`answers from ${label} on ${BLAZE_MODEL_ID}`, async ({page}) => {
-      const buffer = "file" in fileCase ? readFileSync(path.join(FIXTURE_FILES_DIR, fileCase.file)) : await renderLargePhoto(page, fileCase.answer);
-      if (!("file" in fileCase)) { expect(buffer.byteLength).toBeGreaterThan(8 * 1024 * 1024); expect(buffer.byteLength).toBeLessThanOrEqual(20 * 1024 * 1024); }
-      const form = new FormData();
-      form.append("request", new Blob([JSON.stringify({message: fileCase.question, operation_id: uuidv7()})], {type: "application/json"}));
-      form.append("file", new Blob([new Uint8Array(buffer)], {type: "application/octet-stream"}), label);
-      const turn = await awaitTerminalTurn(workspaceId, fleetId, await postMultipartTurn(workspaceId, fleetId, form));
-      assertPassed(classifyTerminalTurn(turn));
-      expect(turn.response_text).toContain(fileCase.answer);
+    test.afterAll(async () => {
+      const client = clientFor(PRIME_PERSON);
+      if (fleetId) await purgeFixtureFleet(PRIME_PERSON, workspaceId, fleetId);
+      if (modelRef) await client.delete(`/v1/tenants/me/models/${modelRef}`).catch(() => undefined);
+      if (secretName) await client.delete(`/v1/workspaces/${workspaceId}/secrets/${encodeURIComponent(secretName)}`).catch(() => undefined);
     });
-  }
-});
+
+    for (const fileCase of fixture.file_cases ?? []) {
+      const label = "file" in fileCase ? fileCase.file : "generated-9mib.jpg";
+      test(`answers from ${label} on ${BLAZE_MODEL_ID}`, async ({page}) => {
+        const buffer = "file" in fileCase ? readFileSync(path.join(FIXTURE_FILES_DIR, fileCase.file)) : await renderLargePhoto(page, fileCase.answer);
+        if (!("file" in fileCase)) { expect(buffer.byteLength).toBeGreaterThan(8 * 1024 * 1024); expect(buffer.byteLength).toBeLessThanOrEqual(20 * 1024 * 1024); }
+        const form = new FormData();
+        form.append("request", new Blob([JSON.stringify({message: fileCase.question, operation_id: uuidv7()})], {type: "application/json"}));
+        form.append("file", new Blob([new Uint8Array(buffer)], {type: "application/octet-stream"}), label);
+        const turn = await awaitTerminalTurn(workspaceId, fleetId, await postMultipartTurn(workspaceId, fleetId, form));
+        assertPassed(classifyTerminalTurn(turn));
+        expect(turn.response_text).toContain(fileCase.answer);
+      });
+    }
+  });
+}

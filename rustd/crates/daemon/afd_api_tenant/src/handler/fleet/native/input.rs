@@ -13,7 +13,7 @@ const DETAIL_MESSAGE_EMPTY: &str = "message must not be empty";
 const DETAIL_MESSAGE_NUL: &str = "message must not contain a NUL character";
 
 /// The refusal an unusable retry key earns.
-const DETAIL_OPERATION_ID: &str = "operation_id must be a UUIDv7";
+pub(super) const DETAIL_OPERATION_ID: &str = "operation_id must be a UUIDv7";
 
 /// The refusal a model reference outside its bound earns.
 const DETAIL_MODEL_REF: &str = "model_ref must be 1 to 1,048,576 characters with no NUL character";
@@ -55,8 +55,7 @@ pub(super) fn create(bytes: &[u8]) -> Result<Valid<CreateFleetRequest>, Refusal>
 /// # Errors
 /// Same as [`create`], except an empty `message` is permitted.
 pub(super) fn create_allowing_empty(bytes: &[u8]) -> Result<Valid<CreateFleetRequest>, Refusal> {
-    let request: CreateFleetRequest = af_core::json::object_from_slice(bytes)
-        .map_err(|_malformed| Refusal::malformed("Input violates the supported shape or bounds"))?;
+    let request = body::<CreateFleetRequest>(bytes)?;
     let message_nul = nul_free(&request.message, &()).is_err();
     Unvalidated::new(request).validate().map_err(|report| {
         let picked = CREATE_SENTENCES.pick(&report);

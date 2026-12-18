@@ -64,7 +64,10 @@ const SENTENCES: Sentences = Sentences::new(
         "A turn carrying files keeps its own turn when a run is active. ",
         "Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
     ),
-    request_body = SteerRequest<'_>,
+    request_body(content(
+        (SteerRequest<'_> = "application/json"),
+        (SteerRequest<'_> = "multipart/form-data"),
+    )),
     params(afd_http::openapi::path::Fleet),
     responses(
         (status = 202, description = afd_http::openapi::ACCEPTED, body = SteerAccepted<'_>),
@@ -142,8 +145,10 @@ async fn read_multipart_message<D: TenantPlane>(
         multipart::open_multipart(request, read_multipart_request).await?;
     let mut upload_ids = Vec::new();
     let mut index = 0_usize;
-    while let Some(part) =
-        multipart::next_file_part(&mut form, || ensure_storage_ready(services.uploads())).await?
+    while let Some(part) = multipart::next_file_part(&mut form, || {
+        ensure_storage_ready(services.uploads(), workspace, fleet)
+    })
+    .await?
     {
         let id = store_steer_part(
             services.uploads(),
@@ -163,13 +168,18 @@ async fn read_multipart_message<D: TenantPlane>(
     Ok((message, Some(operation.to_string()), upload_ids))
 }
 
-fn ensure_storage_ready(uploads: &Uploads) -> Result<(), Refusal> {
+fn ensure_storage_ready(
+    uploads: &Uploads,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+) -> Result<(), Refusal> {
     if uploads.is_configured() {
         Ok(())
     } else {
+        uploads.log_storage_unavailable(workspace, Some(fleet));
         Err(Refusal::coded(
             error_code::UPLOAD_STORAGE_UNAVAILABLE,
-            af_core::problem::Problem::of(error_code::UPLOAD_STORAGE_UNAVAILABLE).title(),
+            afd_fleet::error::detail::DETAIL_UPLOAD_STORAGE_UNAVAILABLE,
         ))
     }
 }

@@ -66,11 +66,13 @@ async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() 
     assert_eq!(deferred, 0);
 
     // Oversized batch errors inside `delete_batch` and defers every key (`purge.rs:86-87`).
+    let stamp = jiff_sqlx::Timestamp::from(af_core::clock::now());
     let oversized: Vec<Purge> = (0..=DELETE_OBJECTS_KEYS)
         .map(|idx| Purge {
             object_id: sample_id(u16::try_from(idx + 10).unwrap_or(u16::MAX)),
             workspace_id: sample_id(2),
             bucket_reference: store.bucket_reference().to_owned(),
+            updated_at: stamp,
         })
         .collect();
     let failed = delete(&session, oversized, &mut deferred).await;
@@ -91,7 +93,10 @@ async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() 
     let mut ack_deferred = 0;
     let completed = acknowledge_all(
         &tasks,
-        BTreeMap::from([(sample_id(2), vec![sample_id(3), sample_id(4)])]),
+        BTreeMap::from([(
+            sample_id(2),
+            vec![(sample_id(3), stamp), (sample_id(4), stamp)],
+        )]),
         &mut ack_deferred,
     )
     .await;

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: operator
-verified: 2026-12-09
+verified: 2026-12-18
 executable: false
 ---
 
@@ -158,7 +158,13 @@ When `inputs_waiting` is true, the runner checks for later messages to include b
 
 Current-turn uploads arrive in `RunPayload.uploads`, and earlier-turn uploads arrive in each history turn's `Turn.uploads`. Each entry carries `id`, `name`, `media_type`, `size_bytes`, `sha256` and an optional signed HTTPS download `url` valid for `transfer_window_minutes` plus `MAX_RUN_SECONDS`. When link signing fails, the daemon omits `url` rather than failing the assignment.
 
-The runner downloads each missing file under the 20 MiB ceiling, checks its exact byte length and SHA-256 digest before touching disk, skips files already present in the sandbox at matching size, and writes missing files to `/workspace/.agentsfleet/uploads/<upload_id>/<name>`. Guest workspace walks and checkpoint scans exclude `.agentsfleet/uploads/`. For the current turn, the runner attaches `Part::Media` only for kinds in the selected model's `inputs` (scaling images wider or taller than 2,048 pixels) alongside a path line; earlier turns carry path lines alone. The runner makes every model call.
+The runner downloads each missing file under the 20 MiB ceiling and checks its exact byte length and Secure Hash Algorithm 256-bit (SHA-256) digest.
+It skips files already present in the sandbox at matching size and writes missing files to `/workspace/.agentsfleet/uploads/<upload_id>/<name>`.
+Guest workspace walks, packing and checkpoint scans exclude `.agentsfleet/uploads/`.
+
+For the current turn, the runner attaches `Part::Media` only for kinds in the selected model's `inputs` alongside a path line.
+Pictures wider or taller than 2,048 pixels are scaled down, while earlier turns carry path lines alone.
+The runner makes every model call.
 
 A fencing token identifies the current assignment. The runner uses it to read and save [compacted chat context](context_lifecycle.md) on the work stream.
 

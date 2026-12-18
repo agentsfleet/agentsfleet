@@ -62,7 +62,13 @@ async fn a_stored_file_lands_in_the_bucket_with_verified_digest_and_type() {
         )
         .await
         .expect("list");
-    assert_eq!(listed, vec![stored]);
+    assert_eq!(listed, vec![stored.clone()]);
+    let for_fleet = fx
+        .uploads
+        .list_for_fleet(&fx.workspace_id, &fx.fleet_id)
+        .await
+        .expect("list for fleet");
+    assert_eq!(for_fleet, vec![stored]);
     fx.finish().await;
 }
 

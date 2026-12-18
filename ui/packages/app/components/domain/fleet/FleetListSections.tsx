@@ -3,18 +3,23 @@
 import type { ReactNode } from "react";
 import type { ListResource, Removal } from "./FleetListsProvider";
 import { Fragment, useState } from "react";
+import dynamic from "next/dynamic";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
 import { BrainIcon, CaretRightIcon, ClockIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope, type FleetGrant, type FleetTrigger, type GithubScope } from "@/lib/api/fleet-detail";
 import { isGithubRepository } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
-import { RecordedWakeups } from "../schedules/RecordedWakeups";
-import { SummaryValue } from "../shared/summary/SummaryRow";
+import { SummaryValue } from "../shared/summary/SummaryValue";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SUMMARY_ICON, SUMMARY_ROW } from "../shared/summary/summary-row";
 import { useFleetLists } from "./FleetListsProvider";
+
+const RecordedWakeups = dynamic(
+  () => import("../schedules/RecordedWakeups").then(module => module.RecordedWakeups),
+  { ssr: false },
+);
 
 type Row = {key: string; icon: ReactNode; label: string; status?: string; detail?: ReactNode; scope?: GithubScope; removal: Removal; removeLabel: string};
 const DIALOG: Record<Removal["kind"], {title: string; description: string; confirm: string}> = {

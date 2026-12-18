@@ -22,7 +22,7 @@ describe("the fleet page's lists", () => {
     lists();
     page(<FleetListSections workspace={WORKSPACE} />);
     const wakes = within(section("Wakes on"));
-    expect(wakes.getByRole("button", {name: "Edit wake-up"})).toBeTruthy();
+    expect(await wakes.findByRole("button", {name: "Edit wake-up"})).toBeTruthy();
     expect(wakes.getByText("Webhook · sentry")).toBeTruthy();
     expect(wakes.queryByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeNull();
     await screen.findByText(PIN.content, rowLabel);

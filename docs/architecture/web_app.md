@@ -14,6 +14,7 @@ executable: false
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
 Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
+
 Canonical dashboard origins call eleven declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
 These include `WorkspaceRoute::Fleets` for direct fleet creation and direct HTTP/3 SSE on `FleetRoute::TurnsStream`.
 
@@ -50,6 +51,7 @@ Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKe
 
 This design removes the extra Next.js server hop for interactive mutations, steers and multipart file uploads up to 20 MiB per file.
 Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
+
 Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...` for text-only requests.
 Browser requests carrying files use only the direct API path and never fall back to the `/live` proxy.
 
@@ -93,7 +95,8 @@ This rule covers browser sessions, terminal credentials and API keys.
 
 The `/live` handlers serve text-only fleet messages, turns, turn streams and task reads.
 They attach the session token to each backend request, limit request bodies and check the origin of writes.
-Browser sends carrying files bypass `/live` and submit one multipart `FormData` request directly to `POST /v1/workspaces/{workspace_id}/fleets` or `POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages` over CORS.
+
+File sends bypass `/live` and post one multipart `FormData` request directly to `POST …/fleets` or `POST …/messages` over CORS.
 The separate `/backend` rewrite cannot bypass these checks.
 
 `app/oauth/consent/page.tsx` and `app/oauth/device/page.tsx` render Clerk's OAuth 2.0 consent and RFC 8628 device verification inside the `agentsfleet` facade. They use `@clerk/nextjs`'s `useOAuthConsent` and `useOAuthDeviceVerification` hooks with zero client-side bearer tokens or custom cryptography ([`../AUTH.md`](../AUTH.md)).

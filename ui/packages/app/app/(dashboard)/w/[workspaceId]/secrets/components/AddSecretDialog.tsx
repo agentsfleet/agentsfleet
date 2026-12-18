@@ -1,16 +1,20 @@
 "use client";
 
 import { useState } from "react";
+import dynamic from "next/dynamic";
 import {
   Dialog,
   DialogContent,
-  CreationHeader,
   DialogTrigger,
   Button,
 } from "@agentsfleet/design-system";
-import { LockKeyIcon, PlusIcon } from "@phosphor-icons/react/ssr";
+import { PlusIcon } from "@phosphor-icons/react/ssr";
 import AddSecretFormDynamic from "@/components/domain/shared/dialogs/AddSecretFormDynamic";
-import { SecretValueNotice } from "./SecretValueNotice";
+
+const AddSecretDialogHeader = dynamic(
+  () => import("./AddSecretDialogHeader").then(module => module.AddSecretDialogHeader),
+  { ssr: false },
+);
 
 const ADD_SECRET_TRIGGER_LABEL = "Add secret";
 
@@ -27,9 +31,7 @@ export default function AddSecretDialog({ workspaceId }: { workspaceId: string }
         </Button>
       </DialogTrigger>
       <DialogContent closeDisabled={pending}>
-        <CreationHeader title={ADD_SECRET_TRIGGER_LABEL} icon={<LockKeyIcon size={18} />}>
-          <SecretValueNotice />
-        </CreationHeader>
+        <AddSecretDialogHeader title={ADD_SECRET_TRIGGER_LABEL} />
         <AddSecretFormDynamic
           workspaceId={workspaceId}
           showValueNotice={false}

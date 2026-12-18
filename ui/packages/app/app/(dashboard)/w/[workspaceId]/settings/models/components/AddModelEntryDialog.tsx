@@ -9,7 +9,7 @@ import { useCurrentUser } from "@/lib/auth/client";
 import { maySpeculateOnHover } from "@/components/domain/shared/dialogs/intent-module-loader";
 import { CATALOGUE_STATUS } from "./catalogue-status";
 import { useModelCatalogue } from "./ModelCatalogueProvider";
-import { CreateModelForm } from "./CreateModelForm";
+import CreateModelFormDynamic from "@/components/domain/shared/dialogs/CreateModelFormDynamic";
 
 type Props = {
   workspaceId: string; secrets: Secret[]; secretsLoad: SecretsLoad;
@@ -51,7 +51,7 @@ export function AddModelEntryDialog({workspaceId, secrets, secretsLoad, onCreate
         <CreationHeader title="Create model" icon={<CpuIcon size={18} />}>
           Choose a provider and model. Use a saved key or enter one here.
         </CreationHeader>
-        {ownerReady ? <CreateModelForm key={scope} workspaceId={workspaceId} secrets={secrets}
+        {ownerReady ? <CreateModelFormDynamic key={scope} workspaceId={workspaceId} secrets={secrets}
             secretsLoad={secretsLoad} onSecretsNeeded={onSecretsNeeded}
             onCreated={onCreated} onSecretsChanged={onSecretsChanged} onCancel={() => changeOpen(false)} onComplete={complete} onPendingChange={onPendingChange} /> : null}
       </DialogContent>

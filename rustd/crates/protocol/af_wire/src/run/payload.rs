@@ -21,7 +21,7 @@ pub const ANSWER_FAILED_END: &str = "]";
 pub struct RunUpload {
     /// Minted upload identifier.
     pub id: String,
-    /// Original caller-supplied file name, or `None` when unnamed.
+    /// Original caller-supplied file name; omitted when unnamed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Server-verified media type (RFC 9110).

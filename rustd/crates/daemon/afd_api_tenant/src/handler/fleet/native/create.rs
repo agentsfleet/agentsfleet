@@ -34,7 +34,10 @@ const STATE_ACCEPTED: &str = "accepted";
         "Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
     ),
     params(afd_http::openapi::path::Workspace),
-    request_body = afd_api_wire::fleet::CreateFleetRequest,
+    request_body(content(
+        (afd_api_wire::fleet::CreateFleetRequest = "application/json"),
+        (afd_api_wire::fleet::CreateFleetRequest = "multipart/form-data"),
+    )),
     responses((status = 201, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "The new fleet and its first turn", headers(("Location" = String), ("ETag" = String))),
         (status = 200, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "A repeat of an earlier create: the same fleet and turn", headers(("Location" = String), ("ETag" = String))),
         (status = 400, description = "Invalid message, key, model, name, or multipart body"),
@@ -84,8 +87,10 @@ async fn create_multipart<D: TenantPlane>(
 ) -> Result<CreatedFleet, Refusal> {
     let (parsed, mut form) =
         multipart::open_multipart(request, input::create_allowing_empty).await?;
-    let Some(first_part) =
-        multipart::next_file_part(&mut form, || ensure_storage_ready(services.uploads())).await?
+    let Some(first_part) = multipart::next_file_part(&mut form, || {
+        ensure_storage_ready(services.uploads(), &owned.workspace, None)
+    })
+    .await?
     else {
         if parsed.message.is_empty() {
             return Err(Refusal::malformed(input::empty_message_detail()));
@@ -97,41 +102,21 @@ async fn create_multipart<D: TenantPlane>(
             .map_err(fleet_refusal);
     };
     let operation = Uuid7::parse(&parsed.operation_id)
-        .map_err(|_bad| Refusal::malformed("operation_id must be a UUIDv7"))?;
+        .map_err(|_bad| Refusal::malformed(input::DETAIL_OPERATION_ID))?;
     let (fleet_id, replayed_shell) = services
         .creations()
         .ensure_fleet(access(owned, person), &parsed, services.now())
         .await
         .map_err(fleet_refusal)?;
-    let mut upload_ids = Vec::new();
-    upload_ids.push(
-        store_create_part(
-            services.uploads(),
-            &owned.workspace,
-            &fleet_id,
-            &operation,
-            0,
-            first_part,
-        )
-        .await?,
-    );
-    let mut index = 1_usize;
-    while let Some(part) =
-        multipart::next_file_part(&mut form, || ensure_storage_ready(services.uploads())).await?
-    {
-        upload_ids.push(
-            store_create_part(
-                services.uploads(),
-                &owned.workspace,
-                &fleet_id,
-                &operation,
-                index,
-                part,
-            )
-            .await?,
-        );
-        index += 1;
-    }
+    let upload_ids = store_create_parts(
+        services.uploads(),
+        &owned.workspace,
+        &fleet_id,
+        &operation,
+        first_part,
+        &mut form,
+    )
+    .await?;
     services
         .creations()
         .finish_first_turn(
@@ -146,13 +131,42 @@ async fn create_multipart<D: TenantPlane>(
         .map_err(fleet_refusal)
 }
 
-fn ensure_storage_ready(uploads: &Uploads) -> Result<(), Refusal> {
+async fn store_create_parts(
+    uploads: &Uploads,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    operation: &Uuid7,
+    first_part: multipart::UploadedPart,
+    form: &mut multipart::MultipartParts,
+) -> Result<Vec<Uuid7>, Refusal> {
+    let mut upload_ids =
+        vec![store_create_part(uploads, workspace_id, fleet_id, operation, 0, first_part).await?];
+    let mut index = 1_usize;
+    while let Some(part) = multipart::next_file_part(form, || {
+        ensure_storage_ready(uploads, workspace_id, Some(fleet_id))
+    })
+    .await?
+    {
+        upload_ids.push(
+            store_create_part(uploads, workspace_id, fleet_id, operation, index, part).await?,
+        );
+        index += 1;
+    }
+    Ok(upload_ids)
+}
+
+fn ensure_storage_ready(
+    uploads: &Uploads,
+    workspace_id: &Uuid7,
+    fleet_id: Option<&Uuid7>,
+) -> Result<(), Refusal> {
     if uploads.is_configured() {
         Ok(())
     } else {
+        uploads.log_storage_unavailable(workspace_id, fleet_id);
         Err(Refusal::coded(
             error_code::UPLOAD_STORAGE_UNAVAILABLE,
-            af_core::problem::Problem::of(error_code::UPLOAD_STORAGE_UNAVAILABLE).title(),
+            afd_fleet::error::detail::DETAIL_UPLOAD_STORAGE_UNAVAILABLE,
         ))
     }
 }

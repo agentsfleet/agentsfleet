@@ -53,7 +53,15 @@ pub(super) fn current_user_message(
         let part = if media_type.kind() == Kind::Image {
             match message_image(bytes) {
                 Ok(img) => attach_name(img, upload.name.as_deref()),
-                Err(_refused) => continue,
+                Err(_refused) => {
+                    tracing::warn!(
+                        event = "upload_image_decode_failed",
+                        upload_id = upload.id.as_str(),
+                        reason = "image_prepare_refused",
+                        "image upload could not be prepared for model input; falling back to path line"
+                    ); // log-id-allowed: operator upload fallback event (no filename or bytes)
+                    continue;
+                }
             }
         } else {
             attach_name(Media::new(media_type, bytes), upload.name.as_deref())

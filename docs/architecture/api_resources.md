@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-12-18
 executable: false
 ---
 
@@ -108,6 +108,7 @@ The daemon rejects longer messages with `UZ-REQ-004`.
 `POST W/fleets` and `POST F/messages` accept `application/json` or `multipart/form-data`.
 Multipart requests begin with a `request` JSON part carrying a Universally Unique Identifier version 7 (UUIDv7) `operation_id` bounded by `TEXT_BODY_BYTES_MAX`.
 Zero or more `file` parts follow, up to 20 MiB each (`413 UZ-REQ-002` on overflow).
+
 The daemon stores each file sequentially in private object storage before reading the next.
 Deployments without object storage reject files with `503 UZ-AGT-028` while still accepting text requests.
 `GET F/messages`, `GET F/turns/{turn_id}`, and `PATCH F/turns/{turn_id}` return `uploads: [{id, name, media_type, size_bytes}]` on `TurnDetail`.
@@ -141,7 +142,9 @@ A schedule has a `next_run_at` value only when its `run_state` is `scheduled`.
 `public/openapi.json` lists each route's request body, required permissions and errors.
 
 `POST W/fleets` writes the fleet, its thread and its first turn in one transaction for text-only requests.
-File-carrying multipart creations run in three steps (fleet + thread + receipt, sequential upload storage, then first turn admission), so retrying an interrupted creation with the same `operation_id` reuses the fleet and finishes the first turn.
+File-carrying multipart creations run in three steps: fleet plus thread and receipt, sequential upload storage, then first turn admission.
+Retrying an interrupted creation with the same `operation_id` reuses the fleet and finishes the first turn.
+
 If no model is available, the daemon returns `409 UZ-FLEET-005` and saves nothing.
 [Data flow](./data_flow.md) explains how to recover after an interrupted request.
 

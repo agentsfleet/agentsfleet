@@ -5,6 +5,8 @@
 //! so the handler stores each file before pulling bytes from the next.
 
 use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 
 use af_core::error_code;
@@ -13,14 +15,18 @@ use axum::body::{Body, Bytes};
 use axum::extract::{FromRequest as _, Multipart, Request};
 use futures_util::Stream;
 use http::{HeaderMap, header};
+use http_body_util::LengthLimitError;
 
 use super::Refusal;
 use super::setup_input::TEXT_BODY_BYTES_MAX;
 
 const PART_REQUEST: &str = "request";
 const PART_FILE: &str = "file";
+/// Maximum bytes `multer` may scan per preamble or part header block (64 KiB).
+const PART_FRAMING_BYTES_MAX: usize = 64 * 1024;
 const DETAIL_INVALID_MULTIPART: &str = "Request body is not valid multipart/form-data";
 const DETAIL_MALFORMED_MULTIPART: &str = "Malformed multipart/form-data body";
+const DETAIL_FRAMING_TOO_LARGE: &str = "Multipart part header exceeds the maximum size";
 const DETAIL_REQUEST_FIRST: &str = "Multipart body must begin with a request part";
 const DETAIL_ONLY_FILES_FOLLOW: &str =
     "Multipart body accepts only a leading request part followed by file parts";
@@ -57,7 +63,7 @@ pub fn is_multipart(headers: &HeaderMap) -> bool {
 /// if the body stream cannot be read.
 pub async fn read_bounded_body(body: Body, max_bytes: usize) -> Result<Bytes, Refusal> {
     axum::body::to_bytes(body, max_bytes).await.map_err(|err| {
-        if err.to_string().contains("length limit exceeded") {
+        if is_length_limit_error(&err) {
             Refusal::coded(error_code::PAYLOAD_TOO_LARGE, DETAIL_BODY_TOO_LARGE)
         } else {
             Refusal::malformed(DETAIL_BODY_UNREADABLE)
@@ -65,19 +71,84 @@ pub async fn read_bounded_body(body: Body, max_bytes: usize) -> Result<Bytes, Re
     })
 }
 
+fn is_length_limit_error(err: &(dyn std::error::Error + 'static)) -> bool {
+    let mut current: Option<&dyn std::error::Error> = Some(err);
+    while let Some(source) = current {
+        if source.is::<LengthLimitError>() {
+            return true;
+        }
+        current = source.source();
+    }
+    false
+}
+
+/// Shared framing byte budget active while `multer::Multipart::next_field` scans
+/// preambles and part headers (`usize::MAX` disables budgeting during body reads).
+#[derive(Clone, Debug)]
+struct FramingBudget {
+    remaining: Arc<AtomicUsize>,
+    exceeded: Arc<AtomicBool>,
+}
+
+impl FramingBudget {
+    fn new() -> Self {
+        Self {
+            remaining: Arc::new(AtomicUsize::new(PART_FRAMING_BYTES_MAX)),
+            exceeded: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    fn arm(&self) {
+        self.exceeded.store(false, Ordering::SeqCst);
+        self.remaining
+            .store(PART_FRAMING_BYTES_MAX, Ordering::SeqCst);
+    }
+
+    fn disarm(&self) {
+        self.remaining.store(usize::MAX, Ordering::SeqCst);
+    }
+
+    fn consume(&self, len: usize) -> bool {
+        let current = self.remaining.load(Ordering::SeqCst);
+        if current == usize::MAX {
+            return true;
+        }
+        if len > current {
+            self.remaining.store(0, Ordering::SeqCst);
+            self.exceeded.store(true, Ordering::SeqCst);
+            return false;
+        }
+        self.remaining.store(current - len, Ordering::SeqCst);
+        true
+    }
+
+    fn was_exceeded(&self) -> bool {
+        self.exceeded.load(Ordering::SeqCst)
+    }
+}
+
+/// Multipart stream carrying its framing header budget across sequential parts.
+#[derive(Debug)]
+pub struct MultipartParts {
+    inner: Multipart,
+    framing: FramingBudget,
+}
+
 /// Bounds `multer`'s `poll_stream` loop to one body chunk per poll so a fast or
 /// pre-buffered stream never drains subsequent `file` parts before the current
-/// part is stored or rejected.
+/// part is stored or rejected, and bounds preamble/part-header bytes.
 struct OneChunkPerPoll<S> {
     inner: Pin<Box<S>>,
     yield_once: bool,
+    framing: FramingBudget,
 }
 
-impl<S, T, E> Stream for OneChunkPerPoll<S>
+impl<S, E> Stream for OneChunkPerPoll<S>
 where
-    S: Stream<Item = Result<T, E>> + Send,
+    S: Stream<Item = Result<Bytes, E>> + Send,
+    E: Into<axum::BoxError>,
 {
-    type Item = Result<T, E>;
+    type Item = Result<Bytes, axum::Error>;
 
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         if self.yield_once {
@@ -85,44 +156,53 @@ where
             cx.waker().wake_by_ref();
             return Poll::Pending;
         }
-        let item = self.inner.as_mut().poll_next(cx);
-        if matches!(item, Poll::Ready(Some(Ok(_)))) {
-            self.yield_once = true;
+        match self.inner.as_mut().poll_next(cx) {
+            Poll::Ready(Some(Ok(chunk))) => {
+                if !self.framing.consume(chunk.len()) {
+                    return Poll::Ready(Some(Err(axum::Error::new(std::io::Error::other(
+                        DETAIL_FRAMING_TOO_LARGE,
+                    )))));
+                }
+                self.yield_once = true;
+                Poll::Ready(Some(Ok(chunk)))
+            }
+            Poll::Ready(Some(Err(err))) => Poll::Ready(Some(Err(axum::Error::new(err)))),
+            Poll::Ready(None) => Poll::Ready(None),
+            Poll::Pending => Poll::Pending,
         }
-        item
     }
 }
 
 /// Opens a `multipart/form-data` request and parses its leading `request` part.
 ///
 /// The `request` part is bounded by [`TEXT_BODY_BYTES_MAX`]; the returned
-/// [`Multipart`] stream is positioned before the first `file` part.
+/// [`MultipartParts`] stream is positioned before the first `file` part.
 ///
 /// # Errors
 /// Returns `400 UZ-REQ-001` if the multipart envelope is malformed or does not begin
-/// with `request`, `413 UZ-REQ-002` if `request` exceeds [`TEXT_BODY_BYTES_MAX`],
+/// with `request`, `413 UZ-REQ-002` if `request` or framing headers exceed limits,
 /// or whatever refusal `parse_request` returns.
 pub async fn open_multipart<T, F>(
     request: Request,
     parse_request: F,
-) -> Result<(T, Multipart), Refusal>
+) -> Result<(T, MultipartParts), Refusal>
 where
     F: FnOnce(&[u8]) -> Result<T, Refusal>,
 {
+    let framing = FramingBudget::new();
     let (parts, body) = request.into_parts();
     let throttled = Body::from_stream(OneChunkPerPoll {
         inner: Box::pin(body.into_data_stream()),
         yield_once: false,
+        framing: framing.clone(),
     });
     let request = Request::from_parts(parts, throttled);
     let mut multipart = Multipart::from_request(request, &())
         .await
         .map_err(|_bad| Refusal::malformed(DETAIL_INVALID_MULTIPART))?;
-    let Some(first) = multipart
-        .next_field()
-        .await
-        .map_err(|_bad| Refusal::malformed(DETAIL_MALFORMED_MULTIPART))?
-    else {
+    framing.arm();
+    let first = next_field_bounded(&mut multipart, &framing).await?;
+    let Some(first) = first else {
         return Err(Refusal::malformed(DETAIL_REQUEST_FIRST));
     };
     if first.name() != Some(PART_REQUEST) {
@@ -130,7 +210,13 @@ where
     }
     let bytes = read_field_bounded(first, TEXT_BODY_BYTES_MAX, DETAIL_REQUEST_TOO_LARGE).await?;
     let parsed = parse_request(&bytes)?;
-    Ok((parsed, multipart))
+    Ok((
+        parsed,
+        MultipartParts {
+            inner: multipart,
+            framing,
+        },
+    ))
 }
 
 /// Reads the next `file` part from `multipart`, checking `on_part_header` before
@@ -138,20 +224,17 @@ where
 ///
 /// # Errors
 /// Returns `400 UZ-REQ-001` on malformed multipart framing or any part name other
-/// than `file`, `413 UZ-REQ-002` when a file exceeds 20 MiB, or any refusal from
-/// `on_part_header`.
+/// than `file`, `413 UZ-REQ-002` when a file or part header exceeds limits, or any
+/// refusal from `on_part_header`.
 pub async fn next_file_part<F>(
-    multipart: &mut Multipart,
+    multipart: &mut MultipartParts,
     on_part_header: F,
 ) -> Result<Option<UploadedPart>, Refusal>
 where
     F: FnOnce() -> Result<(), Refusal>,
 {
-    let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|_bad| Refusal::malformed(DETAIL_MALFORMED_MULTIPART))?
-    else {
+    multipart.framing.arm();
+    let Some(field) = next_field_bounded(&mut multipart.inner, &multipart.framing).await? else {
         return Ok(None);
     };
     if field.name() != Some(PART_FILE) {
@@ -167,6 +250,21 @@ where
         declared_media_type,
         bytes,
     }))
+}
+
+async fn next_field_bounded<'a>(
+    multipart: &'a mut Multipart,
+    framing: &FramingBudget,
+) -> Result<Option<axum::extract::multipart::Field<'a>>, Refusal> {
+    let result = multipart.next_field().await;
+    framing.disarm();
+    result.map_err(|_bad| {
+        if framing.was_exceeded() {
+            Refusal::coded(error_code::PAYLOAD_TOO_LARGE, DETAIL_FRAMING_TOO_LARGE)
+        } else {
+            Refusal::malformed(DETAIL_MALFORMED_MULTIPART)
+        }
+    })
 }
 
 async fn read_field_bounded(
@@ -229,15 +327,18 @@ mod tests {
             err.err().map(|r| r.status()),
             Some(StatusCode::PAYLOAD_TOO_LARGE)
         );
+        let broken = Body::from_stream(stream::once(async {
+            Err::<Bytes, std::io::Error>(std::io::Error::other("stream reset"))
+        }));
+        let bad = read_bounded_body(broken, 16).await;
+        assert_eq!(bad.err().map(|r| r.status()), Some(StatusCode::BAD_REQUEST));
     }
 
-    #[tokio::test]
     #[expect(
         clippy::expect_used,
-        reason = "test asserts multipart streaming invariants"
+        reason = "test fixture request builder fails loudly on invalid headers"
     )]
-    async fn each_file_is_stored_before_the_next_is_read() {
-        let part2_bytes_read = Arc::new(AtomicUsize::new(0));
+    fn two_file_request(part2_bytes_read: Arc<AtomicUsize>) -> Request<Body> {
         let chunks: Vec<(Bytes, bool)> = vec![
             (
                 Bytes::from_static(
@@ -262,17 +363,26 @@ mod tests {
             ),
             (Bytes::from_static(b"second-file-bytes\r\n--B--\r\n"), true),
         ];
-        let counter = Arc::clone(&part2_bytes_read);
         let body = Body::from_stream(stream::iter(chunks).map(move |(data, is_part2)| {
             if is_part2 {
-                counter.fetch_add(data.len(), Ordering::SeqCst);
+                part2_bytes_read.fetch_add(data.len(), Ordering::SeqCst);
             }
             Ok::<Bytes, Infallible>(data)
         }));
-        let req = Request::builder()
+        Request::builder()
             .header(header::CONTENT_TYPE, "multipart/form-data; boundary=B")
             .body(body)
-            .expect("request");
+            .expect("request")
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::expect_used,
+        reason = "test asserts multipart streaming invariants"
+    )]
+    async fn each_file_is_stored_before_the_next_is_read() {
+        let part2_bytes_read = Arc::new(AtomicUsize::new(0));
+        let req = two_file_request(Arc::clone(&part2_bytes_read));
         let (parsed, mut multipart) = open_multipart(req, |raw| Ok(raw.to_vec()))
             .await
             .expect("open_multipart");
@@ -305,13 +415,35 @@ mod tests {
         });
 
         first_paused.notified().await;
-        assert_eq!(
-            part2_bytes_read.load(Ordering::SeqCst),
-            0,
-            "zero bytes of part 2 may be read while part 1's store is paused"
-        );
+        assert_eq!(part2_bytes_read.load(Ordering::SeqCst), 0);
         resume.notify_one();
         reader.await.expect("reader task");
         assert!(part2_bytes_read.load(Ordering::SeqCst) > 0);
+    }
+
+    #[tokio::test]
+    #[expect(
+        clippy::expect_used,
+        reason = "test asserts bounded multipart preamble refuses oversize framing"
+    )]
+    async fn unbounded_preamble_without_boundary_is_refused_with_413() {
+        let pulled = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&pulled);
+        let chunks = stream::iter((0..32).map(move |_| {
+            counter.fetch_add(8192, Ordering::SeqCst);
+            Ok::<Bytes, Infallible>(Bytes::from(vec![b'x'; 8192]))
+        }));
+        let req = Request::builder()
+            .header(header::CONTENT_TYPE, "multipart/form-data; boundary=NEVER")
+            .body(Body::from_stream(chunks))
+            .expect("request");
+        let refusal = open_multipart(req, |raw| Ok(raw.to_vec()))
+            .await
+            .expect_err("oversize preamble must fail");
+        assert_eq!(refusal.status(), StatusCode::PAYLOAD_TOO_LARGE);
+        assert!(
+            pulled.load(Ordering::SeqCst) <= 80 * 1024,
+            "stream must stop near the 64 KiB cap without draining all 256 KiB"
+        );
     }
 }

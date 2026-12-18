@@ -15,15 +15,6 @@ use object_store::{
 use serde::Serialize;
 use std::{collections::BTreeMap, time::Duration};
 
-/// Outcome of a create-only upload write (`If-None-Match: *`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum PutUploadOutcome {
-    /// This call created the bucket object.
-    Created,
-    /// The bucket already held an object at this key (create-only precondition).
-    AlreadyExists,
-}
-
 /// Transfer material is supervisor-only, never model-visible activity.
 #[derive(Serialize)]
 pub(crate) struct Authorization {
@@ -69,12 +60,10 @@ impl R2CheckpointStore {
         upload_id: &Uuid7,
         bytes: Bytes,
     ) -> Result<()> {
-        let _outcome = self
-            .session()
+        self.session()
             .await?
             .put_upload(workspace, upload_id, bytes)
-            .await?;
-        Ok(())
+            .await
     }
 
     /// Signs a GET download URL for `workspaces/<workspace>/objects/<upload_id>` valid for `lifetime`.
@@ -193,7 +182,7 @@ impl StorageSession<'_> {
         workspace: &Uuid7,
         upload_id: &Uuid7,
         bytes: Bytes,
-    ) -> Result<PutUploadOutcome> {
+    ) -> Result<()> {
         bounded::operation("put_upload", async {
             self.verify_bucket().await?;
             let path = object_path(workspace, upload_id);
@@ -202,11 +191,11 @@ impl StorageSession<'_> {
                 ..PutOptions::default()
             };
             match self.backend.put_opts(&path, bytes.into(), opts).await {
-                Ok(_result) => Ok(PutUploadOutcome::Created),
+                Ok(_result) => Ok(()),
                 Err(
                     object_store::Error::AlreadyExists { .. }
                     | object_store::Error::Precondition { .. },
-                ) => Ok(PutUploadOutcome::AlreadyExists),
+                ) => Ok(()),
                 Err(error) => Err(error.into()),
             }
         })

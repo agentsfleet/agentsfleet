@@ -155,7 +155,8 @@ impl NativeInputs<'_> {
             self.runtime.operations.tasks,
         );
         let uploads =
-            afd_fleet::upload::Uploads::new(self.database.clone(), upload_storage, Entropy::new());
+            afd_fleet::upload::Uploads::new(self.database.clone(), upload_storage, Entropy::new())
+                .with_bus(self.bus.clone());
         let runners =
             Runners::new(self.database.clone(), Entropy::new()).with_clock(self.runtime.clock);
         let streams = afd_gateway::Gateway::new(afd_gateway::GatewayDependencies {

@@ -45,7 +45,7 @@ impl Creations {
             FleetName::parse(name)?;
         }
         let operation = Uuid7::parse(&request.operation_id)?;
-        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name))?;
+        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name, true))?;
         match self
             .try_ensure_shell(access, request, &operation, &digest, now)
             .await?

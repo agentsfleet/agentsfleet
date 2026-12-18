@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
-import { DIRECT_FILES_UNAVAILABLE } from "./message-files";
+import { DIRECT_FILES_UNAVAILABLE, MAX_UPLOAD_BYTES } from "./message-files";
 import { postSteer } from "./fleet-steer";
 import { registerBrowserTokenSource, reloadBrowserApiConfig } from "@/lib/auth/browser-api";
 import { ERROR_CODE } from "@/lib/errors";
@@ -60,6 +60,23 @@ describe("postSteer", () => {
   it("should keep the files and send nothing when the direct path is off", async () => {
     const result = await postSteer(WORKSPACE, FLEET, "", OPERATION_ID, new AbortController().signal, [new File(["x"], "x")]);
     expect(result).toMatchObject({ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses an oversized file locally with status 400 before touching the network", async () => {
+    const huge = new File([], "huge.pdf");
+    Object.defineProperty(huge, "size", {value: MAX_UPLOAD_BYTES + 1});
+    const result = await postSteer(WORKSPACE, FLEET, "", OPERATION_ID, new AbortController().signal, [huge]);
+    expect(result).toEqual({ok: false, error: "huge.pdf exceeds the 20 MiB file limit.", status: 400});
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads an aborted direct file send as unconfirmed instead of direct-access unavailable", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const result = await postSteer(WORKSPACE, FLEET, "", OPERATION_ID, controller.signal, [new File(["x"], "x")]);
+    expect(result.ok).toBe(false);
+    expect(result).not.toHaveProperty("status");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

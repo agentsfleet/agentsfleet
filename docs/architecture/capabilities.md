@@ -61,6 +61,7 @@ The runner's supervisor checks which tools, credentials and network destinations
 
 The [tool catalog](./runner_execution.md#tool-catalog) lists the published tools and four subagent tools.
 The runner gates visual tools (`screenshot` and `image`) on whether the active model's `inputs` list accepts images rather than refusing messages at admission.
+
 The runner must support [durable tasks](./durable_tasks.md#how-a-task-starts) to offer `task_start`, `task_input` and `task_control`.
 The run also needs a decision profile, which selects the model for task decisions.
 

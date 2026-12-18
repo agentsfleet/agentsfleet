@@ -14439,6 +14439,11 @@
               "schema": {
                 "$ref": "#/components/schemas/CreateFleetRequest"
               }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFleetRequest"
+              }
             }
           },
           "required": true
@@ -16318,6 +16323,11 @@
         "requestBody": {
           "content": {
             "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteerRequest"
+              }
+            },
+            "multipart/form-data": {
               "schema": {
                 "$ref": "#/components/schemas/SteerRequest"
               }
@@ -28955,7 +28965,8 @@
             "items": {
               "$ref": "#/components/schemas/RunUpload"
             },
-            "description": "Uploaded files attached to the current turn, with signed download links."
+            "description": "Uploaded files attached to the current turn, with signed download links. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "workspace_capabilities": {
             "oneOf": [
@@ -28991,35 +29002,41 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Minted upload identifier."
+            "description": "Minted upload identifier. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "media_type": {
             "type": "string",
-            "description": "Server-verified media type (RFC 9110)."
+            "description": "Server-verified media type (RFC 9110). Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Original caller-supplied file name, or `None` when unnamed."
+            "description": "Original caller-supplied file name; omitted when unnamed. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "sha256": {
             "type": "string",
-            "description": "Lowercase hex SHA-256 digest of the stored bytes."
+            "description": "Lowercase hex SHA-256 digest of the stored bytes. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Exact stored byte length.",
-            "minimum": 0
+            "description": "Exact stored byte length. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           },
           "url": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Time-bounded signed HTTPS download URL; omitted when link signing failed."
+            "description": "Time-bounded signed HTTPS download URL; omitted when link signing failed. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },
@@ -31807,7 +31824,8 @@
             "items": {
               "$ref": "#/components/schemas/RunUpload"
             },
-            "description": "Files that accompanied the person's message, delivered for sandbox placement."
+            "description": "Files that accompanied the person's message, delivered for sandbox placement. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },
@@ -31943,7 +31961,8 @@
             "items": {
               "$ref": "#/components/schemas/TurnUpload"
             },
-            "description": "Files uploaded with this turn, in part order."
+            "description": "Files uploaded with this turn, in part order. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "wall_ms": {
             "type": [
@@ -32232,24 +32251,28 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "Minted upload identifier."
+            "description": "Minted upload identifier. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "media_type": {
             "type": "string",
-            "description": "Server-verified media type (RFC 9110)."
+            "description": "Server-verified media type (RFC 9110). Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "name": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Original file name as sent by the caller, or `null` when unnamed."
+            "description": "Original file name as sent by the caller; omitted when unnamed. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Exact byte length of the stored file.",
-            "minimum": 0
+            "description": "Exact byte length of the stored file. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           }
         },
         "additionalProperties": false

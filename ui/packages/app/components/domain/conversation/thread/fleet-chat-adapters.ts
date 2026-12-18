@@ -6,7 +6,7 @@ import { SAVE_ACTIVITY } from "@/lib/turns/save-activity";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { turnOutcome, messageOutcome } from "../../activity/messages/fleetFailureCopy";
-import { hasOwnContent, readUploads, readActor, readCustomStatus, readGroupMembers, readRenderKind, readRequestJson, readText, type RecordedActivity } from "../../activity/messages/fleetMessageReaders";
+import { hasOwnContent, readUploads, readActor, readCustomStatus, readGroupMembers, readRenderKind, readRequestJson, readText, type RecordedActivity } from "@/components/domain/activity/messages/fleetMessageReaders";
 import { STATUS_AGENT_ERROR, STATUS_IN_FLIGHT, STATUS_OPTIMISTIC } from "../../activity/messages/fleetMessageStatus";
 import { GROUP_META, RENDER_KIND } from "./useFleetThreadEntries";
 import { CHAT_ELEMENT, type ActivityDetails, type ActivityElement, type FleetChatElement } from "../../activity/messages/fleet-chat-elements";

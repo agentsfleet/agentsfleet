@@ -55,6 +55,7 @@ axum = { workspace = true, features = ["json", "matched-path", "multipart", "que
 # Bounds `multer`'s greedy `poll_stream` loop to one body chunk per poll.
 futures-util.workspace = true
 http.workspace = true
+http-body-util.workspace = true
 garde.workspace = true
 # Instants: the request's stamp and every identifier minted from it.
 jiff.workspace = true

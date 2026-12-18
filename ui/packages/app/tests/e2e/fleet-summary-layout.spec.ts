@@ -308,12 +308,15 @@ test("Linkwarden sidebar icons, Summary spacing and accent colors match the appr
 
 function railAppearance(row: Locator) {
   return row.evaluate(element => {
-    const origin = element.closest("nav")!.getBoundingClientRect();
+    const nav = element.closest("nav");
+    const icon = element.querySelector("svg");
+    const labelNode = element.querySelector("span") ?? element.lastChild;
+    if (!nav || !icon || !labelNode) throw new Error("Missing rail row geometry nodes");
+    const origin = nav.getBoundingClientRect();
     const box = element.getBoundingClientRect();
-    const icon = element.querySelector("svg")!;
     const glyph = icon.getBoundingClientRect();
     const text = document.createRange();
-    text.selectNodeContents(element.querySelector("span") ?? element.lastChild!);
+    text.selectNodeContents(labelNode);
     return {top: box.top - origin.top, height: box.height, width: box.width, left: box.left,
       icon: [glyph.x, glyph.y - box.y, glyph.width, glyph.height, getComputedStyle(icon).color],
       paths: [...icon.querySelectorAll("path")].map(path => path.getAttribute("d")), label: text.getBoundingClientRect().x};
@@ -323,8 +326,10 @@ function railAppearance(row: Locator) {
 function sectionAppearance(section: Locator) {
   return section.evaluate(node => {
     const style = getComputedStyle(node);
-    const title = node.querySelector("h2")!;
-    const icon = node.querySelector("svg")!;
+    const title = node.querySelector("h2");
+    const icon = node.querySelector("svg");
+    const last = node.lastElementChild;
+    if (!title || !icon || !last) throw new Error("Missing summary section nodes");
     const box = node.getBoundingClientRect();
     const glyph = icon.getBoundingClientRect();
     const task = node.querySelector(".task-title, button[title] .overflow-label");
@@ -336,7 +341,7 @@ function sectionAppearance(section: Locator) {
     };
     return {task: task && type(task),
       badge: count && [getComputedStyle(count).borderRadius, getComputedStyle(count).fontVariantNumeric, type(count)],
-      inset: title.getBoundingClientRect().top - box.top, gap: box.bottom - node.lastElementChild!.getBoundingClientRect().bottom,
+      inset: title.getBoundingClientRect().top - box.top, gap: box.bottom - last.getBoundingClientRect().bottom,
       divider: style.borderTopWidth === "0px" ? null : style.borderTopColor, heading: type(title),
       icon: [glyph.x - box.x, glyph.y - box.y, glyph.width, glyph.height, getComputedStyle(icon).color]};
   });

@@ -1256,7 +1256,9 @@ carries `aud`, `metadata.tenant_id`, and a `scopes` claim, so one JWT satisfies
 `clerkMiddleware()` and the audience check together.
 
 Server-side `credential()` mints it for SSR reads, OAuth routes, and non-canonical fallback SSE streams and mutations.
-On canonical origins, `lib/auth/client.ts` and `lib/auth/browser-api.ts` send it directly to eleven `RouteMeta.browser_cors` routes (including `WorkspaceRoute::Fleets` for direct multipart creation and `FleetRoute::TurnsStream` for direct HTTP/3 SSE).
+On canonical origins, `lib/auth/client.ts` and `lib/auth/browser-api.ts` send it directly to eleven `RouteMeta.browser_cors` routes.
+Those routes include `WorkspaceRoute::Fleets` for direct multipart creation and `FleetRoute::TurnsStream` for direct HTTP/3 SSE.
+
 `.ast-grep/rules/app/app-client-credential.yml` keeps all components and other modules barred from reading or storing tokens.
 
 Workspace requests carry the browser's same-origin cookie to the narrow

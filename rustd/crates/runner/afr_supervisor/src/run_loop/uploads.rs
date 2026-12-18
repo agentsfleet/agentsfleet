@@ -31,9 +31,10 @@ pub(super) async fn prepare_run_uploads(
 ) -> Vec<PreparedUpload> {
     let mut seen = HashSet::new();
     let mut items: Vec<(&RunUpload, bool)> = Vec::new();
+    let needs_current_bytes = payload.event.event_type == af_wire::turn::TurnKind::Chat;
     for upload in &payload.uploads {
         if seen.insert(upload.id.as_str()) {
-            items.push((upload, true));
+            items.push((upload, needs_current_bytes));
         }
     }
     for turn in &payload.history {
@@ -60,28 +61,52 @@ async fn prepare_one(
     let file_name = sandbox_name(upload.name.as_deref());
     let dir_rel = format!("{UPLOADS_SUBDIR}/{}", upload.id);
     let file_rel = relative_placed_path(&upload.id, upload.name.as_deref());
-
     let already_placed = match agent {
         Some(guest) => is_present_at_size(guest, &dir_rel, &file_name, upload.size_bytes).await,
         None => false,
     };
-    if already_placed {
-        if !is_current {
-            return PreparedUpload {
-                id: upload.id.clone(),
-                placement: UploadPlacement::Placed,
-                verified_bytes: None,
-            };
-        }
-        if let Some(bytes) = read_existing_verified(agent, &file_rel, upload).await {
-            return PreparedUpload {
-                id: upload.id.clone(),
-                placement: UploadPlacement::Placed,
-                verified_bytes: Some(bytes),
-            };
-        }
+    if let Some(reused) =
+        try_reuse_placed(already_placed, is_current, agent, &file_rel, upload).await
+    {
+        return reused;
     }
+    fetch_and_place(run_id, transfers, upload, is_current, agent, &file_rel).await
+}
 
+async fn try_reuse_placed(
+    already_placed: bool,
+    is_current: bool,
+    agent: Option<&dyn GuestAgent>,
+    file_rel: &str,
+    upload: &RunUpload,
+) -> Option<PreparedUpload> {
+    if !already_placed {
+        return None;
+    }
+    if !is_current {
+        return Some(PreparedUpload {
+            id: upload.id.clone(),
+            placement: UploadPlacement::Placed,
+            verified_bytes: None,
+        });
+    }
+    read_existing_verified(agent, file_rel, upload)
+        .await
+        .map(|bytes| PreparedUpload {
+            id: upload.id.clone(),
+            placement: UploadPlacement::Placed,
+            verified_bytes: Some(bytes),
+        })
+}
+
+async fn fetch_and_place(
+    run_id: &str,
+    transfers: &Transfers,
+    upload: &RunUpload,
+    is_current: bool,
+    agent: Option<&dyn GuestAgent>,
+    file_rel: &str,
+) -> PreparedUpload {
     let Some(url) = upload.url.as_deref() else {
         log_unplaced(run_id, &upload.id, "download link unavailable");
         return unplaced(&upload.id, "download link unavailable", None);
@@ -96,19 +121,11 @@ async fn prepare_one(
     }
     let verified = Bytes::from(raw);
     let current_bytes = is_current.then(|| verified.clone());
-
-    if already_placed {
-        return PreparedUpload {
-            id: upload.id.clone(),
-            placement: UploadPlacement::Placed,
-            verified_bytes: current_bytes,
-        };
-    }
     let Some(guest) = agent else {
         log_unplaced(run_id, &upload.id, "sandbox unavailable");
         return unplaced(&upload.id, "sandbox unavailable", current_bytes);
     };
-    match guest.write_file(&file_rel, verified).await {
+    match guest.write_file(file_rel, verified).await {
         Ok(()) => PreparedUpload {
             id: upload.id.clone(),
             placement: UploadPlacement::Placed,

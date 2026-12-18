@@ -250,11 +250,12 @@ pub(crate) async fn load_uploads_for_turns<D: TenantPlane>(
     rows: &[TurnDetailRow],
     event: &'static str,
 ) -> Result<BTreeMap<Uuid7, TurnUpload>, Refusal> {
+    let mut seen = std::collections::HashSet::new();
     let mut ids = Vec::new();
     for row in rows {
         for raw in uploads_of(&row.request_json) {
             if let Ok(id) = Uuid7::parse(&raw)
-                && !ids.contains(&id)
+                && seen.insert(id.clone())
             {
                 ids.push(id);
             }

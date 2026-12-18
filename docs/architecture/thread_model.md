@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-12
+verified: 2026-12-18
 executable: false
 ---
 
@@ -71,8 +71,10 @@ A history-only receipt, such as a model change, writes directly into `loops.done
 The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
 `afd_turns::view::activity::commit` commits that transaction, then tells open tails; a refused commit announces nothing.
 
-Chat requests carrying uploaded files store `uploads` (array of stored `fleet.uploads.id` UUIDs, never file bytes) beside `message` in `request_json`, and the retry digest covers them.
+Chat requests carrying files store `uploads` (stored `fleet.uploads.id` Universally Unique Identifiers (UUIDs), never file bytes) beside `message` in `request_json`.
+The retry digest covers both `message` and `uploads`.
 Admission (`admit_one.sql`) verifies inside the turn transaction that every named upload belongs to `(workspace_id, fleet_id)` and has `stored_at IS NOT NULL`.
+
 A turn with `uploads` sent during a live run stays queued in `loops.active_turns` for its own turn, never folding into an active run.
 
 To trace a retry or find the answer, follow these fields across both tables.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppendMessage } from "@assistant-ui/react";
-import { buildMultipartRequest, FileAttachmentAdapter, formatUploadSize, MAX_UPLOAD_BYTES, messageFiles, sameFiles } from "./message-files";
+import { buildMultipartRequest, FileAttachmentAdapter, formatUploadSize, MAX_UPLOAD_BYTES, messageFiles, oversizeFileError, sameFiles, TurnUploadSchema } from "./message-files";
 
 const adapter = new FileAttachmentAdapter();
 const draft: AppendMessage = {parentId: null, sourceId: null, createdAt: new Date(), role: "user", content: [],
@@ -36,7 +36,13 @@ describe("file attachments", () => {
     Object.defineProperty(file, "size", {value: MAX_UPLOAD_BYTES + 1});
     await expect(adapter.add({file})).rejects.toThrow(file.name);
     await expect(adapter.send(staged)).rejects.toThrow(file.name);
+    expect(oversizeFileError([file])).toContain(file.name);
     expect(() => buildMultipartRequest({}, [file])).toThrow(file.name);
+  });
+
+  it("normalizes omitted upload names to null", () => {
+    expect(TurnUploadSchema.parse({id: "u1", media_type: "application/pdf", size_bytes: 12}).name).toBeNull();
+    expect(TurnUploadSchema.parse({id: "u2", name: "q3.pdf", media_type: "application/pdf", size_bytes: 12}).name).toBe("q3.pdf");
   });
 
   it("formats byte sizes on both sides of binary unit boundaries", () => {

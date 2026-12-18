@@ -3,9 +3,9 @@
 import { CaretDownIcon, CaretRightIcon, GlobeIcon, PaperclipIcon, TerminalWindowIcon, UsersIcon } from "@phosphor-icons/react/ssr";
 import { List, ListItem, cn } from "@agentsfleet/design-system";
 import { SUMMARY_ICON } from "@/components/domain/shared/summary/summary-row";
-import { SummaryLink, SummaryTrigger } from "../../shared/summary/SummaryRow";
-import { WorkSection } from "../../shared/summary/WorkSection";
-import { SubagentProse, SubagentText } from "../../activity/tools/SubagentText";
+import { SummaryLink, SummaryTrigger } from "@/components/domain/shared/summary/SummaryRow";
+import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
+import { SubagentProse, SubagentText } from "@/components/domain/activity/tools/SubagentText";
 import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
 

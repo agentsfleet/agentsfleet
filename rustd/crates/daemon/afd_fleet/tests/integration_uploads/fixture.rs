@@ -44,8 +44,9 @@ impl Fixture {
         let db = database.open(DbRole::Api, &[]).await;
         let kek = Arc::new(Kek::from_bytes([0x42; 32]));
         let storage = build_storage(&db, &kek, &workspace_id, client).await;
-        let uploads = Uploads::new(db.clone(), Some(Arc::clone(&storage)), Entropy::new());
         let bus = afd_bus::test_util::unreachable();
+        let uploads = Uploads::new(db.clone(), Some(Arc::clone(&storage)), Entropy::new())
+            .with_bus(bus.clone());
         let tasks = DurableTasks::new(
             Runs::new(db.clone(), bus.clone(), Entropy::new()),
             Turns::new(db.clone(), bus, Entropy::new()),

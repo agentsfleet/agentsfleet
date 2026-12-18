@@ -130,74 +130,86 @@ impl Run<'_> {
         if needs_sandbox {
             self.sandboxed(seed, sink, prepared).await
         } else {
-            let none = AgentSlot::unavailable(Unavailable::NoSandbox);
-            let recovered = match self.recover_without_sandbox(prepared).await {
-                Ok(recovered) => recovered,
-                Err(failure) => {
-                    return self
-                        .refuse(
-                            &failure,
-                            "task_restore_failed",
-                            "durable task recovery could not be established",
-                        )
-                        .into();
-                }
-            };
-            let recovered_turn = match crate::recovery::NativeTurn::new(
-                &self.lessee.plane,
-                &self.ids.run,
-                self.payload.fencing_token,
-                &self.lessee.recovery.transfers,
-            )
-            .restore(
-                self.payload,
-                af_wire::run::TurnWorkspace::ApiOnly,
-                None,
-                &self.interrupt,
-            )
-            .await
-            {
-                Ok(saved) => saved,
-                Err(failure) => {
-                    return self
-                        .refuse(
-                            &failure,
-                            "turn_restore_failed",
-                            "ordinary turn recovery could not be established",
-                        )
-                        .into();
-                }
-            };
-            let prepared_uploads = if super::uploads::has_uploads(self.payload) {
-                super::uploads::prepare_run_uploads(
-                    self.ids.run.as_str(),
-                    &self.lessee.recovery.transfers,
-                    self.payload,
-                    None,
-                )
-                .await
-            } else {
-                Vec::new()
-            };
-            let (capture, owner) = super::recovery_boundary::BoundaryOwner::new(
-                self,
-                super::recovery_boundary::Workspace::ApiOnly,
-            );
-            owner
-                .beside(self.drive(
-                    (seed, &prepared_uploads),
-                    (&none, false),
-                    sink,
-                    prepared,
-                    super::drive::Recovered {
-                        task: recovered.as_ref(),
-                        turn: recovered_turn.as_ref(),
-                    },
-                    &capture,
-                ))
-                .await
-                .0
-                .into()
+            self.api_only(seed, sink, prepared).await
         }
+    }
+
+    async fn api_only(
+        &self,
+        seed: Seed<'_>,
+        sink: ActivitySink,
+        prepared: Option<&afr_agent::PreparedDurableTask>,
+    ) -> Worked {
+        let none = AgentSlot::unavailable(Unavailable::NoSandbox);
+        let recovered = match self.recover_without_sandbox(prepared).await {
+            Ok(recovered) => recovered,
+            Err(failure) => {
+                return self
+                    .refuse(
+                        &failure,
+                        "task_restore_failed",
+                        "durable task recovery could not be established",
+                    )
+                    .into();
+            }
+        };
+        let recovered_turn = match crate::recovery::NativeTurn::new(
+            &self.lessee.plane,
+            &self.ids.run,
+            self.payload.fencing_token,
+            &self.lessee.recovery.transfers,
+        )
+        .restore(
+            self.payload,
+            af_wire::run::TurnWorkspace::ApiOnly,
+            None,
+            &self.interrupt,
+        )
+        .await
+        {
+            Ok(saved) => saved,
+            Err(failure) => {
+                return self
+                    .refuse(
+                        &failure,
+                        "turn_restore_failed",
+                        "ordinary turn recovery could not be established",
+                    )
+                    .into();
+            }
+        };
+        let prepared_uploads = self.prepare_api_only_uploads().await;
+        let (capture, owner) = super::recovery_boundary::BoundaryOwner::new(
+            self,
+            super::recovery_boundary::Workspace::ApiOnly,
+        );
+        owner
+            .beside(self.drive(
+                (seed, &prepared_uploads),
+                (&none, false),
+                sink,
+                prepared,
+                super::drive::Recovered {
+                    task: recovered.as_ref(),
+                    turn: recovered_turn.as_ref(),
+                },
+                &capture,
+            ))
+            .await
+            .0
+            .into()
+    }
+
+    async fn prepare_api_only_uploads(&self) -> Vec<afr_agent::PreparedUpload> {
+        if !super::uploads::has_uploads(self.payload) {
+            return Vec::new();
+        }
+        super::uploads::prepare_run_uploads(
+            self.ids.run.as_str(),
+            &self.lessee.recovery.transfers,
+            self.payload,
+            None,
+        )
+        .await
     }
 }

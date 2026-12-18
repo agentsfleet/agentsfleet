@@ -11,7 +11,7 @@ import { directRawFetch } from "@/lib/auth/browser-api";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { directSteerMessagesPath, STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
 import { ERROR_CODE } from "@/lib/errors";
-import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
+import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE, oversizeFileError } from "./message-files";
 
 /** A steer's answer: the daemon's 202, or a refusal's status and code. */
 export type SteerResult =
@@ -54,16 +54,22 @@ export async function postSteer(
   files?: readonly File[],
 ): Promise<SteerResult> {
   const body: SteerRequest = { message, operation_id: operationId };
+  const oversize = files?.length ? oversizeFileError(files) : null;
+  if (oversize !== null) return { ok: false, error: oversize, status: 400 };
+  const payload: FormData | string = files?.length ? buildMultipartRequest(body, files) : JSON.stringify(body);
   let res: Response;
   try {
     const direct = await directRawFetch(directSteerMessagesPath(workspaceId, fleetId), {
       method: "POST",
-      body: files?.length ? buildMultipartRequest(body, files) : JSON.stringify(body),
+      body: payload,
       signal,
       cache: "no-store",
       redirect: "manual",
     });
-    if (!direct && files?.length) return {ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400};
+    if (!direct && files?.length) {
+      if (signal.aborted) return { ok: false, error: NO_ANSWER };
+      return { ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400 };
+    }
     res = direct ?? await fetch(steerMessagesUrl(workspaceId, fleetId), {
       method: "POST",
       headers: { "Content-Type": CONTENT_TYPE_JSON },

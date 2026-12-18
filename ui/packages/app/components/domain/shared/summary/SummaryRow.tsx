@@ -39,6 +39,4 @@ export function SummaryTrigger(row: Row) {
   </summary>;
 }
 
-export function SummaryValue({children, loading}: {children: ReactNode; loading?: boolean}) {
-  return <p data-chat-loading={loading} className={`${SUMMARY_ROW} text-muted-foreground`}>{children}</p>;
-}
+export { SummaryValue } from "./SummaryValue";

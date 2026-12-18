@@ -355,7 +355,13 @@ Keep unconfirmed external writes distinct from confirmed failures; reconnecting 
 Keep assistant-ui's existing event-backed runtime. Add renderers for recorded message parts before adding another chat framework.
 Attachments, mentions, editing, and branching need their own supported request and storage behavior before their controls become available.
 
-Both **New fleet** and saved fleet composers accept any file up to 20 MiB per file. Text and files travel together in one direct multipart request. Files can be sent with or without text; oversize files are refused before sending, and failed sends keep both text and files in the composer. Saved uploads render as chips showing filename and formatted size from `TurnDetail.uploads` across reloads. Reloaded pending sends marked with files refuse silent text-only resend until the files are attached again.
+Both **New fleet** and saved fleet composers accept any file up to 20 MiB per file.
+Text and files travel together in one direct multipart request.
+Files can be sent with or without text, and oversize files are refused before sending.
+
+Failed sends keep both text and files in the composer.
+Saved uploads render as chips showing filename and formatted size from `TurnDetail.uploads` across reloads.
+Reloaded pending sends marked with files refuse silent text-only resend until the files are attached again.
 
 Display concise progress facts and outcomes; do not present hidden model reasoning as an activity feed.
 

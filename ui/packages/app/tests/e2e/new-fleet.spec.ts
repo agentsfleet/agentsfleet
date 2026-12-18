@@ -114,7 +114,9 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
   let payload: FormData | undefined;
   await page.route(`**${direct}`, async route => {
     const request = route.request();
-    payload = await new Response(Uint8Array.from(request.postDataBuffer()!), {headers: request.headers()}).formData();
+    const raw = request.postDataBuffer();
+    if (!raw) throw new Error("Expected multipart request body");
+    payload = await new Response(Uint8Array.from(raw), {headers: request.headers()}).formData();
     await route.continue();
   });
   const [response] = await Promise.all([
@@ -122,10 +124,14 @@ test("a file alone creates a fleet and appears in the saved first turn", async (
     form.getByRole("button", {name: "Send", exact: true}).click(),
   ]);
   expect(response.status()).toBe(201);
-  const file = payload!.get("file") as File;
+  if (!payload) throw new Error("Expected captured multipart payload");
+  const file = payload.get("file");
+  if (!(file instanceof File)) throw new Error("Expected captured file part");
   expect(file.name).toBe(name);
   expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
-  expect(JSON.parse(await (payload!.get("request") as Blob).text())).toEqual({message: "", operation_id: expect.any(String)});
+  const requestPart = payload.get("request");
+  if (!(requestPart instanceof Blob)) throw new Error("Expected captured request part");
+  expect(JSON.parse(await requestPart.text())).toEqual({message: "", operation_id: expect.any(String)});
   await expect(page.getByRole("log", {name: "Chat"}).getByText(file.name, {exact: true})).toBeVisible();
 });
 

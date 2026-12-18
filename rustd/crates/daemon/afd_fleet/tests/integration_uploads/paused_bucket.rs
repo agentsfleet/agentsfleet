@@ -88,20 +88,7 @@ impl PausedBucket {
     }
 }
 
-async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option<ParsedRequest> {
-    let mut raw = Vec::new();
-    let mut chunk = [0_u8; 4096];
-    let header_end = loop {
-        let n = stream.read(&mut chunk).await.expect("read");
-        if n == 0 {
-            return None;
-        }
-        raw.extend_from_slice(chunk.get(..n).expect("read bound"));
-        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos + 4;
-        }
-    };
-    let head = String::from_utf8_lossy(raw.get(..header_end).expect("header")).to_string();
+fn parse_head(head: &str) -> (String, String, usize, bool, bool) {
     let mut lines = head.lines();
     let mut first = lines.next().unwrap_or_default().split_whitespace();
     let method = first.next().unwrap_or_default().to_owned();
@@ -122,6 +109,24 @@ async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option
             has_checksum = true;
         }
     }
+    (method, path, content_len, create_only, has_checksum)
+}
+
+async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option<ParsedRequest> {
+    let mut raw = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    let header_end = loop {
+        let n = stream.read(&mut chunk).await.expect("read");
+        if n == 0 {
+            return None;
+        }
+        raw.extend_from_slice(chunk.get(..n).expect("read bound"));
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(raw.get(..header_end).expect("header")).to_string();
+    let (method, path, content_len, create_only, has_checksum) = parse_head(&head);
     while raw.len() < header_end + content_len {
         let n = stream.read(&mut chunk).await.expect("read body");
         if n == 0 {
@@ -129,15 +134,16 @@ async fn read_request<S: tokio::io::AsyncRead + Unpin>(stream: &mut S) -> Option
         }
         raw.extend_from_slice(chunk.get(..n).expect("body chunk"));
     }
+    let body = raw
+        .get(header_end..header_end + content_len)
+        .unwrap_or_default()
+        .to_vec();
     Some(ParsedRequest {
         method,
         path,
         create_only,
         has_checksum,
-        body: raw
-            .get(header_end..header_end + content_len)
-            .unwrap_or_default()
-            .to_vec(),
+        body,
     })
 }
 

@@ -228,7 +228,6 @@ async fn a_file_the_sandbox_cannot_hold_retains_verified_current_bytes() {
     )];
     let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
     srv.finish().await.unwrap();
-
     assert_eq!(
         prepared[0].placement,
         UploadPlacement::Unplaced {
@@ -237,7 +236,6 @@ async fn a_file_the_sandbox_cannot_hold_retains_verified_current_bytes() {
     );
     assert_eq!(prepared[0].verified_bytes.as_deref(), Some(data.as_slice()));
 
-    // Missing URL and sandbox-unavailable branches also stay non-fatal.
     let srv2 = Server::start(StatusCode::OK, data.to_vec(), false)
         .await
         .unwrap();
@@ -265,6 +263,33 @@ async fn a_file_the_sandbox_cannot_hold_retains_verified_current_bytes() {
         }
     );
     assert_eq!(prepared2[1].verified_bytes, None);
+}
+
+#[tokio::test]
+async fn a_corrupted_same_size_file_on_disk_is_overwritten_with_verified_bytes() {
+    let good = b"verified-payload";
+    let bad = b"corruptedpayload";
+    assert_eq!(good.len(), bad.len());
+    let srv = Server::start(StatusCode::OK, good.to_vec(), false)
+        .await
+        .unwrap();
+    let guest = FakeGuest::with_file(".agentsfleet/uploads/u-fix/doc.txt", bad);
+    let mut payload = bare_payload();
+    payload.uploads = vec![descriptor(
+        "u-fix",
+        Some("doc.txt"),
+        good,
+        Some(srv.url.clone()),
+    )];
+    let prepared = prepare_run_uploads("r1", &srv.transfers, &payload, Some(&guest)).await;
+    srv.finish().await.unwrap();
+    assert_eq!(prepared[0].placement, UploadPlacement::Placed);
+    assert_eq!(prepared[0].verified_bytes.as_deref(), Some(good.as_slice()));
+    assert_eq!(
+        guest.writes.load(Ordering::SeqCst),
+        1,
+        "corrupted file must be overwritten"
+    );
 }
 
 #[tokio::test]

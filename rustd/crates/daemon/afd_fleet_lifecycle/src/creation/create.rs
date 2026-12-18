@@ -69,7 +69,7 @@ impl Creations {
         if let Some(name) = &request.name {
             FleetName::parse(name)?;
         }
-        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name))?;
+        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name, false))?;
         let create = Create {
             access,
             request,

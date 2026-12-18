@@ -1,12 +1,17 @@
 //! Multipart message and fleet-creation routes over the full HTTP router and live Postgres.
 
+use std::convert::Infallible;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_core::{error_code, id::Uuid7};
 use axum::Router;
-use http::{Method, StatusCode};
+use axum::body::{Body, Bytes};
+use futures_util::{StreamExt as _, stream};
+use http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use tokio::sync::Barrier;
+use tower::ServiceExt as _;
 
 use super::fixture::{Fixture, SESSION};
 use super::seed::{BOUNDARY, build_multipart};
@@ -48,6 +53,57 @@ async fn upload_row_count(f: &Fixture) -> i64 {
         .expect("count uploads")
 }
 
+async fn assert_turn_carries_png(f: &Fixture, router: &Router, fleet: &str, turn_id: &str) {
+    let thread = send(
+        router,
+        Method::GET,
+        &format!("{}/messages", f.fleet(fleet)),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(thread.status(), StatusCode::OK);
+    let thread_json = json_body(thread).await;
+    let item = thread_json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .find(|i| i["turn_id"] == turn_id)
+        .expect("file turn");
+    assert_eq!(item["uploads"][0]["name"], "shot.png");
+    assert_eq!(item["uploads"][0]["media_type"], "image/png");
+    assert_eq!(item["uploads"][0]["size_bytes"], TINY_PNG.len());
+
+    let turn_uuid = Uuid7::parse(turn_id).expect("turn uuid");
+    sqlx::query("UPDATE loops.active_turns SET opened_at = now() WHERE id = $1")
+        .bind(&turn_uuid)
+        .execute(&mut *f.db.acquire().await.expect("conn"))
+        .await
+        .expect("open turn");
+
+    let detail = send(
+        router,
+        Method::GET,
+        &format!("{}/turns/{turn_id}", f.fleet(fleet)),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(detail.status(), StatusCode::OK);
+    assert_eq!(json_body(detail).await["uploads"][0]["name"], "shot.png");
+
+    let stopped = send(
+        router,
+        Method::PATCH,
+        &format!("{}/turns/{turn_id}", f.fleet(fleet)),
+        Some(&f.token),
+        r#"{"status":"cancelled"}"#,
+    )
+    .await;
+    assert_eq!(stopped.status(), StatusCode::OK);
+    assert_eq!(json_body(stopped).await["uploads"][0]["name"], "shot.png");
+}
+
 #[tokio::test]
 async fn a_message_of_one_file_and_no_text_is_admitted() {
     let f = Fixture::create().await;
@@ -67,54 +123,7 @@ async fn a_message_of_one_file_and_no_text_is_admitted() {
         .as_str()
         .expect("turn_id")
         .to_owned();
-
-    let thread = send(
-        &router,
-        Method::GET,
-        &format!("{}/messages", f.fleet(&fleet)),
-        Some(&f.token),
-        "",
-    )
-    .await;
-    assert_eq!(thread.status(), StatusCode::OK);
-    let thread_json = json_body(thread).await;
-    let item = thread_json["items"]
-        .as_array()
-        .expect("items")
-        .iter()
-        .find(|i| i["turn_id"] == turn_id)
-        .expect("file turn");
-    assert_eq!(item["uploads"][0]["name"], "shot.png");
-    assert_eq!(item["uploads"][0]["media_type"], "image/png");
-    assert_eq!(item["uploads"][0]["size_bytes"], TINY_PNG.len());
-
-    sqlx::query("UPDATE loops.active_turns SET opened_at = now() WHERE id = $1::uuid")
-        .bind(&turn_id)
-        .execute(&mut *f.db.acquire().await.expect("conn"))
-        .await
-        .expect("open turn");
-
-    let detail = send(
-        &router,
-        Method::GET,
-        &format!("{}/turns/{turn_id}", f.fleet(&fleet)),
-        Some(&f.token),
-        "",
-    )
-    .await;
-    assert_eq!(detail.status(), StatusCode::OK);
-    assert_eq!(json_body(detail).await["uploads"][0]["name"], "shot.png");
-
-    let stopped = send(
-        &router,
-        Method::PATCH,
-        &format!("{}/turns/{turn_id}", f.fleet(&fleet)),
-        Some(&f.token),
-        r#"{"status":"cancelled"}"#,
-    )
-    .await;
-    assert_eq!(stopped.status(), StatusCode::OK);
-    assert_eq!(json_body(stopped).await["uploads"][0]["name"], "shot.png");
+    assert_turn_carries_png(&f, &router, &fleet, &turn_id).await;
     f.cleanup().await;
 }
 
@@ -223,20 +232,27 @@ async fn a_hundred_repeats_of_one_send_admit_one_turn() {
     );
     let body = Arc::new(msg_multipart(&mint(), "same send", "doc.png", TINY_PNG));
     let barrier = Arc::new(Barrier::new(100));
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
 
     let handles: Vec<_> = (0..100)
         .map(|_| {
-            let (router, url, token, body, b) = (
+            let (router, url, token, body, b, active, max_active) = (
                 router.clone(),
                 url.clone(),
                 f.token.clone(),
                 Arc::clone(&body),
                 Arc::clone(&barrier),
+                Arc::clone(&in_flight),
+                Arc::clone(&peak),
             );
             tokio::spawn(async move {
                 b.wait().await;
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                max_active.fetch_max(now, Ordering::SeqCst);
                 let resp =
                     Fixture::send_multipart(&router, &url, &token, BOUNDARY, (*body).clone()).await;
+                active.fetch_sub(1, Ordering::SeqCst);
                 assert_eq!(resp.status(), StatusCode::ACCEPTED);
                 json_body(resp).await
             })
@@ -246,6 +262,7 @@ async fn a_hundred_repeats_of_one_send_admit_one_turn() {
     for h in handles {
         replies.push(h.await.expect("task ok"));
     }
+    assert!(peak.load(Ordering::SeqCst) > 1, "expected concurrent sends");
     let first_turn = replies[0]["turn_id"].as_str().expect("turn_id");
     assert!(replies.iter().all(|r| r["turn_id"] == first_turn));
     assert_eq!(replies.iter().filter(|r| r["replayed"] == true).count(), 99);
@@ -303,12 +320,38 @@ async fn a_multipart_body_without_a_leading_request_part_is_refused() {
 #[tokio::test]
 async fn a_file_sent_to_another_workspaces_fleet_is_refused_before_it_is_read() {
     let f = Fixture::create().await;
+    let other = Fixture::create().await;
     let (router, _) = f.router_with_uploads().await;
-    let url = format!("{}/messages", f.fleet(mint().as_str()));
-    let body = msg_multipart(&mint(), "", "x.png", TINY_PNG);
-    let resp = Fixture::send_multipart(&router, &url, &f.token, BOUNDARY, body).await;
+    let (other_router, _) = other.router_with_uploads().await;
+    let other_fleet = new_fleet_id(&other, &other_router, &other.token).await;
+
+    let bytes_read = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&bytes_read);
+    let raw = msg_multipart(&mint(), "", "x.png", TINY_PNG);
+    let body = Body::from_stream(stream::iter(vec![Bytes::from(raw)]).map(move |chunk| {
+        counter.fetch_add(chunk.len(), Ordering::SeqCst);
+        Ok::<Bytes, Infallible>(chunk)
+    }));
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(format!("{}/messages", f.fleet(&other_fleet)))
+        .header(header::AUTHORIZATION, format!("Bearer {}", f.token))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .body(body)
+        .expect("request");
+    let resp = router.oneshot(req).await.expect("response");
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        bytes_read.load(Ordering::SeqCst),
+        0,
+        "foreign workspace fleet must be refused before reading body bytes"
+    );
     assert_eq!(upload_row_count(&f).await, 0);
+    assert_eq!(upload_row_count(&other).await, 0);
+    other.cleanup().await;
     f.cleanup().await;
 }
 

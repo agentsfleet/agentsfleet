@@ -160,6 +160,14 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/fixture.rs` | EDIT | Wire test upload storage into `integration_fleet_routes` fixture (§2) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/seed.rs` | EDIT | Add live-run seed helper for non-folding upload tests (§2) |
 | `rustd/crates/daemon/afd_api/tests/router.rs` | EDIT | Add Dimension 2.13 unit test asserting dashboard-only CORS on `POST .../fleets` and `GET .../fleets` (§2) |
+| `rustd/crates/daemon/afd_fleet/src/upload/sql/list_for_fleet.sql` | CREATE | Load all stored uploads for a fleet on checkpointed continuation runs (§3) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs` | EDIT | Carry claimed `updated_at` stamp into purge acknowledgement to close mid-write delete race (§1) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge_tests.rs` | EDIT | Update purge unit tests for claimed `updated_at` stamps (§1) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_claim.sql` | EDIT | Return `updated_at` from claimed purge rows (§1) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_complete.sql` | EDIT | Match `(checkpoint_object_id, updated_at)` when deleting acknowledged purges (§1) |
+| `rustd/crates/protocol/af_guest_wire/src/tree/pack.rs` | EDIT | Skip `.agentsfleet/uploads/` in full and delta quiesce tar packing (§3) |
+| `rustd/crates/protocol/af_guest_wire/src/tree/pack_tests.rs` | EDIT | Verify full and delta tar packs omit `.agentsfleet/uploads/` entries (§3) |
+| `rustd/crates/daemon/afd_api/src/openapi/stability/mod.rs` | EDIT | Declare `x-stability: beta` on new upload response fields (`TurnUpload`, `RunUpload`, `uploads`) (§2) |
 | `public/openapi.json` | EDIT | Regenerate OpenAPI document (multipart create/messages, `TurnDetail.uploads`, `UZ-AGT-028`, remove `UZ-AGT-026`/`027` & `MessageImage`) (§2) |
 | `rustd/crates/daemon/afd_fleet/src/run/turn_checkpoint/store.rs` | EDIT | Expose optional checkpoint object store reference to run delivery for upload link signing (§3) |
 | `rustd/crates/daemon/afd_fleet/src/run/deliver/issue.rs` | EDIT | Delegate fleet-scoped upload loading and signed link assembly to sibling upload helper (§3) |

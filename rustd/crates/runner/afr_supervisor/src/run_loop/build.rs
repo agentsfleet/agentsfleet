@@ -128,7 +128,10 @@ impl Run<'_> {
                 if let Ended::Failed(class, logged) = &ended {
                     self.build_failed(*class, logged);
                 }
-                if build.uploads.get().is_none() && super::uploads::has_uploads(self.payload) {
+                if !matches!(ended, Ended::Stopped)
+                    && build.uploads.get().is_none()
+                    && super::uploads::has_uploads(self.payload)
+                {
                     let prepared = super::uploads::prepare_run_uploads(
                         self.ids.run.as_str(),
                         &self.lessee.recovery.transfers,

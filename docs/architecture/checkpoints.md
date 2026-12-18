@@ -299,7 +299,9 @@ Workspaces share no objects, so one tenant cannot use this check to discover ano
 Anyone who compromises a runner host and also gains bucket access can read that workspace's checkpoints.
 
 Conversation file uploads (`fleet.uploads`) share the same `[checkpoint.storage]` bucket and `runner.checkpoint_purges` deletion queue.
-The daemon writes each uploaded file directly over Transport Layer Security (TLS) with `If-None-Match: *` and relies on Cloudflare R2 Server-Side Encryption (SSE-S3) at rest plus plaintext SHA-256 verification on runner download.
+The daemon writes each file over Transport Layer Security (TLS) with `If-None-Match: *` using Cloudflare R2 Server-Side Encryption (SSE-S3) at rest.
+The runner verifies each file's plaintext SHA-256 digest and exact byte length after download.
+
 Uploads use no per-workspace vault key, so rotating `checkpoint_key` leaves every uploaded file readable.
 Guest workspace walks and checkpoint scans exclude `.agentsfleet/uploads/`, so uploaded files never enter quiesce tar streams or checkpoint storage budgets.
 

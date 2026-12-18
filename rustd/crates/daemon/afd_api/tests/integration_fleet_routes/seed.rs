@@ -250,17 +250,22 @@ pub(super) fn build_multipart(parts: &[MultipartPart<'_>]) -> Vec<u8> {
     out
 }
 
-pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+struct BucketRequest {
+    method: String,
+    path: String,
+    create_only: bool,
+    has_checksum: bool,
+    body: Vec<u8>,
+}
+
+async fn read_bucket_request<S: tokio::io::AsyncRead + Unpin>(
     stream: &mut S,
-    objects: &Mutex<BTreeMap<String, Vec<u8>>>,
-) {
+) -> Option<BucketRequest> {
     let (mut raw, mut buf) = (Vec::new(), [0_u8; 4096]);
     let end = loop {
-        let Ok(n) = stream.read(&mut buf).await else {
-            return;
-        };
+        let n = stream.read(&mut buf).await.ok()?;
         if n == 0 {
-            return;
+            return None;
         }
         raw.extend_from_slice(&buf[..n]);
         if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -298,29 +303,42 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
         raw.extend_from_slice(&buf[..n]);
     }
     let body = raw.get(end..end + len).unwrap_or_default().to_vec();
-    let (status, out): (u16, Vec<u8>) = match method.as_str() {
-        "PUT" if has_checksum => (400, Vec::new()),
+    Some(BucketRequest {
+        method,
+        path,
+        create_only,
+        has_checksum,
+        body,
+    })
+}
+
+fn dispatch_bucket_request(
+    req: BucketRequest,
+    objects: &Mutex<BTreeMap<String, Vec<u8>>>,
+) -> (u16, Vec<u8>) {
+    match req.method.as_str() {
+        "PUT" if req.has_checksum => (400, Vec::new()),
         "PUT" => {
             let mut map = objects.lock().expect("map");
-            if create_only && map.contains_key(&path) {
+            if req.create_only && map.contains_key(&req.path) {
                 (412, Vec::new())
             } else {
-                map.insert(path, body);
+                map.insert(req.path, req.body);
                 (200, Vec::new())
             }
         }
         "GET" => objects
             .lock()
             .expect("map")
-            .get(&path)
+            .get(&req.path)
             .cloned()
             .map_or((404, Vec::new()), |b| (200, b)),
         "DELETE" => {
-            objects.lock().expect("map").remove(&path);
+            objects.lock().expect("map").remove(&req.path);
             (204, Vec::new())
         }
         "POST" => {
-            let text = String::from_utf8_lossy(&body);
+            let text = String::from_utf8_lossy(&req.body);
             let mut map = objects.lock().expect("map");
             let mut xml =
                 String::from("<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
@@ -334,7 +352,17 @@ pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::Async
             (200, xml.into_bytes())
         }
         _ => (200, Vec::new()),
+    }
+}
+
+pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut S,
+    objects: &Mutex<BTreeMap<String, Vec<u8>>>,
+) {
+    let Some(req) = read_bucket_request(stream).await else {
+        return;
     };
+    let (status, out) = dispatch_bucket_request(req, objects);
     let reply = format!(
         "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",
         out.len()

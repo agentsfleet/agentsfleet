@@ -5,8 +5,8 @@ import { listMcpServers, type McpServer } from "@/lib/api/mcp-servers";
 
 vi.mock("@/lib/auth/credential", () => ({requireCredential: async () => "session"}));
 vi.mock("@/lib/api/mcp-servers", () => ({listMcpServers: vi.fn()}));
-vi.mock("@/components/domain/fleet/FleetListSections", () => ({
-  FleetListSections: ({mcpAccess}: {mcpAccess?: React.ReactNode}) => <>{mcpAccess}</>,
+vi.mock("@/components/domain/fleet/FleetListSectionsDynamic", () => ({
+  default: ({mcpAccess}: {mcpAccess?: React.ReactNode}) => <>{mcpAccess}</>,
 }));
 it("shows enabled workspace entries and handles missing or unavailable connections", async () => {
   vi.mocked(listMcpServers).mockResolvedValue({items: [

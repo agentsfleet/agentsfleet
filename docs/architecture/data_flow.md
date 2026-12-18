@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-08
+verified: 2026-12-18
 executable: false
 ---
 
@@ -229,7 +229,12 @@ It skips task continuations.
 
 The run stops taking extra input at the first message that needs a separate run.
 That includes a chat message carrying uploaded files (`request_json ? 'uploads'`), a webhook, a scheduled event or an answer on a card.
-When clients upload files on `POST …/fleets` or `POST …/fleets/{fleet_id}/messages`, the daemon verifies each file's media type and Secure Hash Algorithm 256-bit (SHA-256) digest, writes the raw bytes create-only over Transport Layer Security (TLS) into the private Cloudflare R2 bucket (Server-Side Encryption (SSE-S3) at rest) behind a `fleet.uploads` row, and admits the turn naming the stored upload identifiers; at run issue, the daemon issues fleet-scoped signed download links so the runner fetches, digest-checks, and places each file inside `/workspace/.agentsfleet/uploads/<upload_id>/<name>`.
+
+On multipart `POST …/fleets` or `POST …/fleets/{fleet_id}/messages`, the daemon verifies each file's media type and Secure Hash Algorithm 256-bit (SHA-256) digest.
+It writes raw bytes create-only over Transport Layer Security (TLS) into the private Cloudflare R2 bucket using Server-Side Encryption (SSE-S3) behind `fleet.uploads`.
+
+The daemon admits the turn naming the stored upload identifiers.
+At run issue, it creates fleet-scoped signed links so the runner verifies and places each file under `/workspace/.agentsfleet/uploads/<upload_id>/<name>`.
 
 When the run succeeds, each extra turn the model read gets the run's answer.
 A message the run claimed but the model never read stays in the queue for a later run.

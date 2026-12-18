@@ -91,7 +91,8 @@ pub use self::message::{MESSAGE, message_of};
 pub struct TurnUpload {
     /// Minted upload identifier.
     pub id: String,
-    /// Original file name as sent by the caller, or `null` when unnamed.
+    /// Original file name as sent by the caller; omitted when unnamed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Server-verified media type (RFC 9110).
     pub media_type: String,

@@ -210,13 +210,7 @@ impl Fixture {
 
 const BUCKET_HOST: &str = "00000000000000000000000000000000.r2.cloudflarestorage.com";
 
-async fn start_upload_bucket(
-    db: &Db,
-    workspace_id: &Uuid7,
-) -> (
-    Arc<R2CheckpointStore>,
-    Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
-) {
+async fn spawn_bucket_server() -> (reqwest::Client, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let (root, tls) = afd_fleet::test_util::tls::server(BUCKET_HOST);
@@ -244,6 +238,17 @@ async fn start_upload_bucket(
             });
         }
     });
+    (client, objects)
+}
+
+async fn start_upload_bucket(
+    db: &Db,
+    workspace_id: &Uuid7,
+) -> (
+    Arc<R2CheckpointStore>,
+    Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+) {
+    let (client, objects) = spawn_bucket_server().await;
     let kek = Arc::new(af_crypto::secret::Kek::from_bytes([0x42; 32]));
     let vault = Vault::new(db.clone(), kek, af_crypto::entropy::Entropy::new());
     let raw = serde_json::value::RawValue::from_string(

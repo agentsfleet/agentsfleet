@@ -72,16 +72,24 @@ async fn a_first_message_of_a_file_alone_starts_a_fleet() {
     f.cleanup().await;
 }
 
+fn file_create_request(
+    operation: &Uuid7,
+    model: &Uuid7,
+    message: &str,
+) -> garde::Valid<CreateFleetRequest> {
+    valid(CreateFleetRequest {
+        message: message.to_owned(),
+        operation_id: operation.to_string(),
+        model_ref: Some(model.to_string()),
+        name: None,
+    })
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
     let f = Fixture::create().await;
     let operation = mint();
-    let request = valid(CreateFleetRequest {
-        message: String::new(),
-        operation_id: operation.to_string(),
-        model_ref: Some(f.model.to_string()),
-        name: None,
-    });
+    let request = file_create_request(&operation, &f.model, "");
 
     // Step 1 + Step 2 committed, then request interrupted before Step 3.
     let (fleet_id, replayed_first) = f
@@ -126,5 +134,38 @@ async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
         .await
         .expect_err("changed upload set must refuse 409");
     assert_eq!(conflict.code(), error_code::FLEET_REPLAY);
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn json_and_multipart_creation_replays_do_not_collide_on_same_operation() {
+    let f = Fixture::create().await;
+    // Unfinished multipart shell retried as text-only JSON must refuse 409 (never 500).
+    let op_shell = mint();
+    let req_shell = file_create_request(&op_shell, &f.model, "hi");
+    f.creations
+        .ensure_fleet(f.access(), &req_shell, now())
+        .await
+        .expect("multipart shell");
+    let err_shell = f
+        .creations
+        .create(f.access(), &req_shell, now())
+        .await
+        .expect_err("text retry of multipart shell must conflict");
+    assert_eq!(err_shell.code(), error_code::FLEET_REPLAY);
+
+    // Completed JSON creation retried as multipart must refuse 409 before storing uploads.
+    let op_json = mint();
+    let req_json = file_create_request(&op_json, &f.model, "hello");
+    f.creations
+        .create(f.access(), &req_json, now())
+        .await
+        .expect("json create");
+    let err_json = f
+        .creations
+        .ensure_fleet(f.access(), &req_json, now())
+        .await
+        .expect_err("multipart retry of json create must conflict");
+    assert_eq!(err_json.code(), error_code::FLEET_REPLAY);
     f.cleanup().await;
 }

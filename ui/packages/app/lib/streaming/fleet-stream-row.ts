@@ -242,9 +242,8 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
  * A turn's body is written once, with the turn, so the served copy is the one
  * to show; nothing else on the row moves. */
 export function withServedTrigger(turn: FleetTurn, row: TurnRow | TurnDetail | undefined): FleetTurn {
-  const detail = row as Partial<TurnDetail> | undefined;
-  if (detail?.uploads && !sameUploads(detail.uploads, turn.uploads)) turn = {...turn, uploads: detail.uploads};
-  const body = detail?.request_json;
+  if (row && "uploads" in row && row.uploads && !sameUploads(row.uploads, turn.uploads)) turn = {...turn, uploads: row.uploads};
+  const body = row && "request_json" in row ? row.request_json : undefined;
   if (row === undefined || !carriesBody(body) || carriesBody(turn.custom?.requestJson)) return turn;
   const filled: FleetTurn = {...turn, text: triggerBodyFor({actor: row.actor, event_type: row.event_type, request_json: body}), custom: {requestJson: body}};
   // The served body is whole: a frame's mark that it held only the head goes.

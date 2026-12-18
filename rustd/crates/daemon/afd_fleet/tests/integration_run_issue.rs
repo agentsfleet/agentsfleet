@@ -148,16 +148,13 @@ async fn test_a_stale_assignment_writes_no_run() {
     fixtures.cleanup().await;
 }
 
-async fn seed_upload_scope_rows(
+async fn seed_provider_secret(
     fixtures: &Fixtures,
     workspace: &af_core::id::Uuid7,
-    tenant: &af_core::id::Uuid7,
-    fleet: &af_core::id::Uuid7,
     kek: &af_crypto::secret::Kek,
-) -> (af_core::id::Uuid7, af_core::id::Uuid7) {
+) {
     use af_crypto::{aad::Aad, envelope::Sealer};
-    use afd_db::test_util::{FleetSeed, mint_id};
-    let (other_fleet, own_upload, foreign_upload) = (mint_id(), mint_id(), mint_id());
+    use afd_db::test_util::mint_id;
     let body = format!(r#"{{"provider":"{PROVIDER}","api_key":"sk-fixture-not-a-credential"}}"#);
     let sealed = Sealer::new()
         .seal(
@@ -166,6 +163,38 @@ async fn seed_upload_scope_rows(
             body.as_bytes(),
         )
         .expect("seal");
+    let mut conn = fixtures.database.acquire().await.expect("db");
+    sqlx::query(
+        "INSERT INTO vault.secrets (id, workspace_id, key_name, kek_version, dek_ciphertext, \
+         dek_nonce, dek_tag, secret_nonce, secret_ciphertext, secret_tag, created_at, updated_at, \
+         meta_kind, meta_provider, meta_has_key) \
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now(),'provider_key',$3,TRUE) \
+         ON CONFLICT (workspace_id, key_name) DO NOTHING",
+    )
+    .bind(mint_id())
+    .bind(workspace)
+    .bind(PROVIDER)
+    .bind(sealed.kek_version())
+    .bind(sealed.wrapped_dek())
+    .bind(sealed.dek_nonce().as_slice())
+    .bind(sealed.dek_tag().as_slice())
+    .bind(sealed.payload_nonce().as_slice())
+    .bind(sealed.payload_ciphertext())
+    .bind(sealed.payload_tag().as_slice())
+    .execute(&mut *conn)
+    .await
+    .expect("provider key");
+}
+
+async fn seed_upload_scope_rows(
+    fixtures: &Fixtures,
+    workspace: &af_core::id::Uuid7,
+    tenant: &af_core::id::Uuid7,
+    fleet: &af_core::id::Uuid7,
+    kek: &af_crypto::secret::Kek,
+) -> (af_core::id::Uuid7, af_core::id::Uuid7) {
+    use afd_db::test_util::{FleetSeed, mint_id};
+    let (other_fleet, own_upload, foreign_upload) = (mint_id(), mint_id(), mint_id());
     let mut conn = fixtures.database.acquire().await.expect("db");
     FleetSeed::new(&other_fleet, workspace, tenant, "active")
         .insert(&mut *conn)
@@ -189,26 +218,8 @@ async fn seed_upload_scope_rows(
         .await
         .expect("insert upload");
     }
-    sqlx::query(
-        "INSERT INTO vault.secrets (id, workspace_id, key_name, kek_version, dek_ciphertext, \
-         dek_nonce, dek_tag, secret_nonce, secret_ciphertext, secret_tag, created_at, updated_at, \
-         meta_kind, meta_provider, meta_has_key) \
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,now(),now(),'provider_key',$3,TRUE) \
-         ON CONFLICT (workspace_id, key_name) DO NOTHING",
-    )
-    .bind(mint_id())
-    .bind(workspace)
-    .bind(PROVIDER)
-    .bind(sealed.kek_version())
-    .bind(sealed.wrapped_dek())
-    .bind(sealed.dek_nonce().as_slice())
-    .bind(sealed.dek_tag().as_slice())
-    .bind(sealed.payload_nonce().as_slice())
-    .bind(sealed.payload_ciphertext())
-    .bind(sealed.payload_tag().as_slice())
-    .execute(&mut *conn)
-    .await
-    .expect("provider key");
+    drop(conn);
+    seed_provider_secret(fixtures, workspace, kek).await;
     (own_upload, foreign_upload)
 }
 
@@ -254,6 +265,33 @@ async fn seed_upload_store(
             .build()
             .expect("http"),
     )
+}
+
+fn assert_single_own_upload(body: &serde_json::Value, own_upload: &af_core::id::Uuid7) {
+    let uploads = body
+        .get("uploads")
+        .and_then(serde_json::Value::as_array)
+        .expect("uploads array");
+    assert_eq!(
+        uploads.len(),
+        1,
+        "foreign fleet upload must be excluded: {uploads:?}"
+    );
+    let own = uploads.first().expect("own upload");
+    assert_eq!(
+        own.get("id").and_then(serde_json::Value::as_str),
+        Some(own_upload.as_str())
+    );
+    assert_eq!(
+        own.get("name").and_then(serde_json::Value::as_str),
+        Some("own.pdf")
+    );
+    assert!(
+        own.get("url")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|u| u.starts_with("https://r2.example.test/")),
+        "{own:?}"
+    );
 }
 
 /// A run issues signed links ONLY for stored uploads belonging to its own fleet.
@@ -305,29 +343,6 @@ async fn a_run_is_given_links_for_its_own_fleets_uploads_alone() {
         .await
         .expect("assign")
         .expect("run");
-    let uploads = body
-        .get("uploads")
-        .and_then(serde_json::Value::as_array)
-        .expect("uploads array");
-    assert_eq!(
-        uploads.len(),
-        1,
-        "foreign fleet upload must be excluded: {uploads:?}"
-    );
-    let own = uploads.first().expect("own upload");
-    assert_eq!(
-        own.get("id").and_then(serde_json::Value::as_str),
-        Some(own_upload.as_str())
-    );
-    assert_eq!(
-        own.get("name").and_then(serde_json::Value::as_str),
-        Some("own.pdf")
-    );
-    assert!(
-        own.get("url")
-            .and_then(serde_json::Value::as_str)
-            .is_some_and(|u| u.starts_with("https://r2.example.test/")),
-        "{own:?}"
-    );
+    assert_single_own_upload(&body, &own_upload);
     fixtures.cleanup().await;
 }

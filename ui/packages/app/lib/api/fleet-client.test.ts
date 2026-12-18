@@ -122,6 +122,10 @@ describe("direct multipart creation", () => {
       await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 400});
       await expect(createFleet(WORKSPACE, body, signal())).rejects.toThrow("Configure upload storage");
       await expect(createFleet(WORKSPACE, body, signal())).rejects.toThrow("HTTP 503");
+      const controller = new AbortController();
+      controller.abort();
+      direct.mockResolvedValueOnce(null);
+      await expect(createFleet(WORKSPACE, body, controller.signal)).rejects.toMatchObject({name: "AbortError"});
       expect(proxy).toEqual([]);
     } finally {direct.mockRestore();}
   });

@@ -140,7 +140,11 @@ test("the expanded task keeps its icons inset and its recovery facts close to th
   const goal = tasks.locator("summary").filter({hasText: "Goal and checks"});
   await expect(goal.locator("svg")).toHaveCount(2);
   await expect.poll(() => tasks.evaluate(section => {
-    const bounds = (selector: string) => section.querySelector(selector)!.getBoundingClientRect();
+    const bounds = (selector: string) => {
+      const target = section.querySelector(selector);
+      if (!target) throw new Error(`Missing element ${selector}`);
+      return target.getBoundingClientRect();
+    };
     const highlight = bounds(".summary-task-row");
     const glyph = bounds("[data-task-heading] svg");
     return [glyph.left - highlight.left, highlight.right - bounds("fieldset").right,
@@ -255,8 +259,10 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   await expect(fleet.locator("span").first()).toHaveCSS("font-weight", mobile ? "600" : "650");
   const edges = await Promise.all([disclosure.locator("span").first(), fleet.locator("span").first(),
     nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")].map(item => item.boundingBox()));
-  expect(edges[2]?.x).toBe(edges[0]?.x);
-  expect(edges[1]?.x).toBe(edges[0]!.x + (mobile ? 0 : 4));
+  const [disclosureEdge, fleetEdge, secretsEdge] = edges;
+  if (!disclosureEdge || !fleetEdge || !secretsEdge) throw new Error("Expected visible rail boxes.");
+  expect(secretsEdge.x).toBe(disclosureEdge.x);
+  expect(fleetEdge.x).toBe(disclosureEdge.x + (mobile ? 0 : 4));
   const [fleetBox, rail] = await Promise.all([fleet.boundingBox(), nav.boundingBox()]);
   if (!fleetBox || !rail) throw new Error("The fleet row should have visible bounds.");
   expect(fleetBox.x + fleetBox.width).toBeLessThan(rail.x + rail.width);
@@ -338,7 +344,10 @@ test("Linkwarden Summary title and return action match the narrow reference", as
       const appearance = (panel: typeof banner) => panel.getByText(label, {exact: true}).evaluate(node => {
         const style = getComputedStyle(node), range = document.createRange();
         range.selectNodeContents(node);
-        const bounds = range.getBoundingClientRect(), origin = node.closest(".fleet-summary-banner, .summary-banner")!.getBoundingClientRect();
+        const bounds = range.getBoundingClientRect();
+        const bannerEl = node.closest(".fleet-summary-banner, .summary-banner");
+        if (!bannerEl) throw new Error("Missing summary banner ancestor");
+        const origin = bannerEl.getBoundingClientRect();
         return [bounds.x - origin.x, bounds.y - origin.y, bounds.width, bounds.height,
           style.fontSize, style.fontWeight, style.letterSpacing, style.lineHeight, style.color];
       });

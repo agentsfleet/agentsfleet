@@ -242,7 +242,10 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
         if (deadline.passed()) return unsent();
         dispatched = true;
         try {
-          const route = await within(deadline, routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal));
+          const route = await within(
+            deadline,
+            routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal, Boolean(files?.length)),
+          );
           if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
           if (!route.ok) return ended(route.outcome);
           const result = await within(deadline, files?.length

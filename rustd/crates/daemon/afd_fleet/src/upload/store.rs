@@ -113,6 +113,28 @@ impl Uploads {
         rows.into_iter().map(row_to_stored).collect()
     }
 
+    /// Loads every stored upload belonging to `(workspace_id, fleet_id)`, in upload order.
+    ///
+    /// Used on checkpointed continuation runs so a fresh sandbox re-places earlier
+    /// uploads that were excluded from checkpoint tar streams.
+    ///
+    /// # Errors
+    /// Returns a datastore error if the query cannot complete.
+    pub async fn list_for_fleet(
+        &self,
+        workspace_id: &Uuid7,
+        fleet_id: &Uuid7,
+    ) -> Result<Vec<StoredUpload>> {
+        let mut connection = self.database.acquire().await?;
+        let rows: Vec<UploadRow> = sqlx::query_as(include_str!("sql/list_for_fleet.sql"))
+            .bind(workspace_id)
+            .bind(fleet_id)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(query("list stored uploads for fleet"))?;
+        rows.into_iter().map(row_to_stored).collect()
+    }
+
     async fn reserve_row(
         &self,
         input: &StoreUploadInput,
@@ -162,7 +184,13 @@ impl Uploads {
             }
             Ok(None) => {
                 let existing = resolve_replay(&mut tx, input, &scope, &digest).await;
-                let _rollback = tx.rollback().await;
+                if let Err(rollback_err) = tx.rollback().await {
+                    tracing::warn!(
+                        event = "upload_replay_rollback_failed",
+                        reason = %rollback_err,
+                        "failed to roll back upload replay read transaction"
+                    );
+                }
                 existing
             }
             Err(error) if violates_foreign_key(&error, FK_UPLOADS_FLEET_WORKSPACE) => {
@@ -209,7 +237,6 @@ impl Uploads {
             upload.media_type.as_str(),
             upload.size_bytes,
         );
-        // log-id-allowed: operator upload audit event (no file name or bytes)
         tracing::info!(
             event,
             workspace_id,
@@ -218,7 +245,7 @@ impl Uploads {
             media_type,
             size_bytes,
             duration_ms
-        );
+        ); // log-id-allowed: operator upload audit event (no file name or bytes)
         Ok(upload)
     }
 
@@ -255,6 +282,9 @@ impl Uploads {
             .map_err(query(
                 "record orphan upload purge after mid-write fleet delete",
             ))?;
+        if let Some(bus) = self.bus.as_ref() {
+            crate::durable_task::checkpoint::wake_maintenance(bus).await;
+        }
         Ok(())
     }
 }

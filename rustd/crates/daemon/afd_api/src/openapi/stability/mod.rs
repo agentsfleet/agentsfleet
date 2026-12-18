@@ -26,7 +26,8 @@ const BETA_NOTE: &str = "Beta: this field may change shape before it is stable."
 pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
     ("NetworkPolicy", &["http_egress", "package_manager_domains"]),
     ("Mintable", &["allowed_hosts"]),
-    ("TurnDetail", &["tool_calls"]),
+    ("TurnDetail", &["tool_calls", "uploads"]),
+    ("TurnUpload", &["id", "name", "media_type", "size_bytes"]),
     (
         "ToolCallDetail",
         &[
@@ -52,8 +53,13 @@ pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
     // fire. `source` grew a third value with the fleet as an author, and both
     // are read by that same new runner.
     ("View", &["source", "once"]),
-    // The memory window travels in native assignments and may still change shape.
-    ("RunPayload", &["memory"]),
+    // The memory window and upload descriptors travel in native assignments and may still change shape.
+    ("RunPayload", &["memory", "uploads"]),
+    ("Turn", &["uploads"]),
+    (
+        "RunUpload",
+        &["id", "name", "media_type", "size_bytes", "sha256", "url"],
+    ),
     // Where a steer went is new, and folding may reshape it.
     ("SteerAccepted", &["disposition", "folded_into_turn_id"]),
     // A run assigned the messages its fleet receives is new, and so is the

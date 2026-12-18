@@ -124,6 +124,7 @@ pub struct Uploads {
     database: Db,
     storage: Option<Arc<R2CheckpointStore>>,
     entropy: Entropy,
+    bus: Option<afd_bus::Handle>,
 }
 
 impl Uploads {
@@ -138,7 +139,24 @@ impl Uploads {
             database,
             storage,
             entropy,
+            bus: None,
         }
+    }
+
+    /// Attaches the daemon bus so orphan purge records wake checkpoint maintenance.
+    #[must_use]
+    pub fn with_bus(mut self, bus: afd_bus::Handle) -> Self {
+        self.bus = Some(bus);
+        self
+    }
+
+    /// Emits `upload_refused` when bucket storage is unavailable before part buffering.
+    pub fn log_storage_unavailable(&self, workspace_id: &Uuid7, fleet_id: Option<&Uuid7>) {
+        let event = EVENT_REFUSED;
+        let workspace_id = workspace_id.as_str();
+        let fleet_id = fleet_id.map(Uuid7::as_str);
+        let error_code = UploadRefusal::StorageUnavailable.code().as_str();
+        tracing::warn!(event, workspace_id, fleet_id, error_code); // log-id-allowed: operator upload audit event (no file name or bytes)
     }
 
     /// Whether bucket storage is configured for uploads.
@@ -218,6 +236,5 @@ pub(super) fn log_refused(
     let fleet_id = fleet_id.as_str();
     let upload_id = upload_id.map(Uuid7::as_str);
     let error_code = reason.code().as_str();
-    // log-id-allowed: operator upload audit event (no file name or bytes)
-    tracing::warn!(event, workspace_id, fleet_id, upload_id, error_code);
+    tracing::warn!(event, workspace_id, fleet_id, upload_id, error_code); // log-id-allowed: operator upload audit event (no file name or bytes)
 }

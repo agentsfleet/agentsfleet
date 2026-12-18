@@ -91,20 +91,32 @@ impl RunService {
             capabilities: workspace_capabilities,
         } = prepared;
         withhold_task_tools(&mut policy.tools, issued.decision.is_some());
+        let run_id = issued.run_id.clone();
+        let metadata = metadata(&issued, checked);
+        let context = self
+            .load_assignment_context(runner, checked, &policy, issued, workspace_capabilities)
+            .await?;
+        let body = history::fit_frame(payload(
+            &run_id,
+            &checked.acquired,
+            checked.event_type,
+            &checked.installed,
+            policy,
+            context,
+        ));
+        Ok(Step::Go(Assigned(emit(body, metadata))))
+    }
+
+    async fn load_assignment_context(
+        &self,
+        runner: &Uuid7,
+        checked: &CheckedFleetWork,
+        policy: &ExecutionPolicy<'_>,
+        issued: Issued,
+        workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
+    ) -> Result<Context<'static>> {
         let unfinished_tasks = self.unfinished_tasks(checked, &issued).await?;
-        let turn_resume = if issued.task.is_none()
-            && self.runs.checkpoint_resume_enabled()
-            && checked.acquired.opened.may_resume_checkpoint
-        {
-            let run = super::super::turn_checkpoint::TurnRun {
-                runner_id: runner,
-                run_id: &issued.run_id,
-                fencing_token: checked.acquired.fence.as_u64(),
-            };
-            self.turn_checkpoints.resume(&self.runs, run).await?
-        } else {
-            None
-        };
+        let turn_resume = self.load_turn_resume(runner, checked, &issued).await?;
         let finished_calls = if checked.acquired.earlier_runs > 0 {
             self.runs
                 .finished_calls(
@@ -120,13 +132,15 @@ impl RunService {
             && checked.event_type == af_wire::turn::TurnKind::Chat
             && turn_resume.is_none()
         {
-            self.load_chat_compaction(checked, &policy).await
+            self.load_chat_compaction(checked, policy).await
         } else {
             (None, None)
         };
         let mut history = self
             .assignment_history(checked, turn_resume.is_some(), after_sequence)
             .await;
+        let checkpointed_continuation =
+            checked.event_type == af_wire::turn::TurnKind::Continuation && turn_resume.is_some();
         let uploads = super::uploads::resolve_run_uploads(
             self.runs.pool(),
             self.turn_checkpoints.upload_storage(),
@@ -134,6 +148,7 @@ impl RunService {
             &checked.acquired.fleet_id,
             &checked.acquired.request_json,
             checked.event_type,
+            checkpointed_continuation,
             &mut history,
             self.runs.limits().turn_checkpoints.transfer_window,
         )
@@ -146,32 +161,43 @@ impl RunService {
             .load_share_overlays(&checked.acquired.lane_id)
             .await
             .unwrap_or_default();
-        let metadata = metadata(&issued, checked);
-        let body = history::fit_frame(payload(
-            &issued.run_id,
-            &checked.acquired,
-            checked.event_type,
-            &checked.installed,
-            policy,
-            Context {
-                history,
-                memory,
-                compaction,
-                decision: issued.decision,
-                task: issued.task,
-                task_source,
-                turn_resume,
-                finished_calls,
-                expires_at: issued.expires_at,
-                unfinished_tasks,
-                resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
-                subagent,
-                share_overlays,
-                workspace_capabilities,
-                uploads,
-            },
-        ));
-        Ok(Step::Go(Assigned(emit(body, metadata))))
+        Ok(Context {
+            history,
+            memory,
+            compaction,
+            decision: issued.decision,
+            task: issued.task,
+            task_source,
+            turn_resume,
+            finished_calls,
+            expires_at: issued.expires_at,
+            unfinished_tasks,
+            resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
+            subagent,
+            share_overlays,
+            workspace_capabilities,
+            uploads,
+        })
+    }
+
+    async fn load_turn_resume(
+        &self,
+        runner: &Uuid7,
+        checked: &CheckedFleetWork,
+        issued: &Issued,
+    ) -> Result<Option<af_wire::run::TurnResume>> {
+        if !(issued.task.is_none()
+            && self.runs.checkpoint_resume_enabled()
+            && checked.acquired.opened.may_resume_checkpoint)
+        {
+            return Ok(None);
+        }
+        let run = super::super::turn_checkpoint::TurnRun {
+            runner_id: runner,
+            run_id: &issued.run_id,
+            fencing_token: checked.acquired.fence.as_u64(),
+        };
+        self.turn_checkpoints.resume(&self.runs, run).await
     }
 
     /// Reads unfinished tasks for a judged non-task run.

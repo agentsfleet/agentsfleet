@@ -14,6 +14,8 @@ const HTTP_METHOD = {get: "GET", post: "POST"} as const;
 const EXCLUSIVE_CREATE = "wx";
 const PROVIDER = "anthropic";
 const MODEL = "claude-haiku-5-5";
+const BLAZE_PROVIDER = "blazeinfer";
+const BLAZE_MODEL = "deepseek-ai/deepseek-v4.1-flash-1214";
 const PLATFORM_SCOPES = ["runner:register", "runner:read", "model:read", "model:admin", "platform-key:read", "platform-key:admin"];
 const PLATFORM_SESSION_ATTEMPTS = 2;
 const RUNNERS = "/v1/admin/runners";
@@ -119,18 +121,26 @@ async function catalogueModel(request: Request, provider: string, model: string)
   return undefined;
 }
 
+async function ensureCatalogueModel(request: Request, provider: string, model: string): Promise<void> {
+  if (await catalogueModel(request, provider, model)) return;
+  const row = desiredRows(await readCatalogue(CATALOGUE_URL)).find((entry) => entry.provider === provider && entry.model_name === model);
+  if (!row) throw new LocalBootstrapError(`local acceptance model ${provider}/${model} is missing from the checked catalogue`);
+  const { provider: rowProvider, model_name, prices, inference, ...metadata } = row;
+  await request(HTTP_METHOD.post, MODELS, { provider: rowProvider, model_id: model_name, metadata, prices, inference });
+}
+
 export async function configureModel(request: Request, workspaceId: string, keys: PlatformKey[]): Promise<void> {
   if (keys.some((key) => key.active)) return;
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new LocalBootstrapError("machine configuration must supply ANTHROPIC_API_KEY for initial local setup");
-  const row = desiredRows(await readCatalogue(CATALOGUE_URL)).find((entry) => entry.provider === PROVIDER && entry.model_name === MODEL);
-  if (!row) throw new LocalBootstrapError("local acceptance model is missing from the checked catalogue");
-  if (!await catalogueModel(request, PROVIDER, MODEL)) {
-    const { provider, model_name, prices, inference, ...metadata } = row;
-    await request(HTTP_METHOD.post, MODELS, { provider, model_id: model_name, metadata, prices, inference });
-  }
+  await ensureCatalogueModel(request, PROVIDER, MODEL);
   await saveSecret(request, workspaceId, PROVIDER, { provider: PROVIDER, api_key: key, model: MODEL });
   await request("PUT", PLATFORM_KEYS, { provider: PROVIDER, source_workspace_id: workspaceId, model: MODEL });
+}
+
+/** Seeds the open-weight blazeinfer catalogue row so acceptance file cases can bind it on fresh or reused DBs. */
+export async function configureBlazeModel(request: Request): Promise<void> {
+  await ensureCatalogueModel(request, BLAZE_PROVIDER, BLAZE_MODEL);
 }
 
 /** Runs only on a fresh acceptance database, so later runs never touch 1Password. */
@@ -258,6 +268,7 @@ export async function bootstrap(): Promise<void> {
     }
     await configureWebVendors(request, workspaceId, runOp, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
     await configureModel(request, workspaceId, keys);
+    await configureBlazeModel(request);
     const decision = await configureDecisions(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
     await configureSigning(request, workspaceId, process.env.PLATFORM_ADMIN_WORKSPACE_ID);
     if (process.env.PLATFORM_ADMIN_WORKSPACE_ID) {

@@ -50,12 +50,6 @@ afterEach(() => {
 });
 
 describe("pending-sends ledger", () => {
-  it("keeps an older tab's attachment marker to prevent retrying text alone", () => {
-    const entry = {...send("older", "Describe the picture"), state: PENDING_SEND_STATE.REFUSED};
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{...entry, hasImages: true}]));
-    expect(getPendingSends(SCOPE)).toEqual([{...entry, hasFiles: true}]);
-  });
-
   it("persists the image refusal and attachment marker without any attachment bytes", () => {
     const entry = {...send("image-op", "Describe the picture"), hasFiles: true};
     beginPendingSend(SCOPE, entry);

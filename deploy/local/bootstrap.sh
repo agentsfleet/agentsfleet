@@ -91,7 +91,7 @@ acceptance_ci_checkpoint_cleanup() (
       FROM runner.checkpoint_objects
       UNION
       SELECT workspace_id, checkpoint_object_id, bucket_reference
-      FROM runner.checkpoint_purges WHERE completed_at IS NULL
+      FROM runner.checkpoint_purges
       UNION
       SELECT workspace_id, id AS object_id, bucket_reference
       FROM fleet.uploads
