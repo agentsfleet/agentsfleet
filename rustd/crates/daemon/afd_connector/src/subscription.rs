@@ -131,16 +131,18 @@ pub async fn validate_user_key(
         .send()
         .await
         .inspect_err(|_source| {
+            let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
             let provider = Provider::Pushover.id();
             let event = "connector_subscription_validate_unreachable";
-            tracing::warn!(provider, event);
+            tracing::warn!(error_code, provider, event);
         })?;
     let status = answer.status();
     if !status.is_success() {
+        let error_code = af_core::error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str();
         let refused = status.as_u16();
         let provider = Provider::Pushover.id();
         let event = "connector_subscription_validate_refused";
-        tracing::warn!(provider, status = refused, event);
+        tracing::warn!(error_code, provider, status = refused, event);
         return Err(error::exchange_refused(refused));
     }
     let text = answer.text().await?;

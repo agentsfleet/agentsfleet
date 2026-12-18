@@ -70,26 +70,7 @@ pub(crate) async fn start<D: TenantPlane>(
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
-    if let Some(connector) = Registry::SHIPPED.resolve(provider.id()) {
-        let allowed_hosts = connector.allowed_hosts();
-        if !allowed_hosts.is_empty() {
-            let holders = services
-                .secrets()
-                .find_host_holders(&owned.workspace, allowed_hosts)
-                .await
-                .map_err(Refusal::at(EVENT_WRITE))?;
-            if let Some((secret_name, host)) = holders.first() {
-                return Err(Refusal::conflict_sentence(
-                    af_core::error_code::SECRET_HOST_TAKEN,
-                    format!(
-                        "secret '{secret_name}' already signs in to {host}; delete or update it before connecting {}",
-                        provider.display_name()
-                    ),
-                    "host_held",
-                ));
-            }
-        }
-    }
+    check_secret_host_conflicts(services.as_ref(), &owned.workspace, provider).await?;
     let secret = state_secret(&services, admin).await?;
     let redirect_uri = relay_uri(services.dashboard(), provider);
 
@@ -116,4 +97,34 @@ pub(crate) async fn start<D: TenantPlane>(
         .into_response()),
         Started::NotConfigured => Err(unconfigured()),
     }
+}
+
+async fn check_secret_host_conflicts<D: TenantPlane>(
+    services: &D,
+    workspace: &af_core::id::Uuid7,
+    provider: afd_connector::Provider,
+) -> Result<(), Refusal> {
+    let Some(connector) = Registry::SHIPPED.resolve(provider.id()) else {
+        return Ok(());
+    };
+    let allowed_hosts = connector.allowed_hosts();
+    if allowed_hosts.is_empty() {
+        return Ok(());
+    }
+    let holders = services
+        .secrets()
+        .find_host_holders(workspace, allowed_hosts)
+        .await
+        .map_err(Refusal::at(EVENT_WRITE))?;
+    if let Some((secret_name, host)) = holders.first() {
+        return Err(Refusal::conflict_sentence(
+            af_core::error_code::SECRET_HOST_TAKEN,
+            format!(
+                "secret '{secret_name}' already signs in to {host}; delete or update it before connecting {}",
+                provider.display_name()
+            ),
+            "host_held",
+        ));
+    }
+    Ok(())
 }

@@ -34,10 +34,24 @@ impl<'run> Egress<'run> {
         mint: &'run dyn Mint,
         clock: &'run dyn Clock,
     ) -> Self {
+        let static_scrub = match Scrub::new(policy) {
+            Ok(scrub) => Some(scrub),
+            Err(err) => {
+                let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+                let reason = err.to_string();
+                tracing::error!(
+                    error_code,
+                    run_id,
+                    reason,
+                    event = "egress_static_scrub_build_failed"
+                );
+                None
+            }
+        };
         Self {
             run_id,
             policy,
-            static_scrub: Scrub::new(policy).ok(),
+            static_scrub,
             vendor_scrub: None,
             vault: Vault::new(run_id, mint, clock),
         }
@@ -73,7 +87,7 @@ impl<'run> Egress<'run> {
     pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
         let after_minted = self.vault.mask(text);
         let Some(scrub) = &self.static_scrub else {
-            return after_minted;
+            return Cow::Owned(fallback_mask(self.policy, after_minted.as_ref()));
         };
         match after_minted {
             Cow::Borrowed(original) => scrub.text(original),
@@ -159,6 +173,30 @@ impl<'run> Egress<'run> {
         }
         Ok(headers)
     }
+}
+
+/// Infallible linear fallback masker used only if `AhoCorasick` construction
+/// fails, so `Egress::mask` never fails open for static credentials.
+pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
+    let mut pairs: Vec<(String, String)> = Vec::new();
+    if !policy.api_key.is_empty() {
+        pairs.push((
+            "«secret:llm.api_key»".to_owned(),
+            policy.api_key.as_ref().to_owned(),
+        ));
+    }
+    for (name, value) in StaticSecrets::new(policy.secrets_map.as_ref()).values() {
+        if !value.as_str().is_empty() {
+            let safe_name = name.replace('\0', "\u{fffd}");
+            pairs.push((format!("«secret:{safe_name}»"), value.as_str().to_owned()));
+        }
+    }
+    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.len()));
+    let mut masked = text.to_owned();
+    for (replacement, secret) in pairs {
+        masked = masked.replace(&secret, &replacement);
+    }
+    masked.replace('\0', "\u{fffd}")
 }
 
 #[cfg(test)]

@@ -17,11 +17,14 @@ use reqwest::header::{CONTENT_TYPE, LOCATION};
 use reqwest::{Client, Method, Url};
 
 use super::guard::{self, SystemLookup};
+use super::local_sign_in::{build_hop, canonical_host, mask_values, sign_in_for, unreached};
 use super::{
     Admitted, Outbound, OutboundFuture, RESPONSE_MAX_BYTES, Redirects, Refused, Request, Response,
     SignInChoice, client,
 };
 use crate::tools::code;
+
+pub use super::local_sign_in::Allowlist;
 
 const REDIRECTS_MAX: u8 = 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
@@ -35,33 +38,6 @@ const METHODS: [Method; 7] = [
     Method::OPTIONS,
 ];
 const HTTPS: &str = "https";
-const MASKED: &str = "[masked]";
-
-/// The hosts a request may go to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Allowlist {
-    /// Any host.
-    Any,
-    /// These hosts, and their subdomains.
-    Hosts(Vec<String>),
-}
-
-impl Allowlist {
-    /// Whether `host` is allowed.
-    #[must_use]
-    pub fn allows(&self, host: &str) -> bool {
-        match self {
-            Self::Any => true,
-            Self::Hosts(hosts) => {
-                let host = host.to_ascii_lowercase();
-                hosts.iter().any(|allowed| {
-                    let allowed = allowed.to_ascii_lowercase();
-                    host == allowed || host.ends_with(&format!(".{allowed}"))
-                })
-            }
-        }
-    }
-}
 
 /// HTTPS requests from this host, to the hosts an allowlist names.
 #[derive(Clone)]
@@ -171,37 +147,8 @@ impl LocalOutbound {
         Ok(parsed)
     }
 
-    fn sign_in_for(&self, url: &Url, choice: SignInChoice) -> Option<&[(String, String)]> {
-        if choice == SignInChoice::Never {
-            return None;
-        }
-        let host = canonical_host(url.host_str().unwrap_or_default());
-        self.sign_ins.get(&host).map(Vec::as_slice)
-    }
-
     fn masked(&self, text: String) -> String {
-        let mut values: Vec<&str> = self
-            .secrets
-            .values()
-            .flat_map(BTreeMap::values)
-            .map(String::as_str)
-            .collect();
-        for pairs in self.sign_ins.values() {
-            for (_name, value) in pairs {
-                values.push(value.as_str());
-                if let Some(rest) = value
-                    .strip_prefix("Bearer ")
-                    .or_else(|| value.strip_prefix("Basic "))
-                {
-                    values.push(rest);
-                }
-            }
-        }
-        values.retain(|secret| !secret.is_empty());
-        values.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
-        values
-            .into_iter()
-            .fold(text, |text, secret| text.replace(secret, MASKED))
+        mask_values(&self.secrets, &self.sign_ins, text)
     }
 
     async fn sent(&self, request: Request) -> Result<Response, Refused> {
@@ -220,11 +167,18 @@ impl LocalOutbound {
         let mut sign_in = request.sign_in;
         let mut followed = 0;
         loop {
-            let response = self
-                .build_hop(&method, &url, &headers, sign_in, request.body.as_deref())?
-                .send()
-                .await
-                .map_err(unreached)?;
+            let bound = sign_in_for(&self.sign_ins, &url, sign_in);
+            let response = build_hop(
+                &self.client,
+                &method,
+                &url,
+                &headers,
+                bound,
+                request.body.as_deref(),
+            )?
+            .send()
+            .await
+            .map_err(unreached)?;
             let status = response.status();
             let location = response
                 .headers()
@@ -256,46 +210,6 @@ impl LocalOutbound {
             }
             return self.read(response, location, followed).await;
         }
-    }
-
-    fn build_hop(
-        &self,
-        method: &Method,
-        url: &Url,
-        headers: &[(String, String)],
-        choice: SignInChoice,
-        body: Option<&str>,
-    ) -> Result<reqwest::RequestBuilder, Refused> {
-        let mut outbound = self.client.request(method.clone(), url.clone());
-        let bound = self.sign_in_for(url, choice);
-        for (name, value) in headers {
-            if name.eq_ignore_ascii_case("host") {
-                return Err(Refused::new(
-                    code::INVALID_ARGUMENTS,
-                    "header Host cannot be sent",
-                ));
-            }
-            if let Some(sign_in_headers) = bound
-                && sign_in_headers
-                    .iter()
-                    .any(|(bound_name, _)| bound_name.eq_ignore_ascii_case(name))
-            {
-                return Err(Refused::new(
-                    code::CREDENTIAL_HEADER_CONFLICT,
-                    format!("header {name} conflicts with this host's configured sign-in"),
-                ));
-            }
-            outbound = outbound.header(name, value);
-        }
-        if let Some(sign_in_headers) = bound {
-            for (name, value) in sign_in_headers {
-                outbound = outbound.header(name, value);
-            }
-        }
-        if let Some(body) = body {
-            outbound = outbound.body(body.to_owned());
-        }
-        Ok(outbound)
     }
 
     async fn read(
@@ -333,22 +247,6 @@ impl LocalOutbound {
             followed_redirects,
         })
     }
-}
-
-fn canonical_host(raw: &str) -> String {
-    raw.trim().trim_end_matches('.').to_ascii_lowercase()
-}
-
-fn unreached(failure: reqwest::Error) -> Refused {
-    guard::denied(&failure).cloned().map_or_else(
-        || {
-            Refused::new(
-                code::UPSTREAM_UNREACHABLE,
-                failure.without_url().to_string(),
-            )
-        },
-        Refused::from,
-    )
 }
 
 impl Outbound for LocalOutbound {

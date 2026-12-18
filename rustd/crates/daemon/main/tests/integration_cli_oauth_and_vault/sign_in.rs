@@ -1,19 +1,10 @@
 //! Sign-in shape validation, host uniqueness/replace, and revocation over the
 //! booted `agentsfleetd` HTTP plane and live Postgres.
 
-use std::sync::Arc;
-
 use af_core::env::MapEnv;
 use af_core::id::Uuid7;
-use af_crypto::entropy::Entropy;
-use af_crypto::secret::Kek;
-use afd_credential::secrets::Registry;
 use afd_db::config::DbRole;
-use afd_db::test_util::{
-    FleetSeed, GrantSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id,
-};
-use afd_fleet::policy::approved::Approved;
-use afd_vault::Vault;
+use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use agentsfleetd::serve::{Booted, boot};
 use agentsfleetd::supervisor::Supervisor;
 use agentsfleetd::test_util::install_subscriber;
@@ -22,20 +13,20 @@ use serde_json::{Value, json};
 
 use super::{AUDIENCE, CLIENT_ID, GOOD_KEK, SIGN_IN_SUBJECT, direct_client, mock_clerk};
 
-struct Harness {
+pub(super) struct Harness {
     lane: TestDatabase,
     provider_task: tokio::task::JoinHandle<()>,
     supervisor: Supervisor,
-    booted: Booted,
-    client: reqwest::Client,
-    base: String,
-    token: String,
-    workspace: Uuid7,
-    fleet: Uuid7,
+    pub(super) booted: Booted,
+    pub(super) client: reqwest::Client,
+    pub(super) base: String,
+    pub(super) token: String,
+    pub(super) workspace: Uuid7,
+    pub(super) fleet: Uuid7,
 }
 
 impl Harness {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         install_subscriber();
         let (provider_base, _clerk, provider_task) = mock_clerk::start().await;
         let lane = TestDatabase::shared();
@@ -110,7 +101,7 @@ impl Harness {
         format!("{}/v1/workspaces/{}/secrets", self.base, self.workspace)
     }
 
-    async fn post_secret(&self, body: &Value) -> reqwest::Response {
+    pub(super) async fn post_secret(&self, body: &Value) -> reqwest::Response {
         self.client
             .post(self.secrets_url())
             .bearer_auth(&self.token)
@@ -142,7 +133,7 @@ impl Harness {
         resp.json().await.expect("list json")
     }
 
-    async fn shutdown(self) {
+    pub(super) async fn shutdown(self) {
         assert!(self.supervisor.shutdown().await.is_clean());
         self.provider_task.abort();
         drop(self.booted);
@@ -284,73 +275,6 @@ async fn integration_store_secret_refuses_unreadable_host() {
         Some("randy.grafana.net")
     );
     assert_eq!(first.get("shape").and_then(Value::as_str), Some("token"));
-
-    h.shutdown().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn integration_revoked_secret_absent_from_next_run() {
-    let h = Harness::start().await;
-
-    let created = h
-        .post_secret(&json!({
-            "name": "grafana",
-            "kind": "custom_secret",
-            "data": { "token": "glsa-revoke-fixture", "host": "randy.grafana.net" }
-        }))
-        .await;
-    assert_eq!(created.status(), StatusCode::CREATED);
-
-    let kek = Arc::new(Kek::from_hex(GOOD_KEK).expect("kek"));
-    let vault = Vault::new(h.booted.database.clone(), kek, Entropy::new());
-    let empty_mcp = std::collections::BTreeSet::new();
-    let declared_before = afd_credential::secrets::declared_with_mcp(
-        &vault,
-        &h.workspace,
-        &["grafana"],
-        &empty_mcp,
-        &Registry::SHIPPED,
-    )
-    .await
-    .expect("declared before revoke");
-    assert!(declared_before.secrets_map().contains_key("grafana"));
-
-    // Seed an approved grant and revoke it through the live HTTP route.
-    let grant_id = {
-        let mut conn = h.booted.database.acquire().await.expect("conn");
-        GrantSeed::new(&h.fleet, "grafana", "secret", "approved")
-            .insert(&mut *conn)
-            .await
-            .expect("seed approved grant")
-    };
-    let revoke_resp = h
-        .client
-        .delete(format!(
-            "{}/v1/workspaces/{}/fleets/{}/integration-grants/{}",
-            h.base, h.workspace, h.fleet, grant_id
-        ))
-        .bearer_auth(&h.token)
-        .send()
-        .await
-        .expect("DELETE grant");
-    assert_eq!(revoke_resp.status(), StatusCode::NO_CONTENT);
-
-    // The next run reads approved + revoked grants; `grafana` is now revoked
-    // and omitted from `with_workspace_defaults`.
-    let mut conn = h.booted.database.acquire().await.expect("conn");
-    let approved = Approved::read_on(&mut conn, &h.fleet)
-        .await
-        .expect("read approved");
-    let revoked = Approved::read_revoked_on(&mut conn, &h.fleet)
-        .await
-        .expect("read revoked");
-    assert!(revoked.contains("grafana"));
-    let next_approved =
-        approved.with_workspace_defaults(&revoked, &declared_before, &Registry::SHIPPED);
-    assert!(
-        !next_approved.holds("grafana", "secret"),
-        "revoked secret must be absent from the next run's approved grants"
-    );
 
     h.shutdown().await;
 }

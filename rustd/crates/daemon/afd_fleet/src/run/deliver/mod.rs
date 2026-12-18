@@ -21,10 +21,18 @@ use crate::run::answer::EVENT_ASSIGNED;
 use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
+pub(in crate::run) use self::select::hosted_mcp_allowed;
 use self::select::{
-    build_mcp_policies, build_workspace_capabilities, collect_credential_names, hosted_mcp_allowed,
-    mcp_secret_names,
+    build_mcp_policies, build_workspace_capabilities, collect_credential_names, mcp_secret_names,
 };
+
+struct PreparedDelivery {
+    approved: Approved,
+    declared: afd_credential::secrets::Declared,
+    enabled_mcp: Vec<afd_connector::mcp::EnabledMcpServer>,
+    notify: build::NotifyReadiness,
+    capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
+}
 
 impl RunService {
     /// Assemble the policy and write the row that makes this runner the holder.
@@ -40,38 +48,14 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
-        let (approved, revoked, enabled_mcp, vault_entries) =
-            self.read_grants_and_mcp(&checked.acquired).await?;
-        let mcp_policies = build_mcp_policies(&enabled_mcp);
-        let hosted_mcp = hosted_mcp_allowed(&enabled_mcp);
-        let mcp_secret_names = mcp_secret_names(&enabled_mcp);
-        let credential_names = collect_credential_names(
-            &approved,
-            &revoked,
-            &enabled_mcp,
-            &vault_entries,
-            self.broker.connectors(),
-        );
-        let mut declared = afd_credential::secrets::declared_with_mcp(
-            &self.vault,
-            &checked.acquired.workspace_id,
-            &credential_names,
-            &hosted_mcp,
-            self.broker.connectors(),
-        )
-        .await?;
-        declared.omit_hosts_claimed_by_connections(&mcp_secret_names);
-        let approved =
-            approved.with_workspace_defaults(&revoked, &declared, self.broker.connectors());
-        let capabilities = build_workspace_capabilities(
-            &declared,
-            &enabled_mcp,
-            Network {
-                http_egress: checked.installed.http_egress,
-                package_domains: checked.installed.package_domains,
-            },
-        );
-        let binding = approved
+        let network = Network {
+            http_egress: checked.installed.http_egress,
+            package_domains: checked.installed.package_domains,
+        };
+        let prepared = self.prepare_delivery(&checked.acquired, network).await?;
+        let mcp_policies = build_mcp_policies(&prepared.enabled_mcp);
+        let binding = prepared
+            .approved
             .repository_binding_with(self.broker.connectors())
             .ok()
             .flatten();
@@ -82,26 +66,17 @@ impl RunService {
         } else {
             Self::repair_branch(checked.acquired.turn_id.as_str(), binding.as_ref())
         };
-        let (pushover_connected, notify_configured) = self
-            .notify_readiness(&checked.acquired.workspace_id, &vault_entries)
-            .await?;
         let mut policy = match build::assemble(build::Inputs {
-            network: Network {
-                http_egress: checked.installed.http_egress,
-                package_domains: checked.installed.package_domains,
-            },
-            approved: &approved,
-            declared: &declared,
+            network,
+            approved: &prepared.approved,
+            declared: &prepared.declared,
             provider: &checked.resolved,
             repair_branch: branch.as_deref(),
             windows: self.runs.limits().tool_windows,
             judged: checked.acquired.opened.judged,
             durable_task,
             mcp_servers: &mcp_policies,
-            notify: build::NotifyReadiness {
-                pushover_connected,
-                notify_configured,
-            },
+            notify: prepared.notify,
         }) {
             Ok(policy) => policy,
             Err(misconfigured) => {
@@ -121,7 +96,7 @@ impl RunService {
             crate::subagent::policy::narrow_policy(&mut policy, spec);
         }
         if !self
-            .refresh_durable_task_head(&checked.acquired, &approved, now)
+            .refresh_durable_task_head(&checked.acquired, &prepared.approved, now)
             .await?
         {
             return Ok(Step::Stop);
@@ -131,13 +106,63 @@ impl RunService {
             &checked,
             issue::PreparedPolicy {
                 policy,
-                capabilities,
+                capabilities: prepared.capabilities,
             },
             now,
             began,
             emit,
         )
         .await
+    }
+
+    async fn prepare_delivery(
+        &self,
+        acquired: &Acquired,
+        network: Network,
+    ) -> Result<PreparedDelivery> {
+        let (approved, revoked, mut enabled_mcp, vault_entries) =
+            self.read_grants_and_mcp(acquired).await?;
+        if acquired
+            .subagent_spec
+            .as_ref()
+            .is_some_and(|spec| !spec.mcp_tools)
+        {
+            enabled_mcp.clear();
+        }
+        let hosted_mcp = hosted_mcp_allowed(&enabled_mcp);
+        let mcp_secret_names = mcp_secret_names(&enabled_mcp);
+        let credential_names = collect_credential_names(
+            &approved,
+            &revoked,
+            &enabled_mcp,
+            &vault_entries,
+            self.broker.connectors(),
+        );
+        let mut declared = afd_credential::secrets::declared_with_mcp(
+            &self.vault,
+            &acquired.workspace_id,
+            &credential_names,
+            &hosted_mcp,
+            self.broker.connectors(),
+        )
+        .await?;
+        declared.omit_hosts_claimed_by_connections(&mcp_secret_names);
+        let approved =
+            approved.with_workspace_defaults(&revoked, &declared, self.broker.connectors());
+        let capabilities = build_workspace_capabilities(&declared, &enabled_mcp, network);
+        let (pushover_connected, notify_configured) = self
+            .notify_readiness(&acquired.workspace_id, &vault_entries)
+            .await?;
+        Ok(PreparedDelivery {
+            approved,
+            declared,
+            enabled_mcp,
+            notify: build::NotifyReadiness {
+                pushover_connected,
+                notify_configured,
+            },
+            capabilities,
+        })
     }
 
     async fn refresh_durable_task_head(

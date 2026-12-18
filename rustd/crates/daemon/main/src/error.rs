@@ -184,6 +184,12 @@ pub enum BootFailure {
         /// What invariant was violated.
         reason: String,
     },
+    /// The fleet store could not be inspected while verifying the system workspace.
+    #[error("agentsfleetd cannot boot: could not inspect fleets in system workspace")]
+    SystemWorkspaceFleets(#[source] afd_fleet_lifecycle::Error),
+    /// The platform model defaults table could not be inspected at boot.
+    #[error("agentsfleetd cannot boot: could not inspect platform model defaults")]
+    SystemWorkspaceDefaults(#[source] afd_admin::Error),
 }
 
 impl From<af_otlp::Error> for BootFailure {
@@ -214,7 +220,9 @@ impl BootFailure {
             Self::Listen(_) | Self::RunnerStream(_) => "listen",
             Self::Exporter(_) | Self::Contract(_) => "telemetry",
             Self::HttpClient(_) => "http_client",
-            Self::SystemWorkspace { .. } => "system_workspace",
+            Self::SystemWorkspace { .. }
+            | Self::SystemWorkspaceFleets(_)
+            | Self::SystemWorkspaceDefaults(_) => "system_workspace",
         }
     }
 
@@ -229,7 +237,9 @@ impl BootFailure {
             Self::Environment(_) => af_core::error_code::STARTUP_ENV_CHECK,
             Self::Database(_) => af_core::error_code::STARTUP_DB_CONNECT,
             Self::Bus(_) => af_core::error_code::STARTUP_BUS_CONNECT,
-            Self::SystemWorkspace { .. } => af_core::error_code::STARTUP_SYSTEM_WORKSPACE,
+            Self::SystemWorkspace { .. }
+            | Self::SystemWorkspaceFleets(_)
+            | Self::SystemWorkspaceDefaults(_) => af_core::error_code::STARTUP_SYSTEM_WORKSPACE,
             Self::Listen(_)
             | Self::RunnerStream(_)
             | Self::Exporter(_)

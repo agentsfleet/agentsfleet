@@ -256,3 +256,44 @@ async fn should_refuse_a_header_value_http_cannot_carry() {
         Some(shown(&raise::invalid_header("X-Note")))
     );
 }
+
+#[test]
+fn fallback_mask_never_fails_open_for_static_secrets_or_basic_auth()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut policy = policy();
+    policy.secrets_map = Some(serde_json::json!({
+        "grafana": { "token": GRAFANA_TOKEN, "host": "randy.grafana.net" },
+        "basic-app": { "username": "alice", "password": "pw-value", "host": "basic.example.test" },
+        "hdr-app": { "headers": { "X-Api-Key": "hdr-secret-99" }, "host": "hdr.example.test" }
+    }));
+    let basic_json = serde_json::json!({"username": "alice", "password": "pw-value"});
+    let basic_obj = basic_json.as_object().ok_or("basic object")?;
+    let derived = af_secrets::SignIn::parse(basic_obj)
+        .map_err(af_secrets::sign_in::Refusal::detail)?
+        .derived()
+        .pop()
+        .ok_or("derived basic")?
+        .1;
+    let raw = format!(
+        "api={} tok={GRAFANA_TOKEN} basic={} hdr=hdr-secret-99 nul=\0",
+        policy.api_key,
+        derived.as_str()
+    );
+    let masked = super::fallback_mask(&policy, &raw);
+    for leaked in [
+        policy.api_key.as_ref(),
+        GRAFANA_TOKEN,
+        "alice",
+        "pw-value",
+        derived.as_str(),
+        "hdr-secret-99",
+        "\0",
+    ] {
+        assert!(!masked.contains(leaked), "leaked `{leaked}` in `{masked}`");
+    }
+    assert!(masked.contains("«secret:llm.api_key»"));
+    assert!(masked.contains("«secret:grafana.token»"));
+    assert!(masked.contains("«secret:basic-app.basic»"));
+    assert!(masked.contains("«secret:hdr-app.headers.x-api-key»"));
+    Ok(())
+}

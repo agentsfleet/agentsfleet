@@ -16,7 +16,7 @@ use http::header::AUTHORIZATION;
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
-use crate::statics::{FIELD_HOST, FIELD_TOKEN};
+use crate::statics::FIELD_TOKEN;
 
 pub use self::parse::canonical_host;
 pub(crate) use self::parse::encode_basic;
@@ -245,42 +245,6 @@ impl SignIn {
             }
             SignInKind::Token(_) | SignInKind::Headers(_) => Vec::new(),
         }
-    }
-
-    /// Re-encodes this sign-in as a JSON object with `host` already canonicalised,
-    /// so the sealed envelope and the `meta_host` projection always agree byte-for-byte.
-    #[must_use]
-    pub fn to_canonical_map(&self) -> Map<String, Value> {
-        let mut out = Map::new();
-        match &self.kind {
-            SignInKind::Token(token) => {
-                out.insert(
-                    FIELD_TOKEN.to_owned(),
-                    Value::String(token.as_str().to_owned()),
-                );
-            }
-            SignInKind::Basic { username, password } => {
-                out.insert(
-                    FIELD_USERNAME.to_owned(),
-                    Value::String(username.as_str().to_owned()),
-                );
-                out.insert(
-                    FIELD_PASSWORD.to_owned(),
-                    Value::String(password.as_str().to_owned()),
-                );
-            }
-            SignInKind::Headers(pairs) => {
-                let mut map = Map::new();
-                for (name, value) in pairs {
-                    map.insert(name.clone(), Value::String(value.as_str().to_owned()));
-                }
-                out.insert(FIELD_HEADERS.to_owned(), Value::Object(map));
-            }
-        }
-        if let Some(host) = &self.host {
-            out.insert(FIELD_HOST.to_owned(), Value::String(host.clone()));
-        }
-        out
     }
 }
 

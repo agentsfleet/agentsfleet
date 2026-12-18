@@ -22,8 +22,9 @@ pub const VALIDATE_URL: &str = "https://api.pushover.net/1/users/validate.json";
 /// Maximum response bytes read from Pushover error/status replies.
 const MAX_REPLY_BYTES: usize = 16 * 1024;
 
-/// Maximum masked vendor error text kept in a refusal.
-const MAX_DETAIL_BYTES: usize = 512;
+/// Maximum masked vendor error text kept in a refusal so the RFC 7807 `detail`
+/// stays within the 200-character ceiling.
+const MAX_DETAIL_BYTES: usize = 140;
 
 /// Pushover's priority wire integers: `Low => -1`, `Normal => omitted`, `High => 1`.
 #[must_use]
@@ -89,17 +90,6 @@ impl Pushover {
             messages_url,
             validate_url,
         })
-    }
-
-    /// Builds a Pushover client targeting custom URLs (for loopback test stubs).
-    #[cfg(any(test, feature = "test-util"))]
-    #[must_use]
-    pub fn with_urls(client: Client, messages_url: Url, validate_url: Url) -> Self {
-        Self {
-            client,
-            messages_url,
-            validate_url,
-        }
     }
 
     async fn send_inner(

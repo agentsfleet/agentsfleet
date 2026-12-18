@@ -6,7 +6,7 @@ use crate::grant::install_rows::{hosted_mcp_slugs_on, workspace_installs_on};
 use crate::{Provider, Result};
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
-use afd_vault::SecretName;
+use afd_vault::{Kind, SecretName};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -129,13 +129,17 @@ impl Grants {
         let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace).await?;
         let opened = self
             .vault
-            .load_many_on(&mut connection, workspace, &names)
+            .load_many_on_with_kind(&mut connection, workspace, &names)
             .await?;
         drop(connection);
         Ok(Provider::ALL
             .iter()
             .filter_map(|provider| {
-                let bytes = opened.get(provider.grant_key())?.expose();
+                let entry = opened.get(provider.grant_key())?;
+                if entry.kind != Kind::Connection {
+                    return None;
+                }
+                let bytes = entry.bytes.expose();
                 let conn = if *provider == Provider::Slack {
                     installs
                         .get(provider.id())

@@ -120,5 +120,7 @@ pub fn with_exchanger(exchanger: Arc<dyn afd_credential::credential::Exchanger>)
 /// place would honour environment proxies and carry no deadline — the two
 /// things this client exists to refuse.
 pub(crate) fn vendor_exchange_client() -> reqwest::Result<reqwest::Client> {
-    afd_identity::direct(EXCHANGE_TIMEOUT).build()
+    afd_identity::direct(EXCHANGE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
 }

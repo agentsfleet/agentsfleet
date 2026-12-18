@@ -104,10 +104,27 @@ impl Directory {
             return Ok(HashMap::new());
         }
         let mut connection = self.database.acquire().await?;
+        self.describe_on(connection.as_mut(), workspace, names)
+            .await
+    }
+
+    /// As [`Self::describe`], on a caller-held connection.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn describe_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        workspace: &Uuid7,
+        names: &[&str],
+    ) -> Result<HashMap<Box<str>, Descriptor>> {
+        if names.is_empty() {
+            return Ok(HashMap::new());
+        }
         let rows = sqlx::query_as::<_, DescriptorRow>(sql::SELECT_SECRET_DESCRIPTORS)
             .bind(workspace)
             .bind(names)
-            .fetch_all(connection.as_mut())
+            .fetch_all(connection)
             .await
             .map_err(query(CONTEXT_DESCRIBE))?;
 

@@ -193,9 +193,38 @@ it("validates malformed URLs, missing shape fields, header errors, replace mode,
   expect(await screen.findByText(/could not be confirmed/)).toBeTruthy();
   cleanup();
 
-  replace.mockResolvedValueOnce({ ok: true, data: { name: "grafana" } });
+  replace
+    .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "secret 'other' already signs in to randy.grafana.net" })
+    .mockResolvedValueOnce({ ok: true, data: { name: "grafana" } });
   render(<AddSecretForm workspaceId={WORKSPACE} mode="replace" initialName="grafana" initialHost="randy.grafana.net" />);
   fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
   fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+  expect(await screen.findByText(/already signs in|could not/i)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
   await waitFor(() => expect(replace).toHaveBeenCalledWith(WORKSPACE, "grafana", { token: TOKEN, host: "randy.grafana.net" }));
+});
+
+it("accepts and round-trips bare IPv6 hosts stored by the backend when editing", async () => {
+  replace.mockResolvedValueOnce({ ok: true, data: { name: "ipv6-api" } });
+  render(<AddSecretForm workspaceId={WORKSPACE} mode="replace" initialName="ipv6-api" initialHost="2606:4700:4700::1111" />);
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+  await waitFor(() =>
+    expect(replace).toHaveBeenCalledWith(WORKSPACE, "ipv6-api", { token: TOKEN, host: "2606:4700:4700::1111" }),
+  );
+  cleanup();
+
+  create.mockResolvedValueOnce({ ok: true, data: { name: "ipv6-bracketed" } });
+  renderForm();
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ipv6-bracketed" } });
+  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "[2606:4700:4700::1111]" } });
+  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  await waitFor(() =>
+    expect(create).toHaveBeenCalledWith(WORKSPACE, {
+      name: "ipv6-bracketed",
+      kind: "custom_secret",
+      data: { token: TOKEN, host: "2606:4700:4700::1111" },
+    }),
+  );
 });

@@ -2,8 +2,7 @@
 //!
 //! ```text
 //!  http_request ─┐
-//!  web_fetch ────┼─► Outbound::send ──► admit, rewrite or refuse ──► the network
-//!  a notifier ───┤   Outbound::secret: a credential the sender places itself
+//!  web_fetch ────┼─► Outbound::send ──► admit, sign in or refuse ──► the network
 //!  MCP over HTTP ┘   Outbound::connect: a server a client connects to
 //!                    Outbound::lookup: how that client looks a name up
 //! ```
@@ -18,6 +17,7 @@
 
 mod guard;
 mod local;
+mod local_sign_in;
 #[cfg(test)]
 pub(crate) mod testing;
 

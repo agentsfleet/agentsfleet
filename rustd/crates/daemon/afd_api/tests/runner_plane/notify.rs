@@ -53,15 +53,27 @@ async fn notify_route_rejects_malformed_empty_nul_unknown_fields_and_bad_item_id
         .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
         .router();
 
-    let bad_bodies = [
-        "{",
-        r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":""}"#,
-        r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":"hi","title":"a\u0000b"}"#,
-        r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":"hi","token":"secret"}"#,
-        r#"{"fencing_token":7,"item_id":"not-a-uuid","call_number":1,"message":"hi"}"#,
+    let bad_bodies: &[(&str, Option<&str>)] = &[
+        ("{", None),
+        (
+            r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":""}"#,
+            Some("message must be nonempty"),
+        ),
+        (
+            r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":"hi","title":"a\u0000b"}"#,
+            Some("title must hold no NUL"),
+        ),
+        (
+            r#"{"fencing_token":7,"item_id":"01924f4e-0000-7000-8000-00000000c111","call_number":1,"message":"hi","token":"secret"}"#,
+            None,
+        ),
+        (
+            r#"{"fencing_token":7,"item_id":"not-a-uuid","call_number":1,"message":"hi"}"#,
+            None,
+        ),
     ];
 
-    for body in bad_bodies {
+    for &(body, expected_detail) in bad_bodies {
         let reply = send(
             &router,
             Method::POST,
@@ -71,7 +83,21 @@ async fn notify_route_rejects_malformed_empty_nul_unknown_fields_and_bad_item_id
         )
         .await;
         assert_eq!(reply.status(), StatusCode::BAD_REQUEST, "body: {body}");
-        assert_eq!(code_of(reply).await, error_code::INVALID_REQUEST.as_str());
+        let problem = json_body(reply).await;
+        assert_eq!(
+            problem.get("error_code").and_then(Value::as_str),
+            Some(error_code::INVALID_REQUEST.as_str())
+        );
+        if let Some(needle) = expected_detail {
+            let detail = problem
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            assert!(
+                detail.contains(needle),
+                "body `{body}` detail `{detail}` missing `{needle}`"
+            );
+        }
     }
 }
 
@@ -139,6 +165,12 @@ async fn notify_route_renders_each_notify_problem_code_and_status() {
             problem.get("error_code").and_then(Value::as_str),
             Some(expected_code.as_str())
         );
+        if expected_code == error_code::NOTIFY_NOT_CONNECTED {
+            assert_eq!(
+                problem.get("current_state").and_then(Value::as_str),
+                Some("not_connected")
+            );
+        }
         if let Some(needle) = expected_detail {
             let detail = problem
                 .get("detail")

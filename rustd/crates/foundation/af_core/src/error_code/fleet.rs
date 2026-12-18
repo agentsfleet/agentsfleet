@@ -268,7 +268,8 @@ pub const MESSAGE_IMAGE_UNSUPPORTED: ErrorCode = ErrorCode::declare("UZ-AGT-027"
 /// A fleet create targeted the deployment's system workspace (403).
 ///
 /// The workspace named by `PLATFORM_ADMIN_WORKSPACE_ID` holds platform keys
-/// only and never runs fleets. `UZ-AGT-028` is reserved for `M272_002`.
+/// only and never runs fleets. `UZ-AGT-028` is reserved for another fleet
+/// refusal in the same family.
 pub const FLEET_SYSTEM_WORKSPACE: ErrorCode = ErrorCode::declare("UZ-AGT-029");
 
 /// A fleet asked to steer itself.

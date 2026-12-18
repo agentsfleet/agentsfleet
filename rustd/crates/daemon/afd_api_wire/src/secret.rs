@@ -76,9 +76,11 @@ pub struct SecretSummary<'a> {
     pub base_url: Option<Cow<'a, str>>,
     /// The canonical host this `custom_secret` signs in to, when host-bound.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
     pub host: Option<Cow<'a, str>>,
     /// The sign-in shape (`token`, `basic`, `headers`), present only on `custom_secret` rows.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
     pub shape: Option<&'static str>,
     /// Fleets in this workspace holding an approved grant for this secret.
     /// Present only when the caller may read fleets; an empty list means no

@@ -16,6 +16,7 @@
 mod config;
 mod mock_clerk;
 mod sign_in;
+mod sign_in_revoke;
 mod vault;
 
 use af_core::env::MapEnv;

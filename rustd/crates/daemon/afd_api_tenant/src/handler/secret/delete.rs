@@ -51,7 +51,7 @@ pub(crate) async fn remove<D: TenantPlane>(
     let name = SecretName::parse(&name).map_err(Refusal::at(EVENT_DELETE))?;
     writable_checkpoint(&name)?;
     if services.platform_admin_workspace() == Some(&owned.workspace) {
-        require_system_scope(&principal, &owned.workspace, "delete", &name)?;
+        require_system_scope(&principal, "delete", &name)?;
     }
     if let Some(provider) = connection_named(&name) {
         may_disconnect(&principal)?;

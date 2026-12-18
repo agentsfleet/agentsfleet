@@ -135,6 +135,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api_wire/src/connector.rs` | EDIT | The `subscription` archetype spelling (§1) |
 | `rustd/crates/daemon/afd_http/src/openapi/query.rs` | EDIT | `pushover_user_key`, `pushover_unsubscribed` on the callback query (§1) |
 | `rustd/crates/daemon/afd_api/tests/integration_connector_pushover.rs` | CREATE | Connect, return, forgery and disconnect (§1) |
+| `rustd/crates/daemon/afd_api/tests/integration_connector_pushover_edge.rs` | CREATE | Forged/reused state, unsubscribe, disconnect, and unconfigured app tests split from `integration_connector_pushover.rs` (§1) |
+| `rustd/crates/daemon/afd_api/tests/harness/mod.rs` | EDIT | Register `stubs_runner_live` helper module (§2) |
+| `rustd/crates/daemon/afd_api/tests/harness/stubs_runner_live.rs` | CREATE | Live-delegated notify/subagent and runner-stream helpers split from `stubs_runner.rs` (§2) |
 | `rustd/crates/protocol/af_wire/src/notify/mod.rs` | CREATE | `NotifyRequest`, `NotifyResponse`, the deadline (§2) |
 | `rustd/crates/protocol/af_wire/src/lib.rs` | EDIT | Export `notify` (§2) |
 | `rustd/crates/protocol/af_wire/src/paths.rs` | EDIT | `RUN_NOTIFICATIONS` (§2) |
@@ -149,6 +152,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_fleet/src/run/notify/failure.rs` | CREATE | Failure to code mapping (§2) |
 | `rustd/crates/daemon/afd_fleet/src/run/mod.rs` | EDIT | Declares `notify` (§2) |
 | `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/notify.rs` | CREATE | Send, replay, not-connected and revoked-key tests (§2) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/notify_errors.rs` | CREATE | Notify refusal and stale-fence tests split from `notify.rs` (§2) |
 | `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/mod.rs` | EDIT | Registers `notify` |
 | `rustd/crates/harness/af_providers/src/notify/mod.rs` | CREATE | The `Notifier` vendor trait (§2) |
 | `rustd/crates/harness/af_providers/src/notify/pushover.rs` | CREATE | Send and validate against Pushover (§2) |
@@ -163,6 +167,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_fleet/src/policy/catalog.rs` | EDIT | `notify` leaves the unconditional list (§3) |
 | `rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs` | EDIT | Offers it when connected and configured (§3) |
 | `rustd/crates/daemon/afd_fleet/src/policy/build/tests.rs` | EDIT | Offer tests (§3) |
+| `rustd/crates/daemon/afd_fleet/src/policy/build/tests_network_notify.rs` | CREATE | Network, model, and conditional `notify` offer tests split from `tests.rs` (§3) |
 | `rustd/crates/daemon/afd_fleet/src/run/deliver/mod.rs` | EDIT | Reads the two facts the offer needs (§3) |
 | `rustd/crates/runner/afr_tools/src/pushover/mod.rs` | DELETE | The runner no longer sends (§3) |
 | `rustd/crates/runner/afr_tools/src/pushover/tests.rs` | DELETE | With it (§3) |
@@ -322,10 +327,9 @@ The three codes are the next free `UZ-CONN-` codes at build, each with a `REGIST
 
 | Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
 |----------------|----------|------------|--------------------|---------------|------|
-| `notify_sent` | operator | The vendor accepts a send | run id, workspace id, priority | No message text, no key | `integration_notify_sends_once_and_replays` |
-| `notify_refused` | operator | A send is refused | run id, workspace id, reason, vendor status | No message text, no key | `integration_notify_refuses_an_unconnected_workspace` |
-| `notify_quota_exhausted` | operator | The vendor answers 429 | workspace id | None needed | `integration_notify_sends_once_and_replays` |
-| `notify_connection_forgotten` | operator | A dead user key is removed | workspace id | No key | `integration_notify_forgets_a_revoked_user_key` |
+| `notify_sent` | operator | The vendor accepts a send | run id, priority | No message text, no key, no tenant workspace id (`AUTH-LOGID`) | `integration_notify_sends_once_and_replays` |
+| `notify_refused` | operator | A send is refused | run id, reason, error_code, vendor status | No message text, no key, no tenant workspace id (`AUTH-LOGID`) | `integration_notify_refuses_an_unconnected_workspace` |
+| `notify_quota_exhausted` | operator | The vendor answers 429 | run id, error_code | No tenant workspace id (`AUTH-LOGID`) | `integration_notify_sends_once_and_replays` |
 
 ## Acceptance Rubric (single scoring surface)
 

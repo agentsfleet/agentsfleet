@@ -48,9 +48,7 @@ mod plane;
 pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFailure> {
     let clients = open_clients(config)?;
     let database = open_database(config).await?;
-    if let Some(system_workspace) = config.platform_admin_workspace() {
-        verify_system_workspace(&database, system_workspace).await?;
-    }
+    verify_configured_system_workspace(&database, config).await?;
     let identity = crate::identity::resolve(
         config.identity(),
         config.runtime.operations.tuning.identity(),
@@ -130,6 +128,16 @@ async fn open_database(config: &BootConfig) -> Result<Db, BootFailure> {
     Ok(database)
 }
 
+async fn verify_configured_system_workspace(
+    database: &Db,
+    config: &BootConfig,
+) -> Result<(), BootFailure> {
+    if let Some(system_workspace) = config.platform_admin_workspace() {
+        verify_system_workspace(database, system_workspace).await?;
+    }
+    Ok(())
+}
+
 /// Refuses boot when the configured system workspace holds any fleet or an
 /// active platform model default sources from another workspace.
 async fn verify_system_workspace(
@@ -139,9 +147,7 @@ async fn verify_system_workspace(
     let page = afd_fleet_lifecycle::Fleets::new(database.clone())
         .page(system_workspace, None, 1)
         .await
-        .map_err(|err| BootFailure::SystemWorkspace {
-            reason: format!("could not inspect fleets in system workspace: {err}"),
-        })?;
+        .map_err(BootFailure::SystemWorkspaceFleets)?;
     if !page.rows.is_empty() {
         return Err(BootFailure::SystemWorkspace {
             reason: format!(
@@ -153,9 +159,7 @@ async fn verify_system_workspace(
     let defaults = afd_admin::PlatformKeys::new(database.clone())
         .list()
         .await
-        .map_err(|err| BootFailure::SystemWorkspace {
-            reason: format!("could not inspect platform model defaults: {err}"),
-        })?;
+        .map_err(BootFailure::SystemWorkspaceDefaults)?;
     if let Some(foreign) = defaults
         .iter()
         .find(|row| row.active && &row.source_workspace_id != system_workspace)

@@ -142,22 +142,6 @@ fn canonical_host_is_idempotent_including_ipv6_literals() {
 }
 
 #[test]
-fn to_canonical_map_seals_the_canonical_host_and_round_trips() {
-    let parsed = SignIn::parse(&obj(&json!({
-        "token": "tok-1",
-        "host": "https://API.Grafana.Net:443/api"
-    })))
-    .expect("valid");
-    let canonical = parsed.to_canonical_map();
-    assert_eq!(
-        canonical.get("host").and_then(Value::as_str),
-        Some("api.grafana.net")
-    );
-    let reparsed = SignIn::parse(&canonical).expect("round-trips");
-    assert_eq!(reparsed, parsed);
-}
-
-#[test]
 fn debug_never_renders_credential_values() {
     let token = SignIn::parse(&obj(&json!({"token": "super-secret-token"}))).expect("token");
     let basic = SignIn::parse(&obj(&json!({

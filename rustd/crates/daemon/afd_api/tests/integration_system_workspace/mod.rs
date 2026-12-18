@@ -7,6 +7,7 @@
 )]
 
 mod host_sign_in;
+mod security_fences;
 
 use af_core::error_code;
 use af_core::id::Uuid7;

@@ -87,24 +87,6 @@ pub fn is_storage_name(raw: &str) -> bool {
 pub struct PlatformName(SecretName);
 
 impl PlatformName {
-    /// Parses a name that matches the structural platform-key naming rule:
-    /// one of [`FIXED_NAMES`] or a non-model purpose prefix (`app-`, `decision-`,
-    /// `search-`, `storage-`) followed by a non-empty slug suffix.
-    ///
-    /// # Errors
-    /// Returns `PlatformNameInvalid` if `raw` does not follow the platform-key
-    /// naming rule.
-    pub fn parse_structural(raw: &str) -> Result<Self> {
-        let Ok(name) = SecretName::parse(raw) else {
-            return Err(ErrorKind::PlatformNameInvalid.into());
-        };
-        if is_structural_platform_key(name.as_str()) {
-            Ok(Self(name))
-        } else {
-            Err(ErrorKind::PlatformNameInvalid.into())
-        }
-    }
-
     /// Parses a name against the closed set of platform keys known to this
     /// daemon: [`FIXED_NAMES`], `app-<id>` for every connector provider,
     /// `decision-<id>` for every decision API, `search-<id>` for every web
@@ -158,26 +140,11 @@ impl PlatformName {
         Ok(Self(name))
     }
 
-    /// The underlying [`SecretName`].
-    #[must_use]
-    pub const fn as_secret_name(&self) -> &SecretName {
-        &self.0
-    }
-
     /// The name as `&str`.
     #[must_use]
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
-}
-
-fn is_structural_platform_key(name: &str) -> bool {
-    if FIXED_NAMES.contains(&name) {
-        return true;
-    }
-    [PREFIX_APP, PREFIX_DECISION, PREFIX_SEARCH, PREFIX_STORAGE]
-        .into_iter()
-        .any(|prefix| name.strip_prefix(prefix).is_some_and(|s| !s.is_empty()))
 }
 
 #[cfg(test)]

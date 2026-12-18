@@ -21,55 +21,13 @@ use jiff::Timestamp;
 /// stub's.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct NoWork {
-    refusal: Option<fn() -> afd_fleet::Error>,
-    minted: Option<(&'static str, Timestamp)>,
-    web: Option<Arc<(SearchResponse, ExtractResponse)>>,
-    live: Option<Arc<afd_fleet::run::RunService>>,
+    pub(super) refusal: Option<fn() -> afd_fleet::Error>,
+    pub(super) minted: Option<(&'static str, Timestamp)>,
+    pub(super) web: Option<Arc<(SearchResponse, ExtractResponse)>>,
+    pub(super) live: Option<Arc<afd_fleet::run::RunService>>,
 }
 
 impl NoWork {
-    /// A plane backed by a live `RunService` over test Postgres.
-    pub(crate) fn live(service: afd_fleet::run::RunService) -> Self {
-        Self {
-            live: Some(Arc::new(service)),
-            ..Self::default()
-        }
-    }
-    /// A plane whose load, capture, recall and mint answer `refusal`.
-    pub(crate) fn refusing(refusal: fn() -> afd_fleet::Error) -> Self {
-        Self {
-            refusal: Some(refusal),
-            ..Self::default()
-        }
-    }
-
-    /// A plane whose mint hands back `token`, expiring at `expires_at`,
-    /// for the one case that proves how the route renders a success.
-    pub(crate) fn minting(token: &'static str, expires_at: Timestamp) -> Self {
-        Self {
-            minted: Some((token, expires_at)),
-            ..Self::default()
-        }
-    }
-
-    /// The successful replies the web handlers forward to the runner.
-    pub(crate) fn answering_web(search: SearchResponse, extract: ExtractResponse) -> Self {
-        Self {
-            web: Some(Arc::new((search, extract))),
-            ..Self::default()
-        }
-    }
-
-    fn web_reply<T>(
-        &self,
-        select: impl FnOnce(&(SearchResponse, ExtractResponse)) -> T,
-    ) -> afd_fleet::Result<T> {
-        self.web
-            .as_deref()
-            .map(select)
-            .ok_or_else(self.refusal.unwrap_or(afd_fleet::Error::run_not_found))
-    }
-
     /// The chosen refusal, when there is one; `Ok` lets the verb answer as
     /// a plane with no work would.
     fn refused(&self) -> afd_fleet::Result<()> {
@@ -204,15 +162,13 @@ impl RunPlane for NoWork {
         run_id: Uuid7,
         fencing_token: u64,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::Standing>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => service.standing(runner_id, run_id, fencing_token).await,
-                None => Err(self
-                    .refusal
-                    .map_or_else(afd_fleet::Error::run_not_found, |f| f())),
-            }
-        }
+        Self::live_standing(
+            self.live.clone(),
+            self.refusal,
+            runner_id,
+            run_id,
+            fencing_token,
+        )
     }
 
     /// Refused for the reason [`NoWork::standing`] is.
@@ -232,30 +188,15 @@ impl RunPlane for NoWork {
         request: &af_wire::notify::NotifyRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::notify::NotifyDelivered>> + Send
     {
-        let live = self.live.clone();
-        let standing = standing.clone();
-        let message = request.message.clone().into_owned();
-        let title = request.title.as_deref().map(str::to_owned);
-        let item_id = request.item_id.clone().into_owned();
-        let fencing_token = request.fencing_token;
-        let call_number = request.call_number;
-        let priority = request.priority;
-        async move {
-            match live {
-                Some(service) => {
-                    let owned = af_wire::notify::NotifyRequest {
-                        fencing_token,
-                        item_id: item_id.into(),
-                        call_number,
-                        message: message.into(),
-                        title: title.map(Into::into),
-                        priority,
-                    };
-                    service.notify(&standing, &owned).await
-                }
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        let owned = af_wire::notify::NotifyRequest {
+            fencing_token: request.fencing_token,
+            item_id: request.item_id.clone().into_owned().into(),
+            call_number: request.call_number,
+            message: request.message.clone().into_owned().into(),
+            title: request.title.as_deref().map(str::to_owned).map(Into::into),
+            priority: request.priority,
+        };
+        Self::live_notify(self.live.clone(), standing.clone(), owned)
     }
 
     /// Refused unless backed by a live `RunService`.
@@ -264,13 +205,7 @@ impl RunPlane for NoWork {
         standing: &afd_fleet::run::Standing,
         effect: afd_fleet::run::effect::Effect<'_>,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::effect::Claim>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => service.claim_effect(standing, effect).await,
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_claim_effect(self.live.clone(), standing, effect)
     }
 
     /// Refused unless backed by a live `RunService`.
@@ -279,13 +214,7 @@ impl RunPlane for NoWork {
         standing: &afd_fleet::run::Standing,
         text: &str,
     ) -> impl Future<Output = afd_fleet::Result<String>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => service.masked(standing, text).await,
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_masked(self.live.clone(), standing, text)
     }
 
     /// Refused for the reason [`NoWork::standing`] is.
@@ -344,16 +273,7 @@ impl RunPlane for NoWork {
         guard: &afd_fleet::run::write_fence::WriteFence,
         now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::DefinedRole>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => {
-                    RunPlane::define_subagent_role(service.as_ref(), standing, role, guard, now)
-                        .await
-                }
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_define_subagent(self.live.clone(), standing, role, guard, now)
     }
 
     fn invoke_subagent(
@@ -363,15 +283,7 @@ impl RunPlane for NoWork {
         guard: &afd_fleet::run::write_fence::WriteFence,
         now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::SpawnedSubagent>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => {
-                    RunPlane::invoke_subagent(service.as_ref(), standing, request, guard, now).await
-                }
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_invoke_subagent(self.live.clone(), standing, request, guard, now)
     }
 
     fn send_subagent_message(
@@ -381,29 +293,14 @@ impl RunPlane for NoWork {
         guard: &afd_fleet::run::write_fence::WriteFence,
         now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::DeliveredMessage>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => {
-                    RunPlane::send_subagent_message(service.as_ref(), standing, request, guard, now)
-                        .await
-                }
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_send_subagent(self.live.clone(), standing, request, guard, now)
     }
 
     fn list_tree_subagents(
         &self,
         standing: &afd_fleet::run::Standing,
     ) -> impl Future<Output = afd_fleet::Result<Vec<afd_fleet::subagent::SubagentRow>>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => RunPlane::list_tree_subagents(service.as_ref(), standing).await,
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_list_subagents(self.live.clone(), standing)
     }
 
     fn kill_subagents(
@@ -412,15 +309,7 @@ impl RunPlane for NoWork {
         target_ids: &[Uuid7],
         guard: &afd_fleet::run::write_fence::WriteFence,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::KillOutcome>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => {
-                    RunPlane::kill_subagents(service.as_ref(), standing, target_ids, guard).await
-                }
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
+        Self::live_kill_subagents(self.live.clone(), standing, target_ids, guard)
     }
 
     fn kill_all_subagents(
@@ -428,32 +317,6 @@ impl RunPlane for NoWork {
         standing: &afd_fleet::run::Standing,
         guard: &afd_fleet::run::write_fence::WriteFence,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::KillOutcome>> + Send {
-        let live = self.live.clone();
-        async move {
-            match live {
-                Some(service) => {
-                    RunPlane::kill_all_subagents(service.as_ref(), standing, guard).await
-                }
-                None => Err(afd_fleet::Error::run_not_found()),
-            }
-        }
-    }
-}
-
-impl afd_http::services::RunnerStreams for NoWork {
-    fn open(
-        &self,
-        _runner: afd_auth::principal::Runner,
-        _request: axum::extract::Request,
-    ) -> impl Future<Output = axum::response::Response> {
-        use axum::response::IntoResponse as _;
-        std::future::ready(
-            afd_http::envelope::ProblemResponse::new(
-                af_core::error_code::INTERNAL_OPERATION_FAILED,
-                "This router fixture has no native runner connection.",
-                afd_http::request_id::RequestId::mint(),
-            )
-            .into_response(),
-        )
+        Self::live_kill_all_subagents(self.live.clone(), standing, guard)
     }
 }

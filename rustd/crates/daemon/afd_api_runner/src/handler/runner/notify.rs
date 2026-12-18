@@ -8,6 +8,8 @@
 
 use std::sync::Arc;
 
+use af_core::error_code;
+use af_validate::Sentences;
 #[cfg(feature = "openapi")]
 use af_wire::notify::NotifyResponse;
 use af_wire::notify::{NOTIFY_DEADLINE, NotifyPriority, NotifyRequest};
@@ -30,7 +32,10 @@ use crate::services::{RunPlane as _, RunnerPlane};
 
 const EVENT_FAILED: &str = "runner_notify_failed";
 const DETAIL_MALFORMED: &str = "Malformed notification body";
-const DETAIL_MESSAGE: &str = "message must be nonempty with no NUL and title must hold no NUL";
+const DETAIL_MESSAGE: &str = "message must be nonempty with no NUL";
+const DETAIL_TITLE: &str = "title must hold no NUL";
+const STATE_NOT_CONNECTED: &str = "not_connected";
+const SENTENCES: Sentences = Sentences::new(&[("title", DETAIL_TITLE)], DETAIL_MESSAGE);
 
 #[cfg(feature = "openapi")]
 const DESCRIPTION: &str = const_format::concatcp!(
@@ -74,7 +79,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
         read_strict_body(&body).map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED))?;
     request
         .validate()
-        .map_err(|_report| Refusal::malformed(DETAIL_MESSAGE))?;
+        .map_err(|report| Refusal::malformed(SENTENCES.pick(&report)))?;
     let item_id = effect::item_id(&request.item_id)?;
     let standing = services
         .runs()
@@ -119,9 +124,12 @@ struct Notified {
 fn refused(error: afd_fleet::Error) -> Refusal {
     if let Some(failure) = error.notify_failure() {
         let id = RequestId::current();
-        return ProblemResponse::new(error.code(), failure.detail(), id)
-            .into_response()
-            .into();
+        let response = if error.code() == error_code::NOTIFY_NOT_CONNECTED {
+            ProblemResponse::conflict(error.code(), failure.detail(), id, STATE_NOT_CONNECTED)
+        } else {
+            ProblemResponse::new(error.code(), failure.detail(), id)
+        };
+        return response.into_response().into();
     }
     Refusal::at(EVENT_FAILED)(error)
 }

@@ -67,21 +67,7 @@ pub struct Inputs<'a> {
 pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
     let binding = inputs.approved.repository_binding()?;
     let statics = approved_statics(inputs.approved, inputs.declared, inputs.mcp_servers);
-    let mintable: Vec<Mintable<'_>> = inputs
-        .declared
-        .mintable()
-        .iter()
-        .filter(|minted| inputs.approved.holds(&minted.name, grant_type::INTEGRATION))
-        .map(|granted| Mintable {
-            name: granted.name.as_ref().into(),
-            integration: granted.integration.as_ref().into(),
-            allowed_hosts: granted
-                .allowed_hosts
-                .iter()
-                .map(|host| host.as_ref().into())
-                .collect(),
-        })
-        .collect();
+    let mintable = approved_mintables(inputs.approved, inputs.declared);
     let repair_branch = (!inputs.durable_task)
         .then_some(inputs.repair_branch)
         .flatten();
@@ -114,6 +100,23 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
             windows: inputs.windows,
         }),
     })
+}
+
+fn approved_mintables<'a>(approved: &Approved, declared: &'a Declared) -> Vec<Mintable<'a>> {
+    declared
+        .mintable()
+        .iter()
+        .filter(|minted| approved.holds(&minted.name, grant_type::INTEGRATION))
+        .map(|granted| Mintable {
+            name: granted.name.as_ref().into(),
+            integration: granted.integration.as_ref().into(),
+            allowed_hosts: granted
+                .allowed_hosts
+                .iter()
+                .map(|host| host.as_ref().into())
+                .collect(),
+        })
+        .collect()
 }
 
 /// The stored values of credentials approved as secrets or referenced by an enabled MCP server.

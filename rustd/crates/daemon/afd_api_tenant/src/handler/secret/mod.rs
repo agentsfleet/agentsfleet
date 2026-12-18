@@ -30,7 +30,8 @@ pub(crate) use self::delete::__path_remove;
 pub(crate) use self::delete::remove;
 
 use host::{
-    check_connected_app_host, host_conflict_refusal, parse_replaces, peek_custom_secret_host,
+    check_connected_app_host, check_put_connected_app_host, host_conflict_refusal, parse_replaces,
+    peek_custom_secret_host, put_host_conflict_refusal,
 };
 use support::{
     check_stored_kind_writable, check_system_model_name, parse_writable_kind, read_body,
@@ -105,14 +106,13 @@ pub(crate) async fn store<D: TenantPlane>(
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
     writable_create(
         &principal,
-        &owned.workspace,
         is_system,
         &name,
         kind,
         services.storage_credential_name(),
     )?;
     let secret = SecretBody::parse(request.data, kind).map_err(Refusal::at(EVENT_STORE))?;
-    check_system_model_name(&owned.workspace, is_system, "store", &name, &secret)?;
+    check_system_model_name(is_system, "store", &name, &secret)?;
     let replaces = parse_replaces(request.replaces.as_deref(), &name, &secret, EVENT_STORE)?;
     if let Some(host) = secret.host() {
         check_connected_app_host(services.as_ref(), &owned.workspace, host, EVENT_STORE).await?;
@@ -272,7 +272,7 @@ pub(crate) async fn replace<D: TenantPlane>(
     writable_name(&name)?;
     let is_system = services.platform_admin_workspace() == Some(&owned.workspace);
     if is_system {
-        require_system_scope(&principal, &owned.workspace, "replace", &name)?;
+        require_system_scope(&principal, "replace", &name)?;
     }
     let request = read_body::<ReplaceSecretRequest<'_>>(&body)?;
     SecretBody::check_object_bounds(request.data).map_err(Refusal::at(EVENT_REPLACE))?;
@@ -280,18 +280,17 @@ pub(crate) async fn replace<D: TenantPlane>(
         .then(|| peek_custom_secret_host(request.data))
         .flatten();
     if let Some(host) = peeked_host.as_deref() {
-        check_connected_app_host(services.as_ref(), &owned.workspace, host, EVENT_REPLACE).await?;
+        check_put_connected_app_host(services.as_ref(), &owned.workspace, &name, host).await?;
     }
-    let workspace = owned.workspace.clone();
     let name_for_check = name.clone();
     let raw_data = request.data;
     let outcome = services
         .secrets()
         .replace_locked(&owned.workspace, &name, move |stored_kind| {
-            check_stored_kind_writable(stored_kind)?;
+            check_stored_kind_writable(stored_kind, is_system, &name_for_check)?;
             let parsed =
                 SecretBody::parse(raw_data, stored_kind).map_err(Refusal::at(EVENT_REPLACE))?;
-            check_system_model_name(&workspace, is_system, "replace", &name_for_check, &parsed)?;
+            check_system_model_name(is_system, "replace", &name_for_check, &parsed)?;
             Ok(parsed)
         })
         .await;
@@ -304,7 +303,7 @@ pub(crate) async fn replace<D: TenantPlane>(
         Err(fault) if fault.is_host_taken() => {
             let host = peeked_host.as_deref().unwrap_or_default();
             Err(
-                host_conflict_refusal(services.as_ref(), &owned.workspace, host, EVENT_REPLACE)
+                put_host_conflict_refusal(services.as_ref(), &owned.workspace, host, EVENT_REPLACE)
                     .await,
             )
         }

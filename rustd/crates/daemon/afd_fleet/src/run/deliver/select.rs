@@ -27,7 +27,7 @@ pub(super) fn build_mcp_policies(
 
 /// Hosted MCP `connection` rows allowed to deliver their `access_token` only
 /// because an enabled MCP server points directly at that provider's `mcp_resource`.
-pub(super) fn hosted_mcp_allowed(
+pub(in crate::run) fn hosted_mcp_allowed(
     enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
 ) -> BTreeSet<&str> {
     enabled_mcp
@@ -71,6 +71,27 @@ pub(super) fn collect_credential_names<'a>(
     let hosted_mcp = hosted_mcp_allowed(enabled_mcp);
 
     let mut names: Vec<&'a str> = Vec::new();
+    push_approved_names(
+        &mut names,
+        approved,
+        &by_name,
+        &mcp_names,
+        &hosted_mcp,
+        connectors,
+    );
+    push_workspace_defaults(&mut names, vault_entries, revoked, connectors);
+    push_mcp_names(&mut names, enabled_mcp, &by_name, &hosted_mcp);
+    names
+}
+
+fn push_approved_names<'a>(
+    names: &mut Vec<&'a str>,
+    approved: &'a Approved,
+    by_name: &HashMap<&str, &SecretSummary>,
+    mcp_names: &BTreeSet<&str>,
+    hosted_mcp: &BTreeSet<&str>,
+    connectors: &dyn Connectors,
+) {
     for name in approved.names() {
         // Keep genuinely absent names so `declared()` reports missing credentials.
         let deliverable = by_name.get(name).is_none_or(|entry| match entry.kind() {
@@ -87,7 +108,14 @@ pub(super) fn collect_credential_names<'a>(
             names.push(name);
         }
     }
+}
 
+fn push_workspace_defaults<'a>(
+    names: &mut Vec<&'a str>,
+    vault_entries: &'a [SecretSummary],
+    revoked: &BTreeSet<String>,
+    connectors: &dyn Connectors,
+) {
     for entry in vault_entries {
         if revoked.contains(&entry.name) {
             continue;
@@ -103,7 +131,14 @@ pub(super) fn collect_credential_names<'a>(
             names.push(entry.name.as_str());
         }
     }
+}
 
+fn push_mcp_names<'a>(
+    names: &mut Vec<&'a str>,
+    enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+    by_name: &HashMap<&str, &SecretSummary>,
+    hosted_mcp: &BTreeSet<&str>,
+) {
     for server in enabled_mcp {
         let Some(secret) = server.secret_name.as_deref() else {
             continue;
@@ -116,7 +151,6 @@ pub(super) fn collect_credential_names<'a>(
             names.push(secret);
         }
     }
-    names
 }
 
 pub(super) fn build_workspace_capabilities(
@@ -124,46 +158,8 @@ pub(super) fn build_workspace_capabilities(
     enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
     network: crate::policy::Network,
 ) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
-    let host_reachable = |host: &str| {
-        network.http_egress == af_fleet_runtime::config::HttpEgress::Public
-            || (network.package_domains && af_wire::policy::PACKAGE_MANAGER_DOMAINS.contains(&host))
-    };
-
-    let mut sign_ins: Vec<af_wire::run::SignInSummary<'static>> = Vec::new();
-    for entry in declared.mintable() {
-        let hosts: Vec<Cow<'static, str>> = entry
-            .allowed_hosts
-            .iter()
-            .filter_map(|raw| af_egress::canonical_host(raw))
-            .filter(|host| host_reachable(host))
-            .map(Cow::Owned)
-            .collect();
-        if hosts.is_empty() {
-            continue;
-        }
-        sign_ins.push(af_wire::run::SignInSummary {
-            name: Cow::Owned(entry.name.as_ref().to_owned()),
-            hosts,
-        });
-    }
-    for (name, value) in declared.secrets_map() {
-        let Some(fields) = value.as_object() else {
-            continue;
-        };
-        let Ok(sign_in) = af_secrets::SignIn::parse(fields) else {
-            continue;
-        };
-        let Some(host) = sign_in.host() else {
-            continue;
-        };
-        if !host_reachable(host) {
-            continue;
-        }
-        sign_ins.push(af_wire::run::SignInSummary {
-            name: Cow::Owned(name.clone()),
-            hosts: vec![Cow::Owned(host.to_owned())],
-        });
-    }
+    let (mut sign_ins, claimed_hosts) = mintable_sign_ins(declared, network);
+    append_static_sign_ins(&mut sign_ins, declared, &claimed_hosts, network);
     let mcp_servers: Vec<af_wire::run::McpCapability<'static>> = enabled_mcp
         .iter()
         .map(|server| af_wire::run::McpCapability {
@@ -176,4 +172,62 @@ pub(super) fn build_workspace_capabilities(
         mcp_servers,
     };
     (!capabilities.is_empty()).then_some(capabilities)
+}
+
+fn is_host_reachable(host: &str, network: crate::policy::Network) -> bool {
+    network.http_egress == af_fleet_runtime::config::HttpEgress::Public
+        || (network.package_domains && af_wire::policy::PACKAGE_MANAGER_DOMAINS.contains(&host))
+}
+
+fn mintable_sign_ins(
+    declared: &afd_credential::secrets::Declared,
+    network: crate::policy::Network,
+) -> (Vec<af_wire::run::SignInSummary<'static>>, BTreeSet<String>) {
+    let mut sign_ins = Vec::new();
+    let mut claimed = BTreeSet::new();
+    for entry in declared.mintable() {
+        let hosts: Vec<Cow<'static, str>> = entry
+            .allowed_hosts
+            .iter()
+            .filter_map(|raw| af_egress::canonical_host(raw))
+            .filter(|host| {
+                claimed.insert(host.clone());
+                is_host_reachable(host, network)
+            })
+            .map(Cow::Owned)
+            .collect();
+        if !hosts.is_empty() {
+            sign_ins.push(af_wire::run::SignInSummary {
+                name: Cow::Owned(entry.name.as_ref().to_owned()),
+                hosts,
+            });
+        }
+    }
+    (sign_ins, claimed)
+}
+
+fn append_static_sign_ins(
+    sign_ins: &mut Vec<af_wire::run::SignInSummary<'static>>,
+    declared: &afd_credential::secrets::Declared,
+    claimed_hosts: &BTreeSet<String>,
+    network: crate::policy::Network,
+) {
+    for (name, value) in declared.secrets_map() {
+        let Some(fields) = value.as_object() else {
+            continue;
+        };
+        let Ok(sign_in) = af_secrets::SignIn::parse(fields) else {
+            continue;
+        };
+        let Some(host) = sign_in.host() else {
+            continue;
+        };
+        if claimed_hosts.contains(host) || !is_host_reachable(host, network) {
+            continue;
+        }
+        sign_ins.push(af_wire::run::SignInSummary {
+            name: Cow::Owned(name.clone()),
+            hosts: vec![Cow::Owned(host.to_owned())],
+        });
+    }
 }

@@ -4,9 +4,9 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFieldArray, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import {
-  Button, DialogFooter, Form, FormControl, FormField, FormItem, FormLabel, FormMessage, Input, Spinner,
+  Button, DialogFooter, Form, FormControl, FormField, FormItem, FormLabel, FormMessage, Input,
+  RadioGroup, RadioGroupItem, Spinner,
 } from "@agentsfleet/design-system";
 import { PlusIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { createSecretAction, replaceSecretAction } from "../actions";
@@ -14,6 +14,12 @@ import { SECRET_KIND, SIGN_IN_SHAPE, type SignInShape } from "@/lib/api/secrets-
 import { presentErrorString } from "@/lib/errors";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
+import {
+  buildFormSchema, buildPayload, parseHostConflict, SECRET_FORM_MODE, SHAPE_OPTIONS,
+  type FormValues, type HostConflict, type SecretFormMode,
+} from "./secret-form-schema";
+
+export { SECRET_FORM_MODE };
 
 type Props = {
   showValueNotice?: boolean;
@@ -24,105 +30,11 @@ type Props = {
   onDone?: (name: string) => void;
   onCancel?: () => void;
   onPendingChange?: (pending: boolean) => void;
-  mode?: "create" | "replace";
+  mode?: SecretFormMode;
 };
-
-export const SECRET_FORM_MODE = { CREATE: "create", REPLACE: "replace" } as const;
 
 const STORE_ACTION = "store the secret";
 const ADD_SECRET_LABEL = "Add secret";
-const ERR_HOST_TAKEN = "UZ-VAULT-007";
-const NAME_PATTERN = /^[a-z0-9-]+$/;
-const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const HOST_CONFLICT_RE = /^secret '([^']+)' already signs in to ([^;\s]+)/;
-
-const SHAPE_OPTIONS: ReadonlyArray<{ value: SignInShape; label: string }> = [
-  { value: SIGN_IN_SHAPE.token, label: "API token" },
-  { value: SIGN_IN_SHAPE.basic, label: "Username and password" },
-  { value: SIGN_IN_SHAPE.headers, label: "Custom headers" },
-];
-
-function canonicalizeHost(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return "";
-  if (/\s/.test(trimmed)) return null;
-  const candidate = trimmed.includes("://") ? trimmed : `https://${trimmed}`;
-  try {
-    const parsed = new URL(candidate);
-    const host = parsed.hostname.replace(/\.$/, "").toLowerCase();
-    if (!host || host.includes("..")) return null;
-    return host;
-  } catch {
-    return null;
-  }
-}
-
-const headerEntrySchema = z.object({ key: z.string(), value: z.string() });
-
-function buildFormSchema(mode: Props["mode"]) {
-  const nameSchema = mode === SECRET_FORM_MODE.REPLACE
-    ? z.string()
-    : z.string().trim().min(1, "Secret name is required").max(64, "At most 64 characters")
-        .regex(NAME_PATTERN, "Lowercase letters, numbers, and dashes only");
-  return z
-    .object({
-      name: nameSchema,
-      shape: z.enum([SIGN_IN_SHAPE.token, SIGN_IN_SHAPE.basic, SIGN_IN_SHAPE.headers]),
-      host: z.string(),
-      secretValue: z.string(),
-      username: z.string(),
-      password: z.string(),
-      headers: z.array(headerEntrySchema),
-    })
-    .superRefine((values, ctx) => {
-      if (values.host.trim().length > 0 && canonicalizeHost(values.host) === null) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["host"], message: "Enter a valid hostname (for example api.example.com)" });
-      }
-      if (values.shape === SIGN_IN_SHAPE.token && values.secretValue.length === 0) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["secretValue"], message: "Token is required" });
-      }
-      if (values.shape === SIGN_IN_SHAPE.basic) {
-        if (values.username.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["username"], message: "Username is required" });
-        if (values.password.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["password"], message: "Password is required" });
-      }
-      if (values.shape === SIGN_IN_SHAPE.headers) {
-        const seen = new Set<string>();
-        values.headers.forEach((entry, index) => {
-          const key = entry.key.trim();
-          const lower = key.toLowerCase();
-          if (key.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Header name is required" });
-          else if (!HEADER_NAME_PATTERN.test(key)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Invalid HTTP header name" });
-          else if (lower === "host") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Host header is not allowed" });
-          else if (seen.has(lower)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Duplicate header name" });
-          seen.add(lower);
-          if (entry.value.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "value"], message: "Value is required" });
-        });
-      }
-    });
-}
-
-type FormValues = z.infer<ReturnType<typeof buildFormSchema>>;
-
-function buildPayload(values: FormValues): Record<string, unknown> {
-  const data: Record<string, unknown> = {};
-  if (values.shape === SIGN_IN_SHAPE.token) {
-    data[SIGN_IN_SHAPE.token] = values.secretValue;
-  } else if (values.shape === SIGN_IN_SHAPE.basic) {
-    data.username = values.username;
-    data.password = values.password;
-  } else {
-    const headers: Record<string, string> = {};
-    for (const entry of values.headers) {
-      headers[entry.key.trim()] = entry.value;
-    }
-    data.headers = headers;
-  }
-  const host = canonicalizeHost(values.host);
-  if (host) data.host = host;
-  return data;
-}
-
-type HostConflict = { holder: string; host: string; name: string; data: Record<string, unknown> };
 
 export default function AddSecretForm(props: Props) {
   const { form, pending, apiError, hostConflict, onSubmit, onConfirmReplace, clearConflict } = useSecretForm(props);
@@ -161,6 +73,8 @@ export default function AddSecretForm(props: Props) {
   );
 }
 
+type SecretForm = ReturnType<typeof useSecretForm>["form"];
+
 function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_SHAPE.token, initialHost = "", onDone, onPendingChange, mode = SECRET_FORM_MODE.CREATE }: Props) {
   const router = useRouter();
   const [apiError, setApiError] = useState<string | null>(null);
@@ -179,18 +93,11 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
     onPendingChange?.(true);
     void (async () => {
       try {
-        const result = mode === SECRET_FORM_MODE.REPLACE
-          ? await replaceSecretAction(workspaceId, name, data)
-          : await createSecretAction(workspaceId, { name, kind: SECRET_KIND.custom_secret, data, ...(replaces ? { replaces } : {}) });
+        const result = await saveSecret(mode, workspaceId, name, data, replaces);
         if (!result.ok) {
-          if (mode === SECRET_FORM_MODE.CREATE && result.errorCode === ERR_HOST_TAKEN && result.error) {
-            const match = HOST_CONFLICT_RE.exec(result.error);
-            if (match) {
-              setHostConflict({ holder: match[1] as string, host: match[2] as string, name, data });
-              return;
-            }
-          }
-          setApiError(presentErrorString({ errorCode: result.errorCode, message: result.error, action: STORE_ACTION }));
+          const conflict = parseHostConflict(mode, result, name, data);
+          if (conflict) setHostConflict(conflict);
+          else setApiError(presentErrorString({ errorCode: result.errorCode, message: result.error, action: STORE_ACTION }));
           return;
         }
         if (mode === SECRET_FORM_MODE.CREATE) captureProductEvent(EVENTS.secret_added, { secret_name: name });
@@ -207,17 +114,24 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
   };
 
   const onSubmit = (values: FormValues): void => {
-    const name = mode === SECRET_FORM_MODE.REPLACE ? initialName : values.name.trim();
-    submitPayload(name, buildPayload(values));
+    submitPayload(mode === SECRET_FORM_MODE.REPLACE ? initialName : values.name.trim(), buildPayload(values));
   };
-  const onConfirmReplace = (conflict: HostConflict): void => {
-    submitPayload(conflict.name, conflict.data, conflict.holder);
-  };
+  const onConfirmReplace = (conflict: HostConflict): void => submitPayload(conflict.name, conflict.data, conflict.holder);
   const clearConflict = (): void => setHostConflict(null);
   return { form, pending, apiError, hostConflict, onSubmit, onConfirmReplace, clearConflict };
 }
 
-type SecretForm = ReturnType<typeof useSecretForm>["form"];
+function saveSecret(
+  mode: SecretFormMode,
+  workspaceId: string,
+  name: string,
+  data: Record<string, unknown>,
+  replaces?: string,
+) {
+  return mode === SECRET_FORM_MODE.REPLACE
+    ? replaceSecretAction(workspaceId, name, data)
+    : createSecretAction(workspaceId, { name, kind: SECRET_KIND.custom_secret, data, ...(replaces ? { replaces } : {}) });
+}
 
 function SecretNameField({ form, readOnly }: { form: SecretForm; readOnly: boolean }) {
   return (
@@ -237,21 +151,23 @@ function ShapePicker({ form, disabled, onChange }: { form: SecretForm; disabled:
     <FormField control={form.control} name="shape" render={({ field }) => (
       <FormItem>
         <FormLabel>Sign-in type</FormLabel>
-        <div role="radiogroup" aria-label="Sign-in type" className="flex flex-wrap gap-sm">
-          {SHAPE_OPTIONS.map((option) => {
-            const active = field.value === option.value;
-            return (
-              <label key={option.value} className={active
-                ? "inline-flex cursor-pointer items-center rounded-md border border-primary bg-primary px-md py-xs text-body-sm font-medium text-primary-foreground"
-                : "inline-flex cursor-pointer items-center rounded-md border border-input bg-background px-md py-xs text-body-sm font-medium hover:bg-accent"}>
-                <input type="radio" name={field.name} value={option.value} checked={active}
-                  disabled={disabled} className="sr-only"
-                  onChange={() => { field.onChange(option.value); onChange(); }} />
-                {option.label}
-              </label>
-            );
-          })}
-        </div>
+        <FormControl>
+          <RadioGroup aria-label="Sign-in type" className="flex flex-wrap gap-sm" value={field.value} disabled={disabled}
+            onValueChange={(next) => { field.onChange(next); onChange(); }}>
+            {SHAPE_OPTIONS.map((option) => {
+              const active = field.value === option.value;
+              const itemId = `secret-shape-${option.value}`;
+              return (
+                <label key={option.value} htmlFor={itemId} className={active
+                  ? "inline-flex cursor-pointer items-center gap-xs rounded-md border border-primary bg-primary px-md py-xs text-body-sm font-medium text-primary-foreground"
+                  : "inline-flex cursor-pointer items-center gap-xs rounded-md border border-input bg-background px-md py-xs text-body-sm font-medium hover:bg-accent"}>
+                  <RadioGroupItem id={itemId} value={option.value} aria-label={option.label} className="sr-only" />
+                  {option.label}
+                </label>
+              );
+            })}
+          </RadioGroup>
+        </FormControl>
         <FormMessage />
       </FormItem>
     )} />

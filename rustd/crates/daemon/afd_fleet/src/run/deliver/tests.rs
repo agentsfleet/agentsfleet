@@ -270,6 +270,10 @@ fn should_list_only_sendable_sign_ins_in_capabilities() {
                 "grafana",
                 json!({"token": "tok-1", "host": "randy.grafana.net"}),
             ),
+            (
+                "gh-dup",
+                json!({"token": "tok-dup", "host": "api.github.com"}),
+            ),
             ("mcp-only", json!({"token": "tok-mcp"})),
         ],
         [("github", "github")],

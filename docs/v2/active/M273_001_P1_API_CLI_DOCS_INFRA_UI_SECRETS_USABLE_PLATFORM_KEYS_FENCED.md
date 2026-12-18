@@ -180,6 +180,11 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api/tests/integration_workspace_secrets.rs` | EDIT | Name, kind and system-workspace tests (§1–§4) |
 | `rustd/crates/daemon/afd_api/tests/integration_system_workspace/mod.rs` | CREATE | Fleet refusal, scope, kind, and closed platform-name fence (§4) |
 | `rustd/crates/daemon/afd_api/tests/integration_system_workspace/host_sign_in.rs` | CREATE | Host uniqueness, atomic `replaces`, connected-app conflict, and fail-closed `Unplaceable` rows (§4) |
+| `rustd/crates/daemon/afd_api/tests/integration_system_workspace/security_fences.rs` | CREATE | Security regression tests for `PUT` workspace-role kind fences, 404 precedence, and `PUT` conflict detail (§3, §4) |
+| `rustd/crates/daemon/afd_fleet/src/run/mint/admission.rs` | EDIT | Require `Kind::Connection` on vault handle open during credential minting (§3) |
+| `rustd/crates/daemon/afd_fleet/src/run/trigger.rs` | EDIT | Require `Kind::WebhookSecret` via metadata describe on webhook trigger creation (§3) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/security_leaks.rs` | CREATE | Security regression tests for daemon-side masking, mint kind fence, and webhook trigger oracle fence (§3) |
+| `rustd/crates/daemon/afd_fleet/tests/integration_run_gates/security_leaks_subagent.rs` | CREATE | Security regression test proving non-MCP subagents receive zero MCP credentials or capabilities (§3) |
 | `rustd/crates/daemon/afd_api/tests/admin_plane/mod.rs` | EDIT | Configure platform admin workspace for system-workspace checks (§4) |
 | `rustd/crates/daemon/afd_api/tests/harness/services.rs` | EDIT | Expose system-workspace fixture builder and host lookups (§4) |
 | `rustd/crates/daemon/afd_api/tests/integration_admin.rs` | EDIT | Configure platform admin workspace and non-system refusal tests (§4) |

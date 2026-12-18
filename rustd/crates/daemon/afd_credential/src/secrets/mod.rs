@@ -85,13 +85,14 @@ impl Declared {
                 continue;
             };
             if claimed.contains(host) {
+                let secret_name = name.as_str();
                 tracing::warn!(
                     event = "sign_in_host_collision",
-                    secret_name = name.as_str(),
+                    secret_name,
                     host,
                     "connected app claims this host; connection takes precedence over custom_secret"
                 );
-                if !mcp_secret_names.contains(name.as_str()) {
+                if !mcp_secret_names.contains(secret_name) {
                     to_remove.push(name.clone());
                 }
             }
@@ -159,6 +160,60 @@ pub async fn declared_with_mcp(
             )?;
             Ok(declared)
         })
+}
+
+/// Loads static secret objects for daemon-side scrubbing (`notify`, `message`,
+/// `steer`, `schedule`, memory ingest).
+///
+/// Unlike [`declared_with_mcp`], rows that disappeared concurrently or could
+/// not be placed are skipped rather than returning `AGENTSFLEET_CREDENTIAL_MISSING`,
+/// so scrubbing never fails a turn because of a deleted or unplaceable row.
+///
+/// # Errors
+/// Reports datastore or envelope-open failures.
+pub async fn scrub_secrets(
+    vault: &Vault,
+    workspace_id: &Uuid7,
+    names: &[&str],
+    hosted_mcp_allowed: &BTreeSet<&str>,
+    connectors: &dyn Connectors,
+) -> Result<Map<String, Value>> {
+    let valid: Vec<SecretName> = names
+        .iter()
+        .filter_map(|name| SecretName::parse(name).ok())
+        .collect();
+    let held = vault.load_many_with_kind(workspace_id, &valid).await?;
+    let mut declared = Declared::default();
+    for name in names {
+        let Some(opened) = held.get(*name) else {
+            continue;
+        };
+        let Ok(stored) = serde_json::from_slice::<Value>(opened.bytes.expose()) else {
+            continue;
+        };
+        if opened.kind == Kind::CustomSecret {
+            if stored.is_object() {
+                declared.secrets_map.insert((*name).to_owned(), stored);
+            }
+            continue;
+        }
+        if let Err(err) = declared.route(
+            (*name).to_owned(),
+            opened.kind,
+            stored,
+            hosted_mcp_allowed.contains(*name),
+            connectors,
+        ) {
+            let reason = err.to_string();
+            tracing::debug!(
+                event = "scrub_secret_skipped",
+                name,
+                reason,
+                "skipping non-routable secret during scrubber assembly"
+            );
+        }
+    }
+    Ok(declared.secrets_map)
 }
 
 impl Declared {

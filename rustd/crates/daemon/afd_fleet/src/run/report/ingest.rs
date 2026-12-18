@@ -5,7 +5,6 @@
 //! `af_secrets::Scrub` over all workspace static secrets before entering
 //! `memory.ingest_jobs`.
 
-use af_secrets::{Scrub, StaticSecrets};
 use af_wire::turn::message_of;
 use afd_memory::ScrubbedTurn;
 use jiff::Timestamp;
@@ -71,25 +70,6 @@ impl RunService {
 
     async fn fleet_publishes_memory(&self, fleet_id: &af_core::id::Uuid7) -> bool {
         self.memories.publish_grant(fleet_id).await
-    }
-
-    async fn workspace_scrubber(&self, workspace_id: &af_core::id::Uuid7) -> crate::Result<Scrub> {
-        let entries = self.vault.directory().list(workspace_id).await?;
-        let names: Vec<_> = entries
-            .iter()
-            .filter(|entry| entry.kind() == Some(afd_vault::Kind::CustomSecret))
-            .map(|entry| entry.name.as_str())
-            .collect();
-        let declared = afd_credential::secrets::declared(
-            &self.vault,
-            workspace_id,
-            &names,
-            self.broker.connectors(),
-        )
-        .await?;
-        Ok(Scrub::of_values(
-            StaticSecrets::of_map(declared.secrets_map()).values(),
-        )?)
     }
 }
 

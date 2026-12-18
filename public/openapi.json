@@ -30310,7 +30310,8 @@
               "string",
               "null"
             ],
-            "description": "The canonical host this `custom_secret` signs in to, when host-bound."
+            "description": "The canonical host this `custom_secret` signs in to, when host-bound.",
+            "x-stability": "stable"
           },
           "kind": {
             "type": "string",
@@ -30332,7 +30333,8 @@
               "string",
               "null"
             ],
-            "description": "The sign-in shape (`token`, `basic`, `headers`), present only on `custom_secret` rows."
+            "description": "The sign-in shape (`token`, `basic`, `headers`), present only on `custom_secret` rows.",
+            "x-stability": "stable"
           }
         }
       },

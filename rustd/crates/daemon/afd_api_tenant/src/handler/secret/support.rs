@@ -3,8 +3,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use af_core::error_code::{INVALID_REQUEST, SECRET_NAME_RESERVED};
-use af_core::id::Uuid7;
+use af_core::error_code::{ErrorCode, INVALID_REQUEST, SECRET_NAME_RESERVED};
 use afd_api_wire::secret::StoreSecretRequest;
 use afd_auth::{Principal, Scope, require_scope};
 use afd_connector::Provider;
@@ -140,27 +139,49 @@ pub(super) fn parse_writable_kind(raw: &str) -> Result<Kind, Refusal> {
     }
 }
 
-/// Refuses non-route-writable kinds discovered on an existing row during `PUT`.
-pub(super) fn check_stored_kind_writable(kind: Kind) -> Result<(), Refusal> {
-    if kind.is_route_writable() {
+/// Refuses non-route-writable kinds and workspace-role mismatches discovered on
+/// an existing row during `PUT`.
+pub(super) fn check_stored_kind_writable(
+    kind: Kind,
+    is_system: bool,
+    name: &SecretName,
+) -> Result<(), Refusal> {
+    if !kind.is_route_writable() {
+        return match kind {
+            Kind::Connection => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_CONNECTION)),
+            Kind::EncryptionKey => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY)),
+            _ => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_INVALID)),
+        };
+    }
+    if !is_system {
+        if kind == Kind::PlatformKey {
+            return Err(Refusal::coded(
+                INVALID_REQUEST,
+                DETAIL_PLATFORM_KEY_OUTSIDE_SYSTEM,
+            ));
+        }
         return Ok(());
     }
     match kind {
-        Kind::Connection => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_CONNECTION)),
-        Kind::EncryptionKey => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY)),
-        _ => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_INVALID)),
+        Kind::PlatformKey | Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
+        Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
+            log_system_refusal("replace", name.as_str(), "disallowed_kind", INVALID_REQUEST);
+            Err(Refusal::coded(
+                INVALID_REQUEST,
+                DETAIL_SYSTEM_WORKSPACE_KIND,
+            ))
+        }
     }
 }
 
 /// Requires `platform-key:admin` for any secret mutation inside the system workspace.
 pub(super) fn require_system_scope(
     principal: &Principal,
-    workspace: &Uuid7,
     route: &'static str,
     name: &SecretName,
 ) -> Result<(), Refusal> {
     require_scope(principal, PLATFORM_KEY_ADMIN).map_err(|denied| {
-        log_system_refusal(workspace, route, name.as_str(), "missing_scope");
+        log_system_refusal(route, name.as_str(), "missing_scope", denied.code());
         Refusal::coded(denied.code(), DETAIL_PLATFORM_KEY_SCOPE)
     })
 }
@@ -168,7 +189,6 @@ pub(super) fn require_system_scope(
 /// Enforces workspace-role and closed platform-key-name rules on create.
 pub(super) fn writable_create(
     principal: &Principal,
-    workspace: &Uuid7,
     is_system: bool,
     name: &SecretName,
     kind: Kind,
@@ -183,12 +203,12 @@ pub(super) fn writable_create(
         }
         return Ok(());
     }
-    require_system_scope(principal, workspace, "store", name)?;
+    require_system_scope(principal, "store", name)?;
     match kind {
-        Kind::PlatformKey => check_known_platform_name(workspace, name, storage_credential_name),
+        Kind::PlatformKey => check_known_platform_name(name, storage_credential_name),
         Kind::ProviderKey | Kind::CustomEndpoint => Ok(()),
         Kind::CustomSecret | Kind::WebhookSecret | Kind::Connection | Kind::EncryptionKey => {
-            log_system_refusal(workspace, "store", name.as_str(), "disallowed_kind");
+            log_system_refusal("store", name.as_str(), "disallowed_kind", INVALID_REQUEST);
             Err(Refusal::coded(
                 INVALID_REQUEST,
                 DETAIL_SYSTEM_WORKSPACE_KIND,
@@ -198,7 +218,6 @@ pub(super) fn writable_create(
 }
 
 fn check_known_platform_name(
-    workspace: &Uuid7,
     name: &SecretName,
     storage_credential_name: &str,
 ) -> Result<(), Refusal> {
@@ -219,10 +238,10 @@ fn check_known_platform_name(
         Ok(())
     } else {
         log_system_refusal(
-            workspace,
             "store",
             name.as_str(),
             "unknown_platform_key_name",
+            INVALID_REQUEST,
         );
         Err(Refusal::coded(INVALID_REQUEST, DETAIL_UNKNOWN_PLATFORM_KEY))
     }
@@ -230,7 +249,6 @@ fn check_known_platform_name(
 
 /// Enforces `model-<provider>` naming for model keys stored in the system workspace.
 pub(super) fn check_system_model_name(
-    workspace: &Uuid7,
     is_system: bool,
     route: &'static str,
     name: &SecretName,
@@ -241,7 +259,12 @@ pub(super) fn check_system_model_name(
     }
     let expected = model_key(body.provider().unwrap_or_default());
     if name.as_str() != expected {
-        log_system_refusal(workspace, route, name.as_str(), "model_key_name_mismatch");
+        log_system_refusal(
+            route,
+            name.as_str(),
+            "model_key_name_mismatch",
+            INVALID_REQUEST,
+        );
         return Err(Refusal::coded_sentence(
             INVALID_REQUEST,
             format!("model keys in the system workspace must be named {expected}"),
@@ -266,14 +289,15 @@ pub(super) fn delete_refusal<E: Refusable>(referenced: bool, refused: E) -> Refu
 }
 
 fn log_system_refusal(
-    workspace: &Uuid7,
     route: &'static str,
     secret_name: &str,
     reason: &'static str,
+    code: ErrorCode,
 ) {
+    let error_code = code.as_str();
     tracing::warn!(
         event = "system_workspace_write_refused",
-        workspace = workspace.as_str(),
+        error_code,
         route,
         secret_name,
         reason

@@ -139,24 +139,56 @@ impl RunService {
             .ok_or_else(run_not_found)
     }
 
-    /// `text` with the static secrets a person approved for the fleet masked.
+    /// `text` with all workspace `custom_secret` sign-ins and enabled hosted MCP
+    /// access tokens masked.
     async fn mask_with(&self, standing: &Standing, text: &str) -> Result<String> {
-        let approved = {
+        let scrub = self.workspace_scrubber(&standing.workspace_id).await?;
+        Ok(scrub.text(text).into_owned())
+    }
+
+    /// Builds one scrubber covering the fleet's installed check plus every
+    /// workspace `custom_secret` and enabled hosted MCP `access_token`.
+    pub(super) async fn scrubber_for(&self, standing: &Standing) -> Result<Scrub> {
+        self.installed_for(standing).await?;
+        self.workspace_scrubber(&standing.workspace_id).await
+    }
+
+    /// Builds a [`Scrub`] over every workspace `custom_secret` (including
+    /// derived HTTP Basic base64 pairs and custom headers) and every enabled
+    /// hosted MCP server's `access_token`.
+    ///
+    /// Concurrently-deleted or unplaceable rows are omitted cleanly rather than
+    /// aborting scrubbing with `AGENTSFLEET_CREDENTIAL_MISSING`.
+    pub(super) async fn workspace_scrubber(&self, workspace_id: &Uuid7) -> Result<Scrub> {
+        let entries = self.vault.directory().list(workspace_id).await?;
+        let enabled_mcp = {
             let mut connection = self.runs.pool().acquire().await?;
-            crate::policy::approved::Approved::read_on(&mut connection, &standing.fleet_id).await?
+            afd_connector::mcp::McpServers::list_enabled_on(&mut connection, workspace_id)
+                .await
+                .map_err(crate::error::query("list enabled workspace mcp servers"))?
         };
-        let names = approved.names();
-        if names.is_empty() {
-            return Ok(text.to_owned());
+        let hosted_mcp = crate::run::deliver::hosted_mcp_allowed(&enabled_mcp);
+        let mut names: Vec<&str> = entries
+            .iter()
+            .filter(|entry| entry.kind() == Some(afd_vault::Kind::CustomSecret))
+            .map(|entry| entry.name.as_str())
+            .collect();
+        for name in &hosted_mcp {
+            if !names.contains(name) {
+                names.push(*name);
+            }
         }
-        let declared = afd_credential::secrets::declared(
+        if names.is_empty() {
+            return Ok(Scrub::of_values(std::iter::empty::<(String, &str)>())?);
+        }
+        let secrets = afd_credential::secrets::scrub_secrets(
             &self.vault,
-            &standing.workspace_id,
+            workspace_id,
             &names,
+            &hosted_mcp,
             self.broker.connectors(),
         )
         .await?;
-        let scrub = Scrub::of_values(StaticSecrets::of_map(declared.secrets_map()).values())?;
-        Ok(scrub.text(text).into_owned())
+        Ok(Scrub::of_values(StaticSecrets::of_map(&secrets).values())?)
     }
 }

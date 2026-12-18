@@ -18,65 +18,7 @@ impl Error {
             ErrorKind::DurableTaskRefused {
                 reason: DurableTaskRefusal::BaseRetired,
             } => Some(DurableTaskRefusal::BASE_RETIRED),
-            ErrorKind::DurableTaskStorageSigning { .. }
-            | ErrorKind::DurableTaskStorageSigningParameters { .. }
-            | ErrorKind::DurableTaskStorageRequest { .. }
-            | ErrorKind::DurableTaskStorage { .. }
-            | ErrorKind::DurableTaskRemote { .. }
-            | ErrorKind::DurableTaskRemoteStatus { .. }
-            | ErrorKind::DurableTaskRemoteCooldown { .. }
-            | ErrorKind::DecisionRequest { .. }
-            | ErrorKind::DecisionDeadline { .. }
-            | ErrorKind::DurableTaskReadTimeout { .. }
-            | ErrorKind::DurableTaskStatementCancelled { .. }
-            | ErrorKind::TurnWrite { .. }
-            | ErrorKind::DurableTaskDocument { .. }
-            | ErrorKind::DurableTaskState { .. }
-            | ErrorKind::UsageCount { .. }
-            | ErrorKind::DurableTaskCounter { .. }
-            | ErrorKind::DurableTaskPrecondition { .. }
-            | ErrorKind::DurableTaskRefused { .. }
-            | ErrorKind::FleetRefused { .. }
-            | ErrorKind::SubagentRefused { .. }
-            | ErrorKind::TurnCheckpointRefused { .. }
-            | ErrorKind::TurnCheckpointFailure { .. }
-            | ErrorKind::Context { .. }
-            | ErrorKind::Triggers { .. }
-            | ErrorKind::Cron { .. }
-            | ErrorKind::Datastore { .. }
-            | ErrorKind::Runner { .. }
-            | ErrorKind::Approval { .. }
-            | ErrorKind::Credential { .. }
-            | ErrorKind::Billing { .. }
-            | ErrorKind::Query { .. }
-            | ErrorKind::RowMalformed { .. }
-            | ErrorKind::Events { .. }
-            | ErrorKind::Outbound { .. }
-            | ErrorKind::Rejected { .. }
-            | ErrorKind::Mint { .. }
-            | ErrorKind::Entropy { .. }
-            | ErrorKind::ConfigUnreadable { .. }
-            | ErrorKind::FleetRowUnreadable
-            | ErrorKind::VaultDataInvalid
-            | ErrorKind::SequenceCorrupt
-            | ErrorKind::PostureCorrupt
-            | ErrorKind::StaleFence
-            | ErrorKind::RunNotFound
-            | ErrorKind::RunLost
-            | ErrorKind::RunCancelled
-            | ErrorKind::RenewalNoCredits
-            | ErrorKind::MessageNoChannel
-            | ErrorKind::Scrub { .. }
-            | ErrorKind::IntegrationNotConnected
-            | ErrorKind::MintUnconfigured
-            | ErrorKind::GithubReconnectRequired
-            | ErrorKind::GithubMintFailed
-            | ErrorKind::ConnectorReconnectRequired
-            | ErrorKind::ConnectorMintFailed
-            | ErrorKind::Web { .. }
-            | ErrorKind::Notify { .. }
-            | ErrorKind::GrantRequired
-            | ErrorKind::Memory { .. } => None,
+            _ => None,
         }
     }
     /// Current resource tag when a conditional task mutation lost its version.

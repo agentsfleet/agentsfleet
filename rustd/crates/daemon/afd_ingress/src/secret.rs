@@ -96,12 +96,14 @@ impl Ingress {
         };
         if opened.kind != expected_kind {
             let error_code = error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str();
+            let expected = expected_kind.as_str();
+            let actual = opened.kind.as_str();
             tracing::warn!(
                 event = EVENT_SECRET_UNUSABLE,
                 error_code,
                 bag = key,
-                expected = expected_kind.as_str(),
-                actual = opened.kind.as_str(),
+                expected,
+                actual,
                 "secret kind does not match webhook verifier expectation"
             );
             return Ok(None);

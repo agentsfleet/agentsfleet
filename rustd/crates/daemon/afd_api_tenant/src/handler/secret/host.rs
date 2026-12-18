@@ -13,7 +13,7 @@ use serde_json::value::RawValue;
 use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
 
-use super::STATE_HOST_HELD;
+use super::{EVENT_REPLACE, STATE_HOST_HELD};
 
 const DETAIL_REPLACES_REQUIRES_HOST: &str =
     "replaces is only valid when storing a custom_secret with a host";
@@ -92,7 +92,50 @@ pub(super) async fn check_connected_app_host<D: TenantPlane>(
     Ok(())
 }
 
-/// Builds a 409 `UZ-VAULT-007` refusal after a unique-host conflict or missed `replaces`.
+/// Courtesy check for `PUT`: preserves `404 UZ-VAULT-003` precedence for
+/// nonexistent rows and non-`custom_secret` rows before refusing a host held by
+/// a connected app.
+pub(super) async fn check_put_connected_app_host<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    name: &SecretName,
+    host: &str,
+) -> Result<(), Refusal> {
+    let Some(provider) = Registry::SHIPPED
+        .declared()
+        .find(|descriptor| descriptor.allowed_hosts().contains(&host))
+        .and_then(|descriptor| Provider::parse(descriptor.name()))
+    else {
+        return Ok(());
+    };
+    let connected = services
+        .connectors()
+        .connection(workspace, provider)
+        .await
+        .map_err(Refusal::at(EVENT_REPLACE))?;
+    if connected.is_none() {
+        return Ok(());
+    }
+    let existing = services
+        .secrets()
+        .list(workspace)
+        .await
+        .map_err(Refusal::at(EVENT_REPLACE))?;
+    let is_existing_custom = existing
+        .iter()
+        .any(|entry| entry.name == name.as_str() && entry.kind() == Some(Kind::CustomSecret));
+    if !is_existing_custom {
+        return Ok(());
+    }
+    let app = provider.display_name();
+    Err(Refusal::conflict_sentence(
+        SECRET_HOST_TAKEN,
+        format!("{host} is already signed in by {app}; disconnect {app} first"),
+        STATE_HOST_HELD,
+    ))
+}
+
+/// Builds a 409 `UZ-VAULT-007` refusal after a `POST` unique-host conflict or missed `replaces`.
 pub(super) async fn host_conflict_refusal<D: TenantPlane>(
     services: &D,
     workspace: &Uuid7,
@@ -110,6 +153,30 @@ pub(super) async fn host_conflict_refusal<D: TenantPlane>(
         Ok(None) => Refusal::conflict_sentence(
             SECRET_HOST_TAKEN,
             format!("no secret currently signs in to {host}; retry without replaces"),
+            STATE_HOST_HELD,
+        ),
+        Err(fault) => Refusal::at(event)(fault),
+    }
+}
+
+/// Builds a 409 `UZ-VAULT-007` refusal after a `PUT` unique-host conflict.
+pub(super) async fn put_host_conflict_refusal<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    host: &str,
+    event: &'static str,
+) -> Refusal {
+    match services.secrets().find_host_holder(workspace, host).await {
+        Ok(Some(holder)) => Refusal::conflict_sentence(
+            SECRET_HOST_TAKEN,
+            format!(
+                "secret '{holder}' already signs in to {host}; delete or update '{holder}' first"
+            ),
+            STATE_HOST_HELD,
+        ),
+        Ok(None) => Refusal::conflict_sentence(
+            SECRET_HOST_TAKEN,
+            format!("another secret briefly held {host}; retry the update"),
             STATE_HOST_HELD,
         ),
         Err(fault) => Refusal::at(event)(fault),

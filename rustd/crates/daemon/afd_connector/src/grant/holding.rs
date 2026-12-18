@@ -25,7 +25,7 @@
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
 use af_crypto::secret::SecretString;
-use afd_vault::{Deleted, SecretName};
+use afd_vault::{Deleted, Kind, SecretName};
 use sqlx::Acquire as _;
 
 use super::Grants;
@@ -100,13 +100,17 @@ impl Grants {
     ) -> Result<Option<Connection>> {
         let name = SecretName::parse(provider.grant_key())?;
         let mut connection = self.database.acquire().await?;
-        let Some(stored) = self
+        let Some(opened) = self
             .vault
-            .load_on(&mut connection, workspace, &name)
+            .load_on_with_kind(&mut connection, workspace, &name)
             .await?
         else {
             return Ok(None);
         };
+        if opened.kind != Kind::Connection {
+            return Ok(None);
+        }
+        let stored = opened.bytes;
         if provider == Provider::Slack {
             let Some(install) = workspace_install_on(&mut connection, workspace, provider).await?
             else {
@@ -170,13 +174,17 @@ impl Grants {
             else {
                 return Ok(None);
             };
-            let Some(stored) = self
+            let Some(opened) = self
                 .vault
-                .load_on(&mut connection, workspace, &name)
+                .load_on_with_kind(&mut connection, workspace, &name)
                 .await?
             else {
                 return Ok(None);
             };
+            if opened.kind != Kind::Connection {
+                return Ok(None);
+            }
+            let stored = opened.bytes;
             drop(connection);
             let Some(handle) = serde_json::from_slice::<Value>(stored.expose()).ok() else {
                 return Ok(None);
@@ -207,13 +215,17 @@ impl Grants {
     ) -> Result<Option<(Value, Option<InstallRow>)>> {
         let name = SecretName::parse(provider.grant_key())?;
         let mut connection = self.database.acquire().await?;
-        let Some(stored) = self
+        let Some(opened) = self
             .vault
-            .load_on(&mut connection, workspace, &name)
+            .load_on_with_kind(&mut connection, workspace, &name)
             .await?
         else {
             return Ok(None);
         };
+        if opened.kind != Kind::Connection {
+            return Ok(None);
+        }
+        let stored = opened.bytes;
         let Some(handle) = serde_json::from_slice::<Value>(stored.expose()).ok() else {
             return Ok(None);
         };

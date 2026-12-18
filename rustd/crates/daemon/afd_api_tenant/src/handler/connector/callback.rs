@@ -49,11 +49,8 @@ const EVENT_OWNERSHIP: &str = "connector_callback_ownership_failed";
 
 /// Query parameters a provider hands back, named once each (RULE UFS).
 const PARAM_CODE: &str = "code";
-/// See [`PARAM_CODE`].
 const PARAM_STATE: &str = "state";
-/// See [`PARAM_CODE`].
 const PARAM_LOCATION: &str = "location";
-/// See [`PARAM_CODE`].
 const PARAM_INSTALLATION_ID: &str = "installation_id";
 
 /// The refusal a callback carrying no state earns.
@@ -163,6 +160,25 @@ pub(crate) async fn complete<D: TenantPlane>(
         &params.state,
     )
     .await?;
+    finish_callback(
+        services.as_ref(),
+        admin,
+        &workspace,
+        provider,
+        &spent,
+        &params,
+    )
+    .await
+}
+
+async fn finish_callback<D: TenantPlane>(
+    services: &D,
+    admin: &Uuid7,
+    workspace: &Uuid7,
+    provider: Provider,
+    spent: &afd_connector::Spent,
+    params: &CallbackParams,
+) -> Result<Response, Refusal> {
     let redirect_uri = callback::relay_uri(services.dashboard(), provider);
     let landed = services
         .connectors()
@@ -170,7 +186,7 @@ pub(crate) async fn complete<D: TenantPlane>(
             Finishing {
                 admin,
                 provider,
-                spent: &spent,
+                spent,
                 code: &params.code,
                 location: params.location.as_deref(),
                 installation_id: params.installation_id.as_deref(),
@@ -183,10 +199,9 @@ pub(crate) async fn complete<D: TenantPlane>(
         )
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
-
     match landed {
-        Landed::Connected => Ok(connected(services.as_ref(), &workspace)),
-        Landed::Disconnected => Ok(disconnected(services.as_ref(), &workspace)),
+        Landed::Connected => Ok(connected(services, workspace)),
+        Landed::Disconnected => Ok(disconnected(services, workspace)),
         Landed::NotConfigured => Err(unconfigured()),
     }
 }
@@ -216,33 +231,8 @@ fn parse_callback_params(
 ) -> Result<CallbackParams, Refusal> {
     let state = optional(query, PARAM_STATE)?
         .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_STATE))?;
-    let parsed_body: CallbackBody = if body.is_empty() {
-        CallbackBody::default()
-    } else {
-        serde_json::from_slice(body)
-            .map_err(|_bad| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_BAD_BODY))?
-    };
-    let unsubscribed = parsed_body.pushover_unsubscribed.unwrap_or(false)
-        || matches!(
-            optional(query, subscription::PARAM_UNSUBSCRIBED)?.as_deref(),
-            Some("1" | "true")
-        );
     if matches!(provider.archetype(), Archetype::Subscription(_)) {
-        let user_key = subscription::usable_user_key(parsed_body.pushover_user_key.as_ref());
-        if !unsubscribed && user_key.is_none() {
-            return Err(Refusal::coded(
-                error_code::INVALID_REQUEST,
-                DETAIL_MISSING_USER_KEY,
-            ));
-        }
-        return Ok(CallbackParams {
-            state,
-            code: String::new(),
-            location: None,
-            installation_id: None,
-            user_key,
-            unsubscribed,
-        });
+        return parse_subscription_params(state, query, body);
     }
     let code = optional(query, PARAM_CODE)?
         .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_CODE))?;
@@ -264,6 +254,39 @@ fn parse_callback_params(
         installation_id,
         user_key: None,
         unsubscribed: false,
+    })
+}
+
+fn parse_subscription_params(
+    state: String,
+    query: &str,
+    body: &[u8],
+) -> Result<CallbackParams, Refusal> {
+    let parsed_body: CallbackBody = if body.is_empty() {
+        CallbackBody::default()
+    } else {
+        serde_json::from_slice(body)
+            .map_err(|_bad| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_BAD_BODY))?
+    };
+    let unsubscribed = parsed_body.pushover_unsubscribed.unwrap_or(false)
+        || matches!(
+            optional(query, subscription::PARAM_UNSUBSCRIBED)?.as_deref(),
+            Some("1" | "true")
+        );
+    let user_key = subscription::usable_user_key(parsed_body.pushover_user_key.as_ref());
+    if !unsubscribed && user_key.is_none() {
+        return Err(Refusal::coded(
+            error_code::INVALID_REQUEST,
+            DETAIL_MISSING_USER_KEY,
+        ));
+    }
+    Ok(CallbackParams {
+        state,
+        code: String::new(),
+        location: None,
+        installation_id: None,
+        user_key,
+        unsubscribed,
     })
 }
 
@@ -308,14 +331,7 @@ async fn verify_and_spend_callback<D: TenantPlane>(
     Ok((workspace, spent))
 }
 
-/// One optional query parameter, decoded.
-///
-/// Every value here is the provider's, not this daemon's: an authorization code
-/// is opaque and may carry any byte a vendor chose, so it decodes rather than
-/// being read raw — see [`crate::handler::decoded_parameter`].
-///
-/// # Errors
-/// `UZ-REQ-001` for a broken percent-escape.
+/// One optional query parameter, percent-decoded (`UZ-REQ-001` on broken escapes).
 fn optional(query: &str, name: &str) -> Result<Option<String>, Refusal> {
     decoded_parameter(query, name)
         .map(|value| value.map(std::borrow::Cow::into_owned))
@@ -324,14 +340,9 @@ fn optional(query: &str, name: &str) -> Result<Option<String>, Refusal> {
 
 /// The refusal a state that did not survive its checks earns.
 ///
-/// The REASON goes to the operator and the code to the caller. That split is
-/// the point: the word names which check failed, which is what an operator
-/// debugging a connect needs, and telling the caller would hand an attacker a
-/// probe for how far a forged state got.
+/// The reason goes to the operator and the code to the caller so an attacker
+/// cannot probe how far a forged state got.
 fn state_refused(provider: Provider, reason: &'static str) -> Refusal {
-    // Hoisted for the reason every other call-bearing log field in this crate
-    // is: the `log` bridge duplicates the expression and llvm-cov scores the
-    // dead copy.
     let provider_field = provider.id();
     tracing::debug!(provider = provider_field, reason, event = EVENT_REFUSED);
     Refusal::coded(error_code::CONNECTOR_STATE_INVALID, DETAIL_STATE_INVALID)

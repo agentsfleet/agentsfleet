@@ -29,6 +29,8 @@ const EVENT_SENT: &str = "notify_sent";
 const EVENT_REFUSED: &str = "notify_refused";
 const EVENT_QUOTA_EXHAUSTED: &str = "notify_quota_exhausted";
 const EVENT_APP_UNUSABLE: &str = "notify_app_unusable";
+const EVENT_CONNECTION_UNUSABLE: &str = "notify_connection_unusable";
+const EVENT_CLIENT_INIT_FAILED: &str = "notify_client_init_failed";
 
 /// Lazy notification vendor handle held on [`Runs`].
 #[derive(Debug, Clone, Default)]
@@ -40,8 +42,17 @@ impl NotifyRuntime {
     async fn vendor(&self) -> Result<&Arc<dyn Vendor>> {
         self.vendor
             .get_or_try_init(async || {
-                let pushover =
-                    Pushover::new().map_err(|_err| crate::Error::from(Failure::Unconfigured))?;
+                let pushover = Pushover::new().map_err(|err| {
+                    let error_code = af_core::error_code::NOTIFY_UNCONFIGURED.as_str();
+                    let reason = err.to_string();
+                    tracing::error!(
+                        event = EVENT_CLIENT_INIT_FAILED,
+                        error_code,
+                        reason,
+                        "could not construct Pushover HTTP client"
+                    );
+                    crate::Error::from(Failure::Unconfigured)
+                })?;
                 Ok(Arc::new(pushover) as Arc<dyn Vendor>)
             })
             .await
@@ -164,28 +175,31 @@ impl RunService {
         request: &NotifyRequest<'_>,
     ) -> Result<NotifyDelivered> {
         let run_id = standing.run_id.as_str();
-        let workspace_id = standing.workspace_id.as_str();
         let Some(app_token) = self.pushover_app_token().await? else {
-            log_refused(run_id, workspace_id, "unconfigured", None);
+            log_refused(
+                run_id,
+                "unconfigured",
+                af_core::error_code::NOTIFY_UNCONFIGURED,
+                None,
+            );
             return Err(Failure::Unconfigured.into());
         };
         let Some(user_key) = self.pushover_user_key(&standing.workspace_id).await? else {
-            log_refused(run_id, workspace_id, "not_connected", None);
+            log_refused(
+                run_id,
+                "not_connected",
+                af_core::error_code::NOTIFY_NOT_CONNECTED,
+                None,
+            );
             return Err(Failure::NotConnected.into());
         };
-        let masked_message = scrub_credentials(
-            &self.masked(standing, &request.message).await?,
-            &app_token,
-            &user_key,
-        );
-        let masked_title = match request.title.as_deref() {
-            Some(title) => Some(scrub_credentials(
-                &self.masked(standing, title).await?,
-                &app_token,
-                &user_key,
-            )),
-            None => None,
-        };
+        let scrubber = self.scrubber_for(standing).await?;
+        let masked_message =
+            scrub_credentials(&scrubber.text(&request.message), &app_token, &user_key);
+        let masked_title = request
+            .title
+            .as_deref()
+            .map(|title| scrub_credentials(&scrubber.text(title), &app_token, &user_key));
         let vendor = self.runs.notify.vendor().await?;
         let outbound = OutboundNotification {
             message: &masked_message,
@@ -198,35 +212,13 @@ impl RunService {
         )
         .await
         .unwrap_or(Err(NotifyFailure::DeadlineExceeded));
-        match send_result {
-            Ok(()) => {
-                let priority = request.priority.as_str();
-                tracing::info!(event = EVENT_SENT, run_id, workspace_id, priority);
-                Ok(NotifyDelivered {
-                    response: NotifyResponse { delivered: true },
-                    masked_message,
-                    masked_title,
-                    priority: request.priority,
-                })
-            }
-            Err(NotifyFailure::AllowanceExhausted) => {
-                tracing::warn!(event = EVENT_QUOTA_EXHAUSTED, workspace_id);
-                log_refused(run_id, workspace_id, "allowance_exhausted", Some(429));
-                Err(Failure::AllowanceExhausted.into())
-            }
-            Err(NotifyFailure::VendorRefused { status, detail }) => {
-                log_refused(run_id, workspace_id, "vendor_refused", Some(status));
-                Err(Failure::VendorRefused { status, detail }.into())
-            }
-            Err(NotifyFailure::DeadlineExceeded) => {
-                log_refused(run_id, workspace_id, "deadline_exceeded", None);
-                Err(Failure::DeadlineExceeded.into())
-            }
-            Err(NotifyFailure::InvalidCredential) => {
-                log_refused(run_id, workspace_id, "unconfigured", None);
-                Err(Failure::Unconfigured.into())
-            }
-        }
+        record_send_outcome(
+            run_id,
+            send_result,
+            masked_message,
+            masked_title,
+            request.priority,
+        )
     }
 
     async fn pushover_app_token(&self) -> Result<Option<SecretString>> {
@@ -252,17 +244,81 @@ impl RunService {
     }
 
     async fn pushover_user_key(&self, workspace_id: &Uuid7) -> Result<Option<SecretString>> {
-        let name = SecretName::parse(Provider::Pushover.grant_key())?;
+        let key = Provider::Pushover.grant_key();
+        let name = SecretName::parse(key)?;
         let Some(opened) = self.vault.load_with_kind(workspace_id, &name).await? else {
             return Ok(None);
         };
         if opened.kind != Kind::Connection {
             return Ok(None);
         }
-        let Ok(parsed) = bag::parse::<PushoverConnectionBag>(&opened.bytes) else {
-            return Ok(None);
-        };
-        Ok(Some(parsed.user_key))
+        let parsed = bag::parse::<PushoverConnectionBag>(&opened.bytes);
+        let usable = bag::usable(
+            parsed,
+            key,
+            EVENT_CONNECTION_UNUSABLE,
+            af_core::error_code::NOTIFY_NOT_CONNECTED.as_str(),
+        );
+        Ok(usable.map(|bag| bag.user_key))
+    }
+}
+
+fn record_send_outcome(
+    run_id: &str,
+    send_result: core::result::Result<(), NotifyFailure>,
+    masked_message: String,
+    masked_title: Option<String>,
+    priority: NotifyPriority,
+) -> Result<NotifyDelivered> {
+    match send_result {
+        Ok(()) => {
+            let level = priority.as_str();
+            tracing::info!(event = EVENT_SENT, run_id, priority = level);
+            Ok(NotifyDelivered {
+                response: NotifyResponse { delivered: true },
+                masked_message,
+                masked_title,
+                priority,
+            })
+        }
+        Err(NotifyFailure::AllowanceExhausted) => {
+            let error_code = af_core::error_code::NOTIFY_ALLOWANCE_EXHAUSTED.as_str();
+            tracing::warn!(event = EVENT_QUOTA_EXHAUSTED, error_code, run_id);
+            log_refused(
+                run_id,
+                "allowance_exhausted",
+                af_core::error_code::NOTIFY_ALLOWANCE_EXHAUSTED,
+                Some(429),
+            );
+            Err(Failure::AllowanceExhausted.into())
+        }
+        Err(NotifyFailure::VendorRefused { status, detail }) => {
+            log_refused(
+                run_id,
+                "vendor_refused",
+                af_core::error_code::NOTIFY_VENDOR_REFUSED,
+                Some(status),
+            );
+            Err(Failure::VendorRefused { status, detail }.into())
+        }
+        Err(NotifyFailure::DeadlineExceeded) => {
+            log_refused(
+                run_id,
+                "deadline_exceeded",
+                af_core::error_code::NOTIFY_DEADLINE_EXCEEDED,
+                None,
+            );
+            Err(Failure::DeadlineExceeded.into())
+        }
+        Err(NotifyFailure::InvalidCredential) => {
+            log_refused(
+                run_id,
+                "unconfigured",
+                af_core::error_code::NOTIFY_UNCONFIGURED,
+                None,
+            );
+            Err(Failure::Unconfigured.into())
+        }
     }
 }
 
@@ -271,11 +327,17 @@ fn scrub_credentials(text: &str, token: &SecretString, user_key: &SecretString) 
         .replace(user_key.expose(), "[masked]")
 }
 
-fn log_refused(run_id: &str, workspace_id: &str, reason: &'static str, vendor_status: Option<u16>) {
+fn log_refused(
+    run_id: &str,
+    reason: &'static str,
+    code: af_core::error_code::ErrorCode,
+    vendor_status: Option<u16>,
+) {
+    let error_code = code.as_str();
     tracing::warn!(
         event = EVENT_REFUSED,
+        error_code,
         run_id,
-        workspace_id,
         reason,
         vendor_status
     );

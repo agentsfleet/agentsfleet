@@ -151,6 +151,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/harness/af_egress/src/lib.rs` | EDIT | Exports (§2) |
 | `rustd/guffbolt/src/tools/outbound/mod.rs` | EDIT | `Placement` → `SignIn` on `Request` (§3) |
 | `rustd/guffbolt/src/tools/outbound/local.rs` | EDIT | Local outbound signs in by host (§3) |
+| `rustd/guffbolt/src/tools/outbound/local_sign_in.rs` | CREATE | Allowlist, sign-in masking, and per-hop header helpers split from `local.rs` (§3) |
 | `rustd/guffbolt/src/tools/outbound/local_tests/answers.rs` | EDIT | Local sign-in tests (§3) |
 | `rustd/guffbolt/src/tools/web/http_request.rs` | EDIT | `sign_in` argument; description and argument text (§3) |
 | `rustd/guffbolt/src/tools/web/web_fetch.rs` | EDIT | `SignIn::Never` (§3) |
@@ -163,11 +164,15 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/runner/afr_tools/src/egress/browser/mod.rs` | EDIT | `SignIn::Never` (§3) |
 | `rustd/crates/runner/afr_tools/src/http_request/tests.rs` | EDIT | Tool tests (§3) |
 | `rustd/crates/runner/afr_tools/src/http_request/redirect/tests.rs` | EDIT | Redirect tests (§3) |
+| `rustd/crates/runner/afr_tools/src/http_request/redirect/tests_limits.rs` | CREATE | Redirect limit and deadline tests split from `tests.rs` (§3) |
 | `rustd/crates/runner/afr_tools/src/runtime/mod.rs` | EDIT | Tool codes (§2) |
 | `rustd/crates/runner/afr_tools/src/runtime/tests.rs` | EDIT | Every refusal has a distinct code (§2) |
 | `rustd/crates/runner/afr_tools/src/verbs/access/mod.rs` | EDIT | `request_access` texts (§7) |
 | `rustd/crates/runner/afr_agent/src/prompt/sections.rs` | EDIT | "Signed in to" line (§3) |
 | `rustd/crates/runner/afr_agent/src/prompt/tests/mod.rs` | EDIT | Prompt tests (§3) |
+| `rustd/crates/runner/afr_agent/src/prompt/tests/sign_in.rs` | CREATE | Sign-in and MCP capability prompt tests split from `mod.rs` (§3) |
+| `rustd/crates/daemon/main/tests/integration_cli_oauth_and_vault/sign_in_revoke.rs` | CREATE | Revoked sign-in exclusion test split from `sign_in.rs` (§4) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/secrets/components/secret-form-schema.ts` | CREATE | Sign-in form Zod schema, host canonicalization, and conflict parser split from `AddSecretForm.tsx` (§6) |
 | `rustd/crates/runner/afr_agent/src/loop/turn_tests.rs` | EDIT | Plain request in the turn test (§3) |
 | `rustd/crates/runner/afr_agent/src/ledger/source_tests.rs` | EDIT | Choice in ledger tests (§3) |
 | `rustd/crates/runner/afr_agent/tests/golden/offered_tools.json` | EDIT | Regenerated tool schema text (§3) |

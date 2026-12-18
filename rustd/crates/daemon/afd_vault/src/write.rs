@@ -20,6 +20,11 @@ const CONTEXT_LOCK_KIND: &str = "lock secret kind for replace";
 /// The partial unique index enforcing at most one sign-in secret per host per workspace.
 pub(crate) const UQ_SECRETS_HOST: &str = "uq_secrets_workspace_id_meta_host";
 
+#[derive(sqlx::FromRow)]
+struct MetaKindRow {
+    meta_kind: String,
+}
+
 impl Vault {
     /// Begins a transaction on this vault's database pool.
     ///
@@ -45,13 +50,13 @@ impl Vault {
         workspace: &Uuid7,
         name: &SecretName,
     ) -> Result<Option<Option<Kind>>> {
-        let row: Option<(String,)> = sqlx::query_as(sql::LOCK_SECRET_KIND)
+        let row: Option<MetaKindRow> = sqlx::query_as(sql::LOCK_SECRET_KIND)
             .bind(workspace)
             .bind(name.as_str())
             .fetch_optional(&mut **transaction)
             .await
             .map_err(query(CONTEXT_LOCK_KIND))?;
-        Ok(row.map(|(raw,)| Kind::parse(&raw)))
+        Ok(row.map(|row| Kind::parse(&row.meta_kind)))
     }
 
     /// Stores `body` under a name this workspace does not yet hold.
@@ -126,10 +131,12 @@ impl Vault {
             afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
                 .await
                 .map_err(query(CONTEXT_CREATE))?;
+        let (workspace_id, secret_name, kind_str) =
+            (workspace.as_str(), name.as_str(), projection.kind.as_str());
         tracing::debug!(
-            workspace = workspace.as_str(),
-            name = name.as_str(),
-            kind = projection.kind.as_str(),
+            workspace = workspace_id,
+            name = secret_name,
+            kind = kind_str,
             event = "secret_created"
         );
         Ok(fleets)
@@ -184,10 +191,12 @@ impl Vault {
         self.commit_activity(transaction, fleets)
             .await
             .map_err(query(CONTEXT_REPLACE))?;
+        let (workspace_id, secret_name, kind_str) =
+            (workspace.as_str(), name.as_str(), projection.kind.as_str());
         tracing::debug!(
-            workspace = workspace.as_str(),
-            name = name.as_str(),
-            kind = projection.kind.as_str(),
+            workspace = workspace_id,
+            name = secret_name,
+            kind = kind_str,
             event = "secret_replaced"
         );
         Ok(Ok(()))
@@ -259,10 +268,12 @@ impl Vault {
             afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
                 .await
                 .map_err(query(CONTEXT_REPLACE))?;
+        let (workspace_id, secret_name, kind_str) =
+            (workspace.as_str(), name.as_str(), projection.kind.as_str());
         tracing::debug!(
-            workspace = workspace.as_str(),
-            name = name.as_str(),
-            kind = projection.kind.as_str(),
+            workspace = workspace_id,
+            name = secret_name,
+            kind = kind_str,
             event = "secret_replaced"
         );
         Ok(fleets)

@@ -191,13 +191,7 @@ impl ServingPlane {
                 tuning: tuning.clone(),
             },
         );
-        let storage_credential_name: Box<str> = parts
-            .checkpoint_storage
-            .as_ref()
-            .map_or(afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL, |cfg| {
-                cfg.credential_name.as_str()
-            })
-            .into();
+        let storage_credential_name = storage_credential_name(parts.checkpoint_storage.as_ref());
         let native = construction::NativeInputs {
             mcp: outbound.connectors.mcp(),
             runtime: parts.runtime,
@@ -218,7 +212,6 @@ impl ServingPlane {
             analytics: parts.analytics.clone(),
         }
         .build();
-        let runner_commands = parts.bus.clone();
         Self {
             creations: common.creations,
             tenant,
@@ -226,7 +219,7 @@ impl ServingPlane {
             activity,
             outbound,
             login: surfaces::login(parts.login),
-            probes: LiveDependencies::new(database.clone(), parts.bus),
+            probes: LiveDependencies::new(database.clone(), parts.bus.clone()),
             signup_writeback: parts.signup_writeback,
             subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
             capabilities: parts.capabilities.clone(),
@@ -239,7 +232,7 @@ impl ServingPlane {
             ),
             runners: native.runners,
             runner_streams: native.streams,
-            runner_commands,
+            runner_commands: parts.bus,
             runs: native.runs,
             tasks: native.tasks,
             identity_webhook_secret: parts.identity_webhook_secret,
@@ -250,6 +243,16 @@ impl ServingPlane {
             pages: construction::pages(&tuning.api),
         }
     }
+}
+
+fn storage_credential_name(
+    storage: Option<&garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
+) -> Box<str> {
+    storage
+        .map_or(afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL, |cfg| {
+            cfg.credential_name.as_str()
+        })
+        .into()
 }
 
 fn build_stores(

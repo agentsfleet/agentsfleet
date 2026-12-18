@@ -97,13 +97,13 @@ impl Directory {
     /// Reports a datastore failure.
     pub async fn find_host_holder(&self, workspace: &Uuid7, host: &str) -> Result<Option<String>> {
         let mut connection = self.database.acquire().await?;
-        let row: Option<(String,)> = sqlx::query_as(sql::SELECT_HOST_HOLDER)
+        let row: Option<KeyNameRow> = sqlx::query_as(sql::SELECT_HOST_HOLDER)
             .bind(workspace)
             .bind(host)
             .fetch_optional(connection.as_mut())
             .await
             .map_err(query(CONTEXT_HOST_HOLDER))?;
-        Ok(row.map(|(name,)| name))
+        Ok(row.map(|row| row.key_name))
     }
 
     /// Finds any `(secret_name, host)` pairs in `workspace` holding any of the
@@ -120,13 +120,28 @@ impl Directory {
             return Ok(Vec::new());
         }
         let mut connection = self.database.acquire().await?;
-        sqlx::query_as::<_, (String, String)>(sql::SELECT_HOST_HOLDERS)
+        let rows: Vec<HostHolderRow> = sqlx::query_as(sql::SELECT_HOST_HOLDERS)
             .bind(workspace)
             .bind(hosts)
             .fetch_all(connection.as_mut())
             .await
-            .map_err(query(CONTEXT_HOST_HOLDER))
+            .map_err(query(CONTEXT_HOST_HOLDER))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.key_name, row.meta_host))
+            .collect())
     }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct KeyNameRow {
+    key_name: String,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct HostHolderRow {
+    key_name: String,
+    meta_host: String,
 }
 
 #[derive(Debug, sqlx::FromRow)]
