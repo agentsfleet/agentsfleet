@@ -42,7 +42,7 @@ impl Index {
             }
             let start = index;
             index += 1;
-            if matches!(messages.get(start), Some(Message::User(_)))
+            if matches!(messages.get(start), Some(Message::User { .. }))
                 && index != self.pinned
                 && matches!(messages.get(index), Some(Message::Assistant { .. }))
             {

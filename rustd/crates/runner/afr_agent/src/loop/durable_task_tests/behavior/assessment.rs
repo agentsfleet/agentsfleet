@@ -149,7 +149,11 @@ async fn test_durable_task_defers_decision_to_boundary_and_never_halts_on_model_
     assert_eq!(sent.len(), 5);
     assert!(
         sent.get(2).is_some_and(|req| req.messages.iter().any(|m| {
-            matches!(m, guffbolt::Message::User(t) if t.contains("Focus on module A"))
+            matches!(
+                m,
+                guffbolt::Message::User { parts }
+                    if parts.iter().any(|part| part.as_text().is_some_and(|t| t.contains("Focus on module A")))
+            )
         })),
         "input arriving during step 2 must be reconciled before step 3"
     );

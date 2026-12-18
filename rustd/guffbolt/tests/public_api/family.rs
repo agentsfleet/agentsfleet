@@ -150,7 +150,7 @@ impl<'t> Raise for Family<'t> {
 }
 
 pub(crate) fn user(text: &str) -> Message {
-    Message::User(text.to_owned())
+    Message::user(text)
 }
 
 pub(crate) fn said(text: &str) -> Message {

@@ -117,11 +117,11 @@ async fn a_shared_client_reuses_one_connection_for_two_providers() {
                     id: MODEL.to_owned(),
                     max_output_tokens: 37,
                     context_tokens: 128_000,
-                    images: false,
+                    inputs: Inputs::TEXT,
                 });
             models.with(provider)
         });
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
     for id in ids {
         let model = models.connect_with_key(id, MODEL, KEY).unwrap();
         let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
@@ -138,7 +138,7 @@ async fn a_shared_client_reuses_one_connection_for_two_providers() {
 async fn with_no_bound_a_reply_past_32_mib_is_read() {
     let (address, sends) = chat_provider(reply_past(FRAME + MIB)).await;
     let model = connected(Api::Chat, address);
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
 
     let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
 
@@ -154,7 +154,7 @@ async fn with_no_bound_a_reply_past_32_mib_is_read() {
 async fn a_reply_past_the_bound_the_embedder_set_is_refused() {
     let (address, sends) = chat_provider(reply_past(MIB)).await;
     let model = connected(Api::Chat, address).with_reply_bound(MIB);
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
 
     let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
 
@@ -186,7 +186,7 @@ async fn a_redirect_is_not_followed_with_the_key() {
     }))
     .await;
     let model = connected(Api::Messages, first);
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
 
     let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
 
@@ -203,7 +203,7 @@ struct Limited {
     retry_after: &'static str,
 }
 
-impl Send for Limited {
+impl Sender for Limited {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         self.sends.fetch_add(1, Ordering::SeqCst);
         let response = http::Response::builder()
@@ -227,7 +227,7 @@ async fn a_retry_after_past_sixty_seconds_ends_the_turn() {
     });
     let route = Route::new(Api::Chat, "https://limited.example/v1", None, 37, 128_000).unwrap();
     let model = Connected::new(route, MODEL, KEY, Arc::clone(&provider));
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
     let started = tokio::time::Instant::now();
 
     let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
@@ -241,7 +241,7 @@ async fn a_retry_after_past_sixty_seconds_ends_the_turn() {
 /// A provider that sends its headers and then nothing.
 struct Silent;
 
-impl Send for Silent {
+impl Sender for Silent {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         let response = http::Response::builder()
             .header(http::header::CONTENT_TYPE, "text/event-stream")
@@ -259,7 +259,7 @@ async fn a_silent_provider_ends_at_the_idle_timeout() {
     let recorder = Recorder::new();
     let model =
         Connected::new(route, MODEL, KEY, Silent).with_observer(Arc::<Recorder>::clone(&recorder));
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
     let started = tokio::time::Instant::now();
 
     let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;

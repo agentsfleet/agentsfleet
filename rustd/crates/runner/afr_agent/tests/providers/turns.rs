@@ -56,19 +56,15 @@ fn chunks(streamed: Vec<af_providers::Result<Chunk>>) -> Vec<Chunk> {
 
 /// A conversation of the question alone.
 fn asked() -> [Message; 1] {
-    [Message::User(QUESTION.to_owned())]
+    [Message::user(QUESTION)]
 }
 
 #[tokio::test]
 async fn a_conversation_that_cannot_be_sent_fails_the_turn_and_nothing_follows() {
     let mut fake = Fake::serve(vec![Wire::Chat.answer(ANSWER)]).await;
     let orphaned = [
-        Message::User(QUESTION.to_owned()),
-        Message::ToolResult {
-            call_id: CALL_ID.to_owned(),
-            output: ANSWER.to_owned(),
-            image: None,
-        },
+        Message::user(QUESTION),
+        Message::tool_result(CALL_ID, ANSWER),
     ];
 
     let streamed = streamed(&fake, Wire::Chat, &orphaned).await;
@@ -215,13 +211,13 @@ async fn edited_assistant_text_never_restores_the_original_provider_item() {
             panic!("{wire:?}: the first provider turn must finish");
         };
         let messages = [
-            Message::User(QUESTION.to_owned()),
+            Message::user(QUESTION),
             Message::Assistant {
                 text: SCRUBBED.to_owned(),
                 calls: Vec::new(),
                 replay: end.replay,
             },
-            Message::User("continue".to_owned()),
+            Message::user("continue"),
         ];
 
         let next = chunks(streamed(&fake, wire, &messages).await);
@@ -251,13 +247,13 @@ async fn unchanged_responses_text_keeps_its_provider_item_identity() {
         panic!("the first provider turn must finish");
     };
     let messages = [
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         Message::Assistant {
             text: ANSWER.to_owned(),
             calls: Vec::new(),
             replay: end.replay,
         },
-        Message::User("continue".to_owned()),
+        Message::user("continue"),
     ];
 
     let next = chunks(streamed(&fake, wire, &messages).await);

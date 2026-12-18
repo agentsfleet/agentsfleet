@@ -124,13 +124,14 @@ async fn a_screenshot_takes_the_image_gate() {
     let browser = FakeBrowser::default();
     let refused = dispatch(&tools(&browser, false), "screenshot", json!({})).await;
     assert_eq!(refused.error_code, Some(code::IMAGE_INPUT_UNAVAILABLE));
-    assert_eq!(refused.image, None);
+    assert_eq!(refused.media, []);
     assert_eq!(browser.captures.load(Ordering::Relaxed), 0);
 
     let shown = dispatch(&tools(&browser, true), "screenshot", json!({})).await;
     assert_eq!(shown.error_code, None);
-    let picture = shown.image.expect("a fitted image");
-    assert_eq!(picture.kind, guffbolt::ImageKind::Png);
+    assert_eq!(shown.media.len(), 1);
+    let picture = shown.media.first().expect("a fitted image");
+    assert_eq!(picture.media_type, guffbolt::MediaType::Png);
     let decoded = image::load_from_memory(&picture.data).expect("valid PNG");
     assert_eq!((decoded.width(), decoded.height()), (2048, 1));
     assert_eq!(browser.captures.load(Ordering::Relaxed), 1);
@@ -145,7 +146,7 @@ async fn a_screenshot_the_browser_cannot_take_fails_without_an_image() {
     let shot = dispatch(&tools(&browser, true), "screenshot", json!({})).await;
     assert_eq!(shot.error_code, Some(code::BROWSER_UNAVAILABLE));
     assert_eq!(shot.text, "[browser_unavailable] no page is open");
-    assert_eq!(shot.image, None);
+    assert_eq!(shot.media, []);
 }
 
 #[tokio::test]
@@ -164,6 +165,6 @@ async fn a_screenshot_above_the_image_budget_returns_no_attachment() {
     let shot = dispatch(&tools, "screenshot", json!({})).await;
     assert_eq!(shot.error_code, Some(code::FILE_TOO_LARGE));
     assert!(shot.text.contains("The fitted screenshot exceeds 1 bytes"));
-    assert_eq!(shot.image, None);
+    assert_eq!(shot.media, []);
     assert_eq!(browser.captures.load(Ordering::Relaxed), 1);
 }

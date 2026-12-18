@@ -9,7 +9,7 @@ use af_wire::run::{EarlierCall, RunPayload};
 use af_wire::tool_detail::ItemStatus;
 use af_wire::turn::TurnKind;
 use afr_tools::catalog::{REQUEST_ACCESS, SCREENSHOT, UPDATE_PLAN, WEB_FETCH};
-use guffbolt::{Message, Replay};
+use guffbolt::{Message, Part, Replay};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -68,17 +68,13 @@ async fn an_access_continuation_resumes_at_the_call_with_the_request_still_newes
     ));
     assert_eq!(
         sent.messages.last(),
-        Some(&Message::ToolResult {
-            call_id: "earlier_3_1".into(),
-            output: OUTPUT.into(),
-            image: None,
-        })
+        Some(&Message::tool_result("earlier_3_1", OUTPUT))
     );
     let people: Vec<_> = sent
         .messages
         .iter()
         .filter_map(|message| match message {
-            Message::User(text) => Some(text.as_str()),
+            Message::User { parts } => parts.iter().find_map(Part::as_text),
             _ => None,
         })
         .collect();
@@ -106,9 +102,11 @@ async fn a_host_continuation_keeps_the_decision_after_its_refused_read() {
     let sent = first_request_with_a_tool(&run).await;
     assert!(sent.messages.iter().any(|message| matches!(
         message,
-        Message::ToolResult { call_id, output, .. } if call_id == "earlier_3_1" && output.contains(REFUSED)
+        Message::ToolResult { call_id, parts }
+            if call_id == "earlier_3_1"
+                && parts.iter().any(|part| part.as_text().is_some_and(|output| output.contains(REFUSED)))
     )));
-    assert_eq!(sent.messages.last(), Some(&Message::User(DECISION.into())));
+    assert_eq!(sent.messages.last(), Some(&Message::user(DECISION)));
 }
 
 // Value: protects=what a dead run of the answering turn already did still
@@ -126,8 +124,8 @@ async fn an_access_continuation_after_a_dead_run_names_its_finished_calls() {
 
     let sent = first_request_with_a_tool(&run).await;
     let last = sent.messages.last();
-    let note = if let Some(Message::User(note)) = last {
-        note.as_str()
+    let note = if let Some(Message::User { parts }) = last {
+        parts.iter().find_map(Part::as_text).unwrap_or_default()
     } else {
         ""
     };
@@ -139,7 +137,7 @@ async fn an_access_continuation_after_a_dead_run_names_its_finished_calls() {
         note.contains("update_plan") && note.contains("planned"),
         "{note}"
     );
-    assert!(!sent.messages.contains(&Message::User("approved".into())));
+    assert!(!sent.messages.contains(&Message::user("approved")));
 }
 
 // Value: protects=an approval whose call did not replay still reaches the
@@ -150,10 +148,7 @@ async fn an_access_continuation_without_its_call_reads_the_decision_as_a_message
     let run = access_continuation("Ask for sentry.", "mint credentials");
 
     let sent = first_request_with_a_tool(&run).await;
-    assert_eq!(
-        sent.messages.last(),
-        Some(&Message::User("approved".into()))
-    );
+    assert_eq!(sent.messages.last(), Some(&Message::user("approved")));
 }
 
 #[tokio::test]
@@ -175,11 +170,10 @@ async fn a_withheld_tools_earlier_call_still_replays() {
     );
     assert_eq!(
         sent.messages.get(2),
-        Some(&Message::ToolResult {
-            call_id: "earlier_3_1".into(),
-            output: "Attached a screenshot".into(),
-            image: None,
-        })
+        Some(&Message::tool_result(
+            "earlier_3_1",
+            "Attached a screenshot"
+        ))
     );
 }
 
@@ -204,15 +198,12 @@ async fn test_earlier_calls_open_the_conversation_in_order() {
         }],
         replay: Replay::default(),
     };
-    let result = |number: u64, output: &str| Message::ToolResult {
-        call_id: format!("earlier_3_{number}"),
-        output: output.to_owned(),
-        image: None,
-    };
+    let result =
+        |number: u64, output: &str| Message::tool_result(format!("earlier_3_{number}"), output);
     assert_eq!(
         sent.messages,
         [
-            Message::User(ASKED.to_owned()),
+            Message::user(ASKED),
             step(1),
             result(1, "plan one"),
             step(2),
@@ -222,7 +213,7 @@ async fn test_earlier_calls_open_the_conversation_in_order() {
                 calls: Vec::new(),
                 replay: Replay::default(),
             },
-            Message::User(CURRENT.to_owned()),
+            Message::user(CURRENT),
         ]
     );
 }
@@ -243,7 +234,11 @@ async fn test_earlier_calls_are_scrubbed() {
     let rendered = format!("{:?}", sent.messages);
     assert!(!rendered.contains(GITHUB_TOKEN), "{rendered}");
     assert!(
-        matches!(&sent.messages[2], Message::ToolResult { output, .. } if *output == clean(&format!("read {GITHUB_TOKEN}")).into_inner()),
+        matches!(
+            &sent.messages[2],
+            Message::ToolResult { parts, .. }
+                if *parts == [Part::text(clean(&format!("read {GITHUB_TOKEN}")).into_inner())]
+        ),
         "{rendered}"
     );
 }
@@ -262,7 +257,7 @@ async fn test_a_run_offered_no_tool_reads_earlier_calls_as_text() {
     assert_eq!(
         sent.messages,
         [
-            Message::User(ASKED.to_owned()),
+            Message::user(ASKED),
             Message::Assistant {
                 text: format!(
                     "[Assistant tool calls]: {tool}(step=1)\n\n[Tool result]: plan one\n\n\
@@ -271,7 +266,7 @@ async fn test_a_run_offered_no_tool_reads_earlier_calls_as_text() {
                 calls: Vec::new(),
                 replay: Replay::default(),
             },
-            Message::User(CURRENT.to_owned()),
+            Message::user(CURRENT),
         ]
     );
 }

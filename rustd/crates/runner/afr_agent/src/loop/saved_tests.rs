@@ -20,7 +20,7 @@ use afr_tools::catalog::UPDATE_PLAN;
 use afr_tools::{RunVerbs, ScheduleCall, Unanswered};
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
-use guffbolt::{Chunk, End, Message, Request};
+use guffbolt::{Chunk, End, Inputs, Message, Part, Request};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -75,6 +75,7 @@ fn chat(count: u64) -> RunPayload<'static> {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: 2_048,
+        inputs: af_wire::inference::default_inputs(),
     });
     run
 }
@@ -222,8 +223,8 @@ impl guffbolt::Model for Sized {
         futures_util::stream::iter(chunks.into_iter().map(Ok)).boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> Inputs {
+        Inputs::TEXT
     }
 }
 
@@ -267,9 +268,8 @@ fn texts(messages: &[Message]) -> Vec<&str> {
     messages
         .iter()
         .filter_map(|message| match message {
-            Message::User(text)
-            | Message::UserImages { text, .. }
-            | Message::Assistant { text, .. } => Some(text.as_str()),
+            Message::User { parts } => parts.iter().find_map(Part::as_text),
+            Message::Assistant { text, .. } => Some(text.as_str()),
             Message::ToolResult { .. } => None,
         })
         .collect()
@@ -454,7 +454,7 @@ fn notes(run: &RunPayload<'_>, covered_through: u64) -> af_context::Checkpoint {
 /// What a save is quoted from: two earlier turns, then the run's message.
 fn quoted() -> Vec<Message> {
     ["message 1", "answer 1", "message 2", "answer 2", "now"]
-        .map(|text| Message::User(text.to_owned()))
+        .map(Message::user)
         .to_vec()
 }
 

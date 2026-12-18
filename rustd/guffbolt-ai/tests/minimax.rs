@@ -115,7 +115,7 @@ async fn a_chat_on_minimax_answers_through_the_messages_wire() {
         .connect_with_key("minimax", MODEL, KEY)
         .unwrap()
         .with_transport(Reqwest::with_client(client));
-    let messages = [Message::User("Which crate parses TOML in Rust?".into())];
+    let messages = [Message::user("Which crate parses TOML in Rust?")];
     let request = Request {
         model: "",
         instructions: "Answer in one word.",

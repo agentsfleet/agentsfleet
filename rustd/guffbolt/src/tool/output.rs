@@ -1,9 +1,9 @@
 //! What one call hands back to the loop: the text the model reads, why it
-//! failed, and the image it read.
+//! failed, and any media parts it read.
 
 use std::fmt;
 
-use guffbolt_ai::Image;
+use guffbolt_ai::Media;
 
 use crate::agents::Order;
 
@@ -76,8 +76,8 @@ pub struct ToolOutput {
     pub exit_code: Option<i32>,
     /// Why the call failed, for one that did.
     pub error_code: Option<ErrorCode>,
-    /// The image the call read, which rides its result alone.
-    pub image: Option<Image>,
+    /// Media parts the call read, carried alongside its text output.
+    pub media: Vec<Media>,
     /// The question a call asks the person: the loop ends
     /// [`crate::Ending::Waiting`] once the step's other calls ran, and the
     /// call's result is the answer the run is resumed with.
@@ -102,7 +102,7 @@ impl ToolOutput {
             text: text.into(),
             exit_code: None,
             error_code: None,
-            image: None,
+            media: Vec::new(),
             asks: None,
             details: None,
         }
@@ -117,7 +117,7 @@ impl ToolOutput {
             text: format!("[{code}] {detail}"),
             exit_code: None,
             error_code: Some(code),
-            image: None,
+            media: Vec::new(),
             asks: None,
             details: None,
         }
@@ -132,7 +132,7 @@ impl ToolOutput {
             text: question.clone(),
             exit_code: None,
             error_code: None,
-            image: None,
+            media: Vec::new(),
             asks: Some(question),
             details: None,
         }
@@ -224,10 +224,10 @@ impl ToolOutput {
         self.details.as_mut()?.order.take()
     }
 
-    /// The same output, with the image the call read.
+    /// The same output, with `media` appended to its attached parts.
     #[must_use]
-    pub fn with_image(mut self, image: Image) -> Self {
-        self.image = Some(image);
+    pub fn with_media(mut self, media: Media) -> Self {
+        self.media.push(media);
         self
     }
 }

@@ -36,6 +36,7 @@ impl FixtureConnector {
             base_url: format!("{}/v1", self.base),
             dialect: self.dialect.clone(),
             max_output_tokens: 4096,
+            inputs: af_wire::inference::default_inputs(),
         }
     }
 }

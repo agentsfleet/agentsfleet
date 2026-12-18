@@ -176,8 +176,8 @@ impl guffbolt::Model for Silent {
         futures_util::stream::pending().boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> guffbolt::Inputs {
+        guffbolt::Inputs::TEXT
     }
 }
 

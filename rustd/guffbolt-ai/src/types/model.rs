@@ -11,7 +11,7 @@ use std::ops::AddAssign;
 
 use futures_util::stream::BoxStream;
 
-use super::{Call, Message, Replay, ToolSpec};
+use super::{Call, Inputs, Message, Replay, ToolSpec};
 
 /// What one step asks the model.
 #[derive(Debug, Clone, Copy)]
@@ -148,6 +148,6 @@ pub trait Model: Send + Sync + fmt::Debug {
     /// early, and the run with it.
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, Result<Chunk, Self::Error>>;
 
-    /// Whether a call's result may carry an image for the model to see.
-    fn accepts_images(&self) -> bool;
+    /// The input kinds this model accepts and this connection can send.
+    fn inputs(&self) -> Inputs;
 }

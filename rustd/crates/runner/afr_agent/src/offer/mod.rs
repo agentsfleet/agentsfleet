@@ -7,14 +7,16 @@
 use af_wire::run::RunPayload;
 use afr_tools::catalog::{IMAGE, SCREENSHOT, is_browser_tool, is_task_tool};
 use afr_tools::{Offered, RunTools, Runtime, Selection};
-use guffbolt::Tools;
+use guffbolt::{Inputs, Kind, Tools};
 
 use crate::router::{LoopTool, Routed};
 
 /// The names `run` is offered, in its policy's order: every one, less the
 /// task tools when the run carries no decision profile, the browser tools
-/// when its sandbox cannot start a browser, and images on a text-only wire.
-pub(crate) fn names<'p>(run: &'p RunPayload<'_>, browser: bool, images: bool) -> Vec<&'p str> {
+/// when its sandbox cannot start a browser, and picture tools when `inputs`
+/// does not list [`Kind::Image`].
+pub(crate) fn names<'p>(run: &'p RunPayload<'_>, browser: bool, inputs: Inputs) -> Vec<&'p str> {
+    let images = inputs.contains(Kind::Image);
     run.policy
         .tools
         .iter()

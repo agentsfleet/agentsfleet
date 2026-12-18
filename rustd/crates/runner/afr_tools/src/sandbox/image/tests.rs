@@ -3,7 +3,7 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
-use guffbolt::{Image, ImageKind, ToolOutput};
+use guffbolt::{Media, MediaType, ToolOutput};
 use serde_json::json;
 
 use super::sniffed;
@@ -24,12 +24,13 @@ const BIG: &str = "big.png";
 const NOTES: &str = "notes.txt";
 
 /// A real `kind` image; a PNG is padded to `length`.
-fn bytes_of(kind: ImageKind, length: usize) -> Vec<u8> {
+fn bytes_of(kind: MediaType, length: usize) -> Vec<u8> {
     let format = match kind {
-        ImageKind::Png => image::ImageFormat::Png,
-        ImageKind::Jpeg => image::ImageFormat::Jpeg,
-        ImageKind::Gif => image::ImageFormat::Gif,
-        ImageKind::Webp => image::ImageFormat::WebP,
+        MediaType::Png => image::ImageFormat::Png,
+        MediaType::Jpeg => image::ImageFormat::Jpeg,
+        MediaType::Gif => image::ImageFormat::Gif,
+        MediaType::Webp => image::ImageFormat::WebP,
+        other => unreachable!("non-image media type in fixture: {other:?}"),
     };
     real_image(format, length)
 }
@@ -51,7 +52,7 @@ fn real_image(format: image::ImageFormat, length: usize) -> Vec<u8> {
 
 /// Calls `image` on `path` through `live`, with a run whose wire takes
 /// images or not; the answer and what the run holds after it.
-async fn viewed(live: &Live, path: &str, images: bool) -> (ToolOutput, Option<Image>) {
+async fn viewed(live: &Live, path: &str, images: bool) -> (ToolOutput, Option<Media>) {
     let (catalog, _sent) = hosted();
     let selection = catalog.select(&[IMAGE.name()]).unwrap();
     let run = Run::default().with_image_input(images);
@@ -62,17 +63,17 @@ async fn viewed(live: &Live, path: &str, images: bool) -> (ToolOutput, Option<Im
         json!({PATH: path}),
     )
     .await;
-    let image = answer.image.clone();
-    (answer, image)
+    let media = answer.media.first().cloned();
+    (answer, media)
 }
 
 #[tokio::test]
 async fn test_image_refusals_carry_codes() {
     let live = Live::start().await;
     let oversize = usize::try_from(Limits::DEFAULT.max_image_bytes).unwrap() * 4;
-    std::fs::write(live.root.join(BIG), bytes_of(ImageKind::Png, oversize)).unwrap();
+    std::fs::write(live.root.join(BIG), bytes_of(MediaType::Png, oversize)).unwrap();
     std::fs::write(live.root.join(NOTES), b"not pixels").unwrap();
-    std::fs::write(live.root.join(SHOT), bytes_of(ImageKind::Png, SHOT_BYTES)).unwrap();
+    std::fs::write(live.root.join(SHOT), bytes_of(MediaType::Png, SHOT_BYTES)).unwrap();
 
     let (too_big, held_big) = viewed(&live, BIG, true).await;
     let (not_image, held_text) = viewed(&live, NOTES, true).await;
@@ -118,7 +119,7 @@ async fn test_image_refusals_carry_codes() {
 #[tokio::test]
 async fn an_image_is_attached_to_the_run_and_the_text_names_no_bytes() {
     let live = Live::start().await;
-    let shot = bytes_of(ImageKind::Png, SHOT_BYTES);
+    let shot = bytes_of(MediaType::Png, SHOT_BYTES);
     std::fs::write(live.root.join(SHOT), &shot).unwrap();
 
     let (answer, held) = viewed(&live, SHOT, true).await;
@@ -129,7 +130,7 @@ async fn an_image_is_attached_to_the_run_and_the_text_names_no_bytes() {
         "Attached shot.png (40960 bytes, image/png) for your next step"
     );
     let held = held.unwrap();
-    assert_eq!(held.kind, ImageKind::Png);
+    assert_eq!(held.media_type, MediaType::Png);
     assert_eq!(held.data.as_ref(), shot.as_slice());
     live.stop().await;
 }
@@ -138,9 +139,9 @@ async fn an_image_is_attached_to_the_run_and_the_text_names_no_bytes() {
 async fn a_jpeg_a_gif_and_a_webp_attach_under_their_kinds() {
     let live = Live::start().await;
     for (kind, name) in [
-        (ImageKind::Jpeg, "photo.jpg"),
-        (ImageKind::Gif, "loop.gif"),
-        (ImageKind::Webp, "web.webp"),
+        (MediaType::Jpeg, "photo.jpg"),
+        (MediaType::Gif, "loop.gif"),
+        (MediaType::Webp, "web.webp"),
     ] {
         std::fs::write(live.root.join(name), bytes_of(kind, 64)).unwrap();
 
@@ -148,7 +149,7 @@ async fn a_jpeg_a_gif_and_a_webp_attach_under_their_kinds() {
 
         assert_eq!(answer.error_code, None, "{answer:?}");
         assert!(answer.text.contains(kind.media_type()), "{}", answer.text);
-        assert_eq!(held.map(|held| held.kind), Some(kind));
+        assert_eq!(held.map(|held| held.media_type), Some(kind));
     }
     live.stop().await;
 }
@@ -156,13 +157,13 @@ async fn a_jpeg_a_gif_and_a_webp_attach_under_their_kinds() {
 #[test]
 fn each_kind_is_told_by_its_first_bytes() {
     // pin test: literal is the contract
-    assert_eq!(sniffed(b"\x89PNG\r\n\x1a\nrest"), Some(ImageKind::Png));
+    assert_eq!(sniffed(b"\x89PNG\r\n\x1a\nrest"), Some(MediaType::Png));
     // pin test: literal is the contract
-    assert_eq!(sniffed(&[0xff, 0xd8, 0xff, 0xe0]), Some(ImageKind::Jpeg));
+    assert_eq!(sniffed(&[0xff, 0xd8, 0xff, 0xe0]), Some(MediaType::Jpeg));
     // pin test: literal is the contract
-    assert_eq!(sniffed(b"GIF87a"), Some(ImageKind::Gif));
+    assert_eq!(sniffed(b"GIF87a"), Some(MediaType::Gif));
     // pin test: literal is the contract
-    assert_eq!(sniffed(b"RIFF\x10\0\0\0WEBPVP8 "), Some(ImageKind::Webp));
+    assert_eq!(sniffed(b"RIFF\x10\0\0\0WEBPVP8 "), Some(MediaType::Webp));
     assert_eq!(
         sniffed(b"RIFF\x10\0\0\0WAVEfmt "),
         None,
@@ -177,12 +178,12 @@ fn each_kind_is_told_by_its_first_bytes() {
     );
     assert_eq!(
         [
-            ImageKind::Png,
-            ImageKind::Jpeg,
-            ImageKind::Gif,
-            ImageKind::Webp
+            MediaType::Png,
+            MediaType::Jpeg,
+            MediaType::Gif,
+            MediaType::Webp
         ]
-        .map(ImageKind::media_type),
+        .map(MediaType::media_type),
         ["image/png", "image/jpeg", "image/gif", "image/webp"]
     );
 }
@@ -222,7 +223,7 @@ async fn a_missing_image_a_path_out_and_no_sandbox_read_their_codes() {
     assert!(
         [&missing, &out, &sandboxless]
             .iter()
-            .all(|refused| refused.image.is_none()),
+            .all(|refused| refused.media.is_empty()),
         "a refused call carries no image"
     );
     live.stop().await;

@@ -42,6 +42,11 @@ const DETAIL_RATES: &str =
 const DETAIL_INFERENCE_URL: &str = "inference.base_url must be 1–2048 bytes";
 const DETAIL_INFERENCE_DIALECT: &str = "inference.dialect must be 1–64 bytes when set";
 const DETAIL_INFERENCE_OUTPUT: &str = "inference.max_output_tokens must be > 0";
+const FIELD_INFERENCE_INPUTS: &str = "inference.inputs";
+const DETAIL_INFERENCE_INPUTS_UNKNOWN: &str =
+    "inference.inputs entries must be one of text, image, pdf, audio, or video";
+const DETAIL_INFERENCE_INPUTS_DUPLICATE: &str = "inference.inputs must not repeat a kind";
+const DETAIL_INFERENCE_INPUTS_TEXT: &str = "inference.inputs must include text";
 const DETAIL_DECISION: &str =
     "decision must contain a reviewed profile, valid thresholds, and a complete price schedule";
 
@@ -78,18 +83,33 @@ fn invalid(report: &garde::Report) -> &'static str {
         .any(|(path, _error)| path.to_string().starts_with("decision"))
     {
         DETAIL_DECISION
+    } else if let Some(detail) = invalid_inputs(report) {
+        detail
     } else {
         BOUNDS.pick(report)
     }
 }
 
+fn invalid_inputs(report: &garde::Report) -> Option<&'static str> {
+    report
+        .iter()
+        .find(|(path, _error)| path.to_string() == FIELD_INFERENCE_INPUTS)
+        .map(|(_path, error)| {
+            if error.message() == af_wire::inference::INPUTS_DUPLICATE {
+                DETAIL_INFERENCE_INPUTS_DUPLICATE
+            } else {
+                DETAIL_INFERENCE_INPUTS_TEXT
+            }
+        })
+}
+
 /// The sentence a body that would not parse earns.
 ///
 /// A rate is refused while parsing, because its spelling is the bound
-/// (`af_wire::nanos`). Those two refusals are this daemon's own text and
-/// carry no part of the value, so matching them is safe; every other parse
-/// failure stays the generic sentence, since `serde_json` may quote the value
-/// it rejected and these bodies are typed by an operator.
+/// (`af_wire::nanos`). Those two refusals and `af_wire::inference::UNKNOWN_INPUT_KIND`
+/// are this daemon's own static text and carry no part of the value, so matching
+/// them is safe; every other parse failure stays the generic sentence, since
+/// `serde_json` may quote the value it rejected and these bodies are typed by an operator.
 fn unreadable(error: &serde_json::Error) -> &'static str {
     let text = error.to_string();
     if [af_wire::nanos::NOT_CANONICAL, af_wire::nanos::TOO_LARGE]
@@ -97,6 +117,8 @@ fn unreadable(error: &serde_json::Error) -> &'static str {
         .any(|refusal| text.contains(refusal))
     {
         DETAIL_RATES
+    } else if text.contains(af_wire::inference::UNKNOWN_INPUT_KIND) {
+        DETAIL_INFERENCE_INPUTS_UNKNOWN
     } else {
         DETAIL_MALFORMED_JSON
     }

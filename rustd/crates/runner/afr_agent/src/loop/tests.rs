@@ -151,24 +151,13 @@ async fn test_loop_runs_tool_calls_until_answer() {
         "the system prompt is the fixed text naming the fleet: {}",
         sent[0].instructions
     );
-    assert_eq!(
-        sent[0].messages,
-        [Message::User("triage the failed run".to_owned())]
-    );
+    assert_eq!(sent[0].messages, [Message::user("triage the failed run")]);
     let fed_back: Vec<_> = sent[1].messages[2..].to_vec();
     assert_eq!(
         fed_back,
         [
-            Message::ToolResult {
-                call_id: "p1".to_owned(),
-                output: "4".to_owned(),
-                image: None,
-            },
-            Message::ToolResult {
-                call_id: "p2".to_owned(),
-                output: "4".to_owned(),
-                image: None,
-            },
+            Message::tool_result("p1", "4"),
+            Message::tool_result("p2", "4"),
         ]
     );
     assert_eq!(output.records.len(), 2);

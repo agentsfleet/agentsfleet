@@ -66,11 +66,11 @@ pub(super) fn prepare_root<'run>(
                 String::new,
                 |c| format!(" The pull request head moved to commit {c}; this run starts on a fresh checkout of that commit and your unpublished edits were not carried."),
             );
-            opening.push(Message::User(format!(
+            opening.push(Message::user(format!(
                 "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{daemons}{finished}"
             )));
         } else if !daemons.is_empty() {
-            opening.push(Message::User(daemons.trim_start().to_owned()));
+            opening.push(Message::user(daemons.trim_start()));
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
@@ -80,9 +80,9 @@ pub(super) fn prepare_root<'run>(
         if !(at_call && run.run.event.question_answer().is_some()) {
             let images = super::message_images::current(run.run, image_input)?;
             let text = format!("{}{finished}", scrub.text(message));
-            opening.push(Message::user_with_images(text, images));
+            opening.push(super::message_images::user_message(text, images));
         } else if !finished.is_empty() {
-            opening.push(Message::User(finished.trim_start().to_owned()));
+            opening.push(Message::user(finished.trim_start()));
         }
         Loaded::new(run.memory)
     };

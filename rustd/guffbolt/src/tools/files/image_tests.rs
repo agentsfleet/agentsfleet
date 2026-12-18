@@ -1,5 +1,8 @@
 //! Boundaries of encoding resized tool attachments.
 
+use image::DynamicImage;
+
+use super::codec::{Metadata, Scaled, encoded, rewritten};
 use super::*;
 
 #[test]
@@ -12,9 +15,13 @@ fn a_scaled_picture_keeps_the_bytes_written_by_the_encoder() {
         icc_profile: None,
         exif: None,
     };
-    let encoded = encoded(&DynamicImage::new_rgba8(8, 8), ImageKind::Jpeg, metadata);
+    let encoded = encoded(
+        &DynamicImage::new_rgba8(8, 8),
+        PictureFormat::Jpeg,
+        metadata,
+    );
 
-    let result = rewritten("wide.jpg", ImageKind::Jpeg, scaled, encoded);
+    let result = rewritten("wide.jpg", PictureFormat::Jpeg, scaled, encoded);
 
     assert!(matches!(result, Ok(data) if data.starts_with(b"\xFF\xD8")));
 }
@@ -32,9 +39,9 @@ fn a_scaled_picture_the_encoder_refuses_is_refused_naming_its_scaling() {
         icc_profile: None,
         exif: None,
     };
-    let refused = encoded(&DynamicImage::new_rgba8(0, 0), ImageKind::Jpeg, none);
+    let refused = encoded(&DynamicImage::new_rgba8(0, 0), PictureFormat::Jpeg, none);
 
-    let shown = rewritten("wide.jpg", ImageKind::Jpeg, scaled, refused);
+    let shown = rewritten("wide.jpg", PictureFormat::Jpeg, scaled, refused);
 
     assert_eq!(
         shown.err().map(|refusal| refusal.text),
@@ -44,4 +51,13 @@ fn a_scaled_picture_the_encoder_refuses_is_refused_naming_its_scaling() {
                 .to_owned()
         )
     );
+}
+
+#[test]
+fn sniffed_identifies_supported_picture_headers_and_rejects_other_bytes() {
+    assert_eq!(sniffed(b"\x89PNG\r\n\x1a\n"), Some(MediaType::Png));
+    assert_eq!(sniffed(b"\xFF\xD8\xFF"), Some(MediaType::Jpeg));
+    assert_eq!(sniffed(b"GIF89a"), Some(MediaType::Gif));
+    assert_eq!(sniffed(b"RIFF\x00\x00\x00\x00WEBP"), Some(MediaType::Webp));
+    assert_eq!(sniffed(b"%PDF-1.4"), None);
 }

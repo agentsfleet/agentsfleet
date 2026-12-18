@@ -15,9 +15,10 @@ pub use self::endpoint::{provider_endpoint, validate_decision};
 pub use self::timeouts::{CONNECT_TIMEOUT, TimeoutSettings, Timeouts};
 pub use crate::retry::settings::{RetryPolicy, RetrySettings};
 
-use af_wire::inference::{InferenceApi, ModelInference};
+use af_wire::inference::{InferenceApi, InputKind, ModelInference};
 use garde::Validate as _;
 use guffbolt_ai::wire::{Api, Route};
+use guffbolt_ai::{Inputs, Kind};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 
 use crate::error::{ErrorKind, Result};
@@ -28,6 +29,7 @@ use crate::error::{ErrorKind, Result};
 pub struct Configured {
     base_url: String,
     route: Route,
+    inputs: Inputs,
 }
 
 impl Configured {
@@ -49,7 +51,14 @@ impl Configured {
         Ok(Self {
             base_url: settings.base_url.clone(),
             route,
+            inputs: inputs(&settings.inputs),
         })
+    }
+
+    /// The input kinds declared in the saved model settings.
+    #[must_use]
+    pub const fn inputs(&self) -> Inputs {
+        self.inputs
     }
 
     /// The validated host, in the URL spelling used by the egress allowlist.
@@ -95,6 +104,20 @@ const fn api(api: InferenceApi) -> Api {
         InferenceApi::Gemini => Api::Gemini,
         InferenceApi::Ollama => Api::Ollama,
     }
+}
+
+/// Converts saved `af_wire` input kinds into `guffbolt-ai`'s [`Inputs`] set.
+fn inputs(kinds: &[InputKind]) -> Inputs {
+    kinds
+        .iter()
+        .map(|kind| match kind {
+            InputKind::Text => Kind::Text,
+            InputKind::Image => Kind::Image,
+            InputKind::Pdf => Kind::Pdf,
+            InputKind::Audio => Kind::Audio,
+            InputKind::Video => Kind::Video,
+        })
+        .collect()
 }
 
 /// The filter daemon and runner install for `level`: everything at `level`,

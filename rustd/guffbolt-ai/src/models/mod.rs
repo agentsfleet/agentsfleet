@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!  Models::new().with(providers::minimax())
-//!    get("minimax", id)      ──► the catalogue row: window, output, images
+//!    get("minimax", id)      ──► the catalogue row: window, output, inputs
 //!    connect("minimax", id)  ──► the row, the key from MINIMAX_API_KEY, a Route
 //!                                └─► Connected, on the default transport
 //! ```

@@ -16,7 +16,7 @@
 //!
 //! The default build is the types alone. Feature `wire` adds the wires:
 //! a [`wire::Route`] names the API, base URL and limits of one model, and a
-//! [`wire::Connected`] streams its turns through a [`wire::transport::Send`]
+//! [`wire::Connected`] streams its turns through a [`wire::transport::Sender`]
 //! the embedder may replace. Feature `reqwest` adds the default transport,
 //! `log-filter` the filter that keeps rig's own lines quiet, and `test-util`
 //! a fake provider's TLS listener.
@@ -44,7 +44,8 @@ pub mod testing;
 pub mod wire;
 
 pub use self::types::{
-    Call, Chunk, End, Image, ImageKind, Message, Model, Replay, Request, TextKind, ToolSpec, Usage,
+    Call, Chunk, End, Inputs, Kind, Media, MediaType, Message, Model, Part, Replay, Request,
+    TextKind, ToolSpec, Usage,
 };
 
 #[cfg(feature = "wire")]

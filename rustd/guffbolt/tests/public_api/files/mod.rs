@@ -11,7 +11,7 @@ use guffbolt::tools::env::{
 };
 use guffbolt::tools::search::{Deferred, ToolSearch};
 use guffbolt::tools::{Context, ContextTool, LocalEnv, ToolsConfig, Typed};
-use guffbolt::{CallRef, ImageKind, ToolOutput, ToolSpec, Tools};
+use guffbolt::{CallRef, MediaType, ToolOutput, ToolSpec, Tools};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 

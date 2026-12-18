@@ -13,7 +13,7 @@ fn a_conversation_built_from_the_root_types_saves_and_loads_unchanged() {
         arguments: json!({"path": "logo.png"}),
     };
     let conversation = vec![
-        Message::User("Describe the logo.".into()),
+        Message::user("Describe the logo."),
         Message::Assistant {
             text: String::new(),
             calls: vec![call],

@@ -6,18 +6,28 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+use afr_engine::Engine as _;
+use afr_tools::Run;
+use afr_tools::catalog::RUN_COMMAND;
+use bytes::Bytes;
 use libtest_mimic::Failed;
 
-use crate::lane::{Lane, toolbox_source};
+use crate::lane::{Lane, id_of, isolated, toolbox_source};
 use crate::release::JSON;
-use crate::run::expect;
-use crate::tools::{answers, shell, shell_calls};
+use crate::run::{expect, runtime, within};
+use crate::tools::{answers, called, shell, shell_calls};
 use crate::trials::Body;
 
-/// The toolbox with Chromium may occupy up to 425 MB, decimal, on Indy's
-/// Nov 30, 2026 decision. CI's build refuses past the same number
-/// (`.github/actions/build-toolbox/action.yml`).
-const IMAGE_CAP_BYTES: u64 = 425_000_000;
+/// Golden fixtures carrying `7294` for the in-guest PDF and Office converter trials.
+const SAMPLE_PDF: &[u8] = include_bytes!("fixtures/sample.pdf");
+const SAMPLE_DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
+const SAMPLE_XLSX: &[u8] = include_bytes!("fixtures/sample.xlsx");
+const EXPECTED_MARKER: &str = "7294";
+
+/// The toolbox with Chromium, `poppler-utils`, and `pandoc` may occupy up to
+/// 500 MB, decimal, on Indy's Dec 18, 2026 decision. CI's build refuses past
+/// the same number (`.github/actions/build-toolbox/action.yml`).
+const IMAGE_CAP_BYTES: u64 = 500_000_000;
 /// The installed tree must retain licences while excluding the other payloads.
 const LICENCES: &str = r"
 python3 -I - EXPECTED_PACKAGES <<'PY'
@@ -93,6 +103,14 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
         keeps_copyright_and_drops_docs,
     ),
     ("test_toolbox_runs_its_small_tools", runs_small_tools),
+    (
+        "test_toolbox_reads_a_pdf_a_docx_and_an_xlsx",
+        reads_documents,
+    ),
+    (
+        "test_toolbox_refuses_corrupt_document",
+        refuses_corrupt_document,
+    ),
 ];
 
 fn reproducible(lane: &Lane) -> Result<(), Failed> {
@@ -158,4 +176,81 @@ fn runs_small_tools(lane: &Lane) -> Result<(), Failed> {
                 .all(|word| tools.text.contains(word)),
         format!("each small tool answers, got {tools:?}"),
     )
+}
+
+/// `pdftotext` and `pandoc` convert real PDF, `.docx`, and `.xlsx` fixtures
+/// inside the guest microVM and emit the planted marker.
+fn reads_documents(lane: &Lane) -> Result<(), Failed> {
+    runtime().block_on(async {
+        let engine = lane.microvms()?;
+        let id = id_of("toolbox-documents");
+        let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
+        within(sandbox, async |sandbox| {
+            let agent = sandbox.agent();
+            for (name, bytes) in [
+                ("sample.pdf", SAMPLE_PDF),
+                ("sample.docx", SAMPLE_DOCX),
+                ("sample.xlsx", SAMPLE_XLSX),
+            ] {
+                agent.write_file(name, Bytes::from_static(bytes)).await?;
+            }
+            let run = Run::default();
+            for (step, (label, cmd)) in (1_u64..).zip([
+                ("pdf", "pdftotext /workspace/sample.pdf -"),
+                ("docx", "pandoc /workspace/sample.docx -t plain"),
+                ("xlsx", "pandoc /workspace/sample.xlsx -t plain"),
+            ]) {
+                let out = called(agent, &run, step, RUN_COMMAND.name(), &shell(cmd, None)).await?;
+                expect(
+                    out.exit_code == Some(0)
+                        && out.error_code.is_none()
+                        && out.text.contains(EXPECTED_MARKER),
+                    format!("{label} converter prints {EXPECTED_MARKER}, got {out:?}"),
+                )?;
+            }
+            Ok(())
+        })
+        .await
+    })
+}
+
+/// Truncated garbage PDF and `.docx` inputs fail loudly with a non-zero exit
+/// code, stderr diagnostics, and zero fabricated text.
+fn refuses_corrupt_document(lane: &Lane) -> Result<(), Failed> {
+    const CHECK_PDF: &str = "\
+        if pdftotext /workspace/bad.pdf /workspace/bad.pdf.out 2>/workspace/bad.pdf.err; then exit 1; fi; \
+        [ ! -s /workspace/bad.pdf.out ] || exit 1; \
+        [ -s /workspace/bad.pdf.err ] || exit 1; \
+        cat /workspace/bad.pdf.err";
+    const CHECK_DOCX: &str = "\
+        if pandoc /workspace/bad.docx -t plain -o /workspace/bad.docx.out 2>/workspace/bad.docx.err; then exit 1; fi; \
+        [ ! -s /workspace/bad.docx.out ] || exit 1; \
+        [ -s /workspace/bad.docx.err ] || exit 1; \
+        cat /workspace/bad.docx.err";
+    runtime().block_on(async {
+        let engine = lane.microvms()?;
+        let id = id_of("toolbox-corrupt");
+        let sandbox = engine.prepare(isolated(&engine, &id)?).await?;
+        within(sandbox, async |sandbox| {
+            let agent = sandbox.agent();
+            agent
+                .write_file("bad.pdf", Bytes::from_static(b"%PDF-1.4\ntruncated"))
+                .await?;
+            agent
+                .write_file("bad.docx", Bytes::from_static(b"PK\x03\x04truncated"))
+                .await?;
+            let run = Run::default();
+            for (step, (label, cmd)) in (1_u64..).zip([("pdf", CHECK_PDF), ("docx", CHECK_DOCX)]) {
+                let out = called(agent, &run, step, RUN_COMMAND.name(), &shell(cmd, None)).await?;
+                expect(
+                    out.exit_code == Some(0)
+                        && out.error_code.is_none()
+                        && !out.text.trim().is_empty(),
+                    format!("corrupt {label} refused with diagnostics, got {out:?}"),
+                )?;
+            }
+            Ok(())
+        })
+        .await
+    })
 }

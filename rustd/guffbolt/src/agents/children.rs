@@ -254,7 +254,7 @@ fn mend(transcript: &mut Transcript) {
             .rev()
             .find_map(|(at, message)| match message {
                 Message::Assistant { calls, .. } => Some((at, calls)),
-                Message::User(_) | Message::UserImages { .. } | Message::ToolResult { .. } => None,
+                Message::User { .. } | Message::ToolResult { .. } => None,
             })
     else {
         return;
@@ -264,7 +264,7 @@ fn mend(transcript: &mut Transcript) {
         .skip(last)
         .filter_map(|message| match message {
             Message::ToolResult { call_id, .. } => Some(call_id.as_str()),
-            Message::User(_) | Message::UserImages { .. } | Message::Assistant { .. } => None,
+            Message::User { .. } | Message::Assistant { .. } => None,
         })
         .collect();
     let unanswered: Vec<String> = calls
@@ -274,11 +274,7 @@ fn mend(transcript: &mut Transcript) {
         .collect();
     for call_id in unanswered {
         let output = ToolOutput::failed(ErrorCode::INTERRUPTED, UNFINISHED).text;
-        transcript.push(Message::ToolResult {
-            call_id,
-            output,
-            image: None,
-        });
+        transcript.push(Message::tool_result(call_id, output));
     }
 }
 

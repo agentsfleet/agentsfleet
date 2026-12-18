@@ -29,20 +29,6 @@ pub enum RuntimeEvent {
     InboxReady,
 }
 
-/// Source of reactive runtime events for zero-token `EventWait` pauses.
-///
-/// Embedders implement this trait (or wire [`Conversation::has_active_background_work`]
-/// and [`Conversation::next_runtime_event`]) without pulling workspace
-/// dependencies into `guffbolt`.
-pub trait EventWaitSource: Send {
-    /// True when non-daemon background work or unread events remain active.
-    fn has_active_work(&self) -> bool;
-
-    /// Waits cancel-safely until the next [`RuntimeEvent`] arrives, or returns
-    /// `None` when no active work remains.
-    fn next_event(&mut self) -> impl Future<Output = Option<RuntimeEvent>> + Send;
-}
-
 /// Formats a [`crate::tools::process::ProcessEvent`] into a concise harness
 /// notice delivered to the model without polling.
 #[cfg(feature = "tools")]
@@ -94,35 +80,6 @@ fn append_tail(mut head: String, output_tail: &str) -> String {
     head
 }
 
-/// Standalone [`EventWaitSource`] backed directly by [`crate::tools::process::Sessions`].
-#[cfg(feature = "tools")]
-#[derive(Debug, Clone, Copy)]
-pub struct SessionsEventSource<'a>(&'a crate::tools::process::Sessions);
-
-#[cfg(feature = "tools")]
-impl<'a> SessionsEventSource<'a> {
-    /// Wraps `sessions` as an [`EventWaitSource`].
-    #[must_use]
-    pub const fn new(sessions: &'a crate::tools::process::Sessions) -> Self {
-        Self(sessions)
-    }
-}
-
-#[cfg(feature = "tools")]
-impl EventWaitSource for SessionsEventSource<'_> {
-    fn has_active_work(&self) -> bool {
-        self.0.has_pending_work()
-    }
-
-    async fn next_event(&mut self) -> Option<RuntimeEvent> {
-        if !self.0.has_pending_work() {
-            return None;
-        }
-        let event = self.0.next_event().await;
-        Some(RuntimeEvent::Process(format_process_event(&event)))
-    }
-}
-
 /// Parks the loop at zero tokens while `conversation.has_active_background_work()`
 /// holds, waking on [`RuntimeEvent`] or cancelling immediately on `stop`.
 pub(super) async fn wait_for_event<C: Conversation + ?Sized>(
@@ -147,7 +104,7 @@ pub(super) async fn wait_for_event<C: Conversation + ?Sized>(
             Some(RuntimeEvent::Process(text) | RuntimeEvent::Child(text)) => {
                 conversation
                     .transcript()
-                    .push(Message::User(harness_text(&text)));
+                    .push(Message::user(harness_text(&text)));
                 return Next::Again;
             }
             Some(RuntimeEvent::InboxReady) => {

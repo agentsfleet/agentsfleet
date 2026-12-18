@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use af_egress::testing::CountingMint;
 use af_wire::run::RunPayload;
 use afr_tools::catalog::HTTP_REQUEST;
-use guffbolt::Message;
+use guffbolt::{Message, Part};
 use tokio_util::sync::CancellationToken;
 
 use crate::engine::{AgentEngine as _, AgentRun, Meter, RunOutput};
@@ -137,13 +137,21 @@ pub(super) fn lost() -> af_providers::Error {
     af_providers::Error::lost("the provider hung up")
 }
 
+fn joined_text(parts: &[Part]) -> String {
+    parts
+        .iter()
+        .filter_map(Part::as_text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The user messages request `index` carried, in order.
 pub(super) fn users(script: &Script, index: usize) -> Vec<String> {
     script.sent().get(index).map_or_else(Vec::new, |sent| {
         sent.messages
             .iter()
             .filter_map(|message| match message {
-                Message::User(text) | Message::UserImages { text, .. } => Some(text.clone()),
+                Message::User { parts } => Some(joined_text(parts)),
                 Message::Assistant { .. } | Message::ToolResult { .. } => None,
             })
             .collect()
@@ -156,9 +164,9 @@ pub(super) fn shape(script: &Script, index: usize) -> Vec<(&'static str, String)
         sent.messages
             .iter()
             .map(|message| match message {
-                Message::User(text) | Message::UserImages { text, .. } => ("user", text.clone()),
+                Message::User { parts } => ("user", joined_text(parts)),
                 Message::Assistant { text, .. } => ("assistant", text.clone()),
-                Message::ToolResult { output, .. } => ("tool", output.clone()),
+                Message::ToolResult { parts, .. } => ("tool", joined_text(parts)),
             })
             .collect()
     })

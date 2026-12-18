@@ -10,7 +10,7 @@ use crate::ResultOutcome;
 use af_core::test_util::trace::Capture;
 use af_wire::tool_trace::ToolCallStatus;
 use afr_tools::catalog::UPDATE_PLAN;
-use guffbolt::{ErrorCode, Message};
+use guffbolt::{ErrorCode, Message, Part};
 use tokio_util::sync::CancellationToken;
 
 use super::finish::DETAIL_STOPPED;
@@ -27,7 +27,11 @@ const RETRIED: &str = "I will ask again with shorter arguments";
 fn answered(script: &Script) -> String {
     let sent = script.sent();
     match sent.get(1).and_then(|turn| turn.messages.get(2)) {
-        Some(Message::ToolResult { output, .. }) => output.clone(),
+        Some(Message::ToolResult { parts, .. }) => parts
+            .iter()
+            .find_map(Part::as_text)
+            .unwrap_or_default()
+            .to_owned(),
         other => panic!("the cut call is answered before the next turn: {other:?}"),
     }
 }

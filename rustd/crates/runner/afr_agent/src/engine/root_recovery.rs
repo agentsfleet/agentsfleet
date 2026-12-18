@@ -5,7 +5,7 @@ use afr_memory::MemoryRecovery;
 use garde::Validate;
 use guffbolt::DriveState;
 use guffbolt::agents::{Census, Status};
-use guffbolt::{Message, Replay};
+use guffbolt::{Message, Part, Replay};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -102,10 +102,12 @@ impl RootRecovery {
 /// that held one is dropped, since its signature cannot survive the edit.
 fn scrubbed(message: &mut Message, scrub: &af_secrets::Scrub, changed: bool) -> Result<()> {
     match message {
-        Message::User(text)
-        | Message::UserImages { text, .. }
-        | Message::ToolResult { output: text, .. } => {
-            *text = scrub.text(text).into_owned();
+        Message::User { parts } | Message::ToolResult { parts, .. } => {
+            for part in parts {
+                if let Part::Text(text) = part {
+                    *text = scrub.text(text).into_owned();
+                }
+            }
         }
         Message::Assistant {
             text,

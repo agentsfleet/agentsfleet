@@ -82,3 +82,14 @@ test.each(["https://gateway.example.com/@team/v1", "HTTPS://gateway.example.com/
   expect(catalogueDiff(rows, customized).changed).toEqual([]);
   expect(catalogueDiff(rows.map((row) => ({ ...row, display_name: "Renamed" })), customized).changed).toEqual([KEY]);
 });
+
+test("desiredRows preserves inference.inputs and strips top-level inputs_source_url", () => {
+  const entry = modelFixture({
+    inference: { ...modelFixture().inference, inputs: ["text"] },
+    inputs_source_url: "https://fireworks.ai/models/fireworks/glm-5p3-flash",
+  });
+  const rows = desiredRows(parseCatalogue(catalogueFixture([entry])));
+  expect(rows).toHaveLength(1);
+  expect(rows[0]?.inference?.inputs).toEqual(["text"]);
+  expect("inputs_source_url" in (rows[0] ?? {})).toBe(false);
+});

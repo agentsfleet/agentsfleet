@@ -7,7 +7,7 @@ use serde::Deserialize;
 
 use crate::wire::Api;
 use crate::wire::{Connected, Route, transport::Reqwest};
-use crate::{Error, Result, error::ErrorKind};
+use crate::{Error, Inputs, Result, error::ErrorKind};
 
 /// One model's catalogue row: the numbers its turns are bounded by.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -19,8 +19,8 @@ pub struct Spec {
     pub context_tokens: u32,
     /// The most one turn may write, in tokens.
     pub max_output_tokens: u32,
-    /// Whether the model reads an image a call's result carries.
-    pub images: bool,
+    /// The input kinds the model reads.
+    pub inputs: Inputs,
 }
 
 #[derive(Debug)]
@@ -248,7 +248,7 @@ impl Provider {
             .map_or_else(Reqwest::new, Ok)
             .map_err(Error::client)
             .map(|transport| {
-                Connected::new(route, &spec.id, key, transport).with_images(spec.images)
+                Connected::new(route, &spec.id, key, transport).with_inputs(spec.inputs)
             })
     }
 }
@@ -257,7 +257,7 @@ impl Provider {
 #[test]
 fn catalogue_reads_share_the_same_parsed_rows() {
     let catalog = Catalog::new(
-        r#"[{"id":"sample","context_tokens":128,"max_output_tokens":32,"images":false}]"#,
+        r#"[{"id":"sample","context_tokens":128,"max_output_tokens":32,"inputs":["text"]}]"#,
     );
     let first = catalog.rows("pool");
     let second = catalog.rows("pool");

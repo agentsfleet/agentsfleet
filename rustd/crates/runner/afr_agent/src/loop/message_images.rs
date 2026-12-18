@@ -6,11 +6,21 @@ use af_wire::{
     turn::{MessageImage, TurnKind, images_of},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use guffbolt::{Image, ImageKind, tools::files::image::message_image};
+use guffbolt::{
+    Kind, Media, MediaType, Message, Part,
+    tools::files::image::{message_image, sniffed},
+};
 
 use crate::error::{Error, ErrorKind, Result};
 
-pub(super) fn current(run: &RunPayload<'_>, image_input: bool) -> Result<Vec<Image>> {
+pub(super) fn user_message(text: String, media: Vec<Media>) -> Message {
+    let mut parts = Vec::with_capacity(1 + media.len());
+    parts.push(Part::text(text));
+    parts.extend(media.into_iter().map(Part::media));
+    Message::user_parts(parts)
+}
+
+pub(super) fn current(run: &RunPayload<'_>, image_input: bool) -> Result<Vec<Media>> {
     if run.event.event_type != TurnKind::Chat {
         return Ok(Vec::new());
     }
@@ -21,14 +31,19 @@ pub(super) fn current(run: &RunPayload<'_>, image_input: bool) -> Result<Vec<Ima
     decode(&images)
 }
 
-pub(super) fn decode(images: &[MessageImage]) -> Result<Vec<Image>> {
+pub(super) fn decode(images: &[MessageImage]) -> Result<Vec<Media>> {
     let invalid = || Error::from(ErrorKind::MessageImage(error_code::MESSAGE_IMAGE_INVALID));
     images
         .iter()
         .map(|image| {
-            let kind = ImageKind::from_media_type(&image.media_type).ok_or_else(invalid)?;
+            let kind = MediaType::from_media_type(&image.media_type)
+                .filter(|media_type| media_type.kind() == Kind::Image)
+                .ok_or_else(invalid)?;
             let bytes = STANDARD.decode(&image.data).map_err(|_encoded| invalid())?;
-            message_image(kind, bytes.into()).map_err(|_refused| invalid())
+            if sniffed(&bytes) != Some(kind) {
+                return Err(invalid());
+            }
+            message_image(bytes.into()).map_err(|_refused| invalid())
         })
         .collect()
 }

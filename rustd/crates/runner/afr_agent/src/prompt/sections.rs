@@ -59,6 +59,11 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, image_input: bo
         block.push_str("\nThe working directory is ");
         block.push_str(af_guest_wire::WORKSPACE_ROOT);
         block.push_str(". Shell commands run through sh -c.");
+        block.push_str(
+            "\nAttached files are placed under .agentsfleet/uploads/. \
+             Convert PDFs with `pdftotext` or render pages with `pdftoppm`, \
+             and convert Office documents (.docx, .xlsx, .pptx) with `pandoc`.",
+        );
     }
     if !image_input {
         block.push_str("\nThis model cannot read images.");

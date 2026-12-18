@@ -38,6 +38,7 @@ fn configured(api: InferenceApi) -> RunPayload<'static> {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: 1234,
+        inputs: af_wire::inference::default_inputs(),
     });
     run
 }
@@ -99,5 +100,33 @@ fn should_reject_unknown_dialects_and_output_limits_above_context() {
     assert_eq!(
         connector.connect(&run).unwrap_err().code(),
         af_core::error_code::AGENTSFLEET_INVALID_CONFIG
+    );
+}
+
+#[test]
+fn connected_model_reflects_policy_inputs_intersected_with_wire() {
+    use af_wire::inference::InputKind;
+    use guffbolt_ai::{Inputs, Kind};
+
+    let connector = Connector::new().unwrap();
+    let mut text_only = configured(InferenceApi::Chat);
+    text_only.policy.inference.as_mut().unwrap().inputs = vec![InputKind::Text];
+    assert_eq!(
+        connector.connect(&text_only).unwrap().inputs(),
+        Inputs::TEXT
+    );
+
+    let mut messages = configured(InferenceApi::Messages);
+    messages.policy.inference.as_mut().unwrap().inputs = vec![
+        InputKind::Text,
+        InputKind::Image,
+        InputKind::Pdf,
+        InputKind::Audio,
+    ];
+    let connected = connector.connect(&messages).unwrap();
+    assert_eq!(
+        connected.inputs(),
+        Inputs::TEXT_AND_IMAGE.with(Kind::Pdf),
+        "Messages drops unsupported audio from effective inputs"
     );
 }

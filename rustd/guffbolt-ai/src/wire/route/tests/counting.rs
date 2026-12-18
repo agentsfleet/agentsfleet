@@ -1,7 +1,7 @@
 //! Every route estimates its own encoded wire from its length, and sends nothing to do so.
 use super::*;
 use crate::wire::stream::{StreamTurn, TurnControl};
-use crate::wire::transport::{HttpTransport, Send, Sent};
+use crate::wire::transport::{HttpTransport, Sender, Sent};
 use futures_util::{StreamExt as _, stream};
 use rig_core::{
     completion::{ToolAnnotations, ToolDefinition},
@@ -27,7 +27,7 @@ struct Physical {
     requests: Mutex<Vec<Request<Bytes>>>,
 }
 
-impl Send for Physical {
+impl Sender for Physical {
     fn send(&self, request: Request<Bytes>) -> Sent {
         self.requests.lock().unwrap().push(request);
         Box::pin(async { Ok(Response::new(stream::pending().boxed())) })

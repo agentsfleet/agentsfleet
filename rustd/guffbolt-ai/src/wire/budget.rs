@@ -25,7 +25,7 @@ pub const fn input_tokens(text: &str) -> usize {
 /// # Errors
 /// A call names no tool, or a result answers no call before it.
 pub fn estimate(request: Request<'_>) -> Result<u64> {
-    let body = super::request::request(super::Api::Chat, &request)?;
+    let body = super::request::canonical(&request)?;
     let text = serde_json::to_string(&body).map_err(crate::Error::unreadable)?;
     Ok(widen(input_tokens(&text)))
 }
@@ -82,8 +82,8 @@ impl Route {
 fn the_canonical_estimate_includes_the_prompt_and_history() -> Result<()> {
     use crate::Message;
 
-    let short = [Message::User("hello".into())];
-    let long = [Message::User("hello world ".repeat(200))];
+    let short = [Message::user("hello")];
+    let long = [Message::user("hello world ".repeat(200))];
     let request = |messages| Request {
         model: "sample-model",
         instructions: "Answer briefly.",

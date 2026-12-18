@@ -28,6 +28,7 @@ fn provider(fake: &Fake, wire: Wire, budget: u32) -> Box<Provider> {
         base_url: format!("{}/v1", fake.base),
         dialect: None,
         max_output_tokens: CONTEXT,
+        inputs: af_wire::inference::default_inputs(),
     });
     // The run wire carries the saved physical limit separately from its operating budget.
     let mut document = serde_json::to_value(&run).unwrap();
@@ -56,11 +57,11 @@ async fn output_shares_the_saved_window_with_the_first_and_growing_prompts() {
     for wire in Wire::ALL {
         let mut fake = Fake::serve(vec![wire.answer("one"), wire.answer("two")]).await;
         let provider = provider(&fake, wire, CONTEXT);
-        let mut messages = vec![Message::User("hello".into())];
+        let mut messages = vec![Message::user("hello")];
         for _ in 0..2 {
             let chunks: Vec<_> = provider.stream(request(&messages)).collect().await;
             assert!(chunks.iter().all(Result::is_ok), "{wire:?}: {chunks:?}");
-            messages.push(Message::User("more context ".repeat(100)));
+            messages.push(Message::user("more context ".repeat(100)));
         }
         let seen = fake.seen();
         assert_eq!(seen.len(), 2);
@@ -82,7 +83,7 @@ async fn a_prompt_that_exhausts_context_never_reaches_the_provider() {
         let mut fake = Fake::serve(vec![wire.answer("unused")]).await;
         let provider = provider(&fake, wire, CONTEXT);
         // One estimated token per "x ", so the prompt alone fills the window.
-        let messages = [Message::User("x ".repeat(CONTEXT as usize))];
+        let messages = [Message::user("x ".repeat(CONTEXT as usize))];
         let chunks: Vec<_> = provider.stream(request(&messages)).collect().await;
         let [Err(failure)] = chunks.as_slice() else {
             panic!("{wire:?}: {chunks:?}")
@@ -124,7 +125,7 @@ async fn assert_operating_budget(budget: u32) {
     for wire in Wire::ALL {
         let mut fake = Fake::serve(vec![wire.answer("bounded")]).await;
         let provider = provider(&fake, wire, budget);
-        let messages = [Message::User("hello".into())];
+        let messages = [Message::user("hello")];
         let chunks: Vec<_> = provider.stream(request(&messages)).collect().await;
         assert!(chunks.iter().all(Result::is_ok), "{wire:?}: {chunks:?}");
         let seen = fake.seen();

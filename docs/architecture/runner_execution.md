@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-18
 executable: false
 ---
 
@@ -426,13 +426,13 @@ A turn that moves to another runner also relies on a [checkpoint](checkpoints.md
 
 ### Toolbox
 
-If a test passes locally but reports a missing command in the sandbox, check the [toolbox manifest](../../scripts/toolbox/manifest.txt). The Debian image includes Git, Python 3, ripgrep, jq, curl, uv, Bun and Chromium Headless Shell. Each package uses the latest version in its pinned Debian snapshot.
+If a test passes locally but reports a missing command in the sandbox, check the [toolbox manifest](../../scripts/toolbox/manifest.txt). The Debian image includes Git, Python 3, ripgrep, jq, curl, poppler-utils, uv, Bun, pandoc, and Chromium Headless Shell. Each package uses the latest version in its pinned Debian snapshot.
 
 Bun provides `bun`, `bunx` and `node`. The `node` command runs scripts and supports `node -p process.version` but cannot answer `node --version`. The toolbox omits Node.js, system package managers, Perl, Go and C compilers.
 
 `make toolbox-image` uses mmdebstrap and the manifest's Debian snapshots to build the toolbox. It produces an Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds from the same release record must match byte for byte. The amd64 build rejects images above 425,000,000 bytes, the Chromium toolbox limit Indy approved on Nov 30, 2026. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
+Two builds from the same release record must match byte for byte. The amd64 build rejects images above 500,000,000 bytes, the limit Indy approved on Dec 18, 2026. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
 
 The Continuous Integration (CI) host scans the image with Syft and Grype. Any fixable Critical finding blocks signing. Cosign signs the release manifest, and the runner verifies that signature offline.
 

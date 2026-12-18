@@ -13,13 +13,14 @@ use futures_util::{StreamExt as _, stream};
 use super::Connected;
 use crate::wire::observe::FailureCause;
 use crate::wire::recorder::{Recorder, Seen, Unwritten};
-use crate::wire::transport::{Body, Send, SendError, Sent};
+use crate::wire::transport::{Body, SendError, Sender, Sent};
 use crate::wire::{Api, Retry, Route};
-use crate::{Chunk, Message, Model as _, Request};
+use crate::{Chunk, Inputs, Kind, Message, Model as _, Request};
 
 #[cfg(feature = "reqwest")]
 mod bounds;
 mod events;
+mod inputs;
 mod model_id;
 
 const CONTEXT_TOKENS: u32 = 1024;
@@ -44,17 +45,21 @@ enum Generation {
 /// A Responses provider, recording each path sent.
 struct Physical {
     paths: Mutex<Vec<String>>,
-    /// The `model` each request's body named.
     models: Mutex<Vec<String>>,
+    bodies: Mutex<Vec<String>>,
     generation: Generation,
 }
 
-impl Send for Physical {
+impl Sender for Physical {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
         self.paths
             .lock()
             .unwrap()
             .push(request.uri().path().to_owned());
+        self.bodies
+            .lock()
+            .unwrap()
+            .push(String::from_utf8_lossy(request.body()).into_owned());
         let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
         self.models.lock().unwrap().push(
             body.get("model")
@@ -105,6 +110,7 @@ fn turns_with_stream(generation: Generation) -> (Connected, Arc<Physical>, Arc<R
     let physical = Arc::new(Physical {
         paths: Mutex::default(),
         models: Mutex::default(),
+        bodies: Mutex::default(),
         generation,
     });
     let recorder = Recorder::new();
@@ -131,7 +137,7 @@ async fn configured_opening_budget_stops_truncated_unpaid_generations() {
     for openings in [1, 2] {
         let (turns, physical, recorder) = turns_with_stream(Generation::Truncated);
         let turns = turns.with_retry(Retry::DEFAULT.with_openings(openings));
-        let messages = [Message::User("probe".into())];
+        let messages = [Message::user("probe")];
         let mut request = request(&messages);
         request.single_attempt = false;
         let chunks: Vec<_> = turns.stream(request).collect().await;
@@ -152,7 +158,7 @@ async fn configured_opening_budget_stops_truncated_unpaid_generations() {
 async fn each_turn_is_estimated_locally_and_calibrated_against_reported_usage() {
     let (turns, physical, recorder) = turns();
     for text in ["private first source ", "private second source "] {
-        let messages = [Message::User(text.repeat(SOURCE_REPEATS))];
+        let messages = [Message::user(text.repeat(SOURCE_REPEATS))];
         let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
         assert!(chunks.iter().all(Result::is_ok));
         assert!(
@@ -185,7 +191,7 @@ async fn each_turn_is_estimated_locally_and_calibrated_against_reported_usage() 
 async fn an_observer_that_writes_nothing_leaves_each_turn_as_it_was() {
     let (counted, physical, _recorder) = turns();
     let counted = counted.with_observer(Arc::new(Unwritten));
-    let messages = [Message::User("private source ".repeat(SOURCE_REPEATS))];
+    let messages = [Message::user("private source ".repeat(SOURCE_REPEATS))];
     let chunks: Vec<_> = counted.stream(request(&messages)).collect().await;
     assert!(chunks.iter().all(Result::is_ok));
     assert!(chunks.iter().any(|chunk| matches!(
@@ -198,7 +204,7 @@ async fn an_observer_that_writes_nothing_leaves_each_turn_as_it_was() {
     let cut = cut
         .with_observer(Arc::new(Unwritten))
         .with_retry(Retry::DEFAULT.with_openings(2));
-    let messages = [Message::User("probe".into())];
+    let messages = [Message::user("probe")];
     let mut asked = request(&messages);
     asked.single_attempt = false;
     let chunks: Vec<_> = cut.stream(asked).collect().await;
@@ -212,7 +218,7 @@ async fn an_observer_that_writes_nothing_leaves_each_turn_as_it_was() {
 #[tokio::test]
 async fn input_past_the_window_never_opens_a_paid_attempt() {
     let (turns, physical, _recorder) = turns();
-    let messages = [Message::User("private source ".repeat(PAST_THE_WINDOW))];
+    let messages = [Message::user("private source ".repeat(PAST_THE_WINDOW))];
     let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
     assert_eq!(chunks.len(), 1);
     assert!(
@@ -235,14 +241,14 @@ fn a_connected_model_prints_its_api_and_model_and_never_its_key() {
     assert!(rendered.contains("Responses"), "{rendered}");
     assert!(rendered.contains(MODEL), "{rendered}");
     assert!(!rendered.contains(KEY), "{rendered}");
-    assert!(turns.accepts_images());
+    assert!(turns.inputs().contains(Kind::Image));
     assert_eq!(turns.route().host(), "api.openai.com");
 }
 
 #[test]
 fn a_measure_counts_the_routes_own_wire() {
     let (turns, physical, _recorder) = turns();
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
 
     let measured = turns.measure(request(&messages)).unwrap();
 
@@ -283,7 +289,7 @@ struct Guarded {
     sends: std::sync::atomic::AtomicUsize,
 }
 
-impl Send for Guarded {
+impl Sender for Guarded {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async {
@@ -304,7 +310,7 @@ async fn a_send_the_guard_refused_is_not_retried() {
     let connected =
         Connected::new(route, MODEL, KEY, Arc::clone(&guard))
             .with_observer(Arc::<Recorder>::clone(&recorder));
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
     let mut asked = request(&messages);
     asked.single_attempt = false;
 

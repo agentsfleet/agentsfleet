@@ -6,7 +6,7 @@ use std::future::ready;
 
 use serde_json::{Value, json};
 
-use guffbolt_ai::{Image, ImageKind, ToolSpec};
+use guffbolt_ai::{Media, MediaType, ToolSpec};
 
 use super::{Describe, ErrorCode, Tool, ToolFuture, ToolOutput, Tools};
 
@@ -143,15 +143,12 @@ fn every_code_the_harness_answers_is_spelled_as_the_model_reads_it() {
 }
 
 #[test]
-fn an_image_rides_the_output_it_was_attached_to() {
-    let image = Image {
-        kind: ImageKind::Webp,
-        data: b"RIFF".as_slice().into(),
-    };
+fn a_media_part_rides_the_output_it_was_attached_to() {
+    let media = Media::new(MediaType::Webp, b"RIFF".as_slice().into());
 
-    let output = ToolOutput::succeeded("attached").with_image(image.clone());
+    let output = ToolOutput::succeeded("attached").with_media(media.clone());
 
-    assert_eq!(output.image, Some(image));
+    assert_eq!(output.media, [media]);
 }
 
 #[test]

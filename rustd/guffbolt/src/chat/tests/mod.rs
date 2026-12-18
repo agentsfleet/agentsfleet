@@ -15,7 +15,9 @@ use super::{Chat, ChatFailure};
 use crate::conversation::Conversation;
 use crate::step::Ending;
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput, Tools};
-use guffbolt_ai::{Call, Chunk, End, Message, Model, Replay, Request, TextKind, ToolSpec};
+use guffbolt_ai::{
+    Call, Chunk, End, Inputs, Kind, Message, Model, Part, Replay, Request, TextKind, ToolSpec,
+};
 
 mod text;
 
@@ -78,8 +80,8 @@ impl Model for Script {
         stream::iter(step.unwrap_or_else(|| vec![Err(Down)])).boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        true
+    fn inputs(&self) -> Inputs {
+        Inputs::TEXT_AND_IMAGE
     }
 }
 
@@ -179,7 +181,7 @@ async fn a_chat_answers_one_prompt() {
     assert_eq!(answered(&ending), Some("toml"));
     assert_eq!(
         chat.transcript().messages(),
-        [Message::User(QUESTION.to_owned()), said("toml")],
+        [Message::user(QUESTION), said("toml")],
         "the transcript holds the prompt and the answer"
     );
     assert_eq!(*lock(&sent), [(INSTRUCTIONS.to_owned(), Vec::new())]);
@@ -198,9 +200,9 @@ async fn a_chat_runs_a_tool_and_answers_with_its_output() {
     assert_eq!(answered(&ending), Some("Noted: toml"));
     assert_eq!(ran.load(Ordering::SeqCst), 1, "the tool ran once");
     let messages = chat.transcript().messages();
-    let result = messages.iter().position(
-        |message| matches!(message, Message::ToolResult { output, .. } if output == "Noted: toml"),
-    );
+    let result = messages.iter().position(|message| {
+        matches!(message, Message::ToolResult { parts, .. } if *parts == [Part::text("Noted: toml")])
+    });
     assert_eq!(
         result.map(|at| at + 2),
         Some(messages.len()),
@@ -261,9 +263,9 @@ async fn a_second_prompt_follows_the_first_answer_and_answers_alone() {
     assert_eq!(
         chat.transcript().messages(),
         [
-            Message::User(QUESTION.to_owned()),
+            Message::user(QUESTION),
             said("toml"),
-            Message::User("And JSON?".to_owned()),
+            Message::user("And JSON?"),
             said("serde"),
         ]
     );
@@ -287,8 +289,8 @@ async fn a_question_waits_and_the_next_prompt_answers_it() {
     assert_eq!(answered(&second), Some("toml it is"));
     assert_eq!(ran.load(Ordering::SeqCst), 1);
     let answer = chat.transcript().messages().iter().any(|message| {
-        matches!(message, Message::ToolResult { call_id, output, .. }
-            if call_id == "call-1" && output == "TOML")
+        matches!(message, Message::ToolResult { call_id, parts }
+            if call_id == "call-1" && *parts == [Part::text("TOML")])
     });
     assert!(answer, "the prompt is the asking call's result");
 }
@@ -308,7 +310,7 @@ async fn a_stopped_chat_ends_stopped_before_its_model_answers() {
 fn the_chat_model_measures_and_reads_images_as_its_own() {
     let chat = Chat::new(Script::default(), INSTRUCTIONS);
     let model = chat.model();
-    let messages = [Message::User(QUESTION.to_owned())];
+    let messages = [Message::user(QUESTION)];
     let request = |messages| Request {
         model: "",
         instructions: INSTRUCTIONS,
@@ -323,7 +325,7 @@ fn the_chat_model_measures_and_reads_images_as_its_own() {
         model.measure(request(&[])),
         Err(ChatFailure::Model(Down))
     ));
-    assert!(model.accepts_images());
+    assert!(model.inputs().contains(Kind::Image));
 }
 
 #[test]

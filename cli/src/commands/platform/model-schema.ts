@@ -10,9 +10,12 @@ const metadata = Schema.Struct({
   display_name: text.check(Schema.isMaxLength(128)), context_cap_tokens: integer.check(Schema.isGreaterThan(0)),
   context_source_url: text.check(Schema.isMaxLength(2048)), context_verified_at: instant, advanced: Schema.Boolean,
 });
+const inputKind = Schema.Literals(["text", "image", "pdf", "audio", "video"]);
+const inputs = Schema.Array(inputKind).check(Schema.isMinLength(1), Schema.isMaxLength(5), Schema.makeFilter(validInputs));
 const inference = Schema.Struct({
   api: Schema.Literals(["chat", "responses", "messages", "gemini", "ollama"]), base_url: text,
   dialect: Schema.optionalKey(text), max_output_tokens: integer.check(Schema.isGreaterThan(0)),
+  inputs: Schema.optionalKey(inputs),
 });
 const price = Schema.Struct({
   effective_from: instant, effective_until: Schema.optionalKey(Schema.NullOr(instant)), prompt_tokens_above: integer,
@@ -43,4 +46,8 @@ function validSchedule(rows: ReadonlyArray<typeof price.Type>): boolean {
       && (end === null || instantNanos(previous.effective_from) < end)
       && (!previous.effective_until || start < instantNanos(previous.effective_until)));
   });
+}
+
+function validInputs(kinds: ReadonlyArray<typeof inputKind.Type>): boolean {
+  return kinds.includes("text") && new Set(kinds).size === kinds.length;
 }

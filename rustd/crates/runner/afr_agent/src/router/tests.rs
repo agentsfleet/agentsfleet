@@ -14,8 +14,7 @@ use afr_tools::catalog::{FILE_READ, UPDATE_PLAN};
 use afr_tools::stub::{STUB_PATH, Stub};
 use afr_tools::{Catalog, CatalogTool, Entry, Run, Runtime, Selection, ToolContext, ToolErrorCode};
 use bytes::Bytes;
-use guffbolt::Message;
-use guffbolt::{CallRef, Describe, Tool, ToolFuture, ToolSpec};
+use guffbolt::{CallRef, Describe, Message, Part, Tool, ToolFuture, ToolSpec};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -156,8 +155,10 @@ async fn names_not_offered_are_refused_as_tool_errors() {
         .messages
         .iter()
         .filter_map(|message| match message {
-            Message::ToolResult { output, .. } => Some(output.clone()),
-            Message::User(_) | Message::UserImages { .. } | Message::Assistant { .. } => None,
+            Message::ToolResult { parts, .. } => {
+                parts.iter().find_map(Part::as_text).map(str::to_owned)
+            }
+            Message::User { .. } | Message::Assistant { .. } => None,
         })
         .collect();
     assert_eq!(results.len(), names.len(), "every call answered");

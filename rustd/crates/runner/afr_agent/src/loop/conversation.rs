@@ -25,7 +25,7 @@ impl Harness<'_, '_> {
             .resume(&mut self.transcript, answer.clone())
             .is_none()
         {
-            self.transcript.push(guffbolt::Message::User(answer));
+            self.transcript.push(guffbolt::Message::user(answer));
         }
     }
 

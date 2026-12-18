@@ -158,12 +158,12 @@ async fn should_name_a_reply_past_the_cap_the_fleets_error_and_never_reopen_it()
     use bytes::Bytes;
     use futures_util::StreamExt as _;
     use guffbolt::Model as _;
-    use guffbolt_ai::wire::transport::{Send, Sent};
+    use guffbolt_ai::wire::transport::{Sender, Sent};
     use guffbolt_ai::wire::{Api, Connected, Route};
     /// The bound a turn here is held to.
     const BOUND: usize = 16;
     struct Oversized;
-    impl Send for Oversized {
+    impl Sender for Oversized {
         fn send(&self, _: http::Request<Bytes>) -> Sent {
             let body = futures_util::stream::iter([Ok(Bytes::from(vec![b':'; BOUND + 1]))]);
             let response = http::Response::builder()
@@ -175,7 +175,7 @@ async fn should_name_a_reply_past_the_cap_the_fleets_error_and_never_reopen_it()
     }
     let route = Route::new(Api::Chat, "https://model.example/v1", None, 37, 128_000).unwrap();
     let connected = Connected::new(route, "m", "k", Oversized).with_reply_bound(BOUND);
-    let messages = [guffbolt::Message::User("hello".into())];
+    let messages = [guffbolt::Message::user("hello")];
     let request = guffbolt::Request {
         model: "m",
         instructions: "",
