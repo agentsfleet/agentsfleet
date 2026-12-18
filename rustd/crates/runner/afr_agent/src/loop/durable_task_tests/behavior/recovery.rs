@@ -208,7 +208,7 @@ async fn skipped_input_sequence_or_wrong_acknowledgement_blocks_actions_and_judg
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
         assert!(script.sent().is_empty());
-        assert!(judged(&native).is_empty());
+        assert_eq!(judged(&native), Vec::<serde_json::Value>::new());
     }
     Ok(())
 }
@@ -272,7 +272,7 @@ async fn unknown_or_mismatched_effect_receipt_blocks_actions_and_completion() ->
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
         assert!(script.sent().is_empty());
-        assert!(judged(&native).is_empty());
+        assert_eq!(judged(&native), Vec::<serde_json::Value>::new());
         assert_eq!(
             *native.reads.lock().expect("fixture mutex is unpoisoned"),
             vec![ITEM.to_owned()]

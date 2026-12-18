@@ -196,7 +196,7 @@ fn inference_validation_names_the_field_in_create_and_patch() {
     }
 }
 
-fn body_with_inputs(inputs: serde_json::Value) -> serde_json::Value {
+fn body_with_inputs(inputs: &serde_json::Value) -> serde_json::Value {
     let mut body = valid();
     let inf = serde_json::json!({"api":"chat","base_url":"https://models.example/v1","max_output_tokens":4096,"inputs":inputs});
     body.as_object_mut()
@@ -211,7 +211,7 @@ fn inputs_refuse_an_unknown_kind_a_repeat_and_a_list_without_text() {
         serde_json::json!(["text"]),
         serde_json::json!(["text", "image", "pdf", "audio", "video"]),
     ] {
-        let body = body_with_inputs(accepted);
+        let body = body_with_inputs(&accepted);
         assert_eq!(create(&body), Ok(()));
         assert_eq!(patch(&body), Ok(()));
     }
@@ -227,7 +227,7 @@ fn inputs_refuse_an_unknown_kind_a_repeat_and_a_list_without_text() {
         (serde_json::json!(["image"]), DETAIL_INFERENCE_INPUTS_TEXT),
         (serde_json::json!([]), DETAIL_INFERENCE_INPUTS_TEXT),
     ] {
-        let body = body_with_inputs(inputs);
+        let body = body_with_inputs(&inputs);
         let err = create(&body).expect_err("invalid inputs refuse create");
         assert_eq!(err, expected);
         assert_eq!(
