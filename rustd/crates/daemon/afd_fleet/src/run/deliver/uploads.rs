@@ -134,14 +134,8 @@ async fn load_fleet_uploads(
 
 fn log_lookup_failure(fleet_id: &Uuid7, failure: &crate::Error) {
     let Logged { error_code, reason } = failure.logged();
-    let fleet = fleet_id.as_str();
-    tracing::warn!(
-        event = EVENT_UPLOAD_LOOKUP_FAILED,
-        error_code,
-        fleet_id = fleet,
-        reason,
-        "run issues without upload metadata; upload lookup failed"
-    );
+    let (event, fleet_id) = (EVENT_UPLOAD_LOOKUP_FAILED, fleet_id.as_str());
+    tracing::warn!(event, error_code, fleet_id, reason); // log-id-allowed: operator upload audit event
 }
 
 async fn sign_uploads(
@@ -191,16 +185,12 @@ async fn sign_uploads(
 
 fn log_sign_failure(fleet_id: &Uuid7, upload_id: Option<&Uuid7>, failure: &crate::Error) {
     let Logged { error_code, reason } = failure.logged();
-    let fleet = fleet_id.as_str();
-    let upload = upload_id.map(Uuid7::as_str);
-    tracing::warn!(
-        event = EVENT_UPLOAD_SIGN_FAILED,
-        error_code,
-        fleet_id = fleet,
-        upload_id = upload,
-        reason,
-        "upload link signing failed; omitting url so run continues"
+    let (event, fleet_id, upload_id) = (
+        EVENT_UPLOAD_SIGN_FAILED,
+        fleet_id.as_str(),
+        upload_id.map(Uuid7::as_str),
     );
+    tracing::warn!(event, error_code, fleet_id, upload_id, reason); // log-id-allowed: operator upload audit event
 }
 
 fn hydrate_turns(

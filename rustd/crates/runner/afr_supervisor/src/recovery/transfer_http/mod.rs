@@ -238,19 +238,17 @@ async fn upload_bounds_and_malformed_signed_headers_fail_before_any_socket() -> 
 #[tokio::test]
 async fn upload_downloads_enforce_https_exact_length_and_ceiling() -> Result<()> {
     let transfers = Transfers::new()?;
-    refused(
-        transfers
-            .download_upload(
-                "https://upload.invalid/big",
-                af_guest_wire::uploads::MAX_UPLOAD_BYTES + 1,
-            )
-            .await,
-    )?;
-    refused(
-        transfers
-            .download_upload("http://upload.invalid/plain", 4)
-            .await,
-    )?;
+    let big = transfers
+        .download_upload(
+            "https://upload.invalid/big",
+            af_guest_wire::uploads::MAX_UPLOAD_BYTES + 1,
+        )
+        .await;
+    refused(big)?;
+    let plain = transfers
+        .download_upload("http://upload.invalid/plain", 4)
+        .await;
+    refused(plain)?;
 
     let ok_server = Server::start(StatusCode::OK, CONTENT.to_vec(), false).await?;
     let got = ok_server

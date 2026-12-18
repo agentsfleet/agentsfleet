@@ -174,11 +174,8 @@ impl Uploads {
             Ok(None) => {
                 let existing = resolve_replay(&mut tx, input, &scope, &digest).await;
                 if let Err(rollback_err) = tx.rollback().await {
-                    tracing::warn!(
-                        event = "upload_replay_rollback_failed",
-                        reason = %rollback_err,
-                        "failed to roll back upload replay read transaction"
-                    );
+                    let event = "upload_replay_rollback_failed";
+                    tracing::warn!(event, reason = %rollback_err);
                 }
                 existing
             }
