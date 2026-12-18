@@ -227,12 +227,6 @@ test("selected Secrets stays unfilled and is identified as the current page", as
   await nav.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
 });
 
-async function requireBox(target: {boundingBox(): Promise<{x: number; width: number} | null>}) {
-  const box = await target.boundingBox();
-  if (!box) throw new Error("Expected visible rail bounds.");
-  return box;
-}
-
 test("the fleet disclosure retains loaded pages when collapsed and reopened", async ({page, chatProbe}, info) => {
   const mobile = info.project.name === "mobile-chromium";
   await page.setViewportSize(mobile ? {width: 390, height: 844} : {width: 1480, height: 1000});
@@ -325,3 +319,9 @@ test("context compaction uses one quiet progress line without a second thinking 
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(label).toHaveCSS("animation-name", "none");
 });
+
+async function requireBox(target: {boundingBox(): Promise<{x: number; width: number} | null>}) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("Expected visible rail bounds.");
+  return box;
+}

@@ -256,3 +256,35 @@ async fn stream_errors_during_header_or_part_read_are_refused() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn pending_and_empty_chunks_pass_through_one_chunk_per_poll() {
+    let mut yielded_pending = false;
+    let mut chunks = vec![
+        Bytes::new(),
+        Bytes::from_static(b"--B\r\nContent-Disposition: form-data; name=\"request\"\r\n\r\n{\"ok\":1}\r\n--B--\r\n"),
+    ]
+    .into_iter();
+    let body_stream = stream::poll_fn(move |cx| {
+        if !yielded_pending {
+            yielded_pending = true;
+            cx.waker().wake_by_ref();
+            return std::task::Poll::Pending;
+        }
+        std::task::Poll::Ready(chunks.next().map(Ok::<Bytes, std::io::Error>))
+    });
+    let req = Request::builder()
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=B")
+        .body(Body::from_stream(body_stream))
+        .expect("req");
+    let (parsed, mut parts) = open_multipart(req, |raw| Ok(raw.to_vec()))
+        .await
+        .expect("open");
+    assert_eq!(parsed, br#"{"ok":1}"#);
+    assert!(
+        next_file_part(&mut parts, || Ok(()))
+            .await
+            .expect("eof")
+            .is_none()
+    );
+}

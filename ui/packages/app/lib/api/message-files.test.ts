@@ -23,8 +23,11 @@ describe("file attachments", () => {
       expect(sameFiles([first, second], [second, first])).toBe(false);
       const body = buildMultipartRequest({message: ""}, [first, second]);
       expect([...body.keys()]).toEqual(["request", "file", "file"]);
-      expect((body.get("request") as File).type).toBe("application/json");
-      expect(await (body.getAll("file")[1] as File).text()).toBe("bytes");
+      const requestPart = body.get("request");
+      const secondPart = body.getAll("file")[1];
+      if (!(requestPart instanceof File) || !(secondPart instanceof File)) throw new Error("Expected multipart File parts");
+      expect(requestPart.type).toBe("application/json");
+      expect(await secondPart.text()).toBe("bytes");
       await adapter.remove();
       expect(network).not.toHaveBeenCalled();
     } finally {network.mockRestore();}

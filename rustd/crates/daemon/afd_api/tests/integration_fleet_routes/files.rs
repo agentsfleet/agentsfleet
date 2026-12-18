@@ -240,11 +240,12 @@ async fn multipart_fleet_creation_handles_zero_files_and_unconfigured_storage() 
     let empty = json!({"message":"","operation_id":mint()}).to_string();
     let empty_mp =
         build_multipart(&[("request", None, Some("application/json"), empty.as_bytes())]);
+    let empty_res =
+        Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, empty_mp).await;
+    assert_eq!(empty_res.status(), StatusCode::BAD_REQUEST);
     assert_eq!(
-        Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, empty_mp)
-            .await
-            .status(),
-        StatusCode::BAD_REQUEST
+        json_body(empty_res).await["error_code"],
+        error_code::INVALID_REQUEST.as_str()
     );
     let text = json!({"message":"hi","operation_id":mint(),"model_ref":f.model}).to_string();
     let text_mp = build_multipart(&[("request", None, Some("application/json"), text.as_bytes())]);
@@ -260,11 +261,12 @@ async fn multipart_fleet_creation_handles_zero_files_and_unconfigured_storage() 
         ("request", None, Some("application/json"), req.as_bytes()),
         ("file", Some("a.png"), Some("image/png"), TINY_PNG),
     ]);
+    let unavail_res =
+        Fixture::send_multipart(&no_storage, &f.fleets(), &f.token, BOUNDARY, unavail).await;
+    assert_eq!(unavail_res.status(), StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
-        Fixture::send_multipart(&no_storage, &f.fleets(), &f.token, BOUNDARY, unavail)
-            .await
-            .status(),
-        StatusCode::SERVICE_UNAVAILABLE
+        json_body(unavail_res).await["error_code"],
+        error_code::UPLOAD_STORAGE_UNAVAILABLE.as_str()
     );
     f.cleanup().await;
 }

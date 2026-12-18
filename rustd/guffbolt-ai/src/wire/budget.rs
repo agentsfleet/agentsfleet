@@ -41,55 +41,96 @@ fn widen(tokens: usize) -> u64 {
 }
 
 /// Replaces inline binary base64 payloads with [`PROBE_BASE64`] before counting
-/// wire bytes as UTF-8 text tokens. Providers tokenize images, documents, audio
-/// and video by visual patches, pages or duration — never at 2 base64 bytes per
-/// token — so counting megabytes of base64 as text inflates a 2048 px picture
-/// past a 128k context window and loops compaction.
+/// wire bytes as UTF-8 text tokens, without cloning large base64 strings.
+/// Providers tokenize images, documents, audio and video by visual patches,
+/// pages or duration — never at 2 base64 bytes per token — so counting
+/// megabytes of base64 as text inflates a 2048 px picture past a 128k context
+/// window and loops compaction.
 fn without_media_bytes(request: &CompletionRequest) -> CompletionRequest {
     let mut trimmed = request.clone();
     for entry in &mut trimmed.chat_history {
-        if matches!(entry.as_ref(), RigMessage::User { .. }) {
-            let mut owned = entry.as_ref().clone();
-            scrub_message(&mut owned);
-            *entry = Arc::new(owned);
+        if let RigMessage::User { content } = entry.as_ref()
+            && content.iter().any(has_base64)
+        {
+            *entry = Arc::new(RigMessage::User {
+                content: content.iter().map(scrub_user_content).collect(),
+            });
         }
     }
     trimmed
 }
 
-fn scrub_message(message: &mut RigMessage) {
-    if let RigMessage::User { content } = message {
-        for item in content {
-            scrub_user_content(item);
-        }
-    }
-}
-
-fn scrub_user_content(item: &mut UserContent) {
+fn has_base64(item: &UserContent) -> bool {
     match item {
-        UserContent::Image(image) => scrub_source(&mut image.data),
-        UserContent::Document(document) => {
-            if let DocumentData::File(source) = &mut document.data {
-                scrub_source(source);
-            }
+        UserContent::Image(image) => matches!(image.data, DocumentSourceKind::Base64(_)),
+        UserContent::Document(doc) => {
+            matches!(doc.data, DocumentData::File(DocumentSourceKind::Base64(_)))
         }
-        UserContent::Audio(audio) => scrub_source(&mut audio.data),
-        UserContent::Video(video) => scrub_source(&mut video.data),
-        UserContent::ToolResult(result) => {
-            for part in &mut result.content {
-                if let ToolResultContent::Image(image) = part {
-                    scrub_source(&mut image.data);
-                }
-            }
-        }
-        UserContent::Text(_) => {}
+        UserContent::Audio(audio) => matches!(audio.data, DocumentSourceKind::Base64(_)),
+        UserContent::Video(video) => matches!(video.data, DocumentSourceKind::Base64(_)),
+        UserContent::ToolResult(result) => result.content.iter().any(|part| {
+            matches!(
+                part,
+                ToolResultContent::Image(img) if matches!(img.data, DocumentSourceKind::Base64(_))
+            )
+        }),
+        UserContent::Text(_) => false,
     }
 }
 
-fn scrub_source(source: &mut DocumentSourceKind) {
-    if let DocumentSourceKind::Base64(data) = source {
-        data.clear();
-        data.push_str(PROBE_BASE64);
+fn scrub_source(source: &DocumentSourceKind) -> DocumentSourceKind {
+    match source {
+        DocumentSourceKind::Base64(_) => DocumentSourceKind::Base64(PROBE_BASE64.to_owned()),
+        other => other.clone(),
+    }
+}
+
+fn scrub_image(image: &rig_core::message::Image) -> rig_core::message::Image {
+    rig_core::message::Image {
+        data: scrub_source(&image.data),
+        media_type: image.media_type.clone(),
+        detail: image.detail.clone(),
+        native: image.native.clone(),
+    }
+}
+
+fn scrub_user_content(item: &UserContent) -> UserContent {
+    match item {
+        UserContent::Image(image) => UserContent::Image(scrub_image(image)),
+        UserContent::Document(doc) => UserContent::Document(rig_core::message::DocumentContent {
+            data: match &doc.data {
+                DocumentData::File(source) => DocumentData::File(scrub_source(source)),
+                other @ DocumentData::Text(_) => other.clone(),
+            },
+            media_type: doc.media_type.clone(),
+            additional_params: doc.additional_params.clone(),
+        }),
+        UserContent::Audio(audio) => UserContent::Audio(rig_core::message::Audio {
+            data: scrub_source(&audio.data),
+            media_type: audio.media_type.clone(),
+        }),
+        UserContent::Video(video) => UserContent::Video(rig_core::message::Video {
+            data: scrub_source(&video.data),
+            media_type: video.media_type.clone(),
+            additional_params: video.additional_params.clone(),
+        }),
+        UserContent::ToolResult(result) => {
+            let content = result
+                .content
+                .iter()
+                .map(|part| match part {
+                    ToolResultContent::Image(image) => ToolResultContent::Image(scrub_image(image)),
+                    other => other.clone(),
+                })
+                .collect();
+            UserContent::ToolResult(rig_core::message::ToolResult {
+                call: result.call.clone(),
+                name: result.name.clone(),
+                content,
+                is_error: result.is_error,
+            })
+        }
+        UserContent::Text(text) => UserContent::Text(text.clone()),
     }
 }
 
@@ -164,17 +205,35 @@ mod tests {
 
     #[test]
     fn inline_media_payload_size_does_not_inflate_the_canonical_estimate() -> Result<()> {
+        use crate::{Call, Replay};
         let build = |len: usize| {
-            [Message::user_parts(vec![
-                Part::text("describe"),
-                Part::media(Media::new(MediaType::Jpeg, Bytes::from(vec![0xFF; len]))),
-                Part::media(Media::new(MediaType::Pdf, Bytes::from(vec![b'%'; len]))),
-                Part::media(Media::new(MediaType::Wav, Bytes::from(vec![b'R'; len]))),
-                Part::media(Media::new(MediaType::Mp4, Bytes::from(vec![0; len]))),
-            ])]
+            [
+                Message::user_parts(vec![
+                    Part::text("describe"),
+                    Part::media(Media::new(MediaType::Jpeg, Bytes::from(vec![0xFF; len]))),
+                    Part::media(Media::new(MediaType::Pdf, Bytes::from(vec![b'%'; len]))),
+                    Part::media(Media::new(MediaType::Wav, Bytes::from(vec![b'R'; len]))),
+                    Part::media(Media::new(MediaType::Mp4, Bytes::from(vec![0; len]))),
+                ]),
+                Message::Assistant {
+                    text: String::new(),
+                    calls: vec![Call {
+                        id: "c1".to_owned(),
+                        name: "image".to_owned(),
+                        arguments: serde_json::json!({}),
+                    }],
+                    replay: Replay::default(),
+                },
+                Message::ToolResult {
+                    call_id: "c1".to_owned(),
+                    parts: vec![
+                        Part::text("attached"),
+                        Part::media(Media::new(MediaType::Png, Bytes::from(vec![0x89; len]))),
+                    ],
+                },
+            ]
         };
-        let tiny = build(8);
-        let huge = build(256 * 1024);
+        let (tiny, huge) = (build(8), build(256 * 1024));
         let req = |messages| Request {
             model: "sample-model",
             instructions: "Answer briefly.",
@@ -185,6 +244,18 @@ mod tests {
             single_attempt: false,
         };
         assert_eq!(estimate(req(&tiny))?, estimate(req(&huge))?);
+        let url_img = UserContent::Image(rig_core::message::Image {
+            data: DocumentSourceKind::Url("https://example.test/a.png".to_owned()),
+            ..Default::default()
+        });
+        let text_doc = UserContent::Document(rig_core::message::DocumentContent {
+            data: DocumentData::Text("inline".to_owned()),
+            media_type: None,
+            additional_params: None,
+        });
+        assert!(!has_base64(&url_img) && !has_base64(&text_doc));
+        assert_eq!(scrub_user_content(&url_img), url_img);
+        assert_eq!(scrub_user_content(&text_doc), text_doc);
         Ok(())
     }
 }

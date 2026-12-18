@@ -224,11 +224,7 @@ mod tests {
             r#"{"message":"","uploads":["019a0000-0000-7000-8000-000000000001"]}"#,
         );
         assert_eq!(steer_message(&file_only).as_deref(), Some(""));
-        assert!(
-            log.events()
-                .iter()
-                .all(|e| e.field("event") != Some(EVENT_STEER_BODY_UNREADABLE))
-        );
+        assert!(log.events().is_empty());
         assert_eq!(
             steer_message(&held("webhook:github", r#"{"message":"not typed"}"#)),
             None

@@ -110,6 +110,13 @@ impl Fixture {
         )
     }
 
+    pub(super) async fn router_with_unreachable_uploads(&self) -> Router {
+        let store = start_unreachable_upload_bucket(&self.db, &self.workspace).await;
+        self.services(&Scope::ALL)
+            .with_upload_storage(self.db.clone(), store)
+            .router()
+    }
+
     pub(super) async fn signed_in_with_uploads(&self, subject: &str) -> Router {
         let (store, _) = start_upload_bucket(&self.db, &self.workspace).await;
         let scopes = ScopeSet::from_scopes(&Scope::ALL);
@@ -284,4 +291,53 @@ async fn start_upload_bucket(
     ));
     storage.verify_bucket().await.expect("verify route bucket");
     (storage, objects)
+}
+
+async fn start_unreachable_upload_bucket(db: &Db, workspace_id: &Uuid7) -> Arc<R2CheckpointStore> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let closed_addr = listener.local_addr().expect("addr");
+    drop(listener);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "fixture pins dead localhost port for connection-refused error test"
+    )]
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(2))
+        .resolve(BUCKET_HOST, closed_addr)
+        .build()
+        .expect("client");
+    let kek = Arc::new(af_crypto::secret::Kek::from_bytes([0x43; 32]));
+    let vault = Vault::new(db.clone(), kek, af_crypto::entropy::Entropy::new());
+    let raw = serde_json::value::RawValue::from_string(
+        json!({"access_key_id":"k","secret_access_key":"s"}).to_string(),
+    )
+    .expect("raw");
+    vault
+        .create(
+            workspace_id,
+            &SecretName::parse("route-test-r2-down").expect("name"),
+            &SecretBody::parse(&raw).expect("body"),
+            af_core::clock::now(),
+        )
+        .await
+        .expect("cred");
+    let keys = CheckpointKeys::new(
+        db.clone(),
+        vault,
+        af_wire::durable_task::CheckpointCipher::default(),
+    );
+    let cfg = garde::Unvalidated::new(CheckpointStorageConfig {
+        endpoint: format!("https://{BUCKET_HOST}"),
+        bucket: "route-test".to_owned(),
+        credential_name: "route-test-r2-down".to_owned(),
+    })
+    .validate()
+    .expect("cfg");
+    Arc::new(R2CheckpointStore::new(
+        cfg,
+        workspace_id.clone(),
+        keys,
+        client,
+    ))
 }

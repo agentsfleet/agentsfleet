@@ -75,6 +75,14 @@ async fn drive_with(
     out
 }
 
+fn placed(id: &str, data: &[u8]) -> PreparedUpload {
+    PreparedUpload {
+        id: id.to_owned(),
+        placement: UploadPlacement::Placed,
+        verified_bytes: Some(Bytes::copy_from_slice(data)),
+    }
+}
+
 fn user_parts(message: &Message) -> &[Part] {
     match message {
         Message::User { parts } => parts,
@@ -118,26 +126,19 @@ async fn a_pdf_the_model_lists_is_sent_and_named() {
     let mut held = payload(&[], unbounded());
     held.uploads = vec![
         upload("u-pdf", Some("q3.pdf"), "application/pdf", 8),
+        upload("u-anon", None, "application/pdf", 8),
         upload("u-bin", None, "application/octet-stream", 4),
     ];
     let prepared = vec![
-        PreparedUpload {
-            id: "u-pdf".to_owned(),
-            placement: UploadPlacement::Placed,
-            verified_bytes: Some(Bytes::from_static(b"%PDF-1.7")),
-        },
-        PreparedUpload {
-            id: "u-bin".to_owned(),
-            placement: UploadPlacement::Placed,
-            verified_bytes: Some(Bytes::from_static(b"\0\x01\x02\x03")),
-        },
+        placed("u-pdf", b"%PDF-1.7"),
+        placed("u-anon", b"%PDF-1.7"),
+        placed("u-bin", b"\0\x01\x02\x03"),
     ];
-
     let out = drive_with(&eng, &held, &prepared).await;
     assert!(matches!(out.result.outcome, ResultOutcome::Completed(_)));
     let sent = script.sent();
     let parts = user_parts(&sent[0].messages[0]);
-    assert_eq!(parts.len(), 2);
+    assert_eq!(parts.len(), 3);
     assert!(
         parts[0]
             .as_text()
@@ -151,6 +152,9 @@ async fn a_pdf_the_model_lists_is_sent_and_named() {
         }
         other @ Part::Text(_) => panic!("expected PDF media part, got {other:?}"),
     }
+    assert!(
+        matches!(&parts[2], Part::Media(m) if m.media_type == MediaType::Pdf && m.name.is_none())
+    );
 }
 
 #[tokio::test]

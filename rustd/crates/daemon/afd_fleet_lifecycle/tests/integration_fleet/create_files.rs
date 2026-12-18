@@ -193,3 +193,68 @@ async fn named_file_creation_enforces_unique_fleet_names() {
     assert_eq!(dup.code(), error_code::AGENTSFLEET_NAME_EXISTS);
     f.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn derived_name_collision_in_ensure_fleet_retries_once() {
+    use af_core::id::ENTROPY_LEN;
+    use af_crypto::entropy::Entropy;
+    let f = Fixture::create().await;
+    let (entropy, control) = Entropy::new_mocked();
+    let bus = afd_bus::test_util::lane().await.expect("lane bus");
+    let turns = afd_turns::Turns::new(f.db.clone(), bus, Entropy::new());
+    let creations = afd_fleet_lifecycle::Creations::new(f.db.clone(), entropy, turns);
+    let ts = now();
+    let (first, second) = ([3_u8; ENTROPY_LEN], [4_u8; ENTROPY_LEN]);
+    let first_id = Uuid7::encode(ts, first).expect("first id");
+    let first_name = format!(
+        "fleet-{}",
+        first_id.as_str().rsplit('-').next().expect("tail")
+    );
+    let mut holder = file_create_request(&mint(), &f.model, "hold").into_inner();
+    holder.name = Some(first_name);
+    f.creations
+        .create(f.access(), &valid(holder), ts)
+        .await
+        .expect("holder takes derived name");
+    for randomness in [first, second, first, first] {
+        control.push_bytes(&randomness);
+    }
+    let (retried_id, replayed) = creations
+        .ensure_fleet(f.access(), &file_create_request(&mint(), &f.model, ""), ts)
+        .await
+        .expect("second derived name succeeds");
+    assert!(!replayed);
+    assert_eq!(retried_id, Uuid7::encode(ts, second).expect("second id"));
+    let refused = creations
+        .ensure_fleet(f.access(), &file_create_request(&mint(), &f.model, ""), ts)
+        .await
+        .expect_err("double collision refuses");
+    assert_eq!(refused.code(), error_code::AGENTSFLEET_NAME_EXISTS);
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_ensure_fleet_with_same_operation_id_replays_cleanly() {
+    let fixture = Fixture::create().await;
+    for _ in 0..4 {
+        let op = mint();
+        let req = file_create_request(&op, &fixture.model, "");
+        let ts = now();
+        let (first, second, third, fourth) = tokio::join!(
+            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
+            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
+            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
+            fixture.creations.ensure_fleet(fixture.access(), &req, ts),
+        );
+        let results = [
+            first.expect("concurrent ensure_fleet 1"),
+            second.expect("concurrent ensure_fleet 2"),
+            third.expect("concurrent ensure_fleet 3"),
+            fourth.expect("concurrent ensure_fleet 4"),
+        ];
+        let first_id = results.first().expect("first result").0.clone();
+        assert!(results.iter().all(|(id, _)| *id == first_id));
+        assert_eq!(results.iter().filter(|(_, replayed)| !*replayed).count(), 1);
+    }
+    fixture.cleanup().await;
+}

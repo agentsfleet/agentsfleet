@@ -19,6 +19,8 @@ import { WorkSection } from "@/components/domain/shared/summary/WorkSection";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges } from "./recorded-changes";
 
+type PullRequestRecord = {target: {url: string; number: number; repository: string}; published: boolean; stale: boolean};
+const FILE_PREVIEW_LIMIT = 5;
 
 export function WorkOutputs({children, details, expectedDetails = details.size, hideEmpty = false, previews = []}: {children?: ReactNode; previews?: readonly string[]; details: DurableTaskDetails; expectedDetails?: number; hideEmpty?: boolean}) {
   const published = new Map<string, PullRequestRecord>();
@@ -53,18 +55,6 @@ export function WorkOutputs({children, details, expectedDetails = details.size, 
   </>;
 }
 
-type PullRequestRecord = {target: {url: string; number: number; repository: string}; published: boolean; stale: boolean};
-function PullRequestRows({records}: {records: PullRequestRecord[]}) {
-  return <List variant="plain" className="space-y-sm text-label leading-label">{records.map(({target, published, stale}) => <ListItem key={target.url}>
-    <SummaryLink href={target.url} icon={GitPullRequestIcon} title={target.repository}
-      accessibleName={`Pull request #${target.number} · ${published ? "Changes published" : target.repository}${stale ? " Last confirmed" : ""}`}
-      trailing={stale ? <span className="shrink-0 whitespace-nowrap text-eyebrow font-normal text-text-dim">Last confirmed</span> : null}>
-      {published ? <>Pull request #{target.number} · <span className="font-normal text-text-dim">Changes published</span></>
-        : `${target.repository.split("/").at(-1)} PR #${target.number}`}
-    </SummaryLink>
-  </ListItem>)}</List>;
-}
-
 export function WorkChanges({turns, repositories}: {turns: readonly FleetTurn[]; repositories?: readonly RecordedChangeRepository[]}) {
   const changes = useMemo(() => recordedChanges(turns, {repositories}), [turns, repositories]);
   return <ChangesSummary changes={changes} />;
@@ -92,7 +82,45 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
   </WorkSection>;
 }
 
-const FILE_PREVIEW_LIMIT = 5;
+export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
+  const grants = useFleetLists()?.grants;
+  const accessible = new Set(grants?.kind === "ready" ? grants.items.flatMap(grant => grant.status === GRANT_STATUS.approved
+    ? githubGrantScope(grant)?.repositories ?? [] : []).map(repository => repository.toLowerCase()) : []);
+  const repositories = sources?.repositories.filter(repository => !accessible.has(repository.toLowerCase())) ?? [];
+  const pages = new Map<string, WebSource>();
+  for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
+    if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
+  }
+  if (grants && !repositories.length && !files?.length && !pages.size) return null;
+  return <WorkSection title="Sources">
+    <WebSources pages={[...pages.values()]} />
+    {files?.length ? <AttachedSources files={files} /> : null}
+    {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || pages.size ? null :
+      <SummaryValue>No sources configured.</SummaryValue>}
+  </WorkSection>;
+}
+
+export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?: boolean; approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number};
+  bindQuestion?: BindFleetQuestion}) {
+  // An approved or denied access card changes what "Can access" lists.
+  const reloadLists = useFleetLists()?.reload;
+  if (scope && approvals) return <FleetApprovalSummary key={`${scope.subject}:${scope.workspaceId}:${scope.fleetId}`} workspaceId={scope.workspaceId} fleetId={scope.fleetId} revision={scope.revision} count={approvals.count} inline={inline} onResolved={reloadLists} bindQuestion={bindQuestion} />;
+  if (!approvals?.count) return null;
+  return <WorkSection title="Needs your approval" count={approvals.count} attention>
+    <Button asChild size="sm" className="min-h-11 summary:min-h-10"><Link href={approvals.href} aria-label={`Open fleet with ${approvals.count} pending ${approvals.count === 1 ? "approval" : "approvals"}`}>Open fleet</Link></Button>
+  </WorkSection>;
+}
+
+function PullRequestRows({records}: {records: PullRequestRecord[]}) {
+  return <List variant="plain" className="space-y-sm text-label leading-label">{records.map(({target, published, stale}) => <ListItem key={target.url}>
+    <SummaryLink href={target.url} icon={GitPullRequestIcon} title={target.repository}
+      accessibleName={`Pull request #${target.number} · ${published ? "Changes published" : target.repository}${stale ? " Last confirmed" : ""}`}
+      trailing={stale ? <span className="shrink-0 whitespace-nowrap text-eyebrow font-normal text-text-dim">Last confirmed</span> : null}>
+      {published ? <>Pull request #{target.number} · <span className="font-normal text-text-dim">Changes published</span></>
+        : `${target.repository.split("/").at(-1)} PR #${target.number}`}
+    </SummaryLink>
+  </ListItem>)}</List>;
+}
 
 function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolean}) {
   let remaining = preview ? FILE_PREVIEW_LIMIT : Infinity;
@@ -110,24 +138,6 @@ function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolea
       <RecordedChangeRows changes={files} preview={preview} />
     </div>;
   });
-}
-
-export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
-  const grants = useFleetLists()?.grants;
-  const accessible = new Set(grants?.kind === "ready" ? grants.items.flatMap(grant => grant.status === GRANT_STATUS.approved
-    ? githubGrantScope(grant)?.repositories ?? [] : []).map(repository => repository.toLowerCase()) : []);
-  const repositories = sources?.repositories.filter(repository => !accessible.has(repository.toLowerCase())) ?? [];
-  const pages = new Map<string, WebSource>();
-  for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
-    if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
-  }
-  if (grants && !repositories.length && !files?.length && !pages.size) return null;
-  return <WorkSection title="Sources">
-    <WebSources pages={[...pages.values()]} />
-    {files?.length ? <AttachedSources files={files} /> : null}
-    {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || pages.size ? null :
-      <SummaryValue>No sources configured.</SummaryValue>}
-  </WorkSection>;
 }
 
 function RepositorySources({sources}: {sources: FleetSources}) {
@@ -148,15 +158,4 @@ function RepositorySources({sources}: {sources: FleetSources}) {
 function repositoryAccessDescription({access}: FleetSources): string {
   if (access === "read") return "Set up for read-only access.";
   return access === "write" ? "Set up for write access." : "Repository permissions are unspecified.";
-}
-
-export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?: boolean; approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number};
-  bindQuestion?: BindFleetQuestion}) {
-  // An approved or denied access card changes what "Can access" lists.
-  const reloadLists = useFleetLists()?.reload;
-  if (scope && approvals) return <FleetApprovalSummary key={`${scope.subject}:${scope.workspaceId}:${scope.fleetId}`} workspaceId={scope.workspaceId} fleetId={scope.fleetId} revision={scope.revision} count={approvals.count} inline={inline} onResolved={reloadLists} bindQuestion={bindQuestion} />;
-  if (!approvals?.count) return null;
-  return <WorkSection title="Needs your approval" count={approvals.count} attention>
-    <Button asChild size="sm" className="min-h-11 summary:min-h-10"><Link href={approvals.href} aria-label={`Open fleet with ${approvals.count} pending ${approvals.count === 1 ? "approval" : "approvals"}`}>Open fleet</Link></Button>
-  </WorkSection>;
 }

@@ -40,12 +40,7 @@ pub fn sandbox_name(raw: Option<&str>) -> String {
     if replaced.is_empty() || replaced == "." || replaced == ".." {
         return FALLBACK_SANDBOX_NAME.to_owned();
     }
-    let truncated = truncate_utf8(&replaced, MAX_SANDBOX_NAME_BYTES);
-    if truncated.is_empty() || truncated == "." || truncated == ".." {
-        FALLBACK_SANDBOX_NAME.to_owned()
-    } else {
-        truncated.to_owned()
-    }
+    truncate_utf8(&replaced, MAX_SANDBOX_NAME_BYTES).to_owned()
 }
 
 /// Escapes control characters so an untrusted filename or reason cannot inject

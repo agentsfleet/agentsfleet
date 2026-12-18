@@ -215,3 +215,62 @@ async fn multipart_steer_covers_replay_conflict_and_malformed_request() {
     );
     f.cleanup().await;
 }
+
+#[tokio::test]
+async fn multipart_create_and_steer_refuse_uppercase_op_and_unreachable_bucket() {
+    let f = Fixture::create().await;
+    let router = f.router_with_unreachable_uploads().await;
+    let upper_op = mint().as_str().to_ascii_uppercase();
+    let upper_req = json!({"message": "", "operation_id": upper_op, "model_ref": f.model});
+    let upper_body = build_multipart(&[
+        (
+            "request",
+            None,
+            Some("application/json"),
+            upper_req.to_string().as_bytes(),
+        ),
+        ("file", Some("a.png"), Some("image/png"), TINY_PNG),
+    ]);
+    let upper_resp =
+        Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, upper_body).await;
+    assert_eq!(upper_resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        json_body(upper_resp).await["error_code"],
+        error_code::INVALID_REQUEST.as_str()
+    );
+
+    let create_req = json!({"message": "", "operation_id": mint(), "model_ref": f.model});
+    let create_body = build_multipart(&[
+        (
+            "request",
+            None,
+            Some("application/json"),
+            create_req.to_string().as_bytes(),
+        ),
+        ("file", Some("a.png"), Some("image/png"), TINY_PNG),
+    ]);
+    let create_down =
+        Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, create_body).await;
+    assert_eq!(create_down.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        json_body(create_down).await["error_code"],
+        error_code::UPLOAD_STORAGE_UNAVAILABLE.as_str()
+    );
+
+    let fleet_id = new_fleet_id(&f, &router, &f.token).await;
+    let steer_url = format!("{}/messages", f.fleet(&fleet_id));
+    let steer_down = Fixture::send_multipart(
+        &router,
+        &steer_url,
+        &f.token,
+        BOUNDARY,
+        msg_multipart(&mint(), "", "b.png", TINY_PNG),
+    )
+    .await;
+    assert_eq!(steer_down.status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        json_body(steer_down).await["error_code"],
+        error_code::UPLOAD_STORAGE_UNAVAILABLE.as_str()
+    );
+    f.cleanup().await;
+}

@@ -35,6 +35,12 @@ fn an_upload_link_is_still_valid_after_a_restore_that_used_its_whole_budget() {
 
 #[tokio::test]
 async fn upload_lookup_errors_clear_history_stubs_and_return_empty() {
+    let _sub = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(std::io::sink)
+            .finish(),
+    );
     let db = afd_db::test_util::unreachable_db();
     let (ws, fleet, up) = (sample_id(1), sample_id(2), sample_id(3));
     let mut history = vec![Turn {
@@ -87,6 +93,12 @@ async fn upload_lookup_errors_clear_history_stubs_and_return_empty() {
 
 #[tokio::test]
 async fn signing_without_storage_or_with_unreachable_vault_omits_urls() {
+    let _sub = tracing::subscriber::set_default(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(std::io::sink)
+            .finish(),
+    );
     let db = afd_db::test_util::unreachable_db();
     let (ws, fleet, up) = (sample_id(1), sample_id(2), sample_id(3));
     let row = StoredUpload {

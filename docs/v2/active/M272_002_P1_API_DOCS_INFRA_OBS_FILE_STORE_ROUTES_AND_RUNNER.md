@@ -58,8 +58,6 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/v2/active/M272_002_P1_API_DOCS_INFRA_OBS_FILE_STORE_ROUTES_AND_RUNNER.md` | CREATE | The open spec, removed when the work is closed into Notion |
 | `rustd/Cargo.toml` | EDIT | Pin `infer = "=0.22.0"` in `[workspace.dependencies]` and align workspace `axum` multipart feature (§1, §2) |
 | `rustd/Cargo.lock` | EDIT | Lock `infer` `0.22.0` and `multer` for `axum` multipart (§1, §2) |
-| `rustd/.config/nextest.toml` | EDIT | Serialize `integration_run_issue_uploads::` tests holding shared `PlatformDefault` row (§3) |
-| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_claim.sql` | EDIT | Keep `updated_at` CAS token strictly monotonic across concurrent claimers (§1) |
 | `rustd/crates/protocol/af_guest_wire/src/lib.rs` | EDIT | Export shared uploads module and `.agentsfleet/uploads` directory constant (§1, §3) |
 | `rustd/crates/protocol/af_guest_wire/src/uploads.rs` | CREATE | Derive single-segment sandbox names (up to 255 bytes, the Linux name limit) and escape control characters in model lines (Dimension 1.5) (§1, §3) |
 | `rustd/crates/protocol/af_guest_wire/src/uploads_tests.rs` | CREATE | Unit tests for hostile, multi-byte, empty, and long file names and control-character escaping (§1, §3) |
@@ -173,7 +171,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_fleet/src/upload/sql/list_for_fleet.sql` | CREATE | Load all stored uploads for a fleet on checkpointed continuation runs (§3) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs` | EDIT | Carry claimed `updated_at` stamp into purge acknowledgement to close mid-write delete race (§1) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge_tests.rs` | EDIT | Update purge unit tests for claimed `updated_at` stamps (§1) |
-| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_claim.sql` | EDIT | Return `updated_at` from claimed purge rows (§1) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_claim.sql` | EDIT | Return strictly monotonic `updated_at` CAS token from claimed purge rows (§1) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_complete.sql` | EDIT | Match `(checkpoint_object_id, updated_at)` when deleting acknowledged purges (§1) |
 | `rustd/crates/protocol/af_guest_wire/src/tree/pack.rs` | EDIT | Skip `.agentsfleet/uploads/` in full and delta quiesce tar packing (§3) |
 | `rustd/crates/protocol/af_guest_wire/src/tree/pack_tests.rs` | EDIT | Verify full and delta tar packs omit `.agentsfleet/uploads/` entries (§3) |
@@ -191,6 +189,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/runner/afr_supervisor/src/recovery/catalog_tests.rs` | EDIT | Unit test proving `.agentsfleet/uploads/` files & chunks are excluded from checkpoint saves (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/uploads.rs` | CREATE | Fetch uploads over HTTPS under the 20 MiB ceiling, verify size and SHA-256 digest before disk writes, skip existing matching files, place missing files, log `upload_unplaced`, and retain verified current-turn bytes even on write failure (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/uploads_tests.rs` | CREATE | Unit tests for digest verification, skip-if-present, unplaced fallback, retained current-turn bytes on write error (§3) |
+| `rustd/crates/runner/afr_supervisor/src/run_loop/tests/build_endings.rs` | EDIT | Cover upload preparation on failed sandbox builds and API-only runs (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/mod.rs` | EDIT | Declare `mod uploads;` (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/build.rs` | EDIT | Run upload fetch & placement during sandbox build (§3) |
 | `rustd/crates/runner/afr_supervisor/src/run_loop/workspace.rs` | EDIT | Pass placed-upload outcomes from workspace preparation to the agent run (§3) |
@@ -239,7 +238,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/e2e/af_e2e/tests/e2e_suite.rs` | EDIT | Replace `mod integration_message_images;` with `mod integration_message_files;` (§3) |
 | `rustd/crates/daemon/afd_api/tests/harness/mod.rs` | EDIT | Add upload storage field to test fleet harness struct (§1) |
 | `rustd/crates/daemon/afd_fleet/src/error/detail.rs` | EDIT | Add client-visible upload storage unavailable sentence (`UZ-AGT-028`) (§1) |
-| `rustd/.config/nextest.toml` | EDIT | Serialize 100-caller contention suites (`integration_uploads`, `integration_fleet_routes`) alone on full test threads (§1) |
+| `rustd/.config/nextest.toml` | EDIT | Serialize upload, route contention, and `integration_run_issue_uploads` suites alone on full test threads (§1, §3) |
 | `rustd/crates/protocol/af_wire/src/run/mod.rs` | EDIT | Re-export `RunUpload` from run payload module (§2) |
 | `rustd/crates/protocol/af_wire/tests/validation_run.rs` | EDIT | Update run history round-trip test from inline `images` to `uploads` (§2) |
 | `rustd/crates/protocol/af_wire/tests/validation_mutation.rs` | EDIT | Allow empty message validation on steer requests carrying files (§2) |

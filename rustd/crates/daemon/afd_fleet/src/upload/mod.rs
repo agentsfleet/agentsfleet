@@ -258,7 +258,8 @@ pub(super) fn log_refused(
 
 #[cfg(test)]
 mod tests {
-    use super::{UploadRefusal, Uploads, upload_request_digest};
+    #![expect(clippy::expect_used, reason = "test constructs deterministic Uuid7")]
+    use super::{UploadRefusal, UploadRow, Uploads, row_to_stored, upload_request_digest};
     use af_crypto::entropy::Entropy;
 
     #[tokio::test]
@@ -278,12 +279,21 @@ mod tests {
             upload_request_digest("abc", Some("a.txt"))
         );
         let uploads = Uploads::new(afd_db::test_util::unreachable_db(), None, Entropy::new());
-        let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001")
-            .unwrap_or_else(|_| unreachable!());
+        let id = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000001").expect("uuid");
         let link = uploads
             .sign_download(&id, &id, std::time::Duration::from_secs(60))
             .await
             .unwrap_or(Some(String::new()));
         assert!(link.is_none());
+        let bad = UploadRow {
+            id,
+            name: None,
+            media_type: "text/plain".to_owned(),
+            size_bytes: -1,
+            sha256: "a".repeat(64),
+            bucket_reference: "b".to_owned(),
+            stored_at: None,
+        };
+        let _err = row_to_stored(bad).expect_err("negative size must fail");
     }
 }

@@ -71,10 +71,14 @@ fn prepared() -> CompletionRequest {
                 name,
                 vec![
                     ToolResultContent::text("private tool result"),
-                    ToolResultContent::image_base64("AA==", Some(ImageMediaType::PNG), None),
+                    ToolResultContent::image_base64(
+                        media::PROBE_BASE64,
+                        Some(ImageMediaType::PNG),
+                        None,
+                    ),
                 ],
             ),
-            UserContent::document_base64("AA==", Some(DocumentMediaType::PDF)),
+            UserContent::document_base64(media::PROBE_BASE64, Some(DocumentMediaType::PDF)),
         ],
     }));
     request
@@ -159,20 +163,35 @@ fn counted_stream_uses_the_requests_explicit_model_override() {
 #[test]
 fn large_base64_media_does_not_inflate_input_token_estimate() {
     let huge = "A".repeat(2 * 1024 * 1024);
-    let mut small_req = body();
-    small_req.chat_history.push(Arc::new(Message::User {
-        content: vec![
-            UserContent::text("describe"),
-            UserContent::image_base64("AA==", Some(ImageMediaType::JPEG), None),
-        ],
-    }));
-    let mut huge_req = body();
-    huge_req.chat_history.push(Arc::new(Message::User {
-        content: vec![
-            UserContent::text("describe"),
-            UserContent::image_base64(huge, Some(ImageMediaType::JPEG), None),
-        ],
-    }));
+    let build_with = |payload: &str| {
+        let mut req = prepared();
+        req.chat_history.push(Arc::new(Message::User {
+            content: vec![
+                UserContent::text("describe"),
+                UserContent::image_base64(payload, Some(ImageMediaType::JPEG), None),
+            ],
+        }));
+        req.chat_history
+            .push(Arc::new(Message::Assistant(AssistantMessage::new(vec![
+                AssistantContent::tool_call(
+                    "call-img",
+                    ToolName::new("inspect_file").unwrap(),
+                    json!({"path": "photo.jpg"}),
+                ),
+            ]))));
+        req.chat_history.push(Arc::new(Message::User {
+            content: vec![UserContent::tool_result(
+                CallId::from_wire("call-img"),
+                ToolName::new("inspect_file").unwrap(),
+                vec![
+                    ToolResultContent::text("attached"),
+                    ToolResultContent::image_base64(payload, Some(ImageMediaType::PNG), None),
+                ],
+            )],
+        }));
+        req
+    };
+    let (small_req, huge_req) = (build_with(media::PROBE_BASE64), build_with(&huge));
     for api in APIS {
         let route = routed(&settings(api), 131_072).unwrap();
         let small = route.input_count("model-next", &small_req).unwrap();

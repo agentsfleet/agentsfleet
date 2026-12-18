@@ -111,4 +111,17 @@ fn uploads_tree_is_excluded_from_full_and_delta_packs() {
         !delta_paths.iter().any(|p| p.contains("uploads")),
         "delta pack must omit uploads: {delta_paths:?}"
     );
+
+    let mut direct = Vec::new();
+    pack(
+        &dir,
+        &[Path::new(".agentsfleet/uploads")],
+        SecondNames::Whole,
+        &mut direct,
+    )
+    .unwrap();
+    assert_eq!(
+        Archive::new(direct.as_slice()).entries().unwrap().count(),
+        0
+    );
 }

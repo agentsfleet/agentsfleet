@@ -117,9 +117,6 @@ impl FramingBudget {
 
     fn consume(&self, len: usize) -> bool {
         let current = self.remaining.load(Ordering::SeqCst);
-        if current == usize::MAX {
-            return true;
-        }
         if len > current {
             self.remaining.store(0, Ordering::SeqCst);
             self.exceeded.store(true, Ordering::SeqCst);
