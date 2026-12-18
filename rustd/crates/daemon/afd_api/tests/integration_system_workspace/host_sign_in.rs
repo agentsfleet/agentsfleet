@@ -106,8 +106,8 @@ async fn integration_custom_secret_replaces_migrates_mcp_and_revoked_grants() {
         .expect("revoked grant");
     sqlx::query(
         "INSERT INTO connector.mcp_servers \
-         (id, workspace_id, slug, display_name, endpoint_url, auth_kind, secret_name, enabled, version, created_at, updated_at) \
-         VALUES ($1, $2, 'graf', 'Grafana', 'https://grafana.example.com/mcp', 'bearer_secret', 'grafana-a', true, 1, now(), now())",
+         (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'graf', 'Grafana', 'https://grafana.example.com/mcp', 'bearer_secret', 'grafana-a', true, '{\"tool_count\":0}'::jsonb, 1, now(), now())",
     )
     .bind(&mcp_id)
     .bind(&f.tenant_ws)

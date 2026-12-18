@@ -194,7 +194,9 @@ async fn declared_credentials_batch_static_and_mintable_rows_without_leaking_han
     .expect_err("a declared but absent credential ends the run");
     assert!(missing.is_credential_missing());
 
-    fixture.seed("invalid", br#""not-an-object""#).await;
+    fixture
+        .seed_with_shape("invalid", br#""not-an-object""#, None, None)
+        .await;
     let invalid = afd_credential::secrets::declared(
         &fixture.vault,
         &fixture.workspace,

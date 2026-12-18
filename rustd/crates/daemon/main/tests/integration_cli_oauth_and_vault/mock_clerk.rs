@@ -226,12 +226,12 @@ pub(crate) async fn start() -> (String, Arc<MockClerkState>, tokio::task::JoinHa
                     })),
                 )
                     .into_response(),
-                SIGN_IN_SUBJECT => (
+                s if s.starts_with(SIGN_IN_SUBJECT) => (
                     StatusCode::OK,
                     Json(json!({
                         "id": sub,
                         "public_metadata": {
-                            "scopes": "secret:read secret:write fleet:read fleet:write"
+                            "scopes": "secret:read secret:write fleet:read fleet:write grant:read grant:write"
                         }
                     })),
                 )

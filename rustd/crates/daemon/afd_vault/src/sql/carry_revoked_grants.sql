@@ -6,3 +6,9 @@ UPDATE connector.integration_grants g
    AND g.service = $2
    AND g.grant_type = $4
    AND g.status = $5
+   AND NOT EXISTS (
+       SELECT 1 FROM connector.integration_grants e
+        WHERE e.fleet_id = g.fleet_id
+          AND e.grant_type = $4
+          AND e.service = $3
+   )
