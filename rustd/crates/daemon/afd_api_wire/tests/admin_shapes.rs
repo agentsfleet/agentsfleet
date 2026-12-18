@@ -172,7 +172,7 @@ fn test_model_mutation_success_shapes() {
 }
 
 #[test]
-fn admin_model_shapes_carry_and_validate_inference_inputs() {
+fn admin_create_shape_carries_and_validates_inference_inputs() {
     let mut create_body = item_json();
     create_body.as_object_mut().expect("object").remove("id");
     create_body.as_object_mut().expect("object").insert(
@@ -188,9 +188,8 @@ fn admin_model_shapes_carry_and_validate_inference_inputs() {
     let created: AdminModelCreate<'_> =
         serde_json::from_str(&create_text).expect("create body parses");
     created.validate().expect("create validates");
-    let inference = created.inference.as_ref().expect("inference");
     assert_eq!(
-        inference.inputs,
+        created.inference.as_ref().expect("inference").inputs,
         vec![
             af_wire::inference::InputKind::Text,
             af_wire::inference::InputKind::Image,
@@ -199,10 +198,14 @@ fn admin_model_shapes_carry_and_validate_inference_inputs() {
             af_wire::inference::InputKind::Video,
         ]
     );
+}
 
+#[test]
+fn admin_patch_and_item_shapes_validate_inference_inputs() {
+    let base = item_json();
     let mut patch_body = serde_json::json!({
-        "metadata": create_body.get("metadata").expect("metadata"),
-        "prices": create_body.get("prices").expect("prices"),
+        "metadata": base.get("metadata").expect("metadata"),
+        "prices": base.get("prices").expect("prices"),
         "inference": {
             "api": "chat",
             "base_url": "https://api.groq.com/openai/v1",

@@ -16,6 +16,9 @@ use crate::{Inputs, Kind};
 #[cfg(feature = "minimax")]
 const FLASH: &str = "MiniMax-M3.1-Flash";
 
+#[path = "catalog_tests.rs"]
+mod catalog_tests;
+
 // Value: every compiled-in row is one a route can be built from, and a
 // provider never names one model twice.
 #[test]
@@ -204,37 +207,6 @@ fn an_added_row_is_served_and_still_checked() {
     assert!(refused.is_invalid_request(), "{refused:?}");
 }
 
-// Value: a catalogue that is not the rows it should hold names its
-// provider rather than serving none.
-#[test]
-fn an_unreadable_catalogue_names_its_provider() {
-    static BROKEN: super::Catalog = super::Catalog::new("[{\"id\": 1}]");
-    let provider = Provider::new(
-        "broken",
-        crate::wire::Api::Chat,
-        None,
-        "https://broken.example/v1",
-        ("BROKEN_API_KEY", true),
-        &BROKEN,
-    );
-
-    let listing = provider.specs().unwrap_err();
-    assert_eq!(
-        listing.to_string(),
-        "the model catalogue of provider broken cannot be read"
-    );
-
-    let refused = Models::new()
-        .with(provider)
-        .get("broken", "any")
-        .unwrap_err();
-
-    assert_eq!(
-        refused.to_string(),
-        "the model catalogue of provider broken cannot be read"
-    );
-}
-
 #[cfg(feature = "blazeinfer")]
 #[test]
 fn blazeinfer_is_a_builtin_chat_provider_with_the_deployment_key_variable() {
@@ -337,30 +309,4 @@ fn catalogue_listing_replaces_the_built_in_row_without_duplicates() {
         .collect();
     assert_eq!(listed, [replacement]);
     assert_ne!(original.spec(FLASH).unwrap().max_output_tokens, 10);
-}
-
-#[test]
-fn a_catalogue_row_with_the_images_key_fails_to_parse() {
-    use std::error::Error as _;
-    static LEGACY: super::Catalog = super::Catalog::new(
-        r#"[{"id":"legacy-vision","context_tokens":128000,"max_output_tokens":8192,"images":true}]"#,
-    );
-    let provider = Provider::new(
-        "legacy",
-        crate::wire::Api::Chat,
-        None,
-        "https://legacy.example/v1",
-        ("LEGACY_API_KEY", true),
-        &LEGACY,
-    );
-    let err = provider.specs().unwrap_err();
-    assert_eq!(
-        err.to_string(),
-        "the model catalogue of provider legacy cannot be read"
-    );
-    let cause = err.source().unwrap().to_string();
-    assert!(
-        cause.contains("unknown field `images`") && cause.contains("line 1"),
-        "{cause}"
-    );
 }

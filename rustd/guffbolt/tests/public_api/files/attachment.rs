@@ -1,6 +1,5 @@
 //! Message picture attachments sniff their format from bytes, resize down to
-//! 2048 px before weighing, and refuse pictures still over 5 MiB or non-images
-//! (Dimensions 3.1, 3.2, 3.3).
+//! 2048 px before weighing, and refuse pictures still over 5 MiB or non-images.
 
 use ::image::codecs::jpeg::JpegEncoder;
 use ::image::{ExtendedColorType, ImageEncoder as _, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
@@ -11,8 +10,8 @@ use guffbolt::tools::files::image::message_image;
 use super::IMAGE_MAX;
 use super::image::{MAX_SIDE, encoded, picture};
 
-/// Dimension 3.1 — a large JPEG photo over the 5 MiB bound is resized to fit
-/// 2048 px before weighing, so a real camera photo reaches the model.
+/// A large JPEG photo over the 5 MiB bound is resized to fit 2048 px before
+/// weighing, so a real camera photo reaches the model.
 #[test]
 fn a_photo_over_the_byte_bound_is_resized_before_it_is_weighed() {
     let mut state = 0x9e37_79b9_u32;
@@ -54,8 +53,8 @@ fn a_photo_over_the_byte_bound_is_resized_before_it_is_weighed() {
     assert_eq!(decoded.width().max(decoded.height()), MAX_SIDE);
 }
 
-/// Dimension 3.2 — a picture that still exceeds 5 MiB at 2048 px is refused
-/// with `FILE_TOO_LARGE`.
+/// A picture that still exceeds 5 MiB at 2048 px is refused with
+/// `FILE_TOO_LARGE`.
 #[test]
 fn a_picture_still_too_heavy_once_resized_is_refused() {
     let mut state = 0x9e37_79b9_u32;
@@ -80,8 +79,8 @@ fn a_picture_still_too_heavy_once_resized_is_refused() {
     );
 }
 
-/// Dimension 3.3 — non-image bytes such as a PDF are refused from magic bytes
-/// with `NOT_AN_IMAGE`.
+/// Non-image bytes such as a PDF are refused from magic bytes with
+/// `NOT_AN_IMAGE`.
 #[test]
 fn bytes_that_are_not_a_picture_are_refused() {
     let pdf = b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF";

@@ -59,8 +59,8 @@ fn the_offered_tool_specs_match_their_golden_file() {
     );
 }
 
-// Dimension 3.4 — picture tools follow `inputs`: text alone offers neither
-// `image` nor `screenshot`, while text+image with a browser offers both.
+// Picture tools follow `inputs`: text alone offers neither `image` nor
+// `screenshot`, while text+image with a browser offers both.
 #[tokio::test]
 async fn picture_tools_are_offered_only_to_a_model_that_lists_image() {
     let policy = [

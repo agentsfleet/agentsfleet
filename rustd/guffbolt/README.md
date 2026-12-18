@@ -28,6 +28,13 @@ Run every example in this file and the guide from `rustd/` without an Applicatio
 cargo test --locked -p guffbolt --all-features --doc
 ```
 
+```text
+running <varies> tests
+test rustd/guffbolt/README.md - ... ok
+test rustd/guffbolt/GUIDE.md - ... ok
+test result: ok. <varies> passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in <varies>s
+```
+
 ## 1. Connect a model
 
 Register a provider in `guffbolt_ai::Models` and connect a model by provider and identifier.

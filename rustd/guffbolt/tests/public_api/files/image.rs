@@ -67,6 +67,11 @@ fn dimensions(bytes: &[u8], format: ImageFormat) -> (u32, u32) {
     (decoded.width(), decoded.height())
 }
 
+fn single_media<'a>(output: &'a ToolOutput, label: &str) -> &'a guffbolt::Media {
+    assert_eq!(output.media.len(), 1, "{label}");
+    output.media.first().expect("an image rides the output")
+}
+
 #[tokio::test]
 async fn image_attaches_each_kind_the_wires_take() {
     let desk = Desk::new();
@@ -93,14 +98,9 @@ async fn image_attaches_each_kind_the_wires_take() {
                 kind.media_type()
             )
         );
-        assert_eq!(output.media.len(), 1, "{path}");
-        let image = output.media.first().expect("an image rides the output");
+        let image = single_media(&output, path);
         assert_eq!(image.media_type, kind, "{path}");
-        assert_eq!(
-            image.data.as_ref(),
-            bytes.as_slice(),
-            "{path} as the file holds it"
-        );
+        assert_eq!(image.data.as_ref(), bytes.as_slice(), "{path}");
     }
 }
 
@@ -121,8 +121,7 @@ async fn an_image_within_the_bound_passes_untouched() {
             bytes.len()
         )
     );
-    assert_eq!(output.media.len(), 1);
-    let image = output.media.first().expect("an image rides the output");
+    let image = single_media(&output, "wide.png");
     assert_eq!(image.data.as_ref(), bytes.as_slice());
 }
 
@@ -135,8 +134,7 @@ async fn an_image_over_the_bound_is_resized_to_2048() {
 
     let output = call(&tools, "image", json!({"path": "wide.png"})).await;
 
-    assert_eq!(output.media.len(), 1);
-    let image = output.media.first().expect("an image rides the output");
+    let image = single_media(&output, "wide.png");
     assert_eq!(image.media_type, MediaType::Png);
     assert_eq!(dimensions(&image.data, ImageFormat::Png), (2048, 512));
     assert_eq!(
@@ -173,8 +171,7 @@ async fn a_scaled_image_keeps_its_kind_but_a_gif_becomes_a_png() {
     for (path, _kind, written, format) in kinds {
         let output = call(&tools, "image", json!({"path": path})).await;
 
-        assert_eq!(output.media.len(), 1, "{path}");
-        let image = output.media.first().expect("an image rides the output");
+        let image = single_media(&output, path);
         assert_eq!(image.media_type, written, "{path}");
         assert_eq!(dimensions(&image.data, format), (MAX_SIDE, 4), "{path}");
         assert!(
@@ -271,10 +268,8 @@ async fn a_scaled_image_keeps_its_exif_and_only_an_rgb_profile() {
     let kept = call(&tools, "image", json!({"path": "rgb.png"})).await;
     let dropped = call(&tools, "image", json!({"path": "gray.png"})).await;
 
-    assert_eq!(kept.media.len(), 1);
-    assert_eq!(dropped.media.len(), 1);
-    let kept = kept.media.first().expect("an image rides the output");
-    let dropped = dropped.media.first().expect("an image rides the output");
+    let kept = single_media(&kept, "rgb.png");
+    let dropped = single_media(&dropped, "gray.png");
     assert_eq!(dimensions(&kept.data, ImageFormat::Png), (MAX_SIDE, 4));
     assert_eq!(carried(&kept.data), (Some(rgb), Some(exif.clone())));
     assert_eq!(carried(&dropped.data), (None, Some(exif)));

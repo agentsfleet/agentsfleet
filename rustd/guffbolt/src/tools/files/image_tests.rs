@@ -1,5 +1,8 @@
 //! Boundaries of encoding resized tool attachments.
 
+use image::DynamicImage;
+
+use super::codec::{Metadata, Scaled, encoded, rewritten};
 use super::*;
 
 #[test]

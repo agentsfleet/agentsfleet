@@ -51,8 +51,8 @@ runs:
         source deploy/baremetal/toolbox.sh
         digest="$(toolbox_digest_of "$image")"
         [ "$(sha256sum "$image" | cut -d' ' -f1)" = "$digest" ]
-        # 425 MB, decimal, for the toolbox with Chromium (Indy, Nov 30, 2026).
-        [ "$(wc -c < "$image")" -le 425000000 ]
+        # 500 MB, decimal, for the toolbox with Chromium, poppler-utils, and pandoc (Indy, Dec 18, 2026).
+        [ "$(wc -c < "$image")" -le 500000000 ]
         echo "digest=$digest" >> "$GITHUB_OUTPUT"
 
     - uses: ./.github/actions/toolbox-tools

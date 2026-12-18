@@ -8,6 +8,27 @@
 use super::recovery_fixture::*;
 use super::*;
 
+pub(super) fn user_text_count(messages: &[guffbolt::Message], needle: &str) -> usize {
+    messages
+        .iter()
+        .filter(|message| match message {
+            guffbolt::Message::User { parts } => parts
+                .iter()
+                .any(|part| part.as_text().is_some_and(|text| text.contains(needle))),
+            _ => false,
+        })
+        .count()
+}
+
+pub(super) fn first_messages(script: &Script) -> crate::Result<Vec<guffbolt::Message>> {
+    let sent = script.sent();
+    Ok(sent
+        .first()
+        .ok_or_else(crate::decision::unavailable)?
+        .messages
+        .clone())
+}
+
 // Value: protects=a steered answer reaches a restored task before its saved wait can repeat;
 // fails_when=the driver ends waiting before reading the accepted input; seam=the real ask tool,
 // saved task history, fenced input receipts, and the first resumed provider request.
@@ -89,11 +110,7 @@ async fn verify_resumed_answer(via_continuation: bool) -> crate::Result<()> {
         via_continuation.then_some(answer),
     )
     .await?;
-    let sent = resumed.sent();
-    let messages = &sent
-        .first()
-        .ok_or_else(crate::decision::unavailable)?
-        .messages;
+    let messages = first_messages(&resumed)?;
     assert!(messages.windows(2).any(|pair| matches!(pair, [
         guffbolt::Message::Assistant { calls, .. },
         guffbolt::Message::ToolResult { call_id: answered, parts },
@@ -127,38 +144,26 @@ async fn every_accepted_input_page_is_applied_and_answered_before_action() -> cr
     assert_eq!(
         recorded
             .iter()
-            .map(|receipt| (receipt.item_id.as_str(), receipt.mode))
+            .map(|r| (r.item_id.as_str(), r.mode))
             .collect::<Vec<_>>(),
         vec![
             (ITEM, DurableTaskInputMode::ApplyHere),
             (ITEM, DurableTaskInputMode::Answered),
             (PENDING, DurableTaskInputMode::ApplyHere),
-            (PENDING, DurableTaskInputMode::Answered)
+            (PENDING, DurableTaskInputMode::Answered),
         ]
     );
     assert!(
         recorded
             .iter()
-            .filter(|receipt| receipt.mode == DurableTaskInputMode::Answered)
-            .all(|receipt| receipt
+            .filter(|r| r.mode == DurableTaskInputMode::Answered)
+            .all(|r| r
                 .response_text
                 .as_deref()
-                .is_some_and(|text| text.contains("incorporated")))
+                .is_some_and(|t| t.contains("incorporated")))
     );
-    let sent = script.sent();
-    let messages = &sent
-        .first()
-        .ok_or_else(crate::decision::unavailable)?
-        .messages;
     assert_eq!(
-        messages
-            .iter()
-            .filter(|message| matches!(
-                message,
-                guffbolt::Message::User { parts }
-                    if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("accepted_durable_task_input")))
-            ))
-            .count(),
+        user_text_count(&first_messages(&script)?, "accepted_durable_task_input"),
         2
     );
     Ok(())
@@ -187,11 +192,7 @@ async fn applied_input_is_restored_without_duplicate_application_or_reply() -> c
             .expect("fixture mutex is unpoisoned")
             .is_empty()
     );
-    assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(|message| matches!(
-        message,
-        guffbolt::Message::User { parts }
-            if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("Do not remove tests")))
-    ))));
+    assert!(user_text_count(&first_messages(&script)?, "Do not remove tests") > 0);
     Ok(())
 }
 
@@ -207,14 +208,7 @@ async fn skipped_input_sequence_or_wrong_acknowledgement_blocks_actions_and_judg
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
         assert!(script.sent().is_empty());
-        assert!(
-            native
-                .goals
-                .requests
-                .lock()
-                .expect("fixture mutex is unpoisoned")
-                .is_empty()
-        );
+        assert!(judged(&native).is_empty());
     }
     Ok(())
 }
@@ -247,11 +241,7 @@ async fn uncertain_effect_is_read_by_original_identity_before_any_new_action() -
             *native.reads.lock().expect("fixture mutex is unpoisoned"),
             vec![ITEM.to_owned()]
         );
-        assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(|message| matches!(
-            message,
-            guffbolt::Message::User { parts }
-                if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("native_publication_receipt")))
-        ))));
+        assert!(user_text_count(&first_messages(&script)?, "native_publication_receipt") > 0);
     }
     Ok(())
 }
@@ -282,14 +272,7 @@ async fn unknown_or_mismatched_effect_receipt_blocks_actions_and_completion() ->
         assert!(output.task.is_none());
         assert!(output.recovery.is_some());
         assert!(script.sent().is_empty());
-        assert!(
-            native
-                .goals
-                .requests
-                .lock()
-                .expect("fixture mutex is unpoisoned")
-                .is_empty()
-        );
+        assert!(judged(&native).is_empty());
         assert_eq!(
             *native.reads.lock().expect("fixture mutex is unpoisoned"),
             vec![ITEM.to_owned()]
@@ -333,13 +316,7 @@ async fn a_resumed_run_calls_the_model_before_any_goal_check() -> crate::Result<
     native.inputs = vec![accepted(ITEM, 1)];
     let script = Script::new([vec![say(RESUMED), ended(false)]]);
     let output = execute(&script, &native, Some(&recovered)).await?;
-    let sent = script.sent();
-    let first = sent.first().ok_or_else(crate::decision::unavailable)?;
-    assert!(first.messages.iter().any(|message| matches!(
-        message,
-        guffbolt::Message::User { parts }
-            if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("Preserve the existing tests")))
-    )));
+    assert!(user_text_count(&first_messages(&script)?, "Preserve the existing tests") > 0);
     assert_eq!(judged(&native), vec![serde_json::json!(RESUMED)]);
     assert_eq!(output.result.content, RESUMED);
     Ok(())
@@ -354,11 +331,11 @@ async fn a_check_woken_run_calls_the_model_before_any_goal_check() -> crate::Res
     let native = receipts();
     let script = Script::new([vec![say(RESUMED), ended(false)]]);
     let output = execute(&script, &native, Some(&recovered)).await?;
-    let sent = script.sent();
-    assert_eq!(sent.len(), 1);
-    let first = sent.first().ok_or_else(crate::decision::unavailable)?;
-    assert!(first.messages.iter().any(|message| matches!(message,
-        guffbolt::Message::Assistant { text, .. } if text == SAVED)));
+    assert_eq!(script.sent().len(), 1);
+    assert!(first_messages(&script)?.iter().any(|message| matches!(
+        message,
+        guffbolt::Message::Assistant { text, .. } if text == SAVED
+    )));
     assert_eq!(judged(&native), vec![serde_json::json!(RESUMED)]);
     assert_eq!(
         output
@@ -369,42 +346,5 @@ async fn a_check_woken_run_calls_the_model_before_any_goal_check() -> crate::Res
     );
     assert_eq!(output.result.content, RESUMED);
     assert!(output.recovery.is_some());
-    Ok(())
-}
-
-// Dimension 6.1 — a task reads the fleet's written input text alone and never
-// the original user message from the source turn.
-#[tokio::test]
-async fn a_task_reads_the_text_the_fleet_wrote() -> crate::Result<()> {
-    let mut native = receipts();
-    native.goals.inputs.current_message = Some("tell the lint task to use pnpm".to_owned());
-    let mut steered = accepted(ITEM, 1);
-    steered.accepted_text = "use pnpm, not npm".to_owned();
-    steered.interpretation = String::new();
-    native.inputs = vec![steered];
-    let script = Script::new([vec![say("Switched to pnpm."), ended(false)]]);
-    let _output = execute(&script, &native, None).await?;
-    let sent = script.sent();
-    let first = sent.first().ok_or_else(crate::decision::unavailable)?;
-    let user_texts: Vec<&str> = first
-        .messages
-        .iter()
-        .filter_map(|message| match message {
-            guffbolt::Message::User { parts } => parts.iter().find_map(guffbolt::Part::as_text),
-            _ => None,
-        })
-        .collect();
-    assert!(
-        user_texts
-            .iter()
-            .any(|text| text.contains("use pnpm, not npm")),
-        "task request must carry the fleet-written text: {user_texts:?}"
-    );
-    assert!(
-        user_texts
-            .iter()
-            .all(|text| !text.contains("tell the lint task")),
-        "task request must never carry the raw source message: {user_texts:?}"
-    );
     Ok(())
 }

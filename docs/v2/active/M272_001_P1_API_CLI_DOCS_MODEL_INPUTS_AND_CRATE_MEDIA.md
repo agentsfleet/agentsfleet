@@ -258,10 +258,18 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `cli/package.json` | EDIT | Sync `@agentsfleet/cli` version to `0.160.0` (`make sync-version`) (§1) |
 | `rustd/Cargo.toml` | EDIT | Sync workspace and `guffbolt-ai` path dependency version to `0.160.0` (`make sync-version`) (§2) |
 | `rustd/Cargo.lock` | EDIT | Update workspace package versions to `0.160.0` (§2) |
+| `.github/actions/build-toolbox/action.yml` | EDIT | Raise toolbox image size cap to 500,000,000 bytes per Indy's Dec 18, 2026 ruling (§5) |
+| `docs/architecture/runner_execution.md` | EDIT | Document `poppler-utils`, `pandoc`, and the 500,000,000-byte toolbox image cap (§5) |
+| `rustd/guffbolt/src/tools/files/image_codec.rs` | CREATE | Extract picture sniffing, bounded decoding, resize, and re-encoding helpers to keep `image.rs` within file-length bounds (§3) |
+| `rustd/guffbolt-ai/src/wire/connected/tests/inputs.rs` | CREATE | Extract `a_connection_never_claims_a_kind_it_cannot_send` into a sibling test module (§2) |
+| `rustd/guffbolt-ai/src/models/catalog_tests.rs` | CREATE | Extract catalogue parse failure tests to keep `models/tests.rs` within file-length bounds (§2) |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/mod.rs` | EDIT | Register `recovery_steer` sibling test module (§3) |
+| `rustd/crates/runner/afr_agent/src/loop/durable_task_tests/behavior/recovery_steer.rs` | CREATE | Extract steered-input isolation test to keep `recovery.rs` within file-length bounds (§3) |
 
 ## Applicable Rules
 
 - **`languages/rust.md`** — ERR-RS, RS-FROM, RS-MAPERR, RS-SOURCE, RS-NEWTYPE, RS-FEATURE
+- **`languages/shell.md`** — SH-QUOTE, SH-ARRAY, SH-TRAP, SH-EMPTY
 - **`languages/typescript.md`** — TS-SCHEMA, TS-ERRSTYLE, TS-TESTFILE, TS-BOUNDED
 - **`domains/http.md`** — HTTP-GARDE, HTTP-VALID, HTTP-SENTENCE
 - **`domains/http-surface.md`** — HTTP-OPENAPI, HTTP-SURFACE, HTTP-TESTS. HTTP-BREAK does not bind before the first production deploy (`.orly/LOCAL.md`).
@@ -360,7 +368,7 @@ Per Indy's Option 1 ruling (Dec 18, 2026), the Linux toolbox converters ship in 
 
 - **Dimension 5.1** — both tools are in the guest → Test `test_toolbox_carries_the_tools` (integration, kernel lane on Linux): `pdftotext -v` and `pandoc --version` → exit 0. False pass rejected: found on build host only.
 - **Dimension 5.2** — the tools read real files → Test `test_toolbox_reads_a_pdf_a_docx_and_an_xlsx` (integration, kernel lane on Linux): three fixtures under `kernel_lane/fixtures/` each containing `7294` → each converter prints `7294`. False pass rejected: version check alone.
-- **Dimension 5.3** — the image stays under its cap → Test `test_toolbox_image_fits_its_size_cap` (integration, kernel lane on Linux): built image with both tools → at most 425,000,000 bytes. False pass rejected: cap raised.
+- **Dimension 5.3** — the image stays under its cap → Test `test_toolbox_image_fits_its_size_cap` (integration, kernel lane on Linux): built image with both tools → at most 500,000,000 bytes (Indy's Dec 18, 2026 ruling). False pass rejected: cap removed or exceeded.
 - **Dimension 5.4** — DONE — prompt names converters only with sandbox → Test `attached_files_prompt_names_converters_when_sandbox_is_on` (unit, `afr_agent` `prompt/tests/mod.rs`): sandbox on → prompt mentions `pdftotext`, `pdftoppm`, and `pandoc`; sandbox off → none mentioned. False pass rejected: converters promised without a sandbox.
 - **Dimension 5.5** — corrupt documents fail loudly → Test `test_toolbox_refuses_corrupt_document` (integration, kernel lane on Linux): truncated garbage `.pdf` and `.docx` → non-zero exit with error output and no fabricated text. False pass rejected: zero exit with silent empty output.
 
@@ -384,12 +392,15 @@ Per Indy's Option 1 ruling (Dec 18, 2026), the Linux toolbox converters ship in 
 | Legacy `images` catalogue key | failure | `guffbolt-ai` catalogue row still holds `images` | Deserialization fails naming the row (`deny_unknown_fields`) | `a_catalogue_row_with_the_images_key_fails_to_parse` |
 | Oversize picture after resize | capacity | Noise PNG still exceeds 5 MiB after 2048 px resize | Refused with `FILE_TOO_LARGE` | `a_picture_still_too_heavy_once_resized_is_refused` |
 | Non-image bytes in `message_image` | security | PDF or binary bytes passed to `message_image` | Refused with `NOT_AN_IMAGE` from magic-byte sniff | `bytes_that_are_not_a_picture_are_refused` |
+| Toolbox exceeds size cap | capacity | `poppler-utils` + `pandoc` push EROFS image >500,000,000 bytes | Build action and kernel lane fail loudly | `test_toolbox_image_fits_its_size_cap` |
+| Corrupt document input | failure | Truncated or malformed PDF/`.docx` passed to converter | Converter exits non-zero with error message, never fabricated text | `test_toolbox_refuses_corrupt_document` |
 
 ## Invariants
 
 1. `inputs` always holds `text` with no duplicates — `garde` on `ModelInference` and the catalogue/CLI schemas refuse any list without it (counterexamples: Dimensions 1.2, 1.4, 1.6).
 2. No part outside a connection's `inputs()` or `encodes()` reaches a provider — request building replaces it in the single function every wire calls (`guffbolt-ai/src/wire/request/mod.rs`; counterexamples: Dimensions 2.1, 2.2, 2.3).
 3. Only bytes verified as an image enter a picture tool output — `message_image` sniffs magic bytes and enforces the 5 MiB bound after resizing (counterexamples: Dimensions 3.2, 3.3).
+4. The Linux toolbox image never exceeds 500,000,000 bytes — both `.github/actions/build-toolbox/action.yml` and `test_toolbox_image_fits_its_size_cap` enforce it (counterexample: Dimension 5.3).
 
 ## Metrics & Observability
 
@@ -404,7 +415,7 @@ N/A: no product or operator signal changes in this Workstream (upload operator e
 | R3 | All five wires carry their tabled media kinds, move Chat tool pictures to a user message, resize photos before weighing, gate picture tools on `inputs`, and validate CLI model files (§1–§3) | `make test-unit` | exit 0 | P0 | |
 | R4 | All three crate documents compile as doctests and name no removed symbol (§4) | `make test-unit` | exit 0 | P1 | |
 | R5 | No retired model or crate symbol remains (§2, §3, §4) | `git grep -n -w -e accepts_images -e UserImages -e strip_user_images -e carries_images -e ImageKind -e user_with_images -e with_image -e with_images -e transport::Send -e EventWaitSource -e SessionsEventSource -e MediaReader -- . ':!docs/v2' ':!docs/reviews'` | no output | P0 | |
-| R6 | The Linux toolbox converts PDF, `.docx`, and `.xlsx`, refuses corrupt documents, and fits its 425,000,000-byte cap (§5; Linux kernel lane in Continuous Integration (CI)) | `make test-kernel` | exit 0 | P0 | |
+| R6 | The Linux toolbox converts PDF, `.docx`, and `.xlsx`, refuses corrupt documents, and fits its 500,000,000-byte cap (§5; Linux kernel lane in Continuous Integration (CI)) | `make test-kernel` | exit 0 | P0 | |
 | S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit gate green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration gate green | `make test-integration` | exit 0 | P0 | |
@@ -466,3 +477,4 @@ N/A: no product or operator signal changes in this Workstream (upload operator e
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "3- A we do the test in M272_003" — context: Ruled Dec 17, 2026: 08:59 PM IST (03:29 PM UTC) on SPEC-E2E: M272_003's live six-file end-to-end acceptance suite serves as the single Pull Request's end-to-end proof; no extra CLI subprocess e2e Dimension needed in M272_001
 - > Owner (Indy, Dec 18, 2026: 02:25 AM IST (08:55 PM UTC)): "yes" — context: Ruled Dec 18, 2026: 02:24 AM IST (Dec 17, 2026: 08:54 PM UTC) approving all 5 guffbolt/guffbolt-ai cleanup items (deleting EventWaitSource/SessionsEventSource, guffbolt::input, guffbolt::tools::propose; renaming wire::transport::Send to Sender; replacing Image/ImageKind/UserImages/ToolOutput.image with Part::Media; resize-before-weigh message_image; doctested crate docs) and proceeding with M272_001 §1–§4
 - > Owner (Indy, Dec 18, 2026: 09:21 AM IST (03:51 AM UTC)): "Option 1" — context: Ruled Dec 18, 2026: 09:20 AM IST (03:50 UTC) choosing Option 1: ship M272_001 plus the Linux toolbox converters (poppler-utils and pandoc 3.14, moved from M272_003 §1 into M272_001 §5) in PR 1 so the signed toolbox image lands on main first, then ship M272_002 and M272_003 (dashboard, CLI, docs, live 6-file acceptance) together in PR 2 with zero broken window on main
+- > Owner (Indy, Dec 18, 2026: 01:26 PM IST (07:56 AM UTC)): "1. Keep poppler-utils, pandoc" — context: Ruled Dec 18, 2026: 01:25 PM IST (07:55 AM UTC) choosing Option 1: keep poppler-utils and vendored pandoc 3.14 in the Linux toolbox and raise the toolbox image size cap from 425,000,000 bytes (425 MB) to 500,000,000 bytes (500 MB) across .github/actions/build-toolbox/action.yml, toolbox_trials.rs, docs/architecture/runner_execution.md, and M272_001 Dimension 5.3 / R6

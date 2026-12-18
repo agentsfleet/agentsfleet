@@ -24,10 +24,10 @@ const SAMPLE_DOCX: &[u8] = include_bytes!("fixtures/sample.docx");
 const SAMPLE_XLSX: &[u8] = include_bytes!("fixtures/sample.xlsx");
 const EXPECTED_MARKER: &str = "7294";
 
-/// The toolbox with Chromium may occupy up to 425 MB, decimal, on Indy's
-/// Nov 30, 2026 decision. CI's build refuses past the same number
-/// (`.github/actions/build-toolbox/action.yml`).
-const IMAGE_CAP_BYTES: u64 = 425_000_000;
+/// The toolbox with Chromium, `poppler-utils`, and `pandoc` may occupy up to
+/// 500 MB, decimal, on Indy's Dec 18, 2026 decision. CI's build refuses past
+/// the same number (`.github/actions/build-toolbox/action.yml`).
+const IMAGE_CAP_BYTES: u64 = 500_000_000;
 /// The installed tree must retain licences while excluding the other payloads.
 const LICENCES: &str = r"
 python3 -I - EXPECTED_PACKAGES <<'PY'
@@ -178,8 +178,8 @@ fn runs_small_tools(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// Dimension 5.2 — `pdftotext` and `pandoc` convert real PDF, `.docx`, and
-/// `.xlsx` fixtures inside the guest microVM and emit the planted marker.
+/// `pdftotext` and `pandoc` convert real PDF, `.docx`, and `.xlsx` fixtures
+/// inside the guest microVM and emit the planted marker.
 fn reads_documents(lane: &Lane) -> Result<(), Failed> {
     runtime().block_on(async {
         let engine = lane.microvms()?;
@@ -214,8 +214,8 @@ fn reads_documents(lane: &Lane) -> Result<(), Failed> {
     })
 }
 
-/// Dimension 5.5 — truncated garbage PDF and `.docx` inputs fail loudly with
-/// a non-zero exit code, stderr diagnostics, and zero fabricated text.
+/// Truncated garbage PDF and `.docx` inputs fail loudly with a non-zero exit
+/// code, stderr diagnostics, and zero fabricated text.
 fn refuses_corrupt_document(lane: &Lane) -> Result<(), Failed> {
     const CHECK_PDF: &str = "\
         if pdftotext /workspace/bad.pdf /workspace/bad.pdf.out 2>/workspace/bad.pdf.err; then exit 1; fi; \

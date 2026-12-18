@@ -1,5 +1,5 @@
 //! Media encoding across all five wires, not-sent downgrades, Chat tool-image
-//! promotion, and non-image tool media downgrades (Dimensions 2.1, 2.2, 2.4, 2.6).
+//! promotion, and non-image tool media downgrades.
 
 #![expect(
     clippy::unwrap_used,
@@ -89,33 +89,38 @@ fn assert_lacks(wire: Wire, dialect: Option<&str>, missing: &[Kind]) {
     }
 }
 
-// Dimension 2.1 — each wire sends each kind the table carries; image/gif on
-// Gemini becomes the not-sent line; unlisted cells are excluded from inputs().
+const CHAT_MEDIA_CASES: &[(MediaType, &str)] = &[
+    (MediaType::Png, "\"image_url\""),
+    (MediaType::Jpeg, "\"image_url\""),
+    (MediaType::Gif, "\"image_url\""),
+    (MediaType::Webp, "\"image_url\""),
+    (MediaType::Pdf, "\"file\""),
+    (MediaType::Wav, "\"input_audio\""),
+    (MediaType::Mp3, "\"input_audio\""),
+    (MediaType::Aiff, "\"input_audio\""),
+    (MediaType::Aac, "\"input_audio\""),
+    (MediaType::Ogg, "\"input_audio\""),
+    (MediaType::Flac, "\"input_audio\""),
+    (MediaType::Mp4Audio, "\"input_audio\""),
+    (MediaType::Mp4, "\"video_url\""),
+    (MediaType::Mpeg, "\"video_url\""),
+    (MediaType::QuickTime, "\"video_url\""),
+    (MediaType::Webm, "\"video_url\""),
+    (MediaType::Avi, "\"video_url\""),
+];
+
+const GEMINI_MEDIA_CASES: &[(MediaType, &str)] = &[
+    (MediaType::Png, "\"inlineData\""),
+    (MediaType::Pdf, "\"inlineData\""),
+    (MediaType::Wav, "\"inlineData\""),
+    (MediaType::Mp4, "\"inlineData\""),
+];
+
+// Each wire sends each kind its provider carries; image/gif on Gemini becomes
+// the not-sent line; unsupported cells are excluded from inputs().
 #[test]
 fn each_wire_sends_each_kind_the_table_carries() {
-    assert_wire_carries(
-        Wire::Chat,
-        None,
-        &[
-            (MediaType::Png, "\"image_url\""),
-            (MediaType::Jpeg, "\"image_url\""),
-            (MediaType::Gif, "\"image_url\""),
-            (MediaType::Webp, "\"image_url\""),
-            (MediaType::Pdf, "\"file\""),
-            (MediaType::Wav, "\"input_audio\""),
-            (MediaType::Mp3, "\"input_audio\""),
-            (MediaType::Aiff, "\"input_audio\""),
-            (MediaType::Aac, "\"input_audio\""),
-            (MediaType::Ogg, "\"input_audio\""),
-            (MediaType::Flac, "\"input_audio\""),
-            (MediaType::Mp4Audio, "\"input_audio\""),
-            (MediaType::Mp4, "\"video_url\""),
-            (MediaType::Mpeg, "\"video_url\""),
-            (MediaType::QuickTime, "\"video_url\""),
-            (MediaType::Webm, "\"video_url\""),
-            (MediaType::Avi, "\"video_url\""),
-        ],
-    );
+    assert_wire_carries(Wire::Chat, None, CHAT_MEDIA_CASES);
     assert_lacks(Wire::Chat, Some("deepseek"), &[Kind::Image]);
     assert_lacks(Wire::Chat, Some("openai"), &[Kind::Video]);
     assert_wire_carries(
@@ -136,16 +141,7 @@ fn each_wire_sends_each_kind_the_table_carries() {
         ],
     );
     assert_lacks(Wire::Messages, None, &[Kind::Audio, Kind::Video]);
-    assert_wire_carries(
-        Wire::Gemini,
-        None,
-        &[
-            (MediaType::Png, "\"inlineData\""),
-            (MediaType::Pdf, "\"inlineData\""),
-            (MediaType::Wav, "\"inlineData\""),
-            (MediaType::Mp4, "\"inlineData\""),
-        ],
-    );
+    assert_wire_carries(Wire::Gemini, None, GEMINI_MEDIA_CASES);
     let gif_msg = [Message::user_parts(vec![Part::media(sample(
         MediaType::Gif,
         Some("anim.gif"),
@@ -166,8 +162,7 @@ fn each_wire_sends_each_kind_the_table_carries() {
     assert!(text_only.contains("[image not sent: this request cannot carry image]"));
 }
 
-// Dimension 2.2 — an unlisted part becomes the not-sent line, leaving the
-// original message unchanged.
+// An unlisted part becomes the not-sent line, leaving the original message unchanged.
 #[test]
 fn a_part_the_model_does_not_list_becomes_one_line_of_text() {
     let pdf = sample(MediaType::Pdf, Some("q3.pdf"));
@@ -187,8 +182,8 @@ fn a_part_the_model_does_not_list_becomes_one_line_of_text() {
     assert_eq!(messages, before, "the caller's message must stay intact");
 }
 
-// Dimension 2.4 — on Chat Completions a tool's picture moves out of the tool
-// message into a following user message.
+// On Chat Completions a tool's picture moves out of the tool message into a
+// following user message.
 #[test]
 fn chat_moves_a_tools_picture_to_the_next_user_message() {
     let schema = json!({"type": "object", "properties": {"path": {"type": "string"}}});
@@ -211,18 +206,26 @@ fn chat_moves_a_tools_picture_to_the_next_user_message() {
     assert!(tool_msg.contains(OUTPUT), "{tool_msg}");
     assert!(
         !tool_msg.contains("image_url"),
-        "tool msg must stay text-only: {tool_msg}"
+        "tool msg stays text-only: {tool_msg}"
     );
 
     let next_msg = after_tool.next().unwrap();
     assert_eq!(next_msg.get("role").and_then(Value::as_str), Some("user"));
-    assert!(
-        next_msg.to_string().contains("image_url"),
-        "following user message carries the picture: {next_msg}"
-    );
+    assert!(next_msg.to_string().contains("image_url"), "{next_msg}");
+}
 
-    // On Messages, the picture stays inside the tool_result; on text-only or
-    // Gemini GIF, it becomes the not-sent line.
+#[test]
+fn tool_pictures_keep_messages_inline_and_downgrade_when_unsupported() {
+    let schema = json!({"type": "object", "properties": {"path": {"type": "string"}}});
+    let tools = [ToolSpec {
+        name: "image",
+        description: "Inspect an image file",
+        parameters: &schema,
+    }];
+    let messages = tool_conversation(vec![
+        Part::text(OUTPUT),
+        Part::media(sample(MediaType::Png, Some("shot.png"))),
+    ]);
     let messages_body = encode_wire_with_tools(
         Wire::Messages,
         None,
@@ -258,8 +261,7 @@ fn chat_moves_a_tools_picture_to_the_next_user_message() {
     );
 }
 
-// Dimension 2.6 — a tool's non-image media becomes the not-sent line even when
-// the model lists that kind.
+// A tool's non-image media becomes the not-sent line even when the model lists that kind.
 #[test]
 fn a_tools_media_that_is_not_a_picture_becomes_one_line_of_text() {
     let schema = json!({"type": "object"});

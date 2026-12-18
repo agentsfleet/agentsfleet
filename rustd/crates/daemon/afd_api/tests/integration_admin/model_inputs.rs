@@ -31,8 +31,8 @@ const TAG: &str = "model-inputs";
 /// Funded balance so the billing gate admits the run.
 const WALLET_BALANCE: i64 = 1_000_000_000;
 
-/// Dimension 1.3 — `PATCH /v1/admin/models/{id}` sets `["text"]` and the next
-/// issued run's policy carries `["text"]` rather than falling back to default.
+/// `PATCH /v1/admin/models/{id}` sets `["text"]` and the next issued run's
+/// policy carries `["text"]` rather than falling back to default.
 #[tokio::test]
 async fn patched_inputs_reach_the_runs_policy() {
     let fixture = Fixture::create().await;
@@ -43,47 +43,8 @@ async fn patched_inputs_reach_the_runs_policy() {
     }
 }
 
-async fn exercise(fixture: &Fixture) {
-    fixture.seed().await;
-    let now = Timestamp::now();
-    let kek = Arc::new(Kek::from_bytes(KEK_BYTES));
-    seed_provider_secret(fixture, &kek).await;
-
-    let router = Fleet::live(
-        fixture.database.clone(),
-        SUBJECT,
-        ScopeSet::from_scopes(&Scope::ALL),
-    )
-    .with_live_api_key(&fixture.token, SUBJECT)
-    .router();
-
-    let set_default = send(
-        &router,
-        Method::PUT,
-        "/v1/admin/platform-keys",
-        Some(&fixture.token),
-        &fixture.platform_key_body(),
-    )
-    .await;
-    assert_eq!(set_default.status(), StatusCode::OK);
-
-    let runner = seed_runner(fixture, now).await;
-    let plane = build_run_service(fixture, &kek).await;
-
-    // Before patching `inputs`, the seeded model uses the default `[text, image]`.
-    let before_run = issue_next_run(fixture, &plane, &runner, "model-inputs-before", now).await;
-    assert_eq!(
-        before_run
-            .policy
-            .inference
-            .as_ref()
-            .expect("initial run carries inference settings")
-            .inputs,
-        vec![InputKind::Text, InputKind::Image]
-    );
-
-    // Patch `inference.inputs` to `["text"]` through the real operator HTTP route.
-    let patch_body = json!({
+fn text_only_patch_body() -> serde_json::Value {
+    json!({
         "metadata": {
             "display_name": "Text only fixture",
             "context_cap_tokens": 200_000,
@@ -111,27 +72,80 @@ async fn exercise(fixture: &Fixture) {
             "max_output_tokens": 4096,
             "inputs": ["text"]
         }
-    });
+    })
+}
+
+async fn assert_run_inputs(
+    fixture: &Fixture,
+    plane: &RunService,
+    runner: &Uuid7,
+    name: &str,
+    now: Timestamp,
+    expected: &[InputKind],
+) {
+    let run = issue_next_run(fixture, plane, runner, name, now).await;
+    assert_eq!(
+        run.policy.inference.as_ref().expect("run inference").inputs,
+        expected
+    );
+}
+
+async fn admin_router(fixture: &Fixture) -> axum::Router {
+    let router = Fleet::live(
+        fixture.database.clone(),
+        SUBJECT,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_live_api_key(&fixture.token, SUBJECT)
+    .router();
+    let set_default = send(
+        &router,
+        Method::PUT,
+        "/v1/admin/platform-keys",
+        Some(&fixture.token),
+        &fixture.platform_key_body(),
+    )
+    .await;
+    assert_eq!(set_default.status(), StatusCode::OK);
+    router
+}
+
+async fn exercise(fixture: &Fixture) {
+    fixture.seed().await;
+    let now = Timestamp::now();
+    let kek = Arc::new(Kek::from_bytes(KEK_BYTES));
+    seed_provider_secret(fixture, &kek).await;
+    let router = admin_router(fixture).await;
+    let runner = seed_runner(fixture, now).await;
+    let plane = build_run_service(fixture, &kek).await;
+
+    assert_run_inputs(
+        fixture,
+        &plane,
+        &runner,
+        "model-inputs-before",
+        now,
+        &[InputKind::Text, InputKind::Image],
+    )
+    .await;
     let patched = send(
         &router,
         Method::PATCH,
         &format!("/v1/admin/models/{}", fixture.platform_model_row),
         Some(&fixture.token),
-        &patch_body.to_string(),
+        &text_only_patch_body().to_string(),
     )
     .await;
     assert_eq!(patched.status(), StatusCode::OK);
-
-    let after_run = issue_next_run(fixture, &plane, &runner, "model-inputs-after", now).await;
-    assert_eq!(
-        after_run
-            .policy
-            .inference
-            .as_ref()
-            .expect("patched run carries inference settings")
-            .inputs,
-        vec![InputKind::Text]
-    );
+    assert_run_inputs(
+        fixture,
+        &plane,
+        &runner,
+        "model-inputs-after",
+        now,
+        &[InputKind::Text],
+    )
+    .await;
 }
 
 async fn seed_provider_secret(fixture: &Fixture, kek: &Kek) {
@@ -234,13 +248,7 @@ async fn build_run_service(fixture: &Fixture, kek: &Arc<Kek>) -> RunService {
     }
 }
 
-async fn issue_next_run(
-    fixture: &Fixture,
-    plane: &RunService,
-    runner: &Uuid7,
-    name: &str,
-    now: Timestamp,
-) -> af_wire::run::RunPayload<'static> {
+async fn seed_queued_turn(fixture: &Fixture, name: &str) {
     let fleet = mint_id();
     let turn = mint_id();
     let mut connection = fixture.database.acquire().await.expect("an API connection");
@@ -278,8 +286,16 @@ async fn issue_next_run(
     .execute(&mut *connection)
     .await
     .expect("queued turn seeds");
-    drop(connection);
+}
 
+async fn issue_next_run(
+    fixture: &Fixture,
+    plane: &RunService,
+    runner: &Uuid7,
+    name: &str,
+    now: Timestamp,
+) -> af_wire::run::RunPayload<'static> {
+    seed_queued_turn(fixture, name).await;
     let acquired = plane
         .runs
         .select(runner, &[])

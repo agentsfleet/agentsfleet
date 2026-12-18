@@ -75,8 +75,8 @@ fn doc_files() -> [(&'static str, PathBuf); 3] {
     ]
 }
 
-// Dimension 4.2 — the three crate documents name no removed symbol and hold no
-// ignored doctest fence, while the same check catches a poisoned copy.
+// The three crate documents name no removed symbol and hold no ignored doctest
+// fence, while the same check catches a poisoned copy.
 #[test]
 fn the_documents_name_nothing_that_was_removed() {
     let mut first_body = String::new();
