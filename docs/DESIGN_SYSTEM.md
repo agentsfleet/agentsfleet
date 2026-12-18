@@ -1,6 +1,6 @@
 # agentsfleet design system
 
-**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-13
+**Direction:** Clear Signal · **App theme:** Night Watch · **Updated:** 2026-12-18
 
 This document governs the app, website, and shared component library.
 Clear Signal names the visual direction; agentsfleet remains the product name.
@@ -355,9 +355,7 @@ Keep unconfirmed external writes distinct from confirmed failures; reconnecting 
 Keep assistant-ui's existing event-backed runtime. Add renderers for recorded message parts before adding another chat framework.
 Attachments, mentions, editing, and branching need their own supported request and storage behavior before their controls become available.
 
-The authorized preview-upload exception uses temporary receipts and makes no storage or analysis claim. Render the SDK's `message.submission` while files are being prepared. Submitted files remain visible; removal belongs to the native composer before Send or after a failed upload returns to the draft.
-
-The installed SDK's message attachment client does not support removal during submission. Leaving the conversation cancels the request. A failed upload never becomes an empty assistant reply or a completed receipt.
+Both **New fleet** and saved fleet composers accept any file up to 20 MiB per file. Text and files travel together in one direct multipart request. Files can be sent with or without text; oversize files are refused before sending, and failed sends keep both text and files in the composer. Saved uploads render as chips showing filename and formatted size from `TurnDetail.uploads` across reloads. Reloaded pending sends marked with files refuse silent text-only resend until the files are attached again.
 
 Display concise progress facts and outcomes; do not present hidden model reasoning as an activity feed.
 

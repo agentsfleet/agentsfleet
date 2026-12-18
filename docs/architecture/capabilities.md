@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-11
+verified: 2026-12-18
 executable: false
 ---
 
@@ -39,7 +39,8 @@ It skips optional sections when the run has nothing to include.
 3. [Standing memories](./memory.md#what-reaches-the-model) that fit appear under `## Identity`, `## Standing rules` and `## Pinned memory`.
    These correspond to `identity`, `rules` and `core`.
 4. `## Environment` describes network access and gives the working directory if the run has a sandbox.
-   It warns the model if it cannot read images.
+   It notes that attached files live under `/workspace/.agentsfleet/uploads/<id>/<name>` and lists the sandbox converters (`pdftotext`, `pdftoppm`, `pdfinfo`, `pandoc`).
+   It explains how files reach the model according to the model's `inputs` capabilities.
 5. The builder adds available integrations, then `## Workspace` for checked-out repositories.
    `## Trusted repair context` identifies the branches the run can change.
 6. The builder lists merged changes from subagent workspaces, then adds matching facts under `## Relevant memory`.
@@ -59,6 +60,7 @@ The daemon sends the policy with the run.
 The runner's supervisor checks which tools, credentials and network destinations the run can use.
 
 The [tool catalog](./runner_execution.md#tool-catalog) lists the published tools and four subagent tools.
+The runner gates visual tools (`screenshot` and `image`) on whether the active model's `inputs` list accepts images rather than refusing messages at admission.
 The runner must support [durable tasks](./durable_tasks.md#how-a-task-starts) to offer `task_start`, `task_input` and `task_control`.
 The run also needs a decision profile, which selects the model for task decisions.
 

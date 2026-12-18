@@ -92,5 +92,8 @@ acceptance_ci_checkpoint_cleanup() (
       UNION
       SELECT workspace_id, checkpoint_object_id, bucket_reference
       FROM runner.checkpoint_purges WHERE completed_at IS NULL
+      UNION
+      SELECT workspace_id, id AS object_id, bucket_reference
+      FROM fleet.uploads
     ) AS objects" | bun deploy/local/ci-checkpoints.ts
 )
