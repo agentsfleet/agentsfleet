@@ -4,7 +4,11 @@ A release check failed.
 Was the export file invalid, or did the test run out of time?
 This guide walks through the five steps to build a Rust agent harness that answers that question.
 
-[1. Connect a model](#1-connect-a-model) · [2. Send text and a file](#2-send-text-and-a-file) · [3. Add a tool](#3-add-a-tool) · [4. Run the loop](#4-run-the-loop) · [5. Observe it](#5-observe-it)
+1. [Connect a model](#1-connect-a-model)
+2. [Send text and a file](#2-send-text-and-a-file)
+3. [Add a tool](#3-add-a-tool)
+4. [Run the loop](#4-run-the-loop)
+5. [Observe it](#5-observe-it)
 
 <a id="install"></a>
 
