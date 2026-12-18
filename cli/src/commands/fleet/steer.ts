@@ -1,6 +1,7 @@
 import { Effect, Redacted } from "effect";
+import { v7 as uuidv7 } from "uuid";
 import { readSteeredWork } from "./steer-work.ts";
-import { messageImage, type MessageImage } from "./message-image.ts";
+import { buildMultipartBody, readAttachedFiles, type AttachedFile } from "./message-files.ts";
 import { resolveSteerTarget } from "./steer-target.ts";
 import {
   DETAIL_STEER_INTERRUPTED,
@@ -91,7 +92,7 @@ const failUnreadableResponse = (): CliError =>
 
 export interface SteerOptions {
   readonly forceTty?: boolean;
-  readonly image?: string | undefined;
+  readonly attach?: ReadonlyArray<string> | undefined;
 }
 
 // Subscribe before send: the activity channel has no replay, so the tail must
@@ -105,18 +106,25 @@ export const steerTurnEffect = (
   token: Redacted.Redacted<string>,
   streamGet: StreamGetFn,
   signal?: AbortSignal,
-  image?: MessageImage,
+  files: ReadonlyArray<AttachedFile> = [],
 ): Effect.Effect<void, CliError, TurnServices> =>
   Effect.acquireUseRelease(
     openTurnTail(wsId, fleetId, token, streamGet, signal),
-    (tail) => steerTurnWithTail(wsId, fleetId, {message, ...(image === undefined ? {} : {images: [image]})}, token, tail, signal),
+    (tail) => steerTurnWithTail(
+      wsId,
+      fleetId,
+      files.length > 0 ? buildMultipartBody({ message, operation_id: uuidv7() }, files) : { message },
+      token,
+      tail,
+      signal,
+    ),
     (tail) => Effect.promise(() => tail.close()),
   );
 
 const steerTurnWithTail = (
   wsId: string,
   fleetId: string,
-  body: {message: string; images?: MessageImage[]},
+  body: { message: string } | FormData,
   token: Redacted.Redacted<string>,
   tail: TurnTailHandle,
   signal?: AbortSignal,
@@ -266,11 +274,23 @@ export const steerEffectFromArgs = (
       );
     }
 
-    const interactive = shouldEnterSteerRepl(stdin, message, options.forceTty === true);
-    if (interactive && options.image !== undefined) {
-      return yield* Effect.fail(new ValidationError({ detail: "--image requires a single message", suggestion: "Supply a message argument or pipe it from stdin." }));
+    const attachPaths = options.attach ?? [];
+    const hasAttach = attachPaths.length > 0;
+    const wantsRepl = shouldEnterSteerRepl(stdin, message, options.forceTty === true);
+    const interactive = !hasAttach && wantsRepl;
+    const files = hasAttach ? yield* readAttachedFiles(attachPaths) : [];
+    const singleMessage = wantsRepl
+      ? ""
+      : (message ?? (yield* Effect.promise(() => readPipedMessage(stdin))));
+    if (!interactive && singleMessage.trim().length === 0 && !hasAttach) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: "message or --attach is required",
+          suggestion: `usage: agentsfleet fleet steer <@name|fleet_id> [${MESSAGE_PLACEHOLDER}] [--attach <path>]...`,
+        }),
+      );
     }
-    const image = options.image === undefined ? undefined : yield* messageImage(options.image);
+
     const wsId = yield* requireWorkspaceId;
     const token = yield* resolveAuthToken;
     // Once, before any tail opens: the prompt's every turn and a single message
@@ -284,15 +304,5 @@ export const steerEffectFromArgs = (
       );
     }
 
-    const singleMessage = message ?? (yield* Effect.promise(() => readPipedMessage(stdin)));
-    if (singleMessage.trim().length === 0) {
-      return yield* Effect.fail(
-        new ValidationError({
-          detail: "message is required",
-          suggestion: `usage: agentsfleet fleet steer <@name|fleet_id> ${MESSAGE_PLACEHOLDER}`,
-        }),
-      );
-    }
-
-    yield* steerTurnEffect(wsId, target, singleMessage, token, streamGet, undefined, image);
+    yield* steerTurnEffect(wsId, target, singleMessage, token, streamGet, undefined, files);
   });

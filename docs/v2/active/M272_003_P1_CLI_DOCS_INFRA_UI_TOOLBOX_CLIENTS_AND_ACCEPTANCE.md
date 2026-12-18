@@ -206,6 +206,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `cli/test/entry-help-command.unit.test.ts` | EDIT | Update `fleet create` help assertion for optional `[<message>]` and `--attach` (§2) |
 | `cli/test/acceptance-lifecycle.unit.test.ts` | EDIT | Align empty `fleet create` error assertion with message-or-attachment wording (§2) |
 | `cli/test/acceptance/chat-negatives.spec.ts` | EDIT | Align CLI negative test assertion for `fleet create` missing both message and `--attach` (§2) |
+| `cli/test/acceptance/prime-research-chat-live.spec.ts` | EDIT | Align CLI whitespace-only steer refusal assertion with message-or-attachment wording (§2) |
 
 ## Applicable Rules
 
@@ -263,9 +264,9 @@ A browser send with files takes only the direct browser → API path (CORS on `P
 
 `agentsfleet fleet create` and `agentsfleet fleet steer` take repeatable `--attach <path>`, making the message optional when a file is attached. Each part uses the path's last segment as filename and declares `application/octet-stream` (daemon proves type). Missing, unreadable, or >20 MiB paths — and invoking create or steer with neither text nor `--attach` — fail with `ValidationError` before any HTTP request. `--image` is removed. With `--attach` and no message, `fleet steer` sends the files alone and never opens its interactive prompt.
 
-- **Dimension 2.1** — CLI attaches files without opening prompt → Test `should attach each --attach file to the message` (integration, in-process + built binary): 2 paths, and in a terminal 1 path with no message → 1 multipart request each, no interactive prompt opened. False pass rejected: handler-only test.
-- **Dimension 2.2** — CLI catches bad path early → Test `should refuse --attach for a missing or oversize path before any request` (unit): missing path, unreadable path, and 21 MiB file → `ValidationError` with suggestion, 0 requests. False pass rejected: request sent first.
-- **Dimension 2.3** — CLI refuses empty create or steer → Test `should refuse fleet create or steer with neither text nor --attach` (unit): empty create and steer invocations → `ValidationError` with suggestion, 0 HTTP requests. False pass rejected: empty request sent.
+- **Dimension 2.1** *(DONE)* — CLI attaches files without opening prompt → Test `should attach each --attach file to the message` (integration, in-process + built binary): 2 paths, and in a terminal 1 path with no message → 1 multipart request each, no interactive prompt opened. False pass rejected: handler-only test.
+- **Dimension 2.2** *(DONE)* — CLI catches bad path early → Test `should refuse --attach for a missing or oversize path before any request` (unit): missing path, unreadable path, and 21 MiB file → `ValidationError` with suggestion, 0 requests. False pass rejected: request sent first.
+- **Dimension 2.3** *(DONE)* — CLI refuses empty create or steer → Test `should refuse fleet create or steer with neither text nor --attach` (unit): empty create and steer invocations → `ValidationError` with suggestion, 0 HTTP requests. False pass rejected: empty request sent.
 
 ### §3 — Acceptance proves the Goal and docs match
 

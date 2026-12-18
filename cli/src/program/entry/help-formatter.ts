@@ -18,7 +18,6 @@
 // renderer to keep in step with the tree.
 
 import { CliError, CliOutput } from "effect/cli";
-import type { HelpDoc } from "effect/cli/HelpDoc";
 import { visibleLength, wrapAt } from "../../output/text.ts";
 import { palette, type StyleOpts } from "../../output/palette.ts";
 
@@ -123,7 +122,7 @@ export const helpFormatter = (style?: StyleOpts): CliOutput.Formatter => {
   return {
     ...base,
     formatHelpDoc: (doc) =>
-      `${wrapDocument(base.formatHelpDoc(fleetCreateHelp(doc)))
+      `${wrapDocument(base.formatHelpDoc(doc))
         .replace(HELP_HEADING, (heading) => palette.bold(heading, style))}${helpTail()}`,
     formatCliError: pointerFor(base.formatCliError),
     formatError: pointerFor(base.formatError),
@@ -137,13 +136,3 @@ export const helpFormatter = (style?: StyleOpts): CliOutput.Formatter => {
         : base.formatErrors(errors),
   };
 };
-
-function fleetCreateHelp(doc: HelpDoc): HelpDoc {
-  if (doc.commandPath?.join(" ") !== "agentsfleet fleet create" || !doc.args) return doc;
-  // The handler accepts a missing argument so it can print its own usage error.
-  return {
-    ...doc,
-    usage: doc.usage.replace("[<message>]", "<message>"),
-    args: doc.args.map(arg => arg.name === "message" ? {...arg, required: true} : arg),
-  };
-}

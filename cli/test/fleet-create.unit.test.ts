@@ -36,8 +36,8 @@ describe("fleet create", () => {
     const error = failureOf(exit);
     expect(error).toBeInstanceOf(ValidationError);
     expect(error).toMatchObject({
-      detail: "message is required",
-      suggestion: 'usage: agentsfleet fleet create "<message>" [--name <name>] [--model <ref>] [--image <path>]',
+      detail: "message or --attach is required",
+      suggestion: 'usage: agentsfleet fleet create ["<message>"] [--name <name>] [--model <ref>] [--attach <path>]...',
     });
     if (Exit.isFailure(exit)) expect(exitCodeForFailure(exit.cause)).toBe(4);
     expect(rec.requests).toEqual([]);
@@ -125,10 +125,63 @@ describe("fleet create through the command line", () => {
       await withMockApi({}, async (apiUrl, calls) => {
         const result = await run(apiUrl, ["fleet", "create"]);
         expect(result.code).toBe(4);
-        expect(result.err).toContain("message is required");
+        expect(result.err).toContain("message or --attach is required");
         expect(calls.filter((call) => call.path.startsWith(FLEETS))).toEqual([]);
       });
     });
+  });
+
+  test("creates a fleet from --attach files alone as one multipart request", async () => {
+    const dir = await import("node:fs/promises").then((fs) => fs.mkdtemp("/tmp/agentsfleet-create-attach-"));
+    const first = `${dir}/report.pdf`;
+    const second = `${dir}/notes.txt`;
+    try {
+      await Bun.write(first, "%PDF-1.4\n");
+      await Bun.write(second, "hello");
+      const rec = makeRecorder();
+      await Effect.runPromise(
+        fleetCreateEffect(undefined, { attach: [first, second] }).pipe(Effect.provide(makeLayer(rec, created))),
+      );
+      const body = rec.requests[0]?.body;
+      expect(body).toBeInstanceOf(FormData);
+      const form = body as FormData;
+      const reqPart = form.get("request") as Blob;
+      const reqJson = JSON.parse(await reqPart.text()) as { message: string; operation_id: string };
+      expect(reqJson.message).toBe("");
+      expect(isValidId(reqJson.operation_id)).toBe(true);
+      const files = form.getAll("file") as File[];
+      expect(files.map((f) => [f.name, f.type])).toEqual([
+        ["report.pdf", "application/octet-stream"],
+        ["notes.txt", "application/octet-stream"],
+      ]);
+    } finally {
+      await import("node:fs/promises").then((fs) => fs.rm(dir, { recursive: true, force: true }));
+    }
+  });
+
+  test("should refuse --attach for a missing or oversize path before any request", async () => {
+    const fs = await import("node:fs/promises");
+    const dir = await fs.mkdtemp("/tmp/agentsfleet-create-bad-attach-");
+    const unreadable = `${dir}/locked.txt`;
+    const huge = `${dir}/huge.bin`;
+    try {
+      await Bun.write(unreadable, "secret");
+      await fs.chmod(unreadable, 0o000);
+      await Bun.write(huge, new Uint8Array(20 * 1024 * 1024 + 1));
+      for (const badPath of [`${dir}/missing.pdf`, unreadable, huge]) {
+        const rec = makeRecorder();
+        const exit = await Effect.runPromiseExit(
+          fleetCreateEffect("check", { attach: [badPath] }).pipe(Effect.provide(makeLayer(rec, created))),
+        );
+        const error = failureOf(exit);
+        expect(error).toBeInstanceOf(ValidationError);
+        expect((error as ValidationError).suggestion.length).toBeGreaterThan(0);
+        expect(rec.requests).toEqual([]);
+      }
+    } finally {
+      await fs.chmod(unreadable, 0o600).catch(() => undefined);
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 
   test("a refused create exits non-zero with the daemon's code and writes no ids", async () => {
