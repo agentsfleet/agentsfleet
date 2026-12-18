@@ -104,21 +104,12 @@ fn should_refuse_access_to_secret_without_host() {
 
 #[test]
 fn a_scope_is_taken_only_where_the_row_says_so() {
-    use afd_credential::secrets::{Connector as _, Connectors as _, Exchange, Registry, Scope};
-
-    assert_eq!(
-        Registry::SHIPPED.resolve("github").map(|c| c.scope()),
-        Some(Scope::Repositories)
-    );
-    assert_eq!(
-        Registry::SHIPPED.resolve("linear").map(|c| c.scope()),
-        Some(Scope::None)
-    );
+    use afd_credential::secrets::{Connector, Connectors as _, Exchange, Registry, Scope};
 
     #[derive(Debug)]
     struct CustomScoped;
-    impl afd_credential::secrets::Connector for CustomScoped {
-        fn name(&self) -> &str {
+    impl Connector for CustomScoped {
+        fn name(&self) -> &'static str {
             "forge"
         }
         fn exchange(&self) -> Exchange {
@@ -131,5 +122,14 @@ fn a_scope_is_taken_only_where_the_row_says_so() {
             Scope::Repositories
         }
     }
+
+    assert_eq!(
+        Registry::SHIPPED.resolve("github").map(Connector::scope),
+        Some(Scope::Repositories)
+    );
+    assert_eq!(
+        Registry::SHIPPED.resolve("linear").map(Connector::scope),
+        Some(Scope::None)
+    );
     assert_eq!(CustomScoped.scope(), Scope::Repositories);
 }

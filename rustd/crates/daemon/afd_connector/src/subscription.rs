@@ -86,10 +86,11 @@ pub fn subscribe_url(
         .append_pair(PARAM_ERROR, ERROR_DENIED);
 
     let mut subscribe = Url::parse(flow.subscription_base_url).ok()?;
-    {
-        let mut segments = subscribe.path_segments_mut().ok()?;
-        segments.pop_if_empty().push(subscription_code);
-    }
+    subscribe
+        .path_segments_mut()
+        .ok()?
+        .pop_if_empty()
+        .push(subscription_code);
     subscribe
         .query_pairs_mut()
         .append_pair(PARAM_SUCCESS, success.as_str())
@@ -143,7 +144,9 @@ pub async fn validate_user_key(
         return Err(error::exchange_refused(refused));
     }
     let text = answer.text().await?;
-    let parsed: Value = serde_json::from_str(&text).map_err(|_| error::exchange_unreadable())?;
+    let Ok(parsed) = serde_json::from_str::<Value>(&text) else {
+        return Err(error::exchange_unreadable());
+    };
     Ok(parsed.get("status").and_then(Value::as_i64) == Some(1))
 }
 

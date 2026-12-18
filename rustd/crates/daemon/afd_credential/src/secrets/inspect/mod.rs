@@ -77,9 +77,9 @@ fn inspect_one(
 ) -> CredentialInspection {
     let Generation {
         name,
-        kind: _,
         plaintext,
         generation: resolution_version,
+        ..
     } = opened;
     let handle = af_core::json::object_from_slice::<Handle<'_>>(plaintext.expose()).ok();
     let (integration, supply, connection_id, usable) = if name == SLACK_INTEGRATION {

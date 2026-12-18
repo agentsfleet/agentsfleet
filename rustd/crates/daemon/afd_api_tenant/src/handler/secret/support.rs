@@ -207,23 +207,25 @@ fn check_known_platform_name(
         .iter()
         .map(|v| v.name())
         .collect();
-    PlatformName::parse_known(
+    if PlatformName::parse_known(
         name.as_str(),
         &connectors,
         afd_credential::provider::DECISION_API_IDS,
         &search_vendors,
         Some(storage_credential_name),
     )
-    .map(|_| ())
-    .map_err(|_| {
+    .is_ok()
+    {
+        Ok(())
+    } else {
         log_system_refusal(
             workspace,
             "store",
             name.as_str(),
             "unknown_platform_key_name",
         );
-        Refusal::coded(INVALID_REQUEST, DETAIL_UNKNOWN_PLATFORM_KEY)
-    })
+        Err(Refusal::coded(INVALID_REQUEST, DETAIL_UNKNOWN_PLATFORM_KEY))
+    }
 }
 
 /// Enforces `model-<provider>` naming for model keys stored in the system workspace.

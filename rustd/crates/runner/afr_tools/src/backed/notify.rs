@@ -48,9 +48,11 @@ mod tests {
     use crate::testing::{RunFixture, call, no_sandbox};
     use crate::verbs::{RunVerbs, ScheduleCall, Unanswered};
 
+    type RecordedCall = (u64, String, Option<String>, NotifyPriority);
+
     #[derive(Debug, Default)]
     struct RecordingVerbs {
-        calls: Mutex<Vec<(u64, String, Option<String>, NotifyPriority)>>,
+        calls: Mutex<Vec<RecordedCall>>,
     }
 
     #[async_trait::async_trait]
@@ -105,7 +107,8 @@ mod tests {
         assert_eq!(out.text, "Notification sent.");
         let recorded = verbs.calls.lock().expect("recording lock");
         assert_eq!(recorded.len(), 1);
-        let (call_number, message, title, priority) = &recorded[0];
+        let (call_number, message, title, priority) =
+            recorded.first().expect("recorded notify call");
         assert_eq!(*call_number, 1);
         assert_eq!(*priority, NotifyPriority::High);
         assert!(!message.contains(GRAFANA_TOKEN), "{message}");

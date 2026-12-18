@@ -31,7 +31,7 @@ async fn a_fleet_declaring_no_credential_reads_nothing_from_the_vault() {
         .expect("an empty declaration needs no datastore");
 
     assert!(none.secrets_map().is_empty());
-    assert!(none.mintable().is_empty());
+    assert_eq!(none.mintable(), []);
 }
 
 #[tokio::test]
@@ -84,7 +84,7 @@ fn a_custom_secret_sign_in_ships_its_stored_value() {
         declared.secrets_map().get("fly"),
         Some(&json!({"host": "api.fly.io", "token": "FlyTokenXyz"}))
     );
-    assert!(declared.mintable().is_empty());
+    assert_eq!(declared.mintable(), []);
 }
 
 #[test]
@@ -170,7 +170,7 @@ fn non_deliverable_kinds_are_omitted_even_when_named() {
         declared.secrets_map().keys().collect::<Vec<_>>(),
         ["stripe"]
     );
-    assert!(declared.mintable().is_empty());
+    assert_eq!(declared.mintable(), []);
 }
 
 #[test]
@@ -190,7 +190,7 @@ fn hosted_mcp_connection_delivers_only_token_and_never_refresh_token() {
         declared.secrets_map().get("notion-mcp"),
         Some(&json!({"token": "fixture-access"}))
     );
-    assert!(declared.mintable().is_empty());
+    assert_eq!(declared.mintable(), []);
 }
 
 #[test]

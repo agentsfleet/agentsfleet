@@ -119,9 +119,10 @@ impl Pushover {
             title: notification.title,
             priority: priority_value(notification.priority),
         };
-        let encoded =
-            serde_json::to_string(&payload).map_err(|_| NotifyFailure::DeadlineExceeded)?;
-        let response = self
+        let Ok(encoded) = serde_json::to_string(&payload) else {
+            return Err(NotifyFailure::DeadlineExceeded);
+        };
+        let Ok(response) = self
             .client
             .post(self.messages_url.clone())
             .timeout(timeout)
@@ -129,7 +130,9 @@ impl Pushover {
             .body(encoded)
             .send()
             .await
-            .map_err(|_| NotifyFailure::DeadlineExceeded)?;
+        else {
+            return Err(NotifyFailure::DeadlineExceeded);
+        };
         let status = response.status().as_u16();
         let bytes = read_bounded(response).await?;
         if (200..300).contains(&status) {
@@ -158,9 +161,10 @@ impl Pushover {
             token: token.expose(),
             user: user_key.expose(),
         };
-        let encoded =
-            serde_json::to_string(&payload).map_err(|_| NotifyFailure::DeadlineExceeded)?;
-        let response = self
+        let Ok(encoded) = serde_json::to_string(&payload) else {
+            return Err(NotifyFailure::DeadlineExceeded);
+        };
+        let Ok(response) = self
             .client
             .post(self.validate_url.clone())
             .timeout(timeout)
@@ -168,12 +172,15 @@ impl Pushover {
             .body(encoded)
             .send()
             .await
-            .map_err(|_| NotifyFailure::DeadlineExceeded)?;
+        else {
+            return Err(NotifyFailure::DeadlineExceeded);
+        };
         let status = response.status().as_u16();
         let bytes = read_bounded(response).await?;
         if (200..300).contains(&status) {
-            let parsed: PushoverReply =
-                serde_json::from_slice(&bytes).map_err(|_| NotifyFailure::DeadlineExceeded)?;
+            let Ok(parsed) = serde_json::from_slice::<PushoverReply>(&bytes) else {
+                return Err(NotifyFailure::DeadlineExceeded);
+            };
             return Ok(parsed.status == 1);
         }
         if (400..500).contains(&status) {
@@ -207,15 +214,19 @@ impl Vendor for Pushover {
 async fn read_bounded(response: reqwest::Response) -> std::result::Result<Vec<u8>, NotifyFailure> {
     let mut bytes = Vec::new();
     let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream
-        .try_next()
-        .await
-        .map_err(|_| NotifyFailure::DeadlineExceeded)?
-    {
-        let room = MAX_REPLY_BYTES.saturating_sub(bytes.len());
-        bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
-        if bytes.len() >= MAX_REPLY_BYTES {
-            break;
+    loop {
+        match stream.try_next().await {
+            Ok(Some(chunk)) => {
+                let room = MAX_REPLY_BYTES.saturating_sub(bytes.len());
+                if let Some(slice) = chunk.get(..chunk.len().min(room)) {
+                    bytes.extend_from_slice(slice);
+                }
+                if bytes.len() >= MAX_REPLY_BYTES {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(_source) => return Err(NotifyFailure::DeadlineExceeded),
         }
     }
     Ok(bytes)

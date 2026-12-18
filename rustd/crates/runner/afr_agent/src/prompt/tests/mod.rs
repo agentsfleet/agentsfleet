@@ -330,12 +330,18 @@ fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
     run.policy.tools = vec![Cow::Borrowed("tool_search"), Cow::Borrowed("memory_recall")];
     run.policy.network_policy.package_manager_domains = true;
     run.policy.mcp_servers = vec![McpServerPolicy {
-        slug: Cow::Borrowed("linear"), endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
-        auth_kind: Cow::Borrowed("none"), secret_name: None, auth_header: None,
+        slug: Cow::Borrowed("linear"),
+        endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
     }];
     run.workspace_capabilities = Some(WorkspaceCapabilities {
         sign_ins: Vec::new(),
-        mcp_servers: vec![McpCapability { slug: Cow::Borrowed("linear"), display_name: Cow::Borrowed("Linear MCP") }],
+        mcp_servers: vec![McpCapability {
+            slug: Cow::Borrowed("linear"),
+            display_name: Cow::Borrowed("Linear MCP"),
+        }],
     });
 
     let rendered = prompt(&run).instructions;

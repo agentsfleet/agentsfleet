@@ -29,8 +29,7 @@ fn every_provider_redeems_somewhere() {
     for provider in Provider::ALL.iter().copied() {
         match provider.archetype() {
             Archetype::Oauth2(_) | Archetype::AppInstall(_) => assert!(
-                token_endpoint(provider, None)
-                    .is_some_and(|url| url.starts_with("https://")),
+                token_endpoint(provider, None).is_some_and(|url| url.starts_with("https://")),
                 "`{provider}` redeems nowhere",
             ),
             Archetype::Subscription(_) => assert_eq!(token_endpoint(provider, None), None),

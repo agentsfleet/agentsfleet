@@ -1,5 +1,5 @@
 //! Runner notifications route (`POST /v1/runners/me/runs/{run_id}/notifications`):
-//! authentication guard, strict input validation, and ProblemResponse mapping
+//! authentication guard, strict input validation, and `ProblemResponse` mapping
 //! for `UZ-CONN-010..014`.
 
 use af_core::error_code::{self, ErrorCode};
@@ -40,7 +40,10 @@ async fn notify_route_requires_runner_bearer_and_rejects_tenant_credentials() {
     for bearer in [None, Some(TENANT_KEY)] {
         let reply = send(&router, Method::POST, &notify_path(), bearer, &valid_body()).await;
         assert_eq!(reply.status(), StatusCode::UNAUTHORIZED);
-        assert_eq!(code_of(reply).await, error_code::RUN_INVALID_RUNNER_TOKEN.as_str());
+        assert_eq!(
+            code_of(reply).await,
+            error_code::RUN_INVALID_RUNNER_TOKEN.as_str()
+        );
     }
 }
 
@@ -72,9 +75,16 @@ async fn notify_route_rejects_malformed_empty_nul_unknown_fields_and_bad_item_id
     }
 }
 
+type ProblemCase = (
+    fn() -> afd_fleet::Error,
+    StatusCode,
+    ErrorCode,
+    Option<&'static str>,
+);
+
 #[tokio::test]
 async fn notify_route_renders_each_notify_problem_code_and_status() {
-    let cases: &[(fn() -> afd_fleet::Error, StatusCode, ErrorCode, Option<&str>)] = &[
+    let cases: &[ProblemCase] = &[
         (
             || Failure::NotConnected.into(),
             StatusCode::CONFLICT,
@@ -134,7 +144,10 @@ async fn notify_route_renders_each_notify_problem_code_and_status() {
                 .get("detail")
                 .and_then(Value::as_str)
                 .unwrap_or_default();
-            assert!(detail.contains(needle), "detail `{detail}` missing `{needle}`");
+            assert!(
+                detail.contains(needle),
+                "detail `{detail}` missing `{needle}`"
+            );
         }
     }
 }

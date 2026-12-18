@@ -70,11 +70,7 @@ pub fn offered<'a>(judged: bool) -> Vec<Cow<'a, str>> {
 /// The tools a run is offered, appending [`TOOL_SEARCH`] when `has_mcp` is true
 /// and [`NOTIFY`] when `notify_available` is true.
 #[must_use]
-pub fn offered_for<'a>(
-    judged: bool,
-    has_mcp: bool,
-    notify_available: bool,
-) -> Vec<Cow<'a, str>> {
+pub fn offered_for<'a>(judged: bool, has_mcp: bool, notify_available: bool) -> Vec<Cow<'a, str>> {
     let tasks: &[&'static str] = if judged { &TASK_TOOLS } else { &[] };
     let search: &[&'static str] = if has_mcp { &[TOOL_SEARCH] } else { &[] };
     let notify: &[&'static str] = if notify_available { &[NOTIFY] } else { &[] };

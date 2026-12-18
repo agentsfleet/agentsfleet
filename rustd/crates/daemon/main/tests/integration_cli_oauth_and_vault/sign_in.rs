@@ -42,11 +42,27 @@ impl Harness {
         let owner = lane.open(DbRole::Migrator, &[]).await;
         let (tenant_id, user_id, workspace, fleet) = (mint_id(), mint_id(), mint_id(), mint_id());
         let mut conn = owner.acquire().await.expect("owner conn");
-        TenantSeed::new(&tenant_id).insert(&mut *conn).await.expect("tenant");
-        WorkspaceSeed::new(&workspace, &tenant_id).insert(&mut *conn).await.expect("workspace");
-        UserSeed::new(&user_id, &tenant_id, SIGN_IN_SUBJECT, &format!("sign-in-{user_id}@example.test"))
-            .insert(&mut *conn).await.expect("user");
-        FleetSeed::new(&fleet, &workspace, &tenant_id, "active").insert(&mut *conn).await.expect("fleet");
+        TenantSeed::new(&tenant_id)
+            .insert(&mut *conn)
+            .await
+            .expect("tenant");
+        WorkspaceSeed::new(&workspace, &tenant_id)
+            .insert(&mut *conn)
+            .await
+            .expect("workspace");
+        UserSeed::new(
+            &user_id,
+            &tenant_id,
+            SIGN_IN_SUBJECT,
+            &format!("sign-in-{user_id}@example.test"),
+        )
+        .insert(&mut *conn)
+        .await
+        .expect("user");
+        FleetSeed::new(&fleet, &workspace, &tenant_id, "active")
+            .insert(&mut *conn)
+            .await
+            .expect("fleet");
         drop(conn);
         owner.close().await;
 
@@ -76,7 +92,17 @@ impl Harness {
             "iss": provider_base, "aud": CLIENT_ID, "sub": SIGN_IN_SUBJECT, "exp": exp,
         }));
         let base = format!("http://{}", booted.address);
-        Self { lane, provider_task, supervisor, booted, client: direct_client(), base, token, workspace, fleet }
+        Self {
+            lane,
+            provider_task,
+            supervisor,
+            booted,
+            client: direct_client(),
+            base,
+            token,
+            workspace,
+            fleet,
+        }
     }
 
     fn secrets_url(&self) -> String {
@@ -152,7 +178,10 @@ async fn integration_store_secret_refuses_unknown_shape() {
 
     let listed = h.list_secrets().await;
     assert_eq!(
-        listed.get("secrets").and_then(Value::as_array).map(Vec::len),
+        listed
+            .get("secrets")
+            .and_then(Value::as_array)
+            .map(Vec::len),
         Some(0),
         "refused creates must store nothing"
     );
@@ -247,12 +276,13 @@ async fn integration_store_secret_refuses_unreadable_host() {
         .and_then(Value::as_array)
         .expect("secrets array");
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].get("name").and_then(Value::as_str), Some("grafana-b"));
+    let first = items.first().expect("one stored secret");
+    assert_eq!(first.get("name").and_then(Value::as_str), Some("grafana-b"));
     assert_eq!(
-        items[0].get("host").and_then(Value::as_str),
+        first.get("host").and_then(Value::as_str),
         Some("randy.grafana.net")
     );
-    assert_eq!(items[0].get("shape").and_then(Value::as_str), Some("token"));
+    assert_eq!(first.get("shape").and_then(Value::as_str), Some("token"));
 
     h.shutdown().await;
 }
@@ -314,7 +344,8 @@ async fn integration_revoked_secret_absent_from_next_run() {
         .await
         .expect("read revoked");
     assert!(revoked.contains("grafana"));
-    let next_approved = approved.with_workspace_defaults(&revoked, &declared_before, &Registry::SHIPPED);
+    let next_approved =
+        approved.with_workspace_defaults(&revoked, &declared_before, &Registry::SHIPPED);
     assert!(
         !next_approved.holds("grafana", "secret"),
         "revoked secret must be absent from the next run's approved grants"

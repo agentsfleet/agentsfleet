@@ -1,6 +1,8 @@
-//! The credentials a fleet holds, split by explicit vault `Kind` and routed to
-//! either the run's static `secrets_map` (`custom_secret` sign-ins, plus the
-//! narrow hosted-MCP `access_token` exception) or the on-demand `mintable` list.
+//! The credentials a fleet holds, routed by explicit vault `Kind`.
+//!
+//! `custom_secret` sign-ins (plus the narrow hosted-MCP `access_token`
+//! exception) go to the run's static `secrets_map`, while mintable connectors
+//! go to the on-demand `mintable` list.
 //!
 //! Non-deliverable kinds (`platform_key`, `provider_key`, `custom_endpoint`,
 //! `webhook_secret`, `encryption_key`, and non-mintable/non-MCP `connection`
@@ -122,8 +124,9 @@ pub async fn declared(
     declared_with_mcp(vault, workspace_id, names, &BTreeSet::new(), connectors).await
 }
 
-/// As [`declared`], additionally allowing the narrow hosted-MCP exception:
-/// a `connection` row named in `hosted_mcp_allowed` (whose enabled MCP server's
+/// As [`declared`], with the narrow hosted-MCP `access_token` exception.
+///
+/// A `connection` row named in `hosted_mcp_allowed` (whose enabled MCP server's
 /// endpoint equals its provider's `mcp_resource`) delivers ONLY its
 /// `access_token` wrapped as `{"token": ...}` — never its `refresh_token`.
 ///

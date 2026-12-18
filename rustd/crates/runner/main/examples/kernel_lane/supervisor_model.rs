@@ -107,7 +107,10 @@ fn grafana_call() -> Call {
     call(
         "grafana",
         "http_request",
-        request(GET, &format!("https://{}/api/search", af_egress::fixture::GRAFANA)),
+        request(
+            GET,
+            &format!("https://{}/api/search", af_egress::fixture::GRAFANA),
+        ),
     )
 }
 

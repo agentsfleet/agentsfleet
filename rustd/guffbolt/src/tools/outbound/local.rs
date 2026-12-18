@@ -26,8 +26,13 @@ use crate::tools::code;
 const REDIRECTS_MAX: u8 = 20;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const METHODS: [Method; 7] = [
-    Method::GET, Method::HEAD, Method::POST, Method::PUT,
-    Method::PATCH, Method::DELETE, Method::OPTIONS,
+    Method::GET,
+    Method::HEAD,
+    Method::POST,
+    Method::PUT,
+    Method::PATCH,
+    Method::DELETE,
+    Method::OPTIONS,
 ];
 const HTTPS: &str = "https";
 const MASKED: &str = "[masked]";
@@ -104,11 +109,7 @@ impl LocalOutbound {
 
     /// Attaches `headers` automatically to requests targeting `host`.
     #[must_use]
-    pub fn with_sign_in(
-        mut self,
-        host: impl Into<String>,
-        headers: Vec<(String, String)>,
-    ) -> Self {
+    pub fn with_sign_in(mut self, host: impl Into<String>, headers: Vec<(String, String)>) -> Self {
         self.sign_ins.insert(canonical_host(&host.into()), headers);
         self
     }
@@ -118,7 +119,10 @@ impl LocalOutbound {
     pub fn with_bearer(self, host: impl Into<String>, token: impl Into<String>) -> Self {
         self.with_sign_in(
             host,
-            vec![("authorization".to_owned(), format!("Bearer {}", token.into()))],
+            vec![(
+                "authorization".to_owned(),
+                format!("Bearer {}", token.into()),
+            )],
         )
     }
 
@@ -138,18 +142,31 @@ impl LocalOutbound {
     }
 
     fn admitted(&self, url: &str) -> Result<Url, Refused> {
-        let parsed = Url::parse(url)
-            .map_err(|err| Refused::new(code::INVALID_ARGUMENTS, format!("{url} is not a URL: {err}")))?;
+        let parsed = Url::parse(url).map_err(|err| {
+            Refused::new(
+                code::INVALID_ARGUMENTS,
+                format!("{url} is not a URL: {err}"),
+            )
+        })?;
         if !parsed.username().is_empty() || parsed.password().is_some() {
-            return Err(Refused::new(code::INVALID_ARGUMENTS, "credentials are not allowed in the URL"));
+            return Err(Refused::new(
+                code::INVALID_ARGUMENTS,
+                "credentials are not allowed in the URL",
+            ));
         }
         if parsed.scheme() != HTTPS {
-            return Err(Refused::new(code::HTTPS_REQUIRED, format!("{url} is not https")));
+            return Err(Refused::new(
+                code::HTTPS_REQUIRED,
+                format!("{url} is not https"),
+            ));
         }
         guard::literal_admitted(&parsed)?;
         let host = parsed.host_str().unwrap_or_default();
         if !self.allowlist.allows(host) {
-            return Err(Refused::new(code::HOST_NOT_ALLOWED, format!("{host} is not an allowed host")));
+            return Err(Refused::new(
+                code::HOST_NOT_ALLOWED,
+                format!("{host} is not an allowed host"),
+            ));
         }
         Ok(parsed)
     }
@@ -163,18 +180,28 @@ impl LocalOutbound {
     }
 
     fn masked(&self, text: String) -> String {
-        let mut values: Vec<&str> = self.secrets.values().flat_map(BTreeMap::values).map(String::as_str).collect();
+        let mut values: Vec<&str> = self
+            .secrets
+            .values()
+            .flat_map(BTreeMap::values)
+            .map(String::as_str)
+            .collect();
         for pairs in self.sign_ins.values() {
             for (_name, value) in pairs {
                 values.push(value.as_str());
-                if let Some(rest) = value.strip_prefix("Bearer ").or_else(|| value.strip_prefix("Basic ")) {
+                if let Some(rest) = value
+                    .strip_prefix("Bearer ")
+                    .or_else(|| value.strip_prefix("Basic "))
+                {
                     values.push(rest);
                 }
             }
         }
         values.retain(|secret| !secret.is_empty());
         values.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
-        values.into_iter().fold(text, |text, secret| text.replace(secret, MASKED))
+        values
+            .into_iter()
+            .fold(text, |text, secret| text.replace(secret, MASKED))
     }
 
     async fn sent(&self, request: Request) -> Result<Response, Refused> {
@@ -182,14 +209,19 @@ impl LocalOutbound {
             .iter()
             .find(|m| m.as_str().eq_ignore_ascii_case(&request.method))
             .cloned()
-            .ok_or_else(|| Refused::new(code::METHOD_NOT_ALLOWED, format!("{} is not a method this tool sends", request.method)))?;
+            .ok_or_else(|| {
+                Refused::new(
+                    code::METHOD_NOT_ALLOWED,
+                    format!("{} is not a method this tool sends", request.method),
+                )
+            })?;
         let mut url = self.admitted(&request.url)?;
         let mut headers = request.headers;
         let mut sign_in = request.sign_in;
         let mut followed = 0;
         loop {
             let response = self
-                .build_hop(&method, &url, &headers, sign_in, &request.body)?
+                .build_hop(&method, &url, &headers, sign_in, request.body.as_deref())?
                 .send()
                 .await
                 .map_err(unreached)?;
@@ -205,7 +237,10 @@ impl LocalOutbound {
                 && matches!(status.as_u16(), 301 | 302 | 303 | 307 | 308);
             if let (true, Some(target)) = (follow, location.as_deref()) {
                 if followed == REDIRECTS_MAX {
-                    return Err(Refused::new(code::UPSTREAM_UNREACHABLE, "redirect limit exceeded"));
+                    return Err(Refused::new(
+                        code::UPSTREAM_UNREACHABLE,
+                        "redirect limit exceeded",
+                    ));
                 }
                 let next = url
                     .join(target)
@@ -229,13 +264,16 @@ impl LocalOutbound {
         url: &Url,
         headers: &[(String, String)],
         choice: SignInChoice,
-        body: &Option<String>,
+        body: Option<&str>,
     ) -> Result<reqwest::RequestBuilder, Refused> {
         let mut outbound = self.client.request(method.clone(), url.clone());
         let bound = self.sign_in_for(url, choice);
         for (name, value) in headers {
             if name.eq_ignore_ascii_case("host") {
-                return Err(Refused::new(code::INVALID_ARGUMENTS, "header Host cannot be sent"));
+                return Err(Refused::new(
+                    code::INVALID_ARGUMENTS,
+                    "header Host cannot be sent",
+                ));
             }
             if let Some(sign_in_headers) = bound
                 && sign_in_headers
@@ -255,7 +293,7 @@ impl LocalOutbound {
             }
         }
         if let Some(body) = body {
-            outbound = outbound.body(body.clone());
+            outbound = outbound.body(body.to_owned());
         }
         Ok(outbound)
     }
@@ -303,7 +341,12 @@ fn canonical_host(raw: &str) -> String {
 
 fn unreached(failure: reqwest::Error) -> Refused {
     guard::denied(&failure).cloned().map_or_else(
-        || Refused::new(code::UPSTREAM_UNREACHABLE, failure.without_url().to_string()),
+        || {
+            Refused::new(
+                code::UPSTREAM_UNREACHABLE,
+                failure.without_url().to_string(),
+            )
+        },
         Refused::from,
     )
 }
@@ -317,7 +360,12 @@ impl Outbound for LocalOutbound {
         Box::pin(async move {
             tokio::time::timeout(self.timeout, self.sent(request))
                 .await
-                .unwrap_or_else(|_| Err(Refused::new(code::UPSTREAM_UNREACHABLE, "request timed out")))
+                .unwrap_or_else(|_| {
+                    Err(Refused::new(
+                        code::UPSTREAM_UNREACHABLE,
+                        "request timed out",
+                    ))
+                })
         })
     }
 
@@ -326,7 +374,10 @@ impl Outbound for LocalOutbound {
     }
 
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
-        let admitted = self.admitted(url).map(|url| Admitted { url: url.into(), headers: Vec::new() });
+        let admitted = self.admitted(url).map(|url| Admitted {
+            url: url.into(),
+            headers: Vec::new(),
+        });
         Box::pin(std::future::ready(admitted))
     }
 

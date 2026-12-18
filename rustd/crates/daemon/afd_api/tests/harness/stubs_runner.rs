@@ -230,7 +230,8 @@ impl RunPlane for NoWork {
         &self,
         standing: &afd_fleet::run::Standing,
         request: &af_wire::notify::NotifyRequest<'_>,
-    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::notify::NotifyDelivered>> + Send {
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::notify::NotifyDelivered>> + Send
+    {
         let live = self.live.clone();
         let standing = standing.clone();
         let message = request.message.clone().into_owned();

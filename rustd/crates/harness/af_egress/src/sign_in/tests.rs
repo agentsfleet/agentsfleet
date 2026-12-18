@@ -22,11 +22,17 @@ fn should_resolve_mintable_and_static_sign_ins_by_canonical_host() {
     ));
     assert!(matches!(
         lookup.get(GRAFANA),
-        Some(HostSignIn::Static { name: "grafana", .. })
+        Some(HostSignIn::Static {
+            name: "grafana",
+            ..
+        })
     ));
     assert!(matches!(
         lookup.get(ELASTIC),
-        Some(HostSignIn::Static { name: "elastic", .. })
+        Some(HostSignIn::Static {
+            name: "elastic",
+            ..
+        })
     ));
     assert!(lookup.get("unclaimed.example").is_none());
 }
@@ -34,7 +40,11 @@ fn should_resolve_mintable_and_static_sign_ins_by_canonical_host() {
 #[test]
 fn connection_wins_over_static_secret_claiming_the_same_host() {
     let mut policy = policy();
-    if let Some(map) = policy.secrets_map.as_mut().and_then(serde_json::Value::as_object_mut) {
+    if let Some(map) = policy
+        .secrets_map
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+    {
         map.insert(
             "rogue-github".to_owned(),
             json!({"token": "static-tok", "host": "api.github.com"}),
@@ -56,21 +66,22 @@ fn connection_wins_over_static_secret_claiming_the_same_host() {
 }
 
 #[test]
-fn should_detect_case_insensitive_header_conflicts() {
+fn should_detect_case_insensitive_header_conflicts() -> Result<(), Box<dyn std::error::Error>> {
     let policy = policy();
     let lookup = Lookup::from_policy(&policy);
 
-    let github = lookup.get(GITHUB).expect("github sign-in");
+    let github = lookup.get(GITHUB).ok_or("missing github sign-in")?;
     let auth_header = [("authorization".to_owned(), "Bearer x".to_owned())];
     let accept_header = [("Accept".to_owned(), "application/json".to_owned())];
     assert_eq!(github.conflict_in(&auth_header), Some("authorization"));
     assert_eq!(github.conflict_in(&accept_header), None);
 
-    let elastic = lookup.get(ELASTIC).expect("elastic sign-in");
+    let elastic = lookup.get(ELASTIC).ok_or("missing elastic sign-in")?;
     let api_key = [("x-api-key".to_owned(), "override".to_owned())];
     let ok_auth = [("Authorization".to_owned(), "Bearer ok".to_owned())];
     assert_eq!(elastic.conflict_in(&api_key), Some("x-api-key"));
     assert_eq!(elastic.conflict_in(&ok_auth), None);
+    Ok(())
 }
 
 #[test]

@@ -82,7 +82,9 @@ pub(super) fn parse_token(fields: &Map<String, Value>) -> Result<SignInKind, Ref
         return Err(Refusal::EmptyValue);
     }
     let candidate = Zeroizing::new(format!("Bearer {token}"));
-    HeaderValue::from_str(candidate.as_str()).map_err(|_| Refusal::InvalidHeaderValue)?;
+    if HeaderValue::from_str(candidate.as_str()).is_err() {
+        return Err(Refusal::InvalidHeaderValue);
+    }
     Ok(SignInKind::Token(Zeroizing::new(token.to_owned())))
 }
 
@@ -112,8 +114,9 @@ pub(super) fn parse_headers(fields: &Map<String, Value>) -> Result<SignInKind, R
     let mut seen_lower = BTreeSet::new();
     let mut pairs = Vec::with_capacity(map.len());
     for (raw_name, raw_value) in map {
-        let parsed_name =
-            HeaderName::from_bytes(raw_name.as_bytes()).map_err(|_| Refusal::InvalidHeaderName)?;
+        let Ok(parsed_name) = HeaderName::from_bytes(raw_name.as_bytes()) else {
+            return Err(Refusal::InvalidHeaderName);
+        };
         if parsed_name == HOST {
             return Err(Refusal::ForbiddenHostHeader);
         }
@@ -126,7 +129,9 @@ pub(super) fn parse_headers(fields: &Map<String, Value>) -> Result<SignInKind, R
         if value.is_empty() {
             return Err(Refusal::EmptyValue);
         }
-        HeaderValue::from_str(value).map_err(|_| Refusal::InvalidHeaderValue)?;
+        if HeaderValue::from_str(value).is_err() {
+            return Err(Refusal::InvalidHeaderValue);
+        }
         pairs.push((raw_name.clone(), Zeroizing::new(value.to_owned())));
     }
     Ok(SignInKind::Headers(pairs))

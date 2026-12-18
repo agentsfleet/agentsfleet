@@ -262,7 +262,11 @@ impl Connectors {
         )
     }
 
-    async fn issue_state(&self, starting: &Starting<'_>, now: Timestamp) -> Result<(String, String)> {
+    async fn issue_state(
+        &self,
+        starting: &Starting<'_>,
+        now: Timestamp,
+    ) -> Result<(String, String)> {
         let binding = starting.provider.state_binding();
         let nonce = nonce::mint(&self.entropy)?;
         let ttl = self.timing.state_ttl;

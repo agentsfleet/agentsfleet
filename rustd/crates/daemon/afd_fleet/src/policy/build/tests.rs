@@ -8,7 +8,7 @@ use afd_credential::provider::{Dialled, Resolved};
 use afd_credential::secrets::Declared;
 use serde_json::json;
 
-use super::{Inputs, assemble};
+use super::{Inputs, NotifyReadiness, assemble};
 use crate::policy::approved::Approved;
 use crate::policy::catalog;
 use crate::policy::context::ToolWindows;
@@ -36,8 +36,7 @@ fn inputs<'a>(
         judged: false,
         durable_task: false,
         mcp_servers: &[],
-        pushover_connected: false,
-        notify_configured: false,
+        notify: NotifyReadiness::default(),
     }
 }
 
@@ -418,8 +417,10 @@ fn should_offer_notify_only_when_connected_and_configured() -> Outcome {
         (true, true, true),
     ] {
         let policy = ready(Inputs {
-            pushover_connected: connected,
-            notify_configured: configured,
+            notify: NotifyReadiness {
+                pushover_connected: connected,
+                notify_configured: configured,
+            },
             ..inputs(&approved, &declared, &resolved)
         })?;
         let offered = policy.tools.iter().any(|tool| tool == catalog::NOTIFY);

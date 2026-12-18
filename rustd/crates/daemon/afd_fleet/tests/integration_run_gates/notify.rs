@@ -45,7 +45,10 @@ struct FakeNotifier {
 
 impl FakeNotifier {
     fn replying(replies: Vec<Result<(), NotifyFailure>>) -> Arc<Self> {
-        Arc::new(Self { replies: Mutex::new(replies.into()), sent: Mutex::new(Vec::new()) })
+        Arc::new(Self {
+            replies: Mutex::new(replies.into()),
+            sent: Mutex::new(Vec::new()),
+        })
     }
 
     fn sent(&self) -> Vec<RecordedSend> {
@@ -68,7 +71,12 @@ impl Vendor for FakeNotifier {
             title: notification.title.map(str::to_owned),
             priority: notification.priority,
         });
-        let outcome = self.replies.lock().expect("replies lock").pop_front().unwrap_or(Ok(()));
+        let outcome = self
+            .replies
+            .lock()
+            .expect("replies lock")
+            .pop_front()
+            .unwrap_or(Ok(()));
         Box::pin(std::future::ready(outcome))
     }
 
@@ -95,7 +103,10 @@ impl NotifyScenario {
         let live = Live::issue(f).await;
         let admin = mint_id();
         let mut conn = f.database.acquire().await.expect("pooled conn");
-        WorkspaceSeed::new(&admin, &live.ready.tenant).insert(&mut *conn).await.expect("admin workspace");
+        WorkspaceSeed::new(&admin, &live.ready.tenant)
+            .insert(&mut *conn)
+            .await
+            .expect("admin workspace");
         drop(conn);
         let notifier = FakeNotifier::replying(replies);
         let mut plane = f.plane();
@@ -103,10 +114,20 @@ impl NotifyScenario {
             .runs
             .with_web_workspace(Some(admin.clone()))
             .with_notifier(Arc::clone(&notifier) as Arc<dyn Vendor>);
-        let fence = live.payload.get("fencing_token").and_then(serde_json::Value::as_u64).expect("fence");
+        let fence = live
+            .payload
+            .get("fencing_token")
+            .and_then(serde_json::Value::as_u64)
+            .expect("fence");
         // Keep fleet on Restricted egress to prove notify does not depend on http_egress.
         f.set_network(&live.ready.fleet, "restricted", false).await;
-        Self { admin, live, plane, notifier, fence }
+        Self {
+            admin,
+            live,
+            plane,
+            notifier,
+            fence,
+        }
     }
 
     async fn seed_app(&self, f: &Fixtures) {
@@ -129,7 +150,12 @@ impl NotifyScenario {
         .await;
     }
 
-    fn request<'a>(&self, item_id: &'a str, call_number: u64, message: &'a str) -> NotifyRequest<'a> {
+    fn request<'a>(
+        &self,
+        item_id: &'a str,
+        call_number: u64,
+        message: &'a str,
+    ) -> NotifyRequest<'a> {
         NotifyRequest {
             fencing_token: self.fence,
             item_id: Cow::Borrowed(item_id),
@@ -151,7 +177,11 @@ impl NotifyScenario {
 #[tokio::test]
 async fn integration_notify_sends_once_and_replays() {
     let fixtures = Fixtures::create().await;
-    let scenario = NotifyScenario::new(&fixtures, vec![Ok(()), Err(NotifyFailure::AllowanceExhausted)]).await;
+    let scenario = NotifyScenario::new(
+        &fixtures,
+        vec![Ok(()), Err(NotifyFailure::AllowanceExhausted)],
+    )
+    .await;
     scenario.seed_app(&fixtures).await;
     scenario.seed_connection(&fixtures).await;
 
@@ -170,31 +200,60 @@ async fn integration_notify_sends_once_and_replays() {
     };
 
     let capture = Capture::install();
-    let Claim::Fresh(claimed) = scenario.plane.claim_effect(&standing, effect).await.expect("claim") else {
-        panic!("expected fresh claim");
+    let claim = scenario
+        .plane
+        .claim_effect(&standing, effect)
+        .await
+        .expect("claim");
+    let Claim::Fresh(claimed) = claim else {
+        unreachable!("expected fresh claim");
     };
-    let delivered = scenario.plane.notify(&standing, &req).await.expect("delivered");
+    let delivered = scenario
+        .plane
+        .notify(&standing, &req)
+        .await
+        .expect("delivered");
     assert!(delivered.response.delivered);
     let stored = serde_json::to_string(&delivered.response).expect("json");
-    claimed.record(&json!({"priority": "high"}), &stored).await.expect("record");
+    claimed
+        .record(&json!({"priority": "high"}), &stored)
+        .await
+        .expect("record");
 
-    let replay = scenario.plane.claim_effect(&standing, effect).await.expect("replay");
+    let replay = scenario
+        .plane
+        .claim_effect(&standing, effect)
+        .await
+        .expect("replay");
     assert!(matches!(replay, Claim::Done(ref json) if json == &stored));
-    assert_eq!(scenario.notifier.sent().len(), 1);
-    assert_eq!(scenario.notifier.sent()[0].token, APP_TOKEN);
-    assert_eq!(scenario.notifier.sent()[0].user_key, USER_KEY);
-    assert_eq!(scenario.notifier.sent()[0].priority, NotifyPriority::High);
+    let sent = scenario.notifier.sent();
+    assert_eq!(sent.len(), 1);
+    let first = sent.first().expect("recorded send");
+    assert_eq!(first.token, APP_TOKEN);
+    assert_eq!(first.user_key, USER_KEY);
+    assert_eq!(first.priority, NotifyPriority::High);
 
     let item_2 = mint_id();
     let req_2 = scenario.request(item_2.as_str(), 2, "Second alert");
-    let quota_err = scenario.plane.notify(&standing, &req_2).await.expect_err("429 refused");
+    let quota_err = scenario
+        .plane
+        .notify(&standing, &req_2)
+        .await
+        .expect_err("429 refused");
     assert_eq!(quota_err.code(), error_code::NOTIFY_ALLOWANCE_EXHAUSTED);
 
     let events = capture.events();
-    let sent_event = events.iter().find(|ev| ev.field("event") == Some("notify_sent")).expect("notify_sent");
+    let sent_event = events
+        .iter()
+        .find(|ev| ev.field("event") == Some("notify_sent"))
+        .expect("notify_sent");
     assert_eq!(sent_event.field("priority"), Some("high"));
     assert!(sent_event.field("message").is_none());
-    assert!(events.iter().any(|ev| ev.field("event") == Some("notify_quota_exhausted")));
+    assert!(
+        events
+            .iter()
+            .any(|ev| ev.field("event") == Some("notify_quota_exhausted"))
+    );
     fixtures.cleanup().await;
 }
 
@@ -207,15 +266,36 @@ async fn integration_notify_refuses_an_unconnected_workspace() {
     let item_id = mint_id();
     let req = scenario.request(item_id.as_str(), 1, "No connection");
 
-    assert_eq!(scenario.plane.notify(&standing, &req).await.expect_err("not connected").code(), error_code::NOTIFY_NOT_CONNECTED);
-    assert!(scenario.notifier.sent().is_empty());
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("not connected")
+            .code(),
+        error_code::NOTIFY_NOT_CONNECTED
+    );
+    assert_eq!(scenario.notifier.sent().len(), 0);
 
     // A custom_secret named "pushover" is NOT a connection and must also be refused.
     fixtures
-        .store_secret_kind(&scenario.live.workspace, "pushover", Kind::CustomSecret, &json!({"token": "wrong", "host": "api.pushover.net"}))
+        .store_secret_kind(
+            &scenario.live.workspace,
+            "pushover",
+            Kind::CustomSecret,
+            &json!({"token": "wrong", "host": "api.pushover.net"}),
+        )
         .await;
-    assert_eq!(scenario.plane.notify(&standing, &req).await.expect_err("wrong kind").code(), error_code::NOTIFY_NOT_CONNECTED);
-    assert!(scenario.notifier.sent().is_empty());
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("wrong kind")
+            .code(),
+        error_code::NOTIFY_NOT_CONNECTED
+    );
+    assert_eq!(scenario.notifier.sent().len(), 0);
     fixtures.cleanup().await;
 }
 
@@ -228,8 +308,16 @@ async fn integration_notify_refuses_without_the_platform_app() {
     let item_id = mint_id();
     let req = scenario.request(item_id.as_str(), 1, "No app");
 
-    assert_eq!(scenario.plane.notify(&standing, &req).await.expect_err("unconfigured").code(), error_code::NOTIFY_UNCONFIGURED);
-    assert!(scenario.notifier.sent().is_empty());
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("unconfigured")
+            .code(),
+        error_code::NOTIFY_UNCONFIGURED
+    );
+    assert_eq!(scenario.notifier.sent().len(), 0);
     fixtures.cleanup().await;
 }
 
@@ -239,7 +327,10 @@ async fn integration_notify_vendor_refusal_preserves_connection_and_maps_deadlin
     let scenario = NotifyScenario::new(
         &fixtures,
         vec![
-            Err(NotifyFailure::VendorRefused { status: 400, detail: "user key invalid".to_owned() }),
+            Err(NotifyFailure::VendorRefused {
+                status: 400,
+                detail: "user key invalid".to_owned(),
+            }),
             Err(NotifyFailure::DeadlineExceeded),
         ],
     )
@@ -250,19 +341,43 @@ async fn integration_notify_vendor_refusal_preserves_connection_and_maps_deadlin
     let item_id = mint_id();
     let req = scenario.request(item_id.as_str(), 1, "Alert");
 
-    let refused = scenario.plane.notify(&standing, &req).await.expect_err("vendor 4xx");
+    let refused = scenario
+        .plane
+        .notify(&standing, &req)
+        .await
+        .expect_err("vendor 4xx");
     assert_eq!(refused.code(), error_code::NOTIFY_VENDOR_REFUSED);
-    assert!(refused.notify_failure().expect("notify failure").detail().contains("HTTP 400"));
+    assert!(
+        refused
+            .notify_failure()
+            .expect("notify failure")
+            .detail()
+            .contains("HTTP 400")
+    );
     // Connection is NOT auto-forgotten on 4xx send failure.
     let still_present = scenario
         .plane
         .vault
-        .load(&scenario.live.workspace, &afd_vault::SecretName::parse("pushover").expect("name"))
+        .load(
+            &scenario.live.workspace,
+            &afd_vault::SecretName::parse("pushover").expect("name"),
+        )
         .await
         .expect("vault read");
-    assert!(still_present.is_some(), "4xx must not auto-forget connection");
+    assert!(
+        still_present.is_some(),
+        "4xx must not auto-forget connection"
+    );
 
-    assert_eq!(scenario.plane.notify(&standing, &req).await.expect_err("deadline").code(), error_code::NOTIFY_DEADLINE_EXCEEDED);
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("deadline")
+            .code(),
+        error_code::NOTIFY_DEADLINE_EXCEEDED
+    );
     fixtures.cleanup().await;
 }
 
@@ -275,10 +390,14 @@ async fn integration_notify_refuses_a_stale_fence() {
 
     let stale = scenario
         .plane
-        .standing(&scenario.live.ready.runner, scenario.live.run_id(), scenario.fence + 1)
+        .standing(
+            &scenario.live.ready.runner,
+            scenario.live.run_id(),
+            scenario.fence + 1,
+        )
         .await
         .expect_err("stale fence refused");
     assert_eq!(stale.code(), error_code::RUN_STALE_FENCING_TOKEN);
-    assert!(scenario.notifier.sent().is_empty());
+    assert_eq!(scenario.notifier.sent().len(), 0);
     fixtures.cleanup().await;
 }

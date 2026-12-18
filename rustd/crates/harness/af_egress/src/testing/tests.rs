@@ -2,12 +2,7 @@
 #![expect(clippy::expect_used, reason = "fixture preconditions fail loudly")]
 
 use super::{CountingMint, RecordingTransport};
-use crate::{
-    SignInChoice,
-    egress::Egress,
-    policy::Draft,
-    transport::Transport as _,
-};
+use crate::{SignInChoice, egress::Egress, policy::Draft, transport::Transport as _};
 use af_core::clock::FixedClock;
 
 // Value: protects=HTTP test evidence records the credentialed request actually prepared;

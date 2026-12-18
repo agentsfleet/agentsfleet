@@ -97,14 +97,14 @@ fn should_refuse_http_and_private_ip_under_allow_all() {
 }
 
 #[test]
-fn should_not_attach_static_credentials_to_foreign_hosts_with_public_http_egress() {
+fn should_not_attach_static_credentials_to_foreign_hosts_with_public_http_egress()
+-> crate::Result<()> {
     let mut policy = policy();
     policy.network_policy.http_egress = HttpEgress::Public;
     let egress_policy = EgressPolicy::new(&policy);
-    let allowed = egress_policy
-        .allow(draft("GET", UNLISTED, &[], None))
-        .expect("public host allowed");
+    let allowed = egress_policy.allow(draft("GET", UNLISTED, &[], None))?;
     assert!(allowed.sign_in.is_none());
+    Ok(())
 }
 
 /// A public fleet may write to any public host: no method is held back for a
@@ -135,12 +135,29 @@ fn the_dns_root_label_preserves_host_approval_and_sign_in_matching() -> crate::R
         let url = format!("https://{host}/repos/acme/widgets/pulls");
         let allowed = guard.allow(draft("GET", &url, &[], None))?;
         assert_eq!(allowed.url.host_str(), Some("api.github.com"));
-        assert_eq!(allowed.sign_in.as_ref().map(|s| s.name()), Some("github"));
+        assert_eq!(
+            allowed
+                .sign_in
+                .as_ref()
+                .map(crate::sign_in::HostSignIn::name),
+            Some("github")
+        );
     }
     for host in ["demo-grafana.internal", "demo-grafana.internal."] {
-        let allowed = guard.allow(draft("GET", &format!("https://{host}/dashboard"), &[], None))?;
+        let allowed = guard.allow(draft(
+            "GET",
+            &format!("https://{host}/dashboard"),
+            &[],
+            None,
+        ))?;
         assert_eq!(allowed.url.host_str(), Some("demo-grafana.internal"));
-        assert_eq!(allowed.sign_in.as_ref().map(|s| s.name()), Some("grafana"));
+        assert_eq!(
+            allowed
+                .sign_in
+                .as_ref()
+                .map(crate::sign_in::HostSignIn::name),
+            Some("grafana")
+        );
     }
     Ok(())
 }

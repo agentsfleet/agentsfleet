@@ -128,5 +128,9 @@ fn should_refuse_storage_name_without_prefix_or_suffix() {
         assert!(!is_storage_name(bad), "{bad}");
         assert!(PlatformName::parse_storage(bad).is_err(), "{bad}");
     }
-    assert!(PlatformName::parse_storage("storage-s3").is_ok());
+    let parsed = PlatformName::parse_storage("storage-s3");
+    assert_eq!(
+        parsed.ok().as_ref().map(PlatformName::as_str),
+        Some("storage-s3")
+    );
 }

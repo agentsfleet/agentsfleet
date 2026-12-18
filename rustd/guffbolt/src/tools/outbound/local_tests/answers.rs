@@ -46,14 +46,15 @@ async fn local_outbound_signs_in_only_on_the_bound_host() {
     assert_eq!(response.status, 200);
     assert_eq!(response.followed_redirects, 1);
     assert_eq!(requests(&seen), ["GET /start", "GET /next"]);
-    let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+    let captured = seen.lock().unwrap_or_else(PoisonError::into_inner).clone();
     assert!(
-        seen.first()
+        captured
+            .first()
             .expect("initial request")
             .contains("authorization: Bearer credential-fixture")
     );
     assert!(
-        !seen
+        !captured
             .get(1)
             .expect("redirect request")
             .contains("authorization:")

@@ -131,7 +131,7 @@ impl Projection {
     ///
     /// `host` and `shape` are unconditionally `None`.
     pub(crate) fn for_non_custom(kind: Kind, body: &Map<String, Value>) -> Self {
-        debug_assert!(kind != Kind::CustomSecret);
+        debug_assert_ne!(kind, Kind::CustomSecret);
         let has_key = has_non_empty_api_key(body);
         match kind {
             Kind::ProviderKey => Self {

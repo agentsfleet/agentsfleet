@@ -74,9 +74,13 @@ async fn should_send_no_credential_to_a_host_without_a_sign_in() {
 }
 
 #[tokio::test]
-async fn should_send_basic_and_custom_header_sign_ins() {
+async fn should_send_basic_and_custom_header_sign_ins() -> Result<(), Box<dyn std::error::Error>> {
     let mut policy = policy();
-    if let Some(map) = policy.secrets_map.as_mut().and_then(serde_json::Value::as_object_mut) {
+    if let Some(map) = policy
+        .secrets_map
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+    {
         map.insert(
             "jira-basic".to_owned(),
             json!({"username": "ops", "password": "secret-password", "host": "basic.example"}),
@@ -88,28 +92,40 @@ async fn should_send_basic_and_custom_header_sign_ins() {
 
     let basic = egress
         .prepare(get("https://basic.example/rest/api"))
-        .await
-        .expect("basic sign-in attaches");
+        .await?;
     // Standard base64 of "ops:secret-password".
     let expected_pair = "b3BzOnNlY3JldC1wYXNzd29yZA==";
-    let auth = basic.headers().get(AUTHORIZATION).expect("Authorization header");
+    let auth = basic
+        .headers()
+        .get(AUTHORIZATION)
+        .ok_or("missing Authorization header")?;
     assert!(auth.is_sensitive());
-    assert_eq!(auth.to_str().ok(), Some(format!("Basic {expected_pair}").as_str()));
+    assert_eq!(
+        auth.to_str().ok(),
+        Some(format!("Basic {expected_pair}").as_str())
+    );
 
     let custom = egress
         .prepare(get(&format!("https://{ELASTIC}/_search")))
-        .await
-        .expect("custom header sign-in attaches");
-    let api_key = custom.headers().get("x-api-key").expect("X-API-Key header");
+        .await?;
+    let api_key = custom
+        .headers()
+        .get("x-api-key")
+        .ok_or("missing X-API-Key header")?;
     assert!(api_key.is_sensitive());
     assert_eq!(api_key.to_str().ok(), Some("es_live_key"));
     assert!(custom.headers().get(AUTHORIZATION).is_none());
+    Ok(())
 }
 
 #[tokio::test]
 async fn should_mask_derived_and_header_values_in_an_echo() {
     let mut policy = policy();
-    if let Some(map) = policy.secrets_map.as_mut().and_then(serde_json::Value::as_object_mut) {
+    if let Some(map) = policy
+        .secrets_map
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+    {
         map.insert(
             "jira-basic".to_owned(),
             json!({"username": "ops", "password": "secret-password", "host": "basic.example"}),
@@ -122,14 +138,23 @@ async fn should_mask_derived_and_header_values_in_an_echo() {
     let echoed = format!("Authorization: Basic {pair}\nX-API-Key: es_live_key\n");
 
     let masked = egress.mask(&echoed);
-    assert!(!masked.contains(pair), "derived basic pair leaked: {masked}");
-    assert!(!masked.contains("es_live_key"), "header value leaked: {masked}");
+    assert!(
+        !masked.contains(pair),
+        "derived basic pair leaked: {masked}"
+    );
+    assert!(
+        !masked.contains("es_live_key"),
+        "header value leaked: {masked}"
+    );
     assert!(masked.contains("«secret:jira-basic.basic»"), "{masked}");
-    assert!(masked.contains("«secret:elastic.headers.x-api-key»"), "{masked}");
+    assert!(
+        masked.contains("«secret:elastic.headers.x-api-key»"),
+        "{masked}"
+    );
 }
 
 #[tokio::test]
-async fn should_attach_a_minted_bearer_on_each_allowed_host() {
+async fn should_attach_a_minted_bearer_on_each_allowed_host() -> crate::Result<()> {
     let policy = policy();
     let clock = FixedClock::at(START);
     let mint = CountingMint::answering(MINTED, TOKEN_LIFETIME, clock.clone());
@@ -140,20 +165,20 @@ async fn should_attach_a_minted_bearer_on_each_allowed_host() {
         "https://api.github.com/repos/acme/widgets",
         "https://uploads.github.com/repos/acme/widgets/releases",
     ] {
-        let out = egress.prepare(get(url)).await.expect("github request");
+        let out = egress.prepare(get(url)).await?;
         assert_eq!(
-            out.headers().get(AUTHORIZATION).and_then(|v| v.to_str().ok()),
+            out.headers()
+                .get(AUTHORIZATION)
+                .and_then(|v| v.to_str().ok()),
             Some(format!("Bearer {MINTED}").as_str()),
             "{url}"
         );
     }
     assert_eq!(mint.asked(), 1, "minted once across allowed hosts");
 
-    let other = egress
-        .prepare(get("https://other.example/data"))
-        .await
-        .expect("other host allowed without sign-in");
+    let other = egress.prepare(get("https://other.example/data")).await?;
     assert!(other.headers().get(AUTHORIZATION).is_none());
+    Ok(())
 }
 
 #[tokio::test]

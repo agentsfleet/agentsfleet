@@ -79,8 +79,7 @@ async fn test_http_request_attaches_no_credential_on_foreign_public_host() {
 #[tokio::test]
 async fn test_http_request_admits_minted_post_without_origin_rules() {
     let locked = format!(r#"{{"ref":"refs/heads/{BRANCH}","sha":"abc"}}"#);
-    let (admitted, sent) =
-        request(json!({"url": REFS, "method": "POST", "body": locked})).await;
+    let (admitted, sent) = request(json!({"url": REFS, "method": "POST", "body": locked})).await;
     assert_eq!(admitted.error_code, None);
     assert_eq!(sent.len(), 1);
     assert_eq!(
@@ -92,8 +91,7 @@ async fn test_http_request_admits_minted_post_without_origin_rules() {
 
 #[tokio::test]
 async fn test_host_sign_in_attaches_automatically_and_refuses_header_conflict() {
-    let (_output, sent) =
-        request(json!({"url": format!("https://{GRAFANA}/api/search")})).await;
+    let (_output, sent) = request(json!({"url": format!("https://{GRAFANA}/api/search")})).await;
     assert_eq!(
         sent.first()
             .and_then(|request| request.header("authorization")),

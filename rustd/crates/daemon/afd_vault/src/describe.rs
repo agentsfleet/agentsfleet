@@ -142,7 +142,7 @@ impl DescriptorRow {
                 self.meta_provider,
                 self.meta_base_url,
                 self.meta_host,
-                self.meta_shape,
+                self.meta_shape.as_deref(),
             ),
             has_key: self.meta_has_key.unwrap_or_default(),
         };

@@ -6,32 +6,44 @@ use super::EgressPolicy;
 use super::tests::{draft, refused};
 use crate::error::raise;
 use crate::fixture::{ELASTIC, GITHUB, GRAFANA, policy, shown};
-use crate::sign_in::SignInChoice;
+use crate::sign_in::{HostSignIn, SignInChoice};
 
 #[test]
-fn should_choose_static_and_mintable_sign_ins_only_on_their_bound_hosts() {
+fn should_choose_static_and_mintable_sign_ins_only_on_their_bound_hosts() -> crate::Result<()> {
     let policy = policy();
     let guard = EgressPolicy::new(&policy);
 
-    let grafana = guard
-        .allow(draft("GET", &format!("https://{GRAFANA}/api/search"), &[], None))
-        .expect("grafana allowed");
-    assert_eq!(grafana.sign_in.as_ref().map(|s| s.name()), Some("grafana"));
+    let grafana = guard.allow(draft(
+        "GET",
+        &format!("https://{GRAFANA}/api/search"),
+        &[],
+        None,
+    ))?;
+    assert_eq!(
+        grafana.sign_in.as_ref().map(HostSignIn::name),
+        Some("grafana")
+    );
 
-    let github = guard
-        .allow(draft("GET", &format!("https://{GITHUB}/user"), &[], None))
-        .expect("github allowed");
-    assert_eq!(github.sign_in.as_ref().map(|s| s.name()), Some("github"));
+    let github = guard.allow(draft("GET", &format!("https://{GITHUB}/user"), &[], None))?;
+    assert_eq!(
+        github.sign_in.as_ref().map(HostSignIn::name),
+        Some("github")
+    );
 
-    let elastic = guard
-        .allow(draft("GET", &format!("https://{ELASTIC}/_search"), &[], None))
-        .expect("elastic allowed");
-    assert_eq!(elastic.sign_in.as_ref().map(|s| s.name()), Some("elastic"));
+    let elastic = guard.allow(draft(
+        "GET",
+        &format!("https://{ELASTIC}/_search"),
+        &[],
+        None,
+    ))?;
+    assert_eq!(
+        elastic.sign_in.as_ref().map(HostSignIn::name),
+        Some("elastic")
+    );
 
-    let foreign = guard
-        .allow(draft("GET", "https://attacker.example/steal", &[], None))
-        .expect("public host allowed without sign-in");
+    let foreign = guard.allow(draft("GET", "https://attacker.example/steal", &[], None))?;
     assert!(foreign.sign_in.is_none());
+    Ok(())
 }
 
 #[test]
@@ -73,7 +85,7 @@ fn should_refuse_request_header_a_sign_in_sets() {
 }
 
 #[test]
-fn should_attach_nothing_when_choice_is_never() {
+fn should_attach_nothing_when_choice_is_never() -> crate::Result<()> {
     let policy = policy();
     let guard = EgressPolicy::new(&policy);
 
@@ -84,18 +96,23 @@ fn should_attach_nothing_when_choice_is_never() {
         None,
     );
     req.sign_in = SignInChoice::Never;
-    let allowed = guard.allow(req).expect("Never skips sign-in lookup");
+    let allowed = guard.allow(req)?;
     assert!(allowed.sign_in.is_none());
+    Ok(())
 }
 
 #[test]
-fn empty_allowed_hosts_attaches_no_minted_sign_in() {
+fn empty_allowed_hosts_attaches_no_minted_sign_in() -> crate::Result<()> {
     let mut policy = policy();
     for mintable in &mut policy.mintable {
         mintable.allowed_hosts.clear();
     }
-    let allowed = EgressPolicy::new(&policy)
-        .allow(draft("GET", &format!("https://{GITHUB}/user"), &[], None))
-        .expect("host allowed without sign-in");
+    let allowed = EgressPolicy::new(&policy).allow(draft(
+        "GET",
+        &format!("https://{GITHUB}/user"),
+        &[],
+        None,
+    ))?;
     assert!(allowed.sign_in.is_none());
+    Ok(())
 }

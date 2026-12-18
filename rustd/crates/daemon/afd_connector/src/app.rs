@@ -137,7 +137,7 @@ impl PlatformApp {
 
     /// Which providers this deployment has configured an app for.
     ///
-    /// For OAuth and AppInstall providers, presence of `app-<provider>` answers
+    /// For OAuth and `AppInstall` providers, presence of `app-<provider>` answers
     /// `configured` without decrypting. For subscription providers (Pushover),
     /// both `token` and `subscription_code` must be present and non-empty so an
     /// incomplete bag reports `configured: false`.
@@ -169,7 +169,10 @@ impl PlatformApp {
             if matches!(
                 provider.archetype(),
                 crate::registry::Archetype::Subscription(_)
-            ) && self.subscription_credentials(admin, provider).await?.is_none()
+            ) && self
+                .subscription_credentials(admin, provider)
+                .await?
+                .is_none()
             {
                 continue;
             }

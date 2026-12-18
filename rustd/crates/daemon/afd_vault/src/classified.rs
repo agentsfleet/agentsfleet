@@ -147,7 +147,7 @@ impl Classified {
         provider: Option<String>,
         base_url: Option<String>,
         host: Option<String>,
-        raw_shape: Option<String>,
+        raw_shape: Option<&str>,
     ) -> Self {
         let Some(kind) = stored.and_then(Kind::parse) else {
             let spelling = stored.unwrap_or_default();
@@ -168,7 +168,7 @@ impl Classified {
                 base_url: base_url.map(String::into_boxed_str),
             },
             (Kind::CustomSecret, _) => {
-                let shape = raw_shape.as_deref().and_then(|value| {
+                let shape = raw_shape.and_then(|value| {
                     let parsed = Shape::parse(value);
                     if parsed.is_none() {
                         tracing::debug!(

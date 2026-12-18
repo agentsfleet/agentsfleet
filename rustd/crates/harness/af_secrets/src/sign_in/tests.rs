@@ -7,13 +7,13 @@ use serde_json::{Map, Value, json};
 
 use super::{Refusal, Shape, SignIn, canonical_host};
 
-fn obj(value: Value) -> Map<String, Value> {
+fn obj(value: &Value) -> Map<String, Value> {
     value.as_object().expect("fixture is object").clone()
 }
 
 #[test]
 fn each_shape_sets_its_headers() {
-    let token = SignIn::parse(&obj(json!({"token": "tok-123", "host": "API.Stripe.com"})))
+    let token = SignIn::parse(&obj(&json!({"token": "tok-123", "host": "API.Stripe.com"})))
         .expect("token shape");
     assert_eq!(token.shape(), Shape::Token);
     assert_eq!(token.host(), Some("api.stripe.com"));
@@ -22,9 +22,9 @@ fn each_shape_sets_its_headers() {
         token.headers(),
         vec![("authorization".to_owned(), "Bearer tok-123".to_owned())]
     );
-    assert!(token.derived().is_empty());
+    assert_eq!(token.derived().len(), 0);
 
-    let basic = SignIn::parse(&obj(json!({
+    let basic = SignIn::parse(&obj(&json!({
         "username": "alice",
         "password": "secret",
         "host": "https://metrics.example.com:8443/api"
@@ -41,10 +41,11 @@ fn each_shape_sets_its_headers() {
     );
     let derived = basic.derived();
     assert_eq!(derived.len(), 1);
-    assert_eq!(derived[0].0, "basic");
-    assert_eq!(derived[0].1.as_str(), "YWxpY2U6c2VjcmV0");
+    let first = derived.first().expect("derived basic entry");
+    assert_eq!(first.0, "basic");
+    assert_eq!(first.1.as_str(), "YWxpY2U6c2VjcmV0");
 
-    let headers = SignIn::parse(&obj(json!({
+    let headers = SignIn::parse(&obj(&json!({
         "headers": {"X-API-Key": "k-99", "X-Tenant": "acme"}
     })))
     .expect("headers shape");
@@ -119,9 +120,9 @@ fn should_refuse_fields_outside_a_shape() {
         (json!({"token": "t", "host": ""}), Refusal::InvalidHost),
     ];
     for (body, expected) in cases {
-        let err = SignIn::parse(&obj(body.clone())).expect_err("must refuse");
+        let err = SignIn::parse(&obj(&body)).expect_err("must refuse");
         assert_eq!(err, expected, "body {body}");
-        assert!(!err.detail().is_empty());
+        assert_ne!(err.detail(), "");
     }
 }
 
@@ -142,7 +143,7 @@ fn canonical_host_is_idempotent_including_ipv6_literals() {
 
 #[test]
 fn to_canonical_map_seals_the_canonical_host_and_round_trips() {
-    let parsed = SignIn::parse(&obj(json!({
+    let parsed = SignIn::parse(&obj(&json!({
         "token": "tok-1",
         "host": "https://API.Grafana.Net:443/api"
     })))
@@ -158,12 +159,13 @@ fn to_canonical_map_seals_the_canonical_host_and_round_trips() {
 
 #[test]
 fn debug_never_renders_credential_values() {
-    let token = SignIn::parse(&obj(json!({"token": "super-secret-token"}))).expect("token");
-    let basic = SignIn::parse(&obj(
-        json!({"username": "u", "password": "super-secret-password"}),
-    ))
+    let token = SignIn::parse(&obj(&json!({"token": "super-secret-token"}))).expect("token");
+    let basic = SignIn::parse(&obj(&json!({
+        "username": "u",
+        "password": "super-secret-password"
+    })))
     .expect("basic");
-    let headers = SignIn::parse(&obj(json!({"headers": {"X-Api-Key": "super-secret-hdr"}})))
+    let headers = SignIn::parse(&obj(&json!({"headers": {"X-Api-Key": "super-secret-hdr"}})))
         .expect("headers");
     assert!(!format!("{token:?}").contains("super-secret-token"));
     assert!(!format!("{basic:?}").contains("super-secret-password"));

@@ -140,8 +140,8 @@ impl<'run> Egress<'run> {
         for (name, value) in written {
             let header = HeaderName::from_bytes(name.as_bytes())
                 .map_err(|_invalid| raise::invalid_header(&name))?;
-            let mut sent = HeaderValue::from_str(&value)
-                .map_err(|_invalid| raise::invalid_header(&name))?;
+            let mut sent =
+                HeaderValue::from_str(&value).map_err(|_invalid| raise::invalid_header(&name))?;
             if header == AUTHORIZATION {
                 sent.set_sensitive(true);
             }

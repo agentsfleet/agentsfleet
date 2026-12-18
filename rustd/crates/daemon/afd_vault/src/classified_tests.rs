@@ -38,7 +38,7 @@ fn should_classify_each_spelling_with_the_fields_its_kind_carries() {
             None,
             None,
             Some("api.stripe.com".to_owned()),
-            Some("token".to_owned()),
+            Some("token"),
         ),
         Classified::CustomSecret {
             host: Some("api.stripe.com".into()),
@@ -85,7 +85,7 @@ fn should_fail_closed_into_unplaceable_never_custom_secret() {
             Some("anthropic".to_owned()),
             Some("https://kept.example.com".to_owned()),
             Some("api.example.com".to_owned()),
-            Some("token".to_owned()),
+            Some("token"),
         );
         assert_eq!(classified, Classified::Unplaceable, "stored {stored:?}");
         assert_eq!(classified.kind(), None);
@@ -124,7 +124,7 @@ fn should_omit_unknown_shape_without_failing_the_list() {
         None,
         None,
         Some("api.stripe.com".to_owned()),
-        Some("mtls".to_owned()),
+        Some("mtls"),
     );
     assert_eq!(
         classified,
@@ -143,7 +143,7 @@ fn should_not_carry_base_url_or_host_on_non_matching_kinds() {
         Some("anthropic".to_owned()),
         Some("https://stray.example.com".to_owned()),
         Some("stray.example.com".to_owned()),
-        Some("token".to_owned()),
+        Some("token"),
     );
     assert_eq!(classified.base_url(), None);
     assert_eq!(classified.host(), None);

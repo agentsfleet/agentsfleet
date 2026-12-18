@@ -30,15 +30,9 @@ pub enum SignInChoice {
 #[derive(Debug, Clone)]
 pub(crate) enum HostSignIn<'p> {
     /// A connected app whose bearer token is minted on first use.
-    Mintable {
-        name: &'p str,
-        integration: &'p str,
-    },
+    Mintable { name: &'p str, integration: &'p str },
     /// A static `custom_secret` parsed into one of the three sign-in shapes.
-    Static {
-        name: &'p str,
-        sign_in: SignIn,
-    },
+    Static { name: &'p str, sign_in: SignIn },
 }
 
 impl<'p> HostSignIn<'p> {
@@ -51,7 +45,10 @@ impl<'p> HostSignIn<'p> {
 
     /// Returns the first header name in `request_headers` that conflicts
     /// case-insensitively with any header this sign-in attaches.
-    pub(crate) fn conflict_in<'h>(&self, request_headers: &'h [(String, String)]) -> Option<&'h str> {
+    pub(crate) fn conflict_in<'h>(
+        &self,
+        request_headers: &'h [(String, String)],
+    ) -> Option<&'h str> {
         match self {
             Self::Mintable { .. } => request_headers
                 .iter()
@@ -94,7 +91,11 @@ impl<'p> Lookup<'p> {
             }
         }
 
-        if let Some(map) = policy.secrets_map.as_ref().and_then(serde_json::Value::as_object) {
+        if let Some(map) = policy
+            .secrets_map
+            .as_ref()
+            .and_then(serde_json::Value::as_object)
+        {
             for (name, value) in map {
                 let Some(fields) = value.as_object() else {
                     continue;

@@ -17,6 +17,23 @@ use crate::policy::catalog;
 use crate::policy::context::{self, Overlay};
 use crate::policy::shape::{Network, network, wire_binding};
 
+/// Whether the two prerequisites for offering the `notify` tool hold.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NotifyReadiness {
+    /// Whether the workspace holds a valid `pushover` connection.
+    pub pushover_connected: bool,
+    /// Whether the deployment has configured `app-pushover` in the system workspace.
+    pub notify_configured: bool,
+}
+
+impl NotifyReadiness {
+    /// Both halves must hold before the run is offered `notify`.
+    #[must_use]
+    pub const fn available(self) -> bool {
+        self.pushover_connected && self.notify_configured
+    }
+}
+
 /// What one run's policy is assembled from.
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs<'a> {
@@ -39,10 +56,8 @@ pub struct Inputs<'a> {
     pub durable_task: bool,
     /// Enabled remote HTTPS MCP servers configured on the fleet's workspace.
     pub mcp_servers: &'a [McpServerPolicy<'a>],
-    /// Whether the workspace holds a valid `pushover` connection.
-    pub pushover_connected: bool,
-    /// Whether the deployment has configured `app-pushover` in the system workspace.
-    pub notify_configured: bool,
+    /// Whether `notify` can be offered on this run.
+    pub notify: NotifyReadiness,
 }
 
 /// The policy this run runs under.
@@ -78,7 +93,7 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         tools: catalog::offered_for(
             inputs.judged && !inputs.durable_task,
             !inputs.mcp_servers.is_empty(),
-            inputs.pushover_connected && inputs.notify_configured,
+            inputs.notify.available(),
         ),
         // The tool bridge needs null when no static credential was approved.
         secrets_map: Some(statics)

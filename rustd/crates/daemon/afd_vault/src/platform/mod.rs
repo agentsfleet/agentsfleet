@@ -95,7 +95,9 @@ impl PlatformName {
     /// Returns `PlatformNameInvalid` if `raw` does not follow the platform-key
     /// naming rule.
     pub fn parse_structural(raw: &str) -> Result<Self> {
-        let name = SecretName::parse(raw).map_err(|_| ErrorKind::PlatformNameInvalid)?;
+        let Ok(name) = SecretName::parse(raw) else {
+            return Err(ErrorKind::PlatformNameInvalid.into());
+        };
         if is_structural_platform_key(name.as_str()) {
             Ok(Self(name))
         } else {
@@ -117,7 +119,9 @@ impl PlatformName {
         search_vendors: &[&str],
         storage_credential_name: Option<&str>,
     ) -> Result<Self> {
-        let name = SecretName::parse(raw).map_err(|_| ErrorKind::PlatformNameInvalid)?;
+        let Ok(name) = SecretName::parse(raw) else {
+            return Err(ErrorKind::PlatformNameInvalid.into());
+        };
         let candidate = name.as_str();
         let in_fixed = FIXED_NAMES.contains(&candidate);
         let in_apps = candidate
@@ -148,7 +152,9 @@ impl PlatformName {
         if !is_storage_name(raw) {
             return Err(ErrorKind::PlatformNameInvalid.into());
         }
-        let name = SecretName::parse(raw).map_err(|_| ErrorKind::PlatformNameInvalid)?;
+        let Ok(name) = SecretName::parse(raw) else {
+            return Err(ErrorKind::PlatformNameInvalid.into());
+        };
         Ok(Self(name))
     }
 

@@ -262,6 +262,8 @@ async fn integration_linear_inbound_event_and_replay() {
         .await;
 
     let router = fixture.router();
+    let send =
+        |sig, payload| post_signed(&router, Provider::Linear, Scheme::BodyHexBare, sig, payload);
     let body = json!({
         "organizationId": org_id,
         "type": "Issue",
@@ -271,25 +273,11 @@ async fn integration_linear_inbound_event_and_replay() {
     })
     .to_string();
 
-    let forged = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        b"wrong",
-        &body,
-    )
-    .await;
+    let forged = send(b"wrong", &body).await;
     assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(fixture.turns_reply_rows().await.len(), 0);
 
-    let accepted = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        secret,
-        &body,
-    )
-    .await;
+    let accepted = send(secret, &body).await;
     assert_eq!(accepted.status(), StatusCode::OK);
     let doc = json_body(accepted).await;
     assert_eq!(doc.get("replayed").and_then(Value::as_bool), Some(false));
@@ -301,14 +289,7 @@ async fn integration_linear_inbound_event_and_replay() {
     assert_eq!(first.0.as_deref(), Some("linear"));
     assert!(first.1.as_deref().is_some_and(|a| a.contains("iss-lin-42")));
 
-    let replayed = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        secret,
-        &body,
-    )
-    .await;
+    let replayed = send(secret, &body).await;
     assert_eq!(replayed.status(), StatusCode::OK);
     let replay_doc = json_body(replayed).await;
     assert_eq!(
@@ -333,14 +314,7 @@ async fn integration_linear_inbound_event_and_replay() {
         }
     })
     .to_string();
-    let dropped = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        secret,
-        &echo,
-    )
-    .await;
+    let dropped = send(secret, &echo).await;
     assert_eq!(dropped.status(), StatusCode::OK);
     let drop_doc = json_body(dropped).await;
     assert_eq!(

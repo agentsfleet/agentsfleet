@@ -60,7 +60,7 @@ pub struct SecretPath {
     pub name: String,
 }
 
-/// The body `store` answers a success with, bound to its OpenAPI annotation.
+/// The body `store` answers a success with, bound to its `OpenAPI` annotation.
 pub(crate) type StoredSecret = StoredSecretResponse<'static>;
 
 /// `POST /v1/workspaces/{workspace_id}/secrets` — store one under a free name.

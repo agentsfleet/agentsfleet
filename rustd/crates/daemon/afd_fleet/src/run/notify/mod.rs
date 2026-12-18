@@ -40,7 +40,8 @@ impl NotifyRuntime {
     async fn vendor(&self) -> Result<&Arc<dyn Vendor>> {
         self.vendor
             .get_or_try_init(async || {
-                let pushover = Pushover::new().map_err(|_err| crate::Error::from(Failure::Unconfigured))?;
+                let pushover =
+                    Pushover::new().map_err(|_err| crate::Error::from(Failure::Unconfigured))?;
                 Ok(Arc::new(pushover) as Arc<dyn Vendor>)
             })
             .await

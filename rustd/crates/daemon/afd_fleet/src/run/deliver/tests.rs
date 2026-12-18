@@ -282,10 +282,12 @@ fn should_list_only_sendable_sign_ins_in_capabilities() {
     let caps = super::build_workspace_capabilities(&declared, &[], public_net)
         .expect("public egress exposes sendable sign-ins");
     assert_eq!(caps.sign_ins.len(), 2);
-    assert_eq!(caps.sign_ins[0].name, "github");
-    assert_eq!(caps.sign_ins[0].hosts, ["api.github.com", "uploads.github.com"]);
-    assert_eq!(caps.sign_ins[1].name, "grafana");
-    assert_eq!(caps.sign_ins[1].hosts, ["randy.grafana.net"]);
+    let first = caps.sign_ins.first().expect("github sign-in");
+    assert_eq!(first.name, "github");
+    assert_eq!(first.hosts, ["api.github.com", "uploads.github.com"]);
+    let second = caps.sign_ins.get(1).expect("grafana sign-in");
+    assert_eq!(second.name, "grafana");
+    assert_eq!(second.hosts, ["randy.grafana.net"]);
 
     let restricted_net = crate::policy::Network {
         http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
@@ -332,6 +334,6 @@ fn should_not_deliver_the_pushover_connection() {
         &Registry::SHIPPED,
     );
     assert_eq!(names, ["api-token"]);
-    assert!(!names.iter().any(|name| *name == "pushover"));
-    assert!(!names.iter().any(|name| *name == "app-pushover"));
+    assert!(!names.contains(&"pushover"));
+    assert!(!names.contains(&"app-pushover"));
 }

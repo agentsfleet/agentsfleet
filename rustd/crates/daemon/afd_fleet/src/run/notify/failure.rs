@@ -49,7 +49,9 @@ impl Failure {
             Self::Unconfigured => "Notifications are not configured on this deployment",
             Self::AllowanceExhausted => "Monthly notification allowance exhausted",
             Self::VendorRefused { .. } => "Pushover refused the notification",
-            Self::DeadlineExceeded => "Notification delivery timed out or the vendor was unavailable",
+            Self::DeadlineExceeded => {
+                "Notification delivery timed out or the vendor was unavailable"
+            }
         }
     }
 

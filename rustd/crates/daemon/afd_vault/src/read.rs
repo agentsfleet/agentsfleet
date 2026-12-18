@@ -149,7 +149,7 @@ impl From<ProjectionRow> for SecretSummary {
             row.meta_provider,
             row.meta_base_url,
             row.meta_host,
-            row.meta_shape,
+            row.meta_shape.as_deref(),
         );
         Self {
             name: row.key_name,

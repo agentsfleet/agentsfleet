@@ -72,20 +72,17 @@ pub(super) fn collect_credential_names<'a>(
 
     let mut names: Vec<&'a str> = Vec::new();
     for name in approved.names() {
-        let deliverable = match by_name.get(name) {
-            Some(entry) => match entry.kind() {
-                Some(Kind::CustomSecret) => entry.host().is_some() || mcp_names.contains(name),
-                Some(Kind::Connection) => {
-                    connectors
-                        .resolve(name)
-                        .is_some_and(|connector| connector.supply() == Supply::OnDemand)
-                        || hosted_mcp.contains(name)
-                }
-                _ => false,
-            },
-            // Keep genuinely absent names so `declared()` reports missing credentials.
-            None => true,
-        };
+        // Keep genuinely absent names so `declared()` reports missing credentials.
+        let deliverable = by_name.get(name).is_none_or(|entry| match entry.kind() {
+            Some(Kind::CustomSecret) => entry.host().is_some() || mcp_names.contains(name),
+            Some(Kind::Connection) => {
+                connectors
+                    .resolve(name)
+                    .is_some_and(|connector| connector.supply() == Supply::OnDemand)
+                    || hosted_mcp.contains(name)
+            }
+            _ => false,
+        });
         if deliverable && !names.contains(&name) {
             names.push(name);
         }
@@ -111,13 +108,10 @@ pub(super) fn collect_credential_names<'a>(
         let Some(secret) = server.secret_name.as_deref() else {
             continue;
         };
-        let eligible = match by_name.get(secret) {
-            Some(entry) => {
-                entry.kind() == Some(Kind::CustomSecret)
-                    || (entry.kind() == Some(Kind::Connection) && hosted_mcp.contains(secret))
-            }
-            None => true,
-        };
+        let eligible = by_name.get(secret).is_none_or(|entry| {
+            entry.kind() == Some(Kind::CustomSecret)
+                || (entry.kind() == Some(Kind::Connection) && hosted_mcp.contains(secret))
+        });
         if eligible && !names.contains(&secret) {
             names.push(secret);
         }
@@ -132,8 +126,7 @@ pub(super) fn build_workspace_capabilities(
 ) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
     let host_reachable = |host: &str| {
         network.http_egress == af_fleet_runtime::config::HttpEgress::Public
-            || (network.package_domains
-                && af_wire::policy::PACKAGE_MANAGER_DOMAINS.contains(&host))
+            || (network.package_domains && af_wire::policy::PACKAGE_MANAGER_DOMAINS.contains(&host))
     };
 
     let mut sign_ins: Vec<af_wire::run::SignInSummary<'static>> = Vec::new();

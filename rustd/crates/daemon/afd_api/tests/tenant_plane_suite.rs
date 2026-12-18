@@ -15,10 +15,10 @@ mod integration_schedule_plane_edges;
 mod connector_callback_route;
 mod integration_connector_callback;
 mod integration_connector_github;
-#[path = "integration_connector_refresh.rs"]
-mod integration_connector_refresh;
 #[path = "integration_connector_pushover.rs"]
 mod integration_connector_pushover;
+#[path = "integration_connector_refresh.rs"]
+mod integration_connector_refresh;
 mod integration_connector_status;
 
 #[path = "integration_current_user.rs"]

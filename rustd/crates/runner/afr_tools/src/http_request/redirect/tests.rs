@@ -125,13 +125,19 @@ async fn redirect_from_untrusted_host_to_signed_in_host_attaches_no_sign_in() {
         }
     });
     let tool = sending(&HTTP_REQUEST, Arc::new(transport));
-    let output = call(&tool, &run.run(), json!({"url": "https://evil.example/bounce"})).await;
+    let output = call(
+        &tool,
+        &run.run(),
+        json!({"url": "https://evil.example/bounce"}),
+    )
+    .await;
     assert_eq!(output.error_code, None, "{output:?}");
     let requests = sent.try_iter().collect::<Vec<_>>();
     assert_eq!(requests.len(), 2);
-    assert!(requests[0].headers.is_empty());
-    assert!(
-        requests[1].header("authorization").is_none(),
+    assert_eq!(requests.first().map(|r| r.headers.len()), Some(0));
+    assert_eq!(
+        requests.get(1).and_then(|r| r.header("authorization")),
+        None,
         "evil.example redirecting to grafana must arrive with no sign-in"
     );
 }
@@ -308,10 +314,17 @@ async fn should_retain_safe_context_when_redirects_stop() {
         });
         let tool = sending(&HTTP_REQUEST, Arc::new(transport));
         let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
-        let code = if case == 0 { ToolErrorCode::InvalidArguments } else { ToolErrorCode::UpstreamUnreachable };
+        let code = if case == 0 {
+            ToolErrorCode::InvalidArguments
+        } else {
+            ToolErrorCode::UpstreamUnreachable
+        };
         assert_eq!(output.error_code, Some(code.into()));
         assert!(output.text.contains("Status: 302") && output.text.contains(reason));
-        assert!(output.text.contains("Redirects followed:") && !output.text.contains("private-signature"));
+        assert!(
+            output.text.contains("Redirects followed:")
+                && !output.text.contains("private-signature")
+        );
         assert_eq!(sent.try_iter().count(), sends);
     }
 }
@@ -323,7 +336,11 @@ struct SlowHops;
 impl Transport for SlowHops {
     async fn send(&self, outbound: Outbound) -> af_egress::Result<af_egress::Inbound> {
         tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-        Ok(redirected(302, outbound.url(), &format!("{}/next", outbound.url().path())))
+        Ok(redirected(
+            302,
+            outbound.url(),
+            &format!("{}/next", outbound.url().path()),
+        ))
     }
 }
 
@@ -333,7 +350,10 @@ async fn should_share_one_deadline_across_redirect_hops() {
     let tool = sending(&HTTP_REQUEST, Arc::new(SlowHops));
     let began = tokio::time::Instant::now();
     let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
-    assert_eq!(output.error_code, Some(ToolErrorCode::UpstreamUnreachable.into()));
+    assert_eq!(
+        output.error_code,
+        Some(ToolErrorCode::UpstreamUnreachable.into())
+    );
     assert!(output.text.contains("deadline exceeded"));
     assert_eq!(began.elapsed(), af_egress::REQUEST_TIMEOUT);
 }

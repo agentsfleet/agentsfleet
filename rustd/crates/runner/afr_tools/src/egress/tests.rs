@@ -151,59 +151,47 @@ async fn should_attach_resolved_mcp_auth_headers_for_bearer_and_header_secrets()
     );
 }
 
+fn mcp_policy(
+    slug: &'static str,
+    path: &'static str,
+    auth_kind: &'static str,
+    secret_name: Option<&'static str>,
+) -> af_wire::policy::McpServerPolicy<'static> {
+    af_wire::policy::McpServerPolicy {
+        slug: std::borrow::Cow::Borrowed(slug),
+        endpoint_url: std::borrow::Cow::Borrowed(path),
+        auth_kind: std::borrow::Cow::Borrowed(auth_kind),
+        secret_name: secret_name.map(std::borrow::Cow::Borrowed),
+        auth_header: None,
+    }
+}
+
 #[tokio::test]
 async fn mcp_headers_come_from_the_secrets_shape() {
-    use af_wire::policy::McpServerPolicy;
     use guffbolt::tools::outbound::Outbound as _;
     use serde_json::json;
-    use std::borrow::Cow;
 
-    let policy = |slug, path, auth_kind, secret_name: Option<&'static str>| McpServerPolicy {
-        slug: Cow::Borrowed(slug),
-        endpoint_url: Cow::Borrowed(path),
-        auth_kind: Cow::Borrowed(auth_kind),
-        secret_name: secret_name.map(Cow::Borrowed),
-        auth_header: None,
-    };
     let mcp_servers = [
-        policy("open", "https://demo-grafana.internal/open", "none", None),
-        policy(
+        mcp_policy("open", "https://demo-grafana.internal/open", "none", None),
+        mcp_policy(
             "missing",
             "https://demo-grafana.internal/missing",
             "bearer_secret",
             None,
         ),
-        policy(
+        mcp_policy(
             "prov",
             "https://demo-grafana.internal/prov",
             "bearer_secret",
             Some("provider_bag"),
         ),
-        policy(
+        mcp_policy(
             "legacy",
             "https://demo-grafana.internal/legacy",
             "bearer_secret",
             Some("legacy_bag"),
         ),
-        policy(
-            "headers-mcp",
-            "https://demo.es.example/mcp",
-            "bearer_secret",
-            Some("elastic"),
-        ),
-        policy(
-            "wrong-host",
-            "https://other.example/mcp",
-            "bearer_secret",
-            Some("grafana"),
-        ),
-        policy(
-            "unbound",
-            "https://other.example/unbound-mcp",
-            "bearer_secret",
-            Some("unbound"),
-        ),
-        policy(
+        mcp_policy(
             "other",
             "https://demo-grafana.internal/other",
             "mtls",
@@ -221,10 +209,7 @@ async fn mcp_headers_come_from_the_secrets_shape() {
             "provider_bag".to_owned(),
             json!({"provider": "notion", "token": "ignored"}),
         );
-        map.insert(
-            "legacy_bag".to_owned(),
-            json!({"api_key": "a", "key": "b"}),
-        );
+        map.insert("legacy_bag".to_owned(), json!({"api_key": "a", "key": "b"}));
     }
     let run = fixture.run().with_mcp_servers(&mcp_servers);
     let egressed = super::Egressed::new(None, &run);
@@ -258,6 +243,42 @@ async fn mcp_headers_come_from_the_secrets_shape() {
                     && e.detail.contains("{headers}")
             })
     );
+    assert!(
+        egressed
+            .connect("mcp", "https://demo-grafana.internal/other")
+            .await
+            .is_ok_and(|a| a.headers.is_empty())
+    );
+}
+
+#[tokio::test]
+async fn mcp_connect_enforces_host_fence_and_resolves_sign_in_headers() {
+    use guffbolt::tools::outbound::Outbound as _;
+
+    let mcp_servers = [
+        mcp_policy(
+            "headers-mcp",
+            "https://demo.es.example/mcp",
+            "bearer_secret",
+            Some("elastic"),
+        ),
+        mcp_policy(
+            "wrong-host",
+            "https://other.example/mcp",
+            "bearer_secret",
+            Some("grafana"),
+        ),
+        mcp_policy(
+            "unbound",
+            "https://other.example/unbound-mcp",
+            "bearer_secret",
+            Some("unbound"),
+        ),
+    ];
+    let fixture = crate::testing::RunFixture::new();
+    let run = fixture.run().with_mcp_servers(&mcp_servers);
+    let egressed = super::Egressed::new(None, &run);
+
     let Ok(headers_mcp) = egressed.connect("mcp", "https://demo.es.example/mcp").await else {
         unreachable!("headers-shape secret must resolve for bearer_secret");
     };
@@ -280,13 +301,10 @@ async fn mcp_headers_come_from_the_secrets_shape() {
     };
     assert_eq!(
         unbound.headers,
-        vec![("authorization".to_owned(), "Bearer no_host_token".to_owned())]
-    );
-    assert!(
-        egressed
-            .connect("mcp", "https://demo-grafana.internal/other")
-            .await
-            .is_ok_and(|a| a.headers.is_empty())
+        vec![(
+            "authorization".to_owned(),
+            "Bearer no_host_token".to_owned()
+        )]
     );
 }
 

@@ -46,13 +46,6 @@ impl NotifyPriority {
     }
 }
 
-fn optional_nul_free(value: &Option<Cow<'_, str>>, ctx: &()) -> garde::Result {
-    match value {
-        Some(text) => nul_free(text.as_ref(), ctx),
-        None => Ok(()),
-    }
-}
-
 /// `POST /v1/runners/me/runs/{run_id}/notifications` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
@@ -76,7 +69,7 @@ pub struct NotifyRequest<'a> {
     pub message: Cow<'a, str>,
     /// Optional heading shown above the message.
     #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
-    #[garde(custom(optional_nul_free))]
+    #[garde(inner(custom(nul_free)))]
     pub title: Option<Cow<'a, str>>,
     /// Urgency level; defaults to `normal`.
     #[serde(default)]
@@ -101,12 +94,13 @@ mod tests {
     use super::{NotifyPriority, NotifyRequest, NotifyResponse};
 
     #[test]
-    fn notify_request_round_trips_and_defaults_priority_to_normal() {
+    fn notify_request_round_trips_and_defaults_priority_to_normal()
+    -> Result<(), Box<dyn std::error::Error>> {
         let json = r#"{"fencing_token":4,"item_id":"01900000-0000-7000-8000-000000000001","call_number":2,"message":"Deploy finished"}"#;
-        let parsed: NotifyRequest<'_> = serde_json::from_str(json).expect("parses");
+        let parsed: NotifyRequest<'_> = serde_json::from_str(json)?;
         assert_eq!(parsed.priority, NotifyPriority::Normal);
         assert_eq!(parsed.title, None);
-        assert!(parsed.validate().is_ok());
+        parsed.validate()?;
 
         let with_title = NotifyRequest {
             fencing_token: 4,
@@ -116,13 +110,14 @@ mod tests {
             title: Some(Cow::Borrowed("Release")),
             priority: NotifyPriority::High,
         };
-        let encoded = serde_json::to_string(&with_title).expect("encodes");
-        let decoded: NotifyRequest<'_> = serde_json::from_str(&encoded).expect("decodes");
+        let encoded = serde_json::to_string(&with_title)?;
+        let decoded: NotifyRequest<'_> = serde_json::from_str(&encoded)?;
         assert_eq!(decoded, with_title);
         assert_eq!(
-            serde_json::to_string(&NotifyResponse { delivered: true }).expect("encodes"),
+            serde_json::to_string(&NotifyResponse { delivered: true })?,
             r#"{"delivered":true}"#
         );
+        Ok(())
     }
 
     #[test]
@@ -135,16 +130,19 @@ mod tests {
             title: None,
             priority: NotifyPriority::Low,
         };
-        assert!(empty.validate().is_err());
+        assert!(empty.validate().is_err(), "empty message must fail");
 
         let with_nul = NotifyRequest {
             message: Cow::Borrowed("ok"),
             title: Some(Cow::Borrowed("bad\0title")),
             ..empty
         };
-        assert!(with_nul.validate().is_err());
+        assert!(with_nul.validate().is_err(), "NUL in title must fail");
 
         let extra = r#"{"fencing_token":1,"item_id":"01900000-0000-7000-8000-000000000001","call_number":1,"message":"hi","token":"leak"}"#;
-        assert!(serde_json::from_str::<NotifyRequest<'_>>(extra).is_err());
+        assert!(
+            serde_json::from_str::<NotifyRequest<'_>>(extra).is_err(),
+            "unknown field token must be refused"
+        );
     }
 }

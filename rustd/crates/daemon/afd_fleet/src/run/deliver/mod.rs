@@ -98,8 +98,10 @@ impl RunService {
             judged: checked.acquired.opened.judged,
             durable_task,
             mcp_servers: &mcp_policies,
-            pushover_connected,
-            notify_configured,
+            notify: build::NotifyReadiness {
+                pushover_connected,
+                notify_configured,
+            },
         }) {
             Ok(policy) => policy,
             Err(misconfigured) => {
@@ -118,24 +120,11 @@ impl RunService {
         if let Some(spec) = checked.acquired.subagent_spec.as_ref() {
             crate::subagent::policy::narrow_policy(&mut policy, spec);
         }
-        if let (Some(durable_task_id), Some(owner)) = (
-            checked.acquired.durable_task_id.as_ref(),
-            self.durable_task_reports.as_ref(),
-        ) {
-            let scope = crate::durable_task::DurableTaskScope {
-                fleet_id: checked.acquired.fleet_id.clone(),
-                workspace_id: checked.acquired.workspace_id.clone(),
-            };
-            if owner
-                .refresh_head(scope.clone(), durable_task_id.clone(), &approved)
-                .await?
-                == crate::durable_task::HeadRefresh::Unavailable
-            {
-                owner
-                    .schedule_head_refresh_retry(scope, durable_task_id.clone(), now)
-                    .await?;
-                return Ok(Step::Stop);
-            }
+        if !self
+            .refresh_durable_task_head(&checked.acquired, &approved, now)
+            .await?
+        {
+            return Ok(Step::Stop);
         }
         self.issue_ready(
             runner_id,
@@ -149,6 +138,35 @@ impl RunService {
             emit,
         )
         .await
+    }
+
+    async fn refresh_durable_task_head(
+        &self,
+        acquired: &Acquired,
+        approved: &Approved,
+        now: Timestamp,
+    ) -> Result<bool> {
+        let (Some(durable_task_id), Some(owner)) = (
+            acquired.durable_task_id.as_ref(),
+            self.durable_task_reports.as_ref(),
+        ) else {
+            return Ok(true);
+        };
+        let scope = crate::durable_task::DurableTaskScope {
+            fleet_id: acquired.fleet_id.clone(),
+            workspace_id: acquired.workspace_id.clone(),
+        };
+        if owner
+            .refresh_head(scope.clone(), durable_task_id.clone(), approved)
+            .await?
+            == crate::durable_task::HeadRefresh::Unavailable
+        {
+            owner
+                .schedule_head_refresh_retry(scope, durable_task_id.clone(), now)
+                .await?;
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     async fn read_grants_and_mcp(

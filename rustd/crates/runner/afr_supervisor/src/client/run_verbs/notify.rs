@@ -45,9 +45,7 @@ impl ControlPlane {
                     .backoff()
                     .with_max_times(self.runtime.attempts() - 1),
             )
-            .when(|error: &crate::Error| {
-                error.is_retryable() && error.web_problem_code().is_none()
-            })
+            .when(|error: &crate::Error| error.is_retryable() && error.web_problem_code().is_none())
             .await?;
         reply.decode()
     }
