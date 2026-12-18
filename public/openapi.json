@@ -26540,6 +26540,17 @@
           "ollama"
         ]
       },
+      "InputKind": {
+        "type": "string",
+        "description": "One input modality a model accepts directly on a request.",
+        "enum": [
+          "text",
+          "image",
+          "pdf",
+          "audio",
+          "video"
+        ]
+      },
       "InviteEmailResponse": {
         "type": "object",
         "description": "`POST /v1/tenants/me/invites/{invite_id}/send` — the invite email went.",
@@ -27560,6 +27571,13 @@
               "null"
             ],
             "description": "Registered rig dialect, or absent for a plain compatible gateway. The\nnative Gemini and Ollama APIs take none."
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputKind"
+            },
+            "description": "Input kinds this model reads directly; absent means text and image."
           },
           "max_output_tokens": {
             "type": "integer",

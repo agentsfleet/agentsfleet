@@ -35,6 +35,7 @@ fn connector(fake: &Fake, api: InferenceApi) -> Native {
             base_url: fake.base.clone(),
             dialect: None,
             max_output_tokens: MAX_OUTPUT_TOKENS,
+            inputs: af_wire::inference::default_inputs(),
         },
     }
 }

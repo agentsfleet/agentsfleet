@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-13
+verified: 2026-12-18
 executable: false
 ---
 
@@ -13,7 +13,8 @@ Applies the curated catalogue in `rustd/crates/protocol/af_observability/src/sem
 The seeder writes identities and inference connections to `model.platform_models` and dated prices to `model.platform_model_prices`.
 It uses Bun's native Postgres client.
 
-- A connection holds the API, base URL, optional SDK dialect and output token limit.
+- A connection holds the API, base URL, optional SDK dialect, output token limit, and optional `inputs` list (default `text` and `image`, always including `text` with no repeats).
+- An allowlist entry states `inference.inputs` only when it differs from `text` and `image` and records an official provider page in top-level `inputs_source_url`. The seeder validates `inputs_source_url` against the provider's host and never writes it to Postgres.
 - Re-priming fills missing connections and keeps saved administrator overrides.
 - An apply deletes identities and prices absent from the reviewed snapshot.
 - Identity changes, price changes and the catalogue generation commit in one transaction; a refused write rolls back all three.
@@ -29,8 +30,10 @@ It uses Bun's native Postgres client.
 4. Confirm the vault item has `migrator-connection-string`: `planetscale-dev` for development, `planetscale-prod` for production.
 5. Check each model's exact context limit against its provider's models API.
    An identity without one is reported as `NOT SEEDED` and left out.
-6. Keep every supplied cache-write rate: unspecified-lifetime, five-minute and one-hour.
-7. Confirm [IP allowlisting](../ip_allowlisting/001_playbook.md) is not yet applied to the environment.
+6. Verify any non-default `inference.inputs` list (`text`, `image`, `pdf`, `audio`, `video`) against an official page on the provider's host and record that URL in `inputs_source_url`.
+   Omit both `inference.inputs` and `inputs_source_url` for models that accept `text` and `image`.
+7. Keep every supplied cache-write rate: unspecified-lifetime, five-minute and one-hour.
+8. Confirm [IP allowlisting](../ip_allowlisting/001_playbook.md) is not yet applied to the environment.
    The gate and its verify step connect to PlanetScale directly from the agent's machine, with the `migrator-connection-string`.
    A workstation cannot connect once the restriction applies.
 

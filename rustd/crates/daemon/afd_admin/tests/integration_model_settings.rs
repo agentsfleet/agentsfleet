@@ -9,7 +9,7 @@
 use af_core::catalogue::{Metadata, Price};
 use af_core::{error_code, id::Uuid7};
 use af_crypto::entropy::Entropy;
-use af_wire::inference::{InferenceApi, ModelInference};
+use af_wire::inference::{InferenceApi, InputKind, ModelInference, default_inputs};
 use afd_admin::{CreateModel, DeleteModel, Model, ModelInput, ModelUpdate, Models};
 use afd_db::{
     Db,
@@ -27,6 +27,7 @@ fn settings(api: InferenceApi, limit: u32) -> ModelInference {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: limit,
+        inputs: default_inputs(),
     }
 }
 /// A replacement holding `context`, one open-ended tier at `rate`, and
@@ -141,6 +142,10 @@ async fn assert_invalid_updates(models: &Models, db: &Db, id: &Uuid7) {
             base_url: "http://models.example".into(),
             ..settings(InferenceApi::Chat, 1)
         },
+        ModelInference {
+            inputs: vec![InputKind::Image],
+            ..settings(InferenceApi::Chat, 1)
+        },
     ] {
         let error = models
             .update(id, rates(128_000, 999, Some(&invalid)), NOW)
@@ -157,19 +162,19 @@ async fn assert_invalid_updates(models: &Models, db: &Db, id: &Uuid7) {
 }
 
 async fn replace_inference(models: &Models, id: &Uuid7) {
+    let replacement = ModelInference {
+        inputs: vec![InputKind::Text, InputKind::Image, InputKind::Pdf],
+        ..settings(InferenceApi::Messages, 65536)
+    };
     assert!(
         models
-            .update(
-                id,
-                rates(128_000, 3, Some(&settings(InferenceApi::Messages, 65536))),
-                NOW,
-            )
+            .update(id, rates(128_000, 3, Some(&replacement)), NOW)
             .await
             .expect("API and limit change")
     );
     assert_eq!(
         read(models, id).await.details.inference.as_ref(),
-        Some(&settings(InferenceApi::Messages, 65536))
+        Some(&replacement)
     );
     assert!(
         models.update(id, rates(1, 3, None), NOW).await.is_err(),

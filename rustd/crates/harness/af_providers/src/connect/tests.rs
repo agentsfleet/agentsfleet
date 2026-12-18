@@ -38,6 +38,7 @@ fn configured(api: InferenceApi) -> RunPayload<'static> {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: 1234,
+        inputs: af_wire::inference::default_inputs(),
     });
     run
 }

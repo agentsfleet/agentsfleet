@@ -9,6 +9,7 @@ fn settings(api: InferenceApi) -> ModelInference {
         base_url: "https://inference.example/custom/v1".into(),
         dialect: None,
         max_output_tokens: 37,
+        inputs: af_wire::inference::default_inputs(),
     }
 }
 

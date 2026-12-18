@@ -70,6 +70,7 @@ fn inference_errors_keep_safe_details_and_typed_causes() -> Result<(), &'static 
             base_url: base_url.into(),
             dialect: dialect.map(str::to_owned),
             max_output_tokens: output,
+            inputs: af_wire::inference::default_inputs(),
         };
         let cause = af_providers::settings::Configured::new(&settings, 64)
             .err()

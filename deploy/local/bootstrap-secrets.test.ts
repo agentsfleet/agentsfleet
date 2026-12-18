@@ -176,7 +176,12 @@ describe("platform model", () => {
       return expect.unreachable(`unexpected ${method} ${path}`);
     });
     await configureModel(request, FIXTURE_WORKSPACE, []);
-    expect(created).toMatchObject({ provider: "anthropic", model_id: "claude-haiku-5-5" });
+    expect(created).toMatchObject({
+      provider: "anthropic",
+      model_id: "claude-haiku-5-5",
+      inference: { inputs: ["text", "image", "pdf"] },
+    });
+    expect("inputs_source_url" in (created as Record<string, unknown>)).toBe(false);
     expect(saved).toEqual({ name: "anthropic",
       data: { provider: "anthropic", api_key: "sk-ant-test-only", model: "claude-haiku-5-5" } });
     expect(chosen).toEqual({ provider: "anthropic", source_workspace_id: FIXTURE_WORKSPACE, model: "claude-haiku-5-5" });

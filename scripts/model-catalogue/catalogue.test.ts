@@ -220,3 +220,43 @@ test("inference settings require a safe endpoint and a completion limit inside t
     expect(() => parseCatalogue(document([{ ...entry, inference } as Model]))).toThrow();
   }
 });
+
+describe("inference inputs provenance", () => {
+  const pdfProof = "https://developers.openai.com/api/docs/guides/pdf-files";
+
+  test("should refuse a stated inputs list that names no source", () => {
+    const withPdf = model({ inference: { ...model().inference, inputs: ["text", "image", "pdf"] } });
+    expect(() => parseCatalogue(document([withPdf]))).toThrow(`${MODEL}: stated inference.inputs needs inputs_source_url`);
+
+    const textOnly = model({ inference: { ...model().inference, inputs: ["text"] } });
+    expect(() => parseCatalogue(document([textOnly]))).toThrow(`${MODEL}: stated inference.inputs needs inputs_source_url`);
+
+    const offHost = model({
+      inference: { ...model().inference, inputs: ["text", "image", "pdf"] },
+      inputs_source_url: "https://example.com/pdf-support",
+    });
+    expect(() => parseCatalogue(document([offHost]))).toThrow(`${MODEL}: inputs source must be the provider's official page`);
+  });
+
+  test("accepts proved non-default inputs and refuses invalid, default, or orphan source lists", () => {
+    const valid = model({
+      inference: { ...model().inference, inputs: ["text", "image", "pdf"] },
+      inputs_source_url: pdfProof,
+    });
+    expect(parseCatalogue(document([valid])).models[0]?.inference.inputs).toEqual(["text", "image", "pdf"]);
+
+    expect(() => parseCatalogue(document([model({ inputs_source_url: pdfProof })])))
+      .toThrow(`${MODEL}: inputs_source_url requires stated inference.inputs`);
+    expect(() => parseCatalogue(document([model({
+      inference: { ...model().inference, inputs: ["text", "image"] },
+      inputs_source_url: pdfProof,
+    })]))).toThrow(`${MODEL}: omit inference.inputs when it matches the default text and image`);
+
+    for (const inputs of [[], ["image"], ["text", "text"], ["text", "hologram"]]) {
+      expect(() => parseCatalogue(document([model({
+        inference: { ...model().inference, inputs } as Model["inference"],
+        inputs_source_url: pdfProof,
+      })]))).toThrow(MODEL);
+    }
+  });
+});

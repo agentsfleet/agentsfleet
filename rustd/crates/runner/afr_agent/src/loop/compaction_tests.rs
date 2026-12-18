@@ -242,6 +242,7 @@ fn compaction_run() -> RunPayload<'static> {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: 2_048,
+        inputs: af_wire::inference::default_inputs(),
     });
     run
 }
