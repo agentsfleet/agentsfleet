@@ -254,6 +254,10 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.xlsx` | CREATE | `.xlsx` fixture containing `7294` for `pandoc` kernel trial (§5) |
 | `rustd/crates/runner/afr_agent/src/prompt/sections.rs` | EDIT | Name `pdftotext`, `pdftoppm`, and `pandoc` in attached-files sandbox guidance (§5) |
 | `rustd/crates/runner/afr_agent/src/prompt/tests/mod.rs` | EDIT | Assert converter guidance appears with sandbox on and is omitted with sandbox off (Dimension 5.4) (§5) |
+| `./VERSION` | EDIT | Bump release version to `0.160.0` so `guffbolt` standalone verification resolves the new `guffbolt-ai` API (§2) |
+| `cli/package.json` | EDIT | Sync `@agentsfleet/cli` version to `0.160.0` (`make sync-version`) (§1) |
+| `rustd/Cargo.toml` | EDIT | Sync workspace and `guffbolt-ai` path dependency version to `0.160.0` (`make sync-version`) (§2) |
+| `rustd/Cargo.lock` | EDIT | Update workspace package versions to `0.160.0` (§2) |
 
 ## Applicable Rules
 
