@@ -17,7 +17,6 @@ type ElementRenderers = {[K in ChatElementKind]: (data: FleetChatElementData[K])
  * backend content cannot register a component or executable configuration. */
 const ELEMENT_RENDERERS: Readonly<ElementRenderers> = Object.freeze({
   [CHAT_ELEMENT.OPERATOR]: data => <OperatorElement data={data} />,
-  [CHAT_ELEMENT.SUBMISSION]: data => <UploadSubmissionElement data={data} />,
   [CHAT_ELEMENT.REPLY]: data => <ReplyElement data={data} />,
   [CHAT_ELEMENT.INTEGRATION]: data => <IntegrationActivityElement data={data} />,
   [CHAT_ELEMENT.WAKEUP]: data => <WakeupActivityElement data={data} />,
@@ -39,15 +38,8 @@ function OperatorElement({data}: {data: FleetChatElementData["operator-turn"]}) 
   const sender = useNameSender()(data.actor);
   return <FleetMessageRow sender={data.fleetSender ? `@${data.fleetSender}` : sender.label} tone={ROW_TONE.OPERATOR} messageRole="user"
     dimmed={data.optimistic} annotation={data.optimistic ? <span data-chat-loading="true">Sending…</span> : null} showSender={sender.shown} createdAt={data.createdAt}>
-    <MessageUploadAttachments />
-    {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : <p className="text-muted-foreground">Content preview unavailable.</p>}
-  </FleetMessageRow>;
-}
-
-function UploadSubmissionElement({data}: {data: FleetChatElementData["upload-submission"]}) {
-  return <FleetMessageRow sender="You" tone={ROW_TONE.OPERATOR} messageRole="user" dimmed createdAt={data.createdAt}>
-    <MessageUploadAttachments preparing />
-    {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : <p>File preview</p>}
+    <MessageUploadAttachments uploads={data.uploads} />
+    {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : data.uploads.length ? null : <p className="text-muted-foreground">Content preview unavailable.</p>}
   </FleetMessageRow>;
 }
 

@@ -213,19 +213,16 @@ describe("FleetThread — steer submission", () => {
     expect(appendOptimistic).not.toHaveBeenCalled();
   });
 
-  it("does not post a steer when the append carries no text part", async () => {
-    // The composer UI always emits a text part, but `onNew` may receive an
-    // image-only append. `extractMessageText` must fall through to "" and the
-    // empty-text guard must short-circuit before any optimistic write or remote call.
-    const appendOptimistic = vi.fn().mockReturnValue("temp_img");
-    mockStream([], { appendOptimistic });
+  it("should send a message of files alone", async () => {
+    const appendOptimistic = vi.fn().mockReturnValue("temp_file");
+    mockStream([], {appendOptimistic});
+    postSteerMock.mockResolvedValueOnce(ACCEPTED("turn_file"));
     renderThread();
-    expect(capturedOnNew.current).toBeTypeOf("function");
-    await capturedOnNew.current!({
-      ...appendMessage(""),
-      content: [{ type: "image", image: "data:image/png;base64,xx" }],
-    });
-    expect(postSteerMock).not.toHaveBeenCalled();
-    expect(appendOptimistic).not.toHaveBeenCalled();
+    const file = new File(["memo"], "Memo.txt", {type: "text/plain"});
+    await capturedOnNew.current!({...appendMessage(""), content: [], attachments: [{
+      id: "file", type: "file", file, name: file.name, status: {type: "complete"}, content: [],
+    }]});
+    expect(postSteerMock).toHaveBeenCalledWith(WS, ZID, "", expect.any(String), expect.any(AbortSignal), [file]);
+    expect(appendOptimistic.mock.calls[0]?.[3]).toEqual([expect.objectContaining({name: file.name, size_bytes: 4})]);
   });
 });

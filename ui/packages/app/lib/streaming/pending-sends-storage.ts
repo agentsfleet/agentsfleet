@@ -39,7 +39,7 @@ export type PendingSendOutcome =
 const PendingSendSchema = z.object({
   operationId: z.string(),
   text: z.string(),
-  hasImages: z.boolean().optional(),
+  hasFiles: z.boolean().optional(),
   errorDetail: z.string().optional(),
   state: z.enum([
     PENDING_SEND_STATE.SENDING,
@@ -53,6 +53,10 @@ const PendingSendSchema = z.object({
   ]),
   submittedAtMs: z.number(),
 });
+
+// Older ledgers also mark sends whose bytes stayed in the original tab.
+const StoredSendSchema = PendingSendSchema.extend({hasImages: z.boolean().optional()})
+  .transform(({hasImages, ...entry}) => hasImages ? {...entry, hasFiles: true} : entry);
 
 export type PendingSend = z.infer<typeof PendingSendSchema>;
 
@@ -140,7 +144,7 @@ function parseLedger(raw: string | null): StoredLedger {
   const ledger: StoredLedger = { entries: [], foreign: [] };
   if (!Array.isArray(parsed)) return ledger;
   for (const value of parsed) {
-    const entry = PendingSendSchema.safeParse(value);
+    const entry = StoredSendSchema.safeParse(value);
     if (entry.success) ledger.entries.push(entry.data);
     else if (ForeignEntrySchema.safeParse(value).success) ledger.foreign.push(value as ForeignEntry);
   }

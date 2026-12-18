@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MessageState } from "@assistant-ui/react";
 
-import { readFailureDetail, readGroupMembers, readRestartAttempt } from "./fleetMessageReaders";
+import { hasOwnContent, readUploads, readFailureDetail, readGroupMembers, readRestartAttempt } from "./fleetMessageReaders";
 import { GROUP_META } from "../../conversation/thread/useFleetThreadEntries";
 
 // The readers take assistant-ui's MessageState; a minimal custom-bag stand-in
@@ -38,4 +38,11 @@ describe("readRestartAttempt", () => {
     expect(readRestartAttempt(message({}))).toBeUndefined();
     expect(readRestartAttempt(message({ restartAttempt: 42 }))).toBeUndefined();
   });
+});
+
+it("reads only valid saved uploads and recognizes a file-only turn", () => {
+  const upload = {id: "saved", name: null, media_type: "text/plain", size_bytes: 7};
+  expect(readUploads(message({uploads: [upload]}))).toEqual([upload]);
+  expect(hasOwnContent(message({uploads: [upload]}))).toBe(true);
+  expect(readUploads(message({uploads: [{...upload, size_bytes: -1}]}))).toEqual([]);
 });

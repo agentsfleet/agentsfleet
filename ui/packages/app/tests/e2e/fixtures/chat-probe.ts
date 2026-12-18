@@ -26,12 +26,13 @@ export const test = base.extend<object, {chatProbe: string}>({
       {cwd: appRoot, maxBuffer: 4_000_000, timeout: 20_000});
     const css = await applicationCss(appRoot);
     // The New fleet scenario's fleets, by id, with the first message that made each. A page load starts with none.
-    const created = new Map<string, {name: string; message: string}>();
+    const created = new Map<string, Awaited<ReturnType<typeof readSend>> & {name: string}>();
     const gameAssets = new Map([
       ["/orbit.html", "text/html"], ["/orbit.js", "text/javascript"], ["/orbit-court.js", "text/javascript"], ["/orbit.css", "text/css"],
     ]);
-    const server = http.createServer((request, response) => {
+    async function handleRequest(request: http.IncomingMessage, response: http.ServerResponse) {
       const url = new URL(request.url ?? "/", "http://localhost");
+      if (url.pathname.startsWith("/v1/")) url.pathname = `/live${url.pathname}`;
       const source = new URL(request.headers.referer ?? "http://localhost");
       const json = (body: unknown, status = 200) => {response.writeHead(status, {"content-type": "application/json"}); response.end(JSON.stringify(body));};
       const child = FLEET_CHILD.exec(url.pathname);
@@ -48,21 +49,20 @@ export const test = base.extend<object, {chatProbe: string}>({
         createReadStream(path.join(appRoot, "public", url.pathname)).pipe(response);
       } else if (url.pathname === FLEET_LIST && request.method === "POST") {
         // A first message makes the scenario's fleet; a repeat of one operation answers the same fleet.
-        let body = "";
-        request.on("data", chunk => {body += String(chunk);});
-        request.on("end", () => {
-          const {message} = JSON.parse(body) as {message: string};
-          const replayed = created.has(NEW_FLEET.id);
-          created.set(NEW_FLEET.id, {name: NEW_FLEET.name, message});
-          json({fleet: {...FLEET_DETAIL, id: NEW_FLEET.id, name: NEW_FLEET.name}, accepted: {turn_id: NEW_FLEET.turnId, disposition: "started"}, replayed}, replayed ? 200 : 201);
-        });
+        const {message, uploads} = await readSend(request);
+        const replayed = created.has(NEW_FLEET.id);
+        created.set(NEW_FLEET.id, {name: NEW_FLEET.name, message, uploads});
+        json({fleet: {...FLEET_DETAIL, id: NEW_FLEET.id, name: NEW_FLEET.name}, accepted: {turn_id: NEW_FLEET.turnId, disposition: "started"}, replayed}, replayed ? 200 : 201);
+      } else if (child?.[2] === "messages" && request.method === "POST") {
+        await readSend(request);
+        json({turn_id: NEW_FLEET.turnId, status: "accepted", disposition: "started", replayed: false}, 202);
       } else if (url.pathname === FLEET_LIST && request.method === "GET" && source.searchParams.has("research")) {
         json({items: [{...FLEET_DETAIL, id: FLEET_ID, name: RESEARCH.name, status: "active"}], total: null, next_cursor: null});
       } else if (url.pathname === FLEET_LIST && request.method === "GET" && source.searchParams.has("newFleet")) {
         json({items: [...created].map(([id, fleet]) => ({...FLEET_DETAIL, id, name: fleet.name})), total: null, next_cursor: null});
       } else if (url.pathname === FLEET_LIST && request.method === "GET" && source.searchParams.has("visual")) {
-        const phase = source.searchParams.get("state");
-        const name = phase === "wake-up" ? "Merge watch" : phase === "activity" ? "Launch review" : phase === "error" ? "Deploy monitor" : "Release watch";
+        const scenario = source.searchParams.get("state");
+        const name = scenario === "wake-up" ? "Merge watch" : scenario === "activity" ? "Launch review" : scenario === "error" ? "Deploy monitor" : "Release watch";
         json({items: [{...FLEET_DETAIL, name, status: "active"}], total: null, next_cursor: null});
       } else if (url.pathname === FLEET_LIST && request.method === "GET" && source.searchParams.has("alignment")) {
         const extra = source.searchParams.has("scale") ? Array.from({length: 11}, (_, index) => ({
@@ -79,7 +79,7 @@ export const test = base.extend<object, {chatProbe: string}>({
       } else if (child?.[2] === "messages") {
         // The new fleet's thread: its first message, answered.
         const made = created.get(child[1] ?? "");
-        json({items: made ? [newFleetTurn(SCHEDULE_TURN, made.message)] : [], total: null, next_cursor: null});
+        json({items: made ? [{...newFleetTurn(SCHEDULE_TURN, made.message), uploads: made.uploads}] : [], total: null, next_cursor: null});
       } else if (child?.[2] === "schedules") {
         json({schedules: source.searchParams.get("state") === "wake-up" ? [visualWakeup(Date.now())] : []});
       } else if (child?.[2] === "memories") {
@@ -110,6 +110,12 @@ export const test = base.extend<object, {chatProbe: string}>({
         response.writeHead(200, {"content-type": "text/html"});
         response.end(`<html data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${css}</style></head><body><div id="root"></div><script type="module" src="/probe.js"></script></body></html>`);
       }
+    }
+    const server = http.createServer((request, response) => {
+      void handleRequest(request, response).catch(error => {
+        response.writeHead(500);
+        response.end(String(error));
+      });
     });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
@@ -118,3 +124,20 @@ export const test = base.extend<object, {chatProbe: string}>({
     finally {server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));}
   }, {scope: "worker"}],
 });
+
+async function readSend(request: http.IncomingMessage) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  const body = Buffer.concat(chunks);
+  const type = request.headers["content-type"] ?? "";
+  if (!type.startsWith("multipart/form-data")) return {message: String(JSON.parse(body.toString()).message), uploads: []};
+  const form = await new Response(body, {headers: {"content-type": type}}).formData();
+  const first = form.get("request");
+  if (!(first instanceof Blob)) throw new Error("Missing request part");
+  const {message} = JSON.parse(await first.text()) as {message: string};
+  const uploads = form.getAll("file").map((file, index) => {
+    if (typeof file === "string") throw new Error("Missing file bytes");
+    return {id: String(index), name: file.name, media_type: file.type, size_bytes: file.size};
+  });
+  return {message, uploads};
+}

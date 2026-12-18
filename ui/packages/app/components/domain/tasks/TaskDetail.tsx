@@ -2,11 +2,13 @@
 
 import type { DurableTaskSummary, DurableTaskDetail as NativeDurableTaskDetail } from "@/lib/api/tasks";
 import type { DurableTaskResource } from "./use-task-read";
+import { CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react/ssr";
 import { useMemo } from "react";
 import { Button } from "@agentsfleet/design-system";
 import { durableTaskActivityLabel, latestDurableTaskActivity } from "@/lib/task-activity";
 import { workActivity } from "../conversation/summary/WorkActivity";
 import { useFleetDurableTaskView } from "./FleetTaskProvider";
+import { SummaryTrigger } from "../shared/summary/SummaryRow";
 import { DurableTaskNextStep, trackingChecks } from "./TaskNextStep";
 import { DurableTaskRepositoryProgress } from "./TaskRepositoryProgress";
 import { DurableTaskStatements } from "./TaskStatements";
@@ -26,12 +28,12 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
   const latest = useMemo(() => turns ? latestDurableTaskActivity(workActivity(turns, task.id)).at(-1) : undefined, [turns, task.id]);
   const evidence = detail && <div className="space-y-sm">
       <DurableTaskRepositoryProgress detail={detail} tracking={tracking} />
-      <dl className="space-y-xs text-eyebrow text-muted-foreground">
+      <dl className="task-facts space-y-xs text-eyebrow text-muted-foreground">
         <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs}</dd></div>
         <div className="flex flex-wrap gap-x-md"><dt>Recovery point</dt><dd>{detail.context.checkpoint_id ? "Saved" : "None saved"}</dd></div>
       </dl>
     </div>;
-  return <div className="space-y-lg wrap-anywhere text-description leading-normal" aria-label={`${task.title} details`}>
+  return <div className="task-details space-y-lg wrap-anywhere text-description leading-normal" aria-label={`${task.title} details`}>
     {resource.kind === "loading" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-muted-foreground">Loading task details…</output> : null}
     {resource.kind === "failed" ? <div className="space-y-xs text-muted-foreground">
       <output className="block">{detail ? "Couldn’t refresh task details. Last confirmed details are shown." : "Couldn’t load task details."}</output>
@@ -40,7 +42,9 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
     <DurableTaskNextStep task={task} resource={resource} archived={archived} tracking={tracking} />
     {detail ? <>
       <details className="min-w-0">
-        <summary className={DISCLOSURE}>Goal and checks</summary>
+        <SummaryTrigger icon={CheckCircleIcon} trailing={
+          <CaretDownIcon size={16} className="shrink-0 text-muted-foreground in-open:rotate-180" aria-hidden="true" />
+        }>Goal and checks</SummaryTrigger>
         <div className="space-y-md pt-sm">
           {detail.context.objective.trim() && detail.context.objective.trim() !== task.title.trim() && <div>
             <h3 className="text-label font-semibold text-text-dim">Goal</h3>

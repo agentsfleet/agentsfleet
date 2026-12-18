@@ -72,21 +72,15 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   }
 });
 
-test("long GitHub grants show every repository and the access mode without expanding", async ({page, chatProbe}) => {
+test("long GitHub grants show every repository and expose the access mode on hover", async ({page, chatProbe}) => {
   await page.setViewportSize({width: 390, height: 844});
   await page.goto(`${chatProbe}?alignment=1&geometry=1&longScope=1`);
   const access = page.getByRole("region", {name: "Can access"});
   const scope = access.getByText(/agentsfleet\/linkwarden, .* · Read and write/, {exact: true});
   await expect(scope).toBeVisible();
-  const modeFits = await scope.evaluate(element => {
-    const tail = element.lastChild;
-    if (!tail || !tail.textContent) return false;
-    const mode = document.createRange();
-    mode.setStart(tail, tail.textContent.lastIndexOf("Read and write"));
-    mode.setEnd(tail, tail.textContent.length);
-    return mode.getBoundingClientRect().bottom <= element.getBoundingClientRect().bottom + 1;
-  });
-  expect(modeFits).toBe(true);
+  await expect(scope).toHaveAttribute("title", / · Read and write$/);
+  await expect(scope.locator(".sr-only")).toHaveText("· Read and write");
+  expect(await scope.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   await expect(access.getByRole("link", {name: "agentsfleet/another-repository-with-a-long-name"})).toBeVisible();
 });
 
@@ -134,6 +128,33 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.screenshot({path: info.outputPath("fleet-summary.png"), scale: "css", animations: "disabled"});
   await expect(input).toHaveValue("Keep my exact unsent instruction");
+});
+
+test("the expanded task keeps its icons inset and its recovery facts close to the divider", async ({page, chatProbe, isMobile}) => {
+  await page.setViewportSize({width: isMobile ? 390 : 1440, height: 900});
+  await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=linkwarden");
+  const tasks = page.getByRole("region", {name: "Durable tasks"});
+  const row = tasks.locator(".summary-task-row");
+  await row.getByRole("button", {name: /Validate the Linkwarden repair/}).click();
+  await expect(row.getByRole("button", {name: "Pause"})).toHaveCSS("opacity", "1");
+  const goal = tasks.locator("summary").filter({hasText: "Goal and checks"});
+  await expect(goal.locator("svg")).toHaveCount(2);
+  await expect.poll(() => tasks.evaluate(section => {
+    const bounds = (selector: string) => section.querySelector(selector)!.getBoundingClientRect();
+    const highlight = bounds(".summary-task-row");
+    const glyph = bounds("[data-task-heading] svg");
+    return [glyph.left - highlight.left, highlight.right - bounds("fieldset").right,
+      bounds("summary svg").left - glyph.left, section.getBoundingClientRect().bottom - bounds(".task-facts").bottom,
+      bounds("fieldset svg").right - bounds("summary svg:last-child").right];
+  })).toEqual([8, 8, 0, 12, 0]);
+  const panel = page.getByRole("complementary", {name: "Summary"});
+  for (const name of ["Changes", "Background processes", "Wakes on", "Can access", "Remembers", "Sources"]) {
+    const region = panel.getByRole("region", {name, exact: true});
+    await expect(region).toHaveCSS("height", isMobile ? "81px" : "73px");
+    await expect(region.getByRole("heading")).toHaveCSS("color", await tasks.locator("h2").evaluate(h => getComputedStyle(h).color));
+  }
+  await goal.click();
+  await expect(tasks.getByRole("heading", {name: "Completion checks"})).toBeVisible();
 });
 
 test("the reconnect flap stays centered above the draft in both themes", async ({page, chatProbe}, info) => {
@@ -231,10 +252,11 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   const disclosure = nav.locator("summary").filter({hasText: "Your Fleets"});
   await expect(disclosure.locator("svg")).toHaveCount(1);
   await expect(fleet.locator("svg")).toHaveCount(0);
-  await expect(fleet.locator("span").first()).toHaveCSS("font-weight", "600");
+  await expect(fleet.locator("span").first()).toHaveCSS("font-weight", mobile ? "600" : "650");
   const edges = await Promise.all([disclosure.locator("span").first(), fleet.locator("span").first(),
     nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")].map(item => item.boundingBox()));
-  for (const edge of edges) expect(edge?.x).toBe(edges[0]?.x);
+  expect(edges[2]?.x).toBe(edges[0]?.x);
+  expect(edges[1]?.x).toBe(edges[0]!.x + (mobile ? 0 : 4));
   const [fleetBox, rail] = await Promise.all([fleet.boundingBox(), nav.boundingBox()]);
   if (!fleetBox || !rail) throw new Error("The fleet row should have visible bounds.");
   expect(fleetBox.x + fleetBox.width).toBeLessThan(rail.x + rail.width);
@@ -293,4 +315,35 @@ test("context compaction uses one quiet progress line without a second thinking 
   }
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(label).toHaveCSS("animation-name", "none");
+});
+
+test("Linkwarden Summary title and return action match the narrow reference", async ({page, chatProbe, isMobile}) => {
+  const reference = await page.context().newPage();
+  const size = {width: isMobile ? 393 : 768, height: 900};
+  await Promise.all([page, reference].map(surface => surface.setViewportSize(size)));
+  await Promise.all([
+    page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=linkwarden"),
+    reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href),
+  ]);
+  const banner = page.locator(".fleet-summary-banner");
+  const mock = reference.locator(".summary-stack .summary-banner");
+  await Promise.all([banner, mock].map(panel => panel.evaluate(async () => {await document.fonts.ready;})));
+  for (const theme of ["dark", "light"]) {
+    for (const surface of [page, reference]) await surface.evaluate(value => document.documentElement.dataset.theme = value, theme);
+    if (isMobile) {
+      const color = await reference.locator(".summary-stack").evaluate(node => getComputedStyle(node).backgroundColor);
+      await expect(page.locator(".fleet-summary")).toHaveCSS("background-color", color);
+    }
+    for (const label of isMobile ? ["Summary", "Back to chat"] : ["Summary"]) {
+      const appearance = (panel: typeof banner) => panel.getByText(label, {exact: true}).evaluate(node => {
+        const style = getComputedStyle(node), range = document.createRange();
+        range.selectNodeContents(node);
+        const bounds = range.getBoundingClientRect(), origin = node.closest(".fleet-summary-banner, .summary-banner")!.getBoundingClientRect();
+        return [bounds.x - origin.x, bounds.y - origin.y, bounds.width, bounds.height,
+          style.fontSize, style.fontWeight, style.letterSpacing, style.lineHeight, style.color];
+      });
+      await expect.poll(() => appearance(banner)).toEqual(await appearance(mock));
+    }
+  }
+  await reference.close();
 });

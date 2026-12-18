@@ -1,12 +1,12 @@
 import { AssistantRuntimeProvider, MessageNotSentError, useExternalStoreRuntime, type AppendMessage, type AssistantRuntime, type ThreadMessageLike } from "@assistant-ui/react";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@agentsfleet/design-system";
 
 import { PENDING_SEND_STATE, useFleetPendingSends } from "./useFleetPendingSends";
 import { SEND_TIMEOUT_MS, useMessageDelivery, useOpenFleet } from "./useFleetMessageDelivery";
-import { useFleetUploadPreviews } from "../composer/useFleetUploadPreviews";
+import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import { SteerComposer } from "../composer/SteerComposer";
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
 import { sendMarks } from "@/lib/streaming/send-marks";
@@ -30,7 +30,6 @@ const OPTIMISTIC_ROW = "optim-1";
 const LIST_ROUTE = `/live/v1/workspaces/${WORKSPACE}/fleets?`;
 const BOB_LOOKUP = `${LIST_ROUTE}name=agentbob`;
 const AT = "2026-11-19T00:00:00Z";
-const NO_TURNS: never[] = [];
 const NO_MESSAGES: ThreadMessageLike[] = [];
 
 const network = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
@@ -73,15 +72,13 @@ function chat(fleetId = HERE, fleetName = HERE_NAME) {
   return { hook, stream, openFleet };
 }
 
-// The thread's own composer over that delivery and the upload previews, wired as FleetThread wires them.
+// The thread's own composer over that delivery and the file adapter, wired as FleetThread wires them.
 function composer(): AssistantRuntime["thread"]["composer"] {
   const { result } = renderHook(() => {
-    const runtime = useRef<AssistantRuntime | null>(null);
     const { delivery } = useChat(HERE, HERE_NAME, vi.fn(), paint());
-    const previews = useFleetUploadPreviews({ workspaceId: WORKSPACE, fleetId: HERE, subject: SUBJECT, turns: NO_TURNS, onNew: delivery.onNew, runtime });
+    const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
     const thread = useExternalStoreRuntime({ messages: NO_MESSAGES, convertMessage: (entry: ThreadMessageLike) => entry,
-      onNew: previews.onNew, adapters: { attachments: previews.attachments } });
-    useEffect(() => { runtime.current = thread; }, [thread]);
+      onNew: delivery.onNew, adapters: { attachments } });
     return thread;
   });
   return result.current.thread.composer;
@@ -153,7 +150,7 @@ describe("an addressed chat message", () => {
       { text: "@agentbob", state: PENDING_SEND_STATE.REFUSED },
     ]);
     expect(stream.discardOptimistic).toHaveBeenCalledTimes(2);
-    // An upload belongs to the open fleet: the file is refused before it leaves, and the draft comes back with it.
+    // A missing target restores the file together with its addressed text.
     const draft = composer();
     await act(() => draft.addAttachment(new File(["notes"], "notes.txt", { type: "text/plain" })));
     act(() => draft.setText("@agentbob look"));
@@ -161,9 +158,9 @@ describe("an addressed chat message", () => {
     act(() => draft.send());
     await waitFor(() => expect(draft.getState().text).toBe("@agentbob look"));
     failure.mockRestore();
-    expect(draft.getState().attachments).toEqual([expect.objectContaining({ name: "notes.txt", status: expect.objectContaining({ type: "incomplete" }) })]);
-    expect(lookups()).toHaveLength(1);
-    expect(network.mock.calls.filter(([url]) => url.endsWith("/uploads"))).toEqual([]);
+    expect(draft.getState().attachments).toEqual([expect.objectContaining({ name: "notes.txt", file: expect.any(File) })]);
+    expect(lookups()).toHaveLength(2);
+    expect(network.mock.calls.filter(([, init]) => init?.body instanceof FormData)).toEqual([]);
     expect(posts()).toEqual([]);
     expect(openFleet).not.toHaveBeenCalled();
   });

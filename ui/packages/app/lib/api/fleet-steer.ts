@@ -1,8 +1,6 @@
-// The chat's steer, sent from the browser to the same-origin steer route,
-// which mints the bearer and calls the daemon. A `fetch`, not a Server Action:
-// Next runs one tab's Server Actions one at a time, so a hung steer held every
-// later steer and every detail read behind it, and nothing could cancel it.
-// The caller's signal cancels this one.
+// Send files directly to the daemon. Only text can use the same-origin route
+// when the browser has no direct session. Fetch keeps cancellation and
+// independent reads available while a steer is in flight.
 //
 // Every outcome is a `SteerResult`, never a throw: an answer carries its
 // status and code, and no answer — a transport failure or an abort — carries
@@ -13,7 +11,7 @@ import { directRawFetch } from "@/lib/auth/browser-api";
 import { HTTP_STATUS_UNAUTHORIZED } from "./errors";
 import { directSteerMessagesPath, STEER_DISPOSITION, steerMessagesUrl, type SteerAccepted, type SteerRequest } from "./fleets-types";
 import { ERROR_CODE } from "@/lib/errors";
-import type { MessageImage } from "./message-images";
+import { buildMultipartRequest, DIRECT_FILES_UNAVAILABLE } from "./message-files";
 
 /** A steer's answer: the daemon's 202, or a refusal's status and code. */
 export type SteerResult =
@@ -53,18 +51,19 @@ export async function postSteer(
   message: string,
   operationId: string,
   signal: AbortSignal,
-  images?: readonly MessageImage[],
+  files?: readonly File[],
 ): Promise<SteerResult> {
-  const body: SteerRequest = { message, operation_id: operationId, ...(images?.length ? {images} : {}) };
+  const body: SteerRequest = { message, operation_id: operationId };
   let res: Response;
   try {
     const direct = await directRawFetch(directSteerMessagesPath(workspaceId, fleetId), {
       method: "POST",
-      body: JSON.stringify(body),
+      body: files?.length ? buildMultipartRequest(body, files) : JSON.stringify(body),
       signal,
       cache: "no-store",
       redirect: "manual",
     });
+    if (!direct && files?.length) return {ok: false, error: DIRECT_FILES_UNAVAILABLE, status: 400};
     res = direct ?? await fetch(steerMessagesUrl(workspaceId, fleetId), {
       method: "POST",
       headers: { "Content-Type": CONTENT_TYPE_JSON },

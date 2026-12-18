@@ -1,0 +1,45 @@
+import { describe, expect, it, vi } from "vitest";
+import type { AppendMessage } from "@assistant-ui/react";
+import { buildMultipartRequest, FileAttachmentAdapter, formatUploadSize, MAX_UPLOAD_BYTES, messageFiles, sameFiles } from "./message-files";
+
+const adapter = new FileAttachmentAdapter();
+const draft: AppendMessage = {parentId: null, sourceId: null, createdAt: new Date(), role: "user", content: [],
+  runConfig: {}, metadata: {custom: {}}};
+
+describe("file attachments", () => {
+  it("stages native files locally and keeps their order on send", async () => {
+    const network = vi.spyOn(globalThis, "fetch");
+    try {
+      const first = new File([], "資料");
+      const second = new File(["bytes"], "notes.txt", {type: "text/plain"});
+      const attachments = await Promise.all([first, second].map(async file => adapter.send(await adapter.add({file}))));
+      expect(adapter.accept).toBe("*/*");
+      expect(messageFiles(draft)).toEqual([]);
+      expect(messageFiles({...draft, attachments: [{...attachments[0]!, file: undefined}, ...attachments]})).toEqual([first, second]);
+      expect(sameFiles([first, second], [first, second])).toBe(true);
+      expect(sameFiles([first], [])).toBe(false);
+      expect(sameFiles([first, second], [second, first])).toBe(false);
+      const body = buildMultipartRequest({message: ""}, [first, second]);
+      expect([...body.keys()]).toEqual(["request", "file", "file"]);
+      expect((body.get("request") as File).type).toBe("application/json");
+      expect(await (body.getAll("file")[1] as File).text()).toBe("bytes");
+      await adapter.remove();
+      expect(network).not.toHaveBeenCalled();
+    } finally {network.mockRestore();}
+  });
+
+  it("refuses an oversized file on add, send and request construction", async () => {
+    const file = new File([], "large.pdf");
+    const staged = await adapter.add({file});
+    Object.defineProperty(file, "size", {value: MAX_UPLOAD_BYTES, configurable: true});
+    await expect(adapter.send(staged)).resolves.toMatchObject({file});
+    Object.defineProperty(file, "size", {value: MAX_UPLOAD_BYTES + 1});
+    await expect(adapter.add({file})).rejects.toThrow(file.name);
+    await expect(adapter.send(staged)).rejects.toThrow(file.name);
+    expect(() => buildMultipartRequest({}, [file])).toThrow(file.name);
+  });
+
+  it("formats byte sizes on both sides of binary unit boundaries", () => {
+    expect([0, 1023, 1024, 1536, MAX_UPLOAD_BYTES].map(formatUploadSize)).toEqual(["0 B", "1023 B", "1 KiB", "1.5 KiB", "20 MiB"]);
+  });
+});

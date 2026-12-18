@@ -1,3 +1,4 @@
+import type { TurnUpload } from "@/lib/api/message-files";
 import { readDurableTaskActivityHistory, type DurableTaskActivityHistory } from "../task-activity";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
 import type { TurnDetail, TurnRow } from "@/lib/api/turns";
@@ -166,6 +167,7 @@ export type FleetTurn = {
    * on its optimistic row, when the sender is known: what a turn announced
    * before the 202 is checked against (`HeldTurns`). */
   sentAs?: string;
+  uploads?: readonly TurnUpload[];
   /**
    * The run's figures, as the daemon reported them: tokens spent, wall time,
    * and the summed telemetry cost. Absent on a row the browser assembled from
@@ -213,6 +215,7 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
   // either way the row says nothing about its calls.
   const trace = readSavedTrace(bodies.tool_calls, Date.parse(row.created_at));
   return {
+    uploads: bodies.uploads,
     id: row.turn_id,
     role: roleFor(row.actor),
     actor: row.actor,
@@ -239,7 +242,9 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
  * A turn's body is written once, with the turn, so the served copy is the one
  * to show; nothing else on the row moves. */
 export function withServedTrigger(turn: FleetTurn, row: TurnRow | TurnDetail | undefined): FleetTurn {
-  const body = (row as Partial<TurnDetail> | undefined)?.request_json;
+  const detail = row as Partial<TurnDetail> | undefined;
+  if (detail?.uploads && !sameUploads(detail.uploads, turn.uploads)) turn = {...turn, uploads: detail.uploads};
+  const body = detail?.request_json;
   if (row === undefined || !carriesBody(body) || carriesBody(turn.custom?.requestJson)) return turn;
   const filled: FleetTurn = {...turn, text: triggerBodyFor({actor: row.actor, event_type: row.event_type, request_json: body}), custom: {requestJson: body}};
   // The served body is whole: a frame's mark that it held only the head goes.
@@ -257,5 +262,14 @@ export function sameTurn(a: FleetTurn, b: FleetTurn): boolean {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)] as (keyof FleetTurn)[]);
   return [...keys].every((key) => a[key] === b[key]
     || (key === "createdAt" && a.createdAt.getTime() === b.createdAt.getTime())
+    || (key === "uploads" && sameUploads(a.uploads, b.uploads))
     || (key === "custom" && a.custom?.requestJson === b.custom?.requestJson));
+}
+
+function sameUploads(a?: readonly TurnUpload[], b?: readonly TurnUpload[]): boolean {
+  return !!a && !!b && a.length === b.length && a.every((upload, index) => {
+    const other = b[index];
+    return other?.id === upload.id && other.name === upload.name
+      && other.media_type === upload.media_type && other.size_bytes === upload.size_bytes;
+  });
 }

@@ -102,6 +102,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `ui/packages/app/tests/fleet-thread/steer-submission.test.ts` | EDIT | Update empty-text + attachment submission test (files without text now post; empty text with zero files still skips) (§1) |
 | `ui/packages/app/tests/e2e/fixtures/chat-address-probe.tsx` | EDIT | Replace `useFleetUploadPreviews` with `FileAttachmentAdapter` (§1) |
 | `ui/packages/app/tests/e2e/fixtures/refresh-visual-probe.tsx` | EDIT | Replace `useFleetUploadPreviews` with `FileAttachmentAdapter` (§1) |
+| `ui/packages/app/tests/e2e/fixtures/launch-review-conversation.ts` | EDIT | Share saved upload metadata between the operator message and Summary (§1) |
 | `ui/packages/app/tests/e2e/fixtures/chat-probe.ts` | EDIT | Accept direct `/v1/...` and multipart `POST .../fleets` and `.../messages` requests in dry-app probe server (§1) |
 | `ui/packages/app/tests/e2e/chat-elements.spec.ts` | EDIT | Remove `/uploads` stub, `UZ-AGT-027`, `5 MiB`, and `researchChat.image_png` assertions; test multipart attachment send & >20 MiB refusal (§1) |
 | `ui/packages/app/tests/e2e/new-fleet.spec.ts` | EDIT | Replace `researchChat.image_png`, `"Attach an image"`, and JSON `images` assertion with multipart file creation (§1) |
@@ -109,6 +110,46 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `ui/packages/app/tests/e2e/empty-fleet-design.spec.ts` | EDIT | Update attach button aria-label from `"Attach an image"` (§1) |
 | `ui/packages/app/tests/e2e/fleet-stop.spec.ts` | EDIT | Update attach button aria-label from `"Attach an image or preview file"` (§1) |
 | `ui/packages/app/tests/e2e/ux-conversations.spec.ts` | EDIT | Update `docs/human_app.html` attach-button label, `accept` attribute, & remove `researchChat.image_png` usage (§1) |
+| `ui/packages/app/components/domain/activity/replies/FleetReplyBody.tsx` | EDIT | Remove the retired attachment preview flag (§1) |
+| `ui/packages/app/components/domain/activity/replies/FleetReplyParts.tsx` | EDIT | Remove the preview-only rendering path (§1) |
+| `ui/packages/app/components/domain/activity/replies/fleet-reply-content.ts` | EDIT | Remove the obsolete preview mode (§1) |
+| `ui/packages/app/components/domain/conversation/summary/RunResources.tsx` | EDIT | Use shared rows for tool results and file sources (§1) |
+| `ui/packages/app/components/domain/shared/summary/SummaryDisclosure.tsx` | EDIT | Use the common disclosure control for notices (§1) |
+| `ui/packages/app/components/domain/shared/summary/SummaryRow.tsx` | CREATE | Share icon, label and trailing action positions across Summary content (§1) |
+| `ui/packages/app/components/domain/shared/summary/summary-row.ts` | EDIT | Centralize row sizing and typography (§1) |
+| `ui/packages/app/app/fleet-chrome.css` | CREATE | Apply the approved Linkwarden sidebar and Summary spacing and colors (§1) |
+| `ui/packages/app/components/layout/RailIcons.tsx` | CREATE | Share the approved sidebar glyphs (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/fleets/[id]/components/FleetHeader.tsx` | EDIT | Place the Summary toggle in the fleet header (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/fleets/[id]/components/FleetMcpAccess.tsx` | EDIT | Align access actions with the Summary rows (§1) |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/fleets/[id]/page.tsx` | EDIT | Connect workspace scheduling actions to the Summary (§1) |
+| `ui/packages/app/app/globals.css` | EDIT | Load dashboard layout styles (§1) |
+| `ui/packages/app/components/domain/conversation/delivery/useFleetSteerQueue.ts` | EDIT | Restore files and text after a rejected queued send (§1) |
+| `ui/packages/app/components/domain/conversation/summary/WorkContextSections.tsx` | EDIT | Keep related PRs and published outputs distinct around fleet details (§1) |
+| `ui/packages/app/components/domain/fleet/FleetListSections.tsx` | EDIT | Show compact repository links and wakeup controls (§1) |
+| `ui/packages/app/components/domain/fleet/FleetLists.test.tsx` | EDIT | Verify one editable schedule alongside triggers (§1) |
+| `ui/packages/app/components/domain/schedules/RecordedWakeups.tsx` | EDIT | Render editable wakeups in Summary (§1) |
+| `ui/packages/app/components/domain/shared/chat/ChatThread.tsx` | EDIT | Place the Summary control in the available header (§1) |
+| `ui/packages/app/components/domain/shared/summary/FleetWorkSidebar.tsx` | EDIT | Match Summary panel bounds and task progress (§1) |
+| `ui/packages/app/components/domain/shared/summary/SummaryProgress.tsx` | EDIT | Use approved progress segments (§1) |
+| `ui/packages/app/components/domain/shared/summary/WorkSection.tsx` | EDIT | Align headings and separators (§1) |
+| `ui/packages/app/components/domain/tasks/TaskControls.tsx` | EDIT | Apply task controls to the compact layout (§1) |
+| `ui/packages/app/components/domain/tasks/TaskDetail.tsx` | EDIT | Align expanded task disclosures and recovery details (§1) |
+| `ui/packages/app/components/domain/tasks/TaskPanel.tsx` | EDIT | Show the stack glyph and compact task row (§1) |
+| `ui/packages/app/components/layout/AppsIcon.tsx` | EDIT | Match the Apps and tools glyph (§1) |
+| `ui/packages/app/components/layout/BalanceLink.tsx` | EDIT | Match credit styling (§1) |
+| `ui/packages/app/components/layout/RecentFleetList.tsx` | EDIT | Match active fleet labels (§1) |
+| `ui/packages/app/components/layout/ShellControls.tsx` | EDIT | Match collapse navigation (§1) |
+| `ui/packages/app/components/layout/SidebarFleets.test.tsx` | EDIT | Verify fleet navigation styling (§1) |
+| `ui/packages/app/components/layout/SidebarFleets.tsx` | EDIT | Align fleet listing (§1) |
+| `ui/packages/app/components/layout/SidebarNavigation.tsx` | EDIT | Match sidebar padding (§1) |
+| `ui/packages/app/components/layout/SidebarNavigationSections.tsx` | EDIT | Apply approved navigation layout (§1) |
+| `ui/packages/app/components/layout/WorkspaceSearch.tsx` | EDIT | Align Search glyph and keyboard shortcut (§1) |
+| `ui/packages/app/components/layout/WorkspaceSwitcherTrigger.tsx` | EDIT | Match account row (§1) |
+| `ui/packages/app/components/layout/sidebar-navigation-data.ts` | EDIT | Use approved sidebar icons (§1) |
+| `ui/packages/app/tests/balance-link.test.tsx` | EDIT | Verify credit styling (§1) |
+| `ui/packages/app/tests/e2e/chat-alignment.spec.ts` | EDIT | Check chat and sidebar alignment (§1) |
+| `ui/packages/app/tests/e2e/fixtures/chat-alignment-probe.tsx` | EDIT | Exercise Summary controls with Linkwarden sample records (§1) |
+| `ui/packages/app/tests/e2e/fleet-summary-layout.spec.ts` | EDIT | Compare sidebar and Summary with the approved reference (§1) |
 | `docs/human_app.html` | EDIT | Update static design reference composer (`attachLabel` & `#file-input` `accept`) verified by `ux-conversations.spec.ts` & `empty-fleet-design.spec.ts` (§1) |
 | `cli/src/commands/fleet/message-image.ts` | DELETE | Retire single-image 5 MiB base64 helper (§2) |
 | `cli/src/commands/fleet/message-files.ts` | CREATE | Read and validate `--attach` paths (missing, unreadable, or >20 MiB raises `ValidationError` before request) and build multipart `FormData` with `application/octet-stream` parts (Dimensions 2.1, 2.2) (§2) |

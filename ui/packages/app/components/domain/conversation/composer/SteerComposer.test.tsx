@@ -66,12 +66,12 @@ const noop = () => {};
 
 type Handlers = { onResend?: (id: string) => void; onDismiss?: (id: string) => void; onRestored?: (id: string, text: string) => void; turnStop?: TurnStop };
 
-function view(pending: PendingSend[], handlers: Handlers & {canResendImage?: (id: string) => boolean} = {}) {
+function view(pending: PendingSend[], handlers: Handlers & {canResendFiles?: (id: string) => boolean} = {}) {
   return (
     <SteerComposer
       pending={pending}
       onResend={handlers.onResend ?? noop}
-      canResendImage={handlers.canResendImage}
+      canResendFiles={handlers.canResendFiles}
       onDismiss={handlers.onDismiss ?? noop}
       onRestored={handlers.onRestored ?? noop}
       onDraft={noop}
@@ -88,6 +88,7 @@ function draft(text: string) {
 afterEach(() => {
   cleanup();
   setup.modelChanging = false;
+  composer.state.attachments = [];
   draft("");
   composer.setText.mockClear();
   composer.setQuote(undefined);
@@ -96,8 +97,8 @@ afterEach(() => {
 
 describe("SteerComposer", () => {
   it("shows an image refusal without restoring or resending the text alone after a reload", () => {
-    const image = entry({operationId: "image", hasImages: true, errorDetail: "Model Text-only cannot receive images"});
-    render(view([image], {canResendImage: () => false}));
+    const image = entry({operationId: "image", hasFiles: true, errorDetail: "Model Text-only cannot receive images"});
+    render(view([image], {canResendFiles: () => false}));
     expect(screen.getByText("Model Text-only cannot receive images")).toBeTruthy();
     expect(screen.getByText("The attachment is unavailable in this tab.")).toBeTruthy();
     expect(screen.queryByRole("button", {name: RESEND})).toBeNull();
@@ -157,6 +158,16 @@ describe("SteerComposer", () => {
     render(view([REFUSED]));
     expect(composer.setText).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: RESEND })).toBeTruthy();
+  });
+
+  it("preserves a newly staged attachment when retrying an older text send", () => {
+    draft(REFUSED.text);
+    composer.state.attachments = [{type: "file"}];
+    const onResend = vi.fn();
+    render(view([REFUSED], {onResend}));
+    fireEvent.click(screen.getByRole("button", {name: RESEND}));
+    expect(onResend).toHaveBeenCalledWith(REFUSED.operationId);
+    expect(composer.setText).not.toHaveBeenCalled();
   });
 
   it("test_resend_posts_ledger_record_once", () => {

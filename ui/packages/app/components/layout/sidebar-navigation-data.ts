@@ -1,5 +1,5 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
-import { NavigationArrowIcon, KeyIcon } from "@phosphor-icons/react/ssr";
+import { NewFleetIcon, VaultKeyIcon } from "./RailIcons";
 import { AppsIcon } from "./AppsIcon";
 import { workspacePath } from "@/lib/workspace-routes";
 
@@ -17,8 +17,8 @@ export const NAV_SURFACE = "app_sidebar";
 export const NAV_ICON_SIZE = 16;
 
 export const PRIMARY_NAV: NavEntry[] = [
-  { label: "New fleet", path: "fleets/new", icon: NavigationArrowIcon, workspaceScoped: true },
-  { label: "Secrets", path: "secrets", icon: KeyIcon, workspaceScoped: true },
+  { label: "New fleet", path: "fleets/new", icon: NewFleetIcon, workspaceScoped: true },
+  { label: "Secrets", path: "secrets", icon: VaultKeyIcon, workspaceScoped: true },
   { label: "Apps & tools", path: "integrations", icon: AppsIcon, workspaceScoped: true },
 ];
 

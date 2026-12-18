@@ -91,3 +91,38 @@ describe("the lists beside a fleet's chat", () => {
     await expect(revokeGrant(WORKSPACE, FLEET_ID, GRANT_ID, signal())).rejects.toMatchObject({status: 403, message: "Only a signed-in person can remove access."});
   });
 });
+
+describe("direct multipart creation", () => {
+  const file = new File(["hi"], "note.txt", {type: "text/plain"});
+  const body = {message: "", operation_id: OPERATION_ID, files: [file]};
+
+  it("should start a fleet from a file alone", async () => {
+    const api = await import("@/lib/auth/browser-api");
+    const direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(response({fleet: FLEET_DETAIL, accepted: {turn_id: TURN_ID}, replayed: false}, 201));
+    const proxy = stub();
+    try {
+      expect(await createFleet(WORKSPACE, body, signal())).toMatchObject({fleetId: FLEET_ID, turnId: TURN_ID});
+      expect(direct).toHaveBeenCalledTimes(1);
+      const [path, init] = direct.mock.calls[0]!;
+      expect(path).toBe(BASE.slice(5));
+      const form = init.body as FormData;
+      expect(JSON.parse(await (form.get("request") as Blob).text())).toEqual({message: "", operation_id: OPERATION_ID});
+      expect((form.get("file") as File).name).toBe(file.name);
+      expect(proxy).toEqual([]);
+    } finally {direct.mockRestore();}
+  });
+
+  it("never sends files through the proxy when direct access is unavailable or refused", async () => {
+    const api = await import("@/lib/auth/browser-api");
+    const direct = vi.spyOn(api, "directRawFetch").mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(response({user_message: "Configure upload storage"}, 503))
+      .mockResolvedValueOnce(new Response("offline", {status: 503}));
+    const proxy = stub();
+    try {
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toMatchObject({status: 400});
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toThrow("Configure upload storage");
+      await expect(createFleet(WORKSPACE, body, signal())).rejects.toThrow("HTTP 503");
+      expect(proxy).toEqual([]);
+    } finally {direct.mockRestore();}
+  });
+});

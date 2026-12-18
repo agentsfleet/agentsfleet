@@ -6,7 +6,7 @@ import { SAVE_ACTIVITY } from "@/lib/turns/save-activity";
 import { SAVE_NOTICE_RESUMED_META } from "@/lib/turns/turn-save-notices";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { turnOutcome, messageOutcome } from "../../activity/messages/fleetFailureCopy";
-import { hasOwnContent, readActor, readCustomStatus, readGroupMembers, readRenderKind, readRequestJson, readText, type RecordedActivity } from "../../activity/messages/fleetMessageReaders";
+import { hasOwnContent, readUploads, readActor, readCustomStatus, readGroupMembers, readRenderKind, readRequestJson, readText, type RecordedActivity } from "../../activity/messages/fleetMessageReaders";
 import { STATUS_AGENT_ERROR, STATUS_IN_FLIGHT, STATUS_OPTIMISTIC } from "../../activity/messages/fleetMessageStatus";
 import { GROUP_META, RENDER_KIND } from "./useFleetThreadEntries";
 import { CHAT_ELEMENT, type ActivityDetails, type ActivityElement, type FleetChatElement } from "../../activity/messages/fleet-chat-elements";
@@ -15,7 +15,6 @@ type MessageState = AssistantState["message"];
 
 /** One ordered turn becomes presentation elements; this never performs work. */
 export function fleetChatElements(message: MessageState): readonly FleetChatElement[] {
-  if (message.submission) return [{kind: CHAT_ELEMENT.SUBMISSION, data: {text: message.submission.text, createdAt: message.createdAt}}];
   if (message.metadata.custom[GROUP_META.MEMBERS] !== undefined) {
     const records = readGroupMembers(message);
     if (!records) return [defaultElement(message, "Some activity details couldn’t be loaded.")];
@@ -59,7 +58,7 @@ function operatorElements(message: MessageState, status: string): FleetChatEleme
     const text = readText(message);
     const handoff = readFleetHandoff(baseActorOf(actor), text);
     elements.push({kind: CHAT_ELEMENT.OPERATOR, data: {
-      actor, text: handoff?.words ?? text, fleetSender: handoff?.name,
+      actor, uploads: readUploads(message), text: handoff?.words ?? text, fleetSender: handoff?.name,
       createdAt: message.createdAt, optimistic: status === STATUS_OPTIMISTIC,
     }});
   }

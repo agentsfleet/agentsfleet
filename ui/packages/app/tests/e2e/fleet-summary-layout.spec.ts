@@ -39,7 +39,7 @@ test("a pending approval links back to chat without duplicating its controls", a
     if (!sky) throw new Error("Missing Summary landscape");
     return [sky.top - card.top, card.right - sky.right];
   });
-  expect(bounds).toEqual([1, 1]);
+  expect(bounds).toEqual([0, 0]);
   if (info.project.name === "mobile-chromium") {
     const viewport = page.locator(".fleet-thread-viewport");
     await page.getByRole("button", {name: "Summary", exact: true}).click();
@@ -275,3 +275,69 @@ test("a landscape phone shows a message above the changed files and reconnect co
   await expect(page.getByRole("button", {name: "Reconnecting…"})).toBeInViewport();
   await expect(page.getByRole("button", {name: "Send", exact: true})).toBeInViewport();
 });
+
+test("Linkwarden sidebar icons, Summary spacing and accent colors match the approved restore view", async ({page, chatProbe, isMobile}) => {
+  test.skip(isMobile, "Compare the expanded navigation beside the Summary.");
+  const reference = await page.context().newPage();
+  await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
+  await reference.setViewportSize({width: 1440, height: 1190});
+  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  const rail = reference.locator(".rail");
+  const height = await rail.evaluate(node => node.clientHeight);
+  await page.setViewportSize({width: 1440, height: height + 8});
+  await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=restore");
+  const nav = page.getByRole("navigation", {name: "Primary"});
+  const panel = page.getByRole("complementary", {name: "Summary"});
+  await expect(panel.getByRole("button", {name: "Edit wake-up"})).toBeVisible();
+  await expect(panel.getByRole("button", {name: "Show plan"})).toContainText("2 of 3 steps");
+  await Promise.all([page, reference].map(surface => surface.evaluate(() => document.fonts.ready)));
+  for (const label of ["New fleet", "Search fleets and pages", "Secrets", "Apps & tools", "Collapse navigation"]) {
+    const selector = `[aria-label="${label}"]`;
+    expect(await railAppearance(nav.locator(selector)), label).toEqual(await railAppearance(rail.locator(selector)));
+  }
+  for (const theme of ["dark", "light"]) {
+    for (const surface of [page, reference]) await surface.evaluate(value => document.documentElement.dataset.theme = value, theme);
+    const design = reference.locator("#fleet-summary");
+    for (const label of ["Durable tasks", "Changes", "Subagents", "Background processes", "Wakes on", "Can access"]) {
+      const region = (scope: Locator) => scope.getByRole("region", {name: label, exact: true});
+      await expect.poll(() => sectionAppearance(region(panel)), {message: label}).toEqual(await sectionAppearance(region(design)));
+    }
+  }
+  await reference.close();
+});
+
+function railAppearance(row: Locator) {
+  return row.evaluate(element => {
+    const origin = element.closest("nav")!.getBoundingClientRect();
+    const box = element.getBoundingClientRect();
+    const icon = element.querySelector("svg")!;
+    const glyph = icon.getBoundingClientRect();
+    const text = document.createRange();
+    text.selectNodeContents(element.querySelector("span") ?? element.lastChild!);
+    return {top: box.top - origin.top, height: box.height, width: box.width, left: box.left,
+      icon: [glyph.x, glyph.y - box.y, glyph.width, glyph.height, getComputedStyle(icon).color],
+      paths: [...icon.querySelectorAll("path")].map(path => path.getAttribute("d")), label: text.getBoundingClientRect().x};
+  });
+}
+
+function sectionAppearance(section: Locator) {
+  return section.evaluate(node => {
+    const style = getComputedStyle(node);
+    const title = node.querySelector("h2")!;
+    const icon = node.querySelector("svg")!;
+    const box = node.getBoundingClientRect();
+    const glyph = icon.getBoundingClientRect();
+    const task = node.querySelector(".task-title, button[title] .overflow-label");
+    const count = title.querySelector("span");
+    const type = (element: Element) => {
+      const css = getComputedStyle(element);
+      return [css.fontFamily.split(",")[0]?.replaceAll('"', "").replace("Manrope Variable", "Manrope"),
+        css.fontSize, css.fontWeight, css.lineHeight, css.color, css.letterSpacing];
+    };
+    return {task: task && type(task),
+      badge: count && [getComputedStyle(count).borderRadius, getComputedStyle(count).fontVariantNumeric, type(count)],
+      inset: title.getBoundingClientRect().top - box.top, gap: box.bottom - node.lastElementChild!.getBoundingClientRect().bottom,
+      divider: style.borderTopWidth === "0px" ? null : style.borderTopColor, heading: type(title),
+      icon: [glyph.x - box.x, glyph.y - box.y, glyph.width, glyph.height, getComputedStyle(icon).color]};
+  });
+}

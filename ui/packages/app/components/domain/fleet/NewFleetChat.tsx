@@ -13,7 +13,7 @@ import { SteerComposer } from "../conversation/composer/SteerComposer";
 import { FleetModelContext, type FleetModelChoice } from "../models/FleetModelContext";
 import { useNewFleetModels } from "./use-new-fleet-models";
 import { useFleetCreation } from "./useFleetCreation";
-import { PreviewAttachmentAdapter } from "@/lib/api/preview-attachment-adapter";
+import { FileAttachmentAdapter } from "@/lib/api/message-files";
 
 const STARTERS: readonly {title: string; prompt: string}[] = starters;
 const NO_MESSAGES: readonly ThreadMessage[] = [];
@@ -36,8 +36,7 @@ export function NewFleetChat({workspace}: {workspace: string}) {
     models, selected: modelOverride, label: modelOverride === null ? "Choose model" : runtimeModelLabel(models, modelOverride),
     changing: false, loading, error, open, select: setModelOverride,
   }), [models, modelOverride, loading, error, open]);
-  const attachments = useMemo(() => new PreviewAttachmentAdapter(workspace, null, null), [workspace]);
-  useEffect(() => {attachments.connect(); return () => attachments.dispose();}, [attachments]);
+  const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
   const adapter = useMemo(() => ({messages: NO_MESSAGES, isRunning: creation.creating, onNew: creation.onNew, adapters: {attachments}}),
     [creation.creating, creation.onNew, attachments]);
   const runtime = useExternalStoreRuntime(adapter);
@@ -49,7 +48,7 @@ export function NewFleetChat({workspace}: {workspace: string}) {
     <div data-fleet-workspace hidden={creation.creating} className="flex min-h-0 flex-1 flex-col">
     <ChatThread label="New fleet" centered footer={<>
       {creation.error && !creation.pending.length ? <Alert variant="destructive" className="mb-md">{creation.error}</Alert> : null}
-      <SteerComposer creating modelLabel={choice.label} pending={creation.pending} onResend={creation.resend}
+      <SteerComposer creating modelLabel={choice.label} pending={creation.pending} onResend={creation.resend} canResendFiles={creation.canResendFiles}
         onDismiss={creation.dismiss} onRestored={ignore} onDraft={ignore} sendError={creation.error} />
       <div className="mt-5 flex w-full flex-wrap justify-start gap-lg summary:justify-center">
         {STARTERS.map(({title, prompt}, index) => <ThreadPrimitive.Suggestion key={title} prompt={prompt} send={false} asChild>

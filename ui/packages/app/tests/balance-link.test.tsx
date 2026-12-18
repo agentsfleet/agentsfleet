@@ -45,10 +45,10 @@ describe("BalanceLink", () => {
     expect(link().getAttribute("aria-label")).toBe(`${BALANCE_LABEL} ${expected}: ${BALANCE_EXHAUSTED_ARIA_LABEL}`);
   });
 
-  it("keeps available balance in a plain navigation row", () => {
+  it("uses the sidebar accent for available credit", () => {
     render(<BalanceLink balanceNanos="4806600000" isExhausted={false} />);
     expect(link().dataset.exhausted).toBeUndefined();
-    expect(figure().className).toContain("text-foreground");
+    expect(figure().className).toContain("text-[var(--aurora)]");
     expect(figure().className).toContain("font-semibold");
     expect(link().className).not.toContain("border-info/40");
   });

@@ -1,3 +1,4 @@
+import type { TurnUpload } from "@/lib/api/message-files";
 import { type TurnRow } from "@/lib/api/turns";
 import { directStreamFleetTurnsPath, FRAME_KIND, ROUTED_FRAME_KINDS, streamFleetTurnsUrl } from "@/lib/api/turns-types";
 import type { FleetFacts } from "@/lib/turns/run-summary";
@@ -173,12 +174,13 @@ appendOptimistic(
   text: string,
   actor: string,
   sentAs?: string,
+  uploads?: readonly TurnUpload[],
 ): string {
   const entry = this.#entries.get(fleetId);
   if (!entry) return "";
   tempCounter += 1;
   const tempId = `optim-${tempCounter}`;
-  setTurns(entry, (prev) => [...prev, optimisticRow(tempId, text, actor, sentAs)]);
+  setTurns(entry, (prev) => [...prev, optimisticRow(tempId, text, actor, sentAs, uploads)]);
   return tempId;
 }
 

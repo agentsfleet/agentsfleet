@@ -8,6 +8,8 @@ import { BrainIcon, CaretRightIcon, ClockIcon, KeyIcon, LightningIcon, LockKeyIc
 import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope, type FleetGrant, type FleetTrigger, type GithubScope } from "@/lib/api/fleet-detail";
 import { isGithubRepository } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
+import { RecordedWakeups } from "../schedules/RecordedWakeups";
+import { SummaryValue } from "../shared/summary/SummaryRow";
 import { WorkSection } from "../shared/summary/WorkSection";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
@@ -29,7 +31,7 @@ const APP_EVENT_PROVIDERS = new Map<string, string>([
 ]);
 
 /** "Wakes on", "Can access" and "Remembers": what the fleet set up or was given, each row removable by a person. */
-export function FleetListSections({mcpAccess}: {mcpAccess?: ReactNode}) {
+export function FleetListSections({mcpAccess, workspace}: {mcpAccess?: ReactNode; workspace?: string}) {
   const lists = useFleetLists();
   const [removing, setRemoving] = useState<Removal | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,14 +43,18 @@ export function FleetListSections({mcpAccess}: {mcpAccess?: ReactNode}) {
   };
   const ask = (removal: Removal) => {setError(null); setRemoving(removal);};
   const dialog = removing ? DIALOG[removing.kind] : DIALOG.memory;
+  const schedules = workspace && lists.schedules.kind === "ready" && lists.schedules.items.length
+    ? <RecordedWakeups workspace={workspace} schedules={lists.schedules.items} /> : null;
   const wakes = merge(lists.schedules, lists.triggers, schedule => ({
     key: schedule.schedule_id, icon: <ClockIcon className={SUMMARY_ICON} aria-hidden="true" />, label: schedule.description,
     status: schedule.status === "active" ? undefined : scheduleStateText(schedule),
     detail: <><p>{schedule.message}</p><p>{schedule.cron} · {schedule.timezone}</p></>,
     removal: {kind: "schedule", schedule}, removeLabel: `Delete schedule: ${schedule.description}`,
   }), triggerRow);
+  const wakeRows = schedules && wakes.kind === "ready"
+    ? {...wakes, items: wakes.items.filter(row => row.removal.kind !== "schedule")} : wakes;
   return <>
-    <ListSection title="Wakes on" empty="Messages only" unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakes} />
+    <ListSection title="Wakes on" footer={schedules} empty={schedules ? "" : "Messages only"} unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakeRows} />
     <ListSection title="Can access" footer={mcpAccess} empty={mcpAccess ? "" : "No approved access"} unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.grants, grant => grant.status === GRANT_STATUS.approved ? [grantRow(grant)] : [])} />
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onRemove={ask}
@@ -67,8 +73,8 @@ function ListSection({title, empty, unavailable, resource, retry, onRemove, foot
         <p>{resource.message}</p>
         <Button variant="outline" size="compact" onClick={retry}>Try again</Button>
       </SummaryDisclosure>
-      : resource.items.length === 0 ? <p className="text-label leading-label text-muted-foreground">{empty}</p>
-      : <List variant="plain" aria-label={title} className="space-y-sm text-label leading-label">
+      : resource.items.length === 0 ? empty && <SummaryValue>{empty}</SummaryValue>
+      : <List variant="plain" aria-label={title} className="text-label leading-label">
         {resource.items.map(row => <ResourceRow key={row.key} row={row} onRemove={onRemove} />)}
       </List>}
     {footer}
@@ -77,8 +83,9 @@ function ListSection({title, empty, unavailable, resource, retry, onRemove, foot
 
 function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) => void}) {
   const RemoveIcon = REMOVAL_ICON[row.removal.kind];
-  return <ListItem className={cn(SUMMARY_ROW, "min-h-9 items-start pointer-coarse:min-h-11")}>
-    <span className="flex h-9 shrink-0 items-center pointer-coarse:h-11">{row.icon}</span>
+  return <ListItem className={cn(SUMMARY_ROW, "items-start",
+    row.scope && "max-[361px]:gap-sm summary:max-[801px]:gap-sm")}>
+    <span className="flex h-9 shrink-0 items-center max-summary:h-11 pointer-coarse:h-11">{row.icon}</span>
     {row.scope ? <GithubGrantLabel scope={row.scope} />
     : <details className="group/resource min-w-0 flex-1">
       <summary onKeyDown={panOverflowLabel} className="flex min-h-9 cursor-pointer list-none items-center gap-xs rounded-chip focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
@@ -88,22 +95,24 @@ function ResourceRow({row, onRemove}: {row: Row; onRemove: (removal: Removal) =>
       </summary>
       <div className="space-y-sm pb-md whitespace-pre-wrap wrap-anywhere text-eyebrow leading-eyebrow text-muted-foreground">{row.detail || <p className="text-label leading-label">{row.label}</p>}</div>
     </details>}
-    <IconAction variant="ghost" label={row.removeLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onRemove(row.removal)}>
+    {row.scope ? <Button variant="ghost" size="compact" aria-label={row.removeLabel} title={row.removeLabel}
+      className="min-h-9 shrink-0 border-0 px-0 text-label text-muted-foreground max-summary:min-h-11 pointer-coarse:min-h-11" onClick={() => onRemove(row.removal)}>Revoke</Button>
+    : <IconAction variant="ghost" label={row.removeLabel} className="min-h-9 shrink-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" onClick={() => onRemove(row.removal)}>
       <RemoveIcon size={16} aria-hidden="true" />
-    </IconAction>
+    </IconAction>}
   </ListItem>;
 }
 
 function GithubGrantLabel({scope}: {scope: GithubScope}) {
   const repositories = [...new Set(scope.repositories)];
   const access = scope.access === "write" ? "Read and write" : "Read only";
-  return <span className="min-w-0 flex-1 self-center wrap-anywhere font-medium" title={`${repositories.join(", ")} · ${access}`}>
+  return <span className="min-w-0 flex-1 self-center wrap-anywhere text-eyebrow leading-label font-medium" title={`${repositories.join(", ")} · ${access}`}>
     {repositories.map((repository, index) => <Fragment key={repository}>
       {index > 0 ? ", " : null}
       {isGithubRepository(repository)
-        ? <a href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer" className="hover:underline">{repository}</a>
+        ? <a href={`https://github.com/${repository}`} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4">{repository}</a>
         : repository}
-    </Fragment>)}{` · ${access}`}
+    </Fragment>)}<span className="sr-only">{` · ${access}`}</span>
   </span>;
 }
 

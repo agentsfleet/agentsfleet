@@ -18,7 +18,7 @@ import { ChatStopButton } from "@/components/domain/shared/chat/ChatStopButton";
 import { useFleetModelChoice } from "../../models/FleetModelContext";
 import { FleetMentionButton } from "./FleetMentionButton";
 import { FleetModelSelect } from "../../models/FleetModelSelect";
-import { AddUploadPreview, ComposerUploadAttachments } from "./UploadAttachments";
+import { AddFiles, ComposerUploadAttachments } from "./UploadAttachments";
 
 const PLACEHOLDER = "Message your fleet…";
 const NEW_FLEET_PLACEHOLDER = "What would you like your fleet to do?";
@@ -47,7 +47,7 @@ export type SteerComposerProps = {
   /** The fleet's ledger of unresolved sends; the notice lists every one not in flight. */
   pending: readonly PendingSend[];
   onResend: (operationId: string) => void;
-  canResendImage?: (operationId: string) => boolean;
+  canResendFiles?: (operationId: string, draft?: readonly File[]) => boolean;
   onDismiss: (operationId: string) => void;
   /** The composer put this send's text back on mount, so a Send of it unchanged is that send again. */
   onRestored: (operationId: string, text: string) => void;
@@ -61,7 +61,7 @@ export type SteerComposerProps = {
   answeringQuestion?: boolean;
 };
 
-export function SteerComposer({ pending, onResend, canResendImage, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
+export function SteerComposer({ pending, onResend, canResendFiles, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
   const modelChanging = useFleetModelChoice()?.changing ?? false;
   const unresolved = useMemo(
     () => pending.filter((entry) => !NOT_NOTICED.has(entry.state)),
@@ -78,14 +78,14 @@ export function SteerComposer({ pending, onResend, canResendImage, onDismiss, on
       input={<FleetAddressInput inline={creating} answeringQuestion={answeringQuestion} inputRef={draftRef} disabled={modelChanging} placeholder={answeringQuestion ? "Reply to the fleet’s question…" : creating ? NEW_FLEET_PLACEHOLDER : PLACEHOLDER} />}
       toolbar={<>
         {answeringQuestion ? null : <div className="flex shrink-0 items-center gap-sm">
-          <AddUploadPreview imageOnly={creating} />
+          <AddFiles />
           <FleetMentionButton inline={creating} input={draftRef} disabled={modelChanging} />
         </div>}
         <FleetModelSelect label={modelLabel} />
       </>}
       actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
-          retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} canResendImage={canResendImage} />
+          retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} canResendFiles={canResendFiles} />
         {answeringQuestion && <DraftStarters />}
         <DraftReporter onDraft={onDraft} />
         <ComposerUploadAttachments />
@@ -126,7 +126,7 @@ function useRestoreRefusedTextOnMount(
     if (restoredFor.current === onRestored) return;
     restoredFor.current = onRestored;
     const newest = unresolved.at(-1);
-    if (newest === undefined || newest.hasImages) return;
+    if (newest === undefined || newest.hasFiles) return;
     const composer = aui.composer();
     if (!composer.getState().isEmpty) return;
     composer.setText(newest.text);
@@ -151,8 +151,6 @@ function useRestoreRefusedTextOnMount(
  */
 function SendButton({ draftRef }: { draftRef: RefObject<HTMLTextAreaElement | null> }) {
   const modelChanging = useFleetModelChoice()?.changing ?? false;
-  const needsText = useAuiState(state => !state.composer.text.trim()
-    && state.composer.attachments.some(file => file.type === "image"));
   return (
     <ComposerPrimitive.Send asChild>
       <Button
@@ -162,7 +160,7 @@ function SendButton({ draftRef }: { draftRef: RefObject<HTMLTextAreaElement | nu
         aria-label={SEND_LABEL}
         className="shrink-0 self-end rounded-full disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 pointer-coarse:min-h-11 pointer-coarse:min-w-11 [&_svg]:size-4.5"
         onClick={() => draftRef.current?.focus({preventScroll: true})}
-        {...(modelChanging || needsText ? { disabled: true } : {})}
+        {...(modelChanging ? { disabled: true } : {})}
       >
         <ArrowUpIcon size={18} aria-hidden="true" />
       </Button>
@@ -185,7 +183,7 @@ function useComposerPayload(): string {
   return useMemo(() => fleetComposerText({text, quote}), [text, quote]);
 }
 
-type NoticeProps = Pick<SteerComposerProps, "onResend" | "canResendImage" | "onDismiss"> & {
+type NoticeProps = Pick<SteerComposerProps, "onResend" | "canResendFiles" | "onDismiss"> & {
   draftRef: RefObject<HTMLTextAreaElement | null>;
   retryLabel: string;
   sendError?: string | null;
@@ -217,17 +215,21 @@ function PendingSendNotices({ entries, ...actions }: { entries: readonly Pending
 // the first, and nothing answered for the second. A conflict's id is spent, so
 // its button sends the text as a new message rather than offering a Resend
 // that could only be refused again.
-function PendingSendNotice({ entry, onResend, canResendImage, onDismiss, draftRef, retryLabel, sendError }: { entry: PendingSend } & NoticeProps) {
+function PendingSendNotice({ entry, onResend, canResendFiles, onDismiss, draftRef, retryLabel, sendError }: { entry: PendingSend } & NoticeProps) {
   const aui = useAui();
   const draftMatches = useComposerPayload() === entry.text;
   const modelChanging = useFleetModelChoice()?.changing ?? false;
-  const imagesUnavailable = entry.hasImages && canResendImage?.(entry.operationId) === false;
+  const filesUnavailable = entry.hasFiles && canResendFiles?.(entry.operationId) === false;
   const textId = useId();
   // Sign-in returns to this fleet, where the notice's Resend is waiting.
   const pathname = usePathname();
   const resend = () => {
     const composer = aui.composer();
-    if (fleetComposerText(composer.getState()) === entry.text) {
+    const draft = composer.getState();
+    const files = draft.attachments.flatMap(({file}) => file ? [file] : []);
+    const matching = entry.hasFiles ? canResendFiles?.(entry.operationId, files) : !draft.attachments.length;
+    if (matching && fleetComposerText(draft) === entry.text) {
+      if (entry.hasFiles) void composer.clearAttachments();
       composer.setQuote(undefined);
       composer.setText("");
     }
@@ -251,7 +253,7 @@ function PendingSendNotice({ entry, onResend, canResendImage, onDismiss, draftRe
         <span className="min-w-0">
           <span className="block">{sentenceFor(entry)}</span>
           {entry.errorDetail || sendError ? <span className="block wrap-anywhere">{entry.errorDetail ?? sendError}</span> : null}
-          {imagesUnavailable ? <span className="block">The attachment is unavailable in this tab.</span> : null}
+          {filesUnavailable ? <span className="block">The attachment is unavailable in this tab.</span> : null}
           {draftMatches ? <span id={textId} className="sr-only">{entry.text}</span> :
             <OverflowLabel id={textId} className="text-foreground">{entry.text}</OverflowLabel>}
         </span>
@@ -260,7 +262,7 @@ function PendingSendNotice({ entry, onResend, canResendImage, onDismiss, draftRe
             <Link href={signInPath(pathname)}>{SIGN_IN_LABEL}</Link>
           </Button>
         ) : null}
-        {imagesUnavailable ? null : <Button type="button" variant="link" size="sm" className="min-h-8 px-sm text-primary pointer-coarse:min-h-11"
+        {filesUnavailable ? null : <Button type="button" variant="link" size="sm" className="min-h-8 px-sm text-primary pointer-coarse:min-h-11"
           disabled={modelChanging} onClick={resend} aria-describedby={textId}>
           {conflict ? SEND_AS_NEW_LABEL : <><ClockClockwiseIcon size={16} aria-hidden="true" />{retryLabel}</>}
         </Button>}

@@ -123,116 +123,47 @@ test("typed chat outcomes remain readable in dark and light appearance", async (
   expect(errors).toEqual([]);
 });
 
-test("native attachment preparation accepts a preview and shows its text receipt", async ({page, chatProbe}) => {
-  const requests: string[] = [];
-  await page.route("**/live/v1/workspaces/*/fleets/*/uploads", async route => {
-    requests.push(route.request().method());
-    expect(route.request().postDataBuffer()?.toString()).toContain('filename="notes.txt"');
-    await route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify({
-      preview: true, stored: false,
-      reply: "Upload preview accepted. The file was not read, stored, or analyzed.",
-    })});
-  });
-  await page.goto(`${chatProbe}?visual=1`);
-  await page.getByRole("button", {name: "Completed", exact: true}).click();
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", {name: "Attach an image or preview file"}).click();
-  await (await chooser).setFiles({name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("demo")});
-  await expect(page.getByText("notes.txt", {exact: true})).toBeVisible();
-  await expect(page.getByRole("alert")).toHaveCount(0);
-  expect(requests).toEqual([]);
-  await page.getByRole("button", {name: "Send", exact: true}).click();
-  await expect(page.getByText(/Upload preview · Not saved to fleet history/)).toBeVisible();
-  await expect(page.getByText(/The file was not read, stored, or analyzed/)).toBeVisible();
-  expect(requests).toEqual(["POST"]);
-});
-
-test("the fleet composer sends a picture with its message and rejects an oversized file", async ({page, chatProbe}) => {
-  const sent: unknown[] = [];
-  await page.route("**/live/v1/workspaces/*/fleets/*/messages", async route => {
-    if (route.request().method() !== "POST") return route.fallback();
-    sent.push(route.request().postDataJSON());
-    if (sent.length === 1) {
-      return route.fulfill({status: 409, json: {
-        error_code: "UZ-AGT-027", detail: "Model Text-only cannot receive images",
-      }});
-    }
+test("an oversized file stays local and a refused multipart send keeps its draft", async ({page, chatProbe}) => {
+  const sent: {message: unknown; bytes: Buffer; filename: string}[] = [];
+  const posts: string[] = [];
+  page.on("request", request => {if (request.method() === "POST") posts.push(new URL(request.url()).pathname);});
+  await page.route("**/v1/workspaces/*/fleets/*/messages", async route => {
+    const request = route.request();
+    if (request.method() !== "POST") return route.fallback();
+    const form = await new Response(Uint8Array.from(request.postDataBuffer()!), {headers: request.headers()}).formData();
+    const blob = form.get("request") as Blob;
+    const file = form.get("file") as File;
+    sent.push({message: JSON.parse(await blob.text()), bytes: Buffer.from(await file.arrayBuffer()), filename: file.name});
+    if (sent.length === 1) return route.fulfill({status: 503, json: {user_message: "Upload storage is unavailable"}});
     await route.fulfill({status: 202, json: {
       status: "accepted", turn_id: "01924f4e-0000-7000-8000-00000000fee7", replayed: false, disposition: "started",
     }});
   });
-  await page.goto(`${chatProbe}?research=1`);
+  await page.goto(`${chatProbe}?research=1&directFiles=1`);
   const form = page.getByRole("form", {name: "Chat composer"});
   const attach = async (name: string, buffer: Buffer) => {
     const chooser = page.waitForEvent("filechooser");
-    await form.getByRole("button", {name: "Attach an image or preview file"}).click();
+    await form.getByRole("button", {name: "Attach files"}).click();
     await (await chooser).setFiles({name, mimeType: "image/png", buffer});
   };
-  await attach("too-large.png", Buffer.alloc(6 * 1024 * 1024));
-  await expect(form.getByRole("alert")).toContainText("5 MiB");
-  expect(sent).toHaveLength(0);
-
-  await attach("picture.png", Buffer.from(researchChat.image_png, "base64"));
-  await form.getByRole("textbox").fill(researchChat.follow_ups[2]!);
+  await attach("too-large.png", Buffer.alloc(21 * 1024 * 1024));
+  await expect(form.getByRole("alert")).toContainText("too-large.png exceeds the 20 MiB");
+  expect(posts).toEqual([]);
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+  await attach("picture.png", bytes);
+  const message = researchChat.follow_ups[2]!;
+  await form.getByRole("textbox").fill(message);
   await form.getByRole("button", {name: "Send", exact: true}).click();
-  await expect(form.getByText("Model Text-only cannot receive images")).toBeVisible();
-  await expect(form.getByRole("textbox")).toHaveValue("");
+  await expect(form.getByText("Upload storage is unavailable")).toBeVisible();
+  await expect(form.getByRole("textbox")).toHaveValue(message);
+  await expect(form.getByText("picture.png")).toBeVisible();
   await form.getByRole("button", {name: "Try again", exact: true}).click();
-  await expect.poll(() => sent).toHaveLength(2);
-  expect(sent[0]).toEqual({
-    message: researchChat.follow_ups[2],
-    operation_id: expect.any(String),
-    images: [{media_type: "image/png", data: researchChat.image_png}],
-  });
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent[0]).toEqual({message: {message, operation_id: expect.any(String)}, bytes, filename: "picture.png"});
   expect(sent[1]).toEqual(sent[0]);
-});
-
-test("a native upload submission stays visible and a refusal returns its draft", async ({page, chatProbe}, info) => {
-  const received = Promise.withResolvers<void>();
-  const respond = Promise.withResolvers<void>();
-  await page.route("**/live/v1/workspaces/*/fleets/*/uploads", async route => {
-    received.resolve(); await respond.promise;
-    await route.fulfill({status: 503, contentType: "application/json", body: JSON.stringify({error: "Upload unavailable"})});
-  });
-  await page.goto(`${chatProbe}?visual=1`);
-  await page.getByRole("button", {name: "Completed", exact: true}).click();
-  const replies = await page.locator('[data-role="assistant"]').count();
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", {name: "Attach an image or preview file"}).click();
-  await (await chooser).setFiles({name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("demo")});
-  const composer = page.getByRole("textbox", {name: "Message your fleet…"});
-  await composer.fill("Review this preview");
-  await page.getByRole("button", {name: "Send", exact: true}).click();
-  try {
-    await received.promise;
-    await expect(page.getByText("Uploading…", {exact: true})).toBeVisible();
-    await expect(page.getByRole("log", {name: "Chat"}).getByText("notes.txt", {exact: true})).toBeVisible();
-    await expect(page.locator('[data-role="assistant"]')).toHaveCount(replies);
-    await expect(page.getByRole("button", {name: "Remove attachment"})).toHaveCount(0);
-    const screenshot = info.outputPath("upload-pending.png");
-    await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
-    await info.attach("upload-pending", {path: screenshot, contentType: "image/png"});
-  } finally {respond.resolve();}
-  await expect(page.getByText(/The file preview was not accepted/)).toBeVisible();
-  await expect(composer).toHaveValue("Review this preview");
-  const filename = page.getByRole("form", {name: "Chat composer"}).getByText("notes.txt", {exact: true});
-  const filenameBox = await filename.boundingBox();
-  expect(filenameBox).not.toBeNull();
-  expect(filenameBox!.height).toBeLessThanOrEqual(24);
-  expect(filenameBox!.width).toBeGreaterThanOrEqual(48);
-  await expect(page.getByText(/Upload preview · Not saved to fleet history/)).toHaveCount(0);
-  if (info.project.name === "chromium") {
-    const heading = await page.getByRole("complementary", {name: "Summary"}).getByRole("heading").first().boundingBox();
-    const viewport = await page.getByTestId("fleet-thread-root").locator('[role="presentation"]').boundingBox();
-    expect(heading).not.toBeNull(); expect(viewport).not.toBeNull();
-    expect(heading!.y).toBeGreaterThanOrEqual(viewport!.y);
-    expect(heading!.y + heading!.height).toBeLessThanOrEqual(viewport!.y + viewport!.height);
-  }
-  const screenshot = info.outputPath("upload-refused.png");
-  await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
-  await info.attach("upload-refused", {path: screenshot, contentType: "image/png"});
-  await page.getByRole("button", {name: "Remove attachment"}).click();
-  await expect(page.getByText("notes.txt", {exact: true})).toHaveCount(0);
+  expect(posts).toHaveLength(2);
+  expect(posts.every(path => path.startsWith("/v1/"))).toBe(true);
+  await expect(form.getByText("picture.png")).toHaveCount(0);
 });
 
 test("archive and deletion confirmations lead to distinct readable sample states", async ({page, chatProbe}, info) => {
