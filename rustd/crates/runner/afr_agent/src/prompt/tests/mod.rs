@@ -161,6 +161,17 @@ fn a_run_with_a_sandbox_is_told_where_commands_run() {
     );
 }
 
+// Dimension 5.4 — prompt names document converters only when a sandbox is active.
+#[test]
+fn attached_files_prompt_names_converters_when_sandbox_is_on() {
+    let with_sandbox = prompt(&offering(GIT.name())).instructions;
+    let without_sandbox = prompt(&offering(HTTP_REQUEST.name())).instructions;
+    for tool in ["pdftotext", "pdftoppm", "pandoc"] {
+        assert!(with_sandbox.contains(tool), "{tool}: {with_sandbox}");
+        assert!(!without_sandbox.contains(tool), "{tool}: {without_sandbox}");
+    }
+}
+
 #[test]
 fn should_ask_the_whole_request_when_it_carries_no_message_string() {
     for request in [

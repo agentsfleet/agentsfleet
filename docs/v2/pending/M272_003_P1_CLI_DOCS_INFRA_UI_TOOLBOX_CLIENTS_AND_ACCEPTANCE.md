@@ -15,8 +15,8 @@ SPEC AUTHORING RULES (the one comment that survives):
 **Status:** PENDING
 **Priority:** P1, a person cannot attach a Portable Document Format (PDF), text, or Office file from the dashboard or Command-Line Interface (CLI), and the sandbox lacks document converters
 **Categories:** CLI, DOCS, INFRA, UI
-**Batch:** B3, starts after M272_001 and M272_002 pass their gates (ships with M272_001 and M272_002 in one Pull Request (PR))
-**Depends on:** M272_001, model `inputs` and blazeinfer DeepSeek allowlist entry; M272_002, daemon upload store, multipart routes, and runner placement
+**Batch:** B3, ships with M272_002 in PR 2 after M272_001 (including the signed Linux toolbox) lands on `main` (Option 1)
+**Depends on:** M272_001, model `inputs`, blazeinfer DeepSeek allowlist entry, and signed Linux toolbox converters (`poppler-utils` + `pandoc` `3.14`); M272_002, daemon upload store, multipart routes, and runner placement
 **Provenance:** Large Language Model (LLM)-drafted (claude-fable-5-2, Dec 17, 2026; split and inventoried by Aiwa, Dec 17, 2026), from Notion `Design Review — Multimodal & File Inputs Across Open-Weight and Hosted Models (0.150.0+)` and Indy's rulings of Dec 17, 2026
 **Canonical architecture:** `docs/architecture/runner_execution.md` (sandbox and toolbox), `docs/architecture/web_app.md` (direct browser path), `docs/DESIGN_SYSTEM.md` (attachments)
 
@@ -56,16 +56,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 |------|--------|-----|
 | `docs/v2/pending/M272_003_P1_CLI_DOCS_INFRA_UI_TOOLBOX_CLIENTS_AND_ACCEPTANCE.md` | CREATE | This spec, moved to `active/` when the build opens |
 | `docs/v2/active/M272_003_P1_CLI_DOCS_INFRA_UI_TOOLBOX_CLIENTS_AND_ACCEPTANCE.md` | CREATE | The open spec, removed when the work is closed into Notion |
-| `scripts/toolbox/manifest.txt` | EDIT | Add `poppler-utils` to `packages`; add pinned SHA-256 `vendor` entries for `pandoc` `3.14` (`arm64` & `amd64`) (§1) |
-| `scripts/toolbox/build.sh` | EDIT | Include `pandoc` in guest payload capture and verify `pdftotext` and `pandoc` versions during image build (§1) |
-| `rustd/crates/runner/main/examples/kernel_lane/toolbox.rs` | EDIT | Assert pinned `poppler-utils`, vendored `pandoc` release entry, and in-guest `pdftotext -v` and `pandoc --version` checks (Dimension 1.1) (§1) |
-| `rustd/crates/runner/main/examples/kernel_lane/toolbox_trials.rs` | EDIT | Implement guest conversion trial for PDF, `.docx`, and `.xlsx` fixtures and corrupt-document refusal trial (Dimensions 1.2, 1.5; R2) (§1) |
-| `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.pdf` | CREATE | PDF fixture containing `7294` for `pdftotext` kernel trial (§1) |
-| `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.docx` | CREATE | `.docx` fixture containing `7294` for `pandoc` kernel trial (§1) |
-| `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.xlsx` | CREATE | `.xlsx` fixture containing `7294` for `pandoc` kernel trial (§1) |
-| `rustd/crates/runner/afr_agent/src/prompt/sections.rs` | EDIT | Name `pdftotext`, `pdftoppm`, and `pandoc` in attached-files sandbox guidance (§1) |
-| `rustd/crates/runner/afr_agent/src/prompt/tests/mod.rs` | EDIT | Assert converter guidance appears with sandbox on and is omitted with sandbox off (Dimension 1.4) (§1) |
-| `ui/packages/app/app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/uploads/route.ts` | DELETE | Remove preview-upload acknowledgement stub (§2) |
+| `ui/packages/app/app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/uploads/route.ts` | DELETE | Remove preview-upload acknowledgement stub (§1) |
 | `ui/packages/app/lib/api/upload-preview.ts` | DELETE | Remove `UPLOAD_PREVIEW_LABEL`/`UPLOAD_PREVIEW_REPLY`/`uploadPreviewUrl` (§2) |
 | `ui/packages/app/lib/api/preview-attachment-adapter.ts` | DELETE | Remove preview-upload attachment adapter (§2) |
 | `ui/packages/app/lib/api/message-images.ts` | DELETE | Remove inline base64 `MessageImage` helpers (§2) |
@@ -206,17 +197,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 ## Sections (implementation slices)
 
-### §1 — The toolbox converts documents
+*(Toolbox converters `poppler-utils` + `pandoc` `3.14`, runner prompt converter guidance, and kernel-lane trials moved into M272_001 §5 per Indy's Option 1 ruling so the signed toolbox lands on `main` ahead of PR 2.)*
 
-The toolbox gains `poppler-utils` as a Debian package and `pandoc` `3.14` as a vendored binary for `amd64` and `arm64`, pinned by SHA-256 digest (Debian trixie ships `pandoc` 3.1.11.1; `.xlsx` and `.pptx` input arrived in 3.8.3). The runner system prompt names `pdftotext`, `pdftoppm`, and `pandoc` in a short attached-files section when a sandbox is active, and omits them without a sandbox.
-
-- **Dimension 1.1** — both tools are in the guest → Test `test_toolbox_carries_the_tools` (integration, kernel lane on Linux; exists today): `pdftotext -v` and `pandoc --version` → exit 0. False pass rejected: found on build host only.
-- **Dimension 1.2** — the tools read real files → Test `test_toolbox_reads_a_pdf_a_docx_and_an_xlsx` (integration, kernel lane): three fixtures under `kernel_lane/fixtures/` each containing `7294`, written into the guest → each converter prints `7294`. False pass rejected: version check alone.
-- **Dimension 1.3** — the image stays under its cap → Test `test_toolbox_image_fits_its_size_cap` (integration, kernel lane; exists today): built image with both tools → at most 425,000,000 bytes. False pass rejected: cap raised.
-- **Dimension 1.4** — prompt names converters only with sandbox → Test `attached_files_prompt_names_converters_when_sandbox_is_on` (unit, `afr_agent` `prompt/tests/mod.rs`): sandbox on → prompt mentions `pdftotext`, `pdftoppm`, and `pandoc`; sandbox off → none mentioned. False pass rejected: converters promised without a sandbox.
-- **Dimension 1.5** — corrupt documents fail loudly → Test `test_toolbox_refuses_corrupt_document` (integration, kernel lane): truncated garbage `.pdf` and `.docx` → non-zero exit with error output and no fabricated text. False pass rejected: zero exit with empty silent output.
-
-### §2 — The dashboard and the command-line client send files
+### §1 — The dashboard and the command-line client send files
 
 The dashboard composer accepts any file on both a new fleet and an existing one. A send with files is one multipart request carrying a fresh UUIDv7 `operation_id`; a send without files stays JSON. A message of files alone is sent; submitting neither text nor files sends nothing. Any file over 20 MiB is refused before any request. A failed send or failed fleet creation keeps both text and files. Post-reload pending sends marked `hasFiles` refuse silent text-only resend (`canResendFiles` false) because browser `File` objects do not survive reload. The thread shows saved uploads as chips from `TurnDetail.uploads`. The stub upload route, preview adapter, `useFleetUploadPreviews`, and `message-images.ts` are deleted.
 
@@ -239,7 +222,7 @@ A browser send with files takes only the direct browser → API path (CORS on `P
 - **Dimension 2.13** — empty composer sends nothing → Test `should send nothing when neither text nor files are present` (unit): blank composer submit → 0 requests. False pass rejected: empty request posted.
 - **Dimension 2.14** — CLI refuses empty create or steer → Test `should refuse fleet create or steer with neither text nor --attach` (unit): empty create and steer invocations → `ValidationError` with suggestion, 0 HTTP requests. False pass rejected: empty request sent.
 
-### §3 — Acceptance proves the Goal and docs match
+### §2 — Acceptance proves the Goal and docs match
 
 Acceptance gains a `file_cases` `test.describe` in `prime-research-chat.spec.ts` (without `@post-deploy`). `deploy/local/acceptance.sh` forwards `BLAZEINFER_API_KEY` (loaded from `blazeinfer/credential` in the dev 1Password vault) while unsetting other provider keys; the suite stores it in the PRIME person's workspace as a `blazeinfer` secret, registers blazeinfer `deepseek-ai/deepseek-v4.1-flash-1214` via `POST /v1/tenants/me/models`, and creates the fleet with that `model_ref`. Each case posts one multipart message. Five small files live under `tests/fixtures/fleets/files/`; the 9 MiB 6000×4000 photo is drawn at run time in Playwright from a fixed seed with its number in large type and saved as JPEG (`generated: true` in `file_cases`), committing no large binary or new dependency. `deploy/local/bootstrap.sh` includes `fleet.uploads` in CI cleanup, and all remaining architecture, design-system, and `~/Projects/docs` pages match the shipped behaviour.
 
@@ -350,3 +333,4 @@ N/A: no new product or operator telemetry events added in this Workstream (uploa
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "Yes 3 specs i 1 PR is good to go" — context: Ruled Dec 17, 2026: 08:38 PM IST (03:08 PM UTC) approving the three-Workstream split (M272_001, M272_002, M272_003) shipped in one Pull Request so every touched file sits on its own row under the 500-line cap
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "a)" — context: Ruled Dec 17, 2026: 08:38 PM IST (03:08 PM UTC) on signed-toolbox ordering for R1: land and sign the §1 toolbox update (poppler-utils and pandoc 3.14) on main first before running R1 (make acceptance SUITE=all)
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "3- A we do the test in M272_003" — context: Ruled Dec 17, 2026: 08:59 PM IST (03:29 PM UTC) on SPEC-E2E: M272_003's live six-file end-to-end acceptance suite serves as the single Pull Request's end-to-end proof for M272_001 as well
+- > Owner (Indy, Dec 18, 2026: 09:21 AM IST (03:51 AM UTC)): "Option 1" — context: Ruled Dec 18, 2026: 09:20 AM IST (03:50 UTC) choosing Option 1: move §1 Linux toolbox converters (poppler-utils, pandoc 3.14, prompt guidance, and kernel trials) into M272_001 §5 for PR 1; keep dashboard, CLI, docs, and live acceptance here to ship with M272_002 in PR 2

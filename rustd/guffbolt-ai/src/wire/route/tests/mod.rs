@@ -126,6 +126,14 @@ fn route_inputs_match_each_wires_media_support() {
             "{api:?} {dialect:?}"
         );
     }
+    let mut deepseek = settings(InferenceApi::Chat);
+    deepseek.dialect = Some("deepseek".into());
+    let deepseek_route = routed(&deepseek, 100).unwrap();
+    let png = crate::Media::new(crate::MediaType::Png, Bytes::from_static(b"\x89PNG"));
+    let encoded = media::Encoded::from_media(&png);
+    let tool_png = media::tool_image(&png).unwrap();
+    assert!(!deepseek_route.encodes_user("owner/model-next", &encoded));
+    assert!(!deepseek_route.encodes_tool_image("owner/model-next", &tool_png));
 }
 
 #[derive(Clone, Default)]

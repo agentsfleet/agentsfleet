@@ -244,6 +244,16 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/guffbolt/tests/public_api/main.rs` | EDIT | Declare `mod docs;` in the `public_api` test binary (§4) |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/fleet/image_input.rs` | EDIT | Transiently adapt from `ImageKind` and two-argument `message_image` to one-argument `message_image` until M272_002 deletes this file (§3) |
 | `rustd/crates/runner/afr_agent/src/loop/message_images.rs` | EDIT | Transiently adapt from `Image`/`ImageKind` and two-argument `message_image` to `Media`/`MediaType` until M272_002 deletes this file (§3) |
+| `docs/v2/pending/M272_003_P1_CLI_DOCS_INFRA_UI_TOOLBOX_CLIENTS_AND_ACCEPTANCE.md` | EDIT | Transfer §1 toolbox converters into M272_001 §5 per Indy's Option 1 ruling (§5) |
+| `scripts/toolbox/manifest.txt` | EDIT | Add `poppler-utils` to `packages`; add pinned SHA-256 `vendor` entries for `pandoc` `3.14` (`arm64` & `amd64`) (§5) |
+| `scripts/toolbox/build.sh` | EDIT | Include `pandoc` in guest payload capture and verify `pdftotext` and `pandoc` versions during image build (§5) |
+| `rustd/crates/runner/main/examples/kernel_lane/toolbox.rs` | EDIT | Assert pinned `poppler-utils`, vendored `pandoc` release entry, and in-guest `pdftotext -v` and `pandoc --version` checks (Dimension 5.1) (§5) |
+| `rustd/crates/runner/main/examples/kernel_lane/toolbox_trials.rs` | EDIT | Implement guest conversion trial for PDF, `.docx`, and `.xlsx` fixtures and corrupt-document refusal trial (Dimensions 5.2, 5.5) (§5) |
+| `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.pdf` | CREATE | PDF fixture containing `7294` for `pdftotext` kernel trial (§5) |
+| `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.docx` | CREATE | `.docx` fixture containing `7294` for `pandoc` kernel trial (§5) |
+| `rustd/crates/runner/main/examples/kernel_lane/fixtures/sample.xlsx` | CREATE | `.xlsx` fixture containing `7294` for `pandoc` kernel trial (§5) |
+| `rustd/crates/runner/afr_agent/src/prompt/sections.rs` | EDIT | Name `pdftotext`, `pdftoppm`, and `pandoc` in attached-files sandbox guidance (§5) |
+| `rustd/crates/runner/afr_agent/src/prompt/tests/mod.rs` | EDIT | Assert converter guidance appears with sandbox on and is omitted with sandbox off (Dimension 5.4) (§5) |
 
 ## Applicable Rules
 
@@ -340,6 +350,16 @@ Three extension points no workspace crate uses are deleted whole: the `EventWait
 - **Dimension 4.1** — DONE — the documents compile → Test `ReadmeDoctests` (unit, doctest lane): every `rust` block of the three documents → compiles and runs. False pass rejected: blocks marked `ignore`.
 - **Dimension 4.2** — DONE — the documents name nothing removed → Test `the_documents_name_nothing_that_was_removed` (unit): the three documents → none of the removed names, while the same check finds a removed name inserted into a test copy. False pass rejected: a search that matches nothing anywhere.
 
+### §5 — The toolbox converts documents
+
+Per Indy's Option 1 ruling (Dec 18, 2026), the Linux toolbox converters ship in PR 1 with M272_001 so the signed toolbox image lands on `main` ahead of PR 2's live acceptance. The toolbox gains `poppler-utils` as a Debian package and `pandoc` `3.14` as a vendored binary for `amd64` and `arm64`, pinned by Secure Hash Algorithm 256-bit (SHA-256) digest. The runner system prompt names `pdftotext`, `pdftoppm`, and `pandoc` when a sandbox is active and omits them without a sandbox.
+
+- **Dimension 5.1** — both tools are in the guest → Test `test_toolbox_carries_the_tools` (integration, kernel lane on Linux): `pdftotext -v` and `pandoc --version` → exit 0. False pass rejected: found on build host only.
+- **Dimension 5.2** — the tools read real files → Test `test_toolbox_reads_a_pdf_a_docx_and_an_xlsx` (integration, kernel lane on Linux): three fixtures under `kernel_lane/fixtures/` each containing `7294` → each converter prints `7294`. False pass rejected: version check alone.
+- **Dimension 5.3** — the image stays under its cap → Test `test_toolbox_image_fits_its_size_cap` (integration, kernel lane on Linux): built image with both tools → at most 425,000,000 bytes. False pass rejected: cap raised.
+- **Dimension 5.4** — DONE — prompt names converters only with sandbox → Test `attached_files_prompt_names_converters_when_sandbox_is_on` (unit, `afr_agent` `prompt/tests/mod.rs`): sandbox on → prompt mentions `pdftotext`, `pdftoppm`, and `pandoc`; sandbox off → none mentioned. False pass rejected: converters promised without a sandbox.
+- **Dimension 5.5** — corrupt documents fail loudly → Test `test_toolbox_refuses_corrupt_document` (integration, kernel lane on Linux): truncated garbage `.pdf` and `.docx` → non-zero exit with error output and no fabricated text. False pass rejected: zero exit with silent empty output.
+
 ## Interfaces
 
 - **Model settings:** `"inputs": ["text","image","pdf"]` on `ModelInference`, `ExecutionPolicy.inference.inputs`, admin create/patch/read shapes, and the CLI model file.
@@ -380,6 +400,7 @@ N/A: no product or operator signal changes in this Workstream (upload operator e
 | R3 | All five wires carry their tabled media kinds, move Chat tool pictures to a user message, resize photos before weighing, gate picture tools on `inputs`, and validate CLI model files (§1–§3) | `make test-unit` | exit 0 | P0 | |
 | R4 | All three crate documents compile as doctests and name no removed symbol (§4) | `make test-unit` | exit 0 | P1 | |
 | R5 | No retired model or crate symbol remains (§2, §3, §4) | `git grep -n -w -e accepts_images -e UserImages -e strip_user_images -e carries_images -e ImageKind -e user_with_images -e with_image -e with_images -e transport::Send -e EventWaitSource -e SessionsEventSource -e MediaReader -- . ':!docs/v2' ':!docs/reviews'` | no output | P0 | |
+| R6 | The Linux toolbox converts PDF, `.docx`, and `.xlsx`, refuses corrupt documents, and fits its 425,000,000-byte cap (§5; Linux kernel lane in Continuous Integration (CI)) | `make test-kernel` | exit 0 | P0 | |
 | S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | |
 | S2 | Declared unit gate green | `make test-unit` | exit 0 | P0 | |
 | S3 | Declared integration gate green | `make test-integration` | exit 0 | P0 | |
@@ -397,8 +418,8 @@ N/A: no product or operator signal changes in this Workstream (upload operator e
 
 ## Out of Scope
 
-- File upload storage, multipart HTTP routes, and runner file placement: delivered by M272_002 in the same PR.
-- Toolbox converters, dashboard and CLI `--attach` clients, shared M272 changelog (`~/Projects/docs/changelog.mdx`), and live end-to-end (`e2e`) acceptance (`prime-research-chat`): delivered by M272_003 in the same PR.
+- File upload storage, multipart HTTP routes, and runner file placement: delivered by M272_002 in PR 2 alongside M272_003 (Option 1).
+- Dashboard and CLI `--attach` clients, shared M272 changelog (`~/Projects/docs/changelog.mdx`), and live end-to-end (`e2e`) acceptance (`prime-research-chat`): delivered by M272_003 in PR 2 once PR 1's signed toolbox lands on `main`.
 - Showing a model's `inputs` in the dashboard model picker or making the Goal's model the platform default: not planned (manual operator step after acceptance passes).
 
 ---
@@ -440,3 +461,4 @@ N/A: no product or operator signal changes in this Workstream (upload operator e
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "Yes 3 specs i 1 PR is good to go" — context: Ruled Dec 17, 2026: 08:38 PM IST (03:08 PM UTC) approving the three-Workstream split (M272_001, M272_002, M272_003) shipped in one Pull Request so every touched file sits on its own row under the 500-line cap
 - > Owner (Indy, Dec 17, 2026: 09:00 PM IST (03:30 PM UTC)): "3- A we do the test in M272_003" — context: Ruled Dec 17, 2026: 08:59 PM IST (03:29 PM UTC) on SPEC-E2E: M272_003's live six-file end-to-end acceptance suite serves as the single Pull Request's end-to-end proof; no extra CLI subprocess e2e Dimension needed in M272_001
 - > Owner (Indy, Dec 18, 2026: 02:25 AM IST (08:55 PM UTC)): "yes" — context: Ruled Dec 18, 2026: 02:24 AM IST (Dec 17, 2026: 08:54 PM UTC) approving all 5 guffbolt/guffbolt-ai cleanup items (deleting EventWaitSource/SessionsEventSource, guffbolt::input, guffbolt::tools::propose; renaming wire::transport::Send to Sender; replacing Image/ImageKind/UserImages/ToolOutput.image with Part::Media; resize-before-weigh message_image; doctested crate docs) and proceeding with M272_001 §1–§4
+- > Owner (Indy, Dec 18, 2026: 09:21 AM IST (03:51 AM UTC)): "Option 1" — context: Ruled Dec 18, 2026: 09:20 AM IST (03:50 UTC) choosing Option 1: ship M272_001 plus the Linux toolbox converters (poppler-utils and pandoc 3.14, moved from M272_003 §1 into M272_001 §5) in PR 1 so the signed toolbox image lands on main first, then ship M272_002 and M272_003 (dashboard, CLI, docs, live 6-file acceptance) together in PR 2 with zero broken window on main

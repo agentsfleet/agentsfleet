@@ -49,3 +49,12 @@ fn a_scaled_picture_the_encoder_refuses_is_refused_naming_its_scaling() {
         )
     );
 }
+
+#[test]
+fn sniffed_identifies_supported_picture_headers_and_rejects_other_bytes() {
+    assert_eq!(sniffed(b"\x89PNG\r\n\x1a\n"), Some(MediaType::Png));
+    assert_eq!(sniffed(b"\xFF\xD8\xFF"), Some(MediaType::Jpeg));
+    assert_eq!(sniffed(b"GIF89a"), Some(MediaType::Gif));
+    assert_eq!(sniffed(b"RIFF\x00\x00\x00\x00WEBP"), Some(MediaType::Webp));
+    assert_eq!(sniffed(b"%PDF-1.4"), None);
+}
