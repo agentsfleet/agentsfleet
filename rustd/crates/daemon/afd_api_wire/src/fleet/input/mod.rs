@@ -13,14 +13,11 @@ const NAME_MAX_BYTES: usize = 64;
 #[derive(Debug, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CreateFleetRequest {
-    /// What to say to the new fleet: 1 to 1,048,576 characters, with no NUL
-    /// character, counted on the decoded text.
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
+    /// What to say to the new fleet: 0 to 1,048,576 characters, with no NUL
+    /// character, counted on the decoded text. May be empty only when multipart
+    /// files are attached.
+    #[garde(length(chars, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub message: String,
-    /// Images accompanying the first message.
-    #[serde(default)]
-    #[garde(skip)]
-    pub images: Vec<af_wire::turn::MessageImage>,
     /// Required retry identifier: a version 7 universally unique identifier
     /// (UUID). A retry with the same `operation_id` and request answers the
     /// first fleet; the same key with other text answers 409 `UZ-FLEET-004`.

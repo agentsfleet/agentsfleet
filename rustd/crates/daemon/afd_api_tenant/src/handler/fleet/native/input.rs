@@ -35,30 +35,44 @@ const CREATE_SENTENCES: Sentences = Sentences::new(
 /// A refused change's sentence by the field its report names.
 const PATCH_SENTENCES: Sentences = Sentences::new(&[("model_ref", DETAIL_MODEL_REF)], DETAIL_NAME);
 
-/// The create body, proved inside its bounds.
+/// The create body, proved inside its bounds with a non-empty message.
 ///
 /// # Errors
-/// A body that is not the create's shape, and the sentence of the first field
-/// out of its bound; a message past the ceiling answers the ceiling's own.
+/// A body that is not the create's shape, an empty message, or the sentence of
+/// the first field out of its bound; a message past the ceiling answers the
+/// ceiling's own.
 pub(super) fn create(bytes: &[u8]) -> Result<Valid<CreateFleetRequest>, Refusal> {
-    // The route bounds the full body by the runner frame. The ordinary fleet
-    // patch parser keeps its smaller text-only envelope.
+    let valid = create_allowing_empty(bytes)?;
+    if valid.message.is_empty() {
+        return Err(Refusal::malformed(DETAIL_MESSAGE_EMPTY));
+    }
+    Ok(valid)
+}
+
+/// The create body for multipart requests, where `message` may be empty when
+/// files are attached.
+///
+/// # Errors
+/// Same as [`create`], except an empty `message` is permitted.
+pub(super) fn create_allowing_empty(bytes: &[u8]) -> Result<Valid<CreateFleetRequest>, Refusal> {
     let request: CreateFleetRequest = af_core::json::object_from_slice(bytes)
         .map_err(|_malformed| Refusal::malformed("Input violates the supported shape or bounds"))?;
-    let message_empty = request.message.is_empty();
     let message_nul = nul_free(&request.message, &()).is_err();
     Unvalidated::new(request).validate().map_err(|report| {
         let picked = CREATE_SENTENCES.pick(&report);
         if picked != TEXT_TOO_LONG {
             Refusal::malformed(picked)
-        } else if message_empty {
-            Refusal::malformed(DETAIL_MESSAGE_EMPTY)
         } else if message_nul {
             Refusal::malformed(DETAIL_MESSAGE_NUL)
         } else {
             Refusal::input_too_long()
         }
     })
+}
+
+/// Empty-message refusal sentence reused after multipart finds zero files.
+pub(super) const fn empty_message_detail() -> &'static str {
+    DETAIL_MESSAGE_EMPTY
 }
 
 /// The change body, proved inside its bounds.

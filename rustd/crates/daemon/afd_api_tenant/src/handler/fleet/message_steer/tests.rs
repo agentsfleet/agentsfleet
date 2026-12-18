@@ -275,3 +275,19 @@ fn only_a_newly_admitted_message_is_counted() {
         assert_eq!(counted(true, disposition), None, "{disposition:?}");
     }
 }
+
+#[test]
+fn multipart_request_allows_empty_text_and_requires_uuidv7_operation_id() {
+    let valid = br#"{"message":"","operation_id":"019a0000-0000-7000-8000-000000000001"}"#;
+    let (msg, op) = super::read_multipart_request(valid).expect("valid multipart request");
+    assert_eq!(msg, "");
+    assert_eq!(op.as_str(), "019a0000-0000-7000-8000-000000000001");
+
+    for invalid in [
+        &b""[..],
+        br#"{"message":"hi"}"#,
+        br#"{"message":"hi","operation_id":"not-a-uuidv7"}"#,
+    ] {
+        let _ = super::read_multipart_request(invalid).expect_err("invalid multipart request");
+    }
+}

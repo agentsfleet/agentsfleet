@@ -5,33 +5,43 @@ use crate::{
     auth::{PersonIdentity, WorkspaceContext},
     services::TenantPlane,
 };
+use af_core::{error_code, id::Uuid7};
 use af_observability::{FleetOrigin, FleetStep, Telemetry};
 use afd_auth::principal::PersonCredential;
-use afd_http::handler::{Refusal, fleet_refusal};
-use axum::{body::Bytes, extract::State, response::Response};
+use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
+use afd_fleet_lifecycle::types::CreatedFleet;
+use afd_http::handler::{Refusal, fleet_refusal, multipart};
+use axum::{
+    extract::{Request, State},
+    response::Response,
+};
 use std::sync::Arc;
+
+const EVENT_UPLOAD_CREATE: &str = "fleet_create_upload_failed";
+const STATE_ACCEPTED: &str = "accepted";
 
 #[cfg_attr(feature = "openapi", utoipa::path(
     post, path = "/v1/workspaces/{workspace_id}/fleets", operation_id = "create_fleet",
     tag = afd_http::openapi::tag::FLEETS, summary = "Start a fleet with its first message",
     description = concat!(
-        "Creates an active fleet, its thread and its first turn in one transaction. The ",
-        "fleet runs on `model_ref`, or on the workspace's selected model when it is omitted. ",
-        "It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer ",
-        "arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. ",
-        "Retry with the same `operation_id` and body to receive the same fleet with ",
-        "`replayed: true`. The same key with another body answers 409 `UZ-FLEET-004`. ",
-        "A key whose fleet was deleted answers 410 `UZ-FLEET-006`.",
-        " Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
+        "Creates an active fleet, its thread and its first turn from JSON or `multipart/form-data`. ",
+        "Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) ",
+        "followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. ",
+        "The fleet runs on `model_ref`, or on the workspace's selected model when omitted. ",
+        "Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. ",
+        "The same key with another body or file answers 409 `UZ-FLEET-004`. ",
+        "A key whose fleet was deleted answers 410 `UZ-FLEET-006`. ",
+        "Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
     ),
     params(afd_http::openapi::path::Workspace),
     request_body = afd_api_wire::fleet::CreateFleetRequest,
     responses((status = 201, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "The new fleet and its first turn", headers(("Location" = String), ("ETag" = String))),
         (status = 200, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "A repeat of an earlier create: the same fleet and turn", headers(("Location" = String), ("ETag" = String))),
-        (status = 400, description = "Invalid message, key, model or name"),
+        (status = 400, description = "Invalid message, key, model, name, or multipart body"),
         (status = 409, description = "No usable model (`UZ-FLEET-005`), a taken name (`UZ-AGT-006`), or a key used with another body (`UZ-FLEET-004`)"),
         (status = 410, description = "The key's fleet was deleted (`UZ-FLEET-006`)"),
-        (status = 413, description = "Body too large"),
+        (status = 413, description = "Body or uploaded file exceeds size limit"),
+        (status = 503, description = "Upload storage unavailable (`UZ-AGT-028`) or datastore unavailable"),
         afd_http::openapi::GuardedFailures,
     )
 ))]
@@ -39,15 +49,21 @@ pub(crate) async fn create<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
     person: PersonIdentity,
-    body: Bytes,
+    request: Request,
 ) -> Result<Response, Refusal> {
-    let request = input::create(&body)?;
-    crate::handler::fleet::image_input::validate(&request.message, &request.images).await?;
-    let created = services
-        .creations()
-        .create(access(&owned, &person), &request, services.now())
-        .await
-        .map_err(fleet_refusal)?;
+    let created = if multipart::is_multipart(request.headers()) {
+        create_multipart(services.as_ref(), &owned, &person, request).await?
+    } else {
+        let body =
+            multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
+                .await?;
+        let parsed = input::create(&body)?;
+        services
+            .creations()
+            .create(access(&owned, &person), &parsed, services.now())
+            .await
+            .map_err(fleet_refusal)?
+    };
     if !created.replayed {
         services.analytics().report(&Telemetry::Fleet {
             actor: Some(person.subject().to_owned()),
@@ -60,9 +76,118 @@ pub(crate) async fn create<D: TenantPlane>(
     render::created(services.as_ref(), &owned.workspace, created).await
 }
 
-/// Where a first message came from, by the class of the credential that sent
-/// it: a browser session is the dashboard, a terminal credential the command
-/// line, and an API key a script.
+async fn create_multipart<D: TenantPlane>(
+    services: &D,
+    owned: &crate::auth::Owned,
+    person: &PersonIdentity,
+    request: Request,
+) -> Result<CreatedFleet, Refusal> {
+    let (parsed, mut form) =
+        multipart::open_multipart(request, input::create_allowing_empty).await?;
+    let Some(first_part) =
+        multipart::next_file_part(&mut form, || ensure_storage_ready(services.uploads())).await?
+    else {
+        if parsed.message.is_empty() {
+            return Err(Refusal::malformed(input::empty_message_detail()));
+        }
+        return services
+            .creations()
+            .create(access(owned, person), &parsed, services.now())
+            .await
+            .map_err(fleet_refusal);
+    };
+    let operation = Uuid7::parse(&parsed.operation_id)
+        .map_err(|_bad| Refusal::malformed("operation_id must be a UUIDv7"))?;
+    let (fleet_id, replayed_shell) = services
+        .creations()
+        .ensure_fleet(access(owned, person), &parsed, services.now())
+        .await
+        .map_err(fleet_refusal)?;
+    let mut upload_ids = Vec::new();
+    upload_ids.push(
+        store_create_part(
+            services.uploads(),
+            &owned.workspace,
+            &fleet_id,
+            &operation,
+            0,
+            first_part,
+        )
+        .await?,
+    );
+    let mut index = 1_usize;
+    while let Some(part) =
+        multipart::next_file_part(&mut form, || ensure_storage_ready(services.uploads())).await?
+    {
+        upload_ids.push(
+            store_create_part(
+                services.uploads(),
+                &owned.workspace,
+                &fleet_id,
+                &operation,
+                index,
+                part,
+            )
+            .await?,
+        );
+        index += 1;
+    }
+    services
+        .creations()
+        .finish_first_turn(
+            access(owned, person),
+            &fleet_id,
+            &operation,
+            replayed_shell,
+            &parsed.message,
+            &upload_ids,
+        )
+        .await
+        .map_err(fleet_refusal)
+}
+
+fn ensure_storage_ready(uploads: &Uploads) -> Result<(), Refusal> {
+    if uploads.is_configured() {
+        Ok(())
+    } else {
+        Err(Refusal::coded(
+            error_code::UPLOAD_STORAGE_UNAVAILABLE,
+            af_core::problem::Problem::of(error_code::UPLOAD_STORAGE_UNAVAILABLE).title(),
+        ))
+    }
+}
+
+async fn store_create_part(
+    uploads: &Uploads,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    operation_id: &Uuid7,
+    part_index: usize,
+    part: multipart::UploadedPart,
+) -> Result<Uuid7, Refusal> {
+    uploads
+        .store_part(StoreUploadInput {
+            workspace_id: workspace_id.clone(),
+            fleet_id: fleet_id.clone(),
+            operation_id: operation_id.clone(),
+            part_index,
+            conflict_kind: UploadConflictKind::Create,
+            name: part.name,
+            declared_media_type: part.declared_media_type,
+            bytes: part.bytes,
+        })
+        .await
+        .map(|stored| stored.id)
+        .map_err(|error| {
+            if error.code() == error_code::FLEET_REPLAY {
+                Refusal::conflict_at(EVENT_UPLOAD_CREATE, STATE_ACCEPTED)(error)
+            } else {
+                Refusal::at(EVENT_UPLOAD_CREATE)(error)
+            }
+        })
+}
+
+/// Where a first message came from, by the class of the credential that sent it.
 const fn origin(credential: &PersonCredential) -> FleetOrigin {
     match credential {
         PersonCredential::SessionToken { .. } => FleetOrigin::Dashboard,

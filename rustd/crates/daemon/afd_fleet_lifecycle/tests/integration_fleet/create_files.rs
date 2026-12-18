@@ -1,0 +1,130 @@
+//! Three-step file-carrying fleet creation: file-only first messages and
+//! cut-creation retry recovery over live Postgres.
+
+use af_core::{error_code, id::Uuid7};
+use afd_api_wire::fleet::CreateFleetRequest;
+
+use super::fixture::{Fixture, now, valid};
+use super::mint;
+
+async fn insert_stored_upload(f: &Fixture, fleet_id: &Uuid7, upload_id: &Uuid7) {
+    sqlx::query(
+        "INSERT INTO fleet.uploads \
+           (id, workspace_id, fleet_id, name, media_type, size_bytes, sha256, bucket_reference, stored_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'chart.png', 'image/png', 68, 'ab', 'ref', now(), now(), now())",
+    )
+    .bind(upload_id)
+    .bind(&f.workspace)
+    .bind(fleet_id)
+    .execute(&mut *f.connection().await)
+    .await
+    .expect("seed stored upload");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_first_message_of_a_file_alone_starts_a_fleet() {
+    let mut f = Fixture::create().await;
+    let chat = f.chat_model().await;
+    let operation = mint();
+    let request = valid(CreateFleetRequest {
+        message: String::new(),
+        operation_id: operation.to_string(),
+        model_ref: Some(chat.to_string()),
+        name: None,
+    });
+
+    let (fleet_id, replayed) = f
+        .creations
+        .ensure_fleet(f.access(), &request, now())
+        .await
+        .expect("file-only create on chat model is allowed");
+    assert!(!replayed);
+
+    let upload_id = mint();
+    insert_stored_upload(&f, &fleet_id, &upload_id).await;
+    let created = f
+        .creations
+        .finish_first_turn(
+            f.access(),
+            &fleet_id,
+            &operation,
+            replayed,
+            "",
+            std::slice::from_ref(&upload_id),
+        )
+        .await
+        .expect("finish file-only first turn");
+    assert!(!created.replayed);
+    assert_eq!(created.fleet.id, fleet_id);
+
+    let saved: String =
+        sqlx::query_scalar("SELECT request_json::text FROM loops.active_turns WHERE id = $1")
+            .bind(&created.turn_id)
+            .fetch_one(&mut *f.connection().await)
+            .await
+            .expect("first turn saved");
+    assert_eq!(af_wire::turn::message_of(&saved), "");
+    assert_eq!(
+        af_wire::turn::uploads_of(&saved),
+        vec![upload_id.to_string()]
+    );
+    assert_eq!(f.counts().await, (1, 1, 1));
+    f.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_creation_cut_after_its_files_is_finished_by_its_retry() {
+    let f = Fixture::create().await;
+    let operation = mint();
+    let request = valid(CreateFleetRequest {
+        message: String::new(),
+        operation_id: operation.to_string(),
+        model_ref: Some(f.model.to_string()),
+        name: None,
+    });
+
+    // Step 1 + Step 2 committed, then request interrupted before Step 3.
+    let (fleet_id, replayed_first) = f
+        .creations
+        .ensure_fleet(f.access(), &request, now())
+        .await
+        .expect("step 1 commits shell");
+    assert!(!replayed_first);
+    let upload_id = mint();
+    insert_stored_upload(&f, &fleet_id, &upload_id).await;
+    assert_eq!(f.counts().await, (1, 1, 0), "cut creation leaves 0 turns");
+
+    // Retry with same operation_id reuses the fleet and finishes the first turn.
+    let (retry_fleet, replayed_shell) = f
+        .creations
+        .ensure_fleet(f.access(), &request, now())
+        .await
+        .expect("retry finds existing fleet");
+    assert_eq!((retry_fleet, replayed_shell), (fleet_id.clone(), true));
+    let ids = std::slice::from_ref(&upload_id);
+    let finished = f
+        .creations
+        .finish_first_turn(f.access(), &fleet_id, &operation, true, "", ids)
+        .await
+        .expect("retry finishes first turn");
+    assert_eq!((&finished.fleet.id, finished.replayed), (&fleet_id, false));
+    assert_eq!(f.counts().await, (1, 1, 1));
+
+    let replay = f
+        .creations
+        .finish_first_turn(f.access(), &fleet_id, &operation, true, "", ids)
+        .await
+        .expect("second retry replays");
+    assert_eq!(
+        (replay.replayed, &replay.turn_id),
+        (true, &finished.turn_id)
+    );
+
+    let conflict = f
+        .creations
+        .finish_first_turn(f.access(), &fleet_id, &operation, true, "", &[])
+        .await
+        .expect_err("changed upload set must refuse 409");
+    assert_eq!(conflict.code(), error_code::FLEET_REPLAY);
+    f.cleanup().await;
+}

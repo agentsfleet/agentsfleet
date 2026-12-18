@@ -1,42 +1,19 @@
 //! The narrative log over HTTP: a workspace's history, a fleet's, and one
-//! event expanded.
-//!
-//! The parameters the two listings read live in the `query` module beside this
-//! one; what is here is the three verbs and how a stored row becomes the
-//! wire's.
-//!
-//! # Two listings, one statement
-//!
-//! `/turns` and `/fleets/{id}/turns` answer the same question with the fleet
-//! free or fixed, and the console's Live Wall drills from the first to the
-//! second without changing endpoint. They bind one statement through
-//! [`crate::services::WorkspaceTurns`], so the two cannot disagree about a
-//! fleet's history.
-//!
-//! # Rows are borrowed onto the wire, never copied
-//!
-//! `TurnSummary<'a>` and `TurnDetail<'a>` are `#[serde(borrow)]` throughout,
-//! so a page of two hundred rows serializes out of the strings the store
-//! already allocated. The page is held by the caller for exactly as long as the
-//! response is built, which is what makes the borrow sound.
-//!
-//! # 404 covers three facts, deliberately
-//!
-//! No such event, an event of another fleet, and an event of another workspace
-//! answer identically. The statement carries both scopes as predicates, so this
-//! handler receives one empty result for all three and could not tell them
-//! apart if it wanted to — see `af_core::error_code::TURN_NOT_FOUND`.
+//! event expanded (`TurnSummary` for lists, `TurnDetail` with bodies and
+//! uploads for thread and single-turn reads). 404 hides cross-workspace and
+//! cross-fleet lookups identically.
 
 mod query;
 pub(crate) mod stop;
 pub(crate) mod tool_call;
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_wire::turn::{TurnDetail, TurnsResponse};
+use af_wire::turn::{TurnDetail, TurnUpload, TurnsResponse, uploads_of};
 use afd_turns::view::{Cursor, TurnDetailRow, TurnRow, next_cursor};
 use axum::Json;
 use axum::extract::{Path, RawQuery, State};
@@ -225,7 +202,15 @@ pub(crate) async fn detail<D: TenantPlane>(
 
     let event =
         found.ok_or_else(|| Refusal::coded(error_code::TURN_NOT_FOUND, DETAIL_TURN_NOT_FOUND))?;
-    Ok(Json(expanded(&event)).into_response())
+    let uploads = load_uploads_for_turns(
+        services.as_ref(),
+        &owned.workspace,
+        &fleet,
+        std::slice::from_ref(&event),
+        EVENT_DETAIL,
+    )
+    .await?;
+    Ok(Json(expanded_with_uploads(&event, &uploads)).into_response())
 }
 
 /// A path whose `turn_id` its bound has proved, or the refusal naming it.
@@ -257,14 +242,64 @@ fn page_response(page: &[TurnRow], limit: i64) -> TurnsResponse<'_> {
     }
 }
 
-/// One stored row, as the expanded read shows it.
-///
-/// The bodies sit between `status` and `tokens` because that is the order the
-/// daemon this ports already emits, and the tool trace joins them there. See
-/// `af_wire::turn::TurnDetail` on why the two wire types are not one type
-/// plus its body fields.
+/// Batch-loads stored upload metadata referenced by `rows` in one fleet-scoped query.
+pub(crate) async fn load_uploads_for_turns<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    rows: &[TurnDetailRow],
+    event: &'static str,
+) -> Result<BTreeMap<Uuid7, TurnUpload>, Refusal> {
+    let mut ids = Vec::new();
+    for row in rows {
+        for raw in uploads_of(&row.request_json) {
+            if let Ok(id) = Uuid7::parse(&raw)
+                && !ids.contains(&id)
+            {
+                ids.push(id);
+            }
+        }
+    }
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let stored = services
+        .uploads()
+        .list_by_ids(workspace, fleet, &ids)
+        .await
+        .map_err(Refusal::at(event))?;
+    Ok(stored
+        .into_iter()
+        .map(|u| {
+            let key = u.id.clone();
+            let item = TurnUpload {
+                id: u.id.to_string(),
+                name: u.name,
+                media_type: u.media_type,
+                size_bytes: u.size_bytes,
+            };
+            (key, item)
+        })
+        .collect())
+}
+
+/// One stored row, as the expanded read shows it, without resolved uploads.
+#[cfg(test)]
 pub(crate) fn expanded(event: &TurnDetailRow) -> TurnDetail<'_> {
+    expanded_with_uploads(event, &BTreeMap::new())
+}
+
+/// One stored row, as the expanded read shows it, carrying resolved upload metadata.
+pub(crate) fn expanded_with_uploads<'a>(
+    event: &'a TurnDetailRow,
+    uploads: &BTreeMap<Uuid7, TurnUpload>,
+) -> TurnDetail<'a> {
     let row = &event.row;
+    let turn_uploads = uploads_of(&event.request_json)
+        .into_iter()
+        .filter_map(|raw| Uuid7::parse(&raw).ok())
+        .filter_map(|id| uploads.get(&id).cloned())
+        .collect();
     TurnDetail {
         fleet_id: Cow::Borrowed(row.fleet_id.as_str()),
         turn_id: Cow::Borrowed(row.turn_id.as_str()),
@@ -297,5 +332,6 @@ pub(crate) fn expanded(event: &TurnDetailRow) -> TurnDetail<'_> {
             .as_ref()
             .map(|id| Cow::Borrowed(id.as_str())),
         durable_task_title: row.durable_task_title.as_deref().map(Cow::Borrowed),
+        uploads: turn_uploads,
     }
 }

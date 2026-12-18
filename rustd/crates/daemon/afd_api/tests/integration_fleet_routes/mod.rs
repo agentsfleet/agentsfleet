@@ -13,6 +13,7 @@
 )]
 
 mod access;
+mod files;
 mod fixture;
 mod fleets;
 mod models;

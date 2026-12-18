@@ -118,6 +118,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_turns/src/view/error/mod.rs` | EDIT | Remove image-model error delegation from turn view error (§2) |
 | `rustd/crates/daemon/afd_turns/src/view/steer/mod.rs` | EDIT | Remove `ImageModelLookup` plumbing from steer intake view (§2) |
 | `rustd/crates/daemon/afd_turns/tests/view/integration_steer_disposition.rs` | EDIT | Verify a turn with `uploads` stays queued rather than folding into a live run (§2) |
+| `rustd/crates/daemon/afd_turns/tests/error_surface.rs` | EDIT | Bump distinct error codes and caller-facing sentences from 5 to 6 for `InvalidUpload` (§2) |
 | `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_inputs.sql` | EDIT | Replace `request_json ? 'images'` / `has_images` with `'uploads'` / `has_uploads` (§2) |
 | `rustd/crates/daemon/afd_fleet/src/durable_task/sql/pending_inputs.sql` | EDIT | Replace `a.request_json::jsonb ? 'images'` with `'uploads'` (§2) |
 | `rustd/crates/daemon/afd_fleet/src/run/bracket.rs` | EDIT | Decode stored `{"message","uploads"}` turn payloads including empty messages without triggering unreadable steer errors (§2) |
@@ -157,6 +158,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_api/tests/fleet_messages_steer.rs` | EDIT | Replace `MESSAGE_IMAGE_INVALID` & frame-size image tests with inline `images` unknown-field refusal & empty-message-no-files test (§2) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/fleets.rs` | EDIT | Remove text-only chat image refusal test; keep text-only fleet route tests (§2) |
 | `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/fixture.rs` | EDIT | Wire test upload storage into `integration_fleet_routes` fixture (§2) |
+| `rustd/crates/daemon/afd_api/tests/integration_fleet_routes/seed.rs` | EDIT | Add live-run seed helper for non-folding upload tests (§2) |
 | `rustd/crates/daemon/afd_api/tests/router.rs` | EDIT | Add Dimension 2.13 unit test asserting dashboard-only CORS on `POST .../fleets` and `GET .../fleets` (§2) |
 | `public/openapi.json` | EDIT | Regenerate OpenAPI document (multipart create/messages, `TurnDetail.uploads`, `UZ-AGT-028`, remove `UZ-AGT-026`/`027` & `MessageImage`) (§2) |
 | `rustd/crates/daemon/afd_fleet/src/run/turn_checkpoint/store.rs` | EDIT | Expose optional checkpoint object store reference to run delivery for upload link signing (§3) |
@@ -301,19 +303,19 @@ Type is proven via `infer` `=0.22.0` (always winning over declared type); unreco
 
 Turn admission checks in its own transaction that every named upload is stored and belongs to the fleet; stored `request_json` holds `{"message": <text>, "uploads": [<id>, …]}` (never bytes), and `bracket.rs` reads `uploads` + empty `message` cleanly. `TurnDetail` lists `uploads` (`{id, name, media_type, size_bytes}`). Turns with files never fold: the three statements testing `request_json ? 'images'` (`assign_inputs.sql`, `pending_inputs.sql`, `run_facts.sql`) test `'uploads'`. Picture-model checks and `UZ-AGT-026`/`UZ-AGT-027` are deleted; missing bucket returns `503 UZ-AGT-028`. Text-only fleet creation stays 1 transaction; file creation runs 3 steps (fleet+thread+receipt → files → first turn), so a request interrupted between steps leaves a fleet with no turn and its retry with the same `operation_id` finishes it.
 
-- **Dimension 2.1** — files alone are a message → Test `a_message_of_one_file_and_no_text_is_admitted` (integration): empty text + 1 `file` → `202`, turns read lists upload. False pass rejected: file dropped.
-- **Dimension 2.2** — nothing is not a message → Test `a_message_with_neither_text_nor_a_file_is_refused` (integration): empty JSON text → `400 UZ-REQ-001`, no turn. False pass rejected: empty turn admitted.
-- **Dimension 2.3** — oversize file refused → Test `a_file_over_the_ceiling_is_refused_413_and_admits_no_turn` (integration): 20 MiB + 1 B → `413 UZ-REQ-002`, no turn, no row. False pass rejected: truncated at 20 MiB.
-- **Dimension 2.4** — no bucket refuses files only → Test `files_without_storage_answer_503_and_text_still_works` (integration): file → `503 UZ-AGT-028`; text → `202`. False pass rejected: text refused too.
-- **Dimension 2.5** — repeat stores nothing twice → Test `a_hundred_repeats_of_one_send_admit_one_turn` (integration): 100 barrier callers → 1 turn, 1 row, `replayed: true` for rest. False pass rejected: sequential sends.
-- **Dimension 2.6** — file alone starts a fleet → Test `a_first_message_of_a_file_alone_starts_a_fleet` (integration): empty text + 1 PNG → `201`, fleet + turn naming upload. False pass rejected: fleet with no turn.
-- **Dimension 2.7** — cut creation finished by retry → Test `a_creation_cut_after_its_files_is_finished_by_its_retry` (integration): fail after files, repeat → same fleet, 1 turn, no duplicate upload. False pass rejected: second fleet.
-- **Dimension 2.8** — inline pictures gone → Test `a_request_with_inline_images_is_refused_as_unknown` (unit): JSON holding `images` → `400 UZ-REQ-001`. False pass rejected: field ignored.
-- **Dimension 2.9** — malformed multipart refused → Test `a_multipart_body_without_a_leading_request_part_is_refused` (integration): `file` first, or multipart `request` lacking UUIDv7 `operation_id` → `400 UZ-REQ-001`, nothing stored. False pass rejected: file stored first.
-- **Dimension 2.10** — wrong workspace refused early → Test `a_file_sent_to_another_workspaces_fleet_is_refused_before_it_is_read` (integration): foreign token → `404`, no row. False pass rejected: refused after row write.
-- **Dimension 2.11** — turn with files waits its turn → Test `a_turn_with_files_is_not_folded_into_a_running_turn` (integration): file sent during run → own turn, `disposition: "queued"`, absent from durable-task pending inputs. False pass rejected: folded.
-- **Dimension 2.12** — one file held at a time → Test `each_file_is_stored_before_the_next_is_read` (unit): 2 parts with first write paused → 0 bytes read from part 2. False pass rejected: both buffered.
-- **Dimension 2.13** — only dashboard origin may create → Test `the_create_route_answers_cors_for_the_dashboard_origin_alone` (unit, `afd_api/tests/router.rs`): create & fleet-list preflight from dashboard origin → allowed; foreign origin → no allow header. False pass rejected: wildcard origin.
+- **Dimension 2.1** *(DONE)* — files alone are a message → Test `a_message_of_one_file_and_no_text_is_admitted` (integration): empty text + 1 `file` → `202`, turns read lists upload. False pass rejected: file dropped.
+- **Dimension 2.2** *(DONE)* — nothing is not a message → Test `a_message_with_neither_text_nor_a_file_is_refused` (integration): empty JSON text → `400 UZ-REQ-001`, no turn. False pass rejected: empty turn admitted.
+- **Dimension 2.3** *(DONE)* — oversize file refused → Test `a_file_over_the_ceiling_is_refused_413_and_admits_no_turn` (integration): 20 MiB + 1 B → `413 UZ-REQ-002`, no turn, no row. False pass rejected: truncated at 20 MiB.
+- **Dimension 2.4** *(DONE)* — no bucket refuses files only → Test `files_without_storage_answer_503_and_text_still_works` (integration): file → `503 UZ-AGT-028`; text → `202`. False pass rejected: text refused too.
+- **Dimension 2.5** *(DONE)* — repeat stores nothing twice → Test `a_hundred_repeats_of_one_send_admit_one_turn` (integration): 100 barrier callers → 1 turn, 1 row, `replayed: true` for rest. False pass rejected: sequential sends.
+- **Dimension 2.6** *(DONE)* — file alone starts a fleet → Test `a_first_message_of_a_file_alone_starts_a_fleet` (integration): empty text + 1 PNG → `201`, fleet + turn naming upload. False pass rejected: fleet with no turn.
+- **Dimension 2.7** *(DONE)* — cut creation finished by retry → Test `a_creation_cut_after_its_files_is_finished_by_its_retry` (integration): fail after files, repeat → same fleet, 1 turn, no duplicate upload. False pass rejected: second fleet.
+- **Dimension 2.8** *(DONE)* — inline pictures gone → Test `a_request_with_inline_images_is_refused_as_unknown` (unit): JSON holding `images` → `400 UZ-REQ-001`. False pass rejected: field ignored.
+- **Dimension 2.9** *(DONE)* — malformed multipart refused → Test `a_multipart_body_without_a_leading_request_part_is_refused` (integration): `file` first, or multipart `request` lacking UUIDv7 `operation_id` → `400 UZ-REQ-001`, nothing stored. False pass rejected: file stored first.
+- **Dimension 2.10** *(DONE)* — wrong workspace refused early → Test `a_file_sent_to_another_workspaces_fleet_is_refused_before_it_is_read` (integration): foreign token → `404`, no row. False pass rejected: refused after row write.
+- **Dimension 2.11** *(DONE)* — turn with files waits its turn → Test `a_turn_with_files_is_not_folded_into_a_running_turn` (integration): file sent during run → own turn, `disposition: "queued"`, absent from durable-task pending inputs. False pass rejected: folded.
+- **Dimension 2.12** *(DONE)* — one file held at a time → Test `each_file_is_stored_before_the_next_is_read` (unit): 2 parts with first write paused → 0 bytes read from part 2. False pass rejected: both buffered.
+- **Dimension 2.13** *(DONE)* — only dashboard origin may create → Test `the_create_route_answers_cors_for_the_dashboard_origin_alone` (unit, `afd_api/tests/router.rs`): create & fleet-list preflight from dashboard origin → allowed; foreign origin → no allow header. False pass rejected: wildcard origin.
 
 ### §3 — The runner fetches, places, and sends
 

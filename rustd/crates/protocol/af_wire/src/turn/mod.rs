@@ -86,6 +86,38 @@ pub use self::message::{MESSAGE, message_of};
 mod image;
 pub use self::image::{MessageImage, has_images, images_of};
 
+/// One uploaded file attached to a turn, as returned by turn and thread reads.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TurnUpload {
+    /// Minted upload identifier.
+    pub id: String,
+    /// Original file name as sent by the caller, or `null` when unnamed.
+    pub name: Option<String>,
+    /// Server-verified media type (RFC 9110).
+    pub media_type: String,
+    /// Exact byte length of the stored file.
+    pub size_bytes: u64,
+}
+
+/// Upload identifiers referenced by a stored chat request in the turn ledger.
+#[must_use]
+pub fn uploads_of(request_json: &str) -> Vec<String> {
+    #[derive(Deserialize)]
+    struct StoredUploads {
+        #[serde(default)]
+        uploads: Vec<String>,
+    }
+    serde_json::from_str::<StoredUploads>(request_json).map_or_default(|req| req.uploads)
+}
+
+/// Whether a stored chat request carries upload identifiers.
+#[must_use]
+pub fn has_uploads(request_json: &str) -> bool {
+    !uploads_of(request_json).is_empty()
+}
+
 pub use self::entry::Entry;
 
 pub use self::steer::{
@@ -203,20 +235,8 @@ pub struct TurnsResponse<'a> {
 }
 
 /// One turn as the expanded view renders it — bodies included.
-//
-// The sibling of [`TurnSummary`], and the two are separate types because the
-// list and the detail read different columns: a page of up to two hundred rows
-// pays for every column it selects, and the trigger payload and the agent's
-// full answer are wanted one row at a time.
-//
-// Field order is load-bearing here for the same reason it is on
-// [`TurnSummary`], and the two bodies sit in the MIDDLE of the field set
-// rather than at the end — which is why this cannot be [`TurnSummary`] plus
-// two fields.
-//
-// `request_json` is the stored payload serialized to TEXT and carried as a
-// JSON string, not as an embedded object. The store holds it as text, and a
-// client parsing the string a second time is the shape already in production.
+// Separate from [`TurnSummary`] because list reads skip bodies; field order is
+// pinned by the wire shape suite, and `request_json` stays a JSON string.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -288,21 +308,12 @@ pub struct TurnDetail<'a> {
     /// Title of the durable task this turn ran for, absent on ordinary chat turns.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub durable_task_title: Option<Cow<'a, str>>,
+    /// Files uploaded with this turn, in part order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uploads: Vec<TurnUpload>,
 }
 
-/// A page of one fleet's chat thread, bodies included.
-//
-// The sibling of [`TurnsResponse`], and it carries [`TurnDetail`] where
-// that carries [`TurnSummary`]: the chat view needs the newest turns WITH
-// their payload and answer, and used to fan out one detail request per turn
-// to get them.
-//
-// # `total` is always null, and is on the wire anyway
-//
-// The thread verb has only ever written `null` here — the count would cost a
-// second statement per page for a number the view does not render. Dropping
-// the key would be a byte mismatch for a client already parsing it, so it
-// stays, typed as the count it would hold.
+/// A page of one fleet's chat thread, bodies included (`total` stays `null`).
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

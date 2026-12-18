@@ -6,9 +6,13 @@ use af_core::id::Uuid7;
 use af_core::money::NANOS_PER_USD;
 use afd_api_tenant::services::TenantPlane as _;
 use afd_auth::Scope;
-use afd_db::test_util::ModelSeed;
+use afd_db::test_util::{ModelSeed, RunnerPolicy, RunnerSeed};
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_vault::{SecretBody, SecretName};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::sync::Mutex;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 /// The fixture model's prices: a dollar per million input tokens, a tenth of
 /// that cached, two dollars per million output tokens.
@@ -170,4 +174,174 @@ async fn extra_model(
     .execute(&mut *connection)
     .await
     .expect("register owner's extra model");
+}
+
+/// Seeds an active runner + active run on `fleet`/`head_turn` so new messages
+/// see a live run in progress.
+pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) {
+    let (runner, run_id) = (mint(), mint());
+    let mut conn = f.db.acquire().await.expect("conn");
+    RunnerSeed::new(
+        &runner,
+        afd_state::sql::RUNNER_STATUS_ACTIVE,
+        RunnerPolicy {
+            sandbox_tier: "firecracker",
+            network_policy: "deny_all_egress",
+        },
+    )
+    .insert(&mut *conn)
+    .await
+    .expect("runner");
+    sqlx::query(
+        "UPDATE loops.active_turns SET opened_at = now(), status = 'received' WHERE id = $1",
+    )
+    .bind(head_turn)
+    .execute(&mut *conn)
+    .await
+    .expect("open turn");
+    sqlx::query(
+        "INSERT INTO loops.runs \
+           (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+            posture, provider, model, last_metered_at, fencing_token, run_expires_at, status, created_at, updated_at) \
+         VALUES ($1, $3, $2, $3, $4, $5, $6, now(), 'platform', 'test', 'test', now(), 1, now() + interval '1 hour', 'active', now(), now())",
+    )
+    .bind(&run_id)
+    .bind(&runner)
+    .bind(fleet)
+    .bind(&f.workspace)
+    .bind(&f.tenant)
+    .bind(head_turn)
+    .execute(&mut *conn)
+    .await
+    .expect("run");
+    sqlx::query(
+        "UPDATE loops.threads SET last_runner_id = $2, active_run_id = $3, status = 'running', \
+         fencing_token = 1, run_expires_at = now() + interval '1 hour', ready_at = NULL WHERE id = $1",
+    )
+    .bind(fleet)
+    .bind(&runner)
+    .bind(&run_id)
+    .execute(&mut *conn)
+    .await
+    .expect("thread");
+}
+
+pub(super) const BOUNDARY: &str = "AfTestBoundary77";
+
+pub(super) type MultipartPart<'a> = (&'a str, Option<&'a str>, Option<&'a str>, &'a [u8]);
+
+pub(super) fn build_multipart(parts: &[MultipartPart<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, filename, content_type, data) in parts {
+        out.extend_from_slice(format!("--{BOUNDARY}\r\n").as_bytes());
+        let disp = filename.map_or_else(
+            || format!("Content-Disposition: form-data; name=\"{name}\"\r\n"),
+            |f| format!("Content-Disposition: form-data; name=\"{name}\"; filename=\"{f}\"\r\n"),
+        );
+        out.extend_from_slice(disp.as_bytes());
+        if let Some(ct) = content_type {
+            out.extend_from_slice(format!("Content-Type: {ct}\r\n").as_bytes());
+        }
+        out.extend_from_slice(b"\r\n");
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+    out
+}
+
+pub(super) async fn serve_bucket_conn<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    stream: &mut S,
+    objects: &Mutex<BTreeMap<String, Vec<u8>>>,
+) {
+    let (mut raw, mut buf) = (Vec::new(), [0_u8; 4096]);
+    let end = loop {
+        let Ok(n) = stream.read(&mut buf).await else {
+            return;
+        };
+        if n == 0 {
+            return;
+        }
+        raw.extend_from_slice(&buf[..n]);
+        if let Some(pos) = raw.windows(4).position(|w| w == b"\r\n\r\n") {
+            break pos + 4;
+        }
+    };
+    let head = String::from_utf8_lossy(&raw[..end]).to_string();
+    let mut lines = head.lines();
+    let mut first = lines.next().unwrap_or_default().split_whitespace();
+    let method = first.next().unwrap_or_default().to_owned();
+    let path = first
+        .next()
+        .unwrap_or_default()
+        .split('?')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let (mut len, mut create_only, mut has_checksum) = (0_usize, false, false);
+    for (k, v) in lines.filter_map(|l| l.split_once(':')) {
+        if k.eq_ignore_ascii_case("content-length") {
+            len = v.trim().parse().unwrap_or(0);
+        } else if k.eq_ignore_ascii_case("if-none-match") && v.trim() == "*" {
+            create_only = true;
+        } else if k.eq_ignore_ascii_case("x-amz-checksum-sha256") {
+            has_checksum = true;
+        }
+    }
+    while raw.len() < end + len {
+        let Ok(n) = stream.read(&mut buf).await else {
+            break;
+        };
+        if n == 0 {
+            break;
+        }
+        raw.extend_from_slice(&buf[..n]);
+    }
+    let body = raw.get(end..end + len).unwrap_or_default().to_vec();
+    let (status, out): (u16, Vec<u8>) = match method.as_str() {
+        "PUT" if has_checksum => (400, Vec::new()),
+        "PUT" => {
+            let mut map = objects.lock().expect("map");
+            if create_only && map.contains_key(&path) {
+                (412, Vec::new())
+            } else {
+                map.insert(path, body);
+                (200, Vec::new())
+            }
+        }
+        "GET" => objects
+            .lock()
+            .expect("map")
+            .get(&path)
+            .cloned()
+            .map_or((404, Vec::new()), |b| (200, b)),
+        "DELETE" => {
+            objects.lock().expect("map").remove(&path);
+            (204, Vec::new())
+        }
+        "POST" => {
+            let text = String::from_utf8_lossy(&body);
+            let mut map = objects.lock().expect("map");
+            let mut xml =
+                String::from("<DeleteResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">");
+            for chunk in text.split("<Key>").skip(1) {
+                if let Some((key, _)) = chunk.split_once("</Key>") {
+                    map.remove(&format!("/route-test/{key}"));
+                    let _res = write!(xml, "<Deleted><Key>{key}</Key></Deleted>");
+                }
+            }
+            xml.push_str("</DeleteResult>");
+            (200, xml.into_bytes())
+        }
+        _ => (200, Vec::new()),
+    };
+    let reply = format!(
+        "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nETag: \"e\"\r\nConnection: close\r\n\r\n",
+        out.len()
+    );
+    let _res = stream.write_all(reply.as_bytes()).await;
+    if !out.is_empty() {
+        let _res = stream.write_all(&out).await;
+    }
+    let _res = stream.shutdown().await;
 }

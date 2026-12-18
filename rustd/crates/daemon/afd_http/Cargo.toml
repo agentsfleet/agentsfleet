@@ -51,7 +51,9 @@ afd_tenant.workspace = true
 afd_vault.workspace = true
 afd_api_wire.workspace = true
 af_wire.workspace = true
-axum = { workspace = true, features = ["json", "matched-path", "query"] }
+axum = { workspace = true, features = ["json", "matched-path", "multipart", "query"] }
+# Bounds `multer`'s greedy `poll_stream` loop to one body chunk per poll.
+futures-util.workspace = true
 http.workspace = true
 garde.workspace = true
 # Instants: the request's stamp and every identifier minted from it.

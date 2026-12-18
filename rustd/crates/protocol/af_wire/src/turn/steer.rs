@@ -16,25 +16,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct SteerRequest<'a> {
-    /// What to say to the fleet: 1 to 1,048,576 characters, with no NUL
-    /// character.
+    /// What to say to the fleet: 0 to 1,048,576 characters, with no NUL
+    /// character. May be empty only when multipart files are attached.
     ///
     /// Counted on the decoded text, which is what reaches the stream. The
     /// escaped form a client sends is not what counts against the limit.
-    //
-    // The ceiling is the one every text shares (`af_validate::TEXT_MAX_CHARS`);
-    // below it, the model's context window is the limit a person meets.
-    // NUL is refused because the run casts the stored body to `jsonb`, which
-    // cannot hold `\u0000`: accepted, such a message was answered 202 and then
-    // failed at run.
     #[serde(borrow)]
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
+    #[garde(length(chars, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub message: Cow<'a, str>,
-
-    /// Images accompanying the message.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[garde(skip)]
-    pub images: Vec<super::MessageImage>,
 
     /// Your retry identifier, 1 to 2,647 bytes with no NUL character (U+0000).
     ///

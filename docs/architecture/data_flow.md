@@ -228,7 +228,8 @@ It can take a person's text, an eligible Slack mention or a task stop report.
 It skips task continuations.
 
 The run stops taking extra input at the first message that needs a separate run.
-That includes a chat message with images, a webhook, a scheduled event or an answer on a card.
+That includes a chat message carrying uploaded files (`request_json ? 'uploads'`), a webhook, a scheduled event or an answer on a card.
+When clients upload files on `POST …/fleets` or `POST …/fleets/{fleet_id}/messages`, the daemon verifies each file's media type and Secure Hash Algorithm 256-bit (SHA-256) digest, writes the raw bytes create-only over Transport Layer Security (TLS) into the private Cloudflare R2 bucket (Server-Side Encryption (SSE-S3) at rest) behind a `fleet.uploads` row, and admits the turn naming the stored upload identifiers; at run issue, the daemon issues fleet-scoped signed download links so the runner fetches, digest-checks, and places each file inside `/workspace/.agentsfleet/uploads/<upload_id>/<name>`.
 
 When the run succeeds, each extra turn the model read gets the run's answer.
 A message the run claimed but the model never read stays in the queue for a later run.

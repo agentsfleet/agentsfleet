@@ -37,10 +37,29 @@ fn the_old_create_body_is_refused_as_an_unknown_field() {
 }
 
 #[test]
+fn a_request_with_inline_images_is_refused_as_unknown() {
+    let create_body = format!(
+        r#"{{"message": "m", "operation_id": "{OPERATION}", "images": [{{"media_type":"image/png","data":"AA=="}}]}}"#
+    );
+    assert!(create(&create_body).is_err(), "create must refuse images");
+    let steer_body = r#"{"message":"m","images":[{"media_type":"image/png","data":"AA=="}]}"#;
+    assert!(
+        serde_json::from_str::<af_wire::turn::SteerRequest<'_>>(steer_body).is_err(),
+        "steer must refuse images"
+    );
+    let empty_text = create(&format!(
+        r#"{{"message": "", "operation_id": "{OPERATION}"}}"#
+    ))
+    .expect("empty text parses for file-carrying create");
+    empty_text
+        .validate()
+        .expect("empty text passes wire validation");
+}
+
+#[test]
 fn a_create_outside_its_bounds_is_refused() {
     let past = "m".repeat(af_validate::TEXT_MAX_CHARS + 1);
     for body in [
-        format!(r#"{{"message": "", "operation_id": "{OPERATION}"}}"#),
         format!(r#"{{"message": "a\u0000b", "operation_id": "{OPERATION}"}}"#),
         format!(r#"{{"message": "{past}", "operation_id": "{OPERATION}"}}"#),
         r#"{"message": "m", "operation_id": "not-a-uuid"}"#.to_owned(),

@@ -1,106 +1,52 @@
-//! A fleet's message thread over HTTP: say something.
+//! A fleet's message thread over HTTP: say something (JSON or `multipart/form-data`).
 //!
-//! The write half of `message.rs`, split at the length cap, and the only place
-//! in this daemon where a person puts work onto a fleet's stream.
-//!
-//! # One ledger statement decides the answer
-//!
-//! The handler reads no fleet and no status of its own. `afd_turns::view::Steer`
-//! hands the message to the turn ledger, whose single statement decides
-//! ownership, a repeat of the caller's operation id, the fleet's status and
-//! the deployment ceiling together. A fleet this workspace does not hold is a
-//! 404 before any operation id is read, and a fleet that takes no work is a
-//! 409 naming its status.
-//!
-//! # A repeat is answered even by a fleet that was archived
-//!
-//! A caller that names its operation and never saw the 202 sends again. If the
-//! first send was admitted, the answer is that send's event, even when the
-//! fleet was archived since, because the message is already on its
-//! way to run. The statement reads the key before it checks the status, and its
-//! own insert answers a repeat, so no lookup runs ahead of it
-//! (`afd_turns::view::steer`).
-//!
-//! # The 202 says where the message went
-//!
-//! `disposition` is `started`, `folded` or `queued`, and a fold names the run
-//! it joined. The dispositions counter records a message once, on the call
-//! that admitted it: a repeat is the same message answered again.
+//! Accepts plain text JSON or a `multipart/form-data` request carrying a leading
+//! `request` part (requiring a `UUIDv7` `operation_id`) followed by `file` parts up
+//! to 20 MiB each, stored sequentially before the turn is admitted.
 
-use af_observability::metrics::label::fleet::SteerPlaced;
-use af_observability::verb_span::{SteerStage, VerbClock};
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use af_core::error_code;
+use af_core::{error_code, id::Uuid7};
+use af_observability::metrics::label::fleet::SteerPlaced;
+use af_observability::verb_span::{SteerStage, VerbClock};
 use af_validate::{Sentences, TEXT_TOO_LONG, nul_free};
-use af_wire::turn::SteerDisposition;
-use af_wire::turn::{SteerAccepted, SteerRequest, TurnKind};
+use af_wire::turn::{SteerAccepted, SteerDisposition, SteerRequest, TurnKind};
 use afd_api_wire::tail::{FrameText, TailFrame};
+use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
+use afd_http::handler::{Refusal, fleet_refusal, multipart};
+use afd_state::FleetStatus;
 use afd_turns::view::Steered;
 use afd_turns::view::disposition::Placed;
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Request, State};
 use axum::response::{IntoResponse as _, Response};
 use garde::Validate as _;
 use http::StatusCode;
 
-use afd_state::FleetStatus;
-
 use crate::auth::{PersonIdentity, WorkspaceContext};
-use crate::handler::Refusal;
-use crate::services::{FleetSteering, TenantPlane};
+use crate::services::{FleetSteering, TenantPlane, WorkspaceFleets as _};
 
 use super::detail::{FleetPath, parse_fleet_id};
 
-/// The scoped event a failed steer is logged under.
 const EVENT_STEER: &str = "fleet_steer_failed";
-
-/// The state a reused operation id's 409 names: the id already became a
-/// message.
+const EVENT_UPLOAD_STEER: &str = "fleet_steer_upload_failed";
 const STATE_ADMITTED: &str = "admitted";
-
-/// The refusal a steer with no body earns.
 const DETAIL_BODY_REQUIRED: &str = "request body required";
-
-/// The refusal a body this daemon cannot read earns.
 const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
-
-/// The refusal an empty message earns.
 const DETAIL_MESSAGE_EMPTY: &str = "message must not be empty";
-
-/// The refusal a message holding NUL earns.
 const DETAIL_MESSAGE_NUL: &str = "message must not contain a NUL character";
-
-/// The refusal an unusable client operation identity earns.
-///
-/// One sentence names every rule the field can break (both ends of the bound
-/// and a NUL inside it), so a caller told only the one it did not break never
-/// goes looking at the wrong limit. It also says omitting the field is valid,
-/// since the field is optional.
+const DETAIL_MULTIPART_OP_ID: &str = "Multipart messages require a UUIDv7 operation_id";
 const DETAIL_OPERATION_ID_INVALID: &str = "operation_id, when sent, must be 1 to 2647 bytes with no NUL character; omit it to send without retry protection";
+const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
+const DETAIL_NOT_ACTIVE: &str = "Fleet is not active";
+const STATUS_ACCEPTED: &str = "accepted";
 
-/// A refused steer's sentence by the field its report names.
-///
-/// The operation id comes FIRST: a caller that sent a bad one and was told its
-/// message was empty would go looking at the wrong field. Every message
-/// refusal reports the same path, so the table answers the text ceiling's own
-/// sentence, and the handler tells an empty message and one holding NUL apart
-/// by looking at it.
 const SENTENCES: Sentences = Sentences::new(
     &[("operation_id", DETAIL_OPERATION_ID_INVALID)],
     TEXT_TOO_LONG,
 );
-
-/// The refusal a fleet this workspace does not hold earns.
-const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
-
-/// The refusal a fleet that will not take work earns.
-const DETAIL_NOT_ACTIVE: &str = "Fleet is not active";
-
-/// The word a steer's reply carries in `status`.
-const STATUS_ACCEPTED: &str = "accepted";
 
 /// `POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages`.
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -110,24 +56,23 @@ const STATUS_ACCEPTED: &str = "accepted";
     operation_id = "post_fleet_message",
     summary = "Post a chat message to a fleet",
     description = concat!(
-        "Sends a message and returns its event identifier. Reuse `operation_id` with the ",
-        "same message and sender to retry without another run or charge. This remains safe ",
-        "after stopping or pausing the fleet.\n\n",
-        "Reusing it with different text or sender returns 409 `UZ-AGT-016`. Each person is ",
-        "one sender; workspace API keys share one sender. Without `operation_id`, every ",
-        "request creates a new message. An image message keeps its own turn when a run is active. ",
-        "Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
+        "Sends a message from JSON or `multipart/form-data` and returns its event identifier. ",
+        "Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) ",
+        "followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. ",
+        "Reuse `operation_id` with the same message, files, and sender to retry without another run ",
+        "or charge. Reusing it with different text, files, or sender returns 409 `UZ-AGT-016`. ",
+        "A turn carrying files keeps its own turn when a run is active. ",
+        "Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
     ),
     request_body = SteerRequest<'_>,
-    params(
-        afd_http::openapi::path::Fleet,
-    ),
+    params(afd_http::openapi::path::Fleet),
     responses(
         (status = 202, description = afd_http::openapi::ACCEPTED, body = SteerAccepted<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
+        (status = 503, description = "Upload storage unavailable (`UZ-AGT-028`) or datastore unavailable"),
         afd_http::openapi::GuardedFailures,
     ),
 ))]
@@ -136,28 +81,31 @@ pub(crate) async fn steer<D: TenantPlane>(
     WorkspaceContext(owned): WorkspaceContext,
     person: PersonIdentity,
     Path(FleetPath { fleet_id }): Path<FleetPath>,
-    body: Bytes,
+    request: Request,
 ) -> Result<Response, Refusal> {
-    // After the extractors: authentication is the edge's `auth` timing.
     let mut clock = VerbClock::<SteerStage>::start();
     let fleet = parse_fleet_id(&fleet_id)?;
     clock.agent(fleet.as_str());
-    let steer = read_steer(&body)?;
-    super::image_input::validate(&steer.message, &steer.images).await?;
+    let (message, operation_id, upload_ids) = if multipart::is_multipart(request.headers()) {
+        read_multipart_message(services.as_ref(), &owned.workspace, &fleet, request).await?
+    } else {
+        let body =
+            multipart::read_bounded_body(request.into_body(), af_wire::protocol::MESSAGE_BYTES_MAX)
+                .await?;
+        let parsed = read_steer(&body)?;
+        (
+            parsed.message.into_owned(),
+            parsed.operation_id.map(Cow::into_owned),
+            Vec::new(),
+        )
+    };
     let actor = actor_for(person.person());
-    let mut steer = steer;
-    let operation_id = steer.operation_id.take();
-    let request_json = stored_payload(&steer)?;
-    let (fleet, workspace) = (&fleet, &owned.workspace);
+    let request_json = stored_payload(&message, &upload_ids)?;
     let steering = services.steering();
-    // One ledger statement decides ownership, a repeat, the fleet's status and
-    // the ceiling: a foreign fleet is a 404 before any operation id is read, and
-    // a retry of a message admitted before the fleet was archived is still answered
-    // with its event.
     let appended = steering
         .append(
-            fleet,
-            workspace,
+            &fleet,
+            &owned.workspace,
             &actor,
             &request_json,
             operation_id.as_deref(),
@@ -166,19 +114,96 @@ pub(crate) async fn steer<D: TenantPlane>(
     clock.mark(SteerStage::Admit);
     let steered = appended.map_err(refuse_steer)?;
     clock.identify(&steered.turn_id, fleet.as_str());
-    announce_admitted(steering, fleet.as_str(), &steered, &actor, &steer.message).await;
+    announce_admitted(steering, fleet.as_str(), &steered, &actor, &message).await;
     clock.mark(SteerStage::Announce);
     let replayed = steered.replayed();
     Ok(accepted(steered.turn_id, replayed, steered.placed))
 }
 
-/// Tells every screen on the fleet the message was accepted, before the 202.
-///
-/// Once per message: a repeat carries no intake instant, because its first
-/// send announced it. Best-effort, like every tail frame — a queue that will
-/// not take it is logged by the publisher and the steer is still accepted.
-/// The frame carries the message kept to the tail batch; the turn holds it
-/// whole.
+async fn read_multipart_message<D: TenantPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    request: Request,
+) -> Result<(String, Option<String>, Vec<Uuid7>), Refusal> {
+    // Scope-check fleet ownership BEFORE reading a single byte of the multipart body.
+    let found = services
+        .fleets()
+        .ingress_status(workspace, fleet)
+        .await
+        .map_err(fleet_refusal)?;
+    if found.is_none() {
+        return Err(Refusal::coded(
+            error_code::AGENTSFLEET_NOT_FOUND,
+            DETAIL_FLEET_NOT_FOUND,
+        ));
+    }
+    let ((message, operation), mut form) =
+        multipart::open_multipart(request, read_multipart_request).await?;
+    let mut upload_ids = Vec::new();
+    let mut index = 0_usize;
+    while let Some(part) =
+        multipart::next_file_part(&mut form, || ensure_storage_ready(services.uploads())).await?
+    {
+        let id = store_steer_part(
+            services.uploads(),
+            workspace,
+            fleet,
+            &operation,
+            index,
+            part,
+        )
+        .await?;
+        upload_ids.push(id);
+        index += 1;
+    }
+    if message.is_empty() && upload_ids.is_empty() {
+        return Err(Refusal::malformed(DETAIL_MESSAGE_EMPTY));
+    }
+    Ok((message, Some(operation.to_string()), upload_ids))
+}
+
+fn ensure_storage_ready(uploads: &Uploads) -> Result<(), Refusal> {
+    if uploads.is_configured() {
+        Ok(())
+    } else {
+        Err(Refusal::coded(
+            error_code::UPLOAD_STORAGE_UNAVAILABLE,
+            af_core::problem::Problem::of(error_code::UPLOAD_STORAGE_UNAVAILABLE).title(),
+        ))
+    }
+}
+
+async fn store_steer_part(
+    uploads: &Uploads,
+    workspace_id: &Uuid7,
+    fleet_id: &Uuid7,
+    operation_id: &Uuid7,
+    part_index: usize,
+    part: multipart::UploadedPart,
+) -> Result<Uuid7, Refusal> {
+    uploads
+        .store_part(StoreUploadInput {
+            workspace_id: workspace_id.clone(),
+            fleet_id: fleet_id.clone(),
+            operation_id: operation_id.clone(),
+            part_index,
+            conflict_kind: UploadConflictKind::Message,
+            name: part.name,
+            declared_media_type: part.declared_media_type,
+            bytes: part.bytes,
+        })
+        .await
+        .map(|stored| stored.id)
+        .map_err(|error| {
+            if error.code() == error_code::AGENTSFLEET_OPERATION_CONFLICT {
+                Refusal::conflict_at(EVENT_UPLOAD_STEER, STATE_ADMITTED)(error)
+            } else {
+                Refusal::at(EVENT_UPLOAD_STEER)(error)
+            }
+        })
+}
+
 async fn announce_admitted(
     steering: &impl FleetSteering,
     fleet: &str,
@@ -201,17 +226,15 @@ async fn announce_admitted(
     steering.announce(fleet, &frame).await;
 }
 
-/// The body the ledger stores for a message.
-///
-/// It deliberately carries NO operation id. That is a transport fact — how the
-/// CALLER names its retry — and not something the fleet reads, so putting it in
-/// the body would hand every run a field it has no use for and change the bytes
-/// a replay re-appends. The ledger holds it where it belongs, as `producer_key`.
-fn stored_payload(steer: &SteerRequest<'_>) -> Result<String, Refusal> {
-    serde_json::to_string(steer).map_err(|_unencodable| Refusal::malformed(DETAIL_MALFORMED_JSON))
+fn stored_payload(message: &str, uploads: &[Uuid7]) -> Result<String, Refusal> {
+    let value = if uploads.is_empty() {
+        serde_json::json!({ "message": message })
+    } else {
+        serde_json::json!({ "message": message, "uploads": uploads })
+    };
+    serde_json::to_string(&value).map_err(|_unencodable| Refusal::malformed(DETAIL_MALFORMED_JSON))
 }
 
-/// The 409 a new message meets on a fleet that will not take work.
 fn not_runnable(status: FleetStatus) -> Refusal {
     Refusal::conflict(
         error_code::AGENTSFLEET_NOT_ACTIVE,
@@ -220,9 +243,6 @@ fn not_runnable(status: FleetStatus) -> Refusal {
     )
 }
 
-/// The placement to count for an answer, or none for a repeat. A repeat is the
-/// same message answered again and its placement is read afresh from the
-/// ledger, so counting it would make one message several.
 const fn counted(replayed: bool, disposition: SteerDisposition) -> Option<SteerPlaced> {
     if replayed {
         return None;
@@ -234,8 +254,6 @@ const fn counted(replayed: bool, disposition: SteerDisposition) -> Option<SteerP
     })
 }
 
-/// The 202 a steer answers with, for a new message or a repeat alike: which of
-/// the two it is, and where the message went.
 fn accepted(turn_id: String, replayed: bool, placed: Placed) -> Response {
     if let Some(counted) = counted(replayed, placed.disposition) {
         af_observability::producers::fleet::fold::disposition(counted);
@@ -253,17 +271,11 @@ fn accepted(turn_id: String, replayed: bool, placed: Placed) -> Response {
         .into_response()
 }
 
-/// The refusal a failed steer earns: a fleet this workspace does not hold is a
-/// 404, a fleet that takes no work a 409 naming its status, a reused operation
-/// id a 409 naming the state the id is in; everything else renders as its plane
-/// decided.
 fn refuse_steer(error: afd_turns::view::Error) -> Refusal {
     if error.is_fleet_absent() {
         Refusal::coded(error_code::AGENTSFLEET_NOT_FOUND, DETAIL_FLEET_NOT_FOUND)
     } else if let Some(status) = error.not_runnable() {
         not_runnable(status)
-    } else if let Some(model) = error.image_model() {
-        Refusal::coded_sentence(error.code(), format!("Model {model} cannot receive images"))
     } else if error.is_operation_conflict() {
         Refusal::conflict_at(EVENT_STEER, STATE_ADMITTED)(error)
     } else {
@@ -271,19 +283,9 @@ fn refuse_steer(error: afd_turns::view::Error) -> Refusal {
     }
 }
 
-/// The actor this credential records, decided by its CLASS.
-///
-/// Never by whether a subject is present. An `ak_` API key resolves to the
-/// capabilities of the person who minted it and carries their subject, so a
-/// presence test would record every machine-driven wake as that human — worse
-/// than recording nobody, because it lets an actor-shaped assertion certify "a
-/// person woke this fleet" while automation did.
 fn actor_for(person: &afd_auth::principal::Person) -> String {
     use afd_auth::principal::PersonCredential;
     match person.credential() {
-        // A terminal credential and a browser session both name their human:
-        // the whole point of a user-scoped credential is that a steer from a
-        // terminal is attributable to one.
         PersonCredential::SessionToken { .. } | PersonCredential::CliSession => {
             afd_turns::view::steer_actor(person.subject().as_str())
         }
@@ -291,41 +293,47 @@ fn actor_for(person: &afd_auth::principal::Person) -> String {
     }
 }
 
-/// The message a steer carries, or the refusal its body earns.
-///
-/// # An escaped message is a message, not a malformed body
-///
-/// `serde` hands back `Cow::Owned` whenever a JSON string carries an escape,
-/// so a borrow-only reader would refuse every message containing a newline, a
-/// quote or an emoji — which is most of what a person actually types into a
-/// chat box. The sibling refusal on the approval note gets away with that
-/// because an operator's note is a short justification; a steer is prose. So
-/// this hands back the `Cow` and the caller re-serializes it, which is also
-/// what makes the escaping on the way OUT the same library's problem rather
-/// than a format string's.
-fn read_steer(body: &Bytes) -> Result<SteerRequest<'_>, Refusal> {
-    if body.is_empty() {
-        return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
-    }
-    let request: SteerRequest<'_> = afd_http::handler::read_body(body)
-        .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_JSON))?;
+fn validate_steer_fields(request: &SteerRequest<'_>) -> Result<(), Refusal> {
     if let Err(report) = request.validate() {
-        // Four sentences read back off one report, because they are four
-        // different mistakes to whoever has to fix them. The NUL rule is asked
-        // of the rule itself, so the two cannot disagree.
         let picked = SENTENCES.pick(&report);
         let message = &request.message;
         return Err(if picked != TEXT_TOO_LONG {
             Refusal::malformed(picked)
-        } else if message.is_empty() {
-            Refusal::malformed(DETAIL_MESSAGE_EMPTY)
         } else if nul_free(message, &()).is_err() {
             Refusal::malformed(DETAIL_MESSAGE_NUL)
         } else {
             Refusal::input_too_long()
         });
     }
+    Ok(())
+}
+
+fn read_steer(body: &Bytes) -> Result<SteerRequest<'_>, Refusal> {
+    if body.is_empty() {
+        return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
+    }
+    let request: SteerRequest<'_> = afd_http::handler::read_body(body)
+        .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_JSON))?;
+    validate_steer_fields(&request)?;
+    if request.message.is_empty() {
+        return Err(Refusal::malformed(DETAIL_MESSAGE_EMPTY));
+    }
     Ok(request)
+}
+
+fn read_multipart_request(body: &[u8]) -> Result<(String, Uuid7), Refusal> {
+    if body.is_empty() {
+        return Err(Refusal::malformed(DETAIL_BODY_REQUIRED));
+    }
+    let request: SteerRequest<'_> = afd_http::handler::read_body(body)
+        .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_JSON))?;
+    validate_steer_fields(&request)?;
+    let operation = request
+        .operation_id
+        .as_deref()
+        .and_then(|raw| Uuid7::parse(raw).ok())
+        .ok_or_else(|| Refusal::malformed(DETAIL_MULTIPART_OP_ID))?;
+    Ok((request.message.into_owned(), operation))
 }
 
 #[cfg(test)]

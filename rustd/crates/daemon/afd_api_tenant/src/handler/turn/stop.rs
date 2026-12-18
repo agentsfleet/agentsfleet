@@ -21,7 +21,10 @@ use axum::response::{IntoResponse as _, Response};
 use crate::auth::WorkspaceContext;
 use crate::services::{TenantPlane, WorkspaceTurns as _};
 
-use super::{DETAIL_TURN_NOT_FOUND, TurnPath, bounded_path, expanded, parse_fleet};
+use super::{
+    DETAIL_TURN_NOT_FOUND, TurnPath, bounded_path, expanded_with_uploads, load_uploads_for_turns,
+    parse_fleet,
+};
 
 /// The scoped event a fleet Stop's failure is logged under.
 const EVENT_STOP: &str = "fleet_turn_stop_failed";
@@ -86,7 +89,15 @@ pub(crate) async fn fleet<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_STOP))?
         .ok_or_else(not_found)?;
-    Ok(Json(expanded(&event)).into_response())
+    let uploads = load_uploads_for_turns(
+        services.as_ref(),
+        &owned.workspace,
+        &fleet,
+        std::slice::from_ref(&event),
+        EVENT_STOP,
+    )
+    .await?;
+    Ok(Json(expanded_with_uploads(&event, &uploads)).into_response())
 }
 
 /// The one body Stop takes, or the refusal any other earns.

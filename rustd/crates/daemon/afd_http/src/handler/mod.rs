@@ -7,6 +7,7 @@ mod id_path;
 pub use self::encoding::BrokenEscape;
 pub use self::id_path::{IdPath, IdSegment};
 pub mod caller_tenant;
+pub mod multipart;
 mod refusable;
 mod refusal;
 pub mod schedule;

@@ -69,16 +69,7 @@ impl Creations {
         if let Some(name) = &request.name {
             FleetName::parse(name)?;
         }
-        let digest = if request.images.is_empty() {
-            replay::digest(&(&request.message, &request.model_ref, &request.name))?
-        } else {
-            replay::digest(&(
-                &request.message,
-                &request.model_ref,
-                &request.name,
-                &request.images,
-            ))?
-        };
+        let digest = replay::digest(&(&request.message, &request.model_ref, &request.name))?;
         let create = Create {
             access,
             request,
@@ -105,11 +96,7 @@ impl Creations {
             .clone()
             .unwrap_or_else(|| derived_name(&id));
         let key = turn_key(&id, &create.operation);
-        let payload = if create.request.images.is_empty() {
-            serde_json::json!({ "message": create.request.message })
-        } else {
-            serde_json::json!({ "message": create.request.message, "images": create.request.images })
-        }.to_string();
+        let payload = serde_json::json!({ "message": create.request.message }).to_string();
         let actor = afd_turns::view::steer_actor(create.access.subject);
         // Read before the transaction opens: the ledger's ceiling sample may
         // take a connection of its own.
@@ -141,13 +128,8 @@ impl Creations {
                 .await
                 .map(|created| Attempt::Done(Box::new(created)));
         }
-        let model = model::resolve(
-            &mut tx,
-            &person.owner,
-            create.request.model_ref.as_deref(),
-            !create.request.images.is_empty(),
-        )
-        .await?;
+        let model =
+            model::resolve(&mut tx, &person.owner, create.request.model_ref.as_deref()).await?;
         let reserved = replay::reserve(
             &mut tx,
             replay::Reservation {
@@ -236,7 +218,7 @@ impl Creations {
     }
 
     /// Rings the new fleet's wake and tells the workspace's open walls.
-    async fn announce_created(&self, workspace: &Uuid7, fleet: &Uuid7) {
+    pub(super) async fn announce_created(&self, workspace: &Uuid7, fleet: &Uuid7) {
         let streams = self.turns.streams();
         afd_bus::wake::publish(&streams, fleet.clone()).await;
         afd_turns::view::activity::fleets_changed(&streams, workspace).await;
@@ -246,7 +228,7 @@ impl Creations {
 }
 
 /// The name a fleet gets when the person names none.
-fn derived_name(id: &Uuid7) -> String {
+pub(super) fn derived_name(id: &Uuid7) -> String {
     let digits: String = id
         .as_str()
         .chars()
@@ -260,12 +242,12 @@ fn derived_name(id: &Uuid7) -> String {
 
 /// The first turn's ledger key: the fleet and the create's operation, as a
 /// steer with that operation would be keyed on that fleet.
-fn turn_key(fleet: &Uuid7, operation: &Uuid7) -> String {
+pub(super) fn turn_key(fleet: &Uuid7, operation: &Uuid7) -> String {
     format!("{fleet}:{operation}")
 }
 
 /// A fleet a receipt named, deleted after the receipt was read.
-fn gone_when_missing(error: crate::Error) -> crate::Error {
+pub(super) fn gone_when_missing(error: crate::Error) -> crate::Error {
     if matches!(error.kind(), ErrorKind::NotFound) {
         ErrorKind::Gone.into()
     } else {
@@ -274,7 +256,7 @@ fn gone_when_missing(error: crate::Error) -> crate::Error {
 }
 
 /// Writes the fleet and its thread; `false` when the workspace holds `name`.
-async fn insert(
+pub(super) async fn insert(
     connection: &mut PgConnection,
     id: &Uuid7,
     workspace: &Uuid7,

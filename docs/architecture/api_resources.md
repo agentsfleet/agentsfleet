@@ -101,10 +101,16 @@ To change it, set `[fleet.create] replay_window_hours` in the [configuration](./
 Reusing the key with a different body returns `409 UZ-FLEET-004`.
 Retrying after someone deletes the fleet returns `410 UZ-FLEET-006` while the receipt is valid.
 
-Keep each message between 1 and 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`).
+Keep each text-only message between 1 and 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`).
+When attaching files via `multipart/form-data`, `message` may be empty.
 The daemon rejects longer messages with `UZ-REQ-004`.
 
-A request body containing one text can use up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
+`POST W/fleets` and `POST F/messages` accept `application/json` or `multipart/form-data`.
+Multipart requests begin with a `request` JSON part (requiring a Universally Unique Identifier version 7 (UUIDv7) `operation_id` and bounded by `TEXT_BODY_BYTES_MAX`), followed by zero or more `file` parts up to 20 MiB each (`413 UZ-REQ-002` on overflow).
+The daemon stores each file sequentially in private object storage before reading the next; deployments without object storage reject files with `503 UZ-AGT-028` while still accepting text requests.
+Inline `images` fields and codes `UZ-AGT-026`/`UZ-AGT-027` are retired; `GET F/messages`, `GET F/turns/{turn_id}`, and `PATCH F/turns/{turn_id}` return `uploads: [{id, name, media_type, size_bytes}]` on `TurnDetail`.
+
+A JSON request body containing one text can use up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
 The runner receives the run and its text in one frame of at most 32 MiB.
 
 ### Types
@@ -132,7 +138,8 @@ A schedule has a `next_run_at` value only when its `run_state` is `scheduled`.
 
 `public/openapi.json` lists each route's request body, required permissions and errors.
 
-`POST W/fleets` writes the fleet, its thread and its first turn in one transaction.
+`POST W/fleets` writes the fleet, its thread and its first turn in one transaction for text-only requests.
+File-carrying multipart creations run in three steps (fleet + thread + receipt, sequential upload storage, then first turn admission), so retrying an interrupted creation with the same `operation_id` reuses the fleet and finishes the first turn.
 If no model is available, the daemon returns `409 UZ-FLEET-005` and saves nothing.
 [Data flow](./data_flow.md) explains how to recover after an interrupted request.
 
@@ -151,7 +158,7 @@ Deletion requires `fleet:admin` and `If-Match`.
 A person's text can join the current chat run if it belongs to the same conversation and no earlier message blocks it.
 When `POST F/messages` returns `disposition: folded`, use `folded_into_turn_id` to find the turn that will answer.
 
-A message with an image keeps its own turn.
+A message with uploaded files keeps its own turn.
 New chat messages never join a durable task's run.
 If an earlier message belongs to a task, the new message waits in the queue.
 

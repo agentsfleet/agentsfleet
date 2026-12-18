@@ -20,6 +20,8 @@ pub(crate) struct Answer {
     pub(crate) fleet_found: bool,
     /// The fleet's stored status, when found.
     pub(crate) status: Option<String>,
+    /// Whether every upload id named by `request_json->'uploads'` is stored on this fleet.
+    pub(crate) uploads_valid: bool,
     /// Whether this statement wrote the stored row.
     pub(crate) inserted: bool,
     /// The stored row: this statement's, or the one the key already held.
@@ -90,6 +92,9 @@ pub(crate) fn decide(answer: &Answer, bound: Bound) -> Result<Ledger> {
         if status != required {
             return Err(ErrorKind::NotRunnable { status }.into());
         }
+    }
+    if !answer.uploads_valid {
+        return Err(ErrorKind::InvalidUpload.into());
     }
     if !bound.ceiling_open {
         return Err(ErrorKind::OverBudget { limit: bound.limit }.into());
