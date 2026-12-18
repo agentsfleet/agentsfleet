@@ -12,7 +12,7 @@ use rig_core::message::{
 use crate::{Inputs, Kind, Media, MediaType};
 
 /// Base64 payload used in capability probes against `rig-core`'s `encodes`.
-const PROBE_BASE64: &str = "AA==";
+pub(crate) const PROBE_BASE64: &str = "AA==";
 
 /// One [`Media`] encoded into its `rig-core` canonical payload.
 pub(crate) enum Encoded {

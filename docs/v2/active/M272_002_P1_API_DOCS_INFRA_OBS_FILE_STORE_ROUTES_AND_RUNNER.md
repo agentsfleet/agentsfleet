@@ -58,6 +58,8 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `docs/v2/active/M272_002_P1_API_DOCS_INFRA_OBS_FILE_STORE_ROUTES_AND_RUNNER.md` | CREATE | The open spec, removed when the work is closed into Notion |
 | `rustd/Cargo.toml` | EDIT | Pin `infer = "=0.22.0"` in `[workspace.dependencies]` and align workspace `axum` multipart feature (§1, §2) |
 | `rustd/Cargo.lock` | EDIT | Lock `infer` `0.22.0` and `multer` for `axum` multipart (§1, §2) |
+| `rustd/.config/nextest.toml` | EDIT | Serialize `integration_run_issue_uploads::` tests holding shared `PlatformDefault` row (§3) |
+| `rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/purge_claim.sql` | EDIT | Keep `updated_at` CAS token strictly monotonic across concurrent claimers (§1) |
 | `rustd/crates/protocol/af_guest_wire/src/lib.rs` | EDIT | Export shared uploads module and `.agentsfleet/uploads` directory constant (§1, §3) |
 | `rustd/crates/protocol/af_guest_wire/src/uploads.rs` | CREATE | Derive single-segment sandbox names (up to 255 bytes, the Linux name limit) and escape control characters in model lines (Dimension 1.5) (§1, §3) |
 | `rustd/crates/protocol/af_guest_wire/src/uploads_tests.rs` | CREATE | Unit tests for hostile, multi-byte, empty, and long file names and control-character escaping (§1, §3) |

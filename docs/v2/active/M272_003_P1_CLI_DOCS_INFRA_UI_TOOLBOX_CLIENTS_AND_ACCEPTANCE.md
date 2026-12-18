@@ -55,6 +55,9 @@ SPEC AUTHORING RULES (the one comment that survives):
 |------|--------|-----|
 | `docs/v2/pending/M272_003_P1_CLI_DOCS_INFRA_UI_TOOLBOX_CLIENTS_AND_ACCEPTANCE.md` | CREATE | This spec, moved to `active/` when the build opens |
 | `docs/v2/active/M272_003_P1_CLI_DOCS_INFRA_UI_TOOLBOX_CLIENTS_AND_ACCEPTANCE.md` | CREATE | The open spec, removed when the work is closed into Notion |
+| `rustd/guffbolt-ai/src/wire/media.rs` | EDIT | Share `PROBE_BASE64` with wire budget estimator (§3) |
+| `rustd/guffbolt-ai/src/wire/budget.rs` | EDIT | Replace inline binary base64 payloads with `PROBE_BASE64` before estimating UTF-8 token budget so multi-megabyte uploads do not trigger false compaction loops (§3) |
+| `rustd/guffbolt-ai/src/wire/route/tests/counting.rs` | EDIT | Prove multi-megabyte base64 media does not inflate wire input token estimates across all five APIs (§3) |
 | `ui/packages/app/app/live/v1/workspaces/[workspaceId]/fleets/[fleetId]/uploads/route.ts` | DELETE | Remove preview-upload acknowledgement stub (§1) |
 | `ui/packages/app/lib/api/upload-preview.ts` | DELETE | Remove `UPLOAD_PREVIEW_LABEL`/`UPLOAD_PREVIEW_REPLY`/`uploadPreviewUrl` (§1) |
 | `ui/packages/app/lib/api/preview-attachment-adapter.ts` | DELETE | Remove preview-upload attachment adapter (§1) |

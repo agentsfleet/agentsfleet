@@ -71,10 +71,10 @@ fn prepared() -> CompletionRequest {
                 name,
                 vec![
                     ToolResultContent::text("private tool result"),
-                    ToolResultContent::image_base64("iVBORw==", Some(ImageMediaType::PNG), None),
+                    ToolResultContent::image_base64("AA==", Some(ImageMediaType::PNG), None),
                 ],
             ),
-            UserContent::document_base64("JVBERi0=", Some(DocumentMediaType::PDF)),
+            UserContent::document_base64("AA==", Some(DocumentMediaType::PDF)),
         ],
     }));
     request
@@ -153,5 +153,34 @@ fn counted_stream_uses_the_requests_explicit_model_override() {
             .unwrap();
         drop(turn);
         assert!(physical.requests.lock().unwrap().is_empty());
+    }
+}
+
+#[test]
+fn large_base64_media_does_not_inflate_input_token_estimate() {
+    let huge = "A".repeat(2 * 1024 * 1024);
+    let mut small_req = body();
+    small_req.chat_history.push(Arc::new(Message::User {
+        content: vec![
+            UserContent::text("describe"),
+            UserContent::image_base64("AA==", Some(ImageMediaType::JPEG), None),
+        ],
+    }));
+    let mut huge_req = body();
+    huge_req.chat_history.push(Arc::new(Message::User {
+        content: vec![
+            UserContent::text("describe"),
+            UserContent::image_base64(huge, Some(ImageMediaType::JPEG), None),
+        ],
+    }));
+    for api in APIS {
+        let route = routed(&settings(api), 131_072).unwrap();
+        let small = route.input_count("model-next", &small_req).unwrap();
+        let large = route.input_count("model-next", &huge_req).unwrap();
+        assert_eq!(large.tokens(), small.tokens(), "{api:?}");
+        assert!(large.tokens() < 10_000, "{api:?}: {}", large.tokens());
+        route
+            .bound_counted_output(huge_req.clone(), &large)
+            .unwrap();
     }
 }

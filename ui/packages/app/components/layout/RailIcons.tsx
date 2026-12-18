@@ -1,16 +1,5 @@
-import { forwardRef, type ReactNode } from "react";
 import type { IconProps } from "@phosphor-icons/react";
-
-function railIcon(name: string, paths: ReactNode) {
-  const Icon = forwardRef<SVGSVGElement, IconProps>(function RailIcon({size = 20, weight, ...props}, ref) {
-    return <svg ref={ref} width={size} height={size} viewBox="0 0 24 24" fill="none"
-      stroke="currentColor" strokeWidth={weight === "bold" ? 2.1 : 1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
-      {paths}
-    </svg>;
-  });
-  Icon.displayName = name;
-  return Icon;
-}
+import { forwardRef, type ReactNode } from "react";
 
 export const NewFleetIcon = railIcon("NewFleetIcon", <>
   <path d="m3 17 8.5-13a.6.6 0 0 1 1 0L21 17l-9-3-9 3Z" />
@@ -33,3 +22,14 @@ export const CollapseIcon = railIcon("CollapseIcon", <>
   <path className="rail-signal" d="M9 4v16" />
   <path d="m16.5 9-3 3 3 3" />
 </>);
+
+function railIcon(name: string, paths: ReactNode) {
+  const Icon = forwardRef<SVGSVGElement, IconProps>(function RailIcon({size = 20, weight, ...props}, ref) {
+    return <svg ref={ref} width={size} height={size} viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth={weight === "bold" ? 2.1 : 1.8} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      {paths}
+    </svg>;
+  });
+  Icon.displayName = name;
+  return Icon;
+}

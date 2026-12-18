@@ -46,9 +46,10 @@ pub struct CreateFleetRequest {
 /// Multipart `POST /v1/workspaces/{workspace_id}/fleets` body: a leading
 /// `request` JSON part followed by zero or more `file` parts up to 20 MiB each.
 #[cfg(feature = "openapi")]
-#[derive(Debug, utoipa::ToSchema)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateFleetMultipart {
-    /// Leading JSON part matching [`CreateFleetRequest`].
+    /// Leading JSON part matching `CreateFleetRequest`.
     pub request: CreateFleetRequest,
     /// Zero or more uploaded file parts (up to 20 MiB per file).
     #[schema(value_type = Option<Vec<String>>, format = Binary, nullable = false)]

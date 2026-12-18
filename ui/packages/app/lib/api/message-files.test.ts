@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
 import type { AppendMessage } from "@assistant-ui/react";
+import { describe, expect, it, vi } from "vitest";
 import { buildMultipartRequest, FileAttachmentAdapter, formatUploadSize, MAX_UPLOAD_BYTES, messageFiles, oversizeFileError, sameFiles, TurnUploadSchema } from "./message-files";
 
 const adapter = new FileAttachmentAdapter();

@@ -1,4 +1,4 @@
-//! Proves `loops.runs` issuance, reassignment, metering, stale fences, and upload scoping.
+//! Proves `loops.runs` issuance, reassignment, metering, and stale fences.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,

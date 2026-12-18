@@ -234,46 +234,48 @@ async fn a_turn_with_files_is_not_folded_into_a_running_turn() {
 }
 
 #[tokio::test]
-async fn multipart_fleet_creation_covers_zero_files_multi_file_and_replay_conflict() {
+async fn multipart_fleet_creation_handles_zero_files_and_unconfigured_storage() {
     let f = Fixture::create().await;
-    let (router, objects) = f.router_with_uploads().await;
-    let empty_req = json!({"message":"","operation_id":mint()}).to_string();
-    let empty_mp = build_multipart(&[(
-        "request",
-        None,
-        Some("application/json"),
-        empty_req.as_bytes(),
-    )]);
+    let (router, _) = f.router_with_uploads().await;
+    let empty = json!({"message":"","operation_id":mint()}).to_string();
+    let empty_mp =
+        build_multipart(&[("request", None, Some("application/json"), empty.as_bytes())]);
     assert_eq!(
         Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, empty_mp)
             .await
             .status(),
         StatusCode::BAD_REQUEST
     );
-
-    let text_req = json!({"message":"hi","operation_id":mint(),"model_ref":f.model}).to_string();
-    let text_mp = build_multipart(&[(
-        "request",
-        None,
-        Some("application/json"),
-        text_req.as_bytes(),
-    )]);
+    let text = json!({"message":"hi","operation_id":mint(),"model_ref":f.model}).to_string();
+    let text_mp = build_multipart(&[("request", None, Some("application/json"), text.as_bytes())]);
     assert_eq!(
         Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, text_mp)
             .await
             .status(),
         StatusCode::CREATED
     );
+    let no_storage = f.router();
+    let req = json!({"message":"","operation_id":mint()}).to_string();
+    let unavail = build_multipart(&[
+        ("request", None, Some("application/json"), req.as_bytes()),
+        ("file", Some("a.png"), Some("image/png"), TINY_PNG),
+    ]);
+    assert_eq!(
+        Fixture::send_multipart(&no_storage, &f.fleets(), &f.token, BOUNDARY, unavail)
+            .await
+            .status(),
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    f.cleanup().await;
+}
 
-    let op = mint();
-    let two_req = json!({"message":"","operation_id":op,"model_ref":f.model}).to_string();
+#[tokio::test]
+async fn multipart_fleet_creation_stores_multiple_files_and_rejects_replay_conflict() {
+    let f = Fixture::create().await;
+    let (router, objects) = f.router_with_uploads().await;
+    let req = json!({"message":"","operation_id":mint(),"model_ref":f.model}).to_string();
     let two_mp = build_multipart(&[
-        (
-            "request",
-            None,
-            Some("application/json"),
-            two_req.as_bytes(),
-        ),
+        ("request", None, Some("application/json"), req.as_bytes()),
         ("file", Some("a.png"), Some("image/png"), TINY_PNG),
         ("file", Some("b.txt"), Some("text/plain"), b"hello"),
     ]);
@@ -284,14 +286,8 @@ async fn multipart_fleet_creation_covers_zero_files_multi_file_and_replay_confli
         StatusCode::CREATED
     );
     assert_eq!(objects.lock().expect("objs").len(), 2);
-
     let conflict_mp = build_multipart(&[
-        (
-            "request",
-            None,
-            Some("application/json"),
-            two_req.as_bytes(),
-        ),
+        ("request", None, Some("application/json"), req.as_bytes()),
         ("file", Some("a.png"), Some("image/png"), b"changed"),
     ]);
     let conflict =
@@ -300,25 +296,6 @@ async fn multipart_fleet_creation_covers_zero_files_multi_file_and_replay_confli
     assert_eq!(
         json_body(conflict).await["error_code"],
         error_code::FLEET_REPLAY.as_str()
-    );
-
-    let no_storage = f.router();
-    let unavail = build_multipart(&[
-        (
-            "request",
-            None,
-            Some("application/json"),
-            json!({"message":"","operation_id":mint()})
-                .to_string()
-                .as_bytes(),
-        ),
-        ("file", Some("a.png"), Some("image/png"), TINY_PNG),
-    ]);
-    assert_eq!(
-        Fixture::send_multipart(&no_storage, &f.fleets(), &f.token, BOUNDARY, unavail)
-            .await
-            .status(),
-        StatusCode::SERVICE_UNAVAILABLE
     );
     f.cleanup().await;
 }

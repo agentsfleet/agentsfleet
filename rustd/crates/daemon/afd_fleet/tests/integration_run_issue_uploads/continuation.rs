@@ -100,6 +100,28 @@ async fn publish_api_checkpoint(
         .expect("commit");
 }
 
+async fn insert_resuming_continuation(
+    conn: &mut sqlx::PgConnection,
+    fleet: &Uuid7,
+    workspace: &Uuid7,
+    chat_turn: &Uuid7,
+) {
+    let cont_id = mint_id();
+    let ins = "INSERT INTO loops.active_turns (id, thread_id, fleet_id, workspace_id, kind, \
+               actor, status, producer, producer_key, payload_digest, request_json, \
+               resumes_turn_id, created_at, updated_at) VALUES ($1, $2, $2, $3, 'continuation', \
+               'continuation', 'queued', 'question_answer', $4, '00', '{}', $5, now(), now())";
+    sqlx::query(ins)
+        .bind(&cont_id)
+        .bind(fleet)
+        .bind(workspace)
+        .bind(cont_id.as_str())
+        .bind(chat_turn)
+        .execute(conn)
+        .await
+        .expect("insert continuation");
+}
+
 async fn enqueue_resuming_continuation(
     fixtures: &Fixtures,
     fleet: &Uuid7,
@@ -108,7 +130,6 @@ async fn enqueue_resuming_continuation(
     chat_turn: &Uuid7,
 ) {
     let mut conn = fixtures.database.acquire().await.expect("db");
-    let cont_id = mint_id();
     for (sql, id) in [
         (
             "UPDATE loops.runs SET status = 'completed' WHERE id = $1",
@@ -137,19 +158,7 @@ async fn enqueue_resuming_continuation(
         .insert(&mut *conn)
         .await
         .expect("archive chat turn");
-    let ins = "INSERT INTO loops.active_turns (id, thread_id, fleet_id, workspace_id, kind, \
-               actor, status, producer, producer_key, payload_digest, request_json, \
-               resumes_turn_id, created_at, updated_at) VALUES ($1, $2, $2, $3, 'continuation', \
-               'continuation', 'queued', 'question_answer', $4, '00', '{}', $5, now(), now())";
-    sqlx::query(ins)
-        .bind(&cont_id)
-        .bind(fleet)
-        .bind(workspace)
-        .bind(cont_id.as_str())
-        .bind(chat_turn)
-        .execute(&mut *conn)
-        .await
-        .expect("insert continuation");
+    insert_resuming_continuation(&mut conn, fleet, workspace, chat_turn).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

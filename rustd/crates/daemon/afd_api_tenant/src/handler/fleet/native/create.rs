@@ -7,14 +7,16 @@ use crate::{
 };
 use af_core::{error_code, id::Uuid7};
 use af_observability::{FleetOrigin, FleetStep, Telemetry};
+use afd_api_wire::fleet::CreateFleetRequest;
 use afd_auth::principal::PersonCredential;
 use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
-use afd_fleet_lifecycle::types::CreatedFleet;
+use afd_fleet_lifecycle::{Access, types::CreatedFleet};
 use afd_http::handler::{Refusal, fleet_refusal, multipart};
 use axum::{
     extract::{Request, State},
     response::Response,
 };
+use garde::Valid;
 use std::sync::Arc;
 
 const EVENT_UPLOAD_CREATE: &str = "fleet_create_upload_failed";
@@ -35,7 +37,7 @@ const STATE_ACCEPTED: &str = "accepted";
     ),
     params(afd_http::openapi::path::Workspace),
     request_body(content(
-        (afd_api_wire::fleet::CreateFleetRequest = "application/json"),
+        (CreateFleetRequest = "application/json"),
         (afd_api_wire::fleet::CreateFleetMultipart = "multipart/form-data"),
     )),
     responses((status = 201, body = afd_api_wire::fleet::CreatedFleet<'_>, description = "The new fleet and its first turn", headers(("Location" = String), ("ETag" = String))),
@@ -79,6 +81,21 @@ pub(crate) async fn create<D: TenantPlane>(
     render::created(services.as_ref(), &owned.workspace, created).await
 }
 
+async fn create_without_files<D: TenantPlane>(
+    services: &D,
+    who: Access<'_>,
+    parsed: &Valid<CreateFleetRequest>,
+) -> Result<CreatedFleet, Refusal> {
+    if parsed.message.is_empty() {
+        return Err(Refusal::malformed(input::empty_message_detail()));
+    }
+    services
+        .creations()
+        .create(who, parsed, services.now())
+        .await
+        .map_err(fleet_refusal)
+}
+
 async fn create_multipart<D: TenantPlane>(
     services: &D,
     owned: &crate::auth::Owned,
@@ -93,14 +110,7 @@ async fn create_multipart<D: TenantPlane>(
     })
     .await?
     else {
-        if parsed.message.is_empty() {
-            return Err(Refusal::malformed(input::empty_message_detail()));
-        }
-        return services
-            .creations()
-            .create(who, &parsed, services.now())
-            .await
-            .map_err(fleet_refusal);
+        return create_without_files(services, who, &parsed).await;
     };
     let operation = Uuid7::parse(&parsed.operation_id)
         .map_err(|_bad| Refusal::malformed(input::DETAIL_OPERATION_ID))?;

@@ -22546,9 +22546,10 @@
           },
           "request": {
             "$ref": "#/components/schemas/CreateFleetRequest",
-            "description": "Leading JSON part matching [`CreateFleetRequest`]."
+            "description": "Leading JSON part matching `CreateFleetRequest`."
           }
-        }
+        },
+        "additionalProperties": false
       },
       "CreateFleetRequest": {
         "type": "object",
@@ -30383,10 +30384,33 @@
             "description": "Zero or more uploaded file parts (up to 20 MiB per file)."
           },
           "request": {
-            "$ref": "#/components/schemas/SteerRequest",
-            "description": "Leading JSON part matching [`SteerRequest`]."
+            "$ref": "#/components/schemas/SteerMultipartRequest",
+            "description": "Leading JSON part matching `SteerMultipartRequest`."
           }
-        }
+        },
+        "additionalProperties": false
+      },
+      "SteerMultipartRequest": {
+        "type": "object",
+        "description": "Leading `request` JSON part for a multipart steer message.",
+        "required": [
+          "message",
+          "operation_id"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached.",
+            "maxLength": 1048576
+          },
+          "operation_id": {
+            "type": "string",
+            "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). Reuse it with the same message, files, and sender for one run\nand charge; reusing it with a different payload returns 409 `UZ-AGT-016`.",
+            "maxLength": 36,
+            "minLength": 36
+          }
+        },
+        "additionalProperties": false
       },
       "SteerRequest": {
         "type": "object",

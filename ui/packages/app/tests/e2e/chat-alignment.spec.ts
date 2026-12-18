@@ -227,6 +227,12 @@ test("selected Secrets stays unfilled and is identified as the current page", as
   await nav.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
 });
 
+async function requireBox(target: {boundingBox(): Promise<{x: number; width: number} | null>}) {
+  const box = await target.boundingBox();
+  if (!box) throw new Error("Expected visible rail bounds.");
+  return box;
+}
+
 test("the fleet disclosure retains loaded pages when collapsed and reopened", async ({page, chatProbe}, info) => {
   const mobile = info.project.name === "mobile-chromium";
   await page.setViewportSize(mobile ? {width: 390, height: 844} : {width: 1480, height: 1000});
@@ -257,14 +263,11 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   await expect(disclosure.locator("svg")).toHaveCount(1);
   await expect(fleet.locator("svg")).toHaveCount(0);
   await expect(fleet.locator("span").first()).toHaveCSS("font-weight", mobile ? "600" : "650");
-  const edges = await Promise.all([disclosure.locator("span").first(), fleet.locator("span").first(),
-    nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")].map(item => item.boundingBox()));
-  const [disclosureEdge, fleetEdge, secretsEdge] = edges;
-  if (!disclosureEdge || !fleetEdge || !secretsEdge) throw new Error("Expected visible rail boxes.");
+  const [disclosureEdge, fleetEdge, secretsEdge, fleetBox, rail] = await Promise.all([
+    requireBox(disclosure.locator("span").first()), requireBox(fleet.locator("span").first()),
+    requireBox(nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")), requireBox(fleet), requireBox(nav)]);
   expect(secretsEdge.x).toBe(disclosureEdge.x);
   expect(fleetEdge.x).toBe(disclosureEdge.x + (mobile ? 0 : 4));
-  const [fleetBox, rail] = await Promise.all([fleet.boundingBox(), nav.boundingBox()]);
-  if (!fleetBox || !rail) throw new Error("The fleet row should have visible bounds.");
   expect(fleetBox.x + fleetBox.width).toBeLessThan(rail.x + rail.width);
   await disclosure.focus();
   await page.keyboard.press("Enter");

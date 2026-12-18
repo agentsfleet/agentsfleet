@@ -47,14 +47,31 @@ pub struct SteerRequest<'a> {
     pub operation_id: Option<Cow<'a, str>>,
 }
 
+/// Leading `request` JSON part for a multipart steer message.
+#[cfg(feature = "openapi")]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SteerMultipartRequest {
+    /// What to say to the fleet: 0 to 1,048,576 characters, with no NUL
+    /// character. May be empty only when multipart files are attached.
+    #[schema(max_length = 1_048_576)]
+    pub message: String,
+    /// Required retry identifier: a version 7 universally unique identifier
+    /// (UUID). Reuse it with the same message, files, and sender for one run
+    /// and charge; reusing it with a different payload returns 409 `UZ-AGT-016`.
+    #[schema(min_length = 36, max_length = 36)]
+    pub operation_id: String,
+}
+
 /// Multipart `POST /v1/workspaces/{ws}/fleets/{id}/messages` body: a leading
 /// `request` JSON part (with `UUIDv7` `operation_id`) followed by zero or more
 /// `file` parts up to 20 MiB each.
 #[cfg(feature = "openapi")]
-#[derive(Debug, utoipa::ToSchema)]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SteerMultipart {
-    /// Leading JSON part matching [`SteerRequest`].
-    pub request: SteerRequest<'static>,
+    /// Leading JSON part matching `SteerMultipartRequest`.
+    pub request: SteerMultipartRequest,
     /// Zero or more uploaded file parts (up to 20 MiB per file).
     #[schema(value_type = Option<Vec<String>>, format = Binary, nullable = false)]
     pub file: Option<Vec<Vec<u8>>>,
