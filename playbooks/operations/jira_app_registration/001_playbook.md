@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-12-10
+verified: 2026-12-16
 executable: false
 ---
 
@@ -30,7 +30,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 4. Indy grants exactly these scopes, and no administration or user-management access:
 
    ```text
-   read:jira-work read:jira-user write:jira-work read:servicedesk-request write:servicedesk-request
+   read:jira-work read:jira-user write:jira-work manage:jira-webhook read:servicedesk-request write:servicedesk-request
    ```
 
    The connect request also asks for `offline_access`, which the selector may not show.
@@ -38,7 +38,15 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 6. The agent syncs `jira-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
-The callback resolves the chosen site's `cloud_id`, records `connector.installs`, and automatically registers the tenant webhook targeting `<API_BASE>/v1/connectors/jira/events` with a per-workspace signing secret sealed in the workspace vault (and cleans it up on Disconnect).
+The callback resolves the chosen site's `cloud_id` and records `connector.installs`.
+A background task then registers the site dynamic webhook targeting `<API_BASE>/v1/connectors/jira/events?account_id=<cloud_id>`.
+Atlassian Representational State Transfer (REST) API v3 rejects a `"secret"` field on dynamic webhooks.
+
+Inbound OAuth 2.0 deliveries authenticate via an `Authorization: Bearer` Hash-based Message Authentication Code (HMAC) SHA-256 JSON Web Token (JWT) signed with `jira-app`'s `client_secret`.
+Manual Admin UI webhooks can still use an optional workspace `jira-webhook-secret` HMAC fallback.
+`agentsfleetd` renews dynamic webhooks older than 15 days via `PUT /rest/api/3/webhook/refresh` before Atlassian's 30-day expiry.
+
+If Connect races with Disconnect, mid-flight orphan cleanup calls `DELETE /rest/api/3/webhook`.
 See Atlassian's [three-legged OAuth setup](https://developer.atlassian.com/cloud/oauth/getting-started/enabling-oauth-3lo/) and [scope reference](https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/).
 
 ## Verify it works

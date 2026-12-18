@@ -1,37 +1,40 @@
-//! Best-effort webhook auto-registration and organization discovery for OAuth
-//! connectors (`M269_002` §1).
+//! Best-effort webhook auto-registration, refresh, cleanup, and organization
+//! discovery for OAuth connectors.
 //!
 //! Jira Cloud and Zoho Desk register webhooks per tenant site/organization
-//! rather than per platform app. On Connect we mint a fresh 256-bit signing
-//! secret, register the webhook against the provider's API when reachable, and
-//! store the secret (and optional remote webhook ID) inside the workspace's
-//! sealed grant handle so Disconnect cleans up both sides.
+//! rather than per platform app:
+//! - Jira Cloud OAuth 2.0 dynamic webhooks accept no `"secret"` field, sign
+//!   deliveries with `Authorization: Bearer <HS256 JWT>` using `jira-app`'s
+//!   `client_secret`, and expire after 30 days unless refreshed via
+//!   `PUT /rest/api/3/webhook/refresh`.
+//! - Zoho Desk webhooks accept no `"secret"` field, probe the callback URL with
+//!   `GET` expecting `200 OK`, and sign deliveries via `X-ZDesk-JWT` (`RS256`
+//!   verified against `{desk_domain}/.well-known/jwks.json`).
 
 use std::time::Duration;
 
 use af_core::json::non_empty_str;
-use af_crypto::entropy::Entropy;
-use af_crypto::secret::SecretString;
 use serde_json::{Value, json};
 
 use crate::endpoint;
-use crate::error::Result;
 use crate::provider::Provider;
 
-/// Timeout for best-effort Connect/Disconnect webhook registration calls so a
-/// slow vendor endpoint never stalls an OAuth callback.
+#[path = "webhook_reg_zoho.rs"]
+mod zoho_reg;
+
+pub use self::zoho_reg::{register_zoho, resolve_zoho_org_id, unregister_zoho};
+
+/// Timeout for best-effort Connect/Disconnect/Refresh webhook calls so a slow
+/// vendor endpoint never stalls an OAuth callback or shutdown drain.
 const REGISTRATION_TIMEOUT: Duration = Duration::from_secs(4);
 
-/// Bytes of entropy behind a generated per-workspace webhook signing secret.
-const SECRET_BYTES: usize = 32;
+/// Metadata field storing the remote provider webhook identifier (`Jira`, `Zoho`).
+pub const HANDLE_WEBHOOK_ID: &str = "webhook_id";
 
-/// Handle field storing the per-workspace webhook signing secret (`Jira`, `Zoho`).
-pub const HANDLE_WEBHOOK_SECRET: &str = "webhook_signing_secret";
-
-/// Handle field storing the Zoho Desk organization identifier (`orgId`).
+/// Metadata field storing the Zoho Desk organization identifier (`orgId`).
 pub const HANDLE_ORG_ID: &str = "org_id";
 
-/// Handle field storing the Zoho API domain returned during OAuth exchange.
+/// Metadata field storing the Zoho API domain returned during OAuth exchange.
 pub const HANDLE_API_DOMAIN: &str = "api_domain";
 
 /// Default Zoho Desk API base when the OAuth answer omits `api_domain`.
@@ -40,28 +43,18 @@ pub const ZOHO_DEFAULT_API_BASE: &str = "https://desk.zoho.com";
 /// Default Linear GraphQL endpoint.
 pub const LINEAR_GRAPHQL_ENDPOINT: &str = "https://api.linear.app/graphql";
 
-/// Optional workspace vault secret name fallback for per-workspace webhook secrets.
+/// Optional workspace vault secret name for manual Admin UI HMAC webhooks.
 #[must_use]
 pub const fn webhook_secret_key(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Jira => Some("jira-webhook-secret"),
-        Provider::Zoho => Some("zoho-webhook-secret"),
-        Provider::Slack
+        Provider::Zoho
+        | Provider::Slack
         | Provider::GitHub
         | Provider::Linear
         | Provider::NotionMcp
         | Provider::SentryMcp => None,
     }
-}
-
-/// Generates a fresh 256-bit hex signing secret for a workspace webhook.
-///
-/// # Errors
-/// Reports a host short of cryptographic entropy.
-pub fn generate_secret(entropy: &Entropy) -> Result<SecretString> {
-    let mut bytes = [0_u8; SECRET_BYTES];
-    entropy.fill(&mut bytes)?;
-    Ok(SecretString::new(hex::encode(bytes)))
 }
 
 /// Builds the public connector events URL from the deployment's API base URL.
@@ -96,13 +89,14 @@ pub fn events_url(
 async fn send_registration_json(
     request: reqwest::RequestBuilder,
     provider: &'static str,
+    event: &'static str,
     transport_reason: &'static str,
 ) -> Option<Value> {
     let response = match request.timeout(REGISTRATION_TIMEOUT).send().await {
         Ok(response) => response,
         Err(_transport) => {
-            let event = "connector_webhook_registration_skipped";
-            tracing::warn!(provider, reason = transport_reason, event);
+            let reason = transport_reason;
+            tracing::warn!(provider, reason, event);
             return None;
         }
     };
@@ -114,42 +108,42 @@ async fn send_registration_json(
             .ok()
             .and_then(|body| extract_vendor_error_code(&body));
         let vendor_error_code = vendor_error.as_deref();
-        let event = "connector_webhook_registration_skipped";
         tracing::warn!(provider, status, vendor_error_code, event);
         return None;
     }
     let text = match response.text().await {
         Ok(text) => text,
         Err(_read) => {
-            tracing::warn!(
-                provider,
-                reason = "body_read_failed",
-                event = "connector_webhook_registration_skipped"
-            );
+            let reason = "body_read_failed";
+            tracing::warn!(provider, reason, event);
             return None;
         }
     };
     match serde_json::from_str(&text) {
         Ok(value) => Some(value),
         Err(_decode) => {
-            tracing::warn!(
-                provider,
-                reason = "json_decode_failed",
-                event = "connector_webhook_registration_skipped"
-            );
+            let reason = "json_decode_failed";
+            tracing::warn!(provider, reason, event);
             None
         }
     }
 }
 
-/// Best-effort Jira Cloud webhook registration (`POST /ex/jira/{cloud_id}/rest/api/3/webhook`).
+/// Encodes a Jira webhook identifier as numeric when possible, else as string.
+fn jira_webhook_id_value(webhook_id: &str) -> Value {
+    webhook_id
+        .parse::<i64>()
+        .map_or_else(|_| Value::String(webhook_id.to_owned()), Value::from)
+}
+
+/// Best-effort Jira Cloud dynamic webhook registration
+/// (`POST /ex/jira/{cloud_id}/rest/api/3/webhook`).
 pub async fn register_jira(
     client: &reqwest::Client,
     pinned: Option<&str>,
     cloud_id: &str,
     access_token: &str,
     webhook_url: &str,
-    signing_secret: &SecretString,
 ) -> Option<String> {
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook");
     let target = endpoint::redirected(&raw, pinned)?;
@@ -159,7 +153,6 @@ pub async fn register_jira(
             "events": ["jira:issue_created", "comment_created"],
             "jqlFilter": "issuetype != \"__agentsfleet_none__\"",
         }],
-        "secret": signing_secret.expose(),
     });
     let body = serde_json::to_vec(&payload).ok()?;
     let request = client
@@ -168,11 +161,61 @@ pub async fn register_jira(
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .header(reqwest::header::ACCEPT, "application/json")
         .body(body);
-    let parsed = send_registration_json(request, "jira", "transport_error").await?;
+    let parsed = send_registration_json(
+        request,
+        "jira",
+        "connector_webhook_registration_skipped",
+        "transport_error",
+    )
+    .await?;
     extract_jira_webhook_id(&parsed)
 }
 
-/// Best-effort Jira Cloud webhook deletion on Disconnect.
+/// Extends a Jira Cloud dynamic webhook's 30-day expiry window
+/// (`PUT /ex/jira/{cloud_id}/rest/api/3/webhook/refresh`).
+///
+/// Requires a non-empty string or positive integer millisecond `expirationDate`
+/// in the JSON response because Jira returns `200 OK` even when every supplied
+/// `webhookIds` entry no longer exists.
+pub async fn refresh_jira(
+    client: &reqwest::Client,
+    pinned: Option<&str>,
+    cloud_id: &str,
+    access_token: &str,
+    webhook_id: &str,
+) -> bool {
+    let (provider, event) = ("jira", "connector_webhook_refresh_failed");
+    let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook/refresh");
+    let Some(target) = endpoint::redirected(&raw, pinned) else {
+        let reason = "invalid_url";
+        tracing::warn!(provider, reason, event);
+        return false;
+    };
+    let body = json!({ "webhookIds": [jira_webhook_id_value(webhook_id)] }).to_string();
+    let request = client
+        .put(target)
+        .bearer_auth(access_token)
+        .header(reqwest::header::CONTENT_TYPE, "application/json")
+        .header(reqwest::header::ACCEPT, "application/json")
+        .body(body);
+    let Some(parsed) =
+        send_registration_json(request, provider, event, "refresh_transport_error").await
+    else {
+        return false;
+    };
+    let confirmed = non_empty_str(&parsed, "expirationDate").is_some()
+        || parsed
+            .get("expirationDate")
+            .and_then(Value::as_i64)
+            .is_some_and(|ms| ms > 0);
+    if !confirmed {
+        let reason = "missing_expiration_date";
+        tracing::warn!(provider, reason, event);
+    }
+    confirmed
+}
+
+/// Best-effort Jira Cloud webhook deletion for mid-flight orphan cleanup.
 pub async fn unregister_jira(
     client: &reqwest::Client,
     pinned: Option<&str>,
@@ -180,89 +223,33 @@ pub async fn unregister_jira(
     access_token: &str,
     webhook_id: &str,
 ) {
+    let (provider, event) = ("jira", "connector_webhook_unregister_failed");
     let raw = format!("https://api.atlassian.com/ex/jira/{cloud_id}/rest/api/3/webhook");
     let Some(target) = endpoint::redirected(&raw, pinned) else {
+        let reason = "invalid_url";
+        tracing::warn!(provider, reason, event);
         return;
     };
-    let id_value: Value = webhook_id
-        .parse::<i64>()
-        .map_or_else(|_| Value::String(webhook_id.to_owned()), Value::from);
-    let Ok(body) = serde_json::to_vec(&json!({ "webhookIds": [id_value] })) else {
-        return;
-    };
-    let _ignored = client
+    let body = json!({ "webhookIds": [jira_webhook_id_value(webhook_id)] }).to_string();
+    match client
         .delete(target)
         .bearer_auth(access_token)
         .header(reqwest::header::CONTENT_TYPE, "application/json")
         .timeout(REGISTRATION_TIMEOUT)
         .body(body)
         .send()
-        .await;
-}
-
-/// Best-effort Zoho Desk organization discovery (`GET {api_base}/api/v1/organizations`).
-pub async fn resolve_zoho_org_id(
-    client: &reqwest::Client,
-    pinned: Option<&str>,
-    api_base: &str,
-    access_token: &str,
-) -> Option<String> {
-    let raw = format!("{}/api/v1/organizations", api_base.trim_end_matches('/'));
-    let target = endpoint::redirected(&raw, pinned)?;
-    let request = client
-        .get(target)
-        .header(
-            reqwest::header::AUTHORIZATION,
-            format!("Zoho-oauthtoken {access_token}"),
-        )
-        .header(reqwest::header::ACCEPT, "application/json");
-    let parsed = send_registration_json(request, "zoho", "org_lookup_transport_error").await?;
-    parsed
-        .get("data")
-        .and_then(Value::as_array)
-        .and_then(|items| items.first())
-        .and_then(|org| {
-            non_empty_str(org, "id")
-                .map(str::to_owned)
-                .or_else(|| org.get("id").and_then(Value::as_i64).map(|n| n.to_string()))
-        })
-}
-
-/// Best-effort Zoho Desk webhook registration (`POST {api_base}/api/v1/webhooks`).
-pub async fn register_zoho(
-    client: &reqwest::Client,
-    pinned: Option<&str>,
-    api_base: &str,
-    org_id: &str,
-    access_token: &str,
-    webhook_url: &str,
-    signing_secret: &SecretString,
-) -> Option<String> {
-    let raw = format!("{}/api/v1/webhooks", api_base.trim_end_matches('/'));
-    let target = endpoint::redirected(&raw, pinned)?;
-    let payload = json!({
-        "name": "agentsfleet",
-        "url": webhook_url,
-        "subscriptions": {
-            "Ticket_Add": null,
-            "Ticket_Thread_Add": null,
-        },
-        "includeEventsFrom": ["AUTOMATION"],
-        "isEnabled": true,
-        "secret": signing_secret.expose(),
-    });
-    let body = serde_json::to_vec(&payload).ok()?;
-    let request = client
-        .post(target)
-        .header(
-            reqwest::header::AUTHORIZATION,
-            format!("Zoho-oauthtoken {access_token}"),
-        )
-        .header("orgId", org_id)
-        .header(reqwest::header::CONTENT_TYPE, "application/json")
-        .body(body);
-    let parsed = send_registration_json(request, "zoho", "transport_error").await?;
-    non_empty_str(&parsed, "id").map(str::to_owned)
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => {}
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            tracing::warn!(provider, status, event);
+        }
+        Err(_transport) => {
+            let reason = "transport_error";
+            tracing::warn!(provider, reason, event);
+        }
+    }
 }
 
 /// Best-effort Linear organization discovery (`viewer { organization { id } }`).

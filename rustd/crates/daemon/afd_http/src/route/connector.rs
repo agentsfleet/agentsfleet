@@ -56,10 +56,10 @@ impl ConnectorRoute {
     #[must_use]
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
-            Self::Connect | Self::Complete | Self::Events | Self::McpServerProbe => &[Verb::Post],
+            Self::Connect | Self::Complete | Self::McpServerProbe => &[Verb::Post],
+            Self::Events | Self::McpServers => &[Verb::Get, Verb::Post],
             Self::Status => &[Verb::Get, Verb::Delete],
             Self::Catalog => &[Verb::Get],
-            Self::McpServers => &[Verb::Get, Verb::Post],
             Self::McpServer => &[Verb::Get, Verb::Patch, Verb::Delete],
         }
     }

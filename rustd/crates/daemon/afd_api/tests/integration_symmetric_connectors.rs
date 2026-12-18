@@ -1,5 +1,4 @@
-//! Integration proofs for Linear, Jira, and Zoho Desk signed inbound events
-//! (`M269_002` §1 Dimensions 1.1, 1.2, and 1.3).
+//! Shared fixture and Linear signed inbound webhook integration proofs.
 
 #![cfg(feature = "test-util")]
 #![expect(
@@ -25,7 +24,7 @@ pub(super) struct SymmetricFixture {
     lane: TestDatabase,
     database: Db,
     tenant: Uuid7,
-    admin: Uuid7,
+    pub(super) admin: Uuid7,
     pub(super) workspace: Uuid7,
     user: Uuid7,
     fleet: Uuid7,
@@ -95,15 +94,27 @@ impl SymmetricFixture {
         account_id: &str,
         events: &[&str],
     ) {
+        self.seed_install_with_metadata(provider, account_id, events, json!({}))
+            .await;
+    }
+
+    pub(super) async fn seed_install_with_metadata(
+        &self,
+        provider: Provider,
+        account_id: &str,
+        events: &[&str],
+        metadata: Value,
+    ) {
         let mut conn = self.database.acquire().await.expect("db conn");
         sqlx::query(
-            "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, NOW(), NOW())",
+            "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, NOW(), NOW())",
         )
         .bind(mint_id())
         .bind(provider.id())
         .bind(account_id)
         .bind(&self.workspace)
+        .bind(metadata)
         .execute(&mut *conn)
         .await
         .expect("install inserts");
@@ -157,6 +168,15 @@ impl SymmetricFixture {
         .expect("inbox rows")
     }
 
+    pub(super) fn router_without_admin(&self) -> axum::Router {
+        harness::Fleet::live(
+            self.database.clone(),
+            &self.subject,
+            afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL),
+        )
+        .router()
+    }
+
     pub(super) fn router(&self) -> axum::Router {
         harness::Fleet::live(
             self.database.clone(),
@@ -164,6 +184,17 @@ impl SymmetricFixture {
             afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL),
         )
         .with_platform_admin(self.admin.clone())
+        .router()
+    }
+
+    pub(super) fn router_with_connector_endpoint(&self, endpoint: String) -> axum::Router {
+        harness::Fleet::live(
+            self.database.clone(),
+            &self.subject,
+            afd_auth::scope::ScopeSet::from_scopes(&afd_auth::scope::Scope::ALL),
+        )
+        .with_platform_admin(self.admin.clone())
+        .with_connector_endpoint(endpoint)
         .router()
     }
 
@@ -316,100 +347,6 @@ async fn integration_linear_inbound_event_and_replay() {
         Some("self_authored_comment")
     );
     assert_eq!(fixture.turns_reply_rows().await.len(), 1);
-
-    fixture.cleanup().await;
-}
-
-async fn post_jira_signed(
-    router: &axum::Router,
-    path: &str,
-    secret: &[u8],
-    body: &str,
-) -> axum::response::Response {
-    let sig = signature(Scheme::JiraHub, secret, body.as_bytes());
-    let header = (name(Scheme::JiraHub.signature_header()), sig.as_str());
-    send_with_headers(router, Method::POST, path, None, body, &[header]).await
-}
-
-/// Dimension 1.2: signed Jira and Zoho events verified against per-workspace
-/// vault secrets wake subscribed fleets with `reply_provider` and
-/// `reply_address` populated; forged signatures return 401.
-#[tokio::test]
-async fn integration_jira_and_zoho_inbound_events() {
-    let fixture = SymmetricFixture::create().await;
-    fixture.seed().await;
-
-    let jira_secret = b"jira-workspace-webhook-secret";
-    let jira_cloud = format!("cloud-jira-{}", mint_id());
-    let jira_grant = format!(
-        r#"{{"integration":"jira","refresh_token":"rt","cloud_id":"{jira_cloud}","webhook_signing_secret":"jira-workspace-webhook-secret"}}"#
-    );
-    fixture
-        .seal(&fixture.workspace, Provider::Jira.grant_key(), &jira_grant)
-        .await;
-    fixture
-        .seed_install_and_trigger(Provider::Jira, &jira_cloud, &["issue_created"])
-        .await;
-
-    let zoho_secret = b"zoho-workspace-webhook-secret";
-    let zoho_org = format!("zoho-org-{}", mint_id());
-    let zoho_grant = format!(
-        r#"{{"integration":"zoho","refresh_token":"rt","org_id":"{zoho_org}","webhook_signing_secret":"zoho-workspace-webhook-secret"}}"#
-    );
-    fixture
-        .seal(&fixture.workspace, Provider::Zoho.grant_key(), &zoho_grant)
-        .await;
-    fixture
-        .seed_install_and_trigger(Provider::Zoho, &zoho_org, &["Ticket_Add"])
-        .await;
-
-    let router = fixture.router();
-    let jira_body = json!({
-        "webhookEvent": "jira:issue_created",
-        "issue": { "key": "OPS-99", "fields": { "summary": "DB failover" } }
-    })
-    .to_string();
-    let jira_path = format!("/v1/connectors/jira/events?account_id={jira_cloud}");
-    let forged = post_jira_signed(&router, &jira_path, b"wrong", &jira_body).await;
-    assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
-
-    let unknown_path = "/v1/connectors/jira/events?account_id=unmapped-cloud";
-    let unknown = post_jira_signed(&router, unknown_path, b"wrong", &jira_body).await;
-    assert_eq!(unknown.status(), StatusCode::UNAUTHORIZED);
-
-    let ok_jira = post_jira_signed(&router, &jira_path, jira_secret, &jira_body).await;
-    assert_eq!(ok_jira.status(), StatusCode::OK);
-
-    let zoho_body = json!([
-        {
-            "orgId": zoho_org,
-            "eventType": "Ticket_Add",
-            "payload": { "id": "tk-501", "subject": "Billing question" }
-        },
-        {
-            "orgId": zoho_org,
-            "eventType": "Ticket_Add",
-            "payload": { "id": "tk-502", "subject": "Second batched ticket" }
-        }
-    ])
-    .to_string();
-    let ok_zoho = post_signed(
-        &router,
-        Provider::Zoho,
-        Scheme::ZohoDesk,
-        zoho_secret,
-        &zoho_body,
-    )
-    .await;
-    assert_eq!(ok_zoho.status(), StatusCode::OK);
-
-    let rows = fixture.turns_reply_rows().await;
-    assert_eq!(rows.len(), 3);
-    let expected = [("jira", "OPS-99"), ("zoho", "tk-501"), ("zoho", "tk-502")];
-    for ((provider, needle), row) in expected.into_iter().zip(rows.iter()) {
-        assert_eq!(row.0.as_deref(), Some(provider));
-        assert!(row.1.as_deref().is_some_and(|a| a.contains(needle)));
-    }
 
     fixture.cleanup().await;
 }

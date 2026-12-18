@@ -86,8 +86,25 @@ impl Connectors {
         self.app.signing_secret(admin, provider).await
     }
 
-    /// Reads the per-workspace webhook signing secret for `provider` (used by
-    /// tenant-registered webhooks such as Jira Cloud and Zoho Desk).
+    /// Reads the platform OAuth `client_secret` for `provider` from the admin
+    /// workspace's `<provider>-app` bag (used to verify Atlassian OAuth 2.0
+    /// `Authorization: Bearer <HS256 JWT>` dynamic webhook deliveries).
+    ///
+    /// # Errors
+    /// Reports a datastore or vault error.
+    pub async fn app_client_secret(
+        &self,
+        admin: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<SecretBytes>> {
+        Ok(self
+            .app
+            .credentials(admin, provider)
+            .await?
+            .map(|creds| creds.client_secret))
+    }
+
+    /// Reads the per-workspace manual Admin UI webhook signing secret for `provider`.
     ///
     /// # Errors
     /// Reports a datastore or vault error.
@@ -98,6 +115,21 @@ impl Connectors {
     ) -> Result<Option<SecretBytes>> {
         self.grants
             .workspace_webhook_secret(workspace, provider)
+            .await
+    }
+
+    /// Reads public installation metadata (`external_account_id`, `webhook_id`,
+    /// `api_domain`) for `workspace` and `provider`.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while querying `connector.installs`.
+    pub async fn install_webhook_context(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<crate::grant::InstallWebhookContext>> {
+        self.grants
+            .install_webhook_context(workspace, provider)
             .await
     }
 

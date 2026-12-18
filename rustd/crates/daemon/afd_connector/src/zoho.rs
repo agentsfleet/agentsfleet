@@ -117,6 +117,37 @@ pub fn resolve_desk_base<'a>(api_domain: Option<&'a str>, location: Option<&str>
         .unwrap_or_else(|| desk_base(location))
 }
 
+/// Known canonical Zoho Desk regional API origins used to validate JWKS URLs
+/// without ever making outbound requests to untrusted hosts.
+const DESK_BASES: [&str; 7] = [
+    DataCentre::UnitedStates.desk_base(),
+    DataCentre::Europe.desk_base(),
+    DataCentre::India.desk_base(),
+    DataCentre::Australia.desk_base(),
+    DataCentre::China.desk_base(),
+    DataCentre::Japan.desk_base(),
+    DataCentre::Canada.desk_base(),
+];
+
+/// Canonical regional Zoho Desk JWKS URL (`https://desk.zoho.<tld>/.well-known/jwks.json`).
+///
+/// Only accepts one of Zoho's seven documented regional Desk hosts; any
+/// unknown or empty value falls back to the US default so stored metadata can
+/// never steer outbound key fetches to an arbitrary origin.
+#[must_use]
+pub fn jwks_url(api_domain: Option<&str>) -> String {
+    let origin = api_domain
+        .map(|raw| raw.trim().trim_end_matches('/'))
+        .and_then(|candidate| {
+            DESK_BASES
+                .iter()
+                .copied()
+                .find(|known| known.eq_ignore_ascii_case(candidate))
+        })
+        .unwrap_or_else(|| DataCentre::UnitedStates.desk_base());
+    format!("{origin}/.well-known/jwks.json")
+}
+
 /// The token endpoint a callback's `location` names.
 #[must_use]
 pub fn token_endpoint(location: Option<&str>) -> String {
@@ -168,6 +199,26 @@ mod tests {
         assert_eq!(
             resolve_desk_base(Some("mailto:ops@example.com"), Some("us")),
             "https://desk.zoho.com"
+        );
+    }
+
+    #[test]
+    fn jwks_url_accepts_only_canonical_zoho_desk_origins() {
+        assert_eq!(
+            super::jwks_url(Some("https://desk.zoho.in/")),
+            "https://desk.zoho.in/.well-known/jwks.json"
+        );
+        assert_eq!(
+            super::jwks_url(Some("https://desk.zoho.eu")),
+            "https://desk.zoho.eu/.well-known/jwks.json"
+        );
+        assert_eq!(
+            super::jwks_url(Some("https://evil.example")),
+            "https://desk.zoho.com/.well-known/jwks.json"
+        );
+        assert_eq!(
+            super::jwks_url(None),
+            "https://desk.zoho.com/.well-known/jwks.json"
         );
     }
 

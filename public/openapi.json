@@ -2553,6 +2553,88 @@
       }
     },
     "/v1/connectors/{provider}/events": {
+      "get": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Validate connector webhook endpoint",
+        "description": "Responds 200 OK to GET URL validation probes for providers that verify webhook URLs on registration (Zoho Desk). Refuses other providers with 404.",
+        "operationId": "connector_events_validate",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "path",
+            "description": "Provider identifier, such as `slack` or `github`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Webhook endpoint validated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventsAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Provider does not accept GET validation probes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      },
       "post": {
         "tags": [
           "Connectors"

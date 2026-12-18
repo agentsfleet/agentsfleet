@@ -1,4 +1,4 @@
-//! Opened grant handle wrapper and per-workspace webhook secret reader (`M269_002`).
+//! Opened grant handle wrapper, webhook secret reader, and install renewal claims.
 
 use std::fmt;
 
@@ -6,14 +6,16 @@ use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_vault::SecretName;
+use jiff::Timestamp;
+use jiff_sqlx::ToSqlx as _;
 use serde_json::Value;
 
 use super::Grants;
 use super::parse::HANDLE_BOT_TOKEN;
-use crate::error::Result;
+use crate::error::{Result, query};
 use crate::jira;
 use crate::provider::Provider;
-use crate::webhook_reg;
+use crate::{sql, webhook_reg};
 
 /// Opened connector handle with redacted `Debug` so refresh/access tokens
 /// cannot leak through debug formatting.
@@ -105,9 +107,8 @@ impl Grants {
             }))
     }
 
-    /// Reads a per-workspace webhook signing secret for `provider`, checking
-    /// the landed grant handle first (`webhook_signing_secret`) and then the
-    /// optional `<provider>-webhook-secret` workspace vault entry.
+    /// Reads a per-workspace manual Admin UI webhook signing secret for
+    /// `provider` from the optional `<provider>-webhook-secret` workspace vault entry.
     ///
     /// # Errors
     /// Reports a datastore failure or envelope decryption error.
@@ -116,11 +117,6 @@ impl Grants {
         workspace: &Uuid7,
         provider: Provider,
     ) -> Result<Option<SecretBytes>> {
-        if let Some(handle) = self.landed_handle(workspace, provider).await?
-            && let Some(secret) = non_empty_str(&handle, webhook_reg::HANDLE_WEBHOOK_SECRET)
-        {
-            return Ok(Some(SecretBytes::new(secret.as_bytes().to_vec())));
-        }
         let Some(key) = webhook_reg::webhook_secret_key(provider) else {
             return Ok(None);
         };
@@ -130,6 +126,103 @@ impl Grants {
         };
         Ok(parse_secret_bytes(stored.expose()))
     }
+
+    /// Public installation routing and webhook verification metadata for one
+    /// workspace provider (`connector.installs`), without opening vault secrets.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while reading `connector.installs`.
+    pub async fn install_webhook_context(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<InstallWebhookContext>> {
+        let mut conn = self.database.acquire().await?;
+        let row = super::install_rows::workspace_install_on(&mut conn, workspace, provider).await?;
+        Ok(row.map(|install| InstallWebhookContext {
+            external_account_id: install.external_account_id,
+            webhook_id: non_empty_str(&install.metadata, webhook_reg::HANDLE_WEBHOOK_ID)
+                .map(str::to_owned),
+            api_domain: non_empty_str(&install.metadata, webhook_reg::HANDLE_API_DOMAIN)
+                .map(str::to_owned),
+        }))
+    }
+
+    /// Persists a vendor webhook identifier into `connector.installs.metadata`
+    /// for the matching workspace, provider, and external account without
+    /// re-sealing the vaulted grant. Returns the updated row count.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while updating the install row.
+    pub async fn set_install_webhook_id(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+        external_account_id: &str,
+        webhook_id: &str,
+    ) -> Result<u64> {
+        let mut conn = self.database.acquire().await?;
+        let done = sqlx::query(sql::SET_INSTALL_WEBHOOK_ID)
+            .bind(workspace)
+            .bind(provider.id())
+            .bind(webhook_id)
+            .bind(external_account_id)
+            .execute(&mut *conn)
+            .await
+            .map_err(query("record a connector install"))?;
+        Ok(done.rows_affected())
+    }
+
+    /// Atomically claims up to `limit` stale dynamic webhook installs for
+    /// `provider` (`updated_at <= cutoff`) using `FOR UPDATE SKIP LOCKED`,
+    /// recording a `metadata->>'webhook_refresh_claimed_at'` lease (`claimed_at`,
+    /// expiring at `lease_cutoff`) while leaving `updated_at` untouched until
+    /// renewal succeeds.
+    ///
+    /// # Errors
+    /// Reports a datastore failure while claiming rows from `connector.installs`.
+    pub async fn claim_stale_webhooks(
+        &self,
+        provider: Provider,
+        cutoff: Timestamp,
+        lease_cutoff: Timestamp,
+        claimed_at: Timestamp,
+        limit: i64,
+    ) -> Result<Vec<StaleWebhook>> {
+        let mut conn = self.database.acquire().await?;
+        sqlx::query_as::<_, StaleWebhook>(sql::CLAIM_STALE_WEBHOOKS)
+            .bind(provider.id())
+            .bind(cutoff.to_sqlx())
+            .bind(lease_cutoff.to_sqlx())
+            .bind(claimed_at.to_string())
+            .bind(limit)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(query("claim stale connector webhooks"))
+    }
+}
+
+/// Public installation metadata needed to verify dynamic provider webhooks
+/// (`Zoho Desk` regional JWKS host + `webhookId` audience, `Jira` `cloud_id`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallWebhookContext {
+    /// External vendor account/site/organization identifier.
+    pub external_account_id: String,
+    /// Remote webhook identifier returned at Connect time, if registered.
+    pub webhook_id: Option<String>,
+    /// Regional API base domain (e.g. `https://desk.zoho.in`), if applicable.
+    pub api_domain: Option<String>,
+}
+
+/// One workspace's dynamic webhook installation due for periodic TTL refresh.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct StaleWebhook {
+    /// Owning workspace.
+    pub workspace_id: Uuid7,
+    /// External vendor account/site identifier (`cloud_id`).
+    pub external_account_id: String,
+    /// Remote webhook identifier to extend via provider API.
+    pub webhook_id: String,
 }
 
 fn parse_secret_bytes(raw: &[u8]) -> Option<SecretBytes> {

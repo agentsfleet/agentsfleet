@@ -76,6 +76,7 @@ pub mod sql;
 pub mod state;
 #[cfg(feature = "test-util")]
 pub mod test_util;
+pub mod webhook_jwks;
 pub mod webhook_reg;
 pub mod webhook_registrar;
 pub mod zoho;
@@ -87,10 +88,12 @@ pub use self::connect::{Connectors, Spent, Started, Starting, Timing};
 pub use self::connection::Catalogued;
 pub use self::error::{Error, Result};
 pub use self::exchange::{AppCredentials, Exchange, Exchanged};
-pub use self::grant::{Connection, Forgotten, Grant, Grants, Install, InstallClaim};
-pub use self::provider::Provider;
-pub use self::registry::{
-    AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding, WebhookLifecycle,
+pub use self::grant::{
+    Connection, Forgotten, Grant, Grants, Install, InstallClaim, InstallWebhookContext,
+    StaleWebhook,
 };
+pub use self::provider::Provider;
+pub use self::registry::{AppInstall, Archetype, Oauth2Flow, STATE_TTL_SECONDS, StateBinding};
 pub use self::state::{Rejected, Verified};
-pub use self::webhook_registrar::WebhookRegistrar;
+pub use self::webhook_jwks::{JwksFetchError, WebhookJwks};
+pub use self::webhook_registrar::{WebhookRefresher, WebhookRegistrar, refresher_for};

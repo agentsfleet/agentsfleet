@@ -1528,14 +1528,14 @@ The route verifies **in the handler** (`verified_connector_events`, `rustd/crate
 
 Keep the credential owner and routing key straight:
 
-| | Manual fleet trigger | GitHub App events | Slack App events |
+| | Manual fleet trigger | GitHub App events | Connector events (`/v1/connectors/{provider}/events`) |
 | --- | --- | --- | --- |
-| Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/ingress/github` | `/v1/connectors/slack/events` |
-| Secret | workspace `<source>.webhook_secret` | admin `github-app.webhook_secret` | admin `slack-app.signing_secret` |
-| Scope | one workspace/fleet URL | one platform App, every tenant | one platform App, every tenant |
-| Routing | fleet identifier in URL | installation → workspace → repository/event/grant fleets | team → workspace → channel-resident fleet |
+| Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/ingress/github` | `/v1/connectors/{provider}/events` (`POST` delivery; `GET` liveness validation probe for Zoho Desk only) |
+| Secret / Key | workspace `<source>.webhook_secret` | admin `github-app.webhook_secret` | Slack & Linear: admin `<provider>-app.signing_secret` (`HMAC`); Jira OAuth 2.0: admin `jira-app.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
+| Scope | one workspace/fleet URL | one platform App, every tenant | Slack/Linear/Jira: platform App across tenants; Zoho Desk: per-workspace `connector.installs` (`org_id`, `webhook_id`, `api_domain`) |
+| Routing | fleet identifier in URL | installation → workspace → repository/event/grant fleets | account/team → workspace → channel-resident or `app_event`-subscribed fleets |
 
-A workspace that connected the `@agentsfleet` Slack app stores a `slack` handle carrying `bot_token`, **not** a `webhook_secret`. The connector's inbound secret is the platform `slack-app` `signing_secret`, not that row.
+A workspace that connected the `@agentsfleet` Slack app stores a `slack` handle carrying `bot_token`, **not** a `webhook_secret`. Inbound verification is implemented via composable `InboundWebhookVerifier` traits (`PlatformHmacVerifier`, `BearerHs256JwtVerifier`, `RegionalJwksJwtVerifier`) in `afd_api_ingress/src/handler/webhook/verifier.rs`.
 
 ### Error taxonomy
 

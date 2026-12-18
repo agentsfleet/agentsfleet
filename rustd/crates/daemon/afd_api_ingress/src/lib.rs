@@ -31,7 +31,7 @@ pub use handler::webhook::verify_platform::{HEADER_APPROVAL_SIGNATURE, HEADER_AP
 
 use std::sync::Arc;
 
-use axum::routing::{MethodRouter, post};
+use axum::routing::{MethodRouter, get, post};
 use route::{AuthRoute, ConnectorRoute, WebhookRoute};
 use services::IngressPlane;
 
@@ -73,7 +73,9 @@ pub fn connector_handler_for<D: IngressPlane>(
     verb: ConnectorRoute,
 ) -> Option<MethodRouter<Arc<D>>> {
     match verb {
-        ConnectorRoute::Events => Some(post(handler::events::receive::<D>)),
+        ConnectorRoute::Events => {
+            Some(get(handler::events::validate).post(handler::events::receive::<D>))
+        }
         ConnectorRoute::Connect
         | ConnectorRoute::Status
         | ConnectorRoute::Complete
