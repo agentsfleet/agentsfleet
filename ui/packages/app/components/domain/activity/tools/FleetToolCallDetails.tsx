@@ -68,7 +68,7 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
   const title = receiptPanelTitle(name);
   return <><OutputPanel header={<><Icon size={16} weight={weight} aria-hidden="true" /><span title={name}>{title ?? `Action · ${name}`}{title && <span className="sr-only"> ({name})</span>}</span>
     {copy}</>} footer={footer}>
-      <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label" : "py-lg leading-[1.65]")}>
+      <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label has-[[data-tool-duration]]:pt-lg" : "py-lg leading-[1.65]")}>
         <CallDuration running={state === CELL_STATE.RUNNING} />
         {taskText ? <p className="font-sans whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p> : null}
         {web && web.length > 0 ? <div className="font-sans" aria-label="Recorded web sources"><WebSources pages={web} /></div> : null}

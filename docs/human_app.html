@@ -787,11 +787,12 @@ button.completion-question:hover { text-decoration: underline; }
 .model-failure-details summary { cursor: pointer; }
 .inline-chat-detail .browser-screenshot { height: auto; }
 .tool-example-row > summary > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-example-row > summary > .change-counts { flex: none; }
 .tool-example-row > summary > .tool-action { display: flex; gap: var(--s1); }
 .tool-example-row .tool-target.overflow-label { flex: 1; }
 .tool-example-row:is([data-tool="ask_user"], [data-tool="request_access"]) > summary > .tool-action { display: block; }
 .tool-example-row > summary > i { flex: none; }
-.tool-example-row > summary > i:last-child { opacity: 1; }
+.conversation .tool-example-row > summary > i:last-child { width: 12px; height: 12px; margin: 0; opacity: 1; }
 .tool-example-row .row-state { flex: none; color: var(--muted); font-size: var(--fs-meta); }
 .tool-example-row[data-state="Failed"], .work-group > summary:has(> i[data-icon="warning"]) { --error: var(--fleet-failure); }
 .tool-example-row .row-state.failed, .tool-example-row[data-state="Failed"] .tool-action > span:first-child,
@@ -829,11 +830,14 @@ button.completion-question:hover { text-decoration: underline; }
   @keyframes settle-command { from { color: var(--text); } to { color: var(--activity-caption); } }
 }
 @media (max-width: 680px) {
-  .tool-example-row > summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 16px; }
+  .tool-example-row > summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 12px; }
   .tool-example-row > summary > i:last-child { grid-column: 3; grid-row: 1; }
   .tool-example-row > summary > .tool-action { display: block; white-space: normal; }
   .tool-example-row .tool-target:not(.overflow-label) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tool-example-row[open] .tool-target, .tool-example-row:is([data-tool="ask_user"], [data-tool="request_access"]) .tool-target { white-space: normal; overflow-wrap: anywhere; }
+  .tool-example-row:is([data-tool="web_fetch"],[data-tool="web_search"]) .tool-target.overflow-label > span { width: 100%; white-space: normal; overflow-wrap: anywhere; transform: none; }
+  .tool-example-row > summary:has(.change-counts) { grid-template-columns: 18px minmax(0,1fr) auto 12px; }
+  .tool-example-row > summary:has(.change-counts) > i:last-child { grid-column: 4; }
   .tool-example-row > summary > .row-state { grid-column: 2; }
   .tool-example-row > .trace-detail { margin-inline-start: 0; padding-inline-start: var(--s2); }
 }
@@ -1007,7 +1011,9 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .conversation :is(.model-failure, .inline-chat-label) > i:first-child { width: 18px; height: 18px; flex: none; }
 .conversation i[data-icon="shield-check"] { color: var(--secondary); }
 .work-group > summary > i[data-icon="warning"] { color: var(--error); }
-.chat-log .tool-plan { margin-block: var(--s2); }
+.chat-log .tool-plan { margin-block: var(--s2); font: 400 13px/20px Manrope, sans-serif; color: var(--secondary); }
+.chat-log .tool-plan small { font: 400 12px/16px Manrope, sans-serif; }
+.chat-log:has(.tool-plan) .log-meta { padding-top: var(--s3); color: var(--secondary); font: 400 13px/20px Manrope, sans-serif; font-variant-numeric: tabular-nums; }
 .component-review { margin-block: var(--s4) var(--s6); }
 .component-review summary { cursor: pointer; font-weight: 600; }
 .component-review dd { margin: 0 0 var(--s3); color: var(--secondary); }
@@ -1033,6 +1039,25 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .receipt .receipt-lines [data-extra-lines]:not([hidden]) { display: contents; }
 .receipt .inline-chat-toggle { gap: 2px; align-self: stretch; justify-content: center; min-height: 36px; padding: 0; font-size: inherit; line-height: inherit; }
 .receipt .inline-chat-toggle i { width: 16px; height: 16px; }
+.change-counts { color: var(--success); font: 400 13px/20px 'Commit Mono', monospace; white-space: nowrap; }
+.change-counts span + span, .requested-edit code:first-child { color: var(--error); }
+.requested-edit code + code { color: var(--success); }
+.requested-edit code { display: block; font: inherit; }
+.requested-edit .chat-log pre { padding: var(--s1) var(--s3); font: 400 13px/24px 'Commit Mono', monospace; }
+.requested-edit + .inline-chat-detail { margin-top: var(--s2); }
+.receipt .helper-result { display: flex; flex-direction: column; gap: 2px; }
+.receipt .helper-result .inline-chat-toggle { align-self: flex-start; }
+.receipt .receipt-body .helper-answer { color: var(--text); white-space: pre-line; line-height: 20px; }
+@media (max-width: 639px), (pointer: coarse) {
+  .receipt .receipt-body .helper-answer { font-size: 16px; line-height: 26px; }
+  .resource-detail summary { min-height: 44px; }
+}
+.resource-detail { display: grid; gap: var(--s2); padding-top: var(--s3); color: var(--secondary); font: 400 13px/20px Manrope, sans-serif; }
+.resource-detail p { margin: 0; }
+.resource-detail:has(details) { gap: var(--s1); }
+.resource-detail summary { cursor: pointer; display: list-item; padding: var(--s2); }
+.resource-detail code { justify-self: start; border-radius: 10px; background: var(--soft-line); padding-inline: var(--s1); font: 400 13px/20px 'Commit Mono', monospace; overflow-wrap: anywhere; }
+.resource-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .receipt .receipt-body > .log-meta:first-child { font-variant-numeric: tabular-nums; }
 .tool-example-row[data-state="Failed"] .receipt footer i { color: inherit; }
 @media (pointer: coarse) { .receipt .inline-chat-toggle { min-height: 44px; } }
@@ -2001,23 +2026,23 @@ i svg[fill="none"] { fill: none; }
     min-height: 0; margin: 0; border-radius: var(--radius-lg);
     border: 1px solid var(--mist); box-shadow: none;
   }
-  .workspace > .chat { background: var(--lake); }
+  .workspace > .chat { background: var(--lake); border-inline: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
   .workspace > #fleet-summary {
     width: 100%; align-self: stretch; max-height: none;
     background: var(--cloud); overscroll-behavior: contain;
   }
   .workspace > #fleet-summary.summary-stack { border: 0; outline: 1px solid var(--mist); outline-offset: -1px; }
   .workspace > .summary-stack > .summary { background: transparent; }
-  .workspace .transcript { padding: 24px; overscroll-behavior: contain; }
-  .workspace .composer-wrap { padding: 8px 24px 16px; max-width: 788px; }
+  .workspace .transcript { padding: 24px 32px; overscroll-behavior: contain; }
+  .workspace .composer-wrap { padding: 8px 32px 16px; max-width: 804px; }
   .workspace .composer textarea { min-height: 40px; }
   .workspace .conversation > :last-child { margin-bottom: 0; }
   .workspace .composer-caption { display: none; }
 }
 @media (min-width:681px) and (max-width:1100px) {
   .surface:has(.workspace) { --edge: 12px; --pane-gap: 12px; }
-  .workspace .transcript { padding: 16px; }
-  .workspace .composer-wrap { padding: 8px 16px 12px; }
+  .workspace .transcript { padding: 16px 24px; }
+  .workspace .composer-wrap { padding: 8px 24px 12px; max-width: 788px; }
   .surface:has(.workspace) .cost { display: none; }
 }
 @media (min-width:681px) and (max-width:800px) {
@@ -3519,7 +3544,7 @@ function browserConversation(view) {
           output: ['IANA maintains example domains for documentation and illustrative use.', 'link IANA-managed Reserved Domains [e1]'], result: 'Page opened'}),
         chatToolCall('domain-browser-follow', 'browser', {target: destination.title, pages: [destination],
           output: ['Domains reserved for documentation, testing and examples.'], result: 'Page read'}),
-        chatToolCall('domain-browser-capture', 'screenshot', {target: destination.title, screenshot: exampleDomainScreenshot, result: 'Image captured'}),
+        chatToolCall('domain-browser-capture', 'screenshot', {target: destination.title, screenshot: exampleDomainScreenshot, result: 'Sample preview · Only the model receives the screenshot in a live Fleet'}),
       ], true)}
       <p>${esc(answer)}</p>
       <p><a class="reply-citation" href="${destination.url}" target="_blank" rel="noopener noreferrer">${esc(destination.title)}</a></p>
@@ -4066,7 +4091,7 @@ function inlineChatToggle(id) {
 }
 
 function inlineChatLog(id, title, glyph, lines, status, notice = '', command = '', content = '', receipt = null) {
-  const {duration, taskText} = receipt || {};
+  const {duration, taskText, changes} = receipt || {};
   const previewLines = 3;
   const remaining = lines.length - previewLines;
   if (receipt && !command && lines.length && !notice && !content) {
@@ -4077,6 +4102,7 @@ function inlineChatLog(id, title, glyph, lines, status, notice = '', command = '
         <div class="receipt-body">
           ${duration ? `<p class="log-meta">Duration ${esc(duration)}</p>` : ''}
           ${taskText ? `<p class="log-meta">${esc(taskText)}</p>` : ''}
+          ${changes ? `<div class="receipt-lines"><code>${esc(changes.path)} ${changeCounts(changes)}</code></div>` : ''}
           <div class="receipt-lines" id="${id}-lines">
             ${rows(lines.slice(0, previewLines))}
             ${remaining > 0 ? `<div id="${id}-full" data-extra-lines hidden>${rows(lines.slice(previewLines))}</div>
@@ -4162,7 +4188,7 @@ function chatToolCall(id, tool, record) {
   const mcp = mcpToolIdentity(tool);
   const subject = mcp ? {text:mcp.name} : toolSubject(tool, record);
   const target = subject.text || (toolPresentation.has(tool) || record.presentation ? '' : tool);
-  const summaryResult = state && record.label?.startsWith(state + ':') ? '' : state || (tool === 'activity' || summaryReceiptTools.has(tool) ? result : '');
+  const summaryResult = record.summary ?? (state && record.label?.startsWith(state + ':') ? '' : state || (tool === 'activity' || summaryReceiptTools.has(tool) ? result : ''));
   const labelText = mcp ? '' : record.label || label;
   const isCommand = tool === 'shell' || tool === 'run_command' || tool === 'command';
   if (tool === 'activity' && !record.output.length && summaryResult) {
@@ -4176,6 +4202,7 @@ function chatToolCall(id, tool, record) {
     <summary title="${esc(tool === 'activity' ? labelText : tool === 'command' ? 'Command' : tool)}">${icon(glyph)}<span class="tool-action">
       ${labelText ? `<span data-chat-loading="${!!record.current}">${esc(labelText)}</span>` : ''}${target ? ' ' + targetText : ''}
       ${mcp ? `<span class="mcp-chip mcp-chat-badge">${esc(mcp.server)}</span>` : ''}</span>
+      ${record.changes ? changeCounts(record.changes) : ''}
       ${summaryResult ? `<small class="row-state${state ? ' ' + esc(state.toLowerCase()) : ''}">${esc(summaryResult)}</small>` : ''}${icon('caret-down')}</summary>
     <div class="trace-detail"></div>
   </details></li>`;
@@ -4185,11 +4212,10 @@ function recordedInput(id, tool, input, subject, recordedCommand) {
   if (!input) return '';
   const fields = Object.fromEntries(Object.entries(input).filter(([key, value]) => {
     if ((key === 'command_line' || key === 'cmd' || key === 'command') && value === recordedCommand) return false;
-    if (tool === 'manage_process' && (
-      key === 'process_id' && subject.text === 'process ' + value
-      || key === 'session_id' && subject.text === 'session ' + value
-      || (key === 'input' || key === 'chars') && value === ''
-    )) return false;
+    if (tool === 'manage_process' && input.process_id !== undefined) {
+      if (key === 'process_id' && subject.text === 'process ' + value) return false;
+      if ((key === 'input' || key === 'chars') && value === '') return false;
+    }
     return key !== subject.field;
   }));
   if (!Object.keys(fields).length) return '';
@@ -4233,7 +4259,14 @@ function restoreJourneyHelper(state, reviewing = false) {
   </section>`;
 }
 
-function chatToolDetail(id, tool, subject, {presentation, input, command, output = [], result = '', state = '', notice = '', duration, pages, screenshot, discovered}) {
+function chatToolDetail(id, tool, subject, {presentation, input, command, output = [], result = '', state = '', notice = '', duration, pages, screenshot, discovered, changes, helper, resource}) {
+  if (helper) return helperReceipt(id, duration, helper, output) + recordedInput(id, tool, input, subject);
+  if (resource) return `<div class="resource-detail"><p>${esc(resource)}</p>
+    ${[['Arguments', JSON.stringify(input, null, 2)], ['Result', output.join('\n')]].map(([label, text]) =>
+      `<details><summary>${label}</summary><pre>${esc(text)}</pre></details>`).join('')}</div>`;
+  if (tool === 'tool_search' && output.length && !discovered) {
+    return `<div class="resource-detail"><p>${esc(input.query)}</p><code>${esc(output[0])}</code></div>`;
+  }
   if (tool === 'tool_search' && discovered) {
     return `<p class="mcp-result-meta">Search query <code>${esc(input.query)}</code></p>${discovered.length ?
       `<ul class="mcp-tool-pills" aria-label="Discovered tools">${discovered.map(name => `<li class="mcp-chip"><code>${esc(name)}</code></li>`).join('')}</ul>`
@@ -4270,8 +4303,32 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
     return `<div class="compact-result">${text.map(line => `<p>${esc(line)}</p>`).join('')}
       ${notice ? `<p>${esc(notice)}</p>` : ''}${footer ? `<footer>${esc(footer)}</footer>` : ''}</div>` + inputDetail;
   }
-  return inlineChatLog(id + '-log', panel, glyph, lines, footer, notice, recordedCommand, content, {duration, taskText: tool === 'task_input' ? input?.text : ''})
+  const diff = changes && input.edits ? requestedEdit(changes.path, input.edits) : '';
+  return diff + inlineChatLog(id + '-log', panel, glyph, lines, footer, notice, recordedCommand, content, {duration, changes, taskText: tool === 'task_input' ? input?.text : ''})
     + inputDetail;
+}
+
+function changeCounts({added, removed}) {
+  return `<span class="change-counts"><span>+${added}</span> <span>−${removed}</span></span>`;
+}
+
+function requestedEdit(path, edits) {
+  return `<section class="inline-chat-detail requested-edit"><div class="tool-output chat-log">
+    <header>${icon('file-text')}<span>${esc(path)} · Requested changes</span></header>
+    ${edits.map(edit => `<pre><code>- ${esc(edit.old_text)}</code><code>+ ${esc(edit.new_text)}</code></pre>`).join('')}
+  </div></section>`;
+}
+
+function helperReceipt(id, duration, helper, output) {
+  return `<section class="inline-chat-detail"><div class="tool-output chat-log receipt">
+    <header>${icon('users')}<span>Subagent result</span></header>
+    <div class="receipt-body">
+      <p class="log-meta">Duration ${esc(duration)}</p>
+      <div class="helper-result"><p class="log-meta">${esc(helper)}</p>
+      ${output[0]?.answer ? `<p class="log-meta helper-answer">${esc(output[0].answer)}</p>` : ''}
+      <pre hidden id="${id}-full">${esc(JSON.stringify(output[0], null, 2))}</pre>
+      ${inlineChatToggle(id)}</div>
+    </div></div></section>`;
 }
 
 function mountToolReference(reference) {
@@ -4387,7 +4444,7 @@ function linkwardenReferenceCheck(view) {
         chatToolCall('watch-search', 'web_search', {target: 'IANA example domains', input: {query: 'IANA example domains'}, pages: exampleDomainPages, result: '2 sources'}),
         chatToolCall('watch-read', 'web_fetch', {target: page.title, input: {url: page.url}, pages: [page], result: 'Page fetched'}),
         chatToolCall('watch-follow', 'browser', {target: destination.title, input: {action: 'click', target: 'ref:1'}, pages: [destination], result: 'Page read'}),
-        chatToolCall('watch-capture', 'screenshot', {screenshot: exampleDomainScreenshot, result: 'Image captured'}),
+        chatToolCall('watch-capture', 'screenshot', {screenshot: exampleDomainScreenshot, result: 'Sample preview · Only the model receives the screenshot in a live Fleet'}),
       ])}${actions()}${connectionFlap(view)}
     </article>`;
 }
@@ -5016,94 +5073,94 @@ const exampleScheduledCheck = 'Check Linkwarden pull request #11.';
 // Each example carries the input and the outcome a user can open in the conversation.
 const catalogToolExamples = [
   {title: 'Commands and Git', glyph: 'terminal-window', panel: 'Command output', examples: [
-    ['shell', 'Ran command', {command: 'bun --version'}, ['1.4.5'], 'Exit 0'],
+    ['shell', 'Ran command', {command: 'bun --version'}, ['1.4.5'], 'exit 0'],
     ['run_command', 'Started command', {cmd: 'bun run test title-regression', yield_time_ms: 1000},
       ['Running the title regression…'], 'Process running when recorded · session 67'],
-    ['manage_process', 'Read session output', {session_id: 67, chars: ''}, ['PASS  title regression', '1 test passed'], 'Exit 0'],
-    ['git', 'Checked changes', {args: ['status', '--short']}, [' M CAUSE.md'], 'Exit 0'],
+    ['manage_process', 'Read session output', {session_id: 67, chars: ''}, ['PASS  title regression', '1 test passed'], 'exit 0'],
+    ['git', 'Checked changes', {args: ['status', '--short']}, [' M CAUSE.md']],
   ]},
   {title: 'Files and patches', glyph: 'file-text', panel: 'File result', examples: [
-    ['file_read', 'Read file', {path: 'CAUSE.md', offset: 1, limit: 2}, ['# Title regression', exampleFileText], 'Lines 1–2'],
+    ['file_read', 'Read file', {path: 'CAUSE.md', offset: 1, limit: 2}, ['# Title regression', exampleFileText]],
     ['file_write', 'Wrote file', {path: 'CAUSE.md', content: '# Title regression\n' + exampleFileText + '\n'},
-      ['A CAUSE.md', '+ # Title regression', '+ ' + exampleFileText], '1 file changed · +2'],
+      ['A CAUSE.md', '+ # Title regression', '+ ' + exampleFileText]],
     ['file_edit', 'Edited file', {path: 'CAUSE.md', edits: [{old_text: 'Title regression', new_text: 'Title check'}]},
-      ['M CAUSE.md', '− # Title regression', '+ # Title check'], '1 file changed · +1 −1'],
+      ['M CAUSE.md', '− # Title regression', '+ # Title check']],
     ['apply_patch', 'Edited files', {patch: '*** Begin Patch\n*** Delete File: obsolete.md\n*** End Patch'},
-      ['D obsolete.md'], '1 file deleted'],
+      ['D obsolete.md']],
   ]},
   {title: 'Web and images', glyph: 'globe', panel: 'Result', examples: [
     ['http_request', 'Made request', {method: 'GET', url: 'https://api.github.com/repos/agentsfleet/linkwarden/pulls/11'},
       ['Content-Type: application/json', 'Response Body:', '{ "number": 11, "state": "open", "merged": false }'], 'HTTP 200'],
     ['web_search', 'Searched the web', {query: 'IANA example domains'},
-      [], '1 source'],
+      ['IANA example domains · https://example.com/']],
     ['web_fetch', 'Read page', {url: exampleDomainPages[0].url},
-      ['Example domains are available for use in documentation.'], 'Page fetched'],
-    ['browser_open', 'Opened page', {url: exampleDomainPages[0].url}, ['Example Domains', 'link: IANA-managed Reserved Domains'], 'Page opened'],
-    ['browser', 'Clicked', {action: 'click', target: 'ref:1'}, ['IANA-managed Reserved Domains'], 'Page read'],
-    ['screenshot', 'Captured page', {}, [], 'Image captured'],
-    ['image', 'Viewed image', {path: 'title-check.png'}, ['No preview was saved in the transcript.'], 'Image attached'],
+      ['Example domains are available for use in documentation.']],
+    ['browser_open', 'Opened page', {url: exampleDomainPages[0].url}, ['Example Domains', 'link: IANA-managed Reserved Domains']],
+    ['browser', 'Clicked', {action: 'click', target: 'ref:1'}, ['IANA-managed Reserved Domains']],
+    ['screenshot', 'Captured page', {}, ['Attached a screenshot (75610 bytes, image/png)']],
+    ['image', 'Viewed image', {path: 'title-check.png'}, ['No preview was saved in the transcript.']],
   ]},
   {title: 'Plan, questions, and approvals', glyph: 'clipboard-text', panel: 'Result', examples: [
     ['update_plan', 'Updated plan', {plan: [
       {step: 'Compare digests', status: 'completed'}, {step: 'Run the check', status: 'in_progress'}, {step: 'Review changes', status: 'pending'},
-    ]}, ['Done · Compare digests', 'In progress · Run the check', 'Pending · Review changes'], 'Plan updated'],
+    ]}, ['Done · Compare digests', 'In progress · Run the check', 'Pending · Review changes']],
     ['ask_user', 'Asked a question', {question: 'Should I re-run the check on the new head?', options: ['Re-run the check', 'Leave it for now']},
-      ['Should I re-run the check on the new head?'], 'Waiting for an answer'],
-    ['request_access', 'Requested access', restoreAccessInput, ['GitHub · agentsfleet/linkwarden · Read and write'], 'Waiting for approval'],
+      ['Should I re-run the check on the new head?']],
+    ['request_access', 'Requested access', restoreAccessInput, ['GitHub · agentsfleet/linkwarden · Read and write']],
   ]},
   {title: 'Schedules and triggers', glyph: 'clock', panel: 'Schedule or trigger', examples: [
     ['schedule', 'Scheduled a follow-up', {at: '2026-12-05T12:30:00+05:30', message: exampleScheduledCheck},
-      ['Dec 5, 12:30 PM IST (07:00 UTC)'], 'One-time wake-up'],
+      ['Dec 5, 12:30 PM IST (07:00 UTC)']],
     ['cron_add', 'Added schedule', {cron: '0,30 * * * *', timezone: 'Asia/Kolkata', message: exampleScheduledCheck},
-      [exampleScheduledCheck, 'Every 30 minutes'], 'Schedule active'],
-    ['cron_list', 'Listed schedules', {}, [exampleScheduledCheck, 'Every 30 minutes'], '1 schedule'],
-    ['cron_update', 'Paused schedule', {schedule_id: exampleScheduleId, paused: true}, [exampleScheduledCheck], 'Paused'],
-    ['cron_run', 'Queued schedule run', {schedule_id: exampleScheduleId}, [exampleScheduledCheck], 'Queued'],
-    ['cron_runs', 'Listed schedule runs', {schedule_id: exampleScheduleId}, ['12:30 PM IST · Check completed'], '1 run'],
-    ['cron_remove', 'Removed schedule', {schedule_id: exampleScheduleId}, [exampleScheduledCheck], 'Schedule removed'],
+      [exampleScheduledCheck, 'Every 30 minutes']],
+    ['cron_list', 'Listed schedules', {}, [exampleScheduledCheck, 'Every 30 minutes']],
+    ['cron_update', 'Paused schedule', {schedule_id: exampleScheduleId, paused: true}, [exampleScheduledCheck]],
+    ['cron_run', 'Queued schedule run', {schedule_id: exampleScheduleId}, [exampleScheduledCheck]],
+    ['cron_runs', 'Listed schedule runs', {schedule_id: exampleScheduleId}, ['12:30 PM IST · Check completed']],
+    ['cron_remove', 'Removed schedule', {schedule_id: exampleScheduleId}, ['done']],
     ['trigger_add', 'Added trigger', {kind: 'app_event', repositories: ['agentsfleet/linkwarden'], events: ['pull_request']},
-      ['Wake on a pull request event from agentsfleet/linkwarden.'], 'Trigger active'],
-    ['trigger_list', 'Listed triggers', {}, ['Pull request events · agentsfleet/linkwarden'], '1 trigger'],
-    ['trigger_remove', 'Removed trigger', {trigger_id: exampleTriggerId}, ['Pull request events · agentsfleet/linkwarden'], 'Trigger removed'],
+      ['Wake on a pull request event from agentsfleet/linkwarden.']],
+    ['trigger_list', 'Listed triggers', {}, ['Pull request events · agentsfleet/linkwarden']],
+    ['trigger_remove', 'Removed trigger', {trigger_id: exampleTriggerId}, ['Pull request events · agentsfleet/linkwarden']],
   ]},
   {title: 'Messages and fleets', glyph: 'chat-circle-text', panel: 'Message or activity', examples: [
-    ['message', 'Posted progress', {text: 'The title check is running.'}, ['The title check is running.'], 'Posted to this conversation'],
-    ['notify', 'Sent notification', {title: 'Linkwarden check', message: 'The title check passed.'}, ['The title check passed.'], 'Delivery confirmed'],
-    ['fleet_activity', 'Read fleet activity', {}, ['Release watch · Reviewing check results'], '1 fleet'],
-    ['fleet_steer', 'Sent fleet message', {fleet_id: exampleFleetId, text: 'Share the current check result.'}, ['To Release watch'], 'Delivered'],
+    ['message', 'Posted progress', {text: 'The title check is running.'}, ['The title check is running.']],
+    ['notify', 'Sent notification', {title: 'Linkwarden check', message: 'The title check passed.'}, ['The title check passed.']],
+    ['fleet_activity', 'Read fleet activity', {}, ['Release watch · Reviewing check results']],
+    ['fleet_steer', 'Sent fleet message', {fleet_id: exampleFleetId, text: 'Share the current check result.'}, ['To Release watch']],
   ]},
   {title: 'Subagents', glyph: 'users', panel: 'Subagent result', examples: [
-    ['spawn_agent', 'Started helper', {message: exampleChildNote}, ['Subagent 1 started'], 'Running'],
-    ['send_input', 'Sent helper input', {target: 1, message: 'Include untracked files.'}, ['Subagent 1 · Input accepted'], 'Input accepted'],
-    ['followup_task', 'Started helper follow-up', {target: 1, message: 'Summarize the differences.'}, ['Subagent 1 · Input accepted'], 'Running'],
-    ['wait_agent', 'Read helper result', {target: 1, timeout_ms: 1000}, exampleChildReport.split('\n'), 'Done'],
-    ['list_agents', 'Listed helpers', {}, ['Subagent 1 · Done'], '1 subagent'],
-    ['interrupt_agent', 'Interrupted helper', {target: 1}, ['Subagent 1 · Interrupt requested'], 'Interrupt requested'],
-    ['close_agent', 'Closed helper', {target: 1}, ['Subagent 1 · Close requested'], 'Close requested'],
+    ['spawn_agent', 'Started helper', {message: exampleChildNote}, [{agent_id: 1}]],
+    ['send_input', 'Sent helper input', {target: 1, message: 'Include untracked files.'}, [{accepted: true}]],
+    ['followup_task', 'Started helper follow-up', {target: 1, message: 'Summarize the differences.'}, [{accepted: true}]],
+    ['wait_agent', 'Read helper result', {target: 1, timeout_ms: 1000}, [{status: 'done', answer: 'The digests match.\nUntracked files were included.'}]],
+    ['list_agents', 'Listed helpers', {}, [[{agent_id: 1, status: 'done', depth: 1, calls: 2}]]],
+    ['interrupt_agent', 'Interrupted helper', {target: 1}, [{previous_status: 'done'}]],
+    ['close_agent', 'Closed helper', {target: 1}, [{previous_status: 'done'}]],
   ]},
   {title: 'Durable tasks and publishing', glyph: 'clipboard-text', panel: 'Task result', examples: [
     ['task_start', 'Started background task', {title: exampleTaskTitle,
       target: {kind: 'existing_pr', repository: 'agentsfleet/linkwarden', number: 11},
       statements: [{id: 'title-check', question: 'Does the title check pass?', yes: 'The check passes on the pull request head.', no: 'The check fails or has not finished.'}]},
-      ['Task queued for the next available runner.'], ''],
-    ['task_input', 'Steered background task', {durable_task_id: exampleTaskId, text: 'Include untracked files in the check.'}, [exampleTaskTitle, 'The next attempt will read this input.'], ''],
+      ['Task queued for the next available runner.']],
+    ['task_input', 'Steered background task', {durable_task_id: exampleTaskId, text: 'Include untracked files in the check.'}, [exampleTaskTitle, 'The next attempt will read this input.']],
     ['propose_change', 'Published tested changes', {validation: ['bun', 'run', 'test', 'title-regression'], timeout_seconds: 180},
-      ['Validation passed.', 'Published to the existing Linkwarden pull request #11.'], ''],
+      ['Validation passed.', 'Published to the existing Linkwarden pull request #11.']],
   ]},
   {title: 'Guffbolt tools outside the fleet catalog', glyph: 'folder-simple', panel: 'Result', examples: [
-    ['ls', 'Listed directory', {path: '.'}, ['CAUSE.md', 'README.md', 'tests/'], '3 entries'],
-    ['find', 'Found files', {pattern: '*.md', path: '.'}, ['CAUSE.md', 'README.md'], '2 files'],
-    ['grep', 'Searched files', {pattern: 'title regression', glob: '*.md', ignore_case: true}, ['CAUSE.md:1:# Title regression'], '1 match'],
-    ['current_time', 'Read current time', {}, ['2026-12-05T07:00:00Z'], 'UTC'],
-    ['sleep', 'Waited', {duration_ms: 1000}, ['Waited 1 second.'], 'Wait finished'],
+    ['ls', 'Listed directory', {path: '.'}, ['CAUSE.md', 'README.md', 'tests/']],
+    ['find', 'Found files', {pattern: '*.md', path: '.'}, ['CAUSE.md', 'README.md']],
+    ['grep', 'Searched files', {pattern: 'title regression', glob: '*.md', ignore_case: true}, ['CAUSE.md:1:# Title regression']],
+    ['current_time', 'Read current time', {}, ['2026-12-05T07:00:00Z']],
+    ['sleep', 'Waited', {duration_ms: 1000}, ['Waited 1 second.']],
   ]},
 ];
 const configuredToolExamples = {title: 'Configured tools and resources', glyph: 'plugs-connected', panel: 'Result', examples: [
-  ['tool_search', 'Found tool', {query: 'look up a review guide'}, ['mcp__docs__lookup · Find a guide by title'], '1 tool loaded'],
-  ['list_mcp_resources', 'Listed resources', {server: 'docs'}, ['docs://review/guide · Review guide'], '1 resource'],
-  ['list_mcp_resource_templates', 'Listed resource templates', {server: 'docs'}, ['docs://review/{slug}'], '1 template'],
-  ['read_mcp_resource', 'Read resource', {server: 'docs', uri: 'docs://review/guide'}, ['Review the recorded check result and changed files.'], 'Resource read'],
-  ['mcp__docs__lookup', 'Used mcp__docs__lookup', {title: 'Review guide'}, ['Review guide · docs://review/guide'], 'Success'],
+  ['tool_search', 'Found tool', {query: 'look up a review guide'}, ['mcp__docs__lookup · Find a guide by title']],
+  ['list_mcp_resources', 'Listed resources', {server: 'docs'}, ['docs://review/guide · Review guide']],
+  ['list_mcp_resource_templates', 'Listed resource templates', {server: 'docs'}, ['docs://review/{slug}']],
+  ['read_mcp_resource', 'Read resource', {server: 'docs', uri: 'docs://review/guide'}, ['Review the recorded check result and changed files.']],
+  ['mcp__docs__lookup', 'Used mcp__docs__lookup', {title: 'Review guide'}, ['Review guide · docs://review/guide']],
 ]};
 const internalMemoryTools = ['memory_store', 'memory_recall', 'memory_list', 'memory_forget'];
 const toolGroups = [...catalogToolExamples, configuredToolExamples];
@@ -5123,19 +5180,33 @@ for (const [name, glyph, panel] of [
   ['browser', 'book-open', 'Page'], ['web_fetch', 'book-open', 'Page'],
 ]) Object.assign(toolPresentation.get(name), {glyph, panel});
 
-// These display names are known to the example fleet from the underlying task or resource.
-const catalogSubjects = {
-  apply_patch: 'obsolete.md', screenshot: exampleDomainPages[1].title, browser: exampleDomainPages[1].title,
-  cron_update: exampleScheduledCheck, cron_run: exampleScheduledCheck, cron_runs: exampleScheduledCheck, cron_remove: exampleScheduledCheck,
-  trigger_remove: 'agentsfleet/linkwarden', fleet_steer: 'Release watch', spawn_agent: 'Subagent 1',
-  task_input: '', propose_change: '',
+// The catalog pairs the recorded examples in tests/fixtures/fleet-tool-cases.json
+// with the same duration as the dashboard fixture. Only commands consume their
+// command string and questions consume their prompt in place of recorded input.
+const catalogChanges = {
+  file_write: {path: 'CAUSE.md', added: 2, removed: 0},
+  file_edit: {path: 'CAUSE.md', added: 1, removed: 1},
+  apply_patch: {path: 'obsolete.md', added: 0, removed: 2},
+};
+const catalogHelpers = {
+  spawn_agent: 'Subagent 1 started', send_input: 'Subagent 1 · Input accepted',
+  followup_task: 'Subagent 1 · Input accepted', wait_agent: 'Subagent 1 · Done', list_agents: 'Subagent 1 · Done',
+  interrupt_agent: 'Subagent 1 · Interrupt requested · Previously done',
+  close_agent: 'Subagent 1 · Close requested · Previously done',
 };
 function catalogExampleRow([name, , input, output, result]) {
-  const state = name === 'run_command' ? 'Running' : '';
-  return chatToolCall('tool-case-' + name, name, {input, output, result, state, target: catalogSubjects[name],
-    duration: ['task_start', 'task_input', 'propose_change', 'http_request', 'request_access', 'ask_user', 'file_read', 'find', 'grep', 'ls'].includes(name) ? '264ms' : '',
-    pages: name === 'web_search' || name === 'web_fetch' ? exampleDomainPages.slice(0, 1) : undefined,
-    screenshot: name === 'screenshot' ? exampleDomainScreenshot : undefined});
+  const command = name === 'shell' || name === 'run_command';
+  const target = {
+    file_read: input.path, file_edit: input.path, file_write: input.path, image: input.path, ls: input.path,
+    web_search: input.query, web_fetch: input.url, browser: input.target, task_start: input.title,
+    schedule: input.message, cron_add: input.message,
+  }[name] ?? input.schedule_id;
+  const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep'].includes(name);
+  return chatToolCall('tool-case-' + name, name, {
+    input, output, target: infer ? undefined : target || '', duration: command ? '' : '264ms', result, summary: '',
+    changes: catalogChanges[name], helper: catalogHelpers[name],
+    resource: name === 'mcp__docs__lookup' ? 'docs · lookup' : '',
+  });
 }
 function toolReference() {
   return `<details class="tool-reference" id="tool-reference">
@@ -5158,7 +5229,8 @@ function bindToolSearch(reference) {
       row: call.parentElement, name: names[index],
       text: normalize([category, call.dataset.tool, toolPresentation.get(call.dataset.tool).label].join(' ')),
     }));
-    return {group, rows, count: $('.tool-count', group)};
+    const alternate = rows.length ? '' : normalize(title);
+    return {group, rows, alternate, count: $('.tool-count', group)};
   });
   const coverage = $('.tool-coverage', reference);
   const files = $('.large-file-example', reference);
@@ -5168,15 +5240,18 @@ function bindToolSearch(reference) {
     // Filter the existing calls without resetting any expanded tool output.
     if (query && !expanded) expanded = new Set($$('.tool-example-group[open], .tool-coverage[open]', reference));
     let matches = 0;
-    for (const {group, rows, count} of groups) {
+    let matchingExample = false;
+    for (const {group, rows, count, alternate} of groups) {
       let shown = 0;
       for (const {row, name, text} of rows) {
         row.hidden = name.hidden = !text.includes(query);
         if (!row.hidden) shown++;
       }
       if (count) count.textContent = shown;
-      group.hidden = !!query && !shown;
-      if (expanded) group.open = query ? !!shown : expanded.has(group);
+      const example = !!query && alternate.includes(query);
+      matchingExample ||= example;
+      group.hidden = !!query && !shown && !example;
+      if (expanded) group.open = query ? !!shown || example : expanded.has(group);
       matches += shown;
     }
     files.hidden = !!query;
@@ -5184,9 +5259,9 @@ function bindToolSearch(reference) {
     coverage.hidden = !!query && !privateMatch;
     if (expanded) coverage.open = query ? !!privateMatch : expanded.has(coverage);
     if (!query) expanded = null;
-    $('.no-tools', reference).hidden = !!(matches || privateMatch);
+    $('.no-tools', reference).hidden = !!(matches || privateMatch || matchingExample);
     $('output', reference).textContent = query
-      ? (privateMatch && !matches ? 'Private' : matches + ' of ' + toolCount)
+      ? (privateMatch && !matches ? 'Private' : matchingExample && !matches ? 'Examples' : matches + ' of ' + toolCount)
       : toolCount + ' tools';
     syncRestoreJump();
   });
@@ -5208,6 +5283,11 @@ function toolReferenceGroups() {
     ${inlineChangedFiles('pr-895', 'summary')}</section>`;
   return toolGroups.map(group => toolExampleGroup(group.title, group.glyph, group.examples.map(catalogExampleRow),
     false, group.title === 'Files and patches' ? files : group.title === 'Durable tasks and publishing' ? taskReportExample() : '', group.examples)).join('')
+    + toolExampleGroup('Waiting for your response', 'chat-circle-text', [
+      chatToolCall('pending-question', 'ask_user', {input: {question: 'Should I re-run the check on the new head?', options: ['Re-run the check', 'Leave it for now']},
+        result: 'Waiting for an answer'}),
+      chatToolCall('pending-access', 'request_access', {input: restoreAccessInput, result: 'Waiting for approval'}),
+    ])
     + toolExampleGroup('Command outcome examples', 'terminal-window', [
       chatToolCall('tool-running', 'shell', {label: 'Running command', input: {command: 'bun run test'}, current:true, state: 'Running', output: ['Starting tests…'], result: 'Running'}),
       chatToolCall('tool-failed', 'shell', {input: {command: 'bun run test'}, state: 'Failed', output: ['1 test failed'], result: 'Exit 1'}),
@@ -5500,7 +5580,8 @@ document.addEventListener('click', e=>{
   if (b.dataset.inlineChatDetail) {
     const id = b.dataset.inlineChatDetail;
     const expanded = b.getAttribute('aria-expanded') !== 'true';
-    $(`#${id}-preview`).hidden = expanded;
+    const preview = $(`#${id}-preview`);
+    if (preview) preview.hidden = expanded;
     $(`#${id}-full`).hidden = !expanded;
     const copy = b.closest('.receipt')?.querySelector('[data-copy-tool-text]');
     if (copy) {

@@ -88,7 +88,7 @@
       "name": "screenshot",
       "label": "Captured page",
       "arguments": {},
-      "output": ["Captured screenshot for the model."]
+      "output": ["Attached a screenshot (75610 bytes, image/png)"]
     },
     {
       "name": "image",

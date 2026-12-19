@@ -14,6 +14,19 @@ async function iconGeometry(icon: Locator) {
   });
 }
 
+async function compareToolSize(cell: Locator, sample: Locator, description: string) {
+  const dimensions = (row: Locator) => row.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return {width: rect.width, height: rect.height, overflow: node.scrollWidth > node.clientWidth + 1};
+  });
+  const [actual, reference] = await Promise.all([dimensions(cell), dimensions(sample)]);
+  expect(actual.overflow, description).toBe(false);
+  expect(reference.overflow, description).toBe(false);
+  // Fractional line heights can round to adjacent pixels at different offsets.
+  expect.soft(Math.abs(actual.width - reference.width), description).toBeLessThanOrEqual(1);
+  expect.soft(Math.abs(actual.height - reference.height), description).toBeLessThanOrEqual(1);
+}
+
 /** Use the same application-rendered fixtures in local and deployed acceptance runs. */
 export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info: TestInfo, scenario: keyof typeof toolCases) {
   const tools = toolCases[scenario];
@@ -46,6 +59,13 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     const sample = scenario === "catalog" ? design.locator(`#tool-case-${tool.name}`) : null;
     if (sample) {
       await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
+      const group = sample.locator("xpath=ancestor::details[1]");
+      if (!await group.evaluate(node => node.hasAttribute("open"))) await group.locator(":scope > summary").press("Enter");
+      if (tool.name === "shell" || tool.name === "run_command") {
+        await expect(sample.locator("summary .tool-target")).toHaveText(String(tool.arguments.command ?? tool.arguments.cmd));
+      }
+      await expect(sample.locator(":scope > summary .row-state"), tool.name).toHaveCount(0);
+      await compareToolSize(cell, sample, tool.name + " collapsed");
       const glyph = sample.locator(":scope > summary > i:first-child");
       expect(await iconGeometry(control.locator("[data-tool-bullet]")), tool.name).toEqual(await iconGeometry(glyph));
     }
@@ -74,15 +94,27 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     });
     expect(geometry, tool.name).toEqual({inside: true, scrollsAcross: false});
     await expect(cell).not.toContainText("{}");
+    if (sample) {
+      await sample.locator(":scope > summary").press("Enter");
+      await expect(sample.locator(".trace-detail > *").first()).toBeVisible();
+      if (tool.name === "screenshot") {
+        for (const row of [cell, sample]) {
+          await expect(row).toContainText("Attached a screenshot (75610 bytes, image/png)");
+          await expect(row.getByRole("img")).toHaveCount(0);
+        }
+      }
+      await compareToolSize(cell, sample, tool.name + " expanded");
+    }
     if (sample && tool.name === "update_plan") {
-      await sample.locator("xpath=ancestor::details[1]/summary").click();
-      await sample.locator(":scope > summary").click();
+      await expect(cell.locator("[data-tool-duration]")).toHaveText("Duration 264ms");
+      await expect(sample.locator(".log-meta")).toHaveText("Duration 264ms");
       await expect(sample.locator(".tool-plan li")).toHaveCount(3);
       const states = await sample.locator(".tool-plan li").evaluateAll(steps => steps.map(step => step.getAttribute("data-step-state")));
       expect(await cell.locator("[data-plan-step]").evaluateAll(steps => steps.map(step => step.getAttribute("data-plan-step")))).toEqual(states);
       await expect(cell.getByRole("button", {name: "Recorded input", expanded: false})).toBeVisible();
       await expect(cell.locator("pre")).toHaveCount(0);
     }
+    if (sample) await sample.locator(":scope > summary").press("Enter");
     if (screenshotTools.has(tool.name)) await captureFleetReceipt(cell, info, `${scenario}-${index}-${tool.name}`);
     await cell.getByRole("button", {expanded: true}).first().click();
   }
