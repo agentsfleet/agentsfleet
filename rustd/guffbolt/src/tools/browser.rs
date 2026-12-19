@@ -163,10 +163,10 @@ impl Handler for Screenshot<'_> {
             Err(refusal) => return refusal.into(),
         };
         match image::screenshot_image(bytes, self.limits) {
-            Ok(image) => {
-                let bytes = image.data.len();
+            Ok(media) => {
+                let bytes = media.data.len();
                 ToolOutput::succeeded(format!("Attached a screenshot ({bytes} bytes, image/png)"))
-                    .with_image(image)
+                    .with_media(media)
             }
             Err(refusal) => refusal,
         }

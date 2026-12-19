@@ -18,7 +18,7 @@ pub(super) fn forked(history: &[Message], fork: Fork) -> Vec<Message> {
     let starts: Vec<usize> = history
         .iter()
         .enumerate()
-        .filter(|(_, message)| matches!(message, Message::User(_) | Message::UserImages { .. }))
+        .filter(|(_, message)| matches!(message, Message::User { .. }))
         .map(|(at, _)| at)
         .collect();
     let first = starts
@@ -40,7 +40,7 @@ mod tests {
     use guffbolt_ai::{Message, Replay};
 
     fn user(text: &str) -> Message {
-        Message::User(text.to_owned())
+        Message::user(text)
     }
 
     fn said(text: &str) -> Message {

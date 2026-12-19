@@ -6,6 +6,7 @@ import { TooltipProvider } from "@agentsfleet/design-system";
 import { FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
+import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
 import { NewFleetChat } from "./NewFleetChat";
 import { useFleetCreation } from "./useFleetCreation";
 import { useNewFleetModels } from "./use-new-fleet-models";
@@ -182,18 +183,21 @@ describe("the creation owner", () => {
   const appended = (text: string): AppendMessage => ({createdAt: new Date("2026-11-25T10:00:00Z"), role: "user", parentId: null, sourceId: null,
     content: [{type: "text", text}], attachments: [], runConfig: {}, metadata: {custom: {}}});
 
-  it("keeps the image bytes and operation after an unconfirmed first message", async () => {
-    answers.push(() => response({}, 502));
-    const {result} = renderHook(() => useFleetCreation(WORKSPACE, MODEL.ref));
-    const image: AppendMessage = {...appended(MESSAGE), attachments: [{
-      id: "picture", name: "picture.png", type: "image", contentType: "image/png",
-      status: {type: "complete"}, content: [{type: "image", image: "data:image/png;base64,iVBORw=="}],
-    }]};
-    await act(async () => {await result.current.onNew(image);});
-    expect(result.current.pending[0]).toMatchObject({hasImages: true, state: "unknown"});
-    await act(async () => {result.current.resend(result.current.pending[0]!.operationId);});
-    expect(posts[0]).toMatchObject({message: MESSAGE, images: [{media_type: "image/png", data: "iVBORw=="}]});
-    expect(posts[1]).toEqual(posts[0]);
+  it("should keep text and files when new-fleet creation fails", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", {name: "Attach files"}));
+    const file = new File(["hello"], "notes.txt", {type: "text/plain"});
+    const input = document.querySelector('input[type="file"]');
+    if (!input) throw new Error("Expected file input");
+    await act(async () => {fireEvent.change(input, {target: {files: [file]}});});
+    await send(MESSAGE);
+    expect(await screen.findByText(DIRECT_FILES_UNAVAILABLE)).toBeTruthy();
+    expect(composer().value).toBe(MESSAGE);
+    expect(screen.getByTitle(file.name).textContent).toBe(file.name);
+    expect(posts).toEqual([]);
+    await act(async () => {fireEvent.click(screen.getByRole("button", {name: "Resend"}));});
+    expect(screen.getByText(DIRECT_FILES_UNAVAILABLE)).toBeTruthy();
+    expect(posts).toEqual([]);
   });
 
   it("sends nothing for an empty message, and ignores a Resend or Dismiss for another operation", async () => {

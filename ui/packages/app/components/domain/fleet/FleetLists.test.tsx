@@ -1,7 +1,7 @@
 import { BASE, WEBHOOK, GITHUB, SENTRY, PENDING, PIN, calls, serve, lists, page, section, rowLabel } from "@/tests/helpers/fleet-lists-fixture";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { GRANT_ID, TRIGGER_ID, SCHEDULE, response } from "@/tests/helpers/fleet-fixtures";
+import { WORKSPACE, GRANT_ID, TRIGGER_ID, SCHEDULE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
 import { useFleetLists } from "./FleetListsProvider";
 
@@ -18,6 +18,16 @@ const FUTURE = {id: "0199a801-1000-7000-8000-0000000000c5", kind: "email", sourc
 const READ_ONLY = {...GITHUB, kind: undefined, id: "0199a801-1000-7000-8000-0000000000d2", name: "github", scope: {repositories: ["org/docs"], access: "read"}};
 
 describe("the fleet page's lists", () => {
+  it("shows one editable wakeup alongside triggers in the dashboard Summary", async () => {
+    lists();
+    page(<FleetListSections workspace={WORKSPACE} />);
+    const wakes = within(section("Wakes on"));
+    expect(await wakes.findByRole("button", {name: "Edit wake-up"})).toBeTruthy();
+    expect(wakes.getByText("Webhook · sentry")).toBeTruthy();
+    expect(wakes.queryByRole("button", {name: `Delete schedule: ${SCHEDULE.description}`})).toBeNull();
+    await screen.findByText(PIN.content, rowLabel);
+  });
+
   it("shows enabled MCP access when the fleet has no approved grants", async () => {
     lists({grants: []});
     page(<FleetListSections mcpAccess={<span>Notion</span>} />);

@@ -58,6 +58,14 @@ impl TurnCheckpoints {
             .ok_or_else(|| TurnCheckpointRefusal::Unavailable.into())
     }
 
+    /// Optional object storage shared with upload delivery for signed download links.
+    #[must_use]
+    pub(crate) fn upload_storage(
+        &self,
+    ) -> Option<&crate::durable_task::storage::R2CheckpointStore> {
+        self.storage.as_deref()
+    }
+
     /// Perform one native operation under the caller's current physical connection.
     ///
     /// # Errors

@@ -146,7 +146,8 @@ async fn a_model_that_fails_ends_the_run_failed_and_leaves_late_input_unread() {
     assert_eq!(run.pending(), ["are you there?"], "it arrived and waits");
     assert!(
         !run.messages().iter().any(|message| {
-            matches!(message, crate::Message::User(said) if said.contains("are you there?"))
+            matches!(message, crate::Message::User { parts }
+                if parts.iter().filter_map(crate::Part::as_text).any(|said| said.contains("are you there?")))
         }),
         "input is taken before each call, not after a failure"
     );
@@ -236,11 +237,10 @@ async fn a_call_naming_no_offered_tool_answers_not_offered() {
         Some("No ghost here."),
         "the loop goes on"
     );
-    let refused = crate::Message::ToolResult {
-        call_id: "call-1-0".to_owned(),
-        output: "[tool_not_offered] ghost is not one of this run's tools".to_owned(),
-        image: None,
-    };
+    let refused = crate::Message::tool_result(
+        "call-1-0",
+        "[tool_not_offered] ghost is not one of this run's tools",
+    );
     assert_eq!(
         run.sent().get(1).and_then(|messages| messages.last()),
         Some(&refused),

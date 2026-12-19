@@ -39,6 +39,8 @@ const KEYLESS_CONTEXT_PROVIDERS: ReadonlySet<Provider> = new Set([FIREWORKS_PROV
 // `/v1/models/<publisher>/<model>`, so the source names the list and the fragment names the model.
 const LISTED_CONTEXT_PROVIDERS: ReadonlySet<Provider> = new Set([OPENROUTER_PROVIDER, "blazeinfer"]);
 const GEMINI_ENDPOINT_TAG = "google-ai-studio";
+const INPUT_KINDS = ["text", "image", "pdf", "audio", "video"] as const;
+const DEFAULT_INPUTS = ["text", "image"] as const;
 
 export const priceSchema = z.strictObject({
   effective_from: INSTANT, effective_until: INSTANT.nullable(),
@@ -59,16 +61,33 @@ export const inferenceSchema = z.strictObject({
   })),
   dialect: z.string().trim().min(1).max(64).optional(),
   max_output_tokens: z.int().positive().max(CONTEXT_LIMIT),
+  inputs: z.array(z.enum(INPUT_KINDS)).min(1).max(INPUT_KINDS.length).optional(),
+}).superRefine((inference, context) => {
+  if (inference.inputs === undefined) return;
+  if (new Set(inference.inputs).size !== inference.inputs.length)
+    context.addIssue({ code: CUSTOM_ISSUE, message: "inference.inputs must not repeat a kind" });
+  if (!inference.inputs.includes("text"))
+    context.addIssue({ code: CUSTOM_ISSUE, message: "inference.inputs must include text" });
 });
 
 const modelSchema = z.strictObject({
   provider: z.enum(PROVIDERS), model_name: z.string().min(1).max(256),
   display_name: z.string().min(1).max(128), advanced: z.boolean(), inference: inferenceSchema,
+  inputs_source_url: SOURCE.optional(),
   context: z.strictObject({ tokens: z.int().positive().max(CONTEXT_LIMIT),
     source_url: SOURCE, verified_at: INSTANT }).nullable(),
   context_unverified_reason: z.string().min(1).max(CONTEXT_REASON_LIMIT).nullable(),
   prices: z.array(priceSchema).min(1).max(PRICE_LIMIT),
 }).superRefine((model, context) => {
+  const inputs = model.inference.inputs;
+  if (inputs !== undefined && inputs.length === DEFAULT_INPUTS.length && DEFAULT_INPUTS.every((kind) => inputs.includes(kind)))
+    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: omit inference.inputs when it matches the default text and image` });
+  if (inputs !== undefined && model.inputs_source_url === undefined)
+    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: stated inference.inputs needs inputs_source_url` });
+  if (inputs === undefined && model.inputs_source_url !== undefined)
+    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: inputs_source_url requires stated inference.inputs` });
+  if (model.inputs_source_url !== undefined && !isOfficialPriceSource(model.provider, model.inputs_source_url))
+    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: inputs source must be the provider's official page` });
   if (model.context && model.inference.max_output_tokens > model.context.tokens)
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: output limit exceeds context window` });
   if (!isCuratedModel(model))

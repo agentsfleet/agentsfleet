@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { SessionSettings, SessionSettingsView } from "@/components/account/SessionSettings";
+import { SessionSettings } from "@/components/account/SessionSettings";
+import { SessionSettingsView } from "@/components/account/SessionSettingsView";
 
 const access = vi.hoisted(() => ({current: {status: "loading"} as AccountAccess}));
 vi.mock("@/lib/auth/account-client", () => ({useAccountSettings: () => access.current}));

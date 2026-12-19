@@ -1,41 +1,68 @@
 //! One turn's request in rig's terms.
 //!
 //! The system prompt leads, then the conversation, with each call's id kept so
-//! its result answers it, then the function tools. Two things rig needs that the seam does not carry are rebuilt here:
-//! a tool result's tool name, taken from the call it answers, and the
-//! reasoning a provider asked to have back, ahead of the turn's text and
-//! calls.
+//! its result answers it, then the function tools. Two things rig needs that
+//! the seam does not carry are rebuilt here: a tool result's tool name, taken
+//! from the call it answers, and the reasoning a provider asked to have back,
+//! ahead of the turn's text and calls.
 
 use std::collections::HashMap;
 
-use crate::{Call, Image, Message, Request};
 use rig_core::completion::{CacheRetention, CompletionRequest, ToolAnnotations, ToolDefinition};
 use rig_core::message::{
     AssistantContent, CallId, Message as RigMessage, ToolCall, ToolFunction, ToolName,
     ToolResultContent, UserContent,
 };
 
-use super::image;
-use super::route::Api as Wire;
-use crate::Error;
+use super::media::{self, Encoded};
+use super::route::{Api as Wire, Route};
 use crate::error::Result;
+use crate::{Call, Error, Inputs, Kind, Media, Message, Part, Request};
 
 mod replay;
 
 /// The Responses field naming a conversation's prompt cache.
 const FIELD_PROMPT_CACHE_KEY: &str = "prompt_cache_key";
 
-/// `request` as rig sends it over `wire`.
+/// `request` as rig sends it over `route`, carrying only kinds allowed by
+/// `inputs` and encodable by `route`.
 ///
 /// # Errors
 /// A call names no tool, or a result answers no call earlier in the
 /// conversation.
-pub(crate) fn request(wire: Wire, request: &Request<'_>) -> Result<CompletionRequest> {
+pub(crate) fn request(
+    route: &Route,
+    inputs: Inputs,
+    request: &Request<'_>,
+) -> Result<CompletionRequest> {
+    let effective = inputs.intersect(route.inputs(request.model));
     let history = Conversation {
-        strip_user_images: !wire.carries_images(),
-        ..Conversation::default()
+        tools: HashMap::new(),
+        filter: Some(MediaFilter {
+            route,
+            model: request.model,
+            inputs: effective,
+        }),
     }
     .map(request.messages)?;
+    assemble(route.api(), request, history)
+}
+
+/// `request` in the canonical chat shape for wire-free size estimation.
+///
+/// # Errors
+/// A call names no tool, or a result answers no call earlier in the
+/// conversation.
+pub(crate) fn canonical(request: &Request<'_>) -> Result<CompletionRequest> {
+    let history = Conversation::default().map(request.messages)?;
+    assemble(Wire::Chat, request, history)
+}
+
+fn assemble(
+    wire: Wire,
+    request: &Request<'_>,
+    history: Vec<RigMessage>,
+) -> Result<CompletionRequest> {
     let tools = request
         .tools
         .iter()
@@ -72,13 +99,20 @@ pub(crate) fn request(wire: Wire, request: &Request<'_>) -> Result<CompletionReq
         .tools(tools))
 }
 
+#[derive(Clone, Copy)]
+struct MediaFilter<'a> {
+    route: &'a Route,
+    model: &'a str,
+    inputs: Inputs,
+}
+
 /// The conversation as it is mapped: every call's tool by its id, the id
 /// borrowed from the conversation and the name already checked, so a result
 /// names it without a second check.
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Conversation<'a> {
     tools: HashMap<&'a str, ToolName>,
-    strip_user_images: bool,
+    filter: Option<MediaFilter<'a>>,
 }
 
 impl<'a> Conversation<'a> {
@@ -88,13 +122,9 @@ impl<'a> Conversation<'a> {
         let mut history: Vec<RigMessage> = Vec::new();
         for message in messages {
             match message {
-                Message::User(text) => user(&mut history, UserContent::text(text.clone())),
-                Message::UserImages { text, images } => {
-                    user(&mut history, UserContent::text(text.clone()));
-                    if !self.strip_user_images {
-                        for picture in images {
-                            user(&mut history, UserContent::Image(image::encoded(picture)));
-                        }
+                Message::User { parts } => {
+                    for part in parts {
+                        user(&mut history, self.user_part(part));
                     }
                 }
                 Message::Assistant {
@@ -108,17 +138,35 @@ impl<'a> Conversation<'a> {
                         history.push(RigMessage::Assistant(turn));
                     }
                 }
-                Message::ToolResult {
-                    call_id,
-                    output,
-                    image,
-                } => {
-                    let result = self.result(call_id, output, image.as_ref())?;
+                Message::ToolResult { call_id, parts } => {
+                    let result = self.result(call_id, parts)?;
                     user(&mut history, result);
                 }
             }
         }
         Ok(history)
+    }
+
+    fn user_part(&self, part: &Part) -> UserContent {
+        match part {
+            Part::Text(text) => UserContent::text(text.clone()),
+            Part::Media(media) => self.user_media(media),
+        }
+    }
+
+    fn user_media(&self, media: &Media) -> UserContent {
+        let Some(filter) = self.filter else {
+            return Encoded::from_media(media).into_user_content();
+        };
+        if !filter.inputs.contains(media.kind()) {
+            return UserContent::text(media::not_sent(media));
+        }
+        let encoded = Encoded::from_media(media);
+        if filter.route.encodes_user(filter.model, &encoded) {
+            encoded.into_user_content()
+        } else {
+            UserContent::text(media::not_sent(media))
+        }
     }
 
     /// An assistant turn: the reasoning handed back first, then the text, then
@@ -139,21 +187,43 @@ impl<'a> Conversation<'a> {
         Ok(content)
     }
 
-    /// One call's result, under the tool its call named: its text, then the
-    /// image it read, when it read one.
-    fn result(&self, call_id: &str, output: &str, image: Option<&Image>) -> Result<UserContent> {
+    /// One call's result, under the tool its call named: each text part and
+    /// each picture part the wire carries, with unsupported media downgraded
+    /// to its not-sent line.
+    fn result(&self, call_id: &str, parts: &[Part]) -> Result<UserContent> {
         let name = self
             .tools
             .get(call_id)
             .cloned()
             .ok_or_else(|| Error::unsendable(call_id))?;
-        let mut content = vec![ToolResultContent::text(output.to_owned())];
-        content.extend(image.map(image::content));
+        let content = parts
+            .iter()
+            .map(|part| match part {
+                Part::Text(text) => ToolResultContent::text(text.clone()),
+                Part::Media(media) => self.tool_media(media),
+            })
+            .collect();
         Ok(UserContent::tool_result(
             CallId::from_wire(call_id.to_owned()),
             name,
             content,
         ))
+    }
+
+    fn tool_media(&self, media: &Media) -> ToolResultContent {
+        let Some(image) = media::tool_image(media) else {
+            return ToolResultContent::text(media::not_sent(media));
+        };
+        let Some(filter) = self.filter else {
+            return ToolResultContent::Image(image);
+        };
+        if filter.inputs.contains(Kind::Image)
+            && filter.route.encodes_tool_image(filter.model, &image)
+        {
+            ToolResultContent::Image(image)
+        } else {
+            ToolResultContent::text(media::not_sent(media))
+        }
     }
 }
 
@@ -172,7 +242,7 @@ fn user(history: &mut Vec<RigMessage>, content: UserContent) {
 mod tests;
 
 #[cfg(test)]
-mod image_tests;
+mod media_tests;
 
 /// Encode one complete source group as quoted data, including opaque replay.
 ///
@@ -186,8 +256,8 @@ pub fn context_document(messages: &[Message]) -> Result<String> {
 #[test]
 fn the_context_document_keeps_user_messages_in_order() -> Result<()> {
     let messages = [
-        Message::User("first question".into()),
-        Message::User("second question".into()),
+        Message::user("first question"),
+        Message::user("second question"),
     ];
     let document = context_document(&messages)?;
     let decoded: serde_json::Value = serde_json::from_str(&document)?;

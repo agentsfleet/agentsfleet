@@ -10,11 +10,11 @@
 )]
 
 mod gc;
-mod guest_engine;
+pub(crate) mod guest_engine;
 mod repo;
 mod runner;
-mod s3_server;
-mod seed;
+pub(crate) mod s3_server;
+pub(crate) mod seed;
 mod verify;
 
 use af_core::id::Uuid7;

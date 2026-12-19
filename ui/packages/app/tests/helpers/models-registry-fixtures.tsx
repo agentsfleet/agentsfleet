@@ -44,6 +44,13 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/secrets/actions", () => ({
   createSecretAction: createSecretActionMock,
   deleteSecretAction: vi.fn(),
 }));
+vi.mock("@/components/domain/shared/dialogs/CreateModelFormDynamic", async () => {
+  const ReactModule = await import("react");
+  const { CreateModelForm } = await import(
+    "@/app/(dashboard)/w/[workspaceId]/settings/models/components/CreateModelForm"
+  );
+  return { default: (props: Parameters<typeof CreateModelForm>[0]) => ReactModule.createElement(CreateModelForm, props) };
+});
 // ModelCatalogueProvider reads useRouter (401 → sign-in); a stable stub keeps
 // its effect single-fire outside a real app-router mount.
 export const routerMock = { push: vi.fn() };

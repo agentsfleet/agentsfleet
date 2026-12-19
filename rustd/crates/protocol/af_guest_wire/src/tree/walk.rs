@@ -112,11 +112,17 @@ impl Below {
         while let Some((directory, at, inside_root)) = pending.pop() {
             for listed in directory.entries()? {
                 let name = listed?.file_name();
+                let path = at.join(&name);
+                if path
+                    .to_str()
+                    .is_some_and(crate::uploads::is_uploads_relative_path)
+                {
+                    continue;
+                }
                 self.entries += 1;
                 let Some(seen) = identity::seen_at(&directory, &name)? else {
                     continue;
                 };
-                let path = at.join(&name);
                 let changed = inside_root || changed(before, &path, &seen);
                 self.judged(&path, &seen, changed && !inside_root, changed, tick);
                 if seen.kind == Kind::Directory {

@@ -44,7 +44,7 @@ pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
 }
 
 /// Renders the per-run runtime environment without duplicating MCP server listings.
-pub(super) fn environment(network: NetworkPolicy, sandbox: bool, image_input: bool) -> String {
+pub(super) fn environment(network: NetworkPolicy, sandbox: bool) -> String {
     let network_line = match (network.http_egress, network.package_manager_domains) {
         (HttpEgress::Public, _) => "Network policy allows public web search.",
         (HttpEgress::Restricted, true) => {
@@ -59,9 +59,11 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool, image_input: bo
         block.push_str("\nThe working directory is ");
         block.push_str(af_guest_wire::WORKSPACE_ROOT);
         block.push_str(". Shell commands run through sh -c.");
-    }
-    if !image_input {
-        block.push_str("\nThis model cannot read images.");
+        block.push_str(
+            "\nAttached files are placed under .agentsfleet/uploads/. \
+             Convert PDFs with `pdftotext` or render pages with `pdftoppm`, \
+             and convert Office documents (.docx, .xlsx, .pptx) with `pandoc`.",
+        );
     }
     block
 }

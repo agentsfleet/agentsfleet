@@ -105,18 +105,51 @@ impl Transfers {
         Ok(bytes)
     }
 
+    /// Downloads one turn upload over HTTPS, enforcing the 20 MiB ceiling and exact byte length.
+    pub(crate) async fn download_upload(&self, url: &str, expected_size: u64) -> Result<Vec<u8>> {
+        if expected_size > af_guest_wire::uploads::MAX_UPLOAD_BYTES {
+            return Err(error::config("upload exceeds the 20 MiB ceiling"));
+        }
+        let parsed = validate_https_url(url)?;
+        let mut response = self
+            .client
+            .get(parsed)
+            .send()
+            .await
+            .map_err(error::checkpoint_transfer("upload download"))?;
+        if response.status() != reqwest::StatusCode::OK
+            || response
+                .content_length()
+                .is_some_and(|length| length != expected_size)
+        {
+            return Err(error::config(
+                "upload download did not answer 200 with expected length",
+            ));
+        }
+        let mut bytes = Vec::with_capacity(usize::try_from(expected_size).unwrap_or(0));
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(error::checkpoint_transfer("upload body"))?
+        {
+            if crate::byte_count(bytes.len()) + crate::byte_count(chunk.len()) > expected_size {
+                return Err(error::config("upload download exceeded declared size"));
+            }
+            bytes.extend_from_slice(&chunk);
+        }
+        if crate::byte_count(bytes.len()) != expected_size {
+            return Err(error::config("upload download shorter than declared size"));
+        }
+        Ok(bytes)
+    }
+
     fn request(
         &self,
         method: reqwest::Method,
         transfer: &CheckpointTransfer,
     ) -> Result<reqwest::RequestBuilder> {
-        let url = url::Url::parse(&transfer.url)?;
-        if url.scheme() != "https"
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.fragment().is_some()
-            || transfer.expires_at <= af_core::clock::now()
-        {
+        let url = validate_https_url(&transfer.url)?;
+        if transfer.expires_at <= af_core::clock::now() {
             return Err(error::config(
                 "checkpoint transfer authority is invalid or expired",
             ));
@@ -140,4 +173,18 @@ impl Transfers {
 
 #[cfg(test)]
 #[path = "transfer_http/mod.rs"]
-pub(super) mod http_tests;
+pub(crate) mod http_tests;
+
+fn validate_https_url(raw: &str) -> Result<url::Url> {
+    let url = url::Url::parse(raw)?;
+    if url.scheme() != "https"
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err(error::config(
+            "checkpoint transfer authority is invalid or expired",
+        ));
+    }
+    Ok(url)
+}

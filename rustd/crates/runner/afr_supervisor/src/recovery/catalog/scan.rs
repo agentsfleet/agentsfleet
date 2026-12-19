@@ -27,8 +27,20 @@ impl Catalog {
                 return Err(error::config("checkpoint inventory cancelled"));
             }
             match change? {
-                Change::Entry(entry) => self.add_entry(entry, build_cache)?,
-                Change::Chunk { key, bytes } => self.ingest_chunk(key, bytes).await?,
+                Change::Entry(entry) => {
+                    if af_guest_wire::uploads::is_uploads_relative_path(entry.path()) {
+                        self.close_file()?;
+                        continue;
+                    }
+                    self.add_entry(entry, build_cache)?;
+                }
+                Change::Chunk { key, bytes } => {
+                    let ChunkKey::File { path, .. } = &key;
+                    if af_guest_wire::uploads::is_uploads_relative_path(path) {
+                        continue;
+                    }
+                    self.ingest_chunk(key, bytes).await?;
+                }
             }
         }
         self.close_file()?;
@@ -207,5 +219,43 @@ impl Catalog {
             return Err(error::config("checkpoint file is incomplete"));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(clippy::expect_used, reason = "test asserts scan succeeds")]
+    use super::*;
+    use futures_util::stream::BoxStream;
+
+    struct FakeUploadsSource;
+    impl ChangeSource for FakeUploadsSource {
+        fn changes(&self) -> BoxStream<'_, Result<Change>> {
+            let entry = CheckpointEntry::Directory {
+                path: ".agentsfleet/uploads/u1".to_owned(),
+            };
+            let chunk = Change::Chunk {
+                key: ChunkKey::File {
+                    path: ".agentsfleet/uploads/u1/doc.pdf".to_owned(),
+                    index: 0,
+                },
+                bytes: Zeroizing::new(b"%PDF".to_vec()),
+            };
+            Box::pin(futures_util::stream::iter([
+                Ok(Change::Entry(entry)),
+                Ok(chunk),
+            ]))
+        }
+    }
+
+    #[tokio::test]
+    async fn scan_source_skips_uploads_entries_and_chunks() {
+        let stop = CancellationToken::new();
+        let mut catalog = Catalog::default();
+        catalog
+            .scan_source(&FakeUploadsSource, None, &stop)
+            .await
+            .expect("scan succeeds");
+        assert!(catalog.entries.is_empty());
     }
 }

@@ -27,7 +27,7 @@ describe.skipIf(!CATALOGUE_DATABASE_URL)("real catalogue seeder", () => {
 
   test("the complete curated document seeds every proved context on an empty database", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
-    expect(catalogue.models).toHaveLength(24);
+    expect(catalogue.models).toHaveLength(25);
     const proved = catalogue.models.filter((model) => model.context !== null);
     expect(catalogue.models.filter((model) => model.context === null).map((model) => `${model.provider}/${model.model_name}`))
       .toEqual([]);
@@ -42,6 +42,24 @@ describe.skipIf(!CATALOGUE_DATABASE_URL)("real catalogue seeder", () => {
     expect(rows.map((row: { identity: string }) => row.identity).toSorted()).toEqual(wanted);
     for (const model of proved) expect(rows.find((row: {identity: string; inference: unknown}) => row.identity === `${model.provider}/${model.model_name}`)?.inference).toEqual(model.inference);
     expect((await seedCatalogue(database, catalogue)).diff).toEqual({ added: [], changed: [], deleted: [] });
+  });
+
+  test("should seed the blazeinfer DeepSeek model reading text and image", async () => {
+    const catalogue = await readCatalogue(CATALOGUE_URL);
+    expect((await seedCatalogue(database, catalogue, true)).applied).toBe(true);
+    const rows = await database<Array<{ provider: string; model_name: string; inference: Record<string, unknown> }>>`
+      SELECT provider, model_name, inference
+      FROM model.platform_models
+      WHERE provider = 'blazeinfer' AND model_name = 'deepseek-ai/deepseek-v4.1-flash-1214'
+    `;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.inference).toEqual({
+      api: "chat",
+      base_url: "https://blaze.e2enetworks.net/v1",
+      max_output_tokens: 943718,
+    });
+    expect(rows[0]?.inference.dialect).toBeUndefined();
+    expect(rows[0]?.inference.inputs).toBeUndefined();
   });
 
   test("empty database diff does not write, apply creates exact identity and dated prices", async () => {

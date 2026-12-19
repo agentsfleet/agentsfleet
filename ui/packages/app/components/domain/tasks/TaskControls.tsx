@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
+import { PauseIcon, PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
 import { Button, cn } from "@agentsfleet/design-system";
 import { controlDurableTask, type DurableTaskChange, type DurableTaskControl, type DurableTaskDetail } from "@/lib/api/tasks";
 
@@ -39,10 +39,11 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
     } else {setStatus({kind: "failed", message: failure(result)});}
   };
   const needsRefresh = status.kind === "failed" || !detail.etag;
-  return <fieldset className={cn("m-0 min-w-0 max-w-full self-center border-0 p-0", needsRefresh && "basis-full")} aria-label={`Controls for ${detail.title}`}>
+  return <fieldset className={cn("m-0 min-w-0 max-w-full self-center border-0 p-0", needsRefresh && "basis-full")}
+    data-pausable={!canResume && !needsRefresh && status.kind === "idle"} aria-label={`Controls for ${detail.title}`}>
     <div className="flex flex-wrap items-center justify-end gap-xs">
       {actions.map(action => {
-        const Glyph = action.state === "ready" ? PlayIcon : StopIcon;
+        const Glyph = action.state === "ready" ? PlayIcon : action.state === "paused" ? PauseIcon : StopIcon;
         return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
           className={`size-9 max-sm:size-11 pointer-coarse:size-11 ${canResume ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
           disabled={!enabled || !detail.etag || status.kind === "failed" || status.kind === "confirmed"} aria-disabled={status.kind === "sending" || undefined}

@@ -23,11 +23,7 @@ fn waiting_on(call_id: &str, question: &str) -> Waiting {
 
 /// What call `call_id` answered with `output`.
 fn result_of(call_id: &str, output: &str) -> Message {
-    Message::ToolResult {
-        call_id: call_id.to_owned(),
-        output: output.to_owned(),
-        image: None,
-    }
+    Message::tool_result(call_id, output)
 }
 
 #[tokio::test]

@@ -24,6 +24,7 @@ mod publication_uncertain;
 mod queued_boundary;
 mod recovery;
 mod recovery_fixture;
+mod recovery_steer;
 mod replies;
 mod replies_fixture;
 mod task_boundary;

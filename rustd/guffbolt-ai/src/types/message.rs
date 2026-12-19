@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::Image;
+use super::Part;
 
 /// One tool call the model asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,14 +52,10 @@ impl Replay {
 /// One message of the conversation a step continues.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Message {
-    /// What the model was asked.
-    User(String),
-    /// What the model was asked, with images attached to that message.
-    UserImages {
-        /// The person's text.
-        text: String,
-        /// The images sent alongside it.
-        images: Vec<Image>,
+    /// What the model was asked, as ordered text and media parts.
+    User {
+        /// Ordered parts: text, media, or both.
+        parts: Vec<Part>,
     },
     /// What the model answered and which tools it called.
     Assistant {
@@ -70,25 +66,36 @@ pub enum Message {
         /// What the provider needs back to continue its own reasoning.
         replay: Replay,
     },
-    /// One call's output, fed back to the model.
+    /// One call's output, fed back to the model as ordered parts.
     ToolResult {
         /// The provider's id for the call.
         call_id: String,
-        /// What the call returned.
-        output: String,
-        /// An image the call read, for the model to see with the output.
-        image: Option<Image>,
+        /// Ordered result parts: text, media, or both.
+        parts: Vec<Part>,
     },
 }
 
 impl Message {
-    /// A user message, keeping the plain text representation when it has no images.
+    /// A user message holding a single text part.
     #[must_use]
-    pub fn user_with_images(text: String, images: Vec<Image>) -> Self {
-        if images.is_empty() {
-            Self::User(text)
-        } else {
-            Self::UserImages { text, images }
+    pub fn user(text: impl Into<String>) -> Self {
+        Self::User {
+            parts: vec![Part::Text(text.into())],
+        }
+    }
+
+    /// A user message holding ordered `parts`.
+    #[must_use]
+    pub const fn user_parts(parts: Vec<Part>) -> Self {
+        Self::User { parts }
+    }
+
+    /// A tool result holding a single text part.
+    #[must_use]
+    pub fn tool_result(call_id: impl Into<String>, output: impl Into<String>) -> Self {
+        Self::ToolResult {
+            call_id: call_id.into(),
+            parts: vec![Part::Text(output.into())],
         }
     }
 }

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-16
+verified: 2026-12-18
 executable: false
 ---
 
@@ -14,7 +14,9 @@ executable: false
 
 The dashboard uses the Next.js App Router in `ui/packages/app`.
 Server Components and Server-Sent Events (SSE) handlers resolve tokens on the server.
-Canonical dashboard origins call ten declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts` (including direct HTTP/3 SSE on `FleetRoute::TurnsStream`).
+
+Canonical dashboard origins call eleven declared `agentsfleetd` routes directly over Cross-Origin Resource Sharing (CORS) via `lib/auth/browser-api.ts`.
+These include `WorkspaceRoute::Fleets` for direct fleet creation and direct HTTP/3 SSE on `FleetRoute::TurnsStream`.
 
 All dashboard components stay free of bearer tokens, enforced by `app-client-credential.yml`.
 Each fleet has one conversation, which starts when you send your first message on **New fleet**.
@@ -45,11 +47,13 @@ Each fleet has one conversation, which starts when you send your first message o
 ## Why it exists
 
 Short-lived Clerk JSON Web Token (JWT) reads stay isolated inside `AuthSessionKeeper` and `lib/auth/browser-api.ts`.
-`agentsfleetd` enables strict single-origin CORS with no cookies on only ten browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
+`agentsfleetd` enables strict single-origin CORS with no cookies on only eleven browser-called routes, while `app-client-credential.yml` blocks token access elsewhere.
 
-This design removes the extra Next.js server hop for interactive mutations and steers.
+This design removes the extra Next.js server hop for interactive mutations, steers and multipart file uploads up to 20 MiB per file.
 Client bundles stay small, and server-side rendering (SSR) frames appear while data loads.
-Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...`.
+
+Non-canonical origins (`localhost`, preview deployments) fall back synchronously to same-origin Server Actions and `/live/v1/...` for text-only requests.
+Browser requests carrying files use only the direct API path and never fall back to the `/live` proxy.
 
 ## How it behaves
 
@@ -89,8 +93,10 @@ This rule covers browser sessions, terminal credentials and API keys.
 
 ### How the browser reaches the API
 
-The `/live` handlers serve fleet messages, turns, turn streams, uploads and task reads.
+The `/live` handlers serve text-only fleet messages, turns, turn streams and task reads.
 They attach the session token to each backend request, limit request bodies and check the origin of writes.
+
+File sends bypass `/live` and post one multipart `FormData` request directly to `POST …/fleets` or `POST …/messages` over CORS.
 The separate `/backend` rewrite cannot bypass these checks.
 
 `app/oauth/consent/page.tsx` and `app/oauth/device/page.tsx` render Clerk's OAuth 2.0 consent and RFC 8628 device verification inside the `agentsfleet` facade. They use `@clerk/nextjs`'s `useOAuthConsent` and `useOAuthDeviceVerification` hooks with zero client-side bearer tokens or custom cryptography ([`../AUTH.md`](../AUTH.md)).

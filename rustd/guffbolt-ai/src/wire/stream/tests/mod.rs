@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::wire::route::Api;
-use crate::wire::transport::{Body, HttpTransport, Send, SendError, Sent};
+use crate::wire::transport::{Body, HttpTransport, SendError, Sender, Sent};
 use bytes::Bytes;
 use futures_util::stream;
 use rig_core::message::Message;
@@ -47,7 +47,7 @@ impl std::fmt::Debug for Physical {
     }
 }
 
-impl Send for Physical {
+impl Sender for Physical {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         self.sends.fetch_add(1, Ordering::Relaxed);
         let body = self.body.lock().unwrap().take().unwrap();

@@ -6,15 +6,14 @@
 // Part 2 (error paths, poll, REPL) lives in fleet-steer-errors.integration.test.ts.
 
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, unlink, rmdir } from "node:fs/promises";
+import { chmod, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Exit } from "effect";
 import { runCli } from "../src/cli.ts";
-import researchChat from "../../tests/fixtures/fleets/research-chat.json" with { type: "json" };
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
-import { fleetCreateEffect } from "../src/commands/fleet/create.ts";
-import { messageImage } from "../src/commands/fleet/message-image.ts";
+import { readAttachedFiles } from "../src/commands/fleet/message-files.ts";
+import { isValidId } from "../src/lib/id.ts";
 import {
   KIND_CHUNK,
   KIND_TURN_COMPLETE,
@@ -54,88 +53,71 @@ describe("steer — empty message validation via CLI (lines 340-345)", () => {
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).not.toBe(0);
-        expect(err.read()).toMatch(/message is required/i);
+        expect(err.read()).toMatch(/message or --attach is required/i);
       });
     });
   });
 });
 
-test("fleet steer --image sends the file and a missing file exits 4", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "agentsfleet-research-chat-"));
-  const path = join(directory, "picture.png");
+test("should attach each --attach file to the message", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agentsfleet-attach-"));
+  const first = join(dir, "doc.pdf");
+  const second = join(dir, "notes.txt");
   try {
+    await Bun.write(first, "%PDF-1.4\n");
+    await Bun.write(second, "alpha");
+    const rec = makeRecorder();
+    const events = [{id: null, type: KIND_TURN_COMPLETE, data: {turn_id: TURN_ID, status: TURN_STATUS.PROCESSED}}];
+    await Effect.runPromise(steerEffectFromArgs(FLEET_ID, "Check both", {attach: [first, second]}, {
+      stdin: streamFrom([], false), stdout: nullOutput(), streamGet: eventStream(events),
+    }).pipe(Effect.provide(makeLayer(rec))));
+    const form = rec.requests.find(request => request.method === POST)?.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    const reqJson = JSON.parse(await (form.get("request") as Blob).text()) as {message: string; operation_id: string};
+    expect(reqJson.message).toBe("Check both");
+    expect(isValidId(reqJson.operation_id)).toBe(true);
+    expect((form.getAll("file") as File[]).map(f => [f.name, f.type])).toEqual([
+      ["doc.pdf", "application/octet-stream"], ["notes.txt", "application/octet-stream"],
+    ]);
+
+    // Terminal with --attach and no message sends files alone without opening the REPL.
+    const ttyRec = makeRecorder();
+    await Effect.runPromise(steerEffectFromArgs(FLEET_ID, undefined, {forceTty: true, attach: [first]}, {
+      stdin: streamFrom([], true), stdout: nullOutput(), streamGet: eventStream(events),
+    }).pipe(Effect.provide(makeLayer(ttyRec))));
+    const ttyForm = ttyRec.requests.find(request => request.method === POST)?.body as FormData;
+    expect(JSON.parse(await (ttyForm.get("request") as Blob).text())).toMatchObject({message: ""});
+    expect((ttyForm.getAll("file") as File[]).map(f => f.name)).toEqual(["doc.pdf"]);
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
+});
+
+test("should refuse --attach for a missing, unreadable, or oversize path before any request", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agentsfleet-bad-attach-"));
+  const unreadable = join(dir, "locked.txt");
+  const huge = join(dir, "oversize.bin");
+  try {
+    await Bun.write(unreadable, "x");
+    await chmod(unreadable, 0o000);
+    await Bun.write(huge, new Uint8Array(20 * 1024 * 1024 + 1));
     await authedScope(async () => {
       await withMockApi({}, async (apiUrl, calls) => {
-        const output = bufferStream();
-        const code = await runCli(["fleet", "steer", FLEET_ID, "What colour?", "--image", path],
-          {stdout: output.stream, stderr: output.stream, env: cliEnv({AGENTSFLEET_API_URL: apiUrl})});
-        expect(code).toBe(4);
+        for (const bad of [join(dir, "missing.pdf"), unreadable, huge]) {
+          const out = bufferStream();
+          const code = await runCli(["fleet", "steer", FLEET_ID, "Check", "--attach", bad], {
+            stdout: out.stream, stderr: out.stream, env: cliEnv({AGENTSFLEET_API_URL: apiUrl}),
+          });
+          expect(code).toBe(4);
+        }
         expect(calls).toHaveLength(0);
       });
     });
-    await Bun.write(path, Buffer.from(researchChat.image_png, "base64"));
-    const rec = makeRecorder();
-    const events = [{id: null, type: KIND_TURN_COMPLETE, data: {turn_id: TURN_ID, status: TURN_STATUS.PROCESSED}}];
-    await Effect.runPromise(steerEffectFromArgs(FLEET_ID, "What colour?", {image: path}, {
-      stdin: streamFrom([], false), stdout: nullOutput(), streamGet: eventStream(events),
-    }).pipe(Effect.provide(makeLayer(rec))));
-    expect(rec.requests.find(request => request.method === POST)?.body).toEqual({
-      message: "What colour?", images: [{media_type: "image/png", data: researchChat.image_png}],
-    });
+    expect(Exit.isFailure(await Effect.runPromiseExit(readAttachedFiles([huge])))).toBe(true);
   } finally {
-    await unlink(path).catch(() => undefined);
-    await rmdir(directory);
+    await chmod(unreadable, 0o600).catch(() => undefined);
+    await rm(dir, {recursive: true, force: true});
   }
-});
-
-test("fleet create sends the image alongside the first message", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "agentsfleet-first-image-"));
-  const path = join(directory, "picture.png");
-  try {
-    await Bun.write(path, Buffer.from(researchChat.image_png, "base64"));
-    const rec = makeRecorder();
-    const created = {fleet: {id: FLEET_ID, name: "research-chat"}, accepted: {turn_id: TURN_ID, disposition: "queued"}};
-    await Effect.runPromise(fleetCreateEffect("What colour?", {image: path})
-      .pipe(Effect.provide(makeLayer(rec, <T>() => created as T))));
-    expect(rec.requests[0]?.body).toMatchObject({
-      message: "What colour?", images: [{media_type: "image/png", data: researchChat.image_png}],
-    });
-  } finally {
-    await unlink(path);
-    await rmdir(directory);
-  }
-});
-
-test("image input accepts the supported file signatures and bounds the read", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "agentsfleet-image-formats-"));
-  // A file extension cannot select the declared image type.
-  const path = join(directory, "picture.bin");
-  try {
-    for (const [bytes, media_type] of [
-      [Buffer.from("ffd8ff", "hex"), "image/jpeg"],
-      [Buffer.from("GIF89a"), "image/gif"],
-      [Buffer.from("RIFF\0\0\0\0WEBP"), "image/webp"],
-    ] as const) {
-      await Bun.write(path, bytes);
-      expect(await Effect.runPromise(messageImage(path))).toEqual({media_type, data: bytes.toString("base64")});
-    }
-    await Bun.write(path, "RIFF\0\0\0\0WAVE");
-    expect(Exit.isFailure(await Effect.runPromiseExit(messageImage(path)))).toBe(true);
-    await Bun.write(path, Buffer.concat([Buffer.from(researchChat.image_png, "base64"), Buffer.alloc(5 * 1024 * 1024)]));
-    expect(Exit.isFailure(await Effect.runPromiseExit(messageImage(path)))).toBe(true);
-  } finally {
-    await unlink(path);
-    await rmdir(directory);
-  }
-});
-
-test("--image needs one message when steering in a terminal", async () => {
-  const rec = makeRecorder();
-  const exit = await Effect.runPromiseExit(steerEffectFromArgs(FLEET_ID, undefined, {forceTty: true, image: "picture.png"}, {
-    stdin: streamFrom([], true), stdout: nullOutput(), streamGet: eventStream([]),
-  }).pipe(Effect.provide(makeLayer(rec))));
-  expect(Exit.isFailure(exit)).toBe(true);
-  expect(rec.requests).toEqual([]);
 });
 
 // ── Unit: undefined fleet_id validation (lines 284-286) ──────────────────

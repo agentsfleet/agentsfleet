@@ -68,6 +68,41 @@ async fn assert_cross_workspace_inserts_refused(
         &bad_memory,
         "fk_entries_fleet_workspace"
     ));
+
+    let bad_upload = sqlx::query(
+        "INSERT INTO fleet.uploads (id, workspace_id, fleet_id, name, media_type, size_bytes, sha256, bucket_reference, stored_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'q3.pdf', 'application/pdf', 12, '00', 'bucket', now(), now(), now())",
+    )
+    .bind(mint_id())
+    .bind(ws_b)
+    .bind(fleet_a)
+    .execute(&mut *connection)
+    .await
+    .expect_err("cross-workspace upload must violate fk_uploads_fleet_workspace");
+    assert!(violates_foreign_key(
+        &bad_upload,
+        "fk_uploads_fleet_workspace"
+    ));
+}
+
+async fn explain_index_plan(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    table: &str,
+    query: &'static str,
+    ws_a: &af_core::id::Uuid7,
+    fleet_a: &af_core::id::Uuid7,
+) {
+    let plan: Vec<String> = sqlx::query_scalar(query)
+        .bind(fleet_a)
+        .bind(ws_a)
+        .fetch_all(&mut **tx)
+        .await
+        .unwrap();
+    let text = plan.join("\n");
+    assert!(
+        text.contains("Index"),
+        "{table} cascade path must use an index:\n{text}"
+    );
 }
 
 async fn assert_cascade_uses_indexes(
@@ -80,35 +115,62 @@ async fn assert_cascade_uses_indexes(
         .execute(&mut *tx)
         .await
         .unwrap();
-    let memory_plan: Vec<String> = sqlx::query_scalar(
-        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM memory.entries \
-         WHERE fleet_id = $1 AND workspace_id = $2",
-    )
-    .bind(fleet_a)
-    .bind(ws_a)
-    .fetch_all(&mut *tx)
-    .await
-    .unwrap();
-    let trigger_plan: Vec<String> = sqlx::query_scalar(
-        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.triggers \
-         WHERE fleet_id = $1 AND workspace_id = $2",
-    )
-    .bind(fleet_a)
-    .bind(ws_a)
-    .fetch_all(&mut *tx)
-    .await
-    .unwrap();
+    for (table, query) in [
+        (
+            "memory.entries",
+            "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM memory.entries WHERE fleet_id = $1 AND workspace_id = $2",
+        ),
+        (
+            "fleet.triggers",
+            "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.triggers WHERE fleet_id = $1 AND workspace_id = $2",
+        ),
+        (
+            "fleet.uploads",
+            "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.uploads WHERE fleet_id = $1 AND workspace_id = $2",
+        ),
+    ] {
+        explain_index_plan(&mut tx, table, query, ws_a, fleet_a).await;
+    }
     tx.rollback().await.unwrap();
-    let memory_text = memory_plan.join("\n");
-    assert!(
-        memory_text.contains("Index"),
-        "memory.entries cascade path must use an index:\n{memory_text}"
-    );
-    let trigger_text = trigger_plan.join("\n");
-    assert!(
-        trigger_text.contains("Index"),
-        "fleet.triggers cascade path must use an index:\n{trigger_text}"
-    );
+}
+
+async fn seed_fleet_children(
+    connection: &mut PgConnection,
+    ws_a: &af_core::id::Uuid7,
+    fleet_a: &af_core::id::Uuid7,
+) -> af_core::id::Uuid7 {
+    sqlx::query(
+        "INSERT INTO fleet.triggers (id, fleet_id, workspace_id, trigger_type, source, created_at) \
+         VALUES ($1, $2, $3, 'webhook', 'github', now())",
+    )
+    .bind(mint_id())
+    .bind(fleet_a)
+    .bind(ws_a)
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO memory.entries (id, fleet_id, workspace_id, key, content, category, workspace_visible, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'k', 'v', 'fact', false, now(), now())",
+    )
+    .bind(mint_id())
+    .bind(fleet_a)
+    .bind(ws_a)
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    let upload_id = mint_id();
+    sqlx::query(
+        "INSERT INTO fleet.uploads (id, workspace_id, fleet_id, name, media_type, size_bytes, sha256, bucket_reference, stored_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'q3.pdf', 'application/pdf', 12, '00', 'bucket-ref', now(), now(), now())",
+    )
+    .bind(&upload_id)
+    .bind(ws_a)
+    .bind(fleet_a)
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    upload_id
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -118,28 +180,7 @@ async fn test_scope_fks_enforce_workspace_match_and_cascade_through_indexes() {
     let (ws_a, ws_b, fleet_a) = seed_two_workspaces(&mut connection).await;
 
     assert_cross_workspace_inserts_refused(&mut connection, &fleet_a, &ws_b).await;
-
-    sqlx::query(
-        "INSERT INTO fleet.triggers (id, fleet_id, workspace_id, trigger_type, source, created_at) \
-         VALUES ($1, $2, $3, 'webhook', 'github', now())",
-    )
-    .bind(mint_id())
-    .bind(&fleet_a)
-    .bind(&ws_a)
-    .execute(&mut *connection)
-    .await
-    .unwrap();
-    sqlx::query(
-        "INSERT INTO memory.entries (id, fleet_id, workspace_id, key, content, category, workspace_visible, created_at, updated_at) \
-         VALUES ($1, $2, $3, 'k', 'v', 'fact', false, now(), now())",
-    )
-    .bind(mint_id())
-    .bind(&fleet_a)
-    .bind(&ws_a)
-    .execute(&mut *connection)
-    .await
-    .unwrap();
-
+    let upload_id = seed_fleet_children(&mut connection, &ws_a, &fleet_a).await;
     assert_cascade_uses_indexes(&mut connection, &ws_a, &fleet_a).await;
 
     sqlx::query("DELETE FROM identity.workspaces WHERE id = $1")
@@ -147,15 +188,18 @@ async fn test_scope_fks_enforce_workspace_match_and_cascade_through_indexes() {
         .execute(&mut *connection)
         .await
         .unwrap();
-    let remaining: (i64, i64) = sqlx::query_as(
+    let remaining: (i64, i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM fleet.triggers WHERE fleet_id = $1), \
-                (SELECT count(*) FROM memory.entries WHERE fleet_id = $1)",
+                (SELECT count(*) FROM memory.entries WHERE fleet_id = $1), \
+                (SELECT count(*) FROM fleet.uploads WHERE fleet_id = $1), \
+                (SELECT count(*) FROM runner.checkpoint_purges WHERE checkpoint_object_id = $2)",
     )
     .bind(&fleet_a)
+    .bind(&upload_id)
     .fetch_one(&mut *connection)
     .await
     .unwrap();
-    assert_eq!(remaining, (0, 0), "workspace delete cascades both children");
+    assert_eq!(remaining, (0, 0, 0, 1));
 
     drop(connection);
     db.close().await;

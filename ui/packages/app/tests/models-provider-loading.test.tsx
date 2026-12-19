@@ -18,6 +18,13 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/settings/models/actions", () => ({
 }));
 vi.mock("@/app/(dashboard)/w/[workspaceId]/secrets/actions", () => ({ createSecretAction: vi.fn() }));
 vi.mock("@/lib/auth/client", () => ({useCurrentUser: () => ({isLoaded: true, isSignedIn: true, userId: "model-owner"})}));
+vi.mock("@/components/domain/shared/dialogs/CreateModelFormDynamic", async () => {
+  const ReactModule = await import("react");
+  const { CreateModelForm } = await import(
+    "@/app/(dashboard)/w/[workspaceId]/settings/models/components/CreateModelForm"
+  );
+  return { default: (props: Parameters<typeof CreateModelForm>[0]) => ReactModule.createElement(CreateModelForm, props) };
+});
 
 import { AddModelEntryDialog } from "@/app/(dashboard)/w/[workspaceId]/settings/models/components/AddModelEntryDialog";
 

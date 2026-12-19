@@ -10,9 +10,8 @@ use af_wire::activity::ActivityFrame;
 use afr_tools::catalog::{MEMORY_RECALL, UPDATE_PLAN};
 use afr_tools::{CatalogTool, ToolContext};
 use bytes::Bytes;
-use guffbolt::Message;
 use guffbolt::tools::{NoArguments, Schema};
-use guffbolt::{Describe, Image, ImageKind, Tool, ToolFuture, ToolOutput, ToolSpec};
+use guffbolt::{Describe, Media, MediaType, Message, Part, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -58,10 +57,8 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for Attaches {
         ToolContext<'call, 'run>: 'a,
     {
         Box::pin(std::future::ready(
-            ToolOutput::succeeded(ATTACHED).with_image(Image {
-                kind: ImageKind::Png,
-                data: Bytes::from_static(PNG),
-            }),
+            ToolOutput::succeeded(ATTACHED)
+                .with_media(Media::new(MediaType::Png, Bytes::from_static(PNG))),
         ))
     }
 }
@@ -127,17 +124,12 @@ async fn an_attachment_rides_its_calls_result_alone() {
         [
             Message::ToolResult {
                 call_id: "p1".to_owned(),
-                output: ATTACHED.to_owned(),
-                image: Some(Image {
-                    kind: ImageKind::Png,
-                    data: Bytes::from_static(PNG),
-                }),
+                parts: vec![
+                    Part::text(ATTACHED),
+                    Part::media(Media::new(MediaType::Png, Bytes::from_static(PNG))),
+                ],
             },
-            Message::ToolResult {
-                call_id: "p2".to_owned(),
-                output: "4".to_owned(),
-                image: None,
-            },
+            Message::tool_result("p2", "4"),
         ]
     );
     let heads: Vec<String> = frames
@@ -169,9 +161,9 @@ async fn the_wire_tells_the_run_whether_it_takes_images() {
         drive(&engine, &held, &CancellationToken::new()).await;
 
         let sent = script.sent();
-        let Message::ToolResult { output, .. } = &sent[1].messages[2] else {
+        let Message::ToolResult { parts, .. } = &sent[1].messages[2] else {
             panic!("the call's result is fed back: {:?}", sent[1].messages);
         };
-        assert_eq!(output, expected);
+        assert_eq!(parts, &[Part::text(expected)]);
     }
 }

@@ -145,13 +145,13 @@ pub(super) fn opening(
     scrub: &af_secrets::Scrub,
     mut saved: Option<&mut context::Saved>,
     history: &[Turn<'_>],
+    prepared_uploads: &[crate::engine::PreparedUpload],
     calls: bool,
-    image_input: bool,
     answered: bool,
 ) -> crate::error::Result<Vec<Message>> {
     let mut messages = Vec::new();
     if let Some(summary) = saved.as_deref().and_then(context::Saved::summary) {
-        messages.push(Message::User(summary.context()?));
+        messages.push(Message::user(summary.context()?));
     }
     let asking = history.len().checked_sub(1);
     for (index, turn) in history.iter().enumerate() {
@@ -161,12 +161,12 @@ pub(super) fn opening(
         let ends_at_call = answered && calls && Some(index) == asking && ends_at_access_call(turn);
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
-        let images = if image_input {
-            super::message_images::decode(&turn.images)?
-        } else {
-            Vec::new()
-        };
-        messages.push(Message::user_with_images(text, images));
+        messages.push(super::uploads::history_user_message(
+            scrub,
+            text,
+            &turn.uploads,
+            prepared_uploads,
+        ));
         let mut answer = String::new();
         for call in &turn.calls {
             if calls {
@@ -234,10 +234,6 @@ fn earlier_call(scrub: &af_secrets::Scrub, call: &EarlierCall<'_>) -> [Message; 
             }],
             replay: Replay::default(),
         },
-        Message::ToolResult {
-            call_id: id,
-            output: scrub.clean(call.output.to_string()).into_inner(),
-            image: None,
-        },
+        Message::tool_result(id, scrub.clean(call.output.to_string()).into_inner()),
     ]
 }

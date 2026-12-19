@@ -196,7 +196,7 @@ fn a_mutation_that_parses_is_still_held_to_its_bounds() {
         }
 
         if let Ok(steer) = serde_json::from_slice::<SteerRequest<'_>>(&probe) {
-            let within = (1..=TEXT_MAX_CHARS).contains(&steer.message.chars().count())
+            let within = steer.message.chars().count() <= TEXT_MAX_CHARS
                 && !steer.message.contains('\0')
                 && steer.operation_id.as_ref().is_none_or(|id| {
                     (1..=OPERATION_ID_MAX_BYTES).contains(&id.len()) && !id.contains('\0')

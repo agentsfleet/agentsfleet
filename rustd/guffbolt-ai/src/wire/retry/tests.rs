@@ -18,7 +18,7 @@ use http::header::{HeaderMap, HeaderValue, RETRY_AFTER};
 
 use super::{Retried, Retry, Unanswered, retry_after};
 use crate::wire::recorder::{Recorder, Seen, Unwritten};
-use crate::wire::transport::{Body, Send, SendError, Sent};
+use crate::wire::transport::{Body, SendError, Sender, Sent};
 
 const WAIT_CEILING: Duration = Retry::DEFAULT.wait_ceiling;
 
@@ -167,7 +167,7 @@ struct Answering {
     sends: AtomicUsize,
 }
 
-impl Send for Answering {
+impl Sender for Answering {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         self.sends.fetch_add(1, Ordering::SeqCst);
         let status = self.status;

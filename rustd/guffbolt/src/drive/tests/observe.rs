@@ -116,8 +116,8 @@ async fn a_cut_steps_call_ends_failed_without_running() {
         "{heard:?}"
     );
     let refused = run.messages().iter().any(|message| {
-        matches!(message, Message::ToolResult { output, .. }
-            if output.starts_with("[output_limit_reached] deploy "))
+        matches!(message, Message::ToolResult { parts, .. }
+            if parts.iter().filter_map(crate::Part::as_text).any(|output| output.starts_with("[output_limit_reached] deploy ")))
     });
     assert!(refused, "the model reads why its call never ran");
 }
@@ -155,11 +155,7 @@ async fn the_model_reads_a_calls_output_as_the_observer_left_it() {
     drive(&mut run, &mut Plain, &mut DriveState::default()).await;
     assert_eq!(
         run.sent().get(1).and_then(|messages| messages.last()),
-        Some(&Message::ToolResult {
-            call_id: "call-1-0".to_owned(),
-            output: "«masked»".to_owned(),
-            image: None,
-        }),
+        Some(&Message::tool_result("call-1-0", "«masked»")),
         "the next call reads the masked output"
     );
 }

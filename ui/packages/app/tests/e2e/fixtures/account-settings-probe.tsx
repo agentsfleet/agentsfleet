@@ -7,7 +7,7 @@ import { Button, TooltipProvider } from "@agentsfleet/design-system";
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import ApiKeysView from "@/app/(dashboard)/settings/security/components/ApiKeysView";
 import { SecurityLayout } from "@/app/(dashboard)/settings/security/components/SecurityLayout";
-import { SessionSettingsView } from "@/components/account/SessionSettings";
+import { SessionSettingsView } from "@/components/account/SessionSettingsView";
 import { OWN_ACCOUNT } from "@/tests/helpers/workspace-fixtures";
 import { WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 

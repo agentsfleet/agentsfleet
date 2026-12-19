@@ -285,18 +285,13 @@ pub(super) const FLEET: &[Problem] = &[
         user_message: None,
     },
     Problem {
-        code: error_code::MESSAGE_IMAGE_INVALID,
-        status: 400,
-        title: "Invalid message image",
-        hint: "Attach a valid PNG, JPEG, GIF or WebP of at most 5 MiB per image.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::MESSAGE_IMAGE_UNSUPPORTED,
-        status: 409,
-        title: "This model cannot receive images",
-        hint: "Choose a model that supports images, or remove the attachment and send again.",
-        user_message: None,
+        code: error_code::UPLOAD_STORAGE_UNAVAILABLE,
+        status: 503,
+        title: "Upload storage unavailable",
+        hint: "File storage is not configured or could not be reached. Configure `[checkpoint.storage]` or retry once storage recovers.",
+        user_message: Some(
+            "File uploads aren't available right now. Check that storage is configured, or try again in a moment.",
+        ),
     },
     Problem {
         code: error_code::FLEET_STEER_SELF,

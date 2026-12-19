@@ -81,10 +81,10 @@ pub fn tenant_handler_for<D: TenantPlane>(verb: TenantRoute) -> Option<MethodRou
 pub fn workspace_handler_for<D: TenantPlane>(verb: WorkspaceRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
         WorkspaceRoute::Models => Some(handler::models::private(get(handler::models::list::<D>))),
-        WorkspaceRoute::Fleets => Some(reading(
-            get(fleet::list::<D>).post(fleet::native::create::create::<D>),
-            af_wire::protocol::MESSAGE_BYTES_MAX,
-        )),
+        WorkspaceRoute::Fleets => Some(
+            get(fleet::list::<D>)
+                .merge(post(fleet::native::create::create::<D>).layer(DefaultBodyLimit::disable())),
+        ),
         WorkspaceRoute::Secrets => Some(get(secret::list::<D>).post(secret::store::<D>)),
         WorkspaceRoute::Secret => Some(put(secret::replace::<D>).delete(secret::remove::<D>)),
         WorkspaceRoute::Onboarding => Some(get(handler::onboarding::read::<D>)),
@@ -122,10 +122,10 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
         FleetRoute::Memories => Some(get(fleet::memory::list::<D>)),
         FleetRoute::Memory => Some(delete(fleet::memory::forget::<D>)),
         FleetRoute::MemoryAccess => Some(patch(fleet::memory_access::set::<D>)),
-        FleetRoute::Messages => Some(reading(
-            get(fleet::message::thread::<D>).post(fleet::message_steer::steer::<D>),
-            af_wire::protocol::MESSAGE_BYTES_MAX,
-        )),
+        FleetRoute::Messages => Some(
+            get(fleet::message::thread::<D>)
+                .merge(post(fleet::message_steer::steer::<D>).layer(DefaultBodyLimit::disable())),
+        ),
         FleetRoute::TurnsStream => Some(get(handler::stream::fleet::<D>)),
         FleetRoute::Schedules => {
             Some(get(handler::schedule::list::<D>).post(handler::schedule::create::<D>))

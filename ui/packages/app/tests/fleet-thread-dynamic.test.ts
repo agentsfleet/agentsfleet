@@ -11,6 +11,15 @@ const loading = vi.hoisted(() => vi.fn());
 vi.mock("@/components/domain/conversation/thread/FleetThread", () => ({
   FleetThread: () => null,
 }));
+vi.mock("@/components/domain/fleet/FleetListSections", () => ({
+  FleetListSections: () => null,
+}));
+vi.mock("@/components/domain/network/FleetNetworkSection", () => ({
+  FleetNetworkSection: () => null,
+}));
+vi.mock("@/app/(dashboard)/w/[workspaceId]/settings/models/components/CreateModelForm", () => ({
+  CreateModelForm: () => null,
+}));
 
 // `next/dynamic` lazy-loads the inner component asynchronously. Mock it
 // to return a deterministic placeholder so the shim's mount path is
@@ -47,6 +56,10 @@ vi.mock("next/dynamic", () => {
 });
 
 import FleetThreadDynamic from "@/components/domain/conversation/thread/FleetThreadDynamic";
+import FleetListSectionsDynamic from "@/components/domain/fleet/FleetListSectionsDynamic";
+import FleetNetworkSectionDynamic from "@/components/domain/network/FleetNetworkSectionDynamic";
+import CreateModelFormDynamic from "@/components/domain/shared/dialogs/CreateModelFormDynamic";
+import { SECRETS_LOAD } from "@/app/(dashboard)/w/[workspaceId]/settings/models/components/secrets-load";
 
 afterEach(() => cleanup());
 
@@ -83,5 +96,19 @@ describe("FleetThreadDynamic", () => {
     expect(inner.getAttribute("workspaceid")).toBe("ws_prod");
     expect(inner.getAttribute("fleetid")).toBe("zomb_42");
     expect(inner.getAttribute("senderlabel")).toBe("github-pr-reviewer");
+  });
+
+  it("mounts the deferred fleet summary shims", async () => {
+    const lists = render(React.createElement(FleetListSectionsDynamic, { workspace: "ws_1" }));
+    expect(await lists.findByTestId("mounted-inner")).toBeTruthy();
+    cleanup();
+    const network = render(React.createElement(FleetNetworkSectionDynamic));
+    expect(await network.findByTestId("mounted-inner")).toBeTruthy();
+    cleanup();
+    const modelForm = render(React.createElement(CreateModelFormDynamic, {
+      workspaceId: "ws_1", secrets: [], secretsLoad: SECRETS_LOAD.ready,
+      onSecretsNeeded: () => {}, onSecretsChanged: () => {}, onPendingChange: () => {}, onCreated: () => {}, onComplete: () => {}, onCancel: () => {},
+    }));
+    expect(await modelForm.findByTestId("mounted-inner")).toBeTruthy();
   });
 });

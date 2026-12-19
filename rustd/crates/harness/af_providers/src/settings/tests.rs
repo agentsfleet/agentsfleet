@@ -9,6 +9,7 @@ fn settings(api: InferenceApi) -> ModelInference {
         base_url: "https://inference.example/custom/v1".into(),
         dialect: None,
         max_output_tokens: 37,
+        inputs: af_wire::inference::default_inputs(),
     }
 }
 
@@ -143,4 +144,27 @@ fn checked_settings_set_both_deadlines() {
     let timeouts = Timeouts::new(&settings);
     assert_eq!(timeouts.connect(), std::time::Duration::from_secs(1));
     assert_eq!(timeouts.stream_idle(), std::time::Duration::from_secs(2));
+}
+
+#[test]
+fn saved_inputs_map_into_guffbolt_ai_inputs_set() {
+    let default = Configured::new(&settings(InferenceApi::Chat), 100).unwrap();
+    assert_eq!(default.inputs(), Inputs::TEXT_AND_IMAGE);
+
+    let mut text_only = settings(InferenceApi::Chat);
+    text_only.inputs = vec![InputKind::Text];
+    assert_eq!(
+        Configured::new(&text_only, 100).unwrap().inputs(),
+        Inputs::TEXT
+    );
+
+    let mut all = settings(InferenceApi::Gemini);
+    all.inputs = vec![
+        InputKind::Text,
+        InputKind::Image,
+        InputKind::Pdf,
+        InputKind::Audio,
+        InputKind::Video,
+    ];
+    assert_eq!(Configured::new(&all, 100).unwrap().inputs(), Inputs::ALL);
 }

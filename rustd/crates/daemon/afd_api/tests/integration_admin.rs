@@ -22,6 +22,8 @@ use fixture::Fixture;
 mod checkpoint_key;
 #[path = "integration_admin/decision_models.rs"]
 mod decision_models;
+#[path = "integration_admin/model_inputs.rs"]
+mod model_inputs;
 #[path = "integration_admin/model_pages.rs"]
 mod model_pages;
 #[path = "integration_admin/model_refusals.rs"]

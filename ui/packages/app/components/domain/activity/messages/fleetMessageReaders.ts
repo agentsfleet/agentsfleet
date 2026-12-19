@@ -1,4 +1,5 @@
 import type { MessageState } from "@assistant-ui/react";
+import { TurnUploadSchema, type TurnUpload } from "@/lib/api/message-files";
 import { z } from "zod";
 
 import { REASONING_SPAN, REPLY_FIGURE } from "../replies/fleetReplyMessage";
@@ -27,8 +28,14 @@ export function readText(message: MessageState): string {
  * timeline never opened is rebuilt from exactly that shape, so rendering it as
  * an operator bubble would show an empty pill and claim somebody sent nothing.
  */
+const UploadsSchema = z.array(TurnUploadSchema);
+export function readUploads(message: MessageState): readonly TurnUpload[] {
+  const parsed = UploadsSchema.safeParse(message.metadata.custom.uploads);
+  return parsed.success ? parsed.data : [];
+}
+
 export function hasOwnContent(message: MessageState): boolean {
-  return message.content.some(
+  return readUploads(message).length > 0 || message.content.some(
     (part) => (part.type === "text" ? part.text.trim().length > 0 : true),
   );
 }

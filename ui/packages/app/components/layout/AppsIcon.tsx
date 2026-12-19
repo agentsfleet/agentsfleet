@@ -7,6 +7,6 @@ export const AppsIcon = forwardRef<SVGSVGElement, IconProps>(function AppsIcon({
     <rect x="3" y="3" width="7" height="7" rx="2" />
     <rect x="3" y="14" width="7" height="7" rx="2" />
     <rect x="14" y="14" width="7" height="7" rx="2" />
-    <path className="text-pulse" d="M17.5 2.5Q18 6 21.5 6.5 18 7 17.5 10.5 17 7 13.5 6.5 17 6 17.5 2.5Z" fill="currentColor" />
+    <path className="rail-signal" d="M17.5 2.5Q18 6 21.5 6.5 18 7 17.5 10.5 17 7 13.5 6.5 17 6 17.5 2.5Z" fill="currentColor" />
   </svg>;
 });

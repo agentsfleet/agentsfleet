@@ -38,7 +38,7 @@ impl TokenEstimator for Estimator<'_, '_, '_> {
     }
     fn compaction(&mut self, task: &Compaction) -> af_context::Result<u64> {
         let shared = self.harness.shared;
-        let messages = [Message::User(task.input()?)];
+        let messages = [Message::user(task.input()?)];
         self.measure(Request {
             model: shared.model,
             instructions: af_context::SUMMARY_INSTRUCTIONS,

@@ -120,7 +120,7 @@ async function openAndSubmit(boundary: ModelBoundary) {
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: COPY.create }));
   const dialog = within(screen.getByRole("dialog"));
-  await user.type(dialog.getByLabelText("Key name"), SECRET_REF);
+  await user.type(await dialog.findByLabelText("Key name"), SECRET_REF);
   await user.click(dialog.getByLabelText(/^provider$/i));
   await user.click(await screen.findByRole("option", { name: /fireworks/i }));
   await user.click(dialog.getByLabelText(/^model$/i));

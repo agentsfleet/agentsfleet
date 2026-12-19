@@ -77,7 +77,7 @@ async fn turn(connector: &impl Connect, provider: &str) -> Vec<af_providers::Res
         description: "Record the plan.",
         parameters: &parameters,
     }];
-    let messages = [Message::User(ASKED.to_owned())];
+    let messages = [Message::user(ASKED)];
     let request = Request {
         model: MODEL,
         instructions: INSTRUCTIONS,
@@ -266,7 +266,7 @@ async fn test_history_prefix_is_byte_identical_on_the_wire() {
     for (wire, fixed, grows) in CACHING {
         let earlier = first_request(wire, ASKED, Vec::new()).await;
         let turn = Turn {
-            images: Vec::new(),
+            uploads: Vec::new(),
             sequence: 1,
             actor: "steer:fixture".into(),
             event_type: Some(af_wire::turn::TurnKind::Chat),

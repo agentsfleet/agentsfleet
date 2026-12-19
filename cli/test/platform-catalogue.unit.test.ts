@@ -39,6 +39,35 @@ test.each([{}, {...MODEL_INPUT, prices: []}, {...MODEL_INPUT, prices: [MODEL.pri
   expect(result.code).toBe(4); expect(JSON.parse(result.stderr).error.code).toBe("INVALID_ARGUMENT"); expect(fixture.calls).toEqual([]);
 });
 
+test("should refuse invalid, duplicate, or text-less inference.inputs in a model file before HTTP", async () => {
+  const baseInference = {api: "chat", base_url: "https://models.example.com/v1", max_output_tokens: 4096};
+  for (const inputs of [["text", "hologram"], ["text", "text"], ["image"], []]) {
+    const createResult = await fixture.run(
+      ["models", "create", "--file", "-", "--json"],
+      JSON.stringify({...MODEL_INPUT, inference: {...baseInference, inputs}}),
+    );
+    expect(createResult.code).toBe(4);
+    expect(JSON.parse(createResult.stderr).error.code).toBe("INVALID_ARGUMENT");
+
+    const updateResult = await fixture.run(
+      ["models", "update", RUNNER_ID, "--file", "-", "--json"],
+      JSON.stringify({metadata: MODEL.metadata, prices: MODEL.prices, inference: {...baseInference, inputs}}),
+    );
+    expect(updateResult.code).toBe(4);
+    expect(JSON.parse(updateResult.stderr).error.code).toBe("INVALID_ARGUMENT");
+  }
+  expect(fixture.calls).toEqual([]);
+
+  const validInference = {...baseInference, inputs: ["text", "image", "pdf"]};
+  fixture.respond = () => Response.json({...MODEL, inference: validInference});
+  const accepted = await fixture.run(
+    ["models", "create", "--file", "-", "--json"],
+    JSON.stringify({...MODEL_INPUT, inference: validInference}),
+  );
+  expect(accepted.code).toBe(0);
+  expect(fixture.calls[0]?.body).toMatchObject({inference: validInference});
+});
+
 test("surfaces a scoped model refusal without retrying", async () => {
   fixture.respond = () => Response.json({error_code: "UZ-AUTH-022", user_message: "Missing model administration scope"}, {status: 403});
   const result = await fixture.run(["models", "delete", RUNNER_ID, "--json"]);

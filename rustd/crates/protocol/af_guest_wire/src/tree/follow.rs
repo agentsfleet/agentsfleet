@@ -98,6 +98,12 @@ fn touched_paths(touches: &Touches, inodes: &mut BTreeSet<u64>) -> BTreeMap<Path
                 continue;
             }
         };
+        if path
+            .to_str()
+            .is_some_and(crate::uploads::is_uploads_relative_path)
+        {
+            continue;
+        }
         *paths.entry(path.clone()).or_insert(false) |= mark.bound;
         if let Some(parent) = path.parent().filter(|_| mark.bound)
             && !parent.as_os_str().is_empty()

@@ -65,7 +65,7 @@ pub(super) fn asking(question: &str) -> (&'static str, Value) {
 
 /// The user saying `text`.
 pub(super) fn user(text: &str) -> Message {
-    Message::User(text.to_owned())
+    Message::user(text)
 }
 
 /// The model answering `text`, calling nothing.
@@ -88,11 +88,7 @@ pub(super) fn called(number: usize, calls: usize) -> Message {
 
 /// What the call with id `id` answered.
 pub(super) fn result(id: &str) -> Message {
-    Message::ToolResult {
-        call_id: id.to_owned(),
-        output: id.to_owned(),
-        image: None,
-    }
+    Message::tool_result(id, id)
 }
 
 /// Call `index` of model call `number`.
@@ -181,7 +177,7 @@ impl Model for Script {
         }
     }
 
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> guffbolt_ai::Inputs {
+        guffbolt_ai::Inputs::TEXT
     }
 }

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { DefaultReplyContent as DefaultContent, ReplyContext } from "./fleet-reply-content";
-import { MessagePrimitive, MessagePartPrimitive, groupPartByType } from "@assistant-ui/react";
+import { MessagePrimitive, groupPartByType } from "@assistant-ui/react";
 import { FleetMarkdown, FleetReplyMarkdown } from "../../shared/chat/FleetMarkdown";
 import { ChatReplyProgress } from "@/components/domain/shared/chat/ChatReplyProgress";
 import { QUEUED_PROGRESS_LABEL } from "@/components/domain/shared/chat/ChatProgressLabel";
@@ -33,7 +33,7 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
       running={reply.running} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
     case "reasoning": return <p className="whitespace-pre-wrap text-body-sm leading-prose text-text-dim">{part.text}</p>;
     case "tool-call": return part.toolUI ?? <FleetRegisteredTool {...part} />;
-    case "text": return <ReplyText streaming={reply.running} plainText={reply.plainText} />;
+    case "text": return <ReplyText streaming={reply.running} />;
     case "indicator": return reply.contextProgress || reply.content.some(item => item.type === "tool-call" && item.result === undefined)
       ? null : <ChatReplyProgress label={reply.queued ? QUEUED_PROGRESS_LABEL : "Working"} />;
     case "data": return part.name === ACTIVITY_TRACE_PART ? <FleetActivityTrace data={part.data} /> : <DefaultReplyContent data={readDefaultReplyContent(part)} />;
@@ -51,7 +51,7 @@ function DefaultReplyContent({data}: {data: DefaultContent}) {
 }
 
 /** Keep deferred Markdown parsing mounted through streaming and completion. */
-function ReplyText({streaming, plainText}: {streaming: boolean; plainText?: boolean}) {
-  return <>{plainText ? <p className="whitespace-pre-wrap leading-conversation"><MessagePartPrimitive.Text /></p> : <FleetReplyMarkdown />}
+function ReplyText({streaming}: {streaming: boolean}) {
+  return <><FleetReplyMarkdown />
     {streaming ? <span className="sr-only" aria-label="streaming">Receiving reply</span> : null}</>;
 }

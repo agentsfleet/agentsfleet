@@ -33,7 +33,7 @@ mod steering;
 const CAPS: Caps = Caps { depth: 2, open: 2 };
 
 fn user(text: &str) -> Message {
-    Message::User(text.to_owned())
+    Message::user(text)
 }
 
 fn said(text: &str) -> Message {

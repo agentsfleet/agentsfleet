@@ -28,7 +28,11 @@ async fn a_refused_publication_is_reconciled_without_raising_the_confirmed_water
         "a settled refusal is not read back"
     );
     assert!(script.sent().first().is_some_and(|sent| sent.messages.iter().any(
-        |message| matches!(message, guffbolt::Message::User(text) if text.contains("native_publication_receipt"))
+        |message| matches!(
+            message,
+            guffbolt::Message::User { parts }
+                if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("native_publication_receipt")))
+        )
     )));
     Ok(())
 }

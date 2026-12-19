@@ -6,12 +6,12 @@ use std::fmt;
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
 
-use super::{Body, Send, SendError, Sent};
+use super::{Body, SendError, Sender, Sent};
 
 /// Whether a failure is the embedder's guard refusing its destination.
 pub type IsRefused = fn(&(dyn StdError + 'static)) -> bool;
 
-/// A [`Send`] over a `reqwest` client. Cloning it shares the client's
+/// A [`Sender`] over a `reqwest` client. Cloning it shares the client's
 /// connection pool.
 #[derive(Clone)]
 pub struct Reqwest {
@@ -74,7 +74,7 @@ impl Reqwest {
     }
 }
 
-impl Send for Reqwest {
+impl Sender for Reqwest {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
         let transport = self.clone();
         Box::pin(async move {

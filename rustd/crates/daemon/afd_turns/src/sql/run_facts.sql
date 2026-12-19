@@ -6,13 +6,13 @@
 -- $4 steer producer · $5 machine actor · $6 person actor pattern ·
 -- $7 durable task report producer
 WITH message AS MATERIALIZED (
-    SELECT fleet_id, sequence, has_images
+    SELECT fleet_id, sequence, has_uploads
     FROM (
-        SELECT a.fleet_id, a.sequence, a.request_json ? 'images' AS has_images
+        SELECT a.fleet_id, a.sequence, a.request_json ? 'uploads' AS has_uploads
         FROM loops.active_turns a
         WHERE a.id = $2 AND a.fleet_id = $1
         UNION ALL
-        SELECT m.fleet_id, m.sequence, m.request_json ? 'images' AS has_images
+        SELECT m.fleet_id, m.sequence, m.request_json ? 'uploads' AS has_uploads
         FROM loops.done_turns m
         WHERE m.id = $2 AND m.fleet_id = $1
     ) found
@@ -39,7 +39,7 @@ WITH message AS MATERIALIZED (
 )
 SELECT r.run_turn_id,
        COALESCE(r.durable_task, false) AS run_durable_task,
-       COALESCE(r.unaddressed AND NOT m.has_images, false) AS same_conversation,
+       COALESCE(r.unaddressed AND NOT m.has_uploads, false) AS same_conversation,
        CASE WHEN r.run_turn_id IS NULL THEN EXISTS (
                 SELECT 1 FROM loops.active_turns a
                 WHERE a.thread_id = m.fleet_id
@@ -47,7 +47,7 @@ SELECT r.run_turn_id,
                   AND a.sequence < m.sequence)
             ELSE EXISTS (
                 SELECT 1 FROM (
-                    SELECT a.durable_task_id, a.producer, a.actor, a.request_json ? 'images' AS has_images
+                    SELECT a.durable_task_id, a.producer, a.actor, a.request_json ? 'uploads' AS has_uploads
                     FROM loops.active_turns a
                     WHERE a.thread_id = m.fleet_id
                       AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
@@ -56,7 +56,7 @@ SELECT r.run_turn_id,
                 ) ahead
                 WHERE NOT (ahead.durable_task_id IS NULL
                            AND ((ahead.producer = $4 AND ahead.actor <> $5
-                                 AND ahead.actor LIKE $6 AND NOT ahead.has_images)
+                                 AND ahead.actor LIKE $6 AND NOT ahead.has_uploads)
                                 OR ahead.producer = $7)))
        END AS earlier_waiting
 FROM message m

@@ -1,6 +1,6 @@
 //! The seam types guffbolt-ai owns, read through guffbolt: each `guffbolt::`
-//! path still names them, and a conversation saved while guffbolt owned them
-//! reads back byte for byte.
+//! path still names them, and a conversation saved with `Part::Media` reads
+//! back byte for byte.
 
 use guffbolt::DriveState;
 use guffbolt::agents::Status;
@@ -11,13 +11,12 @@ use crate::script::Script;
 /// The conversation the request is cached under.
 const CONVERSATION: &str = "conversation-1";
 
-/// A root's state with one child, saved while guffbolt still owned the seam
-/// types: the child's transcript holds a provider's replay record and a tool
-/// result carrying an image.
-const SAVED: &str = r#"{"answers":["A red square."],"completed_steps":2,"children":{"next":1,"started":1,"children":[{"id":1,"parent":0,"depth":1,"calls":1,"tools":["read"],"status":{"Done":"A red square."},"transcript":[{"User":"Describe the logo."},{"Assistant":{"text":"","calls":[{"id":"call-1","name":"read","arguments":{"path":"logo.png"}}],"replay":{"content":[{"type":"thinking","thinking":"Open the file first.","signature":"sig-1"}]}}},{"ToolResult":{"call_id":"call-1","output":"logo.png, 4 bytes","image":{"kind":"Png","data":[137,80,78,71]}}},{"Assistant":{"text":"A red square.","calls":[],"replay":null}}],"state":{"answers":["A red square."],"completed_steps":2}}]}}"#;
+/// A root's state with one child carrying a provider replay record and a tool
+/// result with text and media parts.
+const SAVED: &str = r#"{"answers":["A red square."],"completed_steps":2,"children":{"next":1,"started":1,"children":[{"id":1,"parent":0,"depth":1,"calls":1,"tools":["read"],"status":{"Done":"A red square."},"transcript":[{"User":{"parts":[{"Text":"Describe the logo."}]}},{"Assistant":{"text":"","calls":[{"id":"call-1","name":"read","arguments":{"path":"logo.png"}}],"replay":{"content":[{"type":"thinking","thinking":"Open the file first.","signature":"sig-1"}]}}},{"ToolResult":{"call_id":"call-1","parts":[{"Text":"logo.png, 4 bytes"},{"Media":{"media_type":"Png","data":[137,80,78,71]}}]}},{"Assistant":{"text":"A red square.","calls":[],"replay":null}}],"state":{"answers":["A red square."],"completed_steps":2}}]}}"#;
 
 #[test]
-fn a_drive_state_saved_before_the_move_resumes() {
+fn a_drive_state_with_media_parts_round_trips() {
     let state: DriveState = serde_json::from_str(SAVED).expect("the saved state reads");
 
     let child = state.children().children.first().expect("one saved child");
@@ -31,14 +30,16 @@ fn a_drive_state_saved_before_the_move_resumes() {
         Some(&json!("sig-1")),
         "the provider's record reads back unopened"
     );
-    let image = match child.transcript.get(2) {
-        Some(guffbolt::Message::ToolResult { image, .. }) => image.as_ref(),
+    let media = match child.transcript.get(2) {
+        Some(guffbolt::Message::ToolResult { parts, .. }) => {
+            parts.iter().find_map(guffbolt::Part::as_media)
+        }
         _ => None,
     };
     assert_eq!(
-        image.map(|image| (image.kind, image.data.as_ref())),
-        Some((guffbolt::ImageKind::Png, [137, 80, 78, 71].as_slice())),
-        "the read's result carries its image"
+        media.map(|media| (media.media_type, media.data.as_ref())),
+        Some((guffbolt::MediaType::Png, [137, 80, 78, 71].as_slice())),
+        "the read's result carries its media part"
     );
     assert_eq!(
         serde_json::to_string(&state).expect("the state encodes"),
@@ -47,10 +48,10 @@ fn a_drive_state_saved_before_the_move_resumes() {
     );
 }
 
-/// Whether `model` takes images, asked through guffbolt-ai's own trait: a
-/// model written against `guffbolt::Model` is the same trait's implementor.
-fn accepts_images<M: guffbolt_ai::Model>(model: &M) -> bool {
-    model.accepts_images()
+/// The inputs `model` declares, asked through guffbolt-ai's own trait: a model
+/// written against `guffbolt::Model` is the same trait's implementor.
+fn inputs<M: guffbolt_ai::Model>(model: &M) -> guffbolt::Inputs {
+    model.inputs()
 }
 
 #[test]
@@ -67,11 +68,14 @@ fn guffbolt_reexports_every_seam_type() {
         arguments: json!({"path": "logo.png"}),
     };
     let replay = guffbolt::Replay::new(json!({"id": "msg_1"}));
-    let image: guffbolt::Image = guffbolt_ai::Image {
-        kind: guffbolt_ai::ImageKind::Png,
+    let media: guffbolt::Media = guffbolt_ai::Media {
+        media_type: guffbolt_ai::MediaType::Png,
         data: b"PNG".as_slice().into(),
+        name: None,
     };
-    let kind: guffbolt::ImageKind = image.kind;
+    let media_type: guffbolt::MediaType = media.media_type;
+    let kind: guffbolt::Kind = guffbolt_ai::Kind::Image;
+    assert_eq!(media.kind(), kind);
     let messages: [guffbolt::Message; 2] = [
         guffbolt_ai::Message::Assistant {
             text: String::new(),
@@ -80,8 +84,7 @@ fn guffbolt_reexports_every_seam_type() {
         },
         guffbolt_ai::Message::ToolResult {
             call_id: call.id,
-            output: "read".to_owned(),
-            image: Some(image),
+            parts: vec![guffbolt::Part::text("read"), guffbolt::Part::media(media)],
         },
     ];
     let request: guffbolt::Request<'_> = guffbolt_ai::Request {
@@ -111,7 +114,8 @@ fn guffbolt_reexports_every_seam_type() {
 
     assert_eq!(request.tools.first().map(|tool| tool.name), Some("read"));
     assert_eq!(request.messages.len(), 2);
-    assert_eq!(kind.media_type(), "image/png");
+    assert_eq!(media_type.media_type(), "image/png");
+    assert_eq!(kind, guffbolt::Kind::Image);
     assert_eq!(usage.total(), 5);
     assert_eq!(
         chunks.last(),
@@ -120,8 +124,9 @@ fn guffbolt_reexports_every_seam_type() {
             cut: false,
         }))
     );
-    assert!(
-        !accepts_images(&Script::default()),
+    assert_eq!(
+        inputs(&Script::default()),
+        guffbolt::Inputs::TEXT,
         "the scripted model, a `guffbolt::Model`"
     );
 }

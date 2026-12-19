@@ -86,6 +86,7 @@ impl AgentEngine for WaitingJudge {
         };
         self.inner
             .run(AgentRun {
+                uploads: &[],
                 verbs: &verbs,
                 ..run
             })

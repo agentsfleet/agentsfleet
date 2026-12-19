@@ -127,8 +127,8 @@ impl Model for Script {
         }
     }
 
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> guffbolt::Inputs {
+        guffbolt::Inputs::TEXT
     }
 }
 
@@ -162,8 +162,11 @@ pub(crate) fn results(messages: &[Message]) -> Vec<String> {
     messages
         .iter()
         .filter_map(|message| match message {
-            Message::ToolResult { output, .. } => Some(output.clone()),
-            Message::User(_) | Message::UserImages { .. } | Message::Assistant { .. } => None,
+            Message::ToolResult { parts, .. } => parts
+                .iter()
+                .find_map(guffbolt::Part::as_text)
+                .map(str::to_owned),
+            Message::User { .. } | Message::Assistant { .. } => None,
         })
         .collect()
 }

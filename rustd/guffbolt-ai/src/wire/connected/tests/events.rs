@@ -9,7 +9,7 @@ async fn a_silent_runtime_call_records_deadline_and_cancellation_once() {
     let turns = turns
         .with_timeouts(crate::wire::Timeouts::DEFAULT.with_stream_idle(Duration::from_secs(2)));
     let started = tokio::time::Instant::now();
-    let messages = [Message::User("probe".into())];
+    let messages = [Message::user("probe")];
     let expired: Vec<_> = turns.stream(request(&messages)).collect().await;
     assert!(expired.iter().any(Result::is_err));
     assert_eq!(started.elapsed(), Duration::from_secs(2));
@@ -34,7 +34,7 @@ async fn a_truncated_turn_reopens_without_an_observer() {
     let (mut connected, physical, _) = turns_with_stream(Generation::Truncated);
     connected.observer = None;
     let connected = connected.with_retry(Retry::DEFAULT.with_openings(2));
-    let messages = [Message::User("probe".into())];
+    let messages = [Message::user("probe")];
     let mut asked = request(&messages);
     asked.single_attempt = false;
     let chunks: Vec<_> = connected.stream(asked).collect().await;
@@ -49,7 +49,7 @@ async fn a_truncated_turn_reopens_without_an_observer() {
 /// Serves the supplied chunks as one streamed provider response.
 struct Events(Vec<String>);
 
-impl Send for Events {
+impl Sender for Events {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         let chunks = self
             .0
@@ -76,7 +76,7 @@ async fn a_truncated_attempt_reports_spend_before_the_error() {
         KEY,
         Events(vec![text.to_string(), usage.to_string()]),
     );
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
     let chunks: Vec<_> = model.stream(request(&messages)).collect().await;
 
     assert!(
@@ -101,7 +101,7 @@ async fn streaming_keeps_reasoning_and_both_valid_and_malformed_tool_arguments()
         .collect();
     frames.push("[DONE]".into());
     let model = Connected::new(route, MODEL, KEY, Events(frames));
-    let messages = [Message::User("look up the result".into())];
+    let messages = [Message::user("look up the result")];
     let chunks: Vec<_> = model.stream(request(&messages)).collect().await;
 
     assert!(chunks.iter().any(|chunk| matches!(chunk, Ok(Chunk::Text { kind: crate::TextKind::Reasoning, text }) if text == "checking")), "{chunks:?}");
@@ -133,7 +133,7 @@ async fn an_unrecognized_provider_event_does_not_break_the_answer() {
         .collect();
     let route = Route::new(Api::Responses, "https://model.example/v1", None, 256, 8192).unwrap();
     let model = Connected::new(route, MODEL, KEY, Events(frames));
-    let messages = [Message::User("hello".into())];
+    let messages = [Message::user("hello")];
 
     let chunks: Vec<_> = model.stream(request(&messages)).collect().await;
 

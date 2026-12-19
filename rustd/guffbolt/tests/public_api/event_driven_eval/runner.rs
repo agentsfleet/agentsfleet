@@ -12,9 +12,9 @@ use guffbolt::tools::subagents::{
 };
 use guffbolt::tools::{Context, ContextTool, Refusal, code};
 use guffbolt::{
-    Call, CallRef, Conversation, DriveState, Ending, EventWaitSource as _, Input, Message, Plain,
-    Request, RuntimeEvent, SessionsEventSource, ToolFuture, ToolOutput, ToolSpec, Tools,
-    Transcript, Unobserved, Window, drive,
+    Call, CallRef, Conversation, DriveState, Ending, Input, Message, Part, Plain, Request,
+    RuntimeEvent, ToolFuture, ToolOutput, ToolSpec, Tools, Transcript, Unobserved, Window, drive,
+    format_process_event,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -233,10 +233,14 @@ impl Conversation for EvalConv<'_> {
         Failure::Silent(cut)
     }
     fn has_active_background_work(&self) -> bool {
-        SessionsEventSource::new(self.sessions).has_active_work()
+        self.sessions.has_pending_work()
     }
     async fn next_runtime_event(&mut self) -> Option<RuntimeEvent> {
-        SessionsEventSource::new(self.sessions).next_event().await
+        if !self.sessions.has_pending_work() {
+            return None;
+        }
+        let event = self.sessions.next_event().await;
+        Some(RuntimeEvent::Process(format_process_event(&event)))
     }
 }
 
@@ -272,7 +276,7 @@ pub(super) async fn run_reactive_case(
     };
     let model = Script::default().plays("eval", plays);
     let mut transcript = Transcript::default();
-    transcript.push(Message::User(case.id.clone()));
+    transcript.push(Message::user(case.id.clone()));
     let mut conv = EvalConv {
         model: &model,
         tools,
@@ -288,15 +292,15 @@ pub(super) async fn run_reactive_case(
     .await
     .expect("reactive case completes within timeout");
     let answered = matches!(ending, Ending::Answered(_));
-    let saw_exited = conv
-        .transcript
-        .messages()
-        .iter()
-        .any(|m| matches!(m, Message::User(text) if text.contains("[ProcessEvent: Exited]")));
+    let saw_exited = conv.transcript.messages().iter().any(|m| {
+        matches!(m, Message::User { parts }
+            if parts.iter().filter_map(Part::as_text).any(|text| text.contains("[ProcessEvent: Exited]")))
+    });
     let saw_stall = !expect_stall
-        || conv.transcript.messages().iter().any(
-            |m| matches!(m, Message::User(text) if text.contains("[ProcessEvent: StillRunning]")),
-        );
+        || conv.transcript.messages().iter().any(|m| {
+            matches!(m, Message::User { parts }
+                if parts.iter().filter_map(Part::as_text).any(|text| text.contains("[ProcessEvent: StillRunning]")))
+        });
     let zero_polls = !conv.transcript.messages().iter().any(|m| {
         matches!(m, Message::Assistant { calls, .. } if calls.iter().any(|c| c.name == "manage_process"))
     });

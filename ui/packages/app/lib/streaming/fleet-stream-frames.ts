@@ -301,6 +301,7 @@ export function mergeBackfill(
     // head stays marked for the read that brings the whole.
     const withBodies = closeReasoningSpan({
       ...reconciled,
+      uploads: reconciled.uploads ?? e.uploads,
       ...(reconciled.text.length > 0 ? {} : { text: e.text, textTrimmed: e.textTrimmed }),
       reply: reconciled.reply.length > 0 ? reconciled.reply : e.reply,
       durableTaskActivity: mergeDurableTaskActivity(e.durableTaskActivity, reconciled.durableTaskActivity),

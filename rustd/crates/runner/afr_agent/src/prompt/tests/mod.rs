@@ -57,7 +57,7 @@ fn prompt(run: &RunPayload<'_>) -> Prompt {
         .tools
         .iter()
         .any(|tool| published(tool).is_some_and(|entry| entry.runtime() == Runtime::Sandbox));
-    Prompt::new(run, &Seed::default(), sandbox, true)
+    Prompt::new(run, &Seed::default(), sandbox)
 }
 
 #[test]
@@ -159,6 +159,17 @@ fn a_run_with_a_sandbox_is_told_where_commands_run() {
             .instructions
             .contains(shell)
     );
+}
+
+// Prompt names document converters only when a sandbox is active.
+#[test]
+fn attached_files_prompt_names_converters_when_sandbox_is_on() {
+    let with_sandbox = prompt(&offering(GIT.name())).instructions;
+    let without_sandbox = prompt(&offering(HTTP_REQUEST.name())).instructions;
+    for tool in ["pdftotext", "pdftoppm", "pandoc"] {
+        assert!(with_sandbox.contains(tool), "{tool}: {with_sandbox}");
+        assert!(!without_sandbox.contains(tool), "{tool}: {without_sandbox}");
+    }
 }
 
 #[test]

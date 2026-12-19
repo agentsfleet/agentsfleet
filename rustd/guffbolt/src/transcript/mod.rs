@@ -6,7 +6,7 @@
 //! steps, such as a task's inputs or a saved copy, read and extend the same
 //! messages.
 
-use guffbolt_ai::Message;
+use guffbolt_ai::{Message, Part};
 use serde::{Deserialize, Serialize};
 
 /// What joins input onto a user message already waiting.
@@ -88,11 +88,7 @@ impl Transcript {
         let asking = self.messages.iter().rposition(|message| {
             matches!(message, Message::Assistant { calls, .. } if calls.iter().any(|call| call.id == call_id))
         });
-        let result = Message::ToolResult {
-            call_id,
-            output,
-            image: None,
-        };
+        let result = Message::tool_result(call_id, output);
         let Some(asking) = asking else {
             return self.push(result);
         };
@@ -113,13 +109,15 @@ impl Transcript {
     /// Adds input `text`, joined onto a user message already waiting, so no
     /// provider sees two in a row.
     pub fn join(&mut self, text: String) {
-        if let Some(Message::User(waiting) | Message::UserImages { text: waiting, .. }) =
-            self.messages.last_mut()
-        {
-            waiting.push_str(INPUT_JOIN);
-            waiting.push_str(&text);
+        if let Some(Message::User { parts }) = self.messages.last_mut() {
+            if let Some(Part::Text(waiting)) = parts.last_mut() {
+                waiting.push_str(INPUT_JOIN);
+                waiting.push_str(&text);
+            } else {
+                parts.push(Part::Text(text));
+            }
         } else {
-            self.messages.push(Message::User(text));
+            self.messages.push(Message::user(text));
         }
     }
 

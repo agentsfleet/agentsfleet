@@ -9,7 +9,7 @@ use crate::turn::observer::RunObserver;
 use af_core::test_util::trace::Capture;
 use bytes::Bytes;
 use futures_util::stream;
-use guffbolt_ai::wire::transport::{Body, Send, Sent};
+use guffbolt_ai::wire::transport::{Body, Sender, Sent};
 use guffbolt_ai::wire::{Api, Route};
 use std::sync::{Arc, Mutex};
 
@@ -30,7 +30,7 @@ struct Physical {
     silent: bool,
 }
 
-impl Send for Physical {
+impl Sender for Physical {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
         self.paths
             .lock()
@@ -58,7 +58,7 @@ impl Send for Physical {
     }
 }
 
-fn turns(transport: impl Send + 'static) -> Turns {
+fn turns(transport: impl Sender + 'static) -> Turns {
     let route = Route::new(
         Api::Responses,
         "https://api.openai.com/v1",
@@ -100,7 +100,7 @@ async fn each_turn_is_estimated_locally_and_calibrated_against_reported_usage()
     let physical = physical(false);
     let turns = turns(Arc::clone(&physical));
     for text in ["private first source ", "private second source "] {
-        let messages = [guffbolt::Message::User(text.repeat(SOURCE_REPEATS))];
+        let messages = [guffbolt::Message::user(text.repeat(SOURCE_REPEATS))];
         let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
         assert!(chunks.iter().all(Result::is_ok));
         assert!(
@@ -140,7 +140,7 @@ async fn a_silent_runtime_call_records_deadline_and_cancellation_once()
     let (recorder, received) = Tally::new();
     scoped(recorder, async {
         let turns = turns(physical(true));
-        let messages = [guffbolt::Message::User("probe".into())];
+        let messages = [guffbolt::Message::user("probe")];
         let expired: Vec<_> = turns.stream(request(&messages)).collect().await;
         assert!(expired.iter().any(Result::is_err));
         let cancelled = tokio::time::timeout(
@@ -169,11 +169,7 @@ async fn a_silent_runtime_call_records_deadline_and_cancellation_once()
 #[test]
 fn a_conversation_that_cannot_be_sent_keeps_the_wires_words() {
     let turns = turns(physical(false));
-    let messages = [guffbolt::Message::ToolResult {
-        call_id: "call-nobody-made".into(),
-        output: "4".into(),
-        image: None,
-    }];
+    let messages = [guffbolt::Message::tool_result("call-nobody-made", "4")];
 
     let refused = turns.measure(request(&messages)).unwrap_err();
 
@@ -194,7 +190,7 @@ async fn an_input_that_leaves_no_output_is_the_fleets_configuration() {
     let physical = physical(false);
     let connected = Connected::new(route, MODEL, KEY, Arc::clone(&physical));
     let turns = Turns::new(connected, "run-window", PROVIDER);
-    let messages = [guffbolt::Message::User("private source ".repeat(64))];
+    let messages = [guffbolt::Message::user("private source ".repeat(64))];
 
     let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
 
@@ -216,7 +212,7 @@ struct Refusing {
     sends: std::sync::atomic::AtomicUsize,
 }
 
-impl Send for Refusing {
+impl Sender for Refusing {
     fn send(&self, _: http::Request<Bytes>) -> Sent {
         self.sends.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(async {
@@ -244,7 +240,7 @@ async fn a_send_the_guard_refused_is_not_retried_and_names_the_policys_endpoint(
     let guard = Arc::new(Refusing::default());
     let connected = Connected::new(route, MODEL, KEY, Arc::clone(&guard));
     let turns = Turns::new(connected, "run-refused", provider);
-    let messages = [guffbolt::Message::User("hello".into())];
+    let messages = [guffbolt::Message::user("hello")];
     let mut asked = request(&messages);
     asked.single_attempt = false;
 

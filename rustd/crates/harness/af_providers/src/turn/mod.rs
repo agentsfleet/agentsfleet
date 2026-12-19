@@ -11,7 +11,7 @@ use std::fmt;
 
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
-use guffbolt::{Chunk, Model, Request};
+use guffbolt::{Chunk, Inputs, Model, Request};
 use guffbolt_ai::wire::Connected;
 
 use crate::error::{Error, Result, raise};
@@ -71,8 +71,8 @@ impl Model for Turns {
             .boxed()
     }
 
-    fn accepts_images(&self) -> bool {
-        self.connected.accepts_images()
+    fn inputs(&self) -> Inputs {
+        self.connected.inputs()
     }
 }
 

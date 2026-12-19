@@ -138,6 +138,7 @@ async fn drive_over(
     let stop = CancellationToken::new();
     let output = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: Some(sink),
             recovered_durable_task: None,
@@ -309,6 +310,7 @@ async fn an_assigned_checkpoint_with_no_restored_state_refuses_the_run_before_an
 
     let refused = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             recovered_durable_task: None,

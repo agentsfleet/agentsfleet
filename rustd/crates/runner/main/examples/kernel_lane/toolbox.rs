@@ -19,7 +19,7 @@ const RIPGREP: &str = "ripgrep";
 const SHA256: &str = "sha256";
 /// The Debian packages the run's tools come from, each pinned with the hash
 /// apt checked it by.
-const PINNED: [&str; 15] = [
+const PINNED: [&str; 16] = [
     "ca-certificates",
     GIT,
     "python3",
@@ -35,10 +35,12 @@ const PINNED: [&str; 15] = [
     "patch",
     "make",
     "tree",
+    "poppler-utils",
 ];
 /// The binaries Debian does not ship, each vendored by URL and SHA-256.
 const UV_RELEASE: &str = "astral-sh/uv/releases/download/";
 const BUN_RELEASE: &str = "oven-sh/bun/releases/download/";
+const PANDOC_RELEASE: &str = "jgm/pandoc/releases/download/";
 /// The source manifest the lane's image was built from, in the toolbox source.
 const SOURCE_MANIFEST: &str = "manifest.txt";
 /// The source manifest's keys for the snapshot and each archive at it.
@@ -140,9 +142,17 @@ bun --version && bunx --version && bun test 2>&1
 const BUN_PASSED: &str = " 1 pass";
 const BUN_NONE_FAILED: &str = " 0 fail";
 /// The other pinned tools answer their versions.
-const VERSIONS: &str = "rg --version | head -n1 && jq --version && curl --version | head -n1";
+const VERSIONS: &str = "rg --version | head -n1 && jq --version && curl --version | head -n1 \
+    && pdftotext -v 2>&1 | head -n1 && pdftoppm -v 2>&1 | head -n1 && pandoc --version | head -n1";
 /// A word from each tool's version line.
-const VERSION_WORDS: [&str; 3] = [RIPGREP, "jq-", "curl "];
+const VERSION_WORDS: [&str; 6] = [
+    RIPGREP,
+    "jq-",
+    "curl ",
+    "pdftotext version",
+    "pdftoppm version",
+    "pandoc ",
+];
 /// Go, the Go-built GitHub client, and build-only tools stay outside the image.
 const EXCLUDED_TOOLS: &str = r#"
 for tool in go gh syft grype cosign perl apt apt-get dpkg dpkg-query passwd useradd chpasswd; do
@@ -228,9 +238,9 @@ fn list<'a>(record: &'a Value, key: &str) -> &'a [Value] {
 }
 
 /// The manifest beside the lane's image names that image's digest and
-/// length, every pinned package with the hash apt checked, the vendored uv
-/// and Bun for this architecture, the EROFS features it was made with, and
-/// this runner's version.
+/// length, every pinned package with the hash apt checked, the vendored uv,
+/// Bun, and pandoc for this architecture, the EROFS features it was made with,
+/// and this runner's version.
 fn release_manifest_names_the_image(lane: &Lane) -> Result<(), Failed> {
     let image = lane.image.path();
     let manifest: Value = serde_json::from_slice(&fs::read(image.with_extension(JSON))?)?;
@@ -253,9 +263,10 @@ fn release_manifest_names_the_image(lane: &Lane) -> Result<(), Failed> {
     }
     let arch = std::env::consts::ARCH;
     let vendored = list(&manifest, "vendored");
-    // Bun names x86-64 `x64`, so its release alone is looked for: the build
-    // records only the lines of the architecture it built for.
-    for (release, named) in [(UV_RELEASE, arch), (BUN_RELEASE, "")] {
+    // Bun names x86-64 `x64` and pandoc names `amd64`/`arm64`, so their
+    // releases alone are looked for: the build records only the lines of the
+    // architecture it built for.
+    for (release, named) in [(UV_RELEASE, arch), (BUN_RELEASE, ""), (PANDOC_RELEASE, "")] {
         expect(
             vendored.iter().any(|binary| {
                 text(binary, "url").is_some_and(|url| url.contains(release) && url.contains(named))

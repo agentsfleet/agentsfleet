@@ -27,9 +27,11 @@ archive debian trixie-updates
 archive debian-security trixie-security
 uuid 6d2b1f0e-6a1c-4b8e-9f3a-2c7d5e8a9b10
 erofs -zlz4hc,9 -b4096 -C65536 -Eztailpacking,dedupe
-packages ca-certificates coreutils git python3 ripgrep jq curl procps unzip xz-utils bzip2 zstd file patch make tree chromium-headless-shell chromium-sandbox fonts-liberation
+packages ca-certificates coreutils git python3 ripgrep jq curl procps unzip xz-utils bzip2 zstd file patch make tree chromium-headless-shell chromium-sandbox fonts-liberation poppler-utils
 purge apt dpkg passwd libapt-pkg7.0 sqv debian-archive-keyring perl libperl5.40 perl-base perl-modules-5.40 liberror-perl
 vendor arm64 https://github.com/astral-sh/uv/releases/download/0.13.10/uv-aarch64-unknown-linux-gnu.tar.gz 14590f644805a6234ffe071154340669e38137f38e60aa9629690119704107d2 uv-aarch64-unknown-linux-gnu/uv=uv uv-aarch64-unknown-linux-gnu/uvx=uvx
 vendor amd64 https://github.com/astral-sh/uv/releases/download/0.13.10/uv-x86_64-unknown-linux-gnu.tar.gz bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c uv-x86_64-unknown-linux-gnu/uv=uv uv-x86_64-unknown-linux-gnu/uvx=uvx
 vendor arm64 https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip 18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84 bun-linux-aarch64/bun=bun bun-linux-aarch64/bun=bunx bun-linux-aarch64/bun=node
 vendor amd64 https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463 bun-linux-x64-baseline/bun=bun bun-linux-x64-baseline/bun=bunx bun-linux-x64-baseline/bun=node
+vendor arm64 https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-arm64.tar.gz c692f3d78a415741bbbac4cdbbbe26fa7edca1f43d2301b982fbf4009cc8cf7f pandoc-3.14/bin/pandoc=pandoc
+vendor amd64 https://github.com/jgm/pandoc/releases/download/3.14/pandoc-3.14-linux-amd64.tar.gz c5f4720cdefb3f7bdc5d07202ef579feef0d1370773c873804dd8fdaa8c4f1b8 pandoc-3.14/bin/pandoc=pandoc

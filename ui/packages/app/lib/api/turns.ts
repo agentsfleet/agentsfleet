@@ -2,6 +2,7 @@ import { request } from "./client";
 import { TurnsPageSchema, type TurnRow, type TurnsPage } from "./turn-history-schema";
 export type { TurnRow, TurnsPage } from "./turn-history-schema";
 
+import type { TurnUpload } from "./message-files";
 import type { ContextProgress } from "../context-progress";
 import { buildQuery } from "./turns-types";
 import type {
@@ -46,6 +47,7 @@ export type TurnLocator = Pick<TurnRow, "workspace_id" | "fleet_id" | "turn_id">
  * a page is up to 200 rows and would carry every payload to render a table.
  */
 export type TurnDetail = TurnRow & {
+  uploads?: readonly TurnUpload[];
   /** The trigger payload as stored, serialized to JSON text. */
   request_json: string;
   /**

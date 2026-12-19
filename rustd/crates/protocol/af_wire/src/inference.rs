@@ -1,7 +1,10 @@
 //! Non-secret inference settings persisted with a model and pinned on its run.
 
+use std::borrow::Cow;
+
 use garde::Validate;
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Largest provider-native model identity, in bytes: what one btree index row
 /// holds.
@@ -13,6 +16,84 @@ use serde::{Deserialize, Serialize};
 /// 64-byte name bound with its 1-byte header, 2,595 remain. The catalogue's
 /// UNIQUE (`provider`, `model_name`) holds more.
 pub const MODEL_ID_MAX_BYTES: usize = 2704 - 8 - 16 - 16 - 4 - 65;
+
+/// Static refusal marker when an `inference.inputs` entry is not a known kind.
+pub const UNKNOWN_INPUT_KIND: &str =
+    "inference.inputs entries must be one of text, image, pdf, audio, or video";
+
+/// Validation marker when `inference.inputs` omits `text`.
+pub const INPUTS_MISSING_TEXT: &str = "inference.inputs must include text";
+
+/// Validation marker when `inference.inputs` repeats a kind.
+pub const INPUTS_DUPLICATE: &str = "inference.inputs must not repeat a kind";
+
+/// One input modality a model accepts directly on a request.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InputKind {
+    /// Plain text.
+    Text,
+    /// Inline raster picture.
+    Image,
+    /// Inline Portable Document Format (PDF) document.
+    Pdf,
+    /// Inline audio clip.
+    Audio,
+    /// Inline video clip.
+    Video,
+}
+
+impl InputKind {
+    const fn bit(self) -> u8 {
+        match self {
+            Self::Text => 1 << 0,
+            Self::Image => 1 << 1,
+            Self::Pdf => 1 << 2,
+            Self::Audio => 1 << 3,
+            Self::Video => 1 << 4,
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for InputKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = Cow::<'de, str>::deserialize(deserializer)?;
+        match text.as_ref() {
+            "text" => Ok(Self::Text),
+            "image" => Ok(Self::Image),
+            "pdf" => Ok(Self::Pdf),
+            "audio" => Ok(Self::Audio),
+            "video" => Ok(Self::Video),
+            _ => Err(D::Error::custom(UNKNOWN_INPUT_KIND)),
+        }
+    }
+}
+
+/// Default input kinds when saved model settings omit `inputs`: text and image.
+#[must_use]
+pub fn default_inputs() -> Vec<InputKind> {
+    vec![InputKind::Text, InputKind::Image]
+}
+
+fn is_default_inputs(inputs: &[InputKind]) -> bool {
+    inputs == [InputKind::Text, InputKind::Image]
+}
+
+fn validate_inputs<C>(inputs: &[InputKind], _context: &C) -> garde::Result {
+    let mut seen = 0_u8;
+    for kind in inputs {
+        let bit = kind.bit();
+        if seen & bit != 0 {
+            return Err(garde::Error::new(INPUTS_DUPLICATE));
+        }
+        seen |= bit;
+    }
+    if seen & InputKind::Text.bit() == 0 {
+        return Err(garde::Error::new(INPUTS_MISSING_TEXT));
+    }
+    Ok(())
+}
 
 /// The provider API rig uses for this configured model.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -50,4 +131,8 @@ pub struct ModelInference {
     /// Model's configured maximum completion length, including reasoning.
     #[garde(range(min = 1))]
     pub max_output_tokens: u32,
+    /// Input kinds this model reads directly; absent means text and image.
+    #[garde(custom(validate_inputs))]
+    #[serde(default = "default_inputs", skip_serializing_if = "is_default_inputs")]
+    pub inputs: Vec<InputKind>,
 }

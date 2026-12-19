@@ -1,3 +1,4 @@
+import type { TurnUpload } from "@/lib/api/message-files";
 import { outcomeForStatus } from "@/lib/turns/turn-summary";
 import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet-stream-row";
 
@@ -7,9 +8,10 @@ import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet
 // entry they run against.
 
 /** The operator's message as the thread shows it before the server answers. */
-export function optimisticRow(tempId: string, text: string, actor: string, sentAs?: string): FleetTurn {
+export function optimisticRow(tempId: string, text: string, actor: string, sentAs?: string, uploads?: readonly TurnUpload[]): FleetTurn {
   return {
     ...(sentAs === undefined ? {} : { sentAs }),
+    uploads,
     id: tempId,
     role: "user",
     actor,
@@ -52,7 +54,7 @@ export function reconcileRows(
   if (serverTurn) {
     const temp = prev.find((turn) => turn.id === tempId);
     const grafted = temp === undefined ? prev : prev.map((turn) => turn === serverTurn
-      ? { ...turn, text: serverTurn.text.length === 0 ? temp.text : serverTurn.text, submittedAtMs: temp.submittedAtMs }
+      ? { ...turn, uploads: serverTurn.uploads ?? temp.uploads, text: serverTurn.text.length === 0 ? temp.text : serverTurn.text, submittedAtMs: temp.submittedAtMs }
       : turn);
     return {
       turns: grafted.filter((turn) => turn.id !== tempId),

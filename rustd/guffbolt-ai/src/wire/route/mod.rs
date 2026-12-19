@@ -2,9 +2,10 @@
 //! limits its turns are bounded by. No provider-name or model-name routing
 //! heuristics: every choice is the caller's, named explicitly.
 
-use rig_core::completion::CompletionRequest;
+use rig_core::completion::{CompletionRequest, ReplayTarget};
+use rig_core::message::Image as RigImage;
 use rig_core::providers::{anthropic, gemini, ollama, openai};
-use rig_core::wire::{Encoded, Mode, Operation as _};
+use rig_core::wire::{Encoded, Mode, Operation as _, Wire as _};
 use rig_core::{
     DynModel,
     http_client::{DynHttpClient, HttpClientExt},
@@ -12,6 +13,8 @@ use rig_core::{
 };
 use serde::Serialize;
 
+use super::media::{self, Encoded as EncodedMedia};
+use crate::Inputs;
 use crate::error::{ErrorKind, Result};
 
 static GATEWAY: openai::wire::Dialect = openai::wire::Dialect::gateway("gateway", "", "");
@@ -30,22 +33,6 @@ pub enum Api {
     Gemini,
     /// Ollama's native chat API.
     Ollama,
-}
-
-impl Api {
-    /// Whether a tool's images reach the model. Messages, Responses and
-    /// Gemini 3 read them inside the tool result; Ollama, and Gemini before
-    /// 3, refuse them there (rig-core 0.44 `providers/ollama/chat.rs:298`,
-    /// `gemini/completion.rs:333`), and rig's history adapter moves them into
-    /// the user message that follows (`completion/history.rs:1205`), which
-    /// both read. Chat completions take text alone.
-    #[must_use]
-    pub const fn carries_images(self) -> bool {
-        matches!(
-            self,
-            Self::Messages | Self::Responses | Self::Gemini | Self::Ollama
-        )
-    }
 }
 
 /// A checked model route: its API, base URL, rig dialect, output limit and
@@ -174,13 +161,50 @@ impl Route {
     /// Whether the selected wire can carry tool calls for `model`.
     #[must_use]
     pub fn supports_tools(&self, model: &str) -> bool {
+        self.inspect_replay(model, |target| target.accepts(model).tools)
+            .unwrap_or(false)
+    }
+
+    /// The input kinds the selected wire can carry for `model`.
+    #[must_use]
+    pub fn inputs(&self, model: &str) -> Inputs {
+        self.inspect_replay(model, |target| media::replay_inputs(target, model))
+            .unwrap_or(Inputs::TEXT)
+    }
+
+    /// Whether the selected wire can encode a user-message `encoded` for `model`.
+    pub(crate) fn encodes_user(&self, model: &str, encoded: &EncodedMedia) -> bool {
+        self.inspect_replay(model, |target| {
+            media::replay_encodes_user(target, model, encoded)
+        })
+        .unwrap_or(false)
+    }
+
+    /// Whether the selected wire can encode a tool-result picture for `model`.
+    pub(crate) fn encodes_tool_image(&self, model: &str, image: &RigImage) -> bool {
+        self.inspect_replay(model, |target| {
+            media::replay_encodes_tool_image(target, model, image)
+        })
+        .unwrap_or(false)
+    }
+
+    fn inspect_replay<T>(
+        &self,
+        model: &str,
+        read: impl FnOnce(&dyn ReplayTarget) -> T,
+    ) -> Option<T> {
+        let key = "";
         match self.dialect {
             Dialect::Chat(dialect) | Dialect::Responses(dialect) => {
-                tools(&self.openai(dialect, model, ""), model)
+                self.openai(dialect, model, key).describe().replay.map(read)
             }
-            Dialect::Messages(dialect) => tools(&self.messages(dialect, model, ""), model),
-            Dialect::Gemini => tools(&self.gemini(model, ""), model),
-            Dialect::Ollama => tools(&self.ollama(model, ""), model),
+            Dialect::Messages(dialect) => self
+                .messages(dialect, model, key)
+                .describe()
+                .replay
+                .map(read),
+            Dialect::Gemini => self.gemini(model, key).describe().replay.map(read),
+            Dialect::Ollama => self.ollama(model, key).describe().replay.map(read),
         }
     }
 
@@ -300,12 +324,6 @@ impl Route {
             facts: rig_core::catalog::ModelFacts::default(),
         }
     }
-}
-
-fn tools(wire: &impl rig_core::wire::Wire, model: &str) -> bool {
-    wire.describe()
-        .replay
-        .is_some_and(|target| target.accepts(model).tools)
 }
 
 fn encode<W>(wire: &W, request: CompletionRequest, mode: Mode) -> Result<Encoded>

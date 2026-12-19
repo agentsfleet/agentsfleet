@@ -37,7 +37,7 @@ impl<'a> Source<'a> {
     ) -> af_context::Result<Vec<Message>> {
         let mut messages = Vec::new();
         if let Some(summary) = summary {
-            messages.push(Message::User(summary.context()?));
+            messages.push(Message::user(summary.context()?));
         }
         let mut pinned = false;
         for group in groups {

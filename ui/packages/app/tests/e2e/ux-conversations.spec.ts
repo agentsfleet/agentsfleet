@@ -1,5 +1,4 @@
 import {expect, test} from "@playwright/test";
-import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
 import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases";
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
@@ -233,13 +232,13 @@ test("the reference opens a fleet chat from its first message", async ({page}) =
 test("the reference keeps an attached image beside the first message", async ({page}) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(review("empty"));
-  await expect(page.locator("#file-input")).toHaveAttribute("accept", "image/png,image/jpeg,image/gif,image/webp");
+  await expect(page.locator("#file-input")).toHaveAttribute("accept", "*/*");
   const filename = `${"release-check-screenshot-".repeat(8)}picture.png`;
   const [chooser] = await Promise.all([
     page.waitForEvent("filechooser"),
-    page.getByRole("button", {name: "Attach an image", exact: true}).click(),
+    page.getByRole("button", {name: "Attach files", exact: true}).click(),
   ]);
-  await chooser.setFiles({name: filename, mimeType: "image/png", buffer: Buffer.from(researchChat.image_png, "base64")});
+  await chooser.setFiles({name: filename, mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64")});
   const draftLabel = page.locator(".attached-files .overflow-label");
   await expect(draftLabel).toHaveText(filename);
   await expect(draftLabel).toHaveCSS("overflow-x", "auto");
@@ -254,7 +253,7 @@ test("the reference keeps an attached image beside the first message", async ({p
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   await expect(chat.getByText(filename, {exact: true})).toBeVisible();
   await expect(chat.getByText("Describe the attached picture.", {exact: true})).toBeVisible();
-  await expect(page.getByRole("button", {name: "Attach an image or preview file"})).toBeVisible();
+  await expect(page.getByRole("button", {name: "Attach files"})).toBeVisible();
 });
 
 test("the reference keeps a refused first message and its model for Resend", async ({page}) => {

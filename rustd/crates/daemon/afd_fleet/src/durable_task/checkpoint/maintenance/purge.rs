@@ -27,6 +27,7 @@ struct Purge {
     object_id: Uuid7,
     workspace_id: Uuid7,
     bucket_reference: String,
+    updated_at: jiff_sqlx::Timestamp,
 }
 
 /// Purges up to the policy's batch of due objects; how many completed and
@@ -66,32 +67,36 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
     Ok((completed, deferred))
 }
 
-/// Deletes `purges` in one request; the confirmed ones, by workspace.
+/// Deletes `purges` in one request; the confirmed `(object_id, updated_at)`
+/// pairs, by workspace.
 async fn delete(
     session: &StorageSession<'_>,
     purges: Vec<Purge>,
     deferred: &mut u64,
-) -> BTreeMap<Uuid7, Vec<Uuid7>> {
-    let mut deleted: BTreeMap<Uuid7, Vec<Uuid7>> = BTreeMap::new();
+) -> BTreeMap<Uuid7, Vec<(Uuid7, jiff_sqlx::Timestamp)>> {
+    let mut deleted: BTreeMap<Uuid7, Vec<(Uuid7, jiff_sqlx::Timestamp)>> = BTreeMap::new();
     if purges.is_empty() {
         return deleted;
     }
     let keys: Vec<(Uuid7, Uuid7)> = purges
-        .into_iter()
-        .map(|purge| (purge.workspace_id, purge.object_id))
+        .iter()
+        .map(|purge| (purge.workspace_id.clone(), purge.object_id.clone()))
         .collect();
     match session.delete_batch(&keys).await {
         Ok(outcomes) => {
-            for ((workspace_id, object_id), outcome) in keys.into_iter().zip(outcomes) {
+            for (purge, outcome) in purges.into_iter().zip(outcomes) {
                 match outcome {
-                    Ok(()) => deleted.entry(workspace_id).or_default().push(object_id),
-                    Err(error) => defer(deferred, &object_id, &error),
+                    Ok(()) => deleted
+                        .entry(purge.workspace_id)
+                        .or_default()
+                        .push((purge.object_id, purge.updated_at)),
+                    Err(error) => defer(deferred, &purge.object_id, &error),
                 }
             }
         }
         Err(error) => {
-            for (_workspace_id, object_id) in &keys {
-                defer(deferred, object_id, &error);
+            for purge in &purges {
+                defer(deferred, &purge.object_id, &error);
             }
         }
     }
@@ -101,15 +106,15 @@ async fn delete(
 /// Clears each workspace's confirmed rows; how many cleared.
 async fn acknowledge_all(
     tasks: &DurableTasks,
-    deleted: BTreeMap<Uuid7, Vec<Uuid7>>,
+    deleted: BTreeMap<Uuid7, Vec<(Uuid7, jiff_sqlx::Timestamp)>>,
     deferred: &mut u64,
 ) -> u64 {
     let mut completed = 0;
-    for (workspace_id, object_ids) in deleted {
-        match acknowledge(tasks, &workspace_id, &object_ids).await {
-            Ok(()) => completed += u64::try_from(object_ids.len()).unwrap_or(u64::MAX),
+    for (workspace_id, entries) in deleted {
+        match acknowledge(tasks, &workspace_id, &entries).await {
+            Ok(()) => completed += u64::try_from(entries.len()).unwrap_or(u64::MAX),
             Err(error) => {
-                for object_id in &object_ids {
+                for (object_id, _) in &entries {
                     defer(deferred, object_id, &error);
                 }
             }
@@ -139,15 +144,18 @@ async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
 async fn acknowledge(
     tasks: &DurableTasks,
     workspace_id: &Uuid7,
-    object_ids: &[Uuid7],
+    entries: &[(Uuid7, jiff_sqlx::Timestamp)],
 ) -> Result<()> {
+    let object_ids: Vec<&Uuid7> = entries.iter().map(|(id, _)| id).collect();
+    let updated_ats: Vec<jiff_sqlx::Timestamp> = entries.iter().map(|(_, stamp)| *stamp).collect();
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
     // This order is shared with registration and verification.
     let _parent = super::lock(&mut tx, workspace_id).await?;
     sqlx::query(include_str!("../sql/purge_complete.sql"))
         .bind(workspace_id)
-        .bind(object_ids)
+        .bind(&object_ids)
+        .bind(&updated_ats)
         .execute(&mut *tx)
         .await
         .map_err(query("acknowledge remote storage deletion once"))?;

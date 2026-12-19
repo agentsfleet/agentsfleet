@@ -143,7 +143,7 @@ pub(crate) fn run_state<'run>(
         run.verbs,
     )
     .with_checkouts(checkouts(policy).unwrap_or_default())
-    .with_image_input(provider.accepts_images())
+    .with_image_input(provider.inputs().contains(guffbolt::Kind::Image))
     .with_browser(run.browser)
     .with_mcp_servers(&policy.mcp_servers)
     .with_mcp_connector(mcp_connector)

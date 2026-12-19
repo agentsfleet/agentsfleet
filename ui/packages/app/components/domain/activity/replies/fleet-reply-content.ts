@@ -8,7 +8,6 @@ export type ReplyContext = {
   content: MessageState["content"];
   wallMs?: number | null;
   contextProgress?: unknown;
-  plainText?: boolean;
 };
 export type DefaultReplyContent = {text: string | null; label: string; href: string | null};
 

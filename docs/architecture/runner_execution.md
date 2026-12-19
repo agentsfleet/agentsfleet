@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-18
 executable: false
 ---
 
@@ -136,7 +136,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
-| `image` | Sandbox file read, attached to the next model turn | Source size, shown size and pixel scale are capped |
+| `image` | Sandbox file read, attached to the next model turn | Offered when the model's `inputs` list includes images; source size, shown size and pixel scale are capped |
 
 Check `[tools]` in the [configuration reference](config_reference.md#tools) for tool limits.
 
@@ -175,7 +175,7 @@ The supervisor calls the engine through three [traits in `afr_engine`](../../rus
 - `grant(limits)` checks the requested limits before the build. It names any unsupported limit and never grants fewer resources than requested.
 - `prepare(spec)` uses a `Uuid7` supplied by the caller. If that identifier already names a live sandbox, the engine rejects the build and identifies the sandbox.
 - `Ambiguous` means the engine cannot tell whether the build succeeded. The [supervisor](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs) cleans up that identifier once and never reuses it.
-- `environment()` identifies the engine and the root filesystem. Checkpoint restore compares the toolbox's SHA-256 digest.
+- `environment()` identifies the engine and the root filesystem. Checkpoint restore compares the toolbox's Secure Hash Algorithm 256-bit (SHA-256) digest.
 - `quiesce()` checks whether any tenant processes other than daemons are still running. The runner waits for a quiet result before saving a checkpoint.
 - `kill()` waits for the monitor to exit. The engine then considers the guest quiet.
 
@@ -213,6 +213,8 @@ A rejected path, escaping symlink, short file, altered bundle or `Abort` causes 
 The runner owns a [temporary directory](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs) for each transfer at `<storage home>/staging/<sandbox id>-<random>/`, with mode `0700`. It removes the directory after each step and empties `staging/` at startup.
 
 - Checkout uses the run's token to fetch into the host mirror. The supervisor checks out the files into the temporary directory and imports them into the guest.
+- Uploaded conversation files are fetched over HTTPS from signed links under the 20 MiB per-file limit. The runner verifies exact size and SHA-256 digest before touching disk, then places each file under `/workspace/.agentsfleet/uploads/<id>/<name>`. Guest tree walks, checkpoint scans and checkpoint inventories exclude `.agentsfleet/uploads/`.
+- Current-turn files whose media kind appears in the model's `inputs` list also travel directly as media parts, with pictures downscaled when needed. Every other file is read from disk using sandbox tools or converters (`pdftotext`, `pdftoppm`, `pdfinfo`, `pandoc`).
 - [Checkpoint capture](checkpoints.md#when-the-runner-saves) exports the workspace into a temporary directory and reads the files there.
 - Restore unpacks the checkpoint into a temporary directory and imports the files into an empty workspace.
 
@@ -426,13 +428,13 @@ A turn that moves to another runner also relies on a [checkpoint](checkpoints.md
 
 ### Toolbox
 
-If a test passes locally but reports a missing command in the sandbox, check the [toolbox manifest](../../scripts/toolbox/manifest.txt). The Debian image includes Git, Python 3, ripgrep, jq, curl, uv, Bun and Chromium Headless Shell. Each package uses the latest version in its pinned Debian snapshot.
+If a test passes locally but reports a missing command in the sandbox, check the [toolbox manifest](../../scripts/toolbox/manifest.txt). The Debian image includes Git, Python 3, ripgrep, jq, curl, poppler-utils, uv, Bun, pandoc, and Chromium Headless Shell. Each package uses the latest version in its pinned Debian snapshot.
 
 Bun provides `bun`, `bunx` and `node`. The `node` command runs scripts and supports `node -p process.version` but cannot answer `node --version`. The toolbox omits Node.js, system package managers, Perl, Go and C compilers.
 
 `make toolbox-image` uses mmdebstrap and the manifest's Debian snapshots to build the toolbox. It produces an Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds from the same release record must match byte for byte. The amd64 build rejects images above 425,000,000 bytes, the Chromium toolbox limit Indy approved on Nov 30, 2026. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
+Two builds from the same release record must match byte for byte. The amd64 build rejects images above 500,000,000 bytes, the limit Indy approved on Dec 18, 2026. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
 
 The Continuous Integration (CI) host scans the image with Syft and Grype. Any fixable Critical finding blocks signing. Cosign signs the release manifest, and the runner verifies that signature offline.
 
@@ -478,7 +480,7 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 
 ## Limits
 
-- If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models that accept images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
+- If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models whose `inputs` list accepts images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
 - The conversation records tool activity and sources from successful page reads.
 - The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. It confirms that the process stopped before final capture.
 - `scripts/toolbox/guest.sh` rejects guest kernels with vsock loopback enabled.

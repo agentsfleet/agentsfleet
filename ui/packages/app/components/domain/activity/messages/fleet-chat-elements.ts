@@ -1,9 +1,9 @@
+import type { TurnUpload } from "@/lib/api/message-files";
 import type { MessageState } from "@assistant-ui/react";
 import type { SaveNotice } from "@/lib/turns/save-activity";
 
 export const CHAT_ELEMENT = {
   OPERATOR: "operator-turn",
-  SUBMISSION: "upload-submission",
   REPLY: "reply-turn",
   INTEGRATION: "integration-event",
   WAKEUP: "scheduled-wakeup",
@@ -33,8 +33,7 @@ export type ActivityElementData = {
 
 /** Payloads are selected by adapters; rows never interpret turn metadata. */
 export type FleetChatElementData = {
-  "operator-turn": {actor: string; fleetSender?: string; text: string; createdAt: Date; optimistic: boolean};
-  "upload-submission": {text: string; createdAt: Date};
+  "operator-turn": {actor: string; fleetSender?: string; uploads: readonly TurnUpload[]; text: string; createdAt: Date; optimistic: boolean};
   "reply-turn": {message: MessageState; status: string};
   "integration-event": ActivityElementData;
   "scheduled-wakeup": ActivityElementData;

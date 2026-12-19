@@ -53,6 +53,8 @@ pub(crate) use source::Landing;
 pub(crate) use taken::Taken;
 pub(crate) use tracked::tracked_paths;
 pub(crate) use transfer::Transfers;
+#[cfg(test)]
+pub(crate) use transfer::http_tests::server::Server as TransferTestServer;
 pub(crate) use tree::ChangeSource;
 #[cfg(test)]
 pub(crate) use tree::Tree;

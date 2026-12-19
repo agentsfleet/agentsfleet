@@ -10,7 +10,7 @@ const REPLY_MAX_BYTES: usize = 33_554_432;
 
 struct Physical(Mutex<Option<Body>>);
 
-impl Send for Physical {
+impl Sender for Physical {
     fn send(&self, _: Request<Bytes>) -> Sent {
         let body = self.0.lock().unwrap().take().unwrap();
         Box::pin(async move {
@@ -247,7 +247,7 @@ async fn a_client_guard_has_priority_over_transport_classification() {
 
 struct UnreachableProvider;
 
-impl Send for UnreachableProvider {
+impl Sender for UnreachableProvider {
     fn send(&self, _: Request<Bytes>) -> Sent {
         Box::pin(async {
             Err(SendError::Unanswered(Box::new(std::io::Error::other(

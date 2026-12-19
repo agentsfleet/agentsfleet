@@ -18,7 +18,7 @@ use af_wire::{
 };
 use afr_tools::catalog::UPDATE_PLAN;
 use futures_util::{StreamExt as _, stream::BoxStream};
-use guffbolt::{Chunk, End, Message, Request};
+use guffbolt::{Chunk, End, Inputs, Message, Request};
 use std::sync::{
     Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
@@ -93,7 +93,11 @@ impl guffbolt::Model for Model {
             ]
         } else {
             assert_ne!(request.tools, []);
-            assert!(request.messages.iter().any(|message| matches!(message, Message::User(text) if text.contains("triage the failed run"))));
+            assert!(request.messages.iter().any(|message| matches!(
+                message,
+                Message::User { parts }
+                    if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("triage the failed run")))
+            )));
             self.seen
                 .messages
                 .lock()
@@ -119,8 +123,8 @@ impl guffbolt::Model for Model {
         }));
         futures_util::stream::iter(chunks.into_iter().map(Ok)).boxed()
     }
-    fn accepts_images(&self) -> bool {
-        false
+    fn inputs(&self) -> Inputs {
+        Inputs::TEXT
     }
 }
 
@@ -138,6 +142,7 @@ async fn run(failure: SummaryFailure) -> (crate::RunOutput, Arc<Seen>, Meter) {
     let frames = Frames::default();
     let output = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             recovered_durable_task: None,
@@ -213,7 +218,19 @@ async fn repeated_compaction_continues_past_turn_forty_two_and_keeps_tools_and_g
     assert!(summaries > 1, "the test must cross repeated compactions");
     assert_eq!(meter.backlog(), TURNS + 1 + summaries);
     assert_eq!(meter.read().output, (TURNS + 1 + summaries * 5) as u64);
-    assert!(seen.messages.lock().unwrap().last().unwrap().iter().any(|message| matches!(message, Message::User(text) if text.contains("finish all fifty-five steps"))));
+    assert!(
+        seen.messages
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .iter()
+            .any(|message| matches!(
+                message,
+                Message::User { parts }
+                    if parts.iter().any(|part| part.as_text().is_some_and(|text| text.contains("finish all fifty-five steps")))
+            ))
+    );
 }
 
 #[tokio::test]
@@ -242,6 +259,7 @@ fn compaction_run() -> RunPayload<'static> {
         base_url: "https://models.example.com/v1".into(),
         dialect: None,
         max_output_tokens: 2_048,
+        inputs: af_wire::inference::default_inputs(),
     });
     run
 }

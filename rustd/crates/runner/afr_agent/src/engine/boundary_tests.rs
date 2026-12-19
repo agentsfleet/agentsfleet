@@ -15,7 +15,7 @@ fn fixture() -> crate::Result<(RecoverySnapshot, RecoveryReceipt, String)> {
         "model",
         "provider",
         RootRecovery {
-            messages: vec![Message::User("accepted input".to_owned())],
+            messages: vec![Message::user("accepted input")],
             ..RootRecovery::default()
         },
     )?;

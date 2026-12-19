@@ -243,3 +243,42 @@ async fn test_a_runner_that_stopped_leasing_waits_for_no_build() {
         "a build nobody would park is not waited for"
     );
 }
+
+#[tokio::test(start_paused = true)]
+async fn test_failed_build_and_api_only_runs_prepare_uploads() {
+    let capture = Capture::install();
+    let mut with_upload = payload(RUN_ID, FLEET_ID);
+    with_upload.uploads = vec![af_wire::run::RunUpload {
+        id: "u-build".to_owned(),
+        name: Some("doc.pdf".to_owned()),
+        media_type: "application/pdf".to_owned(),
+        size_bytes: 4,
+        sha256: "a".repeat(64),
+        url: None,
+    }];
+    let refusing = FakeEngine {
+        build: Builds::Refused,
+        ..FakeEngine::default()
+    };
+    let mut failed_rig = rig(healthy, refusing, Behaviour::Answer);
+    failed_rig.run(&with_upload).await.unwrap();
+    assert_eq!(reported(&failed_rig.calls())[OUTCOME], PROCESSED);
+
+    let mut api_only = with_upload;
+    api_only.policy.tools.clear();
+    let mut api_rig = rig(healthy, FakeEngine::default(), Behaviour::Talks);
+    api_rig.run(&api_only).await.unwrap();
+    assert_eq!(reported(&api_rig.calls())[OUTCOME], PROCESSED);
+
+    let unplaced: Vec<_> = capture
+        .events()
+        .into_iter()
+        .filter(|event| event.field("event") == Some("upload_unplaced"))
+        .collect();
+    assert_eq!(unplaced.len(), 2, "both runs must prepare uploads");
+    assert!(
+        unplaced
+            .iter()
+            .all(|event| event.field("upload_id") == Some("u-build"))
+    );
+}

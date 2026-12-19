@@ -40,6 +40,7 @@ fn configured_run(fake: &Fake, tools: &[&str], message: &str) -> af_wire::run::R
         base_url: format!("{}/v1", fake.base),
         dialect: None,
         max_output_tokens: 4096,
+        inputs: af_wire::inference::default_inputs(),
     });
     held.policy.model_context_tokens = PHYSICAL;
     held.policy.context.context_cap_tokens = OPERATING;

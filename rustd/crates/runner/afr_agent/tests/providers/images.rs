@@ -15,7 +15,7 @@ use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
 use serde_json::json;
 
 use super::support::wires::Wire;
-use super::support::{Fake, engine_hosting, payload, run_with, run_with_browser};
+use super::support::{Fake, engine_hosting, payload, run_with, run_with_browser, run_with_uploads};
 use super::{ANSWER, CALL_ID};
 
 /// The screenshot the image suite's workspace holds, forty kibibytes of PNG.
@@ -179,15 +179,35 @@ async fn no_offered_tool_refuses_every_call() {
     assert_eq!(wire.images(&seen[3].body), ["image/png"]);
 }
 
-/// The runner withholds image tools from text-only models.
+/// The runner offers image tools on Chat Completions when `inputs` lists `image`,
+/// and withholds them when `inputs` is `["text"]`.
 #[tokio::test]
-async fn the_chat_wire_is_not_offered_the_image_tool() {
+async fn a_text_only_model_is_not_offered_the_image_tool() {
     let wire = Wire::Chat;
     let mut fake = Fake::serve(vec![wire.answer(ANSWER)]).await;
     let assigned = payload(&wire.provider(), &[IMAGE.name()], "look at the screenshot");
     let (output, _frames) = run_with(&hosting(&fake), &assigned, None).await;
     assert!(matches!(output.result.outcome, ResultOutcome::Completed(_)));
     let seen = fake.seen();
+    assert!(seen[0].body.to_string().contains("\"name\":\"image\""));
+
+    let mut text_only_fake = Fake::serve(vec![wire.answer(ANSWER)]).await;
+    let mut text_only = payload(&wire.provider(), &[IMAGE.name()], "look at the screenshot");
+    text_only.policy.inference = Some(af_wire::inference::ModelInference {
+        api: af_wire::inference::InferenceApi::Chat,
+        base_url: format!("{}/v1", text_only_fake.base),
+        dialect: None,
+        max_output_tokens: 4096,
+        inputs: vec![af_wire::inference::InputKind::Text],
+    });
+    let (transport, _sent) = RecordingTransport::replying(200, "");
+    let engine = Loop::new(
+        Catalog::hosted(Arc::new(transport)),
+        af_providers::Connector::with_client(text_only_fake.client.clone()),
+    );
+    let (output, _frames) = run_with(&engine, &text_only, None).await;
+    assert!(matches!(output.result.outcome, ResultOutcome::Completed(_)));
+    let seen = text_only_fake.seen();
     assert!(!seen[0].body.to_string().contains("\"name\":\"image\""));
 }
 
@@ -196,21 +216,36 @@ async fn a_message_with_an_image_reaches_the_model() {
     let wire = Wire::Messages;
     let mut fake = Fake::serve(vec![wire.answer(ANSWER)]).await;
     let mut assigned = payload(&wire.provider(), &[], "What colour is the attached image?");
-    let data = STANDARD.encode(real_image(image::ImageFormat::Png, 0));
-    assigned.event.request_json = json!({
-        "message": "What colour is the attached image?",
-        "images": [{"media_type": "image/png", "data": data}],
-    })
-    .to_string()
-    .into();
-    let (output, _frames) = run_with(&hosting(&fake), &assigned, None).await;
+    let png = real_image(image::ImageFormat::Png, 0);
+    let data = STANDARD.encode(&png);
+    assigned.uploads.push(af_wire::run::RunUpload {
+        id: "019a0000-0000-7000-8000-000000000077".to_owned(),
+        name: Some("photo.png".to_owned()),
+        media_type: "image/png".to_owned(),
+        size_bytes: png.len() as u64,
+        sha256: "ab".repeat(32),
+        url: None,
+    });
+    let prepared = [afr_agent::PreparedUpload {
+        id: "019a0000-0000-7000-8000-000000000077".to_owned(),
+        placement: afr_agent::UploadPlacement::Placed,
+        verified_bytes: Some(bytes::Bytes::from(png)),
+    }];
+    let (output, _frames) = run_with_uploads(&hosting(&fake), &assigned, &prepared).await;
     assert!(matches!(output.result.outcome, ResultOutcome::Completed(_)));
     let seen = fake.seen();
     let message = seen[0].body["messages"].as_array().unwrap().last().unwrap();
     assert_eq!(message["role"], "user");
-    assert_eq!(
-        message["content"][0]["text"],
-        "What colour is the attached image?"
+    let text = message["content"][0]["text"].as_str().unwrap();
+    assert!(
+        text.starts_with("What colour is the attached image?\n"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "/workspace/.agentsfleet/uploads/019a0000-0000-7000-8000-000000000077/photo.png"
+        ),
+        "{text}"
     );
     assert_eq!(message["content"][1]["type"], "image");
     assert_eq!(message["content"][1]["source"]["media_type"], "image/png");

@@ -14420,7 +14420,7 @@
           "Fleets"
         ],
         "summary": "Start a fleet with its first message",
-        "description": "Creates an active fleet, its thread and its first turn in one transaction. The fleet runs on `model_ref`, or on the workspace's selected model when it is omitted. It is named `name`, or `fleet-` and the last 12 hex digits of its id. Its answer arrives on `GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream`. Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. The same key with another body answers 409 `UZ-FLEET-004`. A key whose fleet was deleted answers 410 `UZ-FLEET-006`. Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
+        "description": "Creates an active fleet, its thread and its first turn from JSON or `multipart/form-data`. Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. The fleet runs on `model_ref`, or on the workspace's selected model when omitted. Retry with the same `operation_id` and body to receive the same fleet with `replayed: true`. The same key with another body or file answers 409 `UZ-FLEET-004`. A key whose fleet was deleted answers 410 `UZ-FLEET-006`. Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
         "operationId": "create_fleet",
         "parameters": [
           {
@@ -14438,6 +14438,11 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/CreateFleetRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFleetMultipart"
               }
             }
           },
@@ -14489,7 +14494,7 @@
             }
           },
           "400": {
-            "description": "Invalid message, key, model or name",
+            "description": "Invalid message, key, model, name, or multipart body",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14539,7 +14544,7 @@
             }
           },
           "413": {
-            "description": "Body too large",
+            "description": "Body or uploaded file exceeds size limit",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -16293,7 +16298,7 @@
           "Fleets"
         ],
         "summary": "Post a chat message to a fleet",
-        "description": "Sends a message and returns its event identifier. Reuse `operation_id` with the same message and sender to retry without another run or charge. This remains safe after stopping or pausing the fleet.\n\nReusing it with different text or sender returns 409 `UZ-AGT-016`. Each person is one sender; workspace API keys share one sender. Without `operation_id`, every request creates a new message. An image message keeps its own turn when a run is active. Invalid images return 400 `UZ-AGT-026`. A text-only model returns 409 `UZ-AGT-027`.",
+        "description": "Sends a message from JSON or `multipart/form-data` and returns its event identifier. Multipart requests carry a leading `request` JSON part (with UUIDv7 `operation_id`) followed by `file` parts up to 20 MiB each; `message` may be empty when files are attached. Reuse `operation_id` with the same message, files, and sender to retry without another run or charge. Reusing it with different text, files, or sender returns 409 `UZ-AGT-016`. A turn carrying files keeps its own turn when a run is active. Files require object storage; deployments without it return 503 `UZ-AGT-028`.",
         "operationId": "post_fleet_message",
         "parameters": [
           {
@@ -16320,6 +16325,11 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/SteerRequest"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/SteerMultipart"
               }
             }
           },
@@ -22519,6 +22529,28 @@
           "missed_heartbeats"
         ]
       },
+      "CreateFleetMultipart": {
+        "type": "object",
+        "description": "Multipart `POST /v1/workspaces/{workspace_id}/fleets` body: a leading\n`request` JSON part followed by zero or more `file` parts up to 20 MiB each.",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "file": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "Zero or more uploaded file parts (up to 20 MiB per file)."
+          },
+          "request": {
+            "$ref": "#/components/schemas/CreateFleetRequest",
+            "description": "Leading JSON part matching `CreateFleetRequest`."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateFleetRequest": {
         "type": "object",
         "description": "`POST /v1/workspaces/{workspace_id}/fleets`: a person's first message makes\nan active fleet and its first turn in one transaction.",
@@ -22527,16 +22559,9 @@
           "operation_id"
         ],
         "properties": {
-          "images": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MessageImage"
-            },
-            "description": "Images accompanying the first message."
-          },
           "message": {
             "type": "string",
-            "description": "What to say to the new fleet: 1 to 1,048,576 characters, with no NUL\ncharacter, counted on the decoded text."
+            "description": "What to say to the new fleet: 0 to 1,048,576 characters, with no NUL\ncharacter, counted on the decoded text. May be empty only when multipart\nfiles are attached."
           },
           "model_ref": {
             "type": "string",
@@ -26540,6 +26565,17 @@
           "ollama"
         ]
       },
+      "InputKind": {
+        "type": "string",
+        "description": "One input modality a model accepts directly on a request.",
+        "enum": [
+          "text",
+          "image",
+          "pdf",
+          "audio",
+          "video"
+        ]
+      },
       "InviteEmailResponse": {
         "type": "object",
         "description": "`POST /v1/tenants/me/invites/{invite_id}/send` — the invite email went.",
@@ -27186,25 +27222,6 @@
           }
         }
       },
-      "MessageImage": {
-        "type": "object",
-        "description": "An image attached to a person or API client's message.",
-        "required": [
-          "media_type",
-          "data"
-        ],
-        "properties": {
-          "data": {
-            "type": "string",
-            "description": "Standard base64; at most 5 MiB when decoded."
-          },
-          "media_type": {
-            "type": "string",
-            "description": "One of `image/png`, `image/jpeg`, `image/gif` and `image/webp`."
-          }
-        },
-        "additionalProperties": false
-      },
       "MessagePosted": {
         "type": "object",
         "description": "What posting a message did.",
@@ -27560,6 +27577,13 @@
               "null"
             ],
             "description": "Registered rig dialect, or absent for a plain compatible gateway. The\nnative Gemini and Ollama APIs take none."
+          },
+          "inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InputKind"
+            },
+            "description": "Input kinds this model reads directly; absent means text and image."
           },
           "max_output_tokens": {
             "type": "integer",
@@ -28958,6 +28982,14 @@
             },
             "description": "The fleet's unfinished tasks, newest first, so the run's model can name\nthe one a person's message steers. Empty on a task-bound run, and on a\nrun that is offered no task tools."
           },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunUpload"
+            },
+            "description": "Uploaded files attached to the current turn, with signed download links. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "workspace_capabilities": {
             "oneOf": [
               {
@@ -28979,6 +29011,56 @@
           "paused",
           "next_run_unavailable"
         ]
+      },
+      "RunUpload": {
+        "type": "object",
+        "description": "One uploaded file descriptor delivered on a run payload or history turn.",
+        "required": [
+          "id",
+          "media_type",
+          "size_bytes",
+          "sha256"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Minted upload identifier. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "media_type": {
+            "type": "string",
+            "description": "Server-verified media type (RFC 9110). Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Original caller-supplied file name; omitted when unnamed. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Lowercase hex SHA-256 digest of the stored bytes. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exact stored byte length. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Time-bounded signed HTTPS download URL; omitted when link signing failed. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          }
+        }
       },
       "RunnerAdminAction": {
         "type": "string",
@@ -30286,6 +30368,50 @@
           "queued"
         ]
       },
+      "SteerMultipart": {
+        "type": "object",
+        "description": "Multipart `POST /v1/workspaces/{ws}/fleets/{id}/messages` body: a leading\n`request` JSON part (with `UUIDv7` `operation_id`) followed by zero or more\n`file` parts up to 20 MiB each.",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "file": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "binary"
+            },
+            "description": "Zero or more uploaded file parts (up to 20 MiB per file)."
+          },
+          "request": {
+            "$ref": "#/components/schemas/SteerMultipartRequest",
+            "description": "Leading JSON part matching `SteerMultipartRequest`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SteerMultipartRequest": {
+        "type": "object",
+        "description": "Leading `request` JSON part for a multipart steer message.",
+        "required": [
+          "message",
+          "operation_id"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached.",
+            "maxLength": 1048576
+          },
+          "operation_id": {
+            "type": "string",
+            "description": "Required retry identifier: a version 7 universally unique identifier\n(UUID). Reuse it with the same message, files, and sender for one run\nand charge; reusing it with a different payload returns 409 `UZ-AGT-016`.",
+            "maxLength": 36,
+            "minLength": 36
+          }
+        },
+        "additionalProperties": false
+      },
       "SteerRequest": {
         "type": "object",
         "description": "`POST /v1/workspaces/{ws}/fleets/{id}/messages` — an operator's steer.\n\nUnknown fields are refused with 400. A field this endpoint does not read is\na typo, or a feature it lacks. Ignoring it would let a client believe a\nsetting took effect.",
@@ -30293,16 +30419,9 @@
           "message"
         ],
         "properties": {
-          "images": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MessageImage"
-            },
-            "description": "Images accompanying the message."
-          },
           "message": {
             "type": "string",
-            "description": "What to say to the fleet: 1 to 1,048,576 characters, with no NUL\ncharacter.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit."
+            "description": "What to say to the fleet: 0 to 1,048,576 characters, with no NUL\ncharacter. May be empty only when multipart files are attached.\n\nCounted on the decoded text, which is what reaches the stream. The\nescaped form a client sends is not what counts against the limit."
           },
           "operation_id": {
             "type": [
@@ -30939,7 +31058,7 @@
       },
       "ThreadResponse": {
         "type": "object",
-        "description": "A page of one fleet's chat thread, bodies included.",
+        "description": "A page of one fleet's chat thread, bodies included (`total` stays `null`).",
         "required": [
           "items"
         ],
@@ -31745,13 +31864,6 @@
               }
             ]
           },
-          "images": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/MessageImage"
-            },
-            "description": "Images that accompanied the person's message."
-          },
           "message": {
             "type": "string",
             "description": "The turn's message, as `turn::message_of` reads it."
@@ -31772,6 +31884,14 @@
                 "type": "null"
               }
             ]
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunUpload"
+            },
+            "description": "Files that accompanied the person's message, delivered for sandbox placement. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           }
         }
       },
@@ -31901,6 +32021,14 @@
             "type": "string",
             "format": "date-time",
             "description": "When the row last changed."
+          },
+          "uploads": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TurnUpload"
+            },
+            "description": "Files uploaded with this turn, in part order. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "wall_ms": {
             "type": [
@@ -32174,6 +32302,43 @@
           "workspace_id": {
             "type": "string",
             "description": "The workspace the fleet belongs to."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TurnUpload": {
+        "type": "object",
+        "description": "One uploaded file attached to a turn, as returned by turn and thread reads.",
+        "required": [
+          "id",
+          "media_type",
+          "size_bytes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Minted upload identifier. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "media_type": {
+            "type": "string",
+            "description": "Server-verified media type (RFC 9110). Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Original file name as sent by the caller; omitted when unnamed. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Exact byte length of the stored file. Beta: this field may change shape before it is stable.",
+            "minimum": 0,
+            "x-stability": "beta"
           }
         },
         "additionalProperties": false

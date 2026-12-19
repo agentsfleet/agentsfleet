@@ -1,6 +1,6 @@
 //! Each case owns its account, a member of it, and a configured model.
 
-use super::{json_body, mint, seed, send};
+use super::{bucket, json_body, mint, seed, send};
 use crate::harness::Fleet;
 use af_core::id::Uuid7;
 use afd_auth::scope::{Scope, ScopeSet};
@@ -9,9 +9,17 @@ use afd_db::{
     config::DbRole,
     test_util::{OwnedRows, TestDatabase},
 };
+use afd_fleet::durable_task::storage::{
+    CheckpointKeys, CheckpointStorageConfig, R2CheckpointStore,
+};
+use afd_vault::{SecretBody, SecretName, Vault};
 use axum::Router;
-use http::{Method, StatusCode};
+use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::sync::{Arc, Mutex};
+use tokio::net::TcpListener;
+use tower::ServiceExt as _;
 
 /// A browser session's bearer; the harness verifier accepts any unmarked one.
 pub(super) const SESSION: &str = "fixture.header.payload";
@@ -90,6 +98,57 @@ impl Fixture {
         self.services(&Scope::ALL).router()
     }
 
+    pub(super) async fn router_with_uploads(
+        &self,
+    ) -> (Router, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
+        let (store, objects) = start_upload_bucket(&self.db, &self.workspace).await;
+        (
+            self.services(&Scope::ALL)
+                .with_upload_storage(self.db.clone(), store)
+                .router(),
+            objects,
+        )
+    }
+
+    pub(super) async fn router_with_unreachable_uploads(&self) -> Router {
+        let store = start_unreachable_upload_bucket(&self.db, &self.workspace).await;
+        self.services(&Scope::ALL)
+            .with_upload_storage(self.db.clone(), store)
+            .router()
+    }
+
+    pub(super) async fn signed_in_with_uploads(&self, subject: &str) -> Router {
+        let (store, _) = start_upload_bucket(&self.db, &self.workspace).await;
+        let scopes = ScopeSet::from_scopes(&Scope::ALL);
+        Fleet::live(self.db.clone(), subject, scopes)
+            .at(af_core::clock::now())
+            .with_owned_workspace(self.workspace.clone())
+            .with_dashboard_holding(subject, scopes)
+            .with_upload_storage(self.db.clone(), store)
+            .router()
+    }
+
+    /// Sends a raw `multipart/form-data` request to `uri`.
+    pub(super) async fn send_multipart(
+        router: &Router,
+        uri: &str,
+        bearer: &str,
+        boundary: &str,
+        body: Vec<u8>,
+    ) -> axum::response::Response {
+        let req = http::Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {bearer}"))
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(axum::body::Body::from(body))
+            .expect("multipart request");
+        router.clone().oneshot(req).await.expect("infallible")
+    }
+
     /// The router `subject`'s browser session reaches, holding every scope:
     /// send [`SESSION`] as its bearer.
     pub(super) fn signed_in(&self, subject: &str) -> Router {
@@ -150,11 +209,135 @@ impl Fixture {
     }
 
     pub(super) async fn cleanup(mut self) {
-        self.cleanup
-            .finish()
-            .await
-            .expect("remove only fixture-owned rows");
+        self.cleanup.finish().await.expect("remove fixture rows");
         self.db.close().await;
         self.lane.cleanup().await;
     }
+}
+
+const BUCKET_HOST: &str = "00000000000000000000000000000000.r2.cloudflarestorage.com";
+
+async fn spawn_bucket_server() -> (reqwest::Client, Arc<Mutex<BTreeMap<String, Vec<u8>>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let (root, tls) = afd_fleet::test_util::tls::server(BUCKET_HOST);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "fixture pins CA to local listener"
+    )]
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(10))
+        .add_root_certificate(root)
+        .resolve(BUCKET_HOST, addr)
+        .build()
+        .expect("client");
+    let objects = Arc::new(Mutex::new(BTreeMap::new()));
+    let store_map = Arc::clone(&objects);
+    tokio::spawn(async move {
+        while let Ok((tcp, _)) = listener.accept().await {
+            let (tls, map) = (tls.clone(), Arc::clone(&store_map));
+            tokio::spawn(async move {
+                if let Ok(mut s) = tls.accept(tcp).await {
+                    bucket::serve_bucket_conn(&mut s, &map).await;
+                }
+            });
+        }
+    });
+    (client, objects)
+}
+
+async fn start_upload_bucket(
+    db: &Db,
+    workspace_id: &Uuid7,
+) -> (
+    Arc<R2CheckpointStore>,
+    Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
+) {
+    let (client, objects) = spawn_bucket_server().await;
+    let kek = Arc::new(af_crypto::secret::Kek::from_bytes([0x42; 32]));
+    let vault = Vault::new(db.clone(), kek, af_crypto::entropy::Entropy::new());
+    let raw = serde_json::value::RawValue::from_string(
+        json!({"access_key_id":"k","secret_access_key":"s"}).to_string(),
+    )
+    .expect("raw");
+    vault
+        .create(
+            workspace_id,
+            &SecretName::parse("route-test-r2").expect("name"),
+            &SecretBody::parse(&raw).expect("body"),
+            af_core::clock::now(),
+        )
+        .await
+        .expect("cred");
+    let keys = CheckpointKeys::new(
+        db.clone(),
+        vault,
+        af_wire::durable_task::CheckpointCipher::default(),
+    );
+    let cfg = garde::Unvalidated::new(CheckpointStorageConfig {
+        endpoint: format!("https://{BUCKET_HOST}"),
+        bucket: "route-test".to_owned(),
+        credential_name: "route-test-r2".to_owned(),
+    })
+    .validate()
+    .expect("cfg");
+    let storage = Arc::new(R2CheckpointStore::new(
+        cfg,
+        workspace_id.clone(),
+        keys,
+        client,
+    ));
+    storage.verify_bucket().await.expect("verify route bucket");
+    (storage, objects)
+}
+
+async fn start_unreachable_upload_bucket(db: &Db, workspace_id: &Uuid7) -> Arc<R2CheckpointStore> {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let closed_addr = listener.local_addr().expect("addr");
+    drop(listener);
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "fixture pins dead localhost port for connection-refused error test"
+    )]
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(2))
+        .resolve(BUCKET_HOST, closed_addr)
+        .build()
+        .expect("client");
+    let kek = Arc::new(af_crypto::secret::Kek::from_bytes([0x43; 32]));
+    let vault = Vault::new(db.clone(), kek, af_crypto::entropy::Entropy::new());
+    let raw = serde_json::value::RawValue::from_string(
+        json!({"access_key_id":"k","secret_access_key":"s"}).to_string(),
+    )
+    .expect("raw");
+    vault
+        .create(
+            workspace_id,
+            &SecretName::parse("route-test-r2-down").expect("name"),
+            &SecretBody::parse(&raw).expect("body"),
+            af_core::clock::now(),
+        )
+        .await
+        .expect("cred");
+    let keys = CheckpointKeys::new(
+        db.clone(),
+        vault,
+        af_wire::durable_task::CheckpointCipher::default(),
+    );
+    let cfg = garde::Unvalidated::new(CheckpointStorageConfig {
+        endpoint: format!("https://{BUCKET_HOST}"),
+        bucket: "route-test".to_owned(),
+        credential_name: "route-test-r2-down".to_owned(),
+    })
+    .validate()
+    .expect("cfg");
+    Arc::new(R2CheckpointStore::new(
+        cfg,
+        workspace_id.clone(),
+        keys,
+        client,
+    ))
 }

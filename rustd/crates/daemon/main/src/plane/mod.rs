@@ -56,6 +56,7 @@ pub struct ServingPlane {
     runner_commands: afd_bus::Handle,
     tasks: afd_fleet::durable_task::DurableTasks,
     subagents: afd_fleet::subagent::SubagentReads,
+    uploads: afd_fleet::upload::Uploads,
     /// What a signup event from the identity provider is verified against.
     identity_webhook_secret: Option<SecretBytes>,
     platform_admin_workspace: Option<Uuid7>,
@@ -231,6 +232,7 @@ impl ServingPlane {
             runner_commands,
             runs: native.runs,
             tasks: native.tasks,
+            uploads: native.uploads,
             identity_webhook_secret: parts.identity_webhook_secret,
             platform_admin_workspace: parts.platform_admin_workspace,
             live: parts.live,

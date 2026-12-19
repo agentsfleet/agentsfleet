@@ -37,7 +37,7 @@ pub(super) fn checkpoint(
 ) -> Checked<TurnCheckpointSaved> {
     let private = json!({
         "format":af_wire::run::TURN_CHECKPOINT_FORMAT,"scope":scope,"model":run.policy.context.model,"provider":run.policy.provider,
-        "root":{"messages":[{"User":PREFIX}],"driver":{"answers":[],"completed_steps":0},
+        "root":{"messages":[{"User":{"parts":[{"Text":PREFIX}]}}],"driver":{"answers":[],"completed_steps":0},
         "memory":{"pending":[],"superseded":[],"misses":0},"pinned":0,"folds":[]}
     })
     .to_string();

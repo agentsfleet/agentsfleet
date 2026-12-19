@@ -37,7 +37,7 @@ export function RecordedWakeups({workspace, schedules}: {workspace: string; sche
       return changeSchedule(workspace, current, {status}, signal);
     }, value => updated(schedule, value));}} />;
   return <>
-    {next ? <div className="mx-md mb-md min-h-11 rounded-md border border-border bg-muted px-md py-md text-eyebrow leading-eyebrow narrow-phone:px-sm summary:mx-5 summary:px-lg summary:@max-[16rem]/composer:mx-0">
+    {next ? <div className="wake-strip mx-md mb-md min-h-11 rounded-md border border-border bg-muted px-md py-md text-eyebrow leading-eyebrow narrow-phone:px-sm summary:mx-5 summary:px-lg summary:@max-[16rem]/composer:mx-0">
       {row(next)}{rest.length ? <Collapsible><CollapsibleTrigger asChild><Button variant="ghost" size="eyebrow">{rest.length} more wake-ups</Button></CollapsibleTrigger>
         <CollapsibleContent className="max-h-40 overflow-y-auto">{rest.map(row)}</CollapsibleContent></Collapsible> : null}
       {control.error && !editing && !deleting ? <p role="alert" className="text-label text-destructive">{control.error}<Button variant="link" onClick={control.refresh}>Refresh schedule</Button></p> : null}

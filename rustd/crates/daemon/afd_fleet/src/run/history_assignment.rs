@@ -110,8 +110,18 @@ impl RunService {
             actor: Cow::Owned(asking.actor),
             event_type,
             message: Cow::Owned(message_of(&asking.request).into_owned()),
-            images: if event_type == Some(TurnKind::Chat) {
-                af_wire::turn::images_of(&asking.request)
+            uploads: if event_type == Some(TurnKind::Chat) {
+                af_wire::turn::uploads_of(&asking.request)
+                    .into_iter()
+                    .map(|id| af_wire::run::RunUpload {
+                        id,
+                        name: None,
+                        media_type: String::new(),
+                        size_bytes: 0,
+                        sha256: String::new(),
+                        url: None,
+                    })
+                    .collect()
             } else {
                 Vec::new()
             },

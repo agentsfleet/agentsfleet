@@ -88,6 +88,7 @@ pub(super) struct NativeInputs<'a> {
 pub(super) struct Native {
     pub(super) runs: RunService,
     pub(super) tasks: afd_fleet::durable_task::DurableTasks,
+    pub(super) uploads: afd_fleet::upload::Uploads,
     pub(super) runners: Runners,
     pub(super) streams: afd_gateway::Gateway,
 }
@@ -145,7 +146,7 @@ impl NativeInputs<'_> {
                 i64::from(self.runtime.operations.tuning.turns.history_turns_per_page),
             ),
         );
-        let tasks = durable_task_plane(
+        let (tasks, upload_storage) = durable_task_plane(
             &mut runs,
             self.turns,
             self.admin_workspace,
@@ -153,6 +154,9 @@ impl NativeInputs<'_> {
             self.client,
             self.runtime.operations.tasks,
         );
+        let uploads =
+            afd_fleet::upload::Uploads::new(self.database.clone(), upload_storage, Entropy::new())
+                .with_bus(self.bus.clone());
         let runners =
             Runners::new(self.database.clone(), Entropy::new()).with_clock(self.runtime.clock);
         let streams = afd_gateway::Gateway::new(afd_gateway::GatewayDependencies {
@@ -189,6 +193,7 @@ impl NativeInputs<'_> {
         Native {
             runs,
             tasks,
+            uploads,
             runners,
             streams,
         }

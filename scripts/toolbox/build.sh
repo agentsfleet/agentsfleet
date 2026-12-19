@@ -99,7 +99,7 @@ capture_payload() {
     case "$path" in /usr/share/doc/*) continue ;; esac
     if [ -f "$root$path" ] || [ -L "$root$path" ]; then printf '%s\0' "${path#/}"; fi
   done <"$audit/owned" >"$audit/payload.paths"
-  printf '%s\0' etc/passwd etc/group etc/shadow etc/gshadow usr/local/bin/uv usr/local/bin/uvx usr/local/bin/bun usr/local/bin/bunx usr/local/bin/node >>"$audit/payload.paths"
+  printf '%s\0' etc/passwd etc/group etc/shadow etc/gshadow usr/local/bin/uv usr/local/bin/uvx usr/local/bin/bun usr/local/bin/bunx usr/local/bin/node usr/local/bin/pandoc >>"$audit/payload.paths"
   find "$root/etc/alternatives" -type l -printf 'etc/alternatives/%f\0' >>"$audit/payload.paths"
   tar -C "$root" --no-recursion --null -T "$audit/payload.paths" -cf "$audit/payload.tar"
 }
@@ -142,7 +142,9 @@ capture_inventory() {
 
 check_runtime() {
   local root="$1" tool
-  for tool in git python3 rg jq curl uv uvx bun bunx; do chroot "$root" "$tool" --version >&2; done
+  for tool in git python3 rg jq curl uv uvx bun bunx pandoc; do chroot "$root" "$tool" --version >&2; done
+  chroot "$root" pdftotext -v >&2
+  chroot "$root" pdftoppm -v >&2
   # `node` is Bun under that name, which answers no `--version` there.
   chroot "$root" node -p process.versions.bun >&2
   chroot "$root" sh -eu -c 'for tool in perl apt apt-get dpkg dpkg-query passwd useradd chpasswd; do if command -v "$tool"; then exit 1; fi; done'

@@ -51,7 +51,7 @@ afterEach(() => {
 
 describe("pending-sends ledger", () => {
   it("persists the image refusal and attachment marker without any attachment bytes", () => {
-    const entry = {...send("image-op", "Describe the picture"), hasImages: true};
+    const entry = {...send("image-op", "Describe the picture"), hasFiles: true};
     beginPendingSend(SCOPE, entry);
     failPendingSend(SCOPE, "image-op", PENDING_SEND_STATE.REFUSED, "Model Text-only cannot receive images");
     expect(getPendingSends(SCOPE)).toEqual([{

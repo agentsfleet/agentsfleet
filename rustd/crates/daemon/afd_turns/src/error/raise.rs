@@ -192,6 +192,7 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             }
             .into(),
         ),
+        ("invalid upload", ErrorKind::InvalidUpload.into()),
     ]
 }
 

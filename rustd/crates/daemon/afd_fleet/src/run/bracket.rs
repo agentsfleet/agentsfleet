@@ -33,11 +33,12 @@
 use std::borrow::Cow;
 
 use af_core::error_code;
-use af_wire::turn::{FleetSteerBody, SteerRequest};
+use af_validate::{TEXT_MAX_CHARS, nul_free};
+use af_wire::turn::FleetSteerBody;
 use afd_api_wire::tail::{FleetCounters, FrameText, TailFrame, TailRow};
 use afd_turns::view::{Closed, is_fleet_actor, is_steer_actor};
-use garde::Validate as _;
 use jiff::Timestamp;
+use serde::Deserialize;
 
 use crate::run::envelope::Acquired;
 use crate::run::store::Runs;
@@ -67,6 +68,15 @@ fn inline_final_reply(reply: Option<&str>) -> Option<Cow<'_, str>> {
 /// no person's bound. A body that does not parse, or a person's that breaks
 /// those bounds, was never written by the route as it stands; it is warned
 /// once, without its text, and the frame goes out without a message.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredSteer<'a> {
+    #[serde(borrow)]
+    message: Cow<'a, str>,
+    #[serde(borrow, default)]
+    uploads: Vec<Cow<'a, str>>,
+}
+
 fn steer_message(acquired: &Acquired) -> Option<Cow<'_, str>> {
     if is_fleet_actor(&acquired.actor) {
         return serde_json::from_str::<FleetSteerBody<'_>>(&acquired.request_json)
@@ -77,10 +87,14 @@ fn steer_message(acquired: &Acquired) -> Option<Cow<'_, str>> {
     if !is_steer_actor(&acquired.actor) {
         return None;
     }
-    serde_json::from_str::<SteerRequest<'_>>(&acquired.request_json)
+    serde_json::from_str::<StoredSteer<'_>>(&acquired.request_json)
         .ok()
-        .filter(|request| request.validate().is_ok())
-        .map(|request| request.message)
+        .filter(|body| {
+            (!body.message.is_empty() || !body.uploads.is_empty())
+                && body.message.chars().count() <= TEXT_MAX_CHARS
+                && nul_free(&body.message, &()).is_ok()
+        })
+        .map(|body| body.message)
         .or_else(|| unreadable(acquired))
 }
 
@@ -202,19 +216,22 @@ mod tests {
 
     #[test]
     fn test_event_received_carries_steer_message() {
+        let log = Capture::install();
         let steer = held("steer:user_1", r#"{"message":"check the tests"}"#);
         assert_eq!(steer_message(&steer).as_deref(), Some("check the tests"));
-        let webhook = held("webhook:github", r#"{"message":"not typed by a person"}"#);
-        assert_eq!(
-            steer_message(&webhook),
-            None,
-            "only a steer names typed words"
+        let file_only = held(
+            "steer:user_1",
+            r#"{"message":"","uploads":["019a0000-0000-7000-8000-000000000001"]}"#,
         );
-        let continuation = held("continuation:steer:user_1", r#"{"message":"x"}"#);
+        assert_eq!(steer_message(&file_only).as_deref(), Some(""));
+        assert!(log.events().is_empty());
         assert_eq!(
-            steer_message(&continuation),
-            None,
-            "a continuation is not a new message"
+            steer_message(&held("webhook:github", r#"{"message":"not typed"}"#)),
+            None
+        );
+        assert_eq!(
+            steer_message(&held("continuation:steer:user_1", r#"{"message":"x"}"#)),
+            None
         );
     }
 
@@ -268,24 +285,20 @@ mod tests {
         );
         assert!(
             line.values().all(|value| !value.contains('{')),
-            "the unreadable body never reaches the log: {line:?}"
+            "unreadable body leaked: {line:?}"
         );
     }
 
-    /// The text ceiling the route admits under, at its edge, in characters:
-    /// exactly the ceiling of two-byte characters is shown, one character over
-    /// is dropped and warned.
     #[test]
     fn should_bound_a_received_message_at_the_admission_limit() {
         let log = Capture::install();
         let at_limit = "é".repeat(TEXT_MAX_CHARS);
         let body = serde_json::json!({ "message": at_limit }).to_string();
         assert_eq!(
-            steer_message(&held("steer:user_1", &body)).map(|text| text.chars().count()),
+            steer_message(&held("steer:user_1", &body)).map(|t| t.chars().count()),
             Some(TEXT_MAX_CHARS)
         );
-        let over = format!("{at_limit}é");
-        let body = serde_json::json!({ "message": over }).to_string();
+        let body = serde_json::json!({ "message": format!("{at_limit}é") }).to_string();
         assert_eq!(steer_message(&held("steer:user_1", &body)), None);
         let _warned = log.only(EVENT_STEER_BODY_UNREADABLE);
     }
@@ -299,21 +312,17 @@ mod tests {
             inline_final_reply(Some(&at_limit)).as_deref(),
             Some(at_limit.as_str())
         );
-        let over_limit = format!("{at_limit}a");
-        assert_eq!(inline_final_reply(Some(&over_limit)), None);
+        assert_eq!(inline_final_reply(Some(&format!("{at_limit}a"))), None);
     }
 
-    /// A 1 MiB steer rides its received frame as the head that fits the 64 KiB
-    /// tail batch, cut on a character boundary and marked trimmed, while the
-    /// stored turn keeps every character; a short one rides whole and unmarked.
     #[test]
     fn a_long_message_is_trimmed_in_its_tail_frame() {
         let long = "w".repeat(1 << 20);
         let steer = held("steer:user_1", &json!({ "message": long }).to_string());
-        let message = steer_message(&steer);
         let at = jiff::Timestamp::constant(1, 0);
-        let frame = serde_json::to_value(received(&steer, message.as_deref(), at, None))
-            .unwrap_or_default();
+        let frame =
+            serde_json::to_value(received(&steer, steer_message(&steer).as_deref(), at, None))
+                .unwrap_or_default();
         let shown = frame
             .get("message")
             .and_then(Value::as_str)
@@ -321,14 +330,13 @@ mod tests {
         assert_eq!(shown.len(), afd_bus::TAIL_BATCH_BYTES);
         assert!(long.starts_with(shown), "the frame carries the head");
         assert_eq!(frame.get("message_trimmed"), Some(&json!(true)), "{frame}");
-        let stored = serde_json::from_str::<SteerRequest<'_>>(&steer.request_json)
-            .map(|request| request.message.len());
+        let stored =
+            serde_json::from_str::<SteerRequest<'_>>(&steer.request_json).map(|r| r.message.len());
         assert_eq!(stored.ok(), Some(1 << 20), "the turn holds the whole text");
-
         let short = held("steer:user_1", r#"{"message":"check the tests"}"#);
-        let message = steer_message(&short);
-        let frame = serde_json::to_value(received(&short, message.as_deref(), at, None))
-            .unwrap_or_default();
+        let frame =
+            serde_json::to_value(received(&short, steer_message(&short).as_deref(), at, None))
+                .unwrap_or_default();
         assert_eq!(frame.get("message"), Some(&json!("check the tests")));
         assert_eq!(frame.get("message_trimmed"), None, "{frame}");
     }

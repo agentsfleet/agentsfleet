@@ -11,9 +11,8 @@ use rig_core::message::{
 };
 use serde_json::json;
 
-use super::request;
-
-use super::super::route::Api as Wire;
+use super::{Route, Wire, request};
+use crate::Inputs;
 
 /// The model every turn here names.
 const MODEL: &str = "model-1";
@@ -59,19 +58,21 @@ fn plan_call() -> Call {
 /// it.
 pub(super) fn conversation() -> Vec<Message> {
     vec![
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         said(PREAMBLE, vec![plan_call()], Replay::default()),
-        Message::ToolResult {
-            call_id: CALL_ID.to_owned(),
-            output: OUTPUT.to_owned(),
-            image: None,
-        },
-        Message::User(FOLLOW_UP.to_owned()),
+        Message::tool_result(CALL_ID, OUTPUT),
+        Message::user(FOLLOW_UP),
     ]
+}
+
+/// `wire` on a default test route.
+pub(super) fn route_for(wire: Wire, dialect: Option<&str>) -> Route {
+    Route::new(wire, "https://api.example/v1", dialect, 4096, 128_000).unwrap()
 }
 
 /// `messages` over `wire`, offering `tools`, as rig sends it.
 pub(super) fn built(wire: Wire, messages: &[Message], tools: &[ToolSpec<'_>]) -> CompletionRequest {
+    let route = route_for(wire, None);
     let turn = Request {
         model: MODEL,
         instructions: INSTRUCTIONS,
@@ -81,7 +82,7 @@ pub(super) fn built(wire: Wire, messages: &[Message], tools: &[ToolSpec<'_>]) ->
         max_output_tokens: None,
         single_attempt: false,
     };
-    request(wire, &turn).unwrap()
+    request(&route, Inputs::ALL, &turn).unwrap()
 }
 
 /// The text `content` holds, when it is text.
@@ -141,10 +142,7 @@ fn should_lead_with_the_instructions_and_answer_each_call_under_its_tool() {
 fn should_hand_the_replay_back_ahead_of_the_turns_text() {
     let reasoned = AssistantMessage::new(vec![AssistantContent::reasoning(THOUGHT)]);
     let replay = Replay::new(serde_json::to_value(reasoned).unwrap());
-    let messages = [
-        Message::User(QUESTION.to_owned()),
-        said(PREAMBLE, Vec::new(), replay),
-    ];
+    let messages = [Message::user(QUESTION), said(PREAMBLE, Vec::new(), replay)];
 
     let sent = built(Wire::Messages, &messages, &[]);
 
@@ -163,9 +161,9 @@ fn should_hand_the_replay_back_ahead_of_the_turns_text() {
 #[test]
 fn should_drop_an_assistant_turn_with_nothing_in_it() {
     let messages = [
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         said("", Vec::new(), Replay::default()),
-        Message::User(FOLLOW_UP.to_owned()),
+        Message::user(FOLLOW_UP),
     ];
 
     let sent = built(Wire::Chat, &messages, &[]);
@@ -183,12 +181,8 @@ fn should_drop_an_assistant_turn_with_nothing_in_it() {
 #[test]
 fn should_refuse_a_result_that_answers_no_call() {
     let messages = [
-        Message::User(QUESTION.to_owned()),
-        Message::ToolResult {
-            call_id: "call-nobody-made".to_owned(),
-            output: OUTPUT.to_owned(),
-            image: None,
-        },
+        Message::user(QUESTION),
+        Message::tool_result("call-nobody-made", OUTPUT),
     ];
     let turn = Request {
         model: MODEL,
@@ -200,7 +194,7 @@ fn should_refuse_a_result_that_answers_no_call() {
         single_attempt: false,
     };
 
-    let refused = request(Wire::Chat, &turn).unwrap_err();
+    let refused = request(&route_for(Wire::Chat, None), Inputs::ALL, &turn).unwrap_err();
 
     assert!(
         refused.to_string().contains("call-nobody-made"),
@@ -267,7 +261,7 @@ fn should_refuse_a_call_that_names_no_tool() {
         ..plan_call()
     };
     let messages = [
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         said(PREAMBLE, vec![nameless], Replay::default()),
     ];
     let turn = Request {
@@ -280,7 +274,7 @@ fn should_refuse_a_call_that_names_no_tool() {
         single_attempt: false,
     };
 
-    let refused = request(Wire::Chat, &turn).unwrap_err();
+    let refused = request(&route_for(Wire::Chat, None), Inputs::ALL, &turn).unwrap_err();
 
     let empty = ToolName::new(String::new()).unwrap_err();
     assert_eq!(
@@ -309,7 +303,7 @@ fn should_refuse_to_offer_a_function_that_has_no_name() {
         single_attempt: false,
     };
 
-    let refused = request(Wire::Responses, &turn).unwrap_err();
+    let refused = request(&route_for(Wire::Responses, None), Inputs::ALL, &turn).unwrap_err();
 
     let empty = ToolName::new(String::new()).unwrap_err();
     assert_eq!(
@@ -322,7 +316,7 @@ fn should_refuse_to_offer_a_function_that_has_no_name() {
 #[test]
 fn should_refuse_a_replay_it_cannot_read_rather_than_send_the_turn_without_it() {
     let messages = [
-        Message::User(QUESTION.to_owned()),
+        Message::user(QUESTION),
         said(PREAMBLE, Vec::new(), Replay::new(json!("not a message"))),
     ];
     let turn = Request {
@@ -335,7 +329,7 @@ fn should_refuse_a_replay_it_cannot_read_rather_than_send_the_turn_without_it() 
         single_attempt: false,
     };
 
-    let refused = request(Wire::Messages, &turn).unwrap_err();
+    let refused = request(&route_for(Wire::Messages, None), Inputs::ALL, &turn).unwrap_err();
 
     assert!(!refused.is_invalid_request());
     assert!(refused.is_unsendable());
@@ -348,10 +342,7 @@ fn should_hand_back_a_written_replay_exactly_as_rig_recorded_it() {
         AssistantContent::text(PREAMBLE),
     ]);
     let replay = Replay::new(serde_json::to_value(&reasoned).unwrap());
-    let messages = [
-        Message::User(QUESTION.to_owned()),
-        said(PREAMBLE, Vec::new(), replay),
-    ];
+    let messages = [Message::user(QUESTION), said(PREAMBLE, Vec::new(), replay)];
 
     let sent = built(Wire::Messages, &messages, &[]);
 
@@ -366,7 +357,7 @@ fn should_hand_back_a_written_replay_exactly_as_rig_recorded_it() {
 
 #[test]
 fn should_omit_empty_prompt_cache_key_on_responses_wire() {
-    let messages = [Message::User(QUESTION.to_owned())];
+    let messages = [Message::user(QUESTION)];
     let turn = Request {
         model: MODEL,
         instructions: INSTRUCTIONS,
@@ -377,7 +368,7 @@ fn should_omit_empty_prompt_cache_key_on_responses_wire() {
         single_attempt: false,
     };
 
-    let sent = request(Wire::Responses, &turn).unwrap();
+    let sent = request(&route_for(Wire::Responses, None), Inputs::ALL, &turn).unwrap();
 
     assert_eq!(sent.additional_params, None);
 }

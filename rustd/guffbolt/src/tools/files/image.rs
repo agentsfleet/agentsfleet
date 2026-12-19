@@ -18,17 +18,7 @@
 //! bounds what the model is shown, so a picture still heavier once scaled is
 //! refused.
 
-use std::io::Cursor;
-
 use bytes::Bytes;
-use image::codecs::jpeg::JpegEncoder;
-use image::codecs::png::PngEncoder;
-use image::codecs::webp::WebPEncoder;
-use image::imageops::FilterType;
-use image::{
-    DynamicImage, ExtendedColorType, ImageDecoder, ImageEncoder, ImageError, ImageFormat,
-    ImageReader,
-};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -36,52 +26,24 @@ use super::{Answer, failed, inside, settled};
 use crate::tool::ToolOutput;
 use crate::tools::env::Env;
 use crate::tools::{Context, Handler, Limits, Schema, code};
-use guffbolt_ai::{Image, ImageKind};
+use guffbolt_ai::{Media, MediaType};
+
+#[path = "image_codec.rs"]
+mod codec;
+
+use codec::{PictureFormat, fitted, sniff_format};
 
 /// How a PNG begins.
 pub const PNG_MAGIC: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// How a JPEG begins.
 pub const JPEG_MAGIC: &[u8] = &[0xff, 0xd8, 0xff];
-/// How a GIF begins.
-const GIF_MAGIC: &[u8] = b"GIF8";
-const RIFF_MAGIC: &[u8] = b"RIFF";
-/// What a RIFF container says at byte eight when it holds a WebP.
-const WEBP_MAGIC: &[u8] = b"WEBP";
-/// Where in a RIFF container that word sits.
-const WEBP_MAGIC_AT: usize = 8;
 /// What a call reads back when the model's wire takes no image.
 const NO_IMAGE_INPUT: &str = "this model's wire takes no image in a tool result";
-/// Maximum decoded pixel allocation accepted by `image` to bound decompression bombs.
-const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
-/// Maximum source pixel dimension decoded before refusing a picture.
-const MAX_DECODE_DIMENSION: u32 = 16_384;
-/// The quality a scaled JPEG is written at.
-const JPEG_QUALITY: u8 = 85;
-/// Where an ICC profile names its data's color space.
-const ICC_COLOR_SPACE: core::ops::Range<usize> = 16..20;
-/// The one color space a profile is kept for: every encoding below writes
-/// RGB, and a JPEG decoded from CMYK keeps its source profile, which would
-/// mislabel the pixels written.
-const ICC_RGB: &[u8] = b"RGB ";
 
-/// The kind of image the wires take that `bytes` begin as, if any.
+/// The image media type the wires take that `bytes` begin as, if any.
 #[must_use]
-pub fn sniffed(bytes: &[u8]) -> Option<ImageKind> {
-    let webp = bytes.starts_with(RIFF_MAGIC)
-        && bytes
-            .get(WEBP_MAGIC_AT..WEBP_MAGIC_AT + WEBP_MAGIC.len())
-            .is_some_and(|word| word == WEBP_MAGIC);
-    if bytes.starts_with(PNG_MAGIC) {
-        Some(ImageKind::Png)
-    } else if bytes.starts_with(JPEG_MAGIC) {
-        Some(ImageKind::Jpeg)
-    } else if bytes.starts_with(GIF_MAGIC) {
-        Some(ImageKind::Gif)
-    } else if webp {
-        Some(ImageKind::Webp)
-    } else {
-        None
-    }
+pub fn sniffed(bytes: &[u8]) -> Option<MediaType> {
+    sniff_format(bytes).map(PictureFormat::media_type)
 }
 
 /// `image`'s arguments.
@@ -177,14 +139,14 @@ async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> A
             &format!("{path} is longer than {most} bytes"),
         ));
     }
-    let kind = sniffed(&fetched.data).ok_or_else(|| {
+    let kind = sniff_format(&fetched.data).ok_or_else(|| {
         ToolOutput::failed(
             code::NOT_AN_IMAGE,
             &format!("{path} is not a PNG, JPEG, GIF or WebP image"),
         )
     })?;
     let shown = fitted(path, kind, fetched.data, bounds.max_dimension)?;
-    let bytes = shown.image.data.len();
+    let bytes = shown.media.data.len();
     let scaled = shown
         .scaled
         .map_or_else(String::new, |scaled| format!(", scaled from {scaled}"));
@@ -197,254 +159,60 @@ async fn view(env: &dyn Env, image_input: bool, bounds: Bounds, path: &str) -> A
     }
     let attached = ToolOutput::succeeded(format!(
         "Attached {path} ({bytes} bytes, {}{scaled}) for your next step",
-        shown.image.kind.media_type()
+        shown.media.media_type.media_type()
     ));
-    Ok(attached.with_image(shown.image))
+    Ok(attached.with_media(shown.media))
 }
 
 pub(crate) fn no_image_input() -> ToolOutput {
     ToolOutput::failed(code::IMAGE_INPUT_UNAVAILABLE, NO_IMAGE_INPUT)
 }
 
-pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Image, ToolOutput> {
-    let image = fitted(
+pub(crate) fn screenshot_image(data: Bytes, limits: Limits) -> Result<Media, ToolOutput> {
+    let media = fitted(
         "The screenshot",
-        ImageKind::Png,
+        PictureFormat::Png,
         data,
         limits.max_image_dimension,
     )?
-    .image;
+    .media;
     let max_bytes = limits.max_image_bytes;
-    if u64::try_from(image.data.len()).unwrap_or(u64::MAX) > max_bytes {
+    if u64::try_from(media.data.len()).unwrap_or(u64::MAX) > max_bytes {
         return Err(ToolOutput::failed(
             code::FILE_TOO_LARGE,
             &format!("The fitted screenshot exceeds {max_bytes} bytes"),
         ));
     }
-    Ok(image)
+    Ok(media)
 }
 
-/// The picture the model is shown, and how it was scaled when it was.
-struct Shown {
-    image: Image,
-    scaled: Option<Scaled>,
-}
-
-/// A picture's size before and after it was scaled to fit.
-#[derive(Debug, Clone, Copy)]
-struct Scaled {
-    from: (u32, u32),
-    to: (u32, u32),
-}
-
-impl core::fmt::Display for Scaled {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        let Self {
-            from: (from_width, from_height),
-            to: (to_width, to_height),
-        } = *self;
-        write!(f, "{from_width}x{from_height} to {to_width}x{to_height}")
-    }
-}
-
-/// What a re-encoded picture carries over from its file: the color profile
-/// and the EXIF data, which holds the orientation. Nothing else a format
-/// keeps is copied.
-struct Metadata {
-    icc_profile: Option<Vec<u8>>,
-    exif: Option<Vec<u8>>,
-}
-
-impl Metadata {
-    /// Hands what it carries to `encoder` before the pixels are written.
-    fn apply(self, encoder: &mut impl ImageEncoder) -> Result<(), ImageError> {
-        if let Some(icc_profile) = self.icc_profile {
-            encoder
-                .set_icc_profile(icc_profile)
-                .map_err(ImageError::Unsupported)?;
-        }
-        if let Some(exif) = self.exif {
-            encoder
-                .set_exif_metadata(exif)
-                .map_err(ImageError::Unsupported)?;
-        }
-        Ok(())
-    }
-}
-
-/// `data`, a `kind` picture at `path`, as the model is shown it: decoded, and
-/// scaled to fit `max_dimension` when it is longer.
+/// Sniff, decode, resize to 2048 px if needed, and weigh a message picture
+/// attachment against the 5 MiB Messages wire ceiling.
 ///
 /// # Errors
-/// The picture does not decode as `kind`, or the scaled picture could not
-/// be written.
-fn fitted(
-    path: &str,
-    kind: ImageKind,
-    data: Bytes,
-    max_dimension: u32,
-) -> Result<Shown, ToolOutput> {
-    let undecodable = |_undecodable: ImageError| {
+/// The bytes do not begin with or decode as a supported picture format, or the
+/// fitted picture still exceeds 5 MiB.
+pub fn message_image(data: Bytes) -> Result<Media, ToolOutput> {
+    let kind = sniff_format(&data).ok_or_else(|| {
         ToolOutput::failed(
             code::NOT_AN_IMAGE,
-            &format!("{path} does not decode as a {} image", named(kind)),
+            "The attached file is not a PNG, JPEG, GIF or WebP image",
         )
-    };
-    let mut limits = image::Limits::default();
-    limits.max_image_width = Some(MAX_DECODE_DIMENSION);
-    limits.max_image_height = Some(MAX_DECODE_DIMENSION);
-    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
-    let mut reader = ImageReader::with_format(Cursor::new(data.as_ref()), format_of(kind));
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(undecodable)?;
-    let metadata = Metadata {
-        icc_profile: decoder
-            .icc_profile()
-            .ok()
-            .flatten()
-            .filter(|profile| profile.get(ICC_COLOR_SPACE) == Some(ICC_RGB)),
-        exif: decoder.exif_metadata().ok().flatten(),
-    };
-    let picture = DynamicImage::from_decoder(decoder).map_err(undecodable)?;
-    let from = (picture.width(), picture.height());
-    if from.0 <= max_dimension && from.1 <= max_dimension {
-        return Ok(Shown {
-            image: Image { kind, data },
-            scaled: None,
-        });
-    }
-    let resized = picture.resize(max_dimension, max_dimension, FilterType::Triangle);
-    let scaled = Scaled {
-        from,
-        to: (resized.width(), resized.height()),
-    };
-    let kind = written_as(kind);
-    let data = rewritten(path, kind, scaled, encoded(&resized, kind, metadata))?;
-    Ok(Shown {
-        image: Image { kind, data },
-        scaled: Some(scaled),
-    })
-}
-
-/// Decode and, if necessary, resize a message attachment for the model.
-///
-/// # Errors
-/// The declared kind differs from the bytes, decoding or resizing failed, or
-/// the image exceeds the provider's byte limit before or after resizing.
-pub fn message_image(kind: ImageKind, data: Bytes) -> Result<Image, ToolOutput> {
-    let within_limit = |bytes: &Bytes| {
-        u64::try_from(bytes.len()).unwrap_or(u64::MAX) <= Limits::DEFAULT.max_image_bytes
-    };
-    let too_large = || ToolOutput::failed(code::FILE_TOO_LARGE, "An attached image exceeds 5 MiB");
-    if !within_limit(&data) {
-        return Err(too_large());
-    }
-    if sniffed(&data) != Some(kind) {
-        return Err(ToolOutput::failed(
-            code::NOT_AN_IMAGE,
-            "The attached image does not match its declared media type",
-        ));
-    }
-    let image = fitted(
+    })?;
+    let media = fitted(
         "The attached image",
         kind,
         data,
         Limits::DEFAULT.max_image_dimension,
     )?
-    .image;
-    if !within_limit(&image.data) {
-        return Err(too_large());
+    .media;
+    if u64::try_from(media.data.len()).unwrap_or(u64::MAX) > Limits::DEFAULT.max_image_bytes {
+        return Err(ToolOutput::failed(
+            code::FILE_TOO_LARGE,
+            "An attached image exceeds 5 MiB",
+        ));
     }
-    Ok(image)
-}
-
-/// The bytes `written`, the picture at `path` scaled by `scaled` and written
-/// again as `kind`; a write that failed is refused naming both.
-fn rewritten(
-    path: &str,
-    kind: ImageKind,
-    scaled: Scaled,
-    written: Result<Vec<u8>, ImageError>,
-) -> Result<Bytes, ToolOutput> {
-    match written {
-        Ok(data) => Ok(Bytes::from(data)),
-        Err(_unwritten) => Err(ToolOutput::failed(
-            code::NOT_AN_IMAGE,
-            &format!(
-                "{path} could not be written again as a {} image once scaled from {scaled}",
-                named(kind)
-            ),
-        )),
-    }
-}
-
-/// `image`, written as `kind`: a JPEG at `JPEG_QUALITY`, a WebP lossless,
-/// a PNG as eight-bit RGBA.
-fn encoded(
-    image: &DynamicImage,
-    kind: ImageKind,
-    metadata: Metadata,
-) -> Result<Vec<u8>, ImageError> {
-    let mut buffer = Vec::new();
-    match kind {
-        ImageKind::Jpeg => {
-            let mut encoder = JpegEncoder::new_with_quality(&mut buffer, JPEG_QUALITY);
-            metadata.apply(&mut encoder)?;
-            encoder.encode_image(image)?;
-        }
-        ImageKind::Webp => {
-            let rgba = image.to_rgba8();
-            let mut encoder = WebPEncoder::new_lossless(&mut buffer);
-            metadata.apply(&mut encoder)?;
-            encoder.write_image(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                ExtendedColorType::Rgba8,
-            )?;
-        }
-        ImageKind::Png | ImageKind::Gif => {
-            let rgba = image.to_rgba8();
-            let mut encoder = PngEncoder::new(&mut buffer);
-            metadata.apply(&mut encoder)?;
-            encoder.write_image(
-                rgba.as_raw(),
-                rgba.width(),
-                rgba.height(),
-                ExtendedColorType::Rgba8,
-            )?;
-        }
-    }
-    Ok(buffer)
-}
-
-/// The kind a scaled `kind` picture is written as: its own, but a GIF, which
-/// decodes to its first frame and is written as a PNG.
-const fn written_as(kind: ImageKind) -> ImageKind {
-    match kind {
-        ImageKind::Gif => ImageKind::Png,
-        ImageKind::Png | ImageKind::Jpeg | ImageKind::Webp => kind,
-    }
-}
-
-/// The decoder `kind` is read with.
-const fn format_of(kind: ImageKind) -> ImageFormat {
-    match kind {
-        ImageKind::Png => ImageFormat::Png,
-        ImageKind::Jpeg => ImageFormat::Jpeg,
-        ImageKind::Gif => ImageFormat::Gif,
-        ImageKind::Webp => ImageFormat::WebP,
-    }
-}
-
-/// What a refusal calls `kind`.
-const fn named(kind: ImageKind) -> &'static str {
-    match kind {
-        ImageKind::Png => "PNG",
-        ImageKind::Jpeg => "JPEG",
-        ImageKind::Gif => "GIF",
-        ImageKind::Webp => "WebP",
-    }
+    Ok(media)
 }
 
 #[cfg(test)]

@@ -28,10 +28,7 @@ async fn an_earlier_webhook_turn_renders_the_same_bytes_next_run() {
     follow_up.history[0].event_type = Some(TurnKind::Webhook);
     let next = first_request(&follow_up).await;
     assert_eq!(next.messages.first(), first.messages.first());
-    assert_eq!(
-        next.messages.last(),
-        Some(&Message::User(CURRENT.to_owned()))
-    );
+    assert_eq!(next.messages.last(), Some(&Message::user(CURRENT)));
 }
 
 #[tokio::test]

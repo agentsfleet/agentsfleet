@@ -8,7 +8,7 @@ use af_egress::testing::CountingMint;
 use af_wire::activity::ActivityFrame;
 use afr_tools::catalog::{FILE_READ, FLEET_STEER, HTTP_REQUEST, UPDATE_PLAN};
 use afr_tools::stub::Stub;
-use guffbolt::Message;
+use guffbolt::{Message, Part};
 use tokio_util::sync::CancellationToken;
 
 use super::tests::{drive, engine};
@@ -23,8 +23,8 @@ fn results(messages: &[Message]) -> Vec<&str> {
     messages
         .iter()
         .filter_map(|message| match message {
-            Message::ToolResult { output, .. } => Some(output.as_str()),
-            Message::User(_) | Message::UserImages { .. } | Message::Assistant { .. } => None,
+            Message::ToolResult { parts, .. } => parts.iter().find_map(Part::as_text),
+            Message::User { .. } | Message::Assistant { .. } => None,
         })
         .collect()
 }
@@ -85,6 +85,7 @@ async fn test_meter_holds_what_the_report_sums() {
 
     let output = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             recovered_durable_task: None,

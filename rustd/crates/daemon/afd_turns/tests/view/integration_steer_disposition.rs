@@ -242,3 +242,43 @@ async fn a_send_whose_placement_cannot_be_read_stands_as_queued() -> Outcome {
     lane.cleanup().await;
     Ok(())
 }
+
+/// A steer naming stored uploads never folds into a live run and refuses
+/// unstored or foreign uploads in the admission statement.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_turn_with_stored_uploads_stays_queued_and_unstored_uploads_are_refused() -> Outcome {
+    let lane = TurnsLane::open().await;
+    let steer = Steer::new(lane.turns());
+    let head = send(&steer, &lane, None).await?;
+    go_live(&lane, &head.turn_id).await?;
+
+    let unstored_id = mint_id();
+    let actor = steer_actor(PERSON);
+    let unstored_body = serde_json::json!({ "message": "", "uploads": [unstored_id] }).to_string();
+    let refused = steer
+        .append(&lane.fleet, &lane.workspace, &actor, &unstored_body, None)
+        .await
+        .err()
+        .ok_or("unstored upload must be refused")?;
+    assert_eq!(refused.code(), af_core::error_code::INVALID_REQUEST);
+
+    let stored_id = mint_id();
+    sqlx::query(
+        "INSERT INTO fleet.uploads \
+           (id, workspace_id, fleet_id, name, media_type, size_bytes, sha256, bucket_reference, stored_at, created_at, updated_at) \
+         VALUES ($1, $2, $3, 'doc.pdf', 'application/pdf', 12, '00', 'ref', now(), now(), now())",
+    )
+    .bind(&stored_id)
+    .bind(&lane.workspace)
+    .bind(&lane.fleet)
+    .execute(&mut *lane.connection().await)
+    .await?;
+
+    let upload_body = serde_json::json!({ "message": "", "uploads": [stored_id] }).to_string();
+    let queued = steer
+        .append(&lane.fleet, &lane.workspace, &actor, &upload_body, None)
+        .await?;
+    assert_eq!(queued.placed, placed(SteerDisposition::Queued, None));
+    lane.cleanup().await;
+    Ok(())
+}

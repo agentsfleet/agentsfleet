@@ -4,7 +4,7 @@
 use af_secrets::Scrub;
 use af_wire::{durable_task::DurableTaskContext, run::TurnWorkspace};
 use afr_memory::Loaded;
-use guffbolt::{DriveState, Message};
+use guffbolt::{DriveState, Inputs, Message};
 
 use super::recovery_notes::{daemon_stopped_note, finished_note};
 use super::{Ending, Harness, recovery_receipt::Owner};
@@ -25,7 +25,7 @@ pub(super) fn prepare_root<'run>(
     scrub: &Scrub,
     mut opening: Vec<Message>,
     message: &str,
-    image_input: bool,
+    inputs: Inputs,
 ) -> Result<RootSetup<'run>> {
     if (run.recovered_durable_task.is_some() && run.recovered_turn.is_some())
         || (run.run.turn_resume.is_some() && run.recovered_turn.is_none())
@@ -66,11 +66,11 @@ pub(super) fn prepare_root<'run>(
                 String::new,
                 |c| format!(" The pull request head moved to commit {c}; this run starts on a fresh checkout of that commit and your unpublished edits were not carried."),
             );
-            opening.push(Message::User(format!(
+            opening.push(Message::user(format!(
                 "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{daemons}{finished}"
             )));
         } else if !daemons.is_empty() {
-            opening.push(Message::User(daemons.trim_start().to_owned()));
+            opening.push(Message::user(daemons.trim_start()));
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
@@ -78,11 +78,16 @@ pub(super) fn prepare_root<'run>(
         // it is the decision, and a message after it would read as a request.
         let at_call = matches!(opening.last(), Some(Message::ToolResult { .. }));
         if !(at_call && run.run.event.question_answer().is_some()) {
-            let images = super::message_images::current(run.run, image_input)?;
             let text = format!("{}{finished}", scrub.text(message));
-            opening.push(Message::user_with_images(text, images));
+            opening.push(super::uploads::current_user_message(
+                scrub,
+                run.run,
+                run.uploads,
+                text,
+                inputs,
+            ));
         } else if !finished.is_empty() {
-            opening.push(Message::User(finished.trim_start().to_owned()));
+            opening.push(Message::user(finished.trim_start()));
         }
         Loaded::new(run.memory)
     };

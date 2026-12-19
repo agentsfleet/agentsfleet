@@ -17,7 +17,7 @@ import {
   useFleetTurnStream,
 } from "../stream/useFleetTurnStream";
 import { useFleetThreadEntries } from "./useFleetThreadEntries";
-import { mergePreviewEntries, useFleetUploadPreviews, type FleetConversationEntry } from "../composer/useFleetUploadPreviews";
+import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import type { TurnRow } from "@/lib/api/turns";
 import { SenderLabelProvider } from "../../activity/messages/FleetMessageRow";
 import { SenderNamesProvider } from "../../shared/identity/SenderNames";
@@ -92,15 +92,15 @@ export function FleetThread(props: FleetThreadProps) {
 }
 
 function OwnedFleetThread(props: FleetThreadProps) {
-  const {stream, names, ledger, delivery, runtime, subject, previewCount, files, bindQuestion, answeringQuestion, historyFailed} = useThreadRuntime(props);
+  const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed} = useThreadRuntime(props);
   const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
   const settledTurns = useMemo(() => stream.turns.filter(turn => TERMINAL_STATUSES.has(turn.status)).length, [stream.turns]);
   useReloadListsAfter(settledTurns);
   const {connectionStatus} = stream;
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
   const {workTurns} = stream;
-  const work = useMemo(() => <DurableTaskPanel approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
-    subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
+  const work = useMemo(() => <DurableTaskPanel lists={props.lists} approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
+    subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.lists, props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
   return (
     <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
       <FleetScopeProvider workspaceId={props.workspaceId} fleetId={props.fleetId}>
@@ -108,11 +108,11 @@ function OwnedFleetThread(props: FleetThreadProps) {
           <SenderNamesProvider names={names}>
             <FleetThreadPanel status={connectionStatus}>
               <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived}>
-              <FleetConversationLayout work={durableTaskSubject && props.lists ? <>{work}{props.lists}</> : work}><FleetThreadViewport modelLabel={props.modelLabel}
+              <FleetConversationLayout work={work}><FleetThreadViewport schedulesInSummary={Boolean(props.lists)} modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed}
-                turnsCount={stream.turns.length + previewCount} connectionStatus={connectionStatus}
+                turnsCount={stream.turns.length} connectionStatus={connectionStatus}
                 onRetry={stream.retryConnection} pending={ledger.pending} onResend={delivery.resend}
-                canResendImage={delivery.canResendImage} onDismiss={delivery.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} turnStop={turnStop} /></FleetConversationLayout>
+                canResendFiles={delivery.canResendFiles} onDismiss={delivery.dismiss} onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} turnStop={turnStop} /></FleetConversationLayout>
               </FleetDurableTaskProvider>
             </FleetThreadPanel>
           </SenderNamesProvider>
@@ -145,22 +145,21 @@ function useThreadRuntime({workspaceId, fleetId, senderLabel, initial, historyCu
   });
   // The runtime built below: its composer takes a refused draft back, and an upload reads what it sends.
   const runtimeRef = useRef<AssistantRuntime | null>(null);
-  const previews = useFleetUploadPreviews({workspaceId, fleetId, subject, turns: stream.turns, onNew: delivery.onNew, runtime: runtimeRef});
   const question = useRef<Parameters<BindFleetQuestion>[0]>(null);
   const [answeringQuestion, setAnsweringQuestion] = useState(false);
   const bindQuestion: BindFleetQuestion = useCallback(answer => {
     question.current = answer;
     setAnsweringQuestion(answer !== null);
   }, []);
-  const deliver = previews.onNew;
+  const deliver = delivery.onNew;
   const onNew = useCallback((message: AppendMessage) => {
     if (question.current && !message.metadata.custom[RETRIED_REQUEST]) return question.current(message);
     return deliver(message);
   }, [deliver]);
-  const { entries, convertEntry } = useFleetThreadEntries(stream.turns, stream.convertTurn, previews.groupBreaks);
-  const messages = useMemo(() => mergePreviewEntries(entries, previews.entries), [entries, previews.entries]);
-  const convertMessage = useCallback((entry: FleetConversationEntry) => entry.kind === "upload-preview" ? entry.message : convertEntry(entry), [convertEntry]);
-  const adapters = useMemo(() => ({attachments: previews.attachments}), [previews.attachments]);
+  const {entries: messages, convertEntry: convertMessage} = useFleetThreadEntries(stream.turns, stream.convertTurn);
+  const adapters = useMemo(() => ({attachments: FileAttachmentAdapter.forComposer()}), []);
+  const files = useMemo(() => stream.turns.flatMap(turn => (turn.uploads ?? []).map(upload =>
+    ({id: upload.id, name: upload.name ?? "Unnamed file"}))), [stream.turns]);
   // Queueing permits another send while this viewer's newest reply runs.
   const queue = useFleetSteerQueue(onNew, runtimeRef);
   const isRunning = useMemo(() => reportsOwnRun(stream.turns, subject), [stream.turns, subject]);
@@ -169,10 +168,10 @@ function useThreadRuntime({workspaceId, fleetId, senderLabel, initial, historyCu
       hasEarlier: history.hasEarlier, onLoadEarlier: history.load }),
     [archived, isRunning, messages, convertMessage, onNew, queue, adapters, history.hasEarlier, history.load],
   );
-  const runtime = useExternalStoreRuntime<FleetConversationEntry>(adapter);
+  const runtime = useExternalStoreRuntime(adapter);
   useEffect(() => {
     runtimeRef.current = runtime;
     return () => { runtimeRef.current = null; };
   }, [runtime]);
-  return {stream, names, ledger, delivery, runtime, subject, previewCount: previews.entries.length, files: previews.files, bindQuestion, answeringQuestion, historyFailed: history.failed};
+  return {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed: history.failed};
 }

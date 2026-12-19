@@ -13,6 +13,8 @@ pub use durable_task::{
     DurableTaskControlState, DurableTaskResponse, DurableTaskSummary, DurableTasksResponse,
     PatchDurableTaskRequest,
 };
+#[cfg(feature = "openapi")]
+pub use input::CreateFleetMultipart;
 pub use input::{CreateFleetRequest, PatchFleetRequest, PatchStatus};
 pub use memory::{MemoryAccess, MemoryAccessRequest};
 pub use output::{CreatedFleet, FirstTurn, FirstTurnDisposition, FleetResponse};

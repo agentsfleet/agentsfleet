@@ -5,7 +5,8 @@
     {
       "provider": "anthropic", "model_name": "claude-fable-5-2",
       "display_name": "Fable 5.2", "advanced": false,
-      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000},
+      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
       "context": { "tokens": 1000000, "source_url": "https://openrouter.ai/api/v1/models/anthropic/claude-fable-5.2/endpoints#anthropic", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -18,7 +19,8 @@
     {
       "provider": "anthropic", "model_name": "claude-opus-5-5",
       "display_name": "Opus 5.5", "advanced": false,
-      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000},
+      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
       "context": { "tokens": 1000000, "source_url": "https://openrouter.ai/api/v1/models/anthropic/claude-opus-5.5/endpoints#anthropic", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -31,7 +33,8 @@
     {
       "provider": "anthropic", "model_name": "claude-sonnet-5-5",
       "display_name": "Sonnet 5.5", "advanced": false,
-      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000},
+      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
       "context": { "tokens": 1000000, "source_url": "https://openrouter.ai/api/v1/models/anthropic/claude-sonnet-5.5/endpoints#anthropic", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -44,7 +47,8 @@
     {
       "provider": "anthropic", "model_name": "claude-haiku-5-5",
       "display_name": "Haiku 5.5", "advanced": false,
-      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000},
+      "inference": {"api": "messages", "base_url": "https://api.anthropic.com/v1", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://platform.claude.com/docs/en/build-with-claude/pdf-support",
       "context": { "tokens": 1000000, "source_url": "https://openrouter.ai/api/v1/models/anthropic/claude-haiku-5.5/endpoints#anthropic", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -61,7 +65,8 @@
     {
       "provider": "openai", "model_name": "gpt-6.2-sol",
       "display_name": "GPT-6.2 Sol", "advanced": false,
-      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000},
+      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://developers.openai.com/api/docs/guides/pdf-files",
       "context": { "tokens": 1050000, "source_url": "https://openrouter.ai/api/v1/models/openai/gpt-6.2-sol/endpoints#openai", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -78,7 +83,8 @@
     {
       "provider": "openai", "model_name": "gpt-6.2-astra",
       "display_name": "GPT-6.2 Astra", "advanced": false,
-      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000},
+      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://developers.openai.com/api/docs/guides/pdf-files",
       "context": { "tokens": 1050000, "source_url": "https://openrouter.ai/api/v1/models/openai/gpt-6.2-astra/endpoints#openai", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -95,7 +101,8 @@
     {
       "provider": "openai", "model_name": "gpt-6-luna",
       "display_name": "GPT-6 Luna", "advanced": false,
-      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000},
+      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://developers.openai.com/api/docs/guides/pdf-files",
       "context": { "tokens": 1050000, "source_url": "https://openrouter.ai/api/v1/models/openai/gpt-6-luna/endpoints#openai", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -112,7 +119,8 @@
     {
       "provider": "openai", "model_name": "gpt-5.6-terra",
       "display_name": "GPT-5.6 Terra", "advanced": true,
-      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000},
+      "inference": {"api": "responses", "base_url": "https://api.openai.com/v1", "dialect": "openai", "max_output_tokens": 128000, "inputs": ["text", "image", "pdf"]},
+      "inputs_source_url": "https://developers.openai.com/api/docs/guides/pdf-files",
       "context": { "tokens": 1050000, "source_url": "https://openrouter.ai/api/v1/models/openai/gpt-5.6-terra/endpoints#openai", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -294,9 +302,23 @@
       ]
     },
     {
+      "provider": "blazeinfer", "model_name": "deepseek-ai/deepseek-v4.1-flash-1214",
+      "display_name": "DeepSeek V4.1 Flash", "advanced": false,
+      "inference": {"api": "chat", "base_url": "https://blaze.e2enetworks.net/v1", "max_output_tokens": 943718},
+      "context": {"tokens":1048576,"source_url":"https://blaze.e2enetworks.net/v1/models#deepseek-ai/deepseek-v4.1-flash-1214","verified_at":"2026-12-17T20:35:00Z"},
+      "context_unverified_reason": null,
+      "prices": [
+      { "effective_from": "2026-12-17T00:00:00Z", "effective_until": null, "prompt_tokens_above": 0,
+        "input": "0.045", "cached_input": "0.006", "cache_write": null, "cache_write_5m": null, "cache_write_1h": null, "output": "0.50",
+        "source_url": "https://blazeinfer.ai/models", "verified_at": "2026-12-17T20:35:00Z",
+        "conditions": "Standard synchronous inference on FP8 weights, as listed on blazeinfer.ai/models. Output is capped at 943,718 tokens, the page's stated maximum." }
+      ]
+    },
+    {
       "provider": "groq", "model_name": "openai/gpt-oss-120b",
       "display_name": "GPT OSS 120B", "advanced": false,
-      "inference": {"api": "chat", "base_url": "https://api.groq.com/openai/v1", "dialect": "groq", "max_output_tokens": 65536},
+      "inference": {"api": "chat", "base_url": "https://api.groq.com/openai/v1", "dialect": "groq", "max_output_tokens": 65536, "inputs": ["text"]},
+      "inputs_source_url": "https://console.groq.com/docs/model/openai/gpt-oss-120b",
       "context": { "tokens": 131072, "source_url": "https://openrouter.ai/api/v1/models/openai/gpt-oss-120b/endpoints#groq", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -339,7 +361,8 @@
     {
       "provider": "gemini", "model_name": "gemini-4-argon",
       "display_name": "Gemini 4 Argon", "advanced": false,
-      "inference": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com", "max_output_tokens": 65536},
+      "inference": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com", "max_output_tokens": 65536, "inputs": ["text", "image", "pdf", "audio", "video"]},
+      "inputs_source_url": "https://ai.google.dev/gemini-api/docs/models",
       "context": { "tokens": 1048576, "source_url": "https://openrouter.ai/api/v1/models/google/gemini-4-argon/endpoints#google-ai-studio", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [
@@ -356,7 +379,8 @@
     {
       "provider": "gemini", "model_name": "gemini-4-carbon",
       "display_name": "Gemini 4 Carbon", "advanced": false,
-      "inference": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com", "max_output_tokens": 65536},
+      "inference": {"api": "gemini", "base_url": "https://generativelanguage.googleapis.com", "max_output_tokens": 65536, "inputs": ["text", "image", "pdf", "audio", "video"]},
+      "inputs_source_url": "https://ai.google.dev/gemini-api/docs/models",
       "context": { "tokens": 1048576, "source_url": "https://openrouter.ai/api/v1/models/google/gemini-4-carbon/endpoints#google-ai-studio", "verified_at": "2026-11-26T05:59:24Z" },
       "context_unverified_reason": null,
       "prices": [

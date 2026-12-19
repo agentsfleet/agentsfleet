@@ -15,7 +15,7 @@ use af_wire::activity::{ActivityFrame, StreamTextKind};
 use af_wire::tool_trace::ToolCallStatus;
 use afr_tools::catalog::{HTTP_REQUEST, UPDATE_PLAN};
 use afr_tools::{Catalog, ToolErrorCode};
-use guffbolt::{Chunk, Message};
+use guffbolt::{Chunk, Message, Part};
 use tokio_util::sync::CancellationToken;
 
 use af_core::test_util::trace::Capture;
@@ -67,12 +67,10 @@ async fn test_unlisted_tool_refused_run_continues() {
         completions(&frames),
         [("1".to_owned(), ToolCallStatus::Failed)]
     );
-    let Message::ToolResult {
-        output: refusal, ..
-    } = &script.sent()[1].messages[2]
-    else {
+    let Message::ToolResult { parts, .. } = &script.sent()[1].messages[2] else {
         panic!("the refusal is fed back as the call's result");
     };
+    let refusal = parts.iter().find_map(Part::as_text).unwrap_or_default();
     assert!(
         refusal.starts_with(&format!("[{}] shell ", ToolErrorCode::NotOffered)),
         "{refusal}"
@@ -238,6 +236,7 @@ async fn a_credential_minted_during_a_run_is_logged_under_the_runs_run() {
 
     let output = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             recovered_durable_task: None,
@@ -339,9 +338,6 @@ async fn an_answer_with_no_question_waiting_is_the_persons_next_message() {
 
     let sent = script.sent();
     let last = sent.first().and_then(|request| request.messages.last());
-    assert_eq!(
-        last,
-        Some(&Message::User("yes, use «secret:github.token»".to_owned()))
-    );
+    assert_eq!(last, Some(&Message::user("yes, use «secret:github.token»")));
     assert!(!format!("{sent:?}").contains(GITHUB_TOKEN));
 }

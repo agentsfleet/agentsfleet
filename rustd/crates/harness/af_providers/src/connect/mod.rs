@@ -108,7 +108,9 @@ impl Connect for Connector {
 
     fn connect(&self, run: &RunPayload<'_>) -> Result<Box<Provider>> {
         let policy = &run.policy;
-        let route = configured(policy)?.into_route();
+        let configured = configured(policy)?;
+        let inputs = configured.inputs();
+        let route = configured.into_route();
         let run_id = run.run_id.as_ref();
         let observer = RunObserver::new(run_id, &policy.provider);
         let connected = Connected::new(
@@ -117,6 +119,7 @@ impl Connect for Connector {
             &policy.api_key,
             guarded(self.client.clone()),
         )
+        .with_inputs(inputs)
         .with_retry(self.retries.wire())
         .with_timeouts(self.timeouts.wire())
         .with_reply_bound(REPLY_MAX_BYTES)

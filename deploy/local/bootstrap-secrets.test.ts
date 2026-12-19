@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { readFile, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import { configureWebVendors } from "./bootstrap-vault";
-import { configureConnector, configureDecisions, configureModel, configureSigning, persistWorkspace } from "./bootstrap";
+import { configureBlazeModel, configureConnector, configureDecisions, configureModel, configureSigning, persistWorkspace } from "./bootstrap";
 import { APP_NAMES, DECISION_ID, fakeRequest, FIXTURE_WORKSPACE, GITHUB_FIELDS, GITHUB_NAMES, installHooks, LINEAR_FIELDS, LINEAR_NAMES, MODELS_PATH, PLATFORM_KEYS_PATH, root, SECRET_BAG, SECRETS_PATH, SLACK_FIELDS, SLACK_NAMES } from "./bootstrap.fixture";
 
 installHooks();
@@ -176,7 +176,12 @@ describe("platform model", () => {
       return expect.unreachable(`unexpected ${method} ${path}`);
     });
     await configureModel(request, FIXTURE_WORKSPACE, []);
-    expect(created).toMatchObject({ provider: "anthropic", model_id: "claude-haiku-5-5" });
+    expect(created).toMatchObject({
+      provider: "anthropic",
+      model_id: "claude-haiku-5-5",
+      inference: { inputs: ["text", "image", "pdf"] },
+    });
+    expect(created).not.toHaveProperty("inputs_source_url");
     expect(saved).toEqual({ name: "anthropic",
       data: { provider: "anthropic", api_key: "sk-ant-test-only", model: "claude-haiku-5-5" } });
     expect(chosen).toEqual({ provider: "anthropic", source_workspace_id: FIXTURE_WORKSPACE, model: "claude-haiku-5-5" });
@@ -184,6 +189,26 @@ describe("platform model", () => {
     delete process.env.ANTHROPIC_API_KEY;
     await expect(configureModel(fakeRequest(() => expect.unreachable("no key, no request")), FIXTURE_WORKSPACE, []))
       .rejects.toThrow(/ANTHROPIC_API_KEY/);
+  });
+
+  test("seeds the blazeinfer open-weight catalogue row once and skips when already present", async () => {
+    const models: { id: string; provider: string; model_id: string }[] = [];
+    let posts = 0;
+    const request = fakeRequest((method, path, body) => {
+      if (method === "GET" && path === MODELS_PATH) return { models, next_cursor: null };
+      if (method === "POST" && path === MODELS_PATH) {
+        posts += 1;
+        const entry = body as { provider: string; model_id: string; inference: { api: string; base_url: string; inputs?: string[] } };
+        expect(entry).toMatchObject({ provider: "blazeinfer", model_id: "deepseek-ai/deepseek-v4.1-flash-1214", inference: { api: "chat", base_url: "https://blaze.e2enetworks.net/v1" } });
+        expect(entry.inference.inputs).toBeUndefined();
+        models.push({ id: "blaze-row", provider: entry.provider, model_id: entry.model_id });
+        return { id: "blaze-row", request_id: "req" };
+      }
+      return expect.unreachable(`unexpected ${method} ${path}`);
+    });
+    await configureBlazeModel(request);
+    await configureBlazeModel(request);
+    expect(posts).toBe(1);
   });
 });
 

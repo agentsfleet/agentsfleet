@@ -144,51 +144,6 @@ async fn an_api_key_cannot_open_a_fleets_network() {
     f.cleanup().await;
 }
 
-/// One pixel, as a first message attaches it.
-const RED_PIXEL: &str =
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
-
-/// A first message that attaches an image to a model whose chat completions
-/// cannot read one is a conflict that names the model, and makes no fleet.
-#[tokio::test]
-async fn an_image_first_message_on_a_chat_model_is_refused_naming_the_model() {
-    let mut f = Fixture::create().await;
-    let (chat, name) = f.chat_model().await;
-    let body = json!({
-        "message": FIRST_MESSAGE,
-        "operation_id": mint(),
-        "model_ref": chat,
-        "images": [{"media_type": "image/png", "data": RED_PIXEL}],
-    });
-
-    let refused = send(
-        &f.router(),
-        Method::POST,
-        &f.fleets(),
-        Some(&f.token),
-        &body.to_string(),
-    )
-    .await;
-
-    assert_eq!(refused.status(), StatusCode::CONFLICT);
-    let refused = json_body(refused).await;
-    assert_eq!(
-        refused["error_code"],
-        error_code::MESSAGE_IMAGE_UNSUPPORTED.as_str()
-    );
-    assert_eq!(
-        refused["detail"],
-        format!("Model {name} cannot receive images")
-    );
-    let made: i64 = sqlx::query_scalar("SELECT count(*) FROM fleet.fleets WHERE workspace_id = $1")
-        .bind(&f.workspace)
-        .fetch_one(&mut *f.db.acquire().await.expect("a connection"))
-        .await
-        .expect("the workspace's fleets count");
-    assert_eq!(made, 0);
-    f.cleanup().await;
-}
-
 /// The same operation sent again with other text is a conflict at the state
 /// the first call left, not a second fleet.
 #[tokio::test]
