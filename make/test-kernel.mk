@@ -1,7 +1,7 @@
 # The runner's Firecracker sandbox on a real Linux kernel: the kernel lane, the
 # systemd startup proof, and the daemon-and-runner suites that start a runner.
 # Each FAILS naming what is missing rather than skipping.
-.PHONY: test-kernel test-kernel-startup test-coverage-kernel test-coverage-kernel-kvm test-coverage-kvm-stream test-coverage-kvm-workflows test-coverage-kvm-drills test-integration-kvm test-integration-kvm-stream test-integration-kvm-workflows test-integration-kvm-drills
+.PHONY: test-kernel test-kernel-startup _kernel-lane-run test-coverage-kernel test-coverage-kernel-toolbox test-coverage-kernel-kvm test-coverage-kvm-stream test-coverage-kvm-workflows test-coverage-kvm-drills test-integration-kvm test-integration-kvm-stream test-integration-kvm-workflows test-integration-kvm-drills
 
 # Cargo builds as the invoking user; only the lane binary runs as root, through
 # cargo's per-host runner variable. An empty KERNEL_LANE_RUNNER (already root)
@@ -16,15 +16,18 @@ KERNEL_LANE_HOST = $(shell cd $(RUSTD_DIR) && rustc -vV | sed -n 's/^host: //p' 
 # lane boots (`make guest-pinned guest-set` writes both); the lane refuses to
 # run without either. The monitor and jailer are read where a host installs
 # them (install_guest in deploy/baremetal/toolbox.sh).
-test-kernel:  ## Hold the runner's engine (KERNEL_LANE_ENGINE, default firecracker) to the conformance suite on a real Linux kernel, then its own trials; fails, never skips
-	@$(KERNEL_LANE_RUNNER) bash playbooks/operations/acceptance/test_toolbox_first_use.sh
+_kernel-lane-run:
 	@image="$${AFR_TOOLBOX_IMAGE:-}"; \
 	  if [ -z "$$image" ]; then image="$$($(KERNEL_LANE_RUNNER) bash scripts/toolbox/build.sh "$(TOOLBOX_DIR)")" || exit $$?; fi; \
 	  test -f "$$image" && image="$$(realpath "$$image")" && \
 	  cd $(RUSTD_DIR) && AFR_TOOLBOX_IMAGE="$$image" AFR_TOOLBOX_SOURCE="$(CURDIR)/scripts/toolbox" \
 	  AFR_KERNEL_LANE_ENGINE="$(KERNEL_LANE_ENGINE)" \
 	  CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" \
-	  cargo run --locked -p agentsfleet_runner --features test-util --example kernel_lane
+	  cargo run --locked -p agentsfleet_runner --features test-util --example kernel_lane$(if $(KERNEL_LANE_ARGS), -- $(KERNEL_LANE_ARGS),)
+
+test-kernel:  ## Hold the runner's engine (KERNEL_LANE_ENGINE, default firecracker) to the conformance suite on a real Linux kernel, then its own trials; fails, never skips
+	@$(KERNEL_LANE_RUNNER) bash playbooks/operations/acceptance/test_toolbox_first_use.sh
+	@$(MAKE) --no-print-directory _kernel-lane-run
 	@$(MAKE) --no-print-directory test-kernel-startup
 
 # The deployed unit and the shipping binary: an absent toolbox must refuse
@@ -78,13 +81,14 @@ test-integration-kvm: $(TEST_STATE_DEP) _migrate-test-db  ## Run all daemon-and-
 	@echo "→ [rustd] Running the recovery drills, one runner process at a time..."; \
 	$(call _rust_lane,rustd-integration-kvm-drills.log,[rustd] KVM recovery drills,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile drills --locked -p af_e2e --all-features --test e2e_suite)
 
-# The kernel lane under coverage, split into four purpose-named targets that
+# The kernel lane under coverage, split into five purpose-named targets that
 # Continuous Integration runs concurrently on separate KVM hosts:
-#   test-coverage-kernel         guest crates as root, Firecracker sandbox conformance, systemd startup
-#   test-coverage-kvm-stream     runner carrier outage recovery (H2/H3), schedules, failover, context compaction
-#   test-coverage-kvm-workflows  runner definitions, redirects, host approval, repairs, reviews, subagents, telemetry
-#   test-coverage-kvm-drills     multi-host killed-runner recovery drills with R2 workspace checkpoints
-# test-coverage-merge grades all four reports alongside the datastore shards'.
+#   test-coverage-kernel          guest crates as root and Firecracker sandbox conformance
+#   test-coverage-kernel-toolbox  toolbox first-use, reproducible toolbox rebuild, and systemd startup
+#   test-coverage-kvm-stream      runner carrier outage recovery (H2/H3), schedules, failover, context compaction
+#   test-coverage-kvm-workflows   runner definitions, redirects, host approval, repairs, reviews, subagents, telemetry
+#   test-coverage-kvm-drills      multi-host killed-runner recovery drills with R2 workspace checkpoints
+# test-coverage-merge grades all five reports alongside the datastore shards'.
 # A recipe line that names `$(MAKE)` runs even under `make -n`, and the workflow
 # target check dry-runs every target a workflow names, so naming it here ran this
 # whole lane (the instrumented build, the guest tests, the report) from a lint.
@@ -103,7 +107,7 @@ define _run_kvm_coverage
 	@echo "✓ [rustd] $(3) measured: $(RUSTD_DIR)/lcov-$(2).info"
 endef
 
-test-coverage-kernel:  ## Measure guest crates, Firecracker sandbox conformance, and systemd startup into rustd/lcov-kernel-sandbox.info
+test-coverage-kernel:  ## Measure guest crates and Firecracker sandbox conformance into rustd/lcov-kernel-sandbox.info
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
 	@$(_RUSTD_NEED_NEXTEST)
 	@set -e; cd $(RUSTD_DIR); \
@@ -111,9 +115,21 @@ test-coverage-kernel:  ## Measure guest crates, Firecracker sandbox conformance,
 	  cargo llvm-cov clean --locked --workspace; \
 	  cd ..; \
 	  $(call _rust_lane,rustd-coverage-guest.log,[rustd] guest crates as root,env CARGO_TARGET_$(KERNEL_LANE_HOST)_RUNNER="$(or $(KERNEL_LANE_RUNNER),env)" cargo nextest run --profile unit --locked -p afg_agent -p afg_entry --all-features); \
-	  $(_SUB_MAKE) --no-print-directory test-kernel; \
+	  $(_SUB_MAKE) --no-print-directory _kernel-lane-run KERNEL_LANE_ARGS="--skip test_toolbox_build_is_reproducible"; \
 	  $(call _lcov_report,lcov-kernel-sandbox.info,lcov-kernel-sandbox.rev)
 	@echo "✓ [rustd] kernel sandbox conformance measured: $(RUSTD_DIR)/lcov-kernel-sandbox.info"
+
+test-coverage-kernel-toolbox:  ## Measure toolbox first-use, reproducible toolbox rebuild, and systemd startup into rustd/lcov-kernel-toolbox.info
+	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
+	@set -e; cd $(RUSTD_DIR); \
+	  coverage_env="$$(cargo llvm-cov show-env --sh)"; eval "$$coverage_env"; \
+	  cargo llvm-cov clean --locked --workspace; \
+	  cd ..; \
+	  $(KERNEL_LANE_RUNNER) bash playbooks/operations/acceptance/test_toolbox_first_use.sh; \
+	  $(_SUB_MAKE) --no-print-directory _kernel-lane-run KERNEL_LANE_ARGS="--exact test_toolbox_build_is_reproducible"; \
+	  $(_SUB_MAKE) --no-print-directory test-kernel-startup; \
+	  $(call _lcov_report,lcov-kernel-toolbox.info,lcov-kernel-toolbox.rev)
+	@echo "✓ [rustd] kernel toolbox and startup measured: $(RUSTD_DIR)/lcov-kernel-toolbox.info"
 
 test-coverage-kvm-stream:  ## Measure KVM runner stream recovery, schedule, failover, and context suites into rustd/lcov-kvm-runner-stream.info
 	$(call _run_kvm_coverage,test-integration-kvm-stream,kvm-runner-stream,KVM runner stream suites)

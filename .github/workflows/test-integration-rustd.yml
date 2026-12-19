@@ -58,7 +58,11 @@ jobs:
   shard:
     needs: plan
     name: coverage (${{ matrix.shard }})
-    runs-on: ubuntu-latest
+    # Match kernel-prepare and kernel on ubuntu-24.04 so the shared
+    # Swatinem/rust-cache entries (`rustd-coverage-e2e-u24` and
+    # `rustd-coverage-runner-u24`) share identical gcc/glibc/system headers and
+    # never invalidate C/system crates across the KVM matrix.
+    runs-on: ubuntu-24.04
     strategy:
       # Every shard reports even when one fails, so a red run says which.
       fail-fast: false
@@ -93,16 +97,16 @@ jobs:
       # ~900 MiB shard caches so the repository stays well under GitHub Actions'
       # 10 GiB cache cap (preventing eviction of toolbox, guest-set, and release
       # caches):
-      #   rustd-coverage-e2e     saved by `e2e` (superset of daemon + runner + e2e deps);
-      #                          restored read-only by `daemon*` and the KVM e2e jobs
-      #   rustd-coverage-runner  saved by `runner` (non-DB runner/foundation/harness/guffbolt deps);
-      #                          restored read-only by `foundation`, `harness`, `guffbolt`, `kernel-sandbox`
+      #   rustd-coverage-e2e-u24     saved by `e2e` on ubuntu-24.04 (superset of daemon + runner + e2e deps);
+      #                              restored read-only by `daemon*` and the KVM e2e jobs
+      #   rustd-coverage-runner-u24  saved by `runner` on ubuntu-24.04 (non-DB runner/foundation/harness/guffbolt deps);
+      #                              restored read-only by `foundation`, `harness`, `guffbolt`, `kernel-sandbox`, `kernel-toolbox`
       # Workspace artifacts cannot go stale: rust-cache prunes them before saving,
       # and `cargo llvm-cov clean --workspace` clears any left before building.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: ${{ (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e') && 'rustd-coverage-e2e' || 'rustd-coverage-runner' }}
+          shared-key: ${{ (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e') && 'rustd-coverage-e2e-u24' || 'rustd-coverage-runner-u24' }}
           save-if: ${{ matrix.shard == 'e2e' || matrix.shard == 'runner' }}
       # Restore only. warm-cache.yml saves this key from main, so pull requests read
       # a complete registry rather than writing their own.
@@ -213,10 +217,11 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The kernel lane, as root on hosted KVM runners, split into four parallel
+  # The kernel lane, as root on hosted KVM runners, split into five parallel
   # purpose-named jobs so each finishes in parallel instead of queuing on one
   # host egress lock (make/test-kernel.mk):
-  #   kernel-sandbox-conformance  guest crates as root, Firecracker conformance, systemd startup
+  #   kernel-sandbox-conformance  guest crates as root and Firecracker sandbox conformance
+  #   kernel-toolbox-and-startup  toolbox first-use, reproducible toolbox rebuild, and systemd startup
   #   kvm-runner-stream           carrier outage recovery (H2/H3), schedules, failover, context compaction
   #   kvm-runner-workflows        definitions, redirects, host approval, repairs, reviews, subagents, telemetry
   #   kvm-recovery-drills         multi-host killed-runner process recovery & R2 checkpoint drills
@@ -233,21 +238,31 @@ jobs:
           - label: kernel-sandbox-conformance
             report: kernel-sandbox
             target: test-coverage-kernel
+            cache: rustd-coverage-runner-u24
+            datastores: false
+            r2: false
+          - label: kernel-toolbox-and-startup
+            report: kernel-toolbox
+            target: test-coverage-kernel-toolbox
+            cache: rustd-coverage-runner-u24
             datastores: false
             r2: false
           - label: kvm-runner-stream
             report: kvm-runner-stream
             target: test-coverage-kvm-stream
+            cache: rustd-coverage-e2e-u24
             datastores: true
             r2: true
           - label: kvm-runner-workflows
             report: kvm-runner-workflows
             target: test-coverage-kvm-workflows
+            cache: rustd-coverage-e2e-u24
             datastores: true
             r2: false
           - label: kvm-recovery-drills
             report: kvm-recovery-drills
             target: test-coverage-kvm-drills
+            cache: rustd-coverage-e2e-u24
             datastores: true
             r2: true
     env:
@@ -262,13 +277,13 @@ jobs:
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Restore the matching shared coverage dependency cache read-only so the
-      # four KVM jobs reuse `rustd-coverage-e2e` / `rustd-coverage-runner`
-      # without adding ~3.6 GiB of duplicate caches toward the 10 GiB cap.
+      # Restore the matching ubuntu-24.04 coverage dependency cache read-only so
+      # the five KVM jobs reuse `rustd-coverage-e2e-u24` / `rustd-coverage-runner-u24`
+      # without adding duplicate caches toward the 10 GiB cap.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: ${{ matrix.part.report == 'kernel-sandbox' && 'rustd-coverage-runner' || 'rustd-coverage-e2e' }}
+          shared-key: ${{ matrix.part.cache }}
           save-if: false
       # Restore only. warm-cache.yml saves this key from main, shared with every
       # coverage shard so the registry is stored once in the 10 GiB cache budget.

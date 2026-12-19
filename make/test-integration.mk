@@ -118,9 +118,9 @@ RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon e2e guf
 # compile time per shard and keeps their coverage cache half the size.
 RUSTD_DB_SHARDS := daemon-api daemon-fleet daemon e2e
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
-# Plus the kernel lane's four purpose-named KVM reports: not shards, because
+# Plus the kernel lane's five purpose-named KVM reports: not shards, because
 # they need root and a real Linux kernel with `/dev/kvm`.
-RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel-sandbox kvm-runner-stream kvm-runner-workflows kvm-recovery-drills
+RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel-sandbox kernel-toolbox kvm-runner-stream kvm-runner-workflows kvm-recovery-drills
 
 # The coverage shards run under libtest, one process per test binary, as they
 # always did: nextest's process per test would write one profile per test (about
