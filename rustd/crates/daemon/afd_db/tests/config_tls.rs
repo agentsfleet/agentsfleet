@@ -14,6 +14,7 @@
 )]
 
 use af_core::env::MapEnv;
+use af_core::test_util::trace::{Capture, CapturedEvent};
 use afd_db::config::{DbRole, PoolConfig};
 
 const URL: &str = "postgres://agentsfleet:secret@localhost:5432/agentsfleetdb?sslmode=disable";
@@ -193,74 +194,12 @@ fn test_declared_spellings_are_the_ones_sqlx_honours() {
     }
 }
 
-/// Where a captured event's bytes go, or `None` when nothing is capturing.
-static SINK: std::sync::Mutex<Option<Vec<u8>>> = std::sync::Mutex::new(None);
-
-/// Serializes the capturing tests, since they share one sink.
-static CAPTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// The subscriber's writer: appends to [`SINK`] when one is armed, discards
-/// otherwise.
-struct SinkWriter;
-
-/// The sink, poisoned or not.
-///
-/// A test that panicked while holding it already failed; making the NEXT test
-/// fail for that reason would report one defect twice and hide the second.
-fn sink() -> std::sync::MutexGuard<'static, Option<Vec<u8>>> {
-    SINK.lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-}
-
-impl std::io::Write for SinkWriter {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        if let Some(captured) = sink().as_mut() {
-            captured.extend_from_slice(buf);
-        }
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-/// Runs `emit` and returns what it logged.
-///
-/// # Why the subscriber is global and installed once
-///
-/// A scoped `with_default` looks like the tidier choice and does not work here.
-/// `tracing` caches an `Interest` per CALLSITE, and every other test in this
-/// file resolves a `PoolConfig`, which reaches the same `tracing::info!` — so
-/// whichever of them runs first with no subscriber installed caches that
-/// callsite as never-interested, and a scoped subscriber installed afterwards
-/// reads an empty buffer. The test then asserts over an empty string and passes
-/// vacuously, which is RULE TCF's exact failure: it was found by the ONE
-/// assertion here that happens to be a `contains`, not by the suite going red.
-///
-/// One global subscriber at `TRACE` keeps the callsite permanently interested;
-/// the writer, not the filter, decides whether the bytes are kept.
-fn captured_events(emit: impl FnOnce()) -> String {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_ansi(false)
-            .with_writer(|| SinkWriter)
-            .finish();
-        tracing::subscriber::set_global_default(subscriber)
-            .expect("this binary installs no other global subscriber");
-    });
-
-    let _serialized = CAPTURE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-    *sink() = Some(Vec::new());
+/// Runs `emit` under the shared thread-scoped trace [`Capture`] and returns the
+/// single `db_ssl_mode_resolved` boot event it raised.
+fn capture_boot_event(emit: impl FnOnce()) -> CapturedEvent {
+    let capture = Capture::install();
     emit();
-    let captured = sink().take().unwrap_or_default();
-
-    String::from_utf8(captured).expect("tracing writes utf-8")
+    capture.only("db_ssl_mode_resolved")
 }
 
 /// The resolved mode reaches the operator's log, and the connection string
@@ -276,28 +215,18 @@ fn test_resolved_ssl_mode_is_logged_without_the_url() {
     const PASSWORD: &str = "hunter2correcthorse";
     let url = format!("postgres://operator:{PASSWORD}@db.example.internal:5432/agentsfleetdb");
 
-    let rendered = captured_events(|| {
+    let event = capture_boot_event(|| {
         let env = env_with(&[("DATABASE_URL_API", url.as_str())]);
         let config = PoolConfig::resolve(&env, DbRole::Api).expect("resolves");
         assert_eq!(config.ssl_mode(), "require");
     });
 
-    assert!(
-        rendered.contains("event=\"db_ssl_mode_resolved\""),
-        "the boot line must carry its event name: {rendered}"
-    );
-    for field in [
-        "knob=\"DATABASE_URL_API\"",
-        "role=\"api\"",
-        "ssl_mode=\"require\"",
-        "declared=false",
-    ] {
-        assert!(
-            rendered.contains(field),
-            "the boot line must carry {field}: {rendered}"
-        );
-    }
+    assert_eq!(event.field("knob"), Some("DATABASE_URL_API"));
+    assert_eq!(event.field("role"), Some("api"));
+    assert_eq!(event.field("ssl_mode"), Some("require"));
+    assert_eq!(event.field("declared"), Some("false"));
 
+    let rendered = format!("{:?}", event.fields);
     for secret in [PASSWORD, "operator", "db.example.internal", "agentsfleetdb"] {
         assert!(
             !rendered.contains(secret),
@@ -310,15 +239,13 @@ fn test_resolved_ssl_mode_is_logged_without_the_url() {
 /// in the log rather than only in the resolved value.
 #[test]
 fn test_the_boot_line_reports_whether_the_url_declared_the_mode() {
-    let rendered = captured_events(|| {
+    let event = capture_boot_event(|| {
         let env = env_with(&[("DATABASE_URL", URL)]);
         PoolConfig::resolve(&env, DbRole::Default).expect("resolves");
     });
 
-    assert!(
-        rendered.contains("ssl_mode=\"disable\"") && rendered.contains("declared=true"),
-        "a declared mode must read as declared: {rendered}"
-    );
+    assert_eq!(event.field("ssl_mode"), Some("disable"));
+    assert_eq!(event.field("declared"), Some("true"));
 }
 
 /// Every mode a connection URL can declare reaches the log under its own name.

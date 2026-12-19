@@ -1,7 +1,18 @@
 //! `GET /v1/auth/cli-config` TOML discovery, zero-DB proof, and preflight audience isolation.
+//!
+//! Isolated in its own test binary because the zero-query `pg_stat_statements`
+//! window shares the lane's NATS bus: a concurrent `daemon_suite` test booting
+//! a daemon broadcasts `announce_boot` wake rings that wake this daemon's
+//! `TimerDispatcher` during the observation window under `libtest` coverage.
+#![cfg(feature = "test-util")]
+#![expect(
+    clippy::expect_used,
+    reason = "integration proofs fail loudly on unmet preconditions"
+)]
 
 use std::time::Duration;
 
+use af_core::env::MapEnv;
 use af_core::error_code;
 use afd_db::test_util::statements::{Window, counted_database};
 use agentsfleetd::error::BootFailure;
@@ -11,7 +22,9 @@ use agentsfleetd::test_util::install_subscriber;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
-use super::{AUDIENCE, CLIENT_ID, direct_client, toml_env};
+const GOOD_KEK: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const AUDIENCE: &str = "https://api.oauth-fixture.test";
+const CLIENT_ID: &str = "pub_cli_client_fixture";
 
 /// Terminal idle-probe SQL fragments from all four DB-backed background workers
 /// (outbound delivery, timer dispatcher, checkpoint maintenance, memory ingest).
@@ -21,6 +34,26 @@ const BOOT_IDLE_PROBE_MARKERS: [&str; 4] = [
     "runner.checkpoint_purges",
     "GREATEST(next_attempt_at",
 ];
+
+fn direct_client() -> reqwest::Client {
+    afd_identity::direct(Duration::from_secs(10))
+        .build()
+        .expect("http client")
+}
+
+fn toml_env<'a>(toml_path: &'a str, api_url: &'a str, nats: &'a str) -> MapEnv {
+    let pairs: Vec<_> = [
+        ("AGENTSFLEET_CONFIG_FILE", toml_path),
+        ("DATABASE_URL_API", api_url),
+        ("NATS_URL", nats),
+        ("ENCRYPTION_MASTER_KEY", GOOD_KEK),
+        ("CLERK_SECRET_KEY", "fixture-clerk-secret"),
+    ]
+    .into_iter()
+    .chain(agentsfleetd::test_util::runner_stream::environment())
+    .collect();
+    MapEnv::from_pairs(pairs)
+}
 
 async fn wait_for_boot_idle_probes(boot_window: &Window) {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
