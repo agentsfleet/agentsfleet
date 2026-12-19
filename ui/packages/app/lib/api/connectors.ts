@@ -4,8 +4,8 @@ import { request } from "./client";
 // catalog (`getConnectorCatalog`) — the provider list, archetypes, and display
 // names all arrive from the backend; nothing here re-declares them. All connectors
 // are OAuth/app_install: connecting is a redirect round-trip via `startConnect`, no
-// token paste. (Static vendor keys — Datadog/Grafana/Fly — are workspace secrets
-// referenced as `${secrets.<name>.<field>}`, rather than through this list.)
+// token paste. (Static vendor keys — Datadog/Grafana/Fly — are workspace
+// `custom_secret` sign-ins bound to their host, rather than connectors.)
 // One workspace response includes every provider's connection status and label.
 // Reads return public metadata only.
 
@@ -60,6 +60,7 @@ export async function disconnectConnector(
 export const CONNECTOR_ARCHETYPE = {
   oauth2: "oauth2",
   appInstall: "app_install",
+  subscription: "subscription",
 } as const;
 
 export type ConnectorArchetype = (typeof CONNECTOR_ARCHETYPE)[keyof typeof CONNECTOR_ARCHETYPE];

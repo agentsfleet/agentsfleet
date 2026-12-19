@@ -102,12 +102,12 @@ impl McpServers {
                 let summary: String = err.detail().chars().take(MAX_PROBE_ERROR_LEN).collect();
                 if let Err(record_err) = self.persist_probe(record, None, now, Some(&summary)).await
                 {
-                    let error_code = record_err.code().as_str();
-                    tracing::warn!(
-                        event = "mcp_probe_record_failed",
-                        error_code,
-                        "failed to record MCP probe failure timestamp"
+                    let (event, error_code, message) = (
+                        &"mcp_probe_record_failed",
+                        record_err.code().as_str(),
+                        format_args!("failed to record MCP probe failure timestamp"),
                     );
+                    tracing::warn!(message, event, error_code);
                 }
                 Err(err)
             }
@@ -125,14 +125,18 @@ impl McpServers {
                     &record.endpoint_url,
                     record.auth_kind,
                 )?;
-                self.ensure_secret_exists(&record.workspace_id, &parsed_name)
+                let expected_kind = self
+                    .ensure_secret_exists(&record.workspace_id, &parsed_name, &record.endpoint_url)
                     .await?;
-                let bytes = self
+                let opened = self
                     .vault
-                    .load(&record.workspace_id, &parsed_name)
+                    .load_with_kind(&record.workspace_id, &parsed_name)
                     .await?
                     .ok_or_else(raise::mcp_secret_not_found)?;
-                let token = extract_secret_token(bytes.expose())
+                if opened.kind != expected_kind {
+                    return Err(raise::mcp_secret_not_found());
+                }
+                let token = extract_secret_token(opened.bytes.expose())
                     .ok_or_else(|| raise::mcp_probe_failed("Vault secret has no token field"))?;
                 Ok(Some(token))
             }

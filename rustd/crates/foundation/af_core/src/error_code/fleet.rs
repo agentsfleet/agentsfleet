@@ -262,6 +262,13 @@ pub const FLEET_TRIGGER_SECRET_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-AGT
 /// Upload storage is unconfigured or unreachable, so file attachments cannot be accepted (503).
 pub const UPLOAD_STORAGE_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-AGT-028");
 
+/// A fleet create targeted the deployment's system workspace (403).
+///
+/// The workspace named by `PLATFORM_ADMIN_WORKSPACE_ID` holds platform keys
+/// only and never runs fleets. `UZ-AGT-028` is reserved for another fleet
+/// refusal in the same family.
+pub const FLEET_SYSTEM_WORKSPACE: ErrorCode = ErrorCode::declare("UZ-AGT-029");
+
 /// A fleet asked to steer itself.
 ///
 /// A 409 with `current_state: "self"`: the sender is the target, so the work

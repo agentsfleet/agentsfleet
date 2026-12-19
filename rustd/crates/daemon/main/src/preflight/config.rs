@@ -116,7 +116,7 @@ impl BootConfig {
         self.sse_max_streams
     }
 
-    /// Optional `PostHog` ingestion host when the `posthog-analytics` admin vault bag is present.
+    /// Optional `PostHog` ingestion host when the `analytics-posthog` system vault bag is present.
     #[must_use]
     pub fn posthog_host(&self) -> Option<&str> {
         self.posthog_host.as_deref()

@@ -30,7 +30,7 @@ jiff.workspace = true
 # `Mint` and `Transport` are `dyn`: production holds the daemon's verb and
 # reqwest, tests hold fakes.
 async-trait.workspace = true
-# The placeholder grammar, `${secrets.NAME.FIELD}`.
+# Escaping redirect privacy patterns.
 regex.workspace = true
 regex-automata.workspace = true
 # The one client every egress tool sends through, and its resolver seam.

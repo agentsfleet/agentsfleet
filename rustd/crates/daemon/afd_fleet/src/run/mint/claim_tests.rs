@@ -37,8 +37,12 @@ fn every_on_demand_connector_is_a_provider_the_routing_table_knows() {
     // would refuse every legitimate GitHub mint with nothing saying why.
     for provider in Provider::ALL {
         let Some(connector) = SHIPPED.resolve(provider.id()) else {
-            // Slack handles mentions and hosted MCP grants are resolved by MCP egress.
-            assert!(*provider == Provider::Slack || provider.mcp_resource().is_some());
+            // Slack handles mentions, Pushover sends from the daemon, and hosted MCP grants are resolved by MCP egress.
+            assert!(
+                *provider == Provider::Slack
+                    || *provider == Provider::Pushover
+                    || provider.mcp_resource().is_some()
+            );
             continue;
         };
         assert_eq!(connector.name(), provider.id());

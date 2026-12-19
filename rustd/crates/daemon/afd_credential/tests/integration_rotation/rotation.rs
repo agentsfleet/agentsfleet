@@ -78,16 +78,16 @@ async fn refresh_rotation_persists_only_the_handle_that_was_redeemed() {
 async fn platform_credentials_load_independently_and_degrade_bad_rows() {
     let fixture = Fixture::create().await;
     fixture
-        .seed("github-app", br#"{"app_id":"42","private_key_pem":"pem"}"#)
+        .seed("app-github", br#"{"app_id":"42","private_key_pem":"pem"}"#)
         .await;
     fixture
         .seed(
-            "zoho-app",
+            "app-zoho",
             br#"{"client_id":"zoho-client","client_secret":"secret"}"#,
         )
         .await;
-    fixture.seed("jira-app", b"not-json").await;
-    fixture.seed("linear-app", b"{}").await;
+    fixture.seed("app-jira", b"not-json").await;
+    fixture.seed("app-linear", b"{}").await;
 
     let platform = Platform::load(&fixture.vault, &fixture.workspace).await;
 

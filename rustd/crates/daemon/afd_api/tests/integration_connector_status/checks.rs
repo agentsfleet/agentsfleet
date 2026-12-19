@@ -273,7 +273,10 @@ pub(super) async fn a_secret_that_is_not_a_connector_handle_is_not_a_connection(
     fixture: &Fixture,
 ) {
     fixture
-        .seal_handle(HELD, r#"{"note":"an ordinary workspace secret"}"#)
+        .seal_secret(
+            HELD.grant_key(),
+            r#"{"token":"an ordinary workspace secret"}"#,
+        )
         .await;
 
     let read = send(

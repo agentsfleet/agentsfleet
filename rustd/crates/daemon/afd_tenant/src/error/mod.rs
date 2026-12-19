@@ -218,3 +218,17 @@ pub(crate) use self::raise::{
     unknown_subject, workspace_name_exists, workspace_name_invalid, workspace_name_too_long,
     workspace_tenant_vanished,
 };
+
+#[cfg(test)]
+mod detail_tests {
+    use super::{library_page_unavailable, role_unknown};
+
+    #[test]
+    fn detail_covers_role_unknown_and_library_page_unavailable() {
+        assert_ne!(role_unknown("mystery").detail(), "");
+        assert_ne!(
+            library_page_unavailable(sqlx::Error::RowNotFound).detail(),
+            ""
+        );
+    }
+}

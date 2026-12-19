@@ -67,7 +67,7 @@ async fn grant(
         .create(
             workspace,
             &SecretName::parse(provider.grant_key())?,
-            &SecretBody::parse(&body)?,
+            &SecretBody::parse(&body, afd_vault::Kind::Connection)?,
             af_core::clock::now(),
         )
         .await?;

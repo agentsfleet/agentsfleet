@@ -12,7 +12,7 @@ use afd_db::{
 use afd_fleet::durable_task::storage::{
     CheckpointKeys, CheckpointStorageConfig, R2CheckpointStore,
 };
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use axum::Router;
 use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
@@ -266,7 +266,7 @@ async fn start_upload_bucket(
         .create(
             workspace_id,
             &SecretName::parse("route-test-r2").expect("name"),
-            &SecretBody::parse(&raw).expect("body"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("body"),
             af_core::clock::now(),
         )
         .await
@@ -317,7 +317,7 @@ async fn start_unreachable_upload_bucket(db: &Db, workspace_id: &Uuid7) -> Arc<R
         .create(
             workspace_id,
             &SecretName::parse("route-test-r2-down").expect("name"),
-            &SecretBody::parse(&raw).expect("body"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("body"),
             af_core::clock::now(),
         )
         .await

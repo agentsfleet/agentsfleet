@@ -10,23 +10,23 @@
 /// One request that did not leave, or left and failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refusal {
-    /// The URL does not parse.
+    /// The URL does not parse, or carries credentials in its userinfo.
     InvalidUrl,
-    /// A header's name or value is not one HTTP can carry.
+    /// A header's name or value is not one HTTP can carry, or sets `Host`.
     InvalidHeader,
     /// The URL is not HTTPS.
     HttpsRequired,
     /// The method is outside what this tool or this policy sends.
     MethodNotAllowed,
-    /// The host is not in the fleet's network allowlist.
+    /// The host is blocked by the fleet's restricted egress posture.
     HostNotAllowed,
     /// The host is, or resolves to, an address this runner never reaches.
     EgressDenied,
-    /// A placeholder, or a header, stands where none may.
-    PlacementNotAllowed,
-    /// A credential named by a placeholder may not be sent to this host.
+    /// The request set a header that this host's sign-in already sets.
+    SignInConflict,
+    /// A credential is not bound to this host.
     CredentialHostNotAllowed,
-    /// A placeholder names a secret this fleet does not have.
+    /// A required secret is missing or invalid for this fleet.
     SecretNotFound,
     /// The daemon would not mint the credential, or its token could not be
     /// masked.

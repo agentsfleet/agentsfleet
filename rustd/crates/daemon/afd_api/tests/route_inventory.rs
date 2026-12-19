@@ -35,6 +35,7 @@ const INVENTORY: &[&str] = &[
     "/v1/runners/me/stream",
     "/v1/runners/me/runs/{run_id}/searches",
     "/v1/runners/me/runs/{run_id}/extracts",
+    "/v1/runners/me/runs/{run_id}/notifications",
     // Public OAuth 2.0 discovery for `agentsfleet login`.
     "/v1/auth/cli-config",
     // The tenant plane.
@@ -330,7 +331,10 @@ fn tenant_and_workspace_templates() -> impl Iterator<Item = &'static str> {
                     | Route::Fleet(_)
                     | Route::Connector(_)
                     | Route::Runner(
-                        RunnerRoute::Stream | RunnerRoute::Searches | RunnerRoute::Extracts
+                        RunnerRoute::Stream
+                            | RunnerRoute::Searches
+                            | RunnerRoute::Extracts
+                            | RunnerRoute::Notifications
                     )
             )
         })

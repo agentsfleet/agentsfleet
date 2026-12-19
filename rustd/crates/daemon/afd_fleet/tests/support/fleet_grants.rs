@@ -12,7 +12,7 @@ use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use afd_api_wire::grant::{grant_type, status};
 use afd_db::test_util::{GrantSeed, InstallSeed};
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::Value;
 
 use crate::support::Fixtures;
@@ -99,16 +99,28 @@ impl Fixtures {
             .expect("the host provides entropy");
         let installation = u32::from_be_bytes(bytes).to_string();
         let handle = serde_json::json!({"integration": GITHUB, "installation_id": installation});
-        self.store_secret(workspace, GITHUB, &handle).await;
+        self.store_secret_kind(workspace, GITHUB, Kind::Connection, &handle)
+            .await;
         InstallSeed::new(PROVIDER_GITHUB, &installation, workspace)
             .insert(&mut *self.database.acquire().await.expect("a connection"))
             .await
             .expect("the installation maps to the workspace");
     }
 
-    /// Seals `body` under `name` in `workspace`'s vault, as the run plane
-    /// reads it.
+    /// Seals `body` as a `custom_secret` under `name` in `workspace`'s vault.
     pub(crate) async fn store_secret(&self, workspace: &Uuid7, name: &str, body: &Value) {
+        self.store_secret_kind(workspace, name, Kind::CustomSecret, body)
+            .await;
+    }
+
+    /// Seals `body` with an explicit [`Kind`] under `name` in `workspace`'s vault.
+    pub(crate) async fn store_secret_kind(
+        &self,
+        workspace: &Uuid7,
+        name: &str,
+        kind: Kind,
+        body: &Value,
+    ) {
         let raw = serde_json::value::RawValue::from_string(body.to_string()).expect("a JSON body");
         Vault::new(
             self.database.clone(),
@@ -118,7 +130,7 @@ impl Fixtures {
         .create(
             workspace,
             &SecretName::parse(name).expect("a vault name"),
-            &SecretBody::parse(&raw).expect("a secret object"),
+            &SecretBody::parse(&raw, kind).expect("a secret object"),
             self.enrolled_at(),
         )
         .await

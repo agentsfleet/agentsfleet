@@ -18,6 +18,7 @@
 
 use af_core::credential::FIELD_REFRESH_TOKEN;
 use af_core::json::non_empty_str;
+use af_crypto::secret::SecretString;
 use jiff::Timestamp;
 use serde_json::{Map, Value};
 
@@ -41,6 +42,8 @@ const HANDLE_SCOPES: &str = "scopes";
 const HANDLE_CONNECTED_AT: &str = "connected_at_ms";
 /// See [`HANDLE_BOT_TOKEN`].
 pub(crate) const HANDLE_LABEL: &str = "label";
+/// Subscription user key stored in a Pushover connection handle.
+pub const HANDLE_USER_KEY: &str = "user_key";
 
 /// Wire fields of a provider's exchange answer, one spelling each.
 const WIRE_OK: &str = "ok";
@@ -205,6 +208,23 @@ pub fn refresh_triple(
         handle,
         install: None,
     })
+}
+
+/// Pushover's subscription handle: the validated user key with no install row.
+#[must_use]
+pub fn pushover(user_key: &SecretString, connected_at: Timestamp) -> Grant {
+    let mut handle = Map::new();
+    handle.insert(HANDLE_INTEGRATION.into(), Provider::Pushover.id().into());
+    handle.insert(HANDLE_USER_KEY.into(), user_key.expose().into());
+    handle.insert(
+        HANDLE_CONNECTED_AT.into(),
+        connected_at.as_millisecond().into(),
+    );
+    Grant {
+        external_person_id: None,
+        handle,
+        install: None,
+    }
 }
 
 #[cfg(test)]

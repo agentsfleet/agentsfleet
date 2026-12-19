@@ -43,7 +43,7 @@ pub struct NetworkPolicy {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mintable<'a> {
-    /// The placeholder name the fleet references.
+    /// The credential name the egress guard tracks this mintable sign-in under.
     #[serde(borrow)]
     pub name: Cow<'a, str>,
     /// The integration the broker mints for. The workspace is server-derived.

@@ -12,7 +12,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_vault::Deleted;
+use afd_vault::{Deleted, Kind};
 
 use crate::support::{Lane, MINTED_AT, body, named};
 
@@ -32,9 +32,14 @@ const REPLACED: &str = r#"{"provider":"anthropic","api_key":"sk-rotated"}"#;
 async fn the_vault_never_reads_another_workspaces_key() {
     let lane = Lane::create().await;
     let neighbour = lane.another_workspace().await;
-    lane.store(SHARED_NAME, MINE).await;
+    lane.store(SHARED_NAME, Kind::ProviderKey, MINE).await;
     lane.vault
-        .create(&neighbour, &named(SHARED_NAME), &body(THEIRS), MINTED_AT)
+        .create(
+            &neighbour,
+            &named(SHARED_NAME),
+            &body(Kind::ProviderKey, THEIRS),
+            MINTED_AT,
+        )
         .await
         .expect("the neighbour's copy of the name stores");
 
@@ -75,7 +80,11 @@ async fn the_vault_never_reads_another_workspaces_key() {
     );
 
     lane.vault
-        .replace(&lane.workspace, &named(SHARED_NAME), &body(REPLACED))
+        .replace(
+            &lane.workspace,
+            &named(SHARED_NAME),
+            &body(Kind::ProviderKey, REPLACED),
+        )
         .await
         .expect("the held name replaces");
     assert_eq!(

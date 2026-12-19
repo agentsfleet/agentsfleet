@@ -24,7 +24,7 @@
 )]
 
 use af_core::error_code;
-use afd_vault::{Deleted, SecretBody};
+use afd_vault::{Deleted, Kind, SecretBody};
 use serde_json::value::RawValue;
 
 use crate::support::{Lane, MINTED_AT, body, named};
@@ -46,7 +46,7 @@ async fn a_body_that_is_not_a_non_empty_object_never_becomes_a_row() {
 
     for refused in ["{}", r#""a string""#, "[]", "42", "null"] {
         let raw = RawValue::from_string(refused.to_owned()).expect("valid JSON");
-        let error = SecretBody::parse(&raw).expect_err("not a storable body");
+        let error = SecretBody::parse(&raw, Kind::PlatformKey).expect_err("not a storable body");
         assert_eq!(error.code(), error_code::VAULT_DATA_INVALID, "{refused}");
     }
     assert_eq!(lane.secret_count(&lane.workspace).await, 0);
@@ -60,14 +60,15 @@ async fn a_create_on_a_taken_name_refuses_and_leaves_the_held_body_alone() {
     // refusal — it is that the credential the operator already had is still the
     // one stored. An upsert here would have buried it and answered 201.
     let lane = Lane::create().await;
-    lane.store("anthropic-prod", PROVIDER_KEY).await;
+    lane.store("anthropic-prod", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
 
     let refused = lane
         .vault
         .create(
             &lane.workspace,
             &named("anthropic-prod"),
-            &body(REPLACEMENT),
+            &body(Kind::ProviderKey, REPLACEMENT),
             MINTED_AT,
         )
         .await
@@ -90,7 +91,10 @@ async fn two_creates_racing_one_name_resolve_to_one_winner() {
     // Bound rather than passed inline: both futures borrow their name and body
     // for as long as the join runs, so a temporary would be freed first.
     let name = named("contended");
-    let (mine, theirs) = (body(PROVIDER_KEY), body(REPLACEMENT));
+    let (mine, theirs) = (
+        body(Kind::ProviderKey, PROVIDER_KEY),
+        body(Kind::ProviderKey, REPLACEMENT),
+    );
     let (left, right) = tokio::join!(
         lane.vault.create(&lane.workspace, &name, &mine, MINTED_AT),
         lane.vault
@@ -117,7 +121,11 @@ async fn a_replace_creates_nothing_when_the_name_is_not_held() {
 
     let refused = lane
         .vault
-        .replace(&lane.workspace, &named("never-stored"), &body(PROVIDER_KEY))
+        .replace(
+            &lane.workspace,
+            &named("never-stored"),
+            &body(Kind::ProviderKey, PROVIDER_KEY),
+        )
         .await
         .expect_err("claiming a name is create's job");
 
@@ -133,7 +141,8 @@ async fn a_delete_is_refused_while_the_model_registry_still_names_the_secret() {
     // is gone survives every later read and fails at the point of use, when a
     // fleet tries to run and cannot resolve a key.
     let lane = Lane::create().await;
-    lane.store("anthropic-prod", PROVIDER_KEY).await;
+    lane.store("anthropic-prod", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
     lane.seed_model_entry(MODEL_ID, "anthropic-prod").await;
     lane.seed_model_entry("claude-sonnet-5", "anthropic-prod")
         .await;
@@ -186,7 +195,8 @@ async fn references_are_counted_against_the_workspaces_owner_not_the_caller() {
     // and no caller identity is passed at all: there is no parameter through
     // which the wrong tenant could arrive.
     let lane = Lane::create().await;
-    lane.store("shared-key", PROVIDER_KEY).await;
+    lane.store("shared-key", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
     lane.seed_model_entry(MODEL_ID, "shared-key").await;
 
     let refused = lane
@@ -207,7 +217,8 @@ async fn two_deletes_racing_one_secret_both_answer_success() {
     // absence — which is what its caller wanted. Neither is an error, and the
     // route answers 204 for both.
     let lane = Lane::create().await;
-    lane.store("contended", PROVIDER_KEY).await;
+    lane.store("contended", Kind::ProviderKey, PROVIDER_KEY)
+        .await;
 
     let directory = lane.keyless_directory();
     let name = named("contended");

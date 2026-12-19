@@ -13,8 +13,9 @@
     reason = "integration proofs fail loudly on unmet preconditions"
 )]
 
-mod config;
 mod mock_clerk;
+mod sign_in;
+mod sign_in_revoke;
 mod vault;
 
 use af_core::env::MapEnv;
@@ -31,6 +32,7 @@ pub(crate) const GOOD_KEK: &str =
 pub(crate) const AUDIENCE: &str = "https://api.oauth-fixture.test";
 pub(crate) const CLIENT_ID: &str = "pub_cli_client_fixture";
 pub(crate) const LIVE_SUBJECT: &str = "user_live_oauth_scopes";
+pub(crate) const SIGN_IN_SUBJECT: &str = "user_live_sign_in_secrets";
 pub(crate) const DELETED_SUBJECT: &str = "user_deleted_in_clerk";
 pub(crate) const UNPROVISIONED_SUBJECT: &str = "user_not_in_agentsfleet_db";
 
@@ -38,20 +40,6 @@ pub(crate) fn direct_client() -> reqwest::Client {
     afd_identity::direct(std::time::Duration::from_secs(10))
         .build()
         .expect("http client")
-}
-
-pub(crate) fn toml_env<'a>(toml_path: &'a str, api_url: &'a str, nats: &'a str) -> MapEnv {
-    let pairs: Vec<_> = [
-        ("AGENTSFLEET_CONFIG_FILE", toml_path),
-        ("DATABASE_URL_API", api_url),
-        ("NATS_URL", nats),
-        ("ENCRYPTION_MASTER_KEY", GOOD_KEK),
-        ("CLERK_SECRET_KEY", "fixture-clerk-secret"),
-    ]
-    .into_iter()
-    .chain(agentsfleetd::test_util::runner_stream::environment())
-    .collect();
-    MapEnv::from_pairs(pairs)
 }
 
 async fn get_me(client: &reqwest::Client, base: &str, token: &str) -> reqwest::Response {

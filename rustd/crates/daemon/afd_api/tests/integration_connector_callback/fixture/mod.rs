@@ -7,7 +7,7 @@
 //!
 //! # The signing secret is the approval one, and that is not a copy
 //!
-//! `connector::state_secret` reads `APPROVAL_IDENTITY` — one deployment secret
+//! `connector::state_secret` reads `afd_vault::platform::APPROVAL_SIGNING` — one deployment secret
 //! serves both the approval callbacks and the connect states. A fixture sealing
 //! two would be inventing a split the daemon does not have.
 
@@ -18,13 +18,13 @@ use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TestDatabase, mint_id};
 use afd_tenant::workspace::access::Grant;
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use super::fake_provider::FakeProvider;
 use super::harness;
 
 /// The vault key this deployment's connect-state signing secret is held under.
-const STATE_KEY: &str = afd_http::services::APPROVAL_IDENTITY;
+const STATE_KEY: &str = afd_vault::platform::APPROVAL_SIGNING;
 
 /// The field a stored webhook credential carries its secret in.
 const SECRET_FIELD: &str = "webhook_secret";

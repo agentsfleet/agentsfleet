@@ -223,18 +223,54 @@ mod tests {
         ] {
             let mut headers = request();
             headers.push(extra);
-            assert!(RequestHead::try_from(headers.as_slice()).is_err());
+            assert!(RequestHead::try_from(headers.as_slice()).err().is_some());
         }
         let mut headers = vec![Header::new(b"content-type", b"application/json")];
         headers.extend(request());
-        assert!(RequestHead::try_from(headers.as_slice()).is_err());
+        assert!(RequestHead::try_from(headers.as_slice()).err().is_some());
     }
 
     #[test]
     fn missing_request_fields_and_invalid_response_status_are_refused() {
-        assert!(RequestHead::try_from([].as_slice()).is_err());
-        assert!(ResponseHead::try_from([Header::new(b":status", b"invalid")].as_slice()).is_err());
-        assert!(ResponseHead::try_from(request().as_slice()).is_err());
+        assert!(RequestHead::try_from([].as_slice()).err().is_some());
+        assert!(
+            ResponseHead::try_from([Header::new(b":status", b"invalid")].as_slice())
+                .err()
+                .is_some()
+        );
+        assert!(ResponseHead::try_from(request().as_slice()).err().is_some());
+        assert!(
+            RequestHead::try_from(
+                [
+                    Header::new(b":method", b"GET"),
+                    Header::new(b":scheme", b"http"),
+                    Header::new(b":authority", b"example.com"),
+                    Header::new(b":path", b"/"),
+                ]
+                .as_slice()
+            )
+            .err()
+            .is_some()
+        );
+        assert!(
+            RequestHead::try_from(
+                [
+                    Header::new(b":method", b"GET"),
+                    Header::new(b":scheme", b"https"),
+                    Header::new(b":authority", b"example.com"),
+                    Header::new(b":path", b"bad path"),
+                ]
+                .as_slice()
+            )
+            .err()
+            .is_some()
+        );
+        assert!(
+            http::Request::builder()
+                .uri("http://example.com/")
+                .body(())
+                .is_ok_and(|req| Encoded::try_from(req.into_parts().0).is_err())
+        );
     }
 
     #[test]

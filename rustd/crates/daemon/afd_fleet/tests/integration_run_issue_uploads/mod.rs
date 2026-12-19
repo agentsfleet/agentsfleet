@@ -17,7 +17,7 @@ use afd_fleet::durable_task::storage::{
     CheckpointKeys, CheckpointStorageConfig, R2CheckpointStore,
 };
 use afd_fleet::run::RunService;
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::{Value, json, value::RawValue};
 
 use crate::seed::{self, MODEL, PROVIDER};
@@ -52,13 +52,15 @@ async fn seed_upload_store(
     kek: Arc<Kek>,
 ) -> R2CheckpointStore {
     let vault = Vault::new(fixtures.database.clone(), kek, Entropy::new());
-    for (name, body) in [
+    for (name, kind, body) in [
         (
-            PROVIDER,
+            format!("model-{PROVIDER}"),
+            Kind::ProviderKey,
             format!(r#"{{"provider":"{PROVIDER}","api_key":"sk-fixture-not-a-credential"}}"#),
         ),
         (
-            "run-issue-r2",
+            "run-issue-r2".to_owned(),
+            Kind::PlatformKey,
             r#"{"access_key_id":"k","secret_access_key":"s"}"#.to_owned(),
         ),
     ] {
@@ -66,8 +68,8 @@ async fn seed_upload_store(
         vault
             .create(
                 workspace,
-                &SecretName::parse(name).expect("n"),
-                &SecretBody::parse(&raw).expect("b"),
+                &SecretName::parse(&name).expect("n"),
+                &SecretBody::parse(&raw, kind).expect("b"),
                 fixtures.enrolled_at(),
             )
             .await

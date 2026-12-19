@@ -17,6 +17,23 @@ use crate::policy::catalog;
 use crate::policy::context::{self, Overlay};
 use crate::policy::shape::{Network, network, wire_binding};
 
+/// Whether the two prerequisites for offering the `notify` tool hold.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct NotifyReadiness {
+    /// Whether the workspace holds a valid `pushover` connection.
+    pub pushover_connected: bool,
+    /// Whether the deployment has configured `app-pushover` in the system workspace.
+    pub notify_configured: bool,
+}
+
+impl NotifyReadiness {
+    /// Both halves must hold before the run is offered `notify`.
+    #[must_use]
+    pub const fn available(self) -> bool {
+        self.pushover_connected && self.notify_configured
+    }
+}
+
 /// What one run's policy is assembled from.
 #[derive(Debug, Clone, Copy)]
 pub struct Inputs<'a> {
@@ -39,6 +56,8 @@ pub struct Inputs<'a> {
     pub durable_task: bool,
     /// Enabled remote HTTPS MCP servers configured on the fleet's workspace.
     pub mcp_servers: &'a [McpServerPolicy<'a>],
+    /// Whether `notify` can be offered on this run.
+    pub notify: NotifyReadiness,
 }
 
 /// The policy this run runs under.
@@ -48,21 +67,7 @@ pub struct Inputs<'a> {
 pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
     let binding = inputs.approved.repository_binding()?;
     let statics = approved_statics(inputs.approved, inputs.declared, inputs.mcp_servers);
-    let mintable: Vec<Mintable<'_>> = inputs
-        .declared
-        .mintable()
-        .iter()
-        .filter(|minted| inputs.approved.holds(&minted.name, grant_type::INTEGRATION))
-        .map(|granted| Mintable {
-            name: granted.name.as_ref().into(),
-            integration: granted.integration.as_ref().into(),
-            allowed_hosts: granted
-                .allowed_hosts
-                .iter()
-                .map(|host| host.as_ref().into())
-                .collect(),
-        })
-        .collect();
+    let mintable = approved_mintables(inputs.approved, inputs.declared);
     let repair_branch = (!inputs.durable_task)
         .then_some(inputs.repair_branch)
         .flatten();
@@ -71,9 +76,10 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
         inference: inputs.provider.inference.clone(),
         model_context_tokens: inputs.provider.context_cap_tokens,
         network_policy: network(inputs.network),
-        tools: catalog::offered_with_mcp(
+        tools: catalog::offered_for(
             inputs.judged && !inputs.durable_task,
             !inputs.mcp_servers.is_empty(),
+            inputs.notify.available(),
         ),
         // The tool bridge needs null when no static credential was approved.
         secrets_map: Some(statics)
@@ -94,6 +100,23 @@ pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
             windows: inputs.windows,
         }),
     })
+}
+
+fn approved_mintables<'a>(approved: &Approved, declared: &'a Declared) -> Vec<Mintable<'a>> {
+    declared
+        .mintable()
+        .iter()
+        .filter(|minted| approved.holds(&minted.name, grant_type::INTEGRATION))
+        .map(|granted| Mintable {
+            name: granted.name.as_ref().into(),
+            integration: granted.integration.as_ref().into(),
+            allowed_hosts: granted
+                .allowed_hosts
+                .iter()
+                .map(|host| host.as_ref().into())
+                .collect(),
+        })
+        .collect()
 }
 
 /// The stored values of credentials approved as secrets or referenced by an enabled MCP server.

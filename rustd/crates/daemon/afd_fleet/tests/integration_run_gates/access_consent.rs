@@ -318,6 +318,7 @@ pub(super) async fn raise_card(
                 name: GITHUB,
                 kind: GrantKind::Integration,
                 scope: Some(scope),
+                hosts: &[],
                 turn: &live.ready.turn_id,
                 call: None,
                 connection_consent: true,

@@ -272,3 +272,20 @@ async fn the_subscriber_slot_takes_the_export_bridges() {
         "the reload slot accepts the span and record bridges"
     );
 }
+
+#[tokio::test]
+async fn a_flush_that_outruns_its_budget_warns_and_returns() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind silent listener");
+    let addr = listener.local_addr().expect("silent listener addr");
+    let exports = installed(&configured(&format!("http://{addr}")));
+    emit_every_signal(&exports);
+
+    let capture = af_core::test_util::trace::Capture::install();
+    agentsfleetd::telemetry::flush_within(exports, Duration::from_millis(5)).await;
+    drop(listener);
+
+    let event = capture.only("telemetry_flush_timed_out");
+    assert_eq!(event.field("budget_ms"), Some("5"));
+}

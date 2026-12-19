@@ -1,6 +1,6 @@
 //! Real root execution receives decision authority only through the fenced HTTP client.
 mod fixture;
-mod model;
+use crate::run_loop::tests::recovery::model;
 mod server;
 
 use super::{CALL, FENCING, FencedVerbs, Host, RUN_ID};

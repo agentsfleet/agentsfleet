@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 use crate::error::Result;
 use crate::json;
-use crate::statics::StaticSecrets;
+use crate::statics::{SecretValue, StaticSecrets};
 
 /// The name the provider key is masked under.
 const API_KEY_NAME: &str = "llm.api_key";
@@ -73,9 +73,12 @@ impl Scrub {
     /// The matcher could not be built over the secret values. The run fails
     /// rather than go on with nothing masked.
     pub fn new(policy: &ExecutionPolicy<'_>) -> Result<Self> {
-        let api_key = (API_KEY_NAME.to_owned(), policy.api_key.as_ref());
+        let api_key = (
+            API_KEY_NAME.to_owned(),
+            SecretValue::Borrowed(policy.api_key.as_ref()),
+        );
         let statics = StaticSecrets::new(policy.secrets_map.as_ref()).values();
-        Self::of(std::iter::once(api_key).chain(statics))
+        Self::of_values(std::iter::once(api_key).chain(statics))
     }
 
     /// A scrub masking each `(name, value)`; an empty value masks nothing.
@@ -83,14 +86,23 @@ impl Scrub {
     /// # Errors
     /// The matcher could not be built over the values.
     pub fn of<'v>(named: impl IntoIterator<Item = (String, &'v str)>) -> Result<Self> {
+        Self::of_values(named)
+    }
+
+    /// A scrub masking each `(name, value)` where values implement `AsRef<str>`
+    /// (such as [`crate::statics::SecretValue`]).
+    ///
+    /// # Errors
+    /// The matcher could not be built over the values.
+    pub fn of_values<V: AsRef<str>>(named: impl IntoIterator<Item = (String, V)>) -> Result<Self> {
         let (mut replacements, secrets): (Vec<String>, Vec<Zeroizing<String>>) = named
             .into_iter()
-            .filter(|(_, value)| !value.is_empty())
+            .filter(|(_, value)| !value.as_ref().is_empty())
             .map(|(name, value)| {
                 let safe_name = name.replace(NUL, NUL_STAND_IN);
                 (
                     format!("«secret:{safe_name}»"),
-                    Zeroizing::new(value.to_owned()),
+                    Zeroizing::new(value.as_ref().to_owned()),
                 )
             })
             .unzip();

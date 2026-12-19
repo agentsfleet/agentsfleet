@@ -23,8 +23,8 @@ use guffbolt::tools::mcp::{
     ListMcpResourceTemplates, ListMcpResources, ReadMcpResource, Server, tool_name,
 };
 use guffbolt::tools::outbound::{
-    Admitted, Allowlist, LocalOutbound, Outbound, OutboundFuture, Placement, Redirects, Refused,
-    Request, Response,
+    Admitted, Allowlist, LocalOutbound, Outbound, OutboundFuture, Redirects, Refused, Request,
+    Response, SignInChoice,
 };
 use guffbolt::tools::{Context, ContextTool, ToolsConfig, Typed, code};
 use guffbolt::{CallRef, ToolOutput, Tools};
@@ -112,18 +112,6 @@ impl Outbound for Canned {
     fn mask(&self, text: String) -> Pin<Box<dyn Future<Output = String> + Send + '_>> {
         self.masked.fetch_add(1, Ordering::SeqCst);
         Box::pin(std::future::ready(text.replace(PLACED, "[masked]")))
-    }
-
-    fn secret<'a>(
-        &'a self,
-        _tool: &'a str,
-        name: &'a str,
-        _field: &'a str,
-    ) -> OutboundFuture<'a, String> {
-        Box::pin(std::future::ready(Err(Refused::new(
-            code::SECRET_NOT_FOUND,
-            format!("no secret {name}"),
-        ))))
     }
 
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {

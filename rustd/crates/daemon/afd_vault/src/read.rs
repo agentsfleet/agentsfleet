@@ -1,61 +1,42 @@
-//! The list, served from the projection columns and from nothing else.
+//! The list and keyless host lookups, served from projection columns alone.
 //!
-//! One statement, one round trip, no key unwrap and no AES-GCM open — the cost
-//! of a page no longer tracks the number of credentials stored, and no
-//! plaintext enters the process for a request that displays none.
-//!
-//! The four `meta_*` columns exist precisely so a read does not have to decrypt
-//! every row to project its body, and spec Invariant 3 says this one does not.
-//! [`Directory`] holds no key, so it could not decrypt even if the statement
-//! gave it something to decrypt.
-//!
-//! # A row this build cannot describe still lists
-//!
-//! A row written by a newer daemon may carry a `meta_kind` this build has no
-//! variant for. It lists as an opaque `custom_secret`, because a page of twenty
-//! credentials must not fail over one it cannot label, and it is not healed by
-//! decrypting here: that would put an envelope open back on this path.
+//! One statement, one round trip, no key unwrap and no AES-GCM open.
+//! [`Directory`] holds no key, so it cannot decrypt even if a statement returned
+//! ciphertext.
 
 use af_core::id::Uuid7;
+use af_secrets::Shape;
 
 use crate::classified::Classified;
 use crate::error::{Result, query};
 use crate::projection::Kind;
 use crate::{Directory, sql};
 
-/// The context a failed list reports under.
 const CONTEXT_LIST: &str = "list workspace secrets";
+const CONTEXT_HOST_HOLDER: &str = "look up secret holding a host";
 
 /// One credential as the list shows it — every field non-secret by construction.
-///
-/// There is no `data` field and no `has_key`. The stored body is never returned
-/// on any route, and key presence is the tenant Models page's question, asked
-/// through its own statement.
-///
-/// `model` is absent for a reason worth reading once: `vault.secrets` has no
-/// column for it, so the only way to answer it here would be to decrypt every
-/// row. It is optional in `SecretSummary` and in the dashboard's `Secret`
-/// union, and no client reads it — see [`crate::projection`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretSummary {
-    /// The name the secret is stored and interpolated under.
+    /// The name the secret is stored under.
     pub name: String,
     /// When it was first stored.
     pub created_at: jiff::Timestamp,
-    /// What it is, as the server classified it at write time.
-    ///
-    /// A sum type, not a kind beside two options: the dashboard narrows on a
-    /// tagged union where a `custom_secret` has no provider field, and this is
-    /// that union — a degraded row sheds its descriptors by construction. See
-    /// [`Classified`]'s module note.
+    /// What it is, as the writer stated and the server projected.
     pub classified: Classified,
 }
 
 impl SecretSummary {
-    /// The kind this row answers on the wire.
+    /// The known kind of this row, or `None` if unplaceable.
     #[must_use]
-    pub const fn kind(&self) -> Kind {
+    pub const fn kind(&self) -> Option<Kind> {
         self.classified.kind()
+    }
+
+    /// The wire `kind` string for the list API.
+    #[must_use]
+    pub const fn wire_kind(&self) -> &'static str {
+        self.classified.wire_kind()
     }
 
     /// The provider label, for the kinds that carry one.
@@ -64,25 +45,40 @@ impl SecretSummary {
         self.classified.provider()
     }
 
-    /// The custom endpoint, where one may be displayed.
+    /// The custom endpoint URL, where one may be displayed.
     #[must_use]
     pub fn base_url(&self) -> Option<&str> {
         self.classified.base_url()
     }
+
+    /// The canonical host this `custom_secret` signs in to, if any.
+    #[must_use]
+    pub fn host(&self) -> Option<&str> {
+        self.classified.host()
+    }
+
+    /// The sign-in shape of this `custom_secret`, if known.
+    #[must_use]
+    pub const fn shape(&self) -> Option<Shape> {
+        self.classified.shape()
+    }
+
+    /// The wire spelling of [`Self::shape`], if known.
+    #[must_use]
+    pub const fn shape_str(&self) -> Option<&'static str> {
+        match self.classified.shape() {
+            Some(shape) => Some(shape.as_str()),
+            None => None,
+        }
+    }
 }
 
 impl Directory {
-    /// Every secret `workspace` holds, by name, oldest name first.
-    ///
-    /// Unpaginated, matching `SELECT_SECRETS_FOR_WORKSPACE` and the documented
-    /// shape: the route takes no page parameters, and a workspace holds tens of
-    /// credentials rather than thousands. Adding a cursor here would be adding
-    /// an endpoint parameter in a milestone whose rule is parity.
+    /// Every secret `workspace` holds, by name, ordered ascending.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer and a row whose columns are
-    /// not the types this build reads. A row this build cannot LABEL is not an
-    /// error — see the module note.
+    /// Reports a datastore failure or decode mismatch. Unrecognized kinds do
+    /// not fail the list: they classify as [`Classified::Unplaceable`].
     pub async fn list(&self, workspace: &Uuid7) -> Result<Vec<SecretSummary>> {
         let mut connection = self.database.acquire().await?;
         let rows = sqlx::query_as::<_, ProjectionRow>(sql::SELECT_SECRET_PROJECTIONS)
@@ -93,27 +89,82 @@ impl Directory {
 
         Ok(rows.into_iter().map(SecretSummary::from).collect())
     }
+
+    /// Finds the name of the `custom_secret` currently holding canonical `host`
+    /// in `workspace`, without decrypting anything.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn find_host_holder(&self, workspace: &Uuid7, host: &str) -> Result<Option<String>> {
+        let mut connection = self.database.acquire().await?;
+        let row: Option<KeyNameRow> = sqlx::query_as(sql::SELECT_HOST_HOLDER)
+            .bind(workspace)
+            .bind(host)
+            .fetch_optional(connection.as_mut())
+            .await
+            .map_err(query(CONTEXT_HOST_HOLDER))?;
+        Ok(row.map(|row| row.key_name))
+    }
+
+    /// Finds any `(secret_name, host)` pairs in `workspace` holding any of the
+    /// canonical `hosts`, without decrypting anything.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn find_host_holders(
+        &self,
+        workspace: &Uuid7,
+        hosts: &[&str],
+    ) -> Result<Vec<(String, String)>> {
+        if hosts.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut connection = self.database.acquire().await?;
+        let rows: Vec<HostHolderRow> = sqlx::query_as(sql::SELECT_HOST_HOLDERS)
+            .bind(workspace)
+            .bind(hosts)
+            .fetch_all(connection.as_mut())
+            .await
+            .map_err(query(CONTEXT_HOST_HOLDER))?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.key_name, row.meta_host))
+            .collect())
+    }
 }
 
-/// One projection row, read by column name: a renamed or dropped column fails
-/// the decode, and `test_every_sql_file_prepares` catches it before merge.
+#[derive(Debug, sqlx::FromRow)]
+struct KeyNameRow {
+    key_name: String,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct HostHolderRow {
+    key_name: String,
+    meta_host: String,
+}
+
 #[derive(Debug, sqlx::FromRow)]
 struct ProjectionRow {
     key_name: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     created_at: jiff::Timestamp,
-    meta_kind: Option<String>,
+    meta_kind: String,
     meta_provider: Option<String>,
     meta_base_url: Option<String>,
+    meta_host: Option<String>,
+    meta_shape: Option<String>,
 }
 
 impl From<ProjectionRow> for SecretSummary {
     fn from(row: ProjectionRow) -> Self {
         let classified = Classified::classify(
-            row.meta_kind.as_deref(),
+            Some(row.meta_kind.as_str()),
             &row.key_name,
             row.meta_provider,
             row.meta_base_url,
+            row.meta_host,
+            row.meta_shape.as_deref(),
         );
         Self {
             name: row.key_name,

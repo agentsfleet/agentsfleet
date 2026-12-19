@@ -314,7 +314,7 @@ if (process.env.LOCAL_ACCEPTANCE_STATE || process.env.BLAZEINFER_API_KEY) {
       workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
       const client = clientFor(PRIME_PERSON);
       secretName = `blazeinfer-files-${uniqueTag()}`;
-      await client.post(`/v1/workspaces/${workspaceId}/secrets`, {name: secretName, data: {provider: "blazeinfer", api_key: apiKey}});
+      await client.post(`/v1/workspaces/${workspaceId}/secrets`, {name: secretName, kind: "provider_key", data: {provider: "blazeinfer", api_key: apiKey}});
       modelRef = z.object({id: z.uuid()}).parse(await client.post<unknown>("/v1/tenants/me/models", {
         workspace_id: workspaceId, model_id: BLAZE_MODEL_ID, secret_ref: secretName,
       })).id;

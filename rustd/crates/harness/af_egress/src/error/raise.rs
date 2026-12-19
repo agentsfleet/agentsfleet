@@ -14,6 +14,11 @@ pub(crate) fn invalid_url(reason: url::ParseError) -> Error {
     Error::from(ErrorKind::InvalidUrl { reason })
 }
 
+/// The URL carries credentials in its userinfo.
+pub(crate) fn userinfo_not_allowed() -> Error {
+    Error::from(ErrorKind::UserinfoNotAllowed)
+}
+
 /// Header `name` cannot be sent.
 pub(crate) fn invalid_header(name: &str) -> Error {
     Error::from(ErrorKind::InvalidHeader {
@@ -47,19 +52,19 @@ pub(crate) fn egress_denied(host: &str) -> Error {
     })
 }
 
-/// `what` stood where no placeholder or header may.
-pub(crate) fn placement_not_allowed(what: &str) -> Error {
-    Error::from(ErrorKind::PlacementNotAllowed {
-        what: what.to_owned(),
+/// Request set `header` on `host`, colliding with sign-in `sign_in`.
+pub(crate) fn sign_in_conflict(header: &str, host: &str, sign_in: &str) -> Error {
+    Error::from(ErrorKind::SignInConflict {
+        header: header.to_owned(),
+        host: host.to_owned(),
+        sign_in: sign_in.to_owned(),
     })
 }
 
 /// Credential `name` is not sent to `host`.
+#[cfg(any(test, feature = "test-util"))]
 pub(crate) fn credential_host_not_allowed(name: &str, host: &str) -> Error {
-    Error::from(ErrorKind::CredentialHostNotAllowed {
-        name: name.to_owned(),
-        host: host.to_owned(),
-    })
+    Error::credential_host_not_allowed(name, host)
 }
 
 /// A minted token the masker would not take, for `source`.
@@ -100,12 +105,16 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
     vec![
         ("client", Error::from(unbuilt)),
         ("invalid url", invalid_url(url::ParseError::EmptyHost)),
+        ("userinfo not allowed", userinfo_not_allowed()),
         ("invalid header", invalid_header("x")),
         ("https required", https_required()),
         ("method not allowed", method_not_allowed("TRACE")),
         ("host not allowed", host_not_allowed("h.example")),
         ("egress denied", egress_denied("10.0.0.1")),
-        ("placement not allowed", placement_not_allowed("w")),
+        (
+            "sign in conflict",
+            sign_in_conflict("Authorization", "h.example", "grafana"),
+        ),
         (
             "credential host not allowed",
             credential_host_not_allowed("n", "h.example"),

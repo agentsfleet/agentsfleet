@@ -1,16 +1,17 @@
-//! Unit tests for credential routing: the split between stored and mintable
-//! credentials, and the refusals that end an event before any vault read.
+//! Unit tests for credential routing by explicit vault kind.
 
 #![expect(
     clippy::expect_used,
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
+use std::collections::BTreeSet;
+
 use super::{Declared, Registry, Rotated, declared, rotate_refresh_token};
 use af_core::error_code;
 use af_core::id::Uuid7;
+use afd_vault::Kind;
 use serde_json::json;
 
-/// A vault over a pool that never connects: a case that reaches it fails.
 fn unreachable_vault() -> afd_vault::Vault {
     afd_vault::Vault::new(
         afd_db::test_util::unreachable_db(),
@@ -23,8 +24,6 @@ fn workspace() -> Uuid7 {
     Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011").expect("a fixture identifier")
 }
 
-/// Most fleets declare no credential, and a delivery for one must not take
-/// a pooled connection to learn that.
 #[tokio::test]
 async fn a_fleet_declaring_no_credential_reads_nothing_from_the_vault() {
     let none = declared(&unreachable_vault(), &workspace(), &[], &Registry)
@@ -32,14 +31,12 @@ async fn a_fleet_declaring_no_credential_reads_nothing_from_the_vault() {
         .expect("an empty declaration needs no datastore");
 
     assert!(none.secrets_map().is_empty());
-    let mintable = none.mintable();
-    assert!(mintable.is_empty(), "{mintable:?}");
+    assert_eq!(none.mintable(), []);
 }
 
-/// A name the vault refuses cannot be held, so it is a missing credential
-/// that ends the event, found without a read.
 #[tokio::test]
 async fn a_declared_name_the_vault_refuses_is_a_missing_credential() {
+    let _capture = af_core::test_util::trace::Capture::install();
     let refused = declared(&unreachable_vault(), &workspace(), &[""], &Registry)
         .await
         .expect_err("a refused name holds no credential");
@@ -47,27 +44,6 @@ async fn a_declared_name_the_vault_refuses_is_a_missing_credential() {
     assert_eq!(refused.code(), error_code::AGENTSFLEET_CREDENTIAL_MISSING);
 }
 
-// Value: protects=the workspace's checkpoint key never reaches a fleet's
-// run as a declared credential; fails_when=resolution loads the reserved
-// name like any other; why_new=a tenant could not write the name but a
-// fleet could declare it and receive its bytes; seam=the resolution a run
-// takes its credentials from, before any vault read.
-#[tokio::test]
-async fn a_fleet_cannot_declare_the_workspace_checkpoint_key() {
-    let refused = declared(
-        &unreachable_vault(),
-        &workspace(),
-        &[afd_vault::CHECKPOINT_KEY_NAME],
-        &Registry,
-    )
-    .await
-    .expect_err("the checkpoint key is no fleet's credential");
-
-    assert_eq!(refused.code(), error_code::AGENTSFLEET_CREDENTIAL_MISSING);
-}
-
-/// A refused name holds no row to write a rotated token into, and says so
-/// before it asks the datastore anything.
 #[tokio::test]
 async fn a_rotation_into_a_name_the_vault_refuses_is_skipped_without_a_read() {
     for name in ["", &"n".repeat(65)] {
@@ -80,49 +56,52 @@ async fn a_rotation_into_a_name_the_vault_refuses_is_skipped_without_a_read() {
     }
 }
 
-/// Routes `stored` under `name`, which is the whole of what the batch read
-/// hands the split — so the split is provable with no vault.
-fn routed(entries: &[(&str, serde_json::Value)]) -> Declared {
+fn routed(entries: &[(&str, Kind, serde_json::Value, bool)]) -> Declared {
     let mut declared = Declared::default();
-    for (name, stored) in entries {
+    for (name, kind, stored, allow_mcp) in entries {
         declared
-            .route((*name).to_owned(), stored.clone(), &Registry)
+            .route(
+                (*name).to_owned(),
+                *kind,
+                stored.clone(),
+                *allow_mcp,
+                &Registry,
+            )
             .expect("a well-formed credential routes");
     }
     declared
 }
 
 #[test]
-fn a_static_credential_ships_its_stored_value() {
-    let declared = routed(&[("fly", json!({"api_token": "FlyTokenXyz"}))]);
+fn a_custom_secret_sign_in_ships_its_stored_value() {
+    let declared = routed(&[(
+        "fly",
+        Kind::CustomSecret,
+        json!({"host": "api.fly.io", "token": "FlyTokenXyz"}),
+        false,
+    )]);
 
     assert_eq!(
         declared.secrets_map().get("fly"),
-        Some(&json!({"api_token": "FlyTokenXyz"}))
+        Some(&json!({"host": "api.fly.io", "token": "FlyTokenXyz"}))
     );
-    let mintable = declared.mintable();
-    assert!(mintable.is_empty(), "{mintable:?}");
+    assert_eq!(declared.mintable(), []);
 }
 
 #[test]
-fn a_mintable_credentials_handle_never_reaches_the_map() {
-    // Invariant 1, and the reason the split is a type: the stored App
-    // config is dropped by the arm that classifies it, so there is no
-    // later step that has to remember not to carry it.
+fn a_mintable_connection_handle_never_reaches_the_map() {
     let declared = routed(&[(
-        "gh",
+        "github",
+        Kind::Connection,
         json!({"integration": "github", "installation_id": "42", "app_id": "7"}),
+        false,
     )]);
 
-    assert!(
-        declared.secrets_map().is_empty(),
-        "a mintable handle reached the map: {:?}",
-        declared.secrets_map()
-    );
+    assert!(declared.secrets_map().is_empty());
     assert_eq!(
         declared.mintable(),
         [super::Mintable {
-            name: "gh".into(),
+            name: "github".into(),
             integration: "github".into(),
             allowed_hosts: ["api.github.com".into(), "uploads.github.com".into()].into(),
         }]
@@ -130,76 +109,193 @@ fn a_mintable_credentials_handle_never_reaches_the_map() {
 }
 
 #[test]
-fn the_two_channels_stay_disjoint_across_a_mixed_set() {
+fn non_deliverable_kinds_are_omitted_even_when_named() {
     let declared = routed(&[
-        ("fly", json!({"api_token": "t"})),
-        ("gh", json!({"integration": "github"})),
-        ("pat", json!({"integration": "static", "token": "ghp"})),
         (
-            "zoho",
-            json!({"integration": "zoho", "refresh_token": "rt"}),
+            "analytics-posthog",
+            Kind::PlatformKey,
+            json!({"api_key": "phc_secret"}),
+            false,
+        ),
+        (
+            "model-anthropic",
+            Kind::ProviderKey,
+            json!({"provider": "anthropic", "api_key": "sk-ant"}),
+            false,
+        ),
+        (
+            "gw",
+            Kind::CustomEndpoint,
+            json!({"provider": "openai-compatible", "api_key": "sk-gw"}),
+            false,
+        ),
+        (
+            "hook",
+            Kind::WebhookSecret,
+            json!({"webhook_secret": "whsec"}),
+            false,
+        ),
+        (
+            afd_vault::CHECKPOINT_KEY_NAME,
+            Kind::EncryptionKey,
+            json!({"key": "001122"}),
+            false,
+        ),
+        (
+            "slack",
+            Kind::Connection,
+            json!({"integration": "slack", "bot_token": "xoxb"}),
+            false,
+        ),
+        (
+            "pushover",
+            Kind::Connection,
+            json!({"integration": "pushover", "user_key": "u123"}),
+            false,
+        ),
+        (
+            "notion-mcp",
+            Kind::Connection,
+            json!({"access_token": "at", "refresh_token": "rt"}),
+            false,
+        ),
+        (
+            "stripe",
+            Kind::CustomSecret,
+            json!({"host": "api.stripe.com", "token": "tok"}),
+            false,
         ),
     ]);
 
-    let stored: Vec<_> = declared.secrets_map().keys().collect();
-    assert_eq!(stored, ["fly", "pat"], "declaration order is preserved");
-    let minted: Vec<_> = declared
-        .mintable()
-        .iter()
-        .map(|entry| &*entry.name)
-        .collect();
-    assert_eq!(minted, ["gh", "zoho"]);
-    assert!(
-        minted
-            .iter()
-            .all(|name| !declared.secrets_map().contains_key(*name)),
-        "a credential reached both channels"
+    assert_eq!(
+        declared.secrets_map().keys().collect::<Vec<_>>(),
+        ["stripe"]
     );
+    assert_eq!(declared.mintable(), []);
 }
 
 #[test]
-fn a_static_credential_that_is_not_an_object_is_refused() {
-    // The tool bridge addresses these by field. A bare string has no
-    // fields, so `${secrets.name.field}` would resolve against nothing —
-    // and it would do so at tool-call time, mid-run, after the work was
-    // billed.
-    for body in [json!("just-a-token"), json!(["a", "b"]), json!(42)] {
+fn hosted_mcp_connection_delivers_only_token_and_never_refresh_token() {
+    let declared = routed(&[(
+        "notion-mcp",
+        Kind::Connection,
+        json!({
+            "access_token": "fixture-access",
+            "refresh_token": "fixture-refresh",
+            "connected_at_ms": 123
+        }),
+        true,
+    )]);
+
+    assert_eq!(
+        declared.secrets_map().get("notion-mcp"),
+        Some(&json!({"token": "fixture-access"}))
+    );
+    assert_eq!(declared.mintable(), []);
+}
+
+#[test]
+fn connection_wins_over_custom_secret_when_both_claim_a_host() {
+    let _capture = af_core::test_util::trace::Capture::install();
+    let mut declared = routed(&[
+        (
+            "github",
+            Kind::Connection,
+            json!({"integration": "github", "installation_id": "42"}),
+            false,
+        ),
+        (
+            "gh-pat",
+            Kind::CustomSecret,
+            json!({"host": "api.github.com", "token": "pat-123"}),
+            false,
+        ),
+        (
+            "gh-mcp",
+            Kind::CustomSecret,
+            json!({"host": "api.github.com", "token": "mcp-123"}),
+            false,
+        ),
+        (
+            "hostless",
+            Kind::CustomSecret,
+            json!({"token": "no-host-123"}),
+            false,
+        ),
+        (
+            "stripe",
+            Kind::CustomSecret,
+            json!({"host": "api.stripe.com", "token": "sk-123"}),
+            false,
+        ),
+    ]);
+
+    declared.omit_hosts_claimed_by_connections(&BTreeSet::from(["gh-mcp"]));
+
+    assert!(declared.secrets_map().get("gh-pat").is_none());
+    assert!(declared.secrets_map().get("gh-mcp").is_some());
+    assert!(declared.secrets_map().get("hostless").is_some());
+    assert!(declared.secrets_map().get("stripe").is_some());
+    assert_eq!(declared.mintable().len(), 1);
+}
+
+#[test]
+fn a_custom_secret_that_is_not_a_valid_sign_in_is_refused() {
+    for body in [
+        json!("just-a-token"),
+        json!(["a", "b"]),
+        json!(42),
+        json!({"api_key": "bare-key"}),
+    ] {
         let mut declared = Declared::default();
         declared
-            .route("cred".to_owned(), body, &Registry)
-            .expect_err("a non-object stored credential cannot be addressed");
+            .route(
+                "cred".to_owned(),
+                Kind::CustomSecret,
+                body,
+                false,
+                &Registry,
+            )
+            .expect_err("a custom_secret that is not a valid sign-in is refused");
     }
 }
 
 #[test]
 fn a_declaration_never_renders_its_stored_values() {
     let declared = routed(&[
-        ("fly", json!({"api_token": "FlyTokenXyz"})),
-        ("gh", json!({"integration": "github"})),
+        (
+            "fly",
+            Kind::CustomSecret,
+            json!({"host": "api.fly.io", "token": "FlyTokenXyz"}),
+            false,
+        ),
+        (
+            "github",
+            Kind::Connection,
+            json!({"integration": "github"}),
+            false,
+        ),
     ]);
     let rendered = format!("{declared:?}");
 
     assert!(!rendered.contains("FlyTokenXyz"), "{rendered}");
-    // The names and the mintable half DO render — an operator debugging a
-    // mint needs both, and neither is a secret.
     assert!(rendered.contains("fly"));
     assert!(rendered.contains("github"));
 }
 
 #[test]
-fn hosted_oauth_runners_receive_only_the_access_token() {
-    let mut declared = Declared::with_parts(
-        [(
-            "notion-mcp",
-            json!({
-                "access_token": "fixture-access", "refresh_token": "fixture-refresh", "resource":"https://mcp.notion.com/mcp"
-            }),
-        )],
-        [],
-    );
-    declared.keep_access_token("notion-mcp");
-    assert_eq!(
-        declared.secrets_map().get("notion-mcp"),
-        Some(&json!({"access_token": "fixture-access"}))
-    );
+fn route_scrub_entry_skips_invalid_json_and_non_object_custom_secrets() {
+    let _capture = af_core::test_util::trace::Capture::install();
+    let mut declared = Declared::default();
+    let bad_json = afd_vault::OpenedSecret {
+        kind: Kind::CustomSecret,
+        bytes: af_crypto::secret::SecretBytes::new(b"{bad".to_vec()),
+    };
+    super::route_scrub_entry(&mut declared, "corrupt", &bad_json, false, &Registry);
+    let non_obj = afd_vault::OpenedSecret {
+        kind: Kind::CustomSecret,
+        bytes: af_crypto::secret::SecretBytes::new(br#""scalar""#.to_vec()),
+    };
+    super::route_scrub_entry(&mut declared, "scalar", &non_obj, false, &Registry);
+    assert!(declared.secrets_map().is_empty());
 }

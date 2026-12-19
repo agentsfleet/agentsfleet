@@ -1,7 +1,7 @@
 // `agentsfleet secrets create|update|show|list|delete` — workspace-scoped
-// opaque JSON secrets keyed by `name`. The skill consuming them addresses
-// fields as ${secrets.<name>.<field>}; this CLI does not enforce a schema
-// (the consumer owns it).
+// secrets keyed by slug `name` and explicit `kind`. A `custom_secret` carries
+// one sign-in shape plus an optional `host`, and the egress guard attaches it
+// automatically on requests to that host.
 //
 // `create` claims a name that is free and never overwrites: the endpoint
 // answers `UZ-VAULT-005` on a name this workspace already holds, and a
@@ -133,10 +133,10 @@ export const secretAddEffectFromFlags = (
       flags.name,
       "agentsfleet secrets create <name> --data='<json-object>'",
     );
-    const body = yield* resolveSecretBody(flags);
+    const resolved = yield* resolveSecretBody(flags);
 
     const token = yield* resolveAuthToken;
-    const data = yield* withCatalogueProvider(flags, body, token);
+    const data = yield* withCatalogueProvider(flags, resolved.data, token);
     // The server decides whether the name was free, so there is no preflight
     // read: a check here would be a check-then-write over exactly the window
     // `UZ-VAULT-005` exists to close, and two concurrent creates would both
@@ -145,7 +145,12 @@ export const secretAddEffectFromFlags = (
       .request<unknown>({
         path: wsSecretsPath(wsId),
         method: "POST",
-        body: { name, data },
+        body: {
+          name,
+          kind: resolved.kind,
+          data,
+          ...(resolved.replaces ? { replaces: resolved.replaces } : {}),
+        },
         token,
       })
       .pipe(
@@ -199,10 +204,10 @@ export const secretUpdateEffectFromFlags = (
     );
     // Resolved before the token so a malformed invocation costs no round-trip
     // and never reaches the vault.
-    const body = yield* resolveSecretBody(flags);
+    const resolved = yield* resolveSecretBody(flags);
 
     const token = yield* resolveAuthToken;
-    const data = yield* withCatalogueProvider(flags, body, token);
+    const data = yield* withCatalogueProvider(flags, resolved.data, token);
     yield* http.request<unknown>({
       path: wsSecretPath(wsId, name),
       method: HTTP_METHOD.put,

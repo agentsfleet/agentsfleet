@@ -8,7 +8,7 @@ use afd_api_tenant::services::TenantPlane as _;
 use afd_auth::Scope;
 use afd_db::test_util::{ModelSeed, RunnerPolicy, RunnerSeed};
 use afd_tenant::test_util::{Signup, sign_up};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 /// The fixture model's prices: a dollar per million input tokens, a tenth of
 /// that cached, two dollars per million output tokens.
@@ -99,7 +99,7 @@ pub(super) async fn model(f: &Fixture) {
         .create(
             &f.workspace,
             &SecretName::parse("fleet-model").expect("fixture name"),
-            &SecretBody::parse(&raw).expect("fixture credential"),
+            &SecretBody::parse(&raw, Kind::ProviderKey).expect("fixture credential"),
             clock::now(),
         )
         .await

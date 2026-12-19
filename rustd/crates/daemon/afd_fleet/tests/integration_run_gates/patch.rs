@@ -101,7 +101,12 @@ async fn other_model(fixtures: &Fixtures, live: &Live) -> Uuid7 {
     fixtures.seed_model_rate(PROVIDER, OTHER_MODEL).await;
     let key = json!({"provider": PROVIDER, "api_key": OTHER_MODEL_KEY});
     fixtures
-        .store_secret(&live.workspace, OTHER_MODEL_SECRET, &key)
+        .store_secret_kind(
+            &live.workspace,
+            OTHER_MODEL_SECRET,
+            afd_vault::Kind::ProviderKey,
+            &key,
+        )
         .await;
     let entry = mint_id();
     sqlx::query(TENANT_MODEL)

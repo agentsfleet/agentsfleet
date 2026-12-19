@@ -7,6 +7,7 @@ use af_wire::memory::{
     MemoryLoadResponse, MemoryPushRequest, MemoryRecallRequest, MemoryRecallResponse,
 };
 use af_wire::message_verb::MessageRequest;
+use af_wire::notify::NotifyRequest;
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_credential::credential::Minted;
@@ -14,6 +15,7 @@ use afd_fleet::run::Standing;
 use afd_fleet::run::access::AccessAsked;
 use afd_fleet::run::effect::{Claim, Effect};
 use afd_fleet::run::message::SteerSender;
+use afd_fleet::run::notify::NotifyDelivered;
 use afd_fleet::run::write_fence::WriteFence;
 use afd_fleet::subagent::{
     DefinedRole, DeliveredMessage, InvokeSubagent, KillOutcome, NewSubagentRole,
@@ -147,6 +149,18 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         run_id: Uuid7,
         request: &MessageRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send;
+
+    /// Sends one push notification for a proven live run through the connected
+    /// notification vendor, masking fleet static secrets.
+    ///
+    /// # Errors
+    /// Returns `UZ-CONN-010..014` for missing connection, missing platform bag,
+    /// vendor refusal, 429 allowance exhaustion, or delivery timeout.
+    fn notify(
+        &self,
+        standing: &Standing,
+        request: &NotifyRequest<'_>,
+    ) -> impl Future<Output = afd_fleet::Result<NotifyDelivered>> + Send;
 
     /// Claims the item a message, schedule or cron call names: the answer a
     /// first request stored, or the hold under which this one runs the effect.

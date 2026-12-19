@@ -17,7 +17,7 @@ use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TestDatabase, mint_id};
 use afd_tenant::test_util::{Signup, sign_up};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use super::harness;
 
@@ -178,7 +178,8 @@ impl Fixture {
             .create(
                 &self.workspace,
                 &SecretName::parse(key).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                &SecretBody::parse(&raw, Kind::WebhookSecret)
+                    .expect("the fixture credential is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;

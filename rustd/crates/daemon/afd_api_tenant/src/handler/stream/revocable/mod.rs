@@ -144,16 +144,13 @@ impl<R: Recheck> Watch<R> {
     /// The datastore did not answer, for `reason`: logged at `warn`, so a
     /// stream that closed says why.
     fn on_silence(&self, code: ErrorCode, reason: &str) -> Verdict {
-        let error_code = code.as_str();
-        let workspace_id = self.question.workspace().as_str();
-        let stream = self.stream;
-        tracing::warn!(
-            error_code,
-            workspace_id,
-            stream,
-            reason,
-            event = EVENT_STREAM_UNVERIFIED
+        let (error_code, workspace_id, stream, event) = (
+            code.as_str(),
+            self.question.workspace().as_str(),
+            self.stream,
+            EVENT_STREAM_UNVERIFIED,
         );
+        tracing::warn!(error_code, workspace_id, stream, reason, event);
         Verdict::Unverified
     }
 }

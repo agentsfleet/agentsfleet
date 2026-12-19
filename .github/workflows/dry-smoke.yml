@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-website-${{ hashFiles('ui/packages/website/bun.lock') }}
+          key: ${{ runner.os }}-playwright-website-${{ hashFiles('bun.lock', 'ui/packages/website/package.json') }}
           restore-keys: |
             ${{ runner.os }}-playwright-website-
       - name: Install Playwright browsers
@@ -56,7 +56,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-app-${{ hashFiles('ui/packages/app/bun.lock') }}
+          key: ${{ runner.os }}-playwright-app-${{ hashFiles('bun.lock', 'ui/packages/app/package.json') }}
           restore-keys: |
             ${{ runner.os }}-playwright-app-
       - name: Install Playwright browsers
@@ -68,7 +68,7 @@ jobs:
           fi
         working-directory: ui/packages/app
       - name: Load Clerk dev keys from 1Password
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
           export-env: true
         env:

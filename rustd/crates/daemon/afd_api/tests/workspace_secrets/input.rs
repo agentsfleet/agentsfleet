@@ -12,7 +12,7 @@ async fn a_body_that_is_not_a_non_empty_object_never_reaches_the_store() {
         let create = authorised(
             Method::POST,
             &collection(),
-            &format!(r#"{{"name":"{SECRET}","data":{data}}}"#),
+            &format!(r#"{{"name":"{SECRET}","kind":"custom_secret","data":{data}}}"#),
         )
         .await;
         assert_eq!(create.status(), StatusCode::BAD_REQUEST, "create {data}");
@@ -29,7 +29,7 @@ async fn a_body_past_four_kibibytes_is_refused_with_its_own_code() {
     // A distinct code from the shape refusal, because the remedies differ: one
     // caller has the wrong kind of value, the other has too much of it.
     let oversized = format!(
-        r#"{{"name":"{SECRET}","data":{{"k":"{}"}}}}"#,
+        r#"{{"name":"{SECRET}","kind":"custom_secret","data":{{"token":"{}"}}}}"#,
         "v".repeat(MAX_DATA_BYTES)
     );
     let response = authorised(Method::POST, &collection(), &oversized).await;
@@ -43,7 +43,7 @@ async fn whitespace_the_caller_sent_does_not_count_against_the_bound() {
     // The bound is measured on the canonical form, which is what gets stored.
     // Counting the request bytes would refuse a body that fits.
     let padded = format!(
-        r#"{{"name":"{SECRET}","data":{{ "k"{} : "v" }}}}"#,
+        r#"{{"name":"{SECRET}","kind":"custom_secret","data":{{ "token"{} : "v" }}}}"#,
         " ".repeat(MAX_DATA_BYTES * 2)
     );
 
@@ -66,18 +66,18 @@ async fn test_secret_name_is_bounded_on_body_and_path() {
         authorised(
             Method::POST,
             &collection(),
-            &format!(r#"{{"name":"{at_cap}","data":{{"k":"v"}}}}"#),
+            &format!(r#"{{"name":"{at_cap}","kind":"custom_secret","data":{{"token":"v"}}}}"#),
         )
         .await,
         "a 64-byte name is within the bound",
     )
     .await;
 
-    for name in ["", too_long.as_str()] {
+    for name in ["", too_long.as_str(), "bad_underscore", "Upper-Case"] {
         let create = authorised(
             Method::POST,
             &collection(),
-            &format!(r#"{{"name":"{name}","data":{{"k":"v"}}}}"#),
+            &format!(r#"{{"name":"{name}","kind":"custom_secret","data":{{"token":"v"}}}}"#),
         )
         .await;
         assert_eq!(create.status(), StatusCode::BAD_REQUEST, "create {name:?}");
@@ -119,8 +119,8 @@ async fn a_create_body_missing_its_name_or_its_data_is_refused() {
     // Both fields are required and neither has a default: a secret with no name
     // has no address, and one with no body has nothing to seal.
     for body in [
-        r#"{"data":{"k":"v"}}"#,
-        &format!(r#"{{"name":"{SECRET}"}}"#),
+        r#"{"kind":"custom_secret","data":{"token":"v"}}"#,
+        &format!(r#"{{"name":"{SECRET}","kind":"custom_secret"}}"#),
         "{}",
     ] {
         let response = authorised(Method::POST, &collection(), body).await;
@@ -131,6 +131,19 @@ async fn a_create_body_missing_its_name_or_its_data_is_refused() {
             "{body}"
         );
     }
+
+    // Omitting `kind` answers 400 naming `kind` in its detail.
+    let missing_kind = authorised(
+        Method::POST,
+        &collection(),
+        &format!(r#"{{"name":"{SECRET}","data":{{"token":"v"}}}}"#),
+    )
+    .await;
+    assert_eq!(missing_kind.status(), StatusCode::BAD_REQUEST);
+    assert!(
+        detail_of(missing_kind).await.contains("kind"),
+        "missing kind must be named in the refusal detail"
+    );
 }
 
 #[tokio::test]

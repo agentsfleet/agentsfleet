@@ -316,19 +316,23 @@ impl Pending {
 #[path = "client_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "client_edge_tests.rs"]
+mod edge_tests;
+
 async fn negotiated(
     key_exchange: &mut watch::Receiver<Option<crate::tls::KeyExchange>>,
 ) -> Result<()> {
-    while key_exchange.borrow().is_none() {
-        key_exchange.changed().await?;
-    }
-    let negotiated = *key_exchange.borrow();
-    match negotiated {
-        Some(crate::tls::KeyExchange::X25519MlKem768) => Ok(()),
-        Some(negotiated) => Err(ErrorKind::KeyExchangeRefused { negotiated }.into()),
-        None => Err(ErrorKind::Closed {
-            stage: Stage::Handshake,
+    let negotiated = loop {
+        let value = *key_exchange.borrow();
+        if let Some(negotiated) = value {
+            break negotiated;
         }
-        .into()),
+        key_exchange.changed().await?;
+    };
+    if negotiated == crate::tls::KeyExchange::X25519MlKem768 {
+        Ok(())
+    } else {
+        Err(ErrorKind::KeyExchangeRefused { negotiated }.into())
     }
 }

@@ -4,8 +4,7 @@
     reason = "test target: unmet preconditions fail loudly"
 )]
 
-#[path = "support/cron_lane.rs"]
-mod support;
+use crate::support;
 
 use af_core::error_code;
 use afd_db::test_util::mint_id;
@@ -25,6 +24,12 @@ async fn reads_are_scoped_by_workspace_and_fleet() {
         .await
         .expect("list");
     assert_eq!(listed.len(), 1);
+    let unscoped = lane
+        .store
+        .list(&lane.fleet_id())
+        .await
+        .expect("unscoped list");
+    assert_eq!(unscoped.len(), 1);
     assert_eq!(
         listed.first().map(|s| &s.schedule_id),
         Some(&created.schedule_id)

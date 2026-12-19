@@ -18,7 +18,7 @@ use afd_db::config::DbRole;
 use afd_db::constraint::violates_foreign_key;
 use afd_db::test_util::statements::{Window, counted_database, transactions_begun};
 use afd_db::test_util::{TenantSeed, WorkspaceSeed, mint_id};
-use afd_vault::{Directory, Vault};
+use afd_vault::{Directory, Kind, Vault};
 
 use crate::support::{MINTED_AT, body, named};
 
@@ -71,7 +71,7 @@ async fn seed_secret(db: &Db, workspace: &Uuid7) -> Uuid7 {
         .create(
             workspace,
             &named(SECRET_KEY),
-            &body(PROVIDER_KEY),
+            &body(Kind::ProviderKey, PROVIDER_KEY),
             MINTED_AT,
         )
         .await

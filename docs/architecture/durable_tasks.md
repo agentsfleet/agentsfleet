@@ -245,7 +245,7 @@ Use the [model catalogue playbook](../../playbooks/operations/model_catalogue/00
 `DecisionClient` is the sole implementation of `DecisionEvaluator` in `af_providers`.
 Its adapters support TypeSafe, OpenAI, Perplexity and Cloudflare.
 
-The daemon reads the provider key from the administrator workspace vault that `PLATFORM_ADMIN_WORKSPACE_ID` selects.
+The daemon reads the `decision-<api>` key from the system workspace vault that `PLATFORM_ADMIN_WORKSPACE_ID` selects.
 It never falls back to a tenant key or runner environment variable.
 The key stays out of the sandbox, conversation and checkpoints.
 

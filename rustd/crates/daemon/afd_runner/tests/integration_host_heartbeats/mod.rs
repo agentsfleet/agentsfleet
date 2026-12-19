@@ -63,6 +63,7 @@ async fn open_connection(
     else {
         panic!("expected prepared connection");
     };
+    assert!(format!("{prepared:?}").contains("Prepared"));
     let Decision::Allowed(confirmed) = fixture
         .runners
         .confirm_heartbeat(prepared)

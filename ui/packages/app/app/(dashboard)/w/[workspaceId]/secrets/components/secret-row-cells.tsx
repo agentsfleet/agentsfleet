@@ -10,7 +10,33 @@ import { providerLabel } from "@/lib/api/model-library-types";
 type Props = {secret: Secret; pending: boolean; protectedFromDelete: boolean; onEdit: (name: string) => void; onDelete: (name: string) => void};
 
 export function secretType(secret: Secret): string {
-  return secret.kind === SECRET_KIND.custom_secret ? "Secret" : `${providerLabel(secret.provider)} key`;
+  switch (secret.kind) {
+    case SECRET_KIND.provider_key:
+    case SECRET_KIND.custom_endpoint:
+      return `${providerLabel(secret.provider)} key`;
+    case SECRET_KIND.custom_secret:
+      return "Secret";
+    case SECRET_KIND.platform_key:
+      return "Platform key";
+    case SECRET_KIND.webhook_secret:
+      return "Webhook secret";
+    case SECRET_KIND.connection:
+      return "Connected app";
+    case SECRET_KIND.encryption_key:
+      return "Encryption key";
+    case SECRET_KIND.unplaceable:
+      return "Unknown";
+  }
+}
+
+export function SecretHostCell({secret}: {secret: Secret}) {
+  if (secret.kind !== SECRET_KIND.custom_secret) {
+    return <span className="text-text-dim">—</span>;
+  }
+  if (!secret.host) {
+    return <span className="text-text-dim">MCP servers only</span>;
+  }
+  return <span className="wrap-anywhere font-mono text-mono font-normal leading-mono">{secret.host}</span>;
 }
 
 const ACCESS_UNAVAILABLE = "Access details unavailable";
@@ -47,8 +73,6 @@ export function SecretActions({secret, pending, protectedFromDelete, onEdit, onD
       nextAction.current = null;
       if (!next) return;
       event.preventDefault();
-      // The next dialog must capture the lasting row action, not a button in
-      // this closing dialog. Navigation or removal cancels the handoff.
       if (!trigger.current?.isConnected) return;
       trigger.current.focus();
       next();

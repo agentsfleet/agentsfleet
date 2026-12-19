@@ -51,14 +51,6 @@ af_observability = { workspace = true, features = ["test-util"] }
 # The crate that spells `fleet.fleets.http_egress`, which the seeded network
 # is pinned against.
 af_fleet_runtime.workspace = true
-# Installed by the test harness so event macros evaluate their fields; see the
-# workspace manifest for why that is a correctness concern and not a coverage one.
-tracing-subscriber.workspace = true
-# The boot line's proof reads the event back out of a subscriber, which needs
-# tracing's own API (`Level`, `subscriber::with_default`) and not only the
-# `fmt` builder — an integration test is its own crate and does not inherit the
-# library's dependencies.
-tracing.workspace = true
 # The contention proofs need real parallelism, not a current-thread runtime
 # interleaving two futures politely.
 # `net` and `io-util` belong to the fault-injection harness, not the library:

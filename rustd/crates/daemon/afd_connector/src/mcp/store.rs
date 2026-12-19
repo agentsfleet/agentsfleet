@@ -147,8 +147,16 @@ impl McpServers {
         conn: &mut sqlx::PgConnection,
         workspace: &Uuid7,
     ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
+        let hosted_keys: Vec<&str> = crate::provider::Provider::ALL
+            .iter()
+            .filter(|provider| provider.mcp_resource().is_some())
+            .map(|provider| provider.grant_key())
+            .collect();
         let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(workspace)
+            .bind(afd_vault::Kind::CustomSecret.as_str())
+            .bind(afd_vault::Kind::Connection.as_str())
+            .bind(&hosted_keys)
             .fetch_all(conn)
             .await?;
         Ok(rows.into_iter().map(EnabledRow::into_enabled).collect())
@@ -189,7 +197,8 @@ impl McpServers {
                 new.endpoint_url.as_str(),
                 new.auth_kind,
             )?;
-            self.ensure_secret_exists(workspace, secret).await?;
+            self.ensure_secret_exists(workspace, secret, new.endpoint_url.as_str())
+                .await?;
         }
         let id = self.entropy.uuid7(now)?;
         let mut conn = self.database.acquire().await?;
@@ -258,7 +267,8 @@ impl McpServers {
             validate_auth_parts(auth_kind, raw_secret.as_deref(), raw_header.as_deref())?;
         if let Some(secret) = secret_name.as_ref() {
             super::hosted::check_destination(secret.as_str(), &endpoint_url, auth_kind)?;
-            self.ensure_secret_exists(workspace, secret).await?;
+            self.ensure_secret_exists(workspace, secret, &endpoint_url)
+                .await?;
         }
         if managed
             && !super::hosted::managed(
@@ -313,25 +323,6 @@ impl McpServers {
         }
         tx.commit().await.map_err(query("commit MCP removal"))?;
         Ok(removed.is_some())
-    }
-
-    pub(super) async fn ensure_secret_exists(
-        &self,
-        workspace: &Uuid7,
-        name: &SecretName,
-    ) -> Result<()> {
-        let mut conn = self.database.acquire().await?;
-        let eligible: bool = sqlx::query_scalar(include_str!("sql/eligible_secret.sql"))
-            .bind(workspace)
-            .bind(name.as_str())
-            .fetch_one(conn.as_mut())
-            .await
-            .map_err(query("check MCP credential kind"))?;
-        if eligible {
-            Ok(())
-        } else {
-            Err(raise::mcp_secret_not_found())
-        }
     }
 }
 

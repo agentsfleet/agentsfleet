@@ -13,7 +13,7 @@ use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_outbound::Outgoing;
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 
 use super::{ANSWER, BOT_USER, CHANNEL, THREAD};
 
@@ -85,7 +85,8 @@ impl Fixture {
             .create(
                 &self.workspace,
                 &SecretName::parse(provider.grant_key()).expect("a provider key is storable"),
-                &SecretBody::parse(&raw).expect("the fixture handle is a storable body"),
+                &SecretBody::parse(&raw, Kind::Connection)
+                    .expect("the fixture handle is a storable body"),
                 jiff::Timestamp::now(),
             )
             .await;
@@ -214,7 +215,8 @@ impl Fixture {
                 &self.workspace,
                 &SecretName::parse(Provider::Slack.grant_key())
                     .expect("a provider key is storable"),
-                &SecretBody::parse(&raw).expect("the fixture handle is a storable body"),
+                &SecretBody::parse(&raw, Kind::Connection)
+                    .expect("the fixture handle is a storable body"),
                 jiff::Timestamp::now(),
             )
             .await;

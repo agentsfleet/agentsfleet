@@ -17,10 +17,18 @@ pub(super) fn read<E: EnvSource + ?Sized>(
     let parsed = serde_json::from_str::<CheckpointStorageConfig>(&raw)
         .ok()
         .and_then(|config| garde::Unvalidated::new(config).validate().ok());
-    if parsed.is_none() {
+    let Some(valid) = parsed else {
         faults.push(Fault::Invalid {
             knob: CHECKPOINT_STORAGE_KNOB,
             why: "requires a private R2 account or Tigris HTTPS endpoint, bucket and existing credential_name"
+                .to_owned(),
+        });
+        return None;
+    };
+    if afd_vault::platform::PlatformName::parse_storage(&valid.credential_name).is_err() {
+        faults.push(Fault::Invalid {
+            knob: CHECKPOINT_STORAGE_KNOB,
+            why: "credential_name must be a storage-<slug> platform key name (for example storage-r2)"
                 .to_owned(),
         });
         return None;
@@ -32,5 +40,5 @@ pub(super) fn read<E: EnvSource + ?Sized>(
         tracing::warn!(event, knob, error_code);
         return None;
     }
-    parsed
+    Some(valid)
 }

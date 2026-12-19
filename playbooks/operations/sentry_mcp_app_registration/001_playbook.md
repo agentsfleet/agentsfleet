@@ -9,7 +9,8 @@ executable: false
 
 ## What this does
 
-Creates one Sentry Open Authorization (OAuth) 2.0 application per environment for the hosted Sentry Model Context Protocol (MCP) endpoint (`https://mcp.sentry.dev/mcp`) and stores its credentials as the `sentry-mcp-app` bag in the platform administrator workspace vault.
+Creates one Sentry Open Authorization (OAuth) 2.0 application per environment for `https://mcp.sentry.dev/mcp`. Stores its credentials as `app-sentry-mcp` (`kind: platform_key`) in the system workspace vault.
+
 Repeat for production only after development acceptance.
 Indy owns Sentry developer settings and 1Password; the agent syncs and verifies.
 
@@ -26,7 +27,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 
 1. Indy opens Sentry developer settings and creates an OAuth application with the table's callback URL (`https://mcp.sentry.dev/oauth/authorize` / `https://mcp.sentry.dev/oauth/token`) and `org:read` scope.
 2. Indy stores the `sentry-mcp-app` fields in 1Password (`ZMB_CD_DEV` or `ZMB_CD_PROD`): `client_id`, `client_secret`.
-3. The agent syncs `sentry-mcp-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then restarts the control plane so token refresh loads the new credentials.
+3. The agent syncs `app-sentry-mcp` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then restarts the control plane so token refresh loads the new credentials.
 
 ## Verify it works
 

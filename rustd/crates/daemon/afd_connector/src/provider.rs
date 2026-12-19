@@ -11,7 +11,7 @@
 //! # The ids are stored data, not a spelling
 //!
 //! Each id is the `{provider}` route segment, the `provider` column value in
-//! `connector.installs`, and the stem of two vault keys — `<id>-app` for
+//! `connector.installs`, and the stem of two vault keys — `app-<id>` for
 //! the platform app credentials and `<id>` for the workspace's own grant.
 //! Renaming one strands every row and vault key already written under it.
 
@@ -40,10 +40,9 @@ macro_rules! catalogue {
     )+) => {
         /// A third party this deployment can connect a workspace to.
         ///
-        /// Five, and the count is deliberate rather than incidental: api-key
-        /// providers (Datadog, Grafana, Fly) are workspace secrets referenced
-        /// as `${secrets.<name>.<field>}` and are not connectors, so there is
-        /// no `api_key` archetype.
+        /// API-key providers (Datadog, Grafana, Fly) are workspace `custom_secret`
+        /// sign-ins bound to their destination host and are not connectors, so
+        /// there is no `api_key` archetype.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Provider {
             $($(#[doc = $doc])+ $variant,)+
@@ -91,12 +90,9 @@ catalogue! {
     SentryMcp => id: "sentry-mcp", display: "Sentry";
     /// Linear.
     Linear => id: "linear", display: "Linear";
+    /// Pushover, connected by subscription to deliver phone notifications.
+    Pushover => id: "pushover", display: "Pushover";
 }
-
-/// What a `<provider>-app` vault key ends in.
-///
-/// The one site that spells it (RULE UFS).
-const APP_KEY_SUFFIX: &str = "-app";
 
 impl Provider {
     /// The provider a route segment names, or nothing.
@@ -116,17 +112,14 @@ impl Provider {
     /// Resolve a platform app credential name without opening its vault entry.
     #[must_use]
     pub fn from_app_key(name: &str) -> Option<Self> {
-        name.strip_suffix(APP_KEY_SUFFIX).and_then(Self::parse)
+        name.strip_prefix(afd_vault::platform::PREFIX_APP)
+            .and_then(Self::parse)
     }
 
-    /// The admin-workspace vault key holding this provider's platform app.
-    ///
-    /// One OAuth app per connector serving every tenant, which is why the key
-    /// is read from the deployment's admin workspace rather than from the
-    /// workspace doing the connecting.
+    /// The system-workspace vault key holding this provider's platform app.
     #[must_use]
     pub fn app_key(self) -> String {
-        format!("{}{APP_KEY_SUFFIX}", self.id())
+        afd_vault::platform::app_key(self.id())
     }
 
     /// The workspace vault key this provider's grant is sealed under.
@@ -149,7 +142,7 @@ impl fmt::Display for Provider {
 
 #[cfg(test)]
 mod tests {
-    use super::{APP_KEY_SUFFIX, Provider};
+    use super::Provider;
 
     /// Every id round-trips through the parse it is matched by.
     ///
@@ -222,11 +215,13 @@ mod tests {
     /// theirs. One spelling for both would put a tenant's grant where the
     /// platform credentials are read from.
     #[test]
-    fn the_app_key_and_the_grant_key_are_not_the_same_name() {
+    fn app_key_round_trips_through_the_prefix() {
         for provider in Provider::ALL.iter().copied() {
             let app = provider.app_key();
-            assert_eq!(app, format!("{provider}{APP_KEY_SUFFIX}"));
+            assert_eq!(app, format!("app-{provider}"));
+            assert_eq!(Provider::from_app_key(&app), Some(provider));
             assert_ne!(app, provider.grant_key());
         }
+        assert_eq!(Provider::from_app_key("github-app"), None);
     }
 }

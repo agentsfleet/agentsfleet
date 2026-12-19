@@ -160,3 +160,21 @@ impl Recording<'_> {
             ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use af_wire::durable_task::DecisionCallState;
+
+    use super::{Accounting, Plan};
+
+    #[test]
+    fn not_sent_plan_produces_zero_charged_canonical_accounting() {
+        let accounting = Accounting::of(Plan::NotSent);
+        assert_eq!(
+            accounting
+                .as_ref()
+                .map(|a| (a.state, a.charged, a.canonical)),
+            Some((DecisionCallState::NotSent, Some(0), true))
+        );
+    }
+}

@@ -18,8 +18,10 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use afd_api_wire::connector::{ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, CatalogueEntry};
-use afd_connector::Catalogued;
+use afd_api_wire::connector::{
+    ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, ARCHETYPE_SUBSCRIPTION, CatalogueEntry,
+};
+use afd_connector::{Archetype, Catalogued};
 use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
@@ -35,13 +37,14 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 /// Both strings are a wire shape the dashboard switches on rather than a
 /// description this surface is free to improve.
 fn entry(row: Catalogued) -> CatalogueEntry<'static> {
+    let archetype = match row.provider.archetype() {
+        Archetype::AppInstall(_) => ARCHETYPE_APP_INSTALL,
+        Archetype::Oauth2(_) => ARCHETYPE_OAUTH2,
+        Archetype::Subscription(_) => ARCHETYPE_SUBSCRIPTION,
+    };
     CatalogueEntry {
         id: Cow::Borrowed(row.provider.id()),
-        archetype: Cow::Borrowed(if row.is_app_install() {
-            ARCHETYPE_APP_INSTALL
-        } else {
-            ARCHETYPE_OAUTH2
-        }),
+        archetype: Cow::Borrowed(archetype),
         display_name: Cow::Borrowed(row.provider.display_name()),
         configured: row.configured,
         connected: row.connected,
@@ -95,7 +98,9 @@ pub(crate) async fn list<D: TenantPlane>(
 
 #[cfg(test)]
 mod tests {
-    use super::{ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, Catalogued, entry};
+    use super::{
+        ARCHETYPE_APP_INSTALL, ARCHETYPE_OAUTH2, ARCHETYPE_SUBSCRIPTION, Catalogued, entry,
+    };
     use afd_connector::Provider;
 
     /// A row for one provider, in the two states the dashboard acts on.
@@ -133,6 +138,10 @@ mod tests {
         assert_eq!(
             entry(row(Provider::GitHub, true, true)).archetype,
             ARCHETYPE_APP_INSTALL
+        );
+        assert_eq!(
+            entry(row(Provider::Pushover, true, true)).archetype,
+            ARCHETYPE_SUBSCRIPTION
         );
         for provider in [
             Provider::Slack,

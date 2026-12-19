@@ -143,6 +143,7 @@ impl Healthy {
                 | Verb::TimerList
                 | Verb::TimerCancel
                 | Verb::Message
+                | Verb::Notify
                 | Verb::FleetList
                 | Verb::FleetTurns
                 | Verb::FleetSteer

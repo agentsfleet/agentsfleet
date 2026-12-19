@@ -90,7 +90,6 @@ fn review_script() -> (FakeModel, crate::fake_model::Transcript) {
         vec![http(
             "diff",
             json!({"url": format!("https://{GITHUB}{PULL}"), "headers": {
-            "Authorization": "Bearer ${secrets.github.token}",
             "Accept": "application/vnd.github.diff"}}),
         )],
         vec![http(

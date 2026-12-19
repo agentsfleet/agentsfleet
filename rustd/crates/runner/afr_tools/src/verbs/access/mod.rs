@@ -50,16 +50,19 @@ pub(crate) struct RequestAccess;
 #[async_trait::async_trait]
 impl Handler for RequestAccess {
     const GUIDANCE: &'static str = "Use request_access when the person's newest request needs a secret or \
-        integration this fleet lacks. Ask for one credential name. For GitHub include the \
-        repositories and read or write access. Connected integrations approve automatically and resume \
-        this run with access; secrets wait on a person.";
+        connected app this fleet lacks. Hosts listed under `Signed in to:` in Workspace integrations \
+        are already authenticated automatically and need no request. Ask for one credential name. \
+        For GitHub include the repositories and read or write access. Connected apps and saved secrets \
+        approve automatically on a person's turn unless revoked or started by another fleet, in which \
+        case a person approves on a card.";
     const ENTRY: &'static Entry = &REQUEST_ACCESS;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
-        asks for work that needs access to a secret or integration you do not hold. Do not call it for \
-        a question, a greeting, a web host, or an approval; answer those in plain text. Ask for one name in \
-        the workspace, such as a vault secret or `github` with its scope. \
-        Connected integrations approve automatically and resume this run with access; secrets \
-        pause for a person to approve once on a card.";
+        asks for work that needs access to a secret or connected app not already listed under \
+        `Signed in to:`. Do not call it for a question, a greeting, an already signed-in host, or \
+        an approval; answer those in plain text. Ask for one name in the workspace, such as a \
+        revoked secret or `github` with its scope. Saved secrets and connected apps approve \
+        automatically on a person's turn; turns started by another fleet or previously revoked \
+        grants pause for a person to approve on a card.";
     type Arguments = Request;
 
     async fn run(&self, arguments: Request, context: ToolContext<'_, '_>) -> ToolOutput {

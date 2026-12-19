@@ -294,3 +294,56 @@ async fn an_erased_post_negotiation_refusal_cannot_become_network_loss() -> Resu
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn pending_open_event_and_negotiation_refuse_protocol_and_closed_states() -> Result<()> {
+    use tokio_quiche::http3::driver::{ClientH3Event, H3ConnectionError, H3Event};
+    use tokio_quiche::quiche::h3::Error as H3Err;
+
+    let (tx, mut rx) = tokio::sync::watch::channel(Some(crate::tls::KeyExchange::X25519));
+    assert!(matches!(super::negotiated(&mut rx).await, Err(ref e) if e.reason() == Reason::Tls));
+    drop(tx);
+    let (tx2, mut rx2) = tokio::sync::watch::channel(None);
+    let waiter = tokio::spawn(async move { super::negotiated(&mut rx2).await });
+    tx2.send_replace(None);
+    drop(tx2);
+    assert!(waiter.await?.err().is_some());
+
+    let (driver, controller) = tokio_quiche::ClientH3Driver::new(super::super::settings());
+    let mut pending = super::Pending {
+        opening: None,
+        uploads: tokio::task::JoinSet::new(),
+    };
+    let make_open = |id| {
+        let (reply, _rx) = tokio::sync::oneshot::channel();
+        let request = http::Request::builder()
+            .uri("https://example.com/")
+            .body(crate::Outgoing::new(http_body_util::Empty::new()))
+            .unwrap_or_else(|never| unreachable!("{never}"));
+        super::Open { id, request, reply }
+    };
+    pending.open(make_open(1), &controller)?;
+    assert!(pending.open(make_open(2), &controller).err().is_some());
+    let stop = CancellationToken::new();
+    let bad = ClientH3Event::NewOutboundRequest {
+        stream_id: 4,
+        request_id: 99,
+    };
+    assert!(pending.event(bad, &stop).err().is_some());
+    for ev in [
+        H3Event::ConnectionError(H3Err::FrameError),
+        H3Event::ConnectionShutdown(Some(H3ConnectionError::H3(H3Err::ClosedCriticalStream))),
+        H3Event::ConnectionShutdown(None),
+    ] {
+        assert!(
+            pending
+                .event(ClientH3Event::Core(ev), &stop)
+                .err()
+                .is_some()
+        );
+    }
+    drop(driver);
+    pending.opening = None;
+    assert!(pending.open(make_open(3), &controller).err().is_some());
+    Ok(())
+}

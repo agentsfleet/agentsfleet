@@ -12,7 +12,7 @@ use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
@@ -74,14 +74,14 @@ impl SymmetricFixture {
             .expect("fleet seeds");
     }
 
-    pub(super) async fn seal(&self, workspace: &Uuid7, key: &str, body: &str) {
+    pub(super) async fn seal(&self, workspace: &Uuid7, key: &str, kind: Kind, body: &str) {
         let raw = serde_json::value::RawValue::from_string(body.to_owned()).expect("json body");
         let vault = harness::vault(self.database.clone());
         vault
             .create(
                 workspace,
                 &SecretName::parse(key).expect("secret name"),
-                &SecretBody::parse(&raw).expect("secret body"),
+                &SecretBody::parse(&raw, kind).expect("secret body"),
                 jiff::Timestamp::from_second(harness::frozen_unix_seconds()).expect("frozen ts"),
             )
             .await
@@ -249,6 +249,7 @@ async fn integration_linear_inbound_event_and_replay() {
         .seal(
             &fixture.admin,
             &Provider::Linear.app_key(),
+            Kind::PlatformKey,
             r#"{"client_id":"cid","client_secret":"csec","signing_secret":"linear-signing-secret-fixture"}"#,
         )
         .await;
@@ -261,6 +262,8 @@ async fn integration_linear_inbound_event_and_replay() {
         .await;
 
     let router = fixture.router();
+    let send =
+        |sig, payload| post_signed(&router, Provider::Linear, Scheme::BodyHexBare, sig, payload);
     let body = json!({
         "organizationId": org_id,
         "type": "Issue",
@@ -270,25 +273,11 @@ async fn integration_linear_inbound_event_and_replay() {
     })
     .to_string();
 
-    let forged = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        b"wrong",
-        &body,
-    )
-    .await;
+    let forged = send(b"wrong", &body).await;
     assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
     assert_eq!(fixture.turns_reply_rows().await.len(), 0);
 
-    let accepted = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        secret,
-        &body,
-    )
-    .await;
+    let accepted = send(secret, &body).await;
     assert_eq!(accepted.status(), StatusCode::OK);
     let doc = json_body(accepted).await;
     assert_eq!(doc.get("replayed").and_then(Value::as_bool), Some(false));
@@ -300,14 +289,7 @@ async fn integration_linear_inbound_event_and_replay() {
     assert_eq!(first.0.as_deref(), Some("linear"));
     assert!(first.1.as_deref().is_some_and(|a| a.contains("iss-lin-42")));
 
-    let replayed = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        secret,
-        &body,
-    )
-    .await;
+    let replayed = send(secret, &body).await;
     assert_eq!(replayed.status(), StatusCode::OK);
     let replay_doc = json_body(replayed).await;
     assert_eq!(
@@ -332,14 +314,7 @@ async fn integration_linear_inbound_event_and_replay() {
         }
     })
     .to_string();
-    let dropped = post_signed(
-        &router,
-        Provider::Linear,
-        Scheme::BodyHexBare,
-        secret,
-        &echo,
-    )
-    .await;
+    let dropped = send(secret, &echo).await;
     assert_eq!(dropped.status(), StatusCode::OK);
     let drop_doc = json_body(dropped).await;
     assert_eq!(
@@ -360,6 +335,7 @@ async fn signed_linear_events_without_a_matching_subscription_open_no_turns() {
         .seal(
             &fixture.admin,
             &Provider::Linear.app_key(),
+            Kind::PlatformKey,
             &json!({"client_id":"cid","client_secret":"fixture","signing_secret":secret})
                 .to_string(),
         )

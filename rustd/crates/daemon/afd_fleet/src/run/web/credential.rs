@@ -24,14 +24,14 @@ impl Bag for WebKey {
 
 impl RunService {
     pub(super) async fn web_key(&self, vendor: VendorName) -> Result<Option<SecretString>> {
-        let name = vendor.name();
+        let name = vendor.vault_name();
         let read = self
             .vault
-            .bag::<WebKey>(self.runs.web.admin.as_ref(), name)
+            .bag::<WebKey>(self.runs.web.admin.as_ref(), &name)
             .await?;
         let key = bag::usable(
             read,
-            name,
+            &name,
             "web_vendor_key_unusable",
             af_core::error_code::WEB_VENDOR_UNCONFIGURED.as_str(),
         );

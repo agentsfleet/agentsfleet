@@ -3,7 +3,7 @@ use super::super::{super::fixture::Case, fixture::Decisions};
 use af_core::id::Uuid7;
 use afd_db::test_util::{DefaultSeed, PlatformDefault};
 use afd_fleet::run::Acquired;
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::{json, value::RawValue};
 use std::borrow::Cow;
 
@@ -23,7 +23,7 @@ pub(in super::super) async fn provider(fixture: &Decisions<'_>) -> PlatformDefau
         .create(
             &case.scope.workspace_id,
             &SecretName::parse(crate::seed::PROVIDER).expect("provider name"),
-            &SecretBody::parse(&body).expect("provider credential"),
+            &SecretBody::parse(&body, Kind::ProviderKey).expect("provider credential"),
             af_core::clock::now(),
         )
         .await

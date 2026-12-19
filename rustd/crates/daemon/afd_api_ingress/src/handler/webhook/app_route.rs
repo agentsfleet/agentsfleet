@@ -54,12 +54,6 @@ const EVENT_DROPPED: &str = "app_ingress_dropped";
 /// scheme is [`SCHEME_GITHUB`].
 const PROVIDER_GITHUB: &str = "github";
 
-/// The vault key the GitHub App's own webhook secret is stored under.
-///
-/// An operator stores the secret once under this exact name and every request
-/// reads it back by the same name, so renaming it strands the stored secret.
-const APP_IDENTITY_GITHUB: &str = "github-app";
-
 /// The scheme a GitHub App signs its deliveries under: the hex HMAC over the
 /// body in `x-hub-signature-256`, the one [`Scheme::source`] names `github`.
 const SCHEME_GITHUB: Scheme = Scheme::BodyHex;
@@ -141,14 +135,9 @@ pub(crate) async fn receive<D: IngressPlane>(
         .to_owned();
 
     // Nothing above this line has read the body as anything but bytes.
-    let proven = webhook::verified_app(
-        &services,
-        SCHEME_GITHUB,
-        APP_IDENTITY_GITHUB,
-        &headers,
-        body,
-    )
-    .await?;
+    let github_app_key = afd_connector::Provider::GitHub.app_key();
+    let proven =
+        webhook::verified_app(&services, SCHEME_GITHUB, &github_app_key, &headers, body).await?;
 
     // A ping proves the endpoint, and proves it AFTER the signature: an
     // unverified ping answered `pong` would tell a prober the path exists.

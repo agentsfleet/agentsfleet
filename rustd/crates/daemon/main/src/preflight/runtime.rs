@@ -39,8 +39,9 @@ impl RuntimeSettings {
             (self.clock.ttl().as_secs(), self.resume_from_checkpoint);
         let (max_concurrent_assignments, max_in_flight_requests) =
             (self.assignments.get(), self.requests.get());
+        let event = &"daemon_configuration_loaded";
         tracing::info!(
-            event = "daemon_configuration_loaded",
+            event,
             run_ttl_seconds,
             resume_from_checkpoint,
             max_concurrent_assignments,

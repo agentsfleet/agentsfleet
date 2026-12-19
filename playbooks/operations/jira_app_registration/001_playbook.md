@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one Atlassian Open Authorization (OAuth) 2.0 integration per environment and stores it as the `jira-app` bag.
+Creates one Atlassian Open Authorization (OAuth) 2.0 integration per environment and stores it as the `app-jira` bag (from the `jira-app` 1Password item).
 Repeat for production only after development acceptance.
 Indy owns Atlassian settings and 1Password; the agent syncs and verifies.
 
@@ -35,14 +35,14 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 
    The connect request also asks for `offline_access`, which the selector may not show.
 5. Indy stores the `jira-app` fields: `client_id`, `client_secret`.
-6. The agent syncs `jira-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
+6. The agent syncs `app-jira` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
 The callback resolves the chosen site's `cloud_id` and records `connector.installs`.
 A background task then registers the site dynamic webhook targeting `<API_BASE>/v1/connectors/jira/events?account_id=<cloud_id>`.
 Atlassian Representational State Transfer (REST) API v3 rejects a `"secret"` field on dynamic webhooks.
 
-Inbound OAuth 2.0 deliveries authenticate via an `Authorization: Bearer` Hash-based Message Authentication Code (HMAC) SHA-256 JSON Web Token (JWT) signed with `jira-app`'s `client_secret`.
+Inbound OAuth 2.0 deliveries authenticate via an `Authorization: Bearer` Hash-based Message Authentication Code (HMAC) SHA-256 JSON Web Token (JWT) signed with `app-jira`'s `client_secret`.
 Manual Admin UI webhooks can still use an optional workspace `jira-webhook-secret` HMAC fallback.
 `agentsfleetd` renews dynamic webhooks older than 15 days via `PUT /rest/api/3/webhook/refresh` before Atlassian's 30-day expiry.
 

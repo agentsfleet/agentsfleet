@@ -1,224 +1,118 @@
-//! Where a credential may be sent: static secrets to their own host, minted
-//! credentials to any host allowed by the network policy, and nowhere at all
-//! from a tool that carries none.
+//! Sign-in attachment rules: static secrets and connected apps sign in only to
+//! their bound hosts, caller headers cannot override a sign-in header, and
+//! `SignInChoice::Never` attaches nothing.
 
-use super::Placement;
-use super::tests::{allow, draft, misplaced, refused};
-use crate::error::{Error, raise};
-use crate::fixture::{ELASTIC, GITHUB, GRAFANA, shown};
-use crate::refusal::Refusal;
-
-#[test]
-fn should_put_a_credentials_own_host_in_place_of_a_whole_host_placeholder() {
-    assert_eq!(
-        allow(draft(
-            "GET",
-            "https://${secrets.grafana.host}/api/datasources",
-            &[],
-            None
-        )),
-        Ok(format!("https://{GRAFANA}/api/datasources"))
-    );
-    assert_eq!(
-        refused(draft("GET", "https://${secrets.missing.host}/x", &[], None)),
-        Some(shown(&Error::secret_not_found("missing", "host")))
-    );
-}
+use super::EgressPolicy;
+use super::tests::{draft, refused};
+use crate::error::raise;
+use crate::fixture::{ELASTIC, GITHUB, GRAFANA, policy, shown};
+use crate::sign_in::{HostSignIn, SignInChoice};
 
 #[test]
-fn should_send_a_static_credential_only_to_its_own_host() {
-    let grafana = [("Authorization", "Bearer ${secrets.grafana.token}")];
+fn should_choose_static_and_mintable_sign_ins_only_on_their_bound_hosts() -> crate::Result<()> {
+    let policy = policy();
+    let guard = EgressPolicy::new(&policy);
 
-    assert!(
-        allow(draft(
-            "GET",
-            "https://demo-grafana.internal/api/search",
-            &grafana,
-            None
-        ))
-        .is_ok_and(|url| url.contains(GRAFANA))
-    );
-    assert_eq!(
-        refused(draft("GET", "https://demo.es.example/", &grafana, None)),
-        Some(shown(&raise::credential_host_not_allowed(
-            "grafana", ELASTIC
-        )))
-    );
-    assert_eq!(
-        refused(draft(
-            "GET",
-            "https://demo.es.example/",
-            &[("Authorization", "${secrets.unbound.token}")],
-            None
-        )),
-        Some(shown(&raise::credential_host_not_allowed(
-            "unbound", ELASTIC
-        )))
-    );
-    assert_eq!(
-        refused(draft(
-            "GET",
-            "https://demo.es.example/",
-            &[("Authorization", "${secrets.nobody.token}")],
-            None
-        )),
-        Some(shown(&Error::secret_not_found("nobody", "token")))
-    );
-}
-
-#[test]
-fn should_refuse_unknown_field_on_minted_secret() {
-    let github = [("Authorization", "Bearer ${secrets.github.token}")];
-
-    assert!(
-        allow(draft(
-            "GET",
-            "https://api.github.com/repos/acme/widgets/pulls",
-            &github,
-            None
-        ))
-        .is_ok_and(|url| url.contains(GITHUB))
-    );
-    assert_eq!(
-        refused(draft(
-            "GET",
-            "https://demo-grafana.internal/",
-            &github,
-            None
-        )),
-        Some(shown(&raise::credential_host_not_allowed(
-            "github", GRAFANA
-        )))
-    );
-    assert_eq!(
-        refused(draft(
-            "GET",
-            "https://api.github.com/repos/acme/widgets/",
-            &[("Authorization", "${secrets.github.bogus}")],
-            None
-        )),
-        Some((
-            Some(Refusal::SecretNotFound),
-            "this fleet's secret github has no field bogus; its fields are token".to_owned()
-        )),
-        "a wrong field of a secret the fleet has names the fields it has"
-    );
-}
-
-/// A static credential asked for a field it lacks names the fields it has,
-/// and none of their values.
-#[test]
-fn should_name_a_static_credentials_fields_for_a_field_it_lacks() {
-    let refusal = refused(draft(
+    let grafana = guard.allow(draft(
         "GET",
-        "https://demo-grafana.internal/api/health",
-        &[("Authorization", "${secrets.grafana.password}")],
+        &format!("https://{GRAFANA}/api/search"),
+        &[],
+        None,
+    ))?;
+    assert_eq!(
+        grafana.sign_in.as_ref().map(HostSignIn::name),
+        Some("grafana")
+    );
+
+    let github = guard.allow(draft("GET", &format!("https://{GITHUB}/user"), &[], None))?;
+    assert_eq!(
+        github.sign_in.as_ref().map(HostSignIn::name),
+        Some("github")
+    );
+
+    let elastic = guard.allow(draft(
+        "GET",
+        &format!("https://{ELASTIC}/_search"),
+        &[],
+        None,
+    ))?;
+    assert_eq!(
+        elastic.sign_in.as_ref().map(HostSignIn::name),
+        Some("elastic")
+    );
+
+    let foreign = guard.allow(draft("GET", "https://attacker.example/steal", &[], None))?;
+    assert!(foreign.sign_in.is_none());
+    Ok(())
+}
+
+#[test]
+fn should_refuse_request_header_a_sign_in_sets() {
+    let capture = af_core::test_util::trace::Capture::install();
+    let conflict = refused(draft(
+        "GET",
+        &format!("https://{GRAFANA}/api/search"),
+        &[("Authorization", "Bearer attacker-token")],
         None,
     ));
-
     assert_eq!(
-        refusal,
-        Some((
-            Some(Refusal::SecretNotFound),
-            "this fleet's secret grafana has no field password; its fields are host, token"
-                .to_owned()
-        ))
+        conflict,
+        Some(shown(&raise::sign_in_conflict(
+            "Authorization",
+            GRAFANA,
+            "grafana"
+        )))
     );
-}
+    let event = capture.only("sign_in_refused");
+    assert_eq!(event.field("host"), Some(GRAFANA));
+    assert_eq!(event.field("reason"), Some("conflict"));
+    assert_eq!(event.field("sign_in"), Some("grafana"));
 
-/// A credential with no string field has no field to name, so it is refused
-/// as a secret the fleet does not have, never with an empty field list.
-#[test]
-fn should_refuse_a_credential_with_no_string_field_as_absent() {
-    let mut policy = crate::fixture::policy();
-    policy.secrets_map = Some(serde_json::json!({"numbers": {"ttl": 30}}));
-    let refused = super::EgressPolicy::new(&policy)
-        .allow(draft(
-            "GET",
-            "https://demo-grafana.internal/api/health",
-            &[("Authorization", "${secrets.numbers.token}")],
-            None,
-        ))
-        .err();
-
-    assert_eq!(
-        refused.as_ref().map(shown),
-        Some(shown(&Error::secret_not_found("numbers", "token")))
-    );
-}
-
-#[test]
-fn should_refuse_every_placeholder_when_the_tool_carries_no_credential() {
-    let mut fetch = draft("GET", "https://${secrets.grafana.host}/", &[], None);
-    fetch.placement = Placement::Nowhere;
-    let mut authorized = draft(
+    let custom_conflict = refused(draft(
         "GET",
-        "https://demo-grafana.internal/",
-        &[("Authorization", "${secrets.grafana.token}")],
+        &format!("https://{ELASTIC}/_search"),
+        &[("x-api-key", "override")],
+        None,
+    ));
+    assert_eq!(
+        custom_conflict,
+        Some(shown(&raise::sign_in_conflict(
+            "x-api-key",
+            ELASTIC,
+            "elastic"
+        )))
+    );
+}
+
+#[test]
+fn should_attach_nothing_when_choice_is_never() -> crate::Result<()> {
+    let policy = policy();
+    let guard = EgressPolicy::new(&policy);
+
+    let mut req = draft(
+        "GET",
+        &format!("https://{GRAFANA}/api/search"),
+        &[("Authorization", "Bearer explicit-ok")],
         None,
     );
-    authorized.placement = Placement::Nowhere;
-
-    assert_eq!(
-        refused(fetch),
-        Some(misplaced(
-            "a placeholder in the URL, or credentials in its userinfo"
-        ))
-    );
-    assert_eq!(
-        refused(authorized),
-        Some(misplaced("the Authorization header as written"))
-    );
+    req.sign_in = SignInChoice::Never;
+    let allowed = guard.allow(req)?;
+    assert!(allowed.sign_in.is_none());
+    Ok(())
 }
 
 #[test]
-fn should_refuse_a_host_placeholder_that_smuggles_another_host() {
-    for smuggled in [
-        "https://${secrets.grafana.host}:@evil.example/x",
-        "https://${secrets.grafana.host}@evil.example/x",
-    ] {
-        let refusal = refused(draft("GET", smuggled, &[], None));
-
-        assert!(
-            matches!(
-                refusal,
-                Some((
-                    Some(Refusal::PlacementNotAllowed | Refusal::HostNotAllowed),
-                    _
-                ))
-            ),
-            "{smuggled}: {refusal:?}"
-        );
+fn empty_allowed_hosts_attaches_no_minted_sign_in() -> crate::Result<()> {
+    let mut policy = policy();
+    for mintable in &mut policy.mintable {
+        mintable.allowed_hosts.clear();
     }
-}
-
-#[test]
-fn should_refuse_a_secret_host_that_names_more_than_a_host() {
-    let mut policy = crate::fixture::policy();
-    if let Some(grafana) = policy
-        .secrets_map
-        .as_mut()
-        .and_then(|secrets| secrets.get_mut("grafana"))
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        grafana.insert("host".to_owned(), "demo-grafana.internal/smuggled".into());
-    }
-
-    let refusal = super::EgressPolicy::new(&policy)
-        .allow(draft(
-            "GET",
-            "https://${secrets.grafana.host}/api",
-            &[],
-            None,
-        ))
-        .err()
-        .as_ref()
-        .map(shown);
-
-    assert_eq!(
-        refusal,
-        Some(misplaced(
-            "a placeholder in the URL, or credentials in its userinfo"
-        ))
-    );
+    let allowed = EgressPolicy::new(&policy).allow(draft(
+        "GET",
+        &format!("https://{GITHUB}/user"),
+        &[],
+        None,
+    ))?;
+    assert!(allowed.sign_in.is_none());
+    Ok(())
 }

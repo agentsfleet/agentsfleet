@@ -108,6 +108,7 @@ fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> O
             turn: &turn,
             call: None,
             connection_consent: false,
+            hosts: &["api.github.com", "uploads.github.com"],
         }
         .evidence(),
     )?;
@@ -117,6 +118,7 @@ fn evidence_carries_the_name_the_approve_statement_joins_on_and_the_scope() -> O
             "service": "github",
             "kind": "integration",
             "scope": {"repositories": ["org/app"], "access": "read"},
+            "hosts": ["api.github.com", "uploads.github.com"],
         })
     );
     Ok(())
@@ -133,11 +135,16 @@ fn a_secret_request_carries_no_scope() -> Outcome {
             turn: &turn,
             call: None,
             connection_consent: false,
+            hosts: &["sentry.io"],
         }
         .evidence(),
     )?;
     assert_eq!(evidence.get("scope"), Some(&serde_json::Value::Null));
     assert_eq!(evidence.get("service"), Some(&serde_json::json!("sentry")));
+    assert_eq!(
+        evidence.get("hosts"),
+        Some(&serde_json::json!(["sentry.io"]))
+    );
     Ok(())
 }
 

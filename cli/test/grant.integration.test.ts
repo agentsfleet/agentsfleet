@@ -113,7 +113,7 @@ describe("grant (integration grant) commands", () => {
         expect(code).toBe(0);
         const text = out.read();
         expect(text).toContain("01900000-0000-7000-8000-000000067a01");
-        expect(text).toContain("Future runs lose the access provided by this grant");
+        expect(text).toContain("from the fleet's next run");
         expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
           `DELETE /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/integration-grants/01900000-0000-7000-8000-000000067a01`,
         ]);

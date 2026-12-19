@@ -287,14 +287,21 @@ async fn integration_checkpoint_key_preserves_masked_turn_ingest() {
     let held = held().await;
     let workspace = &held.acquired.workspace_id;
     let token = "fixture-secret-for-memory-masking";
-    for (name, body) in [
+    for (name, kind, body) in [
         (
             afd_vault::CHECKPOINT_KEY_NAME,
+            afd_vault::Kind::EncryptionKey,
             serde_json::json!({"key": "fixture-checkpoint"}),
         ),
-        ("incident", serde_json::json!({"token": token})),
+        (
+            "incident",
+            afd_vault::Kind::CustomSecret,
+            serde_json::json!({"token": token}),
+        ),
     ] {
-        held.fixtures.store_secret(workspace, name, &body).await;
+        held.fixtures
+            .store_secret_kind(workspace, name, kind, &body)
+            .await;
     }
     let mut plane = held.fixtures.plane();
     let postgres = PgStore::new(held.fixtures.database.clone(), Entropy::new());

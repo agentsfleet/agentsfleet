@@ -52,6 +52,7 @@ pub const KIND_INTEGRATION_GRANT: &str = "integration_grant";
 const EVIDENCE_SERVICE: &str = "service";
 const EVIDENCE_KIND: &str = "kind";
 const EVIDENCE_SCOPE: &str = "scope";
+const EVIDENCE_HOSTS: &str = "hosts";
 
 /// A grant request raised a card, and a person now owes an answer.
 const EVENT_REQUESTED: &str = "grant_requested";
@@ -134,6 +135,9 @@ pub struct Wanted<'a> {
     /// workspace's connection: a connected integration, on a turn no fleet
     /// started.
     pub connection_consent: bool,
+    /// Canonical destination hosts this secret or connected app signs in to,
+    /// surfaced on the approval card as `"hosts"`.
+    pub hosts: &'a [&'a str],
 }
 
 impl Wanted<'_> {
@@ -152,6 +156,9 @@ impl Wanted<'_> {
             (EVIDENCE_KIND.to_owned(), self.kind.as_str().into()),
             (EVIDENCE_SCOPE.to_owned(), scope.unwrap_or_default()),
         ]);
+        if !self.hosts.is_empty() {
+            evidence.insert(EVIDENCE_HOSTS.to_owned(), self.hosts.into());
+        }
         if let Some((run, number)) = self.call {
             evidence.insert("run_id".to_owned(), run.as_str().into());
             evidence.insert("call_number".to_owned(), number.into());

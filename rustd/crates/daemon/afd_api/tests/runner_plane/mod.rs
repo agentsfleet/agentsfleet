@@ -268,3 +268,5 @@ mod durable_task_bounds;
 mod integration_durable_task_routes;
 
 mod web;
+
+mod notify;

@@ -23,9 +23,11 @@ const ZERO_CAP: &str = r#"{"provider":"x","model_id":"claude-opus-5","metadata":
 /// A patch whose base rate is negative.
 const NEGATIVE_RATE: &str = r#"{"metadata":{"display_name":"Opus 5","context_cap_tokens":200000,"context_source_url":"https://example.test/models","context_verified_at":"2026-10-18T00:00:00Z","advanced":false},"prices":[{"effective_from":"2026-10-01T00:00:00Z","effective_until":null,"prompt_tokens_above":0,"input_nanos_per_mtok":"-1","cached_input_nanos_per_mtok":"1","cache_write_nanos_per_mtok":null,"cache_write_5m_nanos_per_mtok":null,"cache_write_1h_nanos_per_mtok":null,"output_nanos_per_mtok":"25","source_url":"https://example.test/pricing","verified_at":"2026-10-18T00:00:00Z","conditions":""}]}"#;
 
+#[expect(clippy::expect_used, reason = "constant fixture UUIDv7")]
 fn fleet(scope: Scope) -> axum::Router {
     Fleet::new()
         .with_person(PLATFORM_KEY, OPERATOR, ScopeSet::from_scopes(&[scope]))
+        .with_platform_admin(af_core::id::Uuid7::parse(WORKSPACE_ID).expect("fixture uuid"))
         .router()
 }
 

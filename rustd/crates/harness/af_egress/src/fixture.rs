@@ -1,9 +1,8 @@
 //! The policy every egress suite checks requests under, this crate's and the tools'.
 //!
-//! Shaped like the `ci-repairer` bundle's run: GitHub minted, Grafana and
-//! Elastic static with their own hosts, and the Pushover credential its handler
-//! reads for itself. Built from the wire's own types, so a renamed field fails
-//! to compile rather than to parse.
+//! Shaped like the `ci-repairer` bundle's run: GitHub minted, and Grafana and
+//! Elastic static with their own hosts. Built from the wire's own types, so a
+//! renamed field fails to compile rather than to parse.
 
 use std::time::Duration;
 
@@ -38,12 +37,6 @@ pub const GRAFANA: &str = "demo-grafana.internal";
 pub const ELASTIC: &str = "demo.es.example";
 /// The Grafana token.
 pub const GRAFANA_TOKEN: &str = "glsa_live_token";
-/// Pushover's host.
-pub const PUSHOVER: &str = "api.pushover.net";
-/// The Pushover application token.
-pub const PUSHOVER_TOKEN: &str = "po_app_token";
-/// The Pushover recipient.
-pub const PUSHOVER_USER: &str = "po_user_key";
 
 /// The minted credential, and the integration it is minted for.
 const GITHUB_CREDENTIAL: &str = "github";
@@ -86,8 +79,8 @@ pub fn policy() -> ExecutionPolicy<'static> {
     }
 }
 
-/// `secrets_map`: Grafana and Elastic bound to their hosts, one credential
-/// bound to none, and Pushover's two fields.
+/// `secrets_map`: Grafana and Elastic bound to their hosts, plus one credential
+/// bound to none.
 fn secrets() -> Value {
     let credentials = [
         (
@@ -96,13 +89,12 @@ fn secrets() -> Value {
         ),
         (
             "elastic",
-            credential(&[("api_key", "es_live_key"), (FIELD_HOST, ELASTIC)]),
+            serde_json::json!({
+                "headers": { "X-API-Key": "es_live_key" },
+                "host": ELASTIC,
+            }),
         ),
         ("unbound", credential(&[(FIELD_TOKEN, "no_host_token")])),
-        (
-            "pushover",
-            credential(&[(FIELD_TOKEN, PUSHOVER_TOKEN), ("user", PUSHOVER_USER)]),
-        ),
     ];
     Value::Object(
         credentials

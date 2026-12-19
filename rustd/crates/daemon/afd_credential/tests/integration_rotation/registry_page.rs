@@ -146,7 +146,7 @@ async fn a_row_carries_its_credential_its_rate_and_the_selection_verdict() {
         .credential
         .as_ref()
         .expect("the vault describes a credential it holds");
-    assert_eq!(held.kind(), afd_vault::Kind::ProviderKey);
+    assert_eq!(held.kind(), Some(afd_vault::Kind::ProviderKey));
     assert_eq!(held.provider(), Some(provider.as_str()));
     assert!(held.has_key, "the seeded projection says a key is stored");
 

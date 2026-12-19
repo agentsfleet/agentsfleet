@@ -4,7 +4,7 @@
 //! Jira Cloud and Zoho Desk register webhooks per tenant site/organization
 //! rather than per platform app:
 //! - Jira Cloud OAuth 2.0 dynamic webhooks accept no `"secret"` field, sign
-//!   deliveries with `Authorization: Bearer <HS256 JWT>` using `jira-app`'s
+//!   deliveries with `Authorization: Bearer <HS256 JWT>` using `app-jira`'s
 //!   `client_secret`, and expire after 30 days unless refreshed via
 //!   `PUT /rest/api/3/webhook/refresh`.
 //! - Zoho Desk webhooks accept no `"secret"` field, probe the callback URL with
@@ -53,7 +53,8 @@ pub const fn webhook_secret_key(provider: Provider) -> Option<&'static str> {
         | Provider::GitHub
         | Provider::Linear
         | Provider::NotionMcp
-        | Provider::SentryMcp => None,
+        | Provider::SentryMcp
+        | Provider::Pushover => None,
     }
 }
 

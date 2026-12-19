@@ -39,13 +39,22 @@ pub enum VendorName {
 }
 
 impl VendorName {
-    /// The platform vault name, ledger key, and safe telemetry label.
+    /// Every search vendor known to this daemon.
+    pub const ALL: &'static [Self] = &[Self::Parallel, Self::Exa];
+
+    /// The ledger key and safe telemetry label (`parallel`, `exa`).
     #[must_use]
     pub const fn name(self) -> &'static str {
         match self {
             Self::Parallel => "parallel",
             Self::Exa => "exa",
         }
+    }
+
+    /// The system-workspace platform vault bag name (`search-parallel`, `search-exa`).
+    #[must_use]
+    pub fn vault_name(self) -> String {
+        afd_vault::platform::search_key(self.name())
     }
 }
 
@@ -66,7 +75,7 @@ impl Clients {
 
 #[derive(Debug, Clone)]
 pub(super) struct Web {
-    admin: Option<Uuid7>,
+    pub(super) admin: Option<Uuid7>,
     clock: Arc<dyn Clock>,
     // Two possible keys, one for each vendor, shared across all runs on this daemon.
     cooling: Cache<VendorName, jiff::Timestamp>,
@@ -114,11 +123,12 @@ impl Web {
                 std::future::ready(prior.map_or(until, |entry| entry.into_value().max(until)))
             })
             .await;
-        tracing::info!(
-            event = "web_vendor_cooling",
-            vendor = vendor.name(),
-            wait_ms = clock::saturating_millis(wait)
+        let (event, vendor, wait_ms) = (
+            &"web_vendor_cooling",
+            vendor.name(),
+            clock::saturating_millis(wait),
         );
+        tracing::info!(event, vendor, wait_ms);
     }
 }
 
@@ -165,15 +175,32 @@ impl RunService {
         } else {
             "success"
         };
-        tracing::info!(event = "web_call", run_id = %claim.run, fleet_id = %fleet,
-            vendor = vendor.name(), operation, outcome, ms = clock::saturating_millis(start.elapsed()), vendor_status = status);
-        af_observability::producers::fleet::web::dispatched(vendor.name(), operation, outcome);
+        let cool_vendor = vendor;
+        let (event, run_id, fleet_id, vendor, ms, vendor_status) = (
+            &"web_call",
+            claim.run.as_str(),
+            fleet.as_str(),
+            cool_vendor.name(),
+            clock::saturating_millis(start.elapsed()),
+            status,
+        );
+        tracing::info!(
+            event,
+            run_id,
+            fleet_id,
+            vendor,
+            operation,
+            outcome,
+            ms,
+            vendor_status
+        );
+        af_observability::producers::fleet::web::dispatched(vendor, operation, outcome);
         if let Some(WebFailure::Status {
             retry_after: Some(wait),
             ..
         }) = failed
         {
-            self.runs.web.cool(vendor, *wait).await;
+            self.runs.web.cool(cool_vendor, *wait).await;
         }
     }
 }

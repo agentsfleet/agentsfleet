@@ -1,27 +1,22 @@
 //! Whether one request may leave, decided before any connection exists.
 //!
-//! One pipeline, each step refusing with what it found: the method; where
-//! each placeholder stands; HTTPS; the host in the allowlist; an address
-//! literal outside the private ranges; and each credential bound to this host.
-//! Two steps are strict because one host serves many tenants: a misplaced
-//! placeholder refuses under every policy, and an allowlisted host still never
-//! reaches a private address (the resolver in `network.rs` holds that line for
-//! names).
+//! One pipeline, each step refusing with what it found: the method; HTTPS with
+//! no URL userinfo; no `Host` header; the host admitted by the egress posture;
+//! an address literal outside the private ranges; and — when
+//! [`SignInChoice::Automatic`] is set — attaching the single sign-in bound to
+//! the request's canonical host without conflicting with any caller header.
 
-use std::borrow::Cow;
 use std::fmt;
 
-use af_secrets::{FIELD_HOST, FIELD_TOKEN, StaticSecrets};
-use af_wire::policy::{
-    ExecutionPolicy, HttpEgress, Mintable, NetworkPolicy, PACKAGE_MANAGER_DOMAINS,
-};
-use reqwest::header::{AUTHORIZATION, HOST};
+use af_secrets::StaticSecrets;
+use af_wire::policy::{ExecutionPolicy, HttpEgress, PACKAGE_MANAGER_DOMAINS};
+use reqwest::header::HOST;
 use reqwest::{Method, Url};
 
-use crate::error::{Error, Result, raise};
+use crate::error::{Result, raise};
 use crate::host;
-use crate::placeholder::{self, SecretRef};
 use crate::resolve::blocked_literal;
+use crate::sign_in::{HostSignIn, Lookup, SignInChoice};
 
 /// Every method a tool may send.
 const METHODS: [Method; 7] = [
@@ -37,58 +32,44 @@ const METHODS: [Method; 7] = [
 /// The only scheme sent.
 const HTTPS: &str = "https";
 
-/// What a placeholder in the URL is called when it is refused.
-const IN_URL: &str = "a placeholder in the URL, or credentials in its userinfo";
-/// What a placeholder in the body is called when it is refused.
-const IN_BODY: &str = "a placeholder in the body";
-
-/// Where a request's placeholders may stand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    /// As the `Authorization` header's value, and as the URL's whole host.
-    Authorization,
-    /// Nowhere: the request carries no credential the model named.
-    Nowhere,
-}
-
 /// What a tool asks to send, as the model wrote it.
 pub struct Draft {
     /// The method's name.
     pub method: String,
-    /// The URL, its host possibly `${secrets.NAME.host}`.
+    /// The HTTPS URL.
     pub url: String,
     /// Headers, in order.
     pub headers: Vec<(String, String)>,
     /// The body.
     pub body: Option<String>,
-    /// Where placeholders may stand.
-    pub placement: Placement,
+    /// Whether the guard attaches this host's sign-in.
+    pub sign_in: SignInChoice,
 }
 
 impl fmt::Debug for Draft {
-    /// The method and the placement only: a tool may build a body holding a
+    /// The method and the sign-in choice only: a tool may build a body holding a
     /// credential it read for itself.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Draft")
             .field("method", &self.method)
-            .field("placement", &self.placement)
+            .field("sign_in", &self.sign_in)
             .finish_non_exhaustive()
     }
 }
 
-/// A request the policy allows, its placeholders not yet resolved.
-pub(crate) struct Allowed {
+/// A request the policy allows, paired with the host sign-in to attach if any.
+pub(crate) struct Allowed<'p> {
     pub(crate) method: Method,
     pub(crate) url: Url,
     pub(crate) headers: Vec<(String, String)>,
     pub(crate) body: Option<String>,
+    pub(crate) sign_in: Option<HostSignIn<'p>>,
 }
 
 /// One run's network policy, read where each request consults it.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EgressPolicy<'p> {
-    network: &'p NetworkPolicy,
-    mintable: &'p [Mintable<'p>],
+    policy: &'p ExecutionPolicy<'p>,
     statics: StaticSecrets<'p>,
 }
 
@@ -96,8 +77,7 @@ impl<'p> EgressPolicy<'p> {
     /// The egress policy `policy` describes.
     pub(crate) fn new(policy: &'p ExecutionPolicy<'p>) -> Self {
         Self {
-            network: &policy.network_policy,
-            mintable: &policy.mintable,
+            policy,
             statics: StaticSecrets::new(policy.secrets_map.as_ref()),
         }
     }
@@ -107,87 +87,22 @@ impl<'p> EgressPolicy<'p> {
         self.statics
     }
 
-    /// Whether `name` is minted rather than read from `secrets_map`.
-    pub(crate) fn mints(self, name: &str) -> Option<&'p Mintable<'p>> {
-        self.mintable.iter().find(|mintable| mintable.name == name)
-    }
-
-    /// The refusal for `secret`, which this fleet cannot supply: a field a
-    /// secret it has does not carry, named with the fields that secret does
-    /// carry, or a secret it does not have.
-    pub(crate) fn unknown(self, secret: SecretRef<'_>) -> Error {
-        let fields = self.mints(secret.name).map_or_else(
-            || self.statics.field_names(secret.name),
-            |_minted| Some(vec![FIELD_TOKEN]),
-        );
-        match fields {
-            // A credential with no string field has none to name.
-            Some(mut fields) if !fields.is_empty() => {
-                // Sorted, so the sentence reads the same whatever order the
-                // policy wrote the fields in.
-                fields.sort_unstable();
-                Error::secret_field_not_found(secret.name, secret.field, &fields)
-            }
-            Some(_) | None => Error::secret_not_found(secret.name, secret.field),
-        }
-    }
-
     /// `draft`, allowed, or the first rule it breaks.
-    pub(crate) fn allow(self, draft: Draft) -> Result<Allowed> {
+    pub(crate) fn allow(self, draft: Draft) -> Result<Allowed<'p>> {
         let method = sendable(&draft.method)?;
-        let url = self.locate(&draft.url, draft.placement)?;
+        let url = locate(&draft.url)?;
         let host = url.host_str().unwrap_or_default();
-        let credentials = placed(&draft)?;
+        check_headers(&draft.headers)?;
         self.listed(host)?;
         reachable(&url, host)?;
-        credentials
-            .into_iter()
-            .try_for_each(|secret| self.bound(secret, host))?;
+        let sign_in = self.choose_sign_in(host, draft.sign_in, &draft.headers)?;
         Ok(Allowed {
             method,
             url,
             headers: draft.headers,
             body: draft.body,
+            sign_in,
         })
-    }
-
-    /// The URL `text` names, its host placeholder put in place.
-    fn locate(self, text: &str, placement: Placement) -> Result<Url> {
-        let named = match placement {
-            Placement::Authorization => placeholder::host_url(text),
-            Placement::Nowhere => None,
-        };
-        let host = named
-            .map(|(name, _rest)| {
-                self.statics.host(name).ok_or_else(|| {
-                    self.unknown(SecretRef {
-                        name,
-                        field: FIELD_HOST,
-                    })
-                })
-            })
-            .transpose()?;
-        let resolved = match (named, host) {
-            (Some((_name, rest)), Some(host)) => Cow::Owned(format!("{HTTPS}://{host}{rest}")),
-            _ => Cow::Borrowed(text),
-        };
-        if placeholder::mentions(&resolved) {
-            return Err(raise::placement_not_allowed(IN_URL));
-        }
-        let url = Url::parse(&resolved)
-            .and_then(host::canonical_url)
-            .map_err(raise::invalid_url)?;
-        let host_kept = host.is_none_or(|host| {
-            url.host_str()
-                .is_some_and(|parsed| host::names_host(host, parsed))
-        });
-        if url.scheme() != HTTPS {
-            Err(raise::https_required())
-        } else if !url.username().is_empty() || url.password().is_some() || !host_kept {
-            Err(raise::placement_not_allowed(IN_URL))
-        } else {
-            Ok(url)
-        }
     }
 
     /// Whether `host` is admitted by the run's egress posture (`Allow all` or `Packages`).
@@ -198,44 +113,67 @@ impl<'p> EgressPolicy<'p> {
     }
 
     pub(crate) const fn is_public(self) -> bool {
-        matches!(self.network.http_egress, HttpEgress::Public)
+        matches!(self.policy.network_policy.http_egress, HttpEgress::Public)
     }
 
     fn is_package_domain(self, host: &str) -> bool {
-        self.network.package_manager_domains && PACKAGE_MANAGER_DOMAINS.contains(&host)
+        self.policy.network_policy.package_manager_domains
+            && PACKAGE_MANAGER_DOMAINS.contains(&host)
     }
 
     pub(crate) fn fetch_locally(self, text: &str) -> Result<bool> {
-        let url = self.locate(text, Placement::Nowhere)?;
+        let url = locate(text)?;
         let host = url.host_str().unwrap_or_default();
         reachable(&url, host)?;
         self.listed(host)?;
         Ok(self.is_package_domain(host))
     }
 
-    /// Whether `secret` may be sent to `host`: a minted integration token is
-    /// bound to its connector's server-derived `allowed_hosts` (empty fails
-    /// closed); a static secret is bound to its own `host` field.
-    fn bound(self, secret: SecretRef<'_>, host: &str) -> Result<()> {
-        let sent_here = match self.mints(secret.name) {
-            Some(_minted) if secret.field != FIELD_TOKEN => return Err(self.unknown(secret)),
-            Some(minted) => minted
-                .allowed_hosts
-                .iter()
-                .any(|bound| host::names_host(bound, host)),
-            None => {
-                self.statics
-                    .field(secret.name, secret.field)
-                    .ok_or_else(|| self.unknown(secret))?;
-                self.statics
-                    .host(secret.name)
-                    .is_some_and(|bound| host::names_host(bound, host))
-            }
+    fn choose_sign_in(
+        self,
+        host: &str,
+        choice: SignInChoice,
+        headers: &[(String, String)],
+    ) -> Result<Option<HostSignIn<'p>>> {
+        if choice == SignInChoice::Never {
+            return Ok(None);
+        }
+        let lookup = Lookup::from_policy(self.policy);
+        let Some(chosen) = lookup.get(host).cloned() else {
+            return Ok(None);
         };
-        sent_here
-            .then_some(())
-            .ok_or_else(|| raise::credential_host_not_allowed(secret.name, host))
+        if let Some(conflict) = chosen.conflict_in(headers) {
+            let sign_in = chosen.name();
+            let event = "sign_in_refused";
+            tracing::info!(event, host, reason = "conflict", sign_in);
+            return Err(raise::sign_in_conflict(conflict, host, sign_in));
+        }
+        Ok(Some(chosen))
     }
+}
+
+/// Parses and canonicalises `text`, requiring HTTPS and no URL userinfo.
+fn locate(text: &str) -> Result<Url> {
+    let url = Url::parse(text)
+        .and_then(host::canonical_url)
+        .map_err(raise::invalid_url)?;
+    if url.scheme() != HTTPS {
+        Err(raise::https_required())
+    } else if !url.username().is_empty() || url.password().is_some() {
+        Err(raise::userinfo_not_allowed())
+    } else {
+        Ok(url)
+    }
+}
+
+/// Refuses the `Host` header, which HTTP derives from the request URL.
+fn check_headers(headers: &[(String, String)]) -> Result<()> {
+    for (name, _value) in headers {
+        if name.eq_ignore_ascii_case(HOST.as_str()) {
+            return Err(raise::invalid_header(name));
+        }
+    }
+    Ok(())
 }
 
 /// The method `text` names, when a tool may send it.
@@ -244,35 +182,6 @@ fn sendable(text: &str) -> Result<Method> {
         .ok()
         .filter(|method| METHODS.contains(method))
         .ok_or_else(|| raise::method_not_allowed(text))
-}
-
-/// The placeholders `draft`'s headers carry, each where it may stand.
-fn placed(draft: &Draft) -> Result<Vec<SecretRef<'_>>> {
-    if draft.body.as_deref().is_some_and(placeholder::mentions) {
-        return Err(raise::placement_not_allowed(IN_BODY));
-    }
-    let carried = draft
-        .headers
-        .iter()
-        .map(|(name, value)| header_secrets(name, value, draft.placement))
-        .collect::<Result<Vec<_>>>()?;
-    Ok(carried.into_iter().flatten().collect())
-}
-
-fn header_secrets<'d>(
-    name: &str,
-    value: &'d str,
-    placement: Placement,
-) -> Result<Vec<SecretRef<'d>>> {
-    let carries =
-        name.eq_ignore_ascii_case(AUTHORIZATION.as_str()) && placement == Placement::Authorization;
-    let reserved = name.eq_ignore_ascii_case(HOST.as_str()) || placeholder::mentions(name);
-    match placeholder::parse(value) {
-        Some(found) if !reserved && (found.is_empty() || carries) => Ok(found),
-        _misplaced => Err(raise::placement_not_allowed(&format!(
-            "the {name} header as written"
-        ))),
-    }
 }
 
 /// Whether an address literal stays outside the private ranges; a name is

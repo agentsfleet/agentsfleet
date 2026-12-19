@@ -46,12 +46,12 @@ async fn publish_frame(runs: &Runs, fleet_id: &Uuid7, frame: &TailFrame<'_>) {
     };
     let subject = afd_bus::Subject::ThreadItems(fleet_id.clone());
     if let Err(err) = runs.streams().publish(&subject, &payload).await {
-        let reason = err.to_string();
-        tracing::debug!(
-            event = "subagent_tail_frame_dropped",
-            fleet_id = fleet_id.as_str(),
-            reason
+        let (event, fleet_id, reason) = (
+            &"subagent_tail_frame_dropped",
+            fleet_id.as_str(),
+            err.to_string(),
         );
+        tracing::debug!(event, fleet_id, reason);
     }
 }
 

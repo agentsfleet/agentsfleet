@@ -86,6 +86,8 @@ async fn finish_jira_connect(round: &Round) -> Landed {
                 code: CODE,
                 location: None,
                 installation_id: None,
+                user_key: None,
+                unsubscribed: false,
                 redirect_uri: REDIRECT_URI,
                 api_base_url: API_BASE_URL,
             },
@@ -242,6 +244,8 @@ pub(super) async fn reconnect_provider(
         code: CODE,
         location,
         installation_id: None,
+        user_key: None,
+        unsubscribed: false,
         redirect_uri: REDIRECT_URI,
         api_base_url: API_BASE_URL,
     };

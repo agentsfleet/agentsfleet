@@ -13,7 +13,7 @@ use serde::Deserialize;
 use super::answered;
 use crate::tool::ToolOutput;
 use crate::tools::outbound::{
-    Outbound, Placement, RESPONSE_MAX_BYTES, Redirects, Request as Draft, Response,
+    Outbound, RESPONSE_MAX_BYTES, Redirects, Request as Draft, Response, SignInChoice,
 };
 use crate::tools::{Context, Handler, Schema};
 
@@ -25,17 +25,15 @@ const INCOMPLETE_BODY: &str = "[Incomplete response body omitted; the source was
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
-    /// An https URL on a host the network policy lists. Its whole
-    /// host may be written `${secrets.NAME.host}`.
+    /// An https URL on an allowed host.
     url: String,
     /// `GET` (the default), `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE` or
     /// `OPTIONS`.
     method: Option<String>,
-    /// Request headers. `Authorization` may carry `${secrets.NAME.FIELD}`
-    /// placeholders, put in place when the request is sent; no other header
-    /// may carry one.
+    /// Request headers. Do not write credentials here for signed-in hosts: the
+    /// guard attaches them automatically.
     headers: Option<BTreeMap<String, String>>,
-    /// The body, sent as written; it may carry no placeholder.
+    /// The body, sent as written.
     body: Option<String>,
 }
 
@@ -48,8 +46,8 @@ impl Handler for HttpRequest<'_> {
     const NAME: &'static str = "http_request";
     const DESCRIPTION: &'static str = "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a \
         complete body. Use web_fetch when you need readable page text. Truncated bodies are \
-        omitted with an incomplete-source notice. Put a credential placeholder such as \
-        ${secrets.NAME.FIELD} in the Authorization header. Supplied headers are removed \
+        omitted with an incomplete-source notice. Requests to signed-in hosts are authenticated \
+        automatically; do not write credentials in headers or URLs. Supplied headers are removed \
         permanently after an origin change. Temporary URLs stay private.";
     const EXAMPLES: &'static [&'static str] =
         &[r#"{"url":"https://api.example.com/v1/status","method":"GET"}"#];
@@ -80,7 +78,7 @@ impl Handler for HttpRequest<'_> {
             url: arguments.url,
             headers: arguments.headers.unwrap_or_default().into_iter().collect(),
             body: arguments.body,
-            placement: Placement::Authorization,
+            sign_in: SignInChoice::Automatic,
             redirects,
         };
         match self.backend.send(Self::NAME, draft).await {

@@ -110,8 +110,8 @@ async fn a_signed_delivery_resolves_its_fleet_and_secret_out_of_the_live_stores(
     let fields: std::collections::BTreeSet<_> = opened.fields.keys().map(String::as_str).collect();
     assert_eq!(
         fields,
-        ["event", "name", "workspace"].into_iter().collect(),
-        "vault diagnostics expose only scope, never key material or length"
+        ["event", "kind", "name", "workspace"].into_iter().collect(),
+        "vault diagnostics expose only scope and kind, never key material or length"
     );
     drop(capture);
 

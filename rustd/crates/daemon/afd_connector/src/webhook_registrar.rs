@@ -70,7 +70,8 @@ pub fn refresher_for(
         | Provider::Zoho
         | Provider::Linear
         | Provider::NotionMcp
-        | Provider::SentryMcp => None,
+        | Provider::SentryMcp
+        | Provider::Pushover => None,
     }
 }
 

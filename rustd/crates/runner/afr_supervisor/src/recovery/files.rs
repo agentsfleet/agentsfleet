@@ -200,3 +200,23 @@ fn path_characters<C>(value: &str, _context: &C) -> garde::Result {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Entry, regular, size, valid_link, valid_path};
+
+    #[test]
+    fn guards_reject_non_regular_files_and_unsafe_paths_and_links()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_eq!(size(&Entry::Directory), 0);
+        assert!(valid_path("a/../b").err().is_some());
+        assert!(valid_path("").err().is_some());
+        assert!(valid_link("a", "/etc/passwd").err().is_some());
+        assert!(valid_link("a/b", "../../escape").err().is_some());
+        let dir = tempfile::tempdir()?;
+        std::fs::create_dir(dir.path().join("sub"))?;
+        let root = super::Dir::open_ambient_dir(dir.path(), cap_std::ambient_authority())?;
+        assert!(regular(&root, "sub").err().is_some());
+        Ok(())
+    }
+}

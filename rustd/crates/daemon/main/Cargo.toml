@@ -229,3 +229,11 @@ name = "integration_idle_daemon"
 path = "tests/integration_idle_daemon.rs"
 required-features = ["test-util"]
 
+# Measures a zero-query `pg_stat_statements` window for `GET /v1/auth/cli-config`
+# against the lane's shared NATS bus; isolated from `daemon_suite` for the same
+# reason as `integration_idle_daemon`.
+[[test]]
+name = "integration_cli_config"
+path = "tests/integration_cli_config.rs"
+required-features = ["test-util"]
+

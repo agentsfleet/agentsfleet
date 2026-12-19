@@ -16,7 +16,7 @@ use afd_fleet::{
     durable_task::storage::{CheckpointStorageConfig, R2CheckpointStore, chunk_cipher},
     run::turn_checkpoint::TurnCheckpoints,
 };
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use base64::{Engine as _, prelude::BASE64_STANDARD};
 use serde_json::value::RawValue;
 use zeroize::Zeroizing;
@@ -49,7 +49,7 @@ impl Files {
             .create(
                 &case.acquired.workspace_id,
                 &SecretName::parse("checkpoint-test")?,
-                &SecretBody::parse(&secret)?,
+                &SecretBody::parse(&secret, Kind::PlatformKey)?,
                 af_core::clock::now(),
             )
             .await?;

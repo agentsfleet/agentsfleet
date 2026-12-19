@@ -303,4 +303,40 @@ describe("secret create already-exists human mode", () => {
       });
     });
   });
+
+  test("stores the host given with --host and shows HOST in secrets list", async () => {
+    await authedScope(async () => {
+      let postBody = "";
+      const routes: MockRoutes = {
+        [`POST /v1/workspaces/${WS_ID}/secrets`]: async (_req, _url, body) => {
+          postBody = body ?? "";
+          return jsonResponse(201, { name: "grafana" });
+        },
+        [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
+          jsonResponse(200, {
+            secrets: [{ name: "grafana", kind: "custom_secret", host: "randy.grafana.net", shape: "token", created_at: "2026-12-18T00:00:00Z" }],
+          }),
+      };
+      await withMockApi(routes, async (apiUrl) => {
+        const out = bufferStream();
+        const err = bufferStream();
+        const code = await runCli(
+          ["secrets", "create", "grafana", "--host", "randy.grafana.net", "--replace", "old-grafana", `--data={"token":"glsa_test"}`],
+          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
+        );
+        expect(code).toBe(0);
+        expect(JSON.parse(postBody)).toEqual({
+          name: "grafana",
+          kind: "custom_secret",
+          data: { token: "glsa_test", host: "randy.grafana.net" },
+          replaces: "old-grafana",
+        });
+
+        const listOut = bufferStream();
+        expect(await runCli(["secrets", "list"], { stdout: listOut.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) })).toBe(0);
+        expect(listOut.read()).toContain("HOST");
+        expect(listOut.read()).toContain("randy.grafana.net");
+      });
+    });
+  });
 });

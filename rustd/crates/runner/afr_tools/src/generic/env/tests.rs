@@ -154,6 +154,7 @@ async fn a_process_reads_each_stream_the_output_dropped_unread_and_its_interrupt
     while let Some(event) = process.events.recv().await {
         events.push(event);
     }
+    assert!(process.events.is_finished());
 
     assert_eq!(process.id.get(), 7);
     assert_eq!(
@@ -173,5 +174,12 @@ async fn a_process_reads_each_stream_the_output_dropped_unread_and_its_interrupt
                 output_abandoned: true,
             },
         ]
+    );
+
+    let tty_spawn = guffbolt::tools::env::Spawn::program("tool").terminal();
+    assert!(format!("{:?}", super::spawn_of(&tty_spawn)).contains("terminal: true"));
+    assert_eq!(
+        super::ending_of(af_guest_wire::Ending::OutOfMemory),
+        Ending::OutOfMemory
     );
 }

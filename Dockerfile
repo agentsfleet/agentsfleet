@@ -2,7 +2,7 @@
 #
 # The binary must be pre-built before docker build. It is static, so this image
 # compiles nothing and carries no toolchain:
-#   CI:    the binaries jobs produce dist/agentsfleetd-linux-{amd64,arm64}
+#   CI:    the binaries jobs produce dist/agentsfleetd-linux-amd64
 #   Local: cargo build --profile dist --target x86_64-unknown-linux-musl
 #
 # WHY DISTROLESS.

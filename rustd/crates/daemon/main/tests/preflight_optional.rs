@@ -281,7 +281,7 @@ fn blank_optionals_read_as_unset_and_padded_ones_as_their_value() {
 }
 
 const STORAGE: &str = "R2_CHECKPOINT_STORAGE";
-const VALID: &str = r#"{"endpoint":"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com","bucket":"checkpoints","credential_name":"private-r2"}"#;
+const VALID: &str = r#"{"endpoint":"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com","bucket":"checkpoints","credential_name":"storage-r2"}"#;
 
 #[test]
 fn should_degrade_checkpoint_storage_when_admin_workspace_unset() {
@@ -293,7 +293,7 @@ fn should_degrade_checkpoint_storage_when_admin_workspace_unset() {
     .expect("private storage with an existing platform workspace boots");
     let storage = config.checkpoint_storage().expect("storage configured");
     assert_eq!(storage.bucket, "checkpoints");
-    assert_eq!(storage.credential_name, "private-r2");
+    assert_eq!(storage.credential_name, "storage-r2");
     assert!(
         preflight(&with_optional([]))
             .expect("optional storage")
@@ -325,7 +325,8 @@ fn checkpoint_storage_refuses_invalid_locations_and_unknown_fields() {
             "t3.storage.dev/checkpoints",
         ),
         VALID.replace("checkpoints", "../outside"),
-        VALID.replace("private-r2", ""),
+        VALID.replace("storage-r2", ""),
+        VALID.replace("storage-r2", "private-r2"),
         VALID.replace("\"bucket\":", "\"unknown\":1,\"bucket\":"),
     ] {
         let refusal = preflight(&with_optional([

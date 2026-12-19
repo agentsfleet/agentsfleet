@@ -78,3 +78,25 @@ test("Appearance switches to light on the first click with a saved System prefer
   await expect(surface).toHaveCSS("background-color", "rgb(245, 250, 252)");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
+
+test("application stylesheet honours prefers-reduced-motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(origin);
+  const longDurations = await page.evaluate(() => {
+    const parseMs = (value: string) =>
+      value.split(",").map((part) => {
+        const text = part.trim();
+        return text.endsWith("ms") ? Number.parseFloat(text) : Number.parseFloat(text) * 1000;
+      });
+    const slow: string[] = [];
+    for (const el of Array.from(document.querySelectorAll("*"))) {
+      for (const pseudo of [null, "::before", "::after"]) {
+        const style = getComputedStyle(el, pseudo);
+        const maxMs = Math.max(0, ...parseMs(style.animationDuration), ...parseMs(style.transitionDuration));
+        if (maxMs > 1) slow.push(`${el.tagName}:${maxMs}ms`);
+      }
+    }
+    return slow;
+  });
+  expect(longDurations).toEqual([]);
+});

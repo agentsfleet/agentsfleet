@@ -17,7 +17,7 @@ on:
         description: Prebuilt image publication result.
         value: ${{ jobs.result.outputs.ghcr }}
       image:
-        description: Immutable multi-platform image built in the PR.
+        description: Immutable linux/amd64 image built in the PR.
         value: ${{ jobs.promote.outputs.image }}
       build-commit:
         description: Original compiled revision, as returned by healthz.
@@ -83,7 +83,7 @@ jobs:
           mkdir -p archives
           # An artifact download drops the executable bit.
           chmod 755 bin/* toolbox/firecracker toolbox/jailer
-          for name in agentsfleetd-linux-amd64 agentsfleetd-linux-arm64 agentsfleet-runner-linux-amd64; do
+          for name in agentsfleetd-linux-amd64 agentsfleet-runner-linux-amd64; do
             tar -czf "archives/$name.tar.gz" -C bin "$name"
           done
           cd toolbox
@@ -103,7 +103,7 @@ jobs:
         run: |
           digest() { docker buildx imagetools inspect "$1" --format '{{.Manifest.Digest}}'; }
           sources=()
-          for arch in amd64 arm64; do
+          for arch in amd64; do
             docker load --input "dist/release/images/daemon-linux-$arch.tar"
             docker tag "agentsfleet-release:daemon-linux-$arch" "$IMAGE:dev-$TREE-$arch"
             docker push "$IMAGE:dev-$TREE-$arch"

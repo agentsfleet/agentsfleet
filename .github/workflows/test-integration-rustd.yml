@@ -58,7 +58,11 @@ jobs:
   shard:
     needs: plan
     name: coverage (${{ matrix.shard }})
-    runs-on: ubuntu-latest
+    # Match kernel-prepare and kernel on ubuntu-24.04 so the shared
+    # Swatinem/rust-cache entries (`rustd-coverage-e2e-u24` and
+    # `rustd-coverage-runner-u24`) share identical gcc/glibc/system headers and
+    # never invalidate C/system crates across the KVM matrix.
+    runs-on: ubuntu-24.04
     strategy:
       # Every shard reports even when one fails, so a red run says which.
       fail-fast: false
@@ -89,18 +93,21 @@ jobs:
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Dependency builds, one key per shard: an instrumented build differs
-      # from the unit jobs' and between shards, and Actions caches are
-      # immutable, so a shared key would hand one shard another's artifacts.
-      # The workspace's own artifacts cannot go stale here: rust-cache prunes
-      # them before saving, and the lane's `cargo llvm-cov clean --workspace`
-      # removes any left before the first build, so a report never reads two
-      # revisions. Pinned to the commit v2.9.3 resolved to, as test-unit-rustd.yml.
+      # Dependency builds share two coverage caches instead of twelve separate
+      # ~900 MiB shard caches so the repository stays well under GitHub Actions'
+      # 10 GiB cache cap (preventing eviction of toolbox, guest-set, and release
+      # caches):
+      #   rustd-coverage-e2e-u24     saved by `e2e` on ubuntu-24.04 (superset of daemon + runner + e2e deps);
+      #                              restored read-only by `daemon*` and the KVM e2e jobs
+      #   rustd-coverage-runner-u24  saved by `runner` on ubuntu-24.04 (non-DB runner/foundation/harness/guffbolt deps);
+      #                              restored read-only by `foundation`, `harness`, `guffbolt`, `kernel-sandbox`, `kernel-toolbox`
+      # Workspace artifacts cannot go stale: rust-cache prunes them before saving,
+      # and `cargo llvm-cov clean --workspace` clears any left before building.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-${{ matrix.shard }}
-          save-if: true
+          shared-key: ${{ (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e') && 'rustd-coverage-e2e-u24' || 'rustd-coverage-runner-u24' }}
+          save-if: ${{ matrix.shard == 'e2e' || matrix.shard == 'runner' }}
       # Restore only. warm-cache.yml saves this key from main, so pull requests read
       # a complete registry rather than writing their own.
       - name: Cache cargo registry
@@ -123,14 +130,16 @@ jobs:
       # change what executes here with no commit in this repository.
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
-      # The catalogue seeder's integration test runs the seeder under Bun.
+      # Only `daemon` (`afd_db` catalogue seeder) and `e2e` (CLI harness) invoke Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.shard == 'daemon' || matrix.shard == 'e2e'
         with:
           bun-version-file: package.json
       - name: Install the seeder's dependencies
+        if: matrix.shard == 'daemon' || matrix.shard == 'e2e'
         run: bun install --frozen-lockfile
       # `_reset-test-db` brings compose up, waits for healthchecks, drops
       # schemas. KEEP_TEST_STATE is never set here: a
@@ -157,13 +166,13 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Show datastore logs when the shard fails
-        if: failure()
+        if: failure() && (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e')
         # Every service the lane starts, by its compose name: a name that
         # does not exist fails this step and prints no logs at all, which is
         # a diagnostic that fails exactly when it is needed.
         run: docker compose logs --tail 200 postgres ant bee elk
 
-  # Prepares the shared kernel-lane assets once before the two KVM jobs fan out:
+  # Prepares the shared kernel-lane assets once before the five KVM jobs fan out:
   # the toolbox EROFS image, the pinned Linux kernel + Firecracker set, and the
   # static `agentsfleet-guest` binary. Previously both `kernel` and `kernel-kvm`
   # rebuilt all three concurrently on every miss and collided saving the same
@@ -208,34 +217,54 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The kernel lane, as root on the hosted runner, prepared as a runner host
-  # is. It boots Firecracker microVMs, so it needs the runner's KVM device,
-  # which root opens as it is. It is the only run that reaches the Linux-only
-  # sandbox lines (egress, cgroups, mounts), so its report joins the shards' in
-  # the merge below. It runs as two jobs at once, each on a host of its own,
-  # because a runner holds its host's egress lock for its life and the two
-  # halves cannot share one host (make/test-kernel.mk):
-  #   kernel      `make test-coverage-kernel`: the guest crates' own tests, then
-  #               the engine's conformance suite and the startup proof
-  #   kernel-kvm  `make test-coverage-kernel-kvm`: the daemon-and-runner suites
-  #               that start a runner (`make test-integration-kvm`), so it
-  #               carries their datastores, bun and R2 bucket as a shard does
+  # The kernel lane, as root on hosted KVM runners, split into five parallel
+  # purpose-named jobs so each finishes in parallel instead of queuing on one
+  # host egress lock (make/test-kernel.mk):
+  #   kernel-sandbox-conformance  guest crates as root and Firecracker sandbox conformance
+  #   kernel-toolbox-and-startup  toolbox first-use, reproducible toolbox rebuild, and systemd startup
+  #   kvm-runner-stream           carrier outage recovery (H2/H3), schedules, failover, context compaction
+  #   kvm-runner-workflows        definitions, redirects, host approval, repairs, reviews, subagents, telemetry
+  #   kvm-recovery-drills         multi-host killed-runner process recovery & R2 checkpoint drills
   # Each fails, never skips, when the kernel lacks a mechanism.
   kernel:
     needs: kernel-prepare
-    name: coverage (${{ matrix.part.report }})
+    name: coverage (${{ matrix.part.label }})
     runs-on: ubuntu-24.04
     strategy:
-      # Both halves report even when one fails, so a red run says which.
+      # Every job reports even when one fails, so a red run says which.
       fail-fast: false
       matrix:
         part:
-          - report: kernel
+          - label: kernel-sandbox-conformance
+            report: kernel-sandbox
             target: test-coverage-kernel
+            cache: rustd-coverage-runner-u24
             datastores: false
-          - report: kernel-kvm
-            target: test-coverage-kernel-kvm
+            r2: false
+          - label: kernel-toolbox-and-startup
+            report: kernel-toolbox
+            target: test-coverage-kernel-toolbox
+            cache: rustd-coverage-runner-u24
+            datastores: false
+            r2: false
+          - label: kvm-runner-stream
+            report: kvm-runner-stream
+            target: test-coverage-kvm-stream
+            cache: rustd-coverage-e2e-u24
             datastores: true
+            r2: true
+          - label: kvm-runner-workflows
+            report: kvm-runner-workflows
+            target: test-coverage-kvm-workflows
+            cache: rustd-coverage-e2e-u24
+            datastores: true
+            r2: false
+          - label: kvm-recovery-drills
+            report: kvm-recovery-drills
+            target: test-coverage-kvm-drills
+            cache: rustd-coverage-e2e-u24
+            datastores: true
+            r2: true
     env:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -248,14 +277,14 @@ jobs:
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Dependency builds, one key per kernel half (mirroring the coverage shards
-      # above): keeps third-party instrumented crates warm across pushes while
-      # `cargo llvm-cov clean --workspace` clears workspace crates before running.
+      # Restore the matching ubuntu-24.04 coverage dependency cache read-only so
+      # the five KVM jobs reuse `rustd-coverage-e2e-u24` / `rustd-coverage-runner-u24`
+      # without adding duplicate caches toward the 10 GiB cap.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-${{ matrix.part.report }}
-          save-if: true
+          shared-key: ${{ matrix.part.cache }}
+          save-if: false
       # Restore only. warm-cache.yml saves this key from main, shared with every
       # coverage shard so the registry is stored once in the 10 GiB cache budget.
       - name: Cache cargo registry
@@ -269,7 +298,7 @@ jobs:
             cargo-integration-v3-${{ runner.os }}-
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
       - name: Install the toolbox builder
@@ -326,7 +355,7 @@ jobs:
           echo "AFR_GUEST_KERNEL=$KERNEL" >> "$GITHUB_ENV"
           echo "AFR_GUEST_INITRD=$INITRD" >> "$GITHUB_ENV"
       - name: Build matched toolbox images for explicit qualification
-        if: matrix.part.report == 'kernel' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
+        if: matrix.part.report == 'kernel-sandbox' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         env:
           BASELINE_SHA: ${{ inputs.toolbox_baseline_sha }}
         run: |
@@ -356,8 +385,8 @@ jobs:
       # After every install, so no install script runs with the access pair in
       # its environment.
       - name: Load the CI R2 bucket from 1Password
-        if: matrix.part.datastores
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        if: matrix.part.r2
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
           export-env: true
         env:
@@ -366,7 +395,7 @@ jobs:
           AGENTSFLEET_R2_CI_BUCKET: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/bucket
           AGENTSFLEET_R2_CI_ACCESS_KEY_ID: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/access-key-id
           AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY: op://${{ vars.VAULT_DEV }}/cloudflare-r2-ci/secret-access-key
-      - name: Measure this half of the kernel lane
+      - name: Measure ${{ matrix.part.label }}
         env:
           TARGET: ${{ matrix.part.target }}
         run: |
@@ -378,7 +407,7 @@ jobs:
         if: failure() && matrix.part.datastores
         run: docker compose logs --tail 200 postgres ant bee elk
       - name: Measure matched cold first use after compilation
-        if: matrix.part.report == 'kernel' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
+        if: matrix.part.report == 'kernel-sandbox' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         run: |
           set -euo pipefail
           proof="$RUNNER_TEMP/toolbox-proof"
@@ -402,14 +431,14 @@ jobs:
           [ "${lengths[1]}" -lt "${lengths[0]}" ]
           printf 'NOT_COMPARABLE: amd64 hosted runner versus historical arm64 host\n' > "$proof/historical-comparison.txt"
       - name: Retain toolbox qualification evidence including failures
-        if: always() && matrix.part.report == 'kernel' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
+        if: always() && matrix.part.report == 'kernel-sandbox' && github.event_name == 'workflow_dispatch' && inputs.toolbox_baseline_sha != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: toolbox-qualification
           path: ${{ runner.temp }}/toolbox-proof
           if-no-files-found: error
           retention-days: 14
-      - name: Keep this half's report for the merge
+      - name: Keep ${{ matrix.part.label }}'s report for the merge
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rustd-lcov-${{ matrix.part.report }}

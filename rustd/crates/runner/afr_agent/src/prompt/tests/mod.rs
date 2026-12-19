@@ -12,6 +12,7 @@ use super::{Prompt, with_browser_line};
 use crate::fixture::{payload, unbounded};
 
 mod pinned;
+mod sign_in;
 mod tasks;
 
 #[test]
@@ -66,48 +67,6 @@ fn should_ask_the_events_message_under_the_fixed_text() {
 
     assert_eq!(prompt.message, "triage the failed run");
     assert!(prompt.instructions.starts_with(&prompt.fixed));
-}
-
-#[test]
-fn should_include_workspace_names_and_never_values_in_prompt() {
-    use af_wire::run::{McpCapability, WorkspaceCapabilities};
-
-    let mut run = payload(&[], unbounded());
-    run.workspace_capabilities = Some(WorkspaceCapabilities {
-        connected_integrations: vec![Cow::Borrowed("github"), Cow::Borrowed("slack")],
-        mcp_servers: vec![McpCapability {
-            slug: Cow::Borrowed("linear"),
-            display_name: Cow::Borrowed("Linear MCP"),
-        }],
-        secret_names: vec![Cow::Borrowed("grafana"), Cow::Borrowed("squirrel-stash")],
-    });
-
-    let rendered = prompt(&run);
-
-    assert!(rendered.instructions.contains("## Workspace integrations"));
-    assert!(
-        rendered
-            .instructions
-            .contains("Connected apps: github, slack")
-    );
-    assert!(
-        rendered
-            .instructions
-            .contains("MCP servers: Linear MCP (linear)")
-    );
-    assert!(
-        rendered
-            .instructions
-            .contains("Vault secrets: grafana, squirrel-stash")
-    );
-    assert!(
-        !rendered.instructions.contains(crate::fixture::GITHUB_TOKEN),
-        "secret token values must never appear in prompt"
-    );
-    assert!(
-        !rendered.instructions.contains(crate::fixture::API_KEY),
-        "provider api key must never appear in prompt"
-    );
 }
 
 #[test]
@@ -311,38 +270,4 @@ fn should_name_no_checkout_for_a_binding_that_does_not_parse() {
     });
 
     assert!(!prompt(&run).instructions.contains("## Workspace"));
-}
-
-#[test]
-fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
-    use af_wire::policy::McpServerPolicy;
-    use af_wire::run::{McpCapability, WorkspaceCapabilities};
-
-    let mut run = payload(&[], unbounded());
-    run.policy.tools = vec![Cow::Borrowed("tool_search"), Cow::Borrowed("memory_recall")];
-    run.policy.network_policy.package_manager_domains = true;
-    run.policy.mcp_servers = vec![McpServerPolicy {
-        slug: Cow::Borrowed("linear"),
-        endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
-        auth_kind: Cow::Borrowed("none"),
-        secret_name: None,
-        auth_header: None,
-    }];
-    run.workspace_capabilities = Some(WorkspaceCapabilities {
-        connected_integrations: Vec::new(),
-        mcp_servers: vec![McpCapability {
-            slug: Cow::Borrowed("linear"),
-            display_name: Cow::Borrowed("Linear MCP"),
-        }],
-        secret_names: Vec::new(),
-    });
-
-    let rendered = prompt(&run).instructions;
-    assert!(rendered.contains("## Tool guidance"));
-    assert!(rendered.contains("`tool_search`"));
-    assert!(rendered.contains("`memory_recall`"));
-    assert!(!rendered.contains("Prefer dedicated file, git, and search tools"));
-    assert!(rendered.contains("Packages preset only"));
-    assert_eq!(rendered.matches("MCP servers:").count(), 1);
-    assert!(!rendered.contains("Connected MCP servers"));
 }

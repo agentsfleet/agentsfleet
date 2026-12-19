@@ -57,14 +57,22 @@ impl Scenario {
             .expect("platform workspace");
         drop(connection);
         for name in keys {
-            f.store_secret(&admin, name, &json!({"api_key":key(&run,name)}))
-                .await;
+            let bag = afd_vault::platform::search_key(name);
+            f.store_secret_kind(
+                &admin,
+                &bag,
+                afd_vault::Kind::PlatformKey,
+                &json!({"api_key":key(&run,name)}),
+            )
+            .await;
         }
         // A tenant's identically named bag must never become the web vendor key.
         for name in ["parallel", "exa"] {
-            f.store_secret(
+            let bag = afd_vault::platform::search_key(name);
+            f.store_secret_kind(
                 &live.workspace,
-                name,
+                &bag,
+                afd_vault::Kind::PlatformKey,
                 &json!({"api_key":key(&live.workspace,name)}),
             )
             .await;

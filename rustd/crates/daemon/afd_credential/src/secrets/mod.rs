@@ -1,31 +1,13 @@
-//! The credentials a fleet holds, split by how the runner will get them.
+//! The credentials a fleet holds, routed by explicit vault `Kind`.
 //!
-//! A fleet's approved grants carry a list of credential NAMES. This resolves
-//! each to the vault object behind it and then splits the set in two: a static
-//! credential ships its stored value in `secrets_map`, where the runner's tool
-//! bridge reads it as `${secrets.<name>.<field>}`; an on-demand one ships as an
-//! id and a name only, and the runner comes back to the broker for a
-//! short-lived token.
+//! `custom_secret` sign-ins (plus the narrow hosted-MCP `access_token`
+//! exception) go to the run's static `secrets_map`, while mintable connectors
+//! go to the on-demand `mintable` list.
 //!
-//! # The split is a TYPE, which is what makes the invariant hold
-//!
-//! `runBilling` resolves every credential into one list and the run body then
-//! walks it, calling `mintableId` per entry and appending to one of two
-//! builders. Nothing stops a future edit from appending a mintable handle to
-//! both, and Invariant 1 — a stored App config never reaches the child — is
-//! held by that walk being written correctly.
-//!
-//! Here the walk produces a [`Declared`] with two fields, and it is the only
-//! thing that can produce one. A credential lands in exactly one of them
-//! because a single `match` decides which, and neither field is constructible
-//! from outside this module. The invariant is not enforced by review of the
-//! caller; there is no caller that could break it.
-//!
-//! # What a mintable entry deliberately does not carry
-//!
-//! Its handle. Not a redacted handle, not the fields the broker will need — the
-//! name and the id, and the broker re-reads the vault itself when the runner
-//! asks. That is why [`Mintable`] has two fields and no third.
+//! Non-deliverable kinds (`platform_key`, `provider_key`, `custom_endpoint`,
+//! `webhook_secret`, `encryption_key`, and non-mintable/non-MCP `connection`
+//! rows such as Slack or Pushover) are omitted cleanly on every path, including
+//! approved grants.
 
 pub mod connector;
 mod inspect;
@@ -34,17 +16,20 @@ mod rotate;
 pub use self::inspect::{CredentialInspection, inspect_on};
 pub use self::rotate::{Rotated, rotate_refresh_token};
 
+use std::collections::BTreeSet;
+
 use af_core::error_code;
 use af_core::id::Uuid7;
+use af_secrets::{FIELD_HOST, FIELD_TOKEN, SignIn};
+use afd_vault::{Kind, SecretName, Vault};
 use serde_json::{Map, Value};
 
 use crate::error::{Result, credential_missing, vault_data_invalid};
-use afd_vault::{SecretName, Vault};
 
-pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Supply};
+pub use self::connector::{Connector, Connectors, Descriptor, Exchange, Registry, Scope, Supply};
 
-/// A fleet declared a credential the vault does not hold.
 const EVENT_CREDENTIAL_NOT_FOUND: &str = "credential_not_found";
+const FIELD_ACCESS_TOKEN: &str = "access_token";
 
 /// One credential the runner must mint rather than receive.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,71 +37,73 @@ pub struct Mintable {
     /// The name the fleet declared it under.
     pub name: Box<str>,
     /// Which connector mints it, by the name the broker resolves.
-    ///
-    /// The connector's NAME rather than a handle to the connector itself: this
-    /// value is what travels on the execution policy, and the broker resolves
-    /// it again through its own registry when the runner asks. A borrowed
-    /// `&dyn Connector` would tie the whole run to the registry's lifetime
-    /// for a string it is about to serialize.
     pub integration: Box<str>,
     /// Canonical destination API hosts permitted to receive minted tokens.
     pub allowed_hosts: Box<[Box<str>]>,
 }
 
-/// Every credential a fleet declared, routed.
-///
-/// The two fields are disjoint by construction — see the module note. Order in
-/// both follows the DECLARED order rather than the order Postgres returned the
-/// rows in, because a fleet author reading a run should see their own list
-/// back.
+/// Every credential a fleet declared, routed into two disjoint channels.
 #[derive(Clone, Default)]
 pub struct Declared {
-    /// Credentials whose stored value ships to the runner.
-    ///
-    /// A `serde_json::Map`, which this workspace takes with `preserve_order`,
-    /// so this is an insertion-ordered map rather than an alphabetised one.
-    ///
-    /// # This holds live tenant credentials
-    ///
-    /// It is the one value in the run that does, and it is why [`Declared`]
-    /// has a hand-written [`Debug`]. The stored objects are not wiped on drop
-    /// the way a provider key is — they are bound for the wire, and a
-    /// `serde_json::Value` tree has nowhere to put a destructor — so what is
-    /// defended here is the realistic leak: one `tracing` field spelled
-    /// `?declared` putting every tenant credential into a log stream.
     secrets_map: Map<String, Value>,
-    /// Credentials the runner comes back for, as an id and a name.
     mintable: Vec<Mintable>,
 }
 
 impl Declared {
-    /// The stored values, for the execution policy.
+    /// The stored sign-in values for the execution policy.
     #[must_use]
     pub const fn secrets_map(&self) -> &Map<String, Value> {
         &self.secrets_map
     }
 
-    /// Limit a hosted MCP grant to the bearer the runner may present. Its refresh
-    /// credential and OAuth metadata belong only to the daemon.
-    pub fn keep_access_token(&mut self, name: &str) {
-        if let Some(Value::Object(fields)) = self.secrets_map.get_mut(name) {
-            fields.retain(|key, value| key == "access_token" && value.is_string());
-        }
-    }
-
-    /// The credentials the runner must mint.
+    /// The credentials the runner must mint on demand.
     #[must_use]
     pub fn mintable(&self) -> &[Mintable] {
         &self.mintable
     }
+
+    /// Enforces the delivery-time precedence rule: when both a connected app
+    /// (`mintable`) and a `custom_secret` claim the same canonical host, the
+    /// connection wins, a warning is logged, and the colliding `custom_secret`
+    /// is omitted (unless an enabled MCP server explicitly names it for MCP).
+    pub fn omit_hosts_claimed_by_connections(&mut self, mcp_secret_names: &BTreeSet<&str>) {
+        let claimed: BTreeSet<&str> = self
+            .mintable
+            .iter()
+            .flat_map(|entry| entry.allowed_hosts.iter().map(Box::as_ref))
+            .collect();
+        if claimed.is_empty() {
+            return;
+        }
+        let mut to_remove = Vec::new();
+        for (name, value) in &self.secrets_map {
+            let Some(host) = value
+                .as_object()
+                .and_then(|obj| obj.get(FIELD_HOST))
+                .and_then(Value::as_str)
+            else {
+                continue;
+            };
+            if claimed.contains(host) {
+                let (secret_name, event, message) = (
+                    name.as_str(),
+                    &"sign_in_host_collision",
+                    format_args!(
+                        "connected app claims this host; connection takes precedence over custom_secret"
+                    ),
+                );
+                tracing::warn!(message, event, secret_name, host);
+                if !mcp_secret_names.contains(secret_name) {
+                    to_remove.push(name.clone());
+                }
+            }
+        }
+        for name in to_remove {
+            self.secrets_map.remove(&name);
+        }
+    }
 }
 
-/// Renders the shape, never the credentials.
-///
-/// The mintable half renders in full — a name and a connector id are not
-/// secret, and they are what an operator debugging a mint needs to see. The map
-/// renders as its NAMES and a count, because the names are the fleet's own
-/// declarations and the values under them are the tenant's secrets.
 impl core::fmt::Debug for Declared {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         f.debug_struct("Declared")
@@ -126,88 +113,186 @@ impl core::fmt::Debug for Declared {
     }
 }
 
-/// Resolve `names` in `workspace_id` and route each to its channel.
-///
-/// ONE vault read for the whole set. A per-name loop would cost a round
-/// trip per declared credential, which for a fleet declaring six is six
-/// times the latency for a set the statement can fetch at once.
+/// Resolve `names` in `workspace_id` and route each by its stored [`Kind`].
 ///
 /// # Errors
-/// Reports a datastore that would not answer, a declared name the vault
-/// does not hold, and a stored body that is not a JSON object. All three
-/// end the event: a fleet must never run with a credential it declared and
-/// cannot read, because the tool that needs it will fail mid-run instead —
-/// after the work has been billed.
+/// Reports datastore errors, absent names, or malformed `custom_secret` sign-ins.
 pub async fn declared(
     vault: &Vault,
     workspace_id: &Uuid7,
     names: &[&str],
     connectors: &dyn Connectors,
 ) -> Result<Declared> {
-    // A name the vault would refuse is one it cannot hold: dropped here, it is
-    // reported below as missing, which fails the event closed. So is the
-    // workspace's checkpoint key: its row is in the tenant's vault, but it
-    // seals the workspace's checkpoints and is never a fleet's credential.
+    declared_with_mcp(vault, workspace_id, names, &BTreeSet::new(), connectors).await
+}
+
+/// As [`declared`], with the narrow hosted-MCP `access_token` exception.
+///
+/// A `connection` row named in `hosted_mcp_allowed` (whose enabled MCP server's
+/// endpoint equals its provider's `mcp_resource`) delivers ONLY its
+/// `access_token` wrapped as `{"token": ...}` — never its `refresh_token`.
+///
+/// # Errors
+/// As [`declared`].
+pub async fn declared_with_mcp(
+    vault: &Vault,
+    workspace_id: &Uuid7,
+    names: &[&str],
+    hosted_mcp_allowed: &BTreeSet<&str>,
+    connectors: &dyn Connectors,
+) -> Result<Declared> {
     let valid: Vec<SecretName> = names
         .iter()
-        .filter(|name| **name != afd_vault::CHECKPOINT_KEY_NAME)
         .filter_map(|name| SecretName::parse(name).ok())
         .collect();
-    let held = vault.load_many(workspace_id, &valid).await?;
+    let held = vault.load_many_with_kind(workspace_id, &valid).await?;
     names
         .iter()
         .try_fold(Declared::default(), |mut declared, name| {
-            let body = held
-                .get(*name)
-                .ok_or_else(|| missing(workspace_id, name))?
-                .expose();
-            let stored: Value =
-                serde_json::from_slice(body).map_err(|_shape| vault_data_invalid())?;
-            declared.route((*name).to_owned(), stored, connectors)?;
+            let opened = held.get(*name).ok_or_else(|| missing(workspace_id, name))?;
+            let stored: Value = serde_json::from_slice(opened.bytes.expose())
+                .map_err(|_shape| vault_data_invalid())?;
+            declared.route(
+                (*name).to_owned(),
+                opened.kind,
+                stored,
+                hosted_mcp_allowed.contains(*name),
+                connectors,
+            )?;
             Ok(declared)
         })
 }
 
-impl Declared {
-    /// Send one resolved credential to whichever channel carries it.
-    ///
-    /// The single branch the module note is about: a credential reaches
-    /// exactly one field because exactly one arm runs, and a mintable one's
-    /// stored handle is DROPPED here rather than carried forward — which is
-    /// Invariant 1 as an ownership fact rather than as a rule about what to
-    /// append where.
-    fn route(&mut self, name: String, stored: Value, connectors: &dyn Connectors) -> Result<()> {
-        if let Some(connector) = connector::mintable(connectors, &stored) {
-            // `stored` is not moved into anything here: the handle is dropped
-            // at the end of this branch, which is Invariant 1.
-            self.mintable.push(Mintable {
-                name: name.into_boxed_str(),
-                integration: connector.name().into(),
-                allowed_hosts: connector
-                    .allowed_hosts()
-                    .iter()
-                    .map(|host| (*host).into())
-                    .collect(),
-            });
-        } else {
-            // A stored value the tool bridge addresses by field, so it has to
-            // be an object. `parseSecretJson` applies the same gate, and it is
-            // the gate that keeps `${secrets.name.field}` from resolving
-            // against a bare string.
-            if !stored.is_object() {
-                return Err(vault_data_invalid());
-            }
-            self.secrets_map.insert(name, stored);
+/// Loads static secret objects for daemon-side scrubbing (`notify`, `message`,
+/// `steer`, `schedule`, memory ingest).
+///
+/// Unlike [`declared_with_mcp`], rows that disappeared concurrently or could
+/// not be placed are skipped rather than returning `AGENTSFLEET_CREDENTIAL_MISSING`,
+/// so scrubbing never fails a turn because of a deleted or unplaceable row.
+///
+/// # Errors
+/// Reports datastore or envelope-open failures.
+pub async fn scrub_secrets(
+    vault: &Vault,
+    workspace_id: &Uuid7,
+    names: &[&str],
+    hosted_mcp_allowed: &BTreeSet<&str>,
+    connectors: &dyn Connectors,
+) -> Result<Map<String, Value>> {
+    let valid: Vec<SecretName> = names
+        .iter()
+        .filter_map(|name| SecretName::parse(name).ok())
+        .collect();
+    let held = vault.load_many_with_kind(workspace_id, &valid).await?;
+    let mut declared = Declared::default();
+    for name in names {
+        if let Some(opened) = held.get(*name) {
+            route_scrub_entry(
+                &mut declared,
+                name,
+                opened,
+                hosted_mcp_allowed.contains(*name),
+                connectors,
+            );
         }
+    }
+    Ok(declared.secrets_map)
+}
+
+fn route_scrub_entry(
+    declared: &mut Declared,
+    name: &str,
+    opened: &afd_vault::OpenedSecret,
+    allow_hosted_mcp_token: bool,
+    connectors: &dyn Connectors,
+) {
+    let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
+        Ok(stored) => stored,
+        Err(err) => {
+            let (reason, event, error_code, message) = (
+                err.to_string(),
+                &"scrub_secret_invalid_json",
+                error_code::VAULT_DATA_INVALID.as_str(),
+                format_args!("skipping non-JSON secret during scrubber assembly"),
+            );
+            tracing::warn!(message, event, error_code, name, reason);
+            return;
+        }
+    };
+    if opened.kind == Kind::CustomSecret {
+        if stored.is_object() {
+            declared.secrets_map.insert(name.to_owned(), stored);
+        }
+        return;
+    }
+    declared.route_non_custom(
+        name.to_owned(),
+        opened.kind,
+        &stored,
+        allow_hosted_mcp_token,
+        connectors,
+    );
+}
+
+impl Declared {
+    /// Routes one opened row by its explicit [`Kind`].
+    pub(crate) fn route(
+        &mut self,
+        name: String,
+        kind: Kind,
+        stored: Value,
+        allow_hosted_mcp_token: bool,
+        connectors: &dyn Connectors,
+    ) -> Result<()> {
+        if kind == Kind::CustomSecret {
+            let Some(fields) = stored.as_object() else {
+                return Err(vault_data_invalid());
+            };
+            SignIn::parse(fields).map_err(|_refused| vault_data_invalid())?;
+            self.secrets_map.insert(name, stored);
+            return Ok(());
+        }
+        self.route_non_custom(name, kind, &stored, allow_hosted_mcp_token, connectors);
         Ok(())
+    }
+
+    fn route_non_custom(
+        &mut self,
+        name: String,
+        kind: Kind,
+        stored: &Value,
+        allow_hosted_mcp_token: bool,
+        connectors: &dyn Connectors,
+    ) {
+        if kind == Kind::Connection {
+            if let Some(connector) = connector::mintable(connectors, stored) {
+                self.mintable.push(Mintable {
+                    name: name.into_boxed_str(),
+                    integration: connector.name().into(),
+                    allowed_hosts: connector
+                        .allowed_hosts()
+                        .iter()
+                        .map(|host| (*host).into())
+                        .collect(),
+                });
+            } else if allow_hosted_mcp_token
+                && let Some(token) = stored
+                    .as_object()
+                    .and_then(|obj| obj.get(FIELD_ACCESS_TOKEN))
+                    .and_then(Value::as_str)
+                    .filter(|token| !token.is_empty())
+            {
+                let mut narrow = Map::new();
+                narrow.insert(FIELD_TOKEN.to_owned(), Value::String(token.to_owned()));
+                self.secrets_map.insert(name, Value::Object(narrow));
+            }
+        }
     }
 }
 
-// M-TEST-UTIL, not `cfg(test)`: `afd_gate`'s policy suite is the caller.
 #[cfg(any(test, feature = "test-util"))]
 impl Declared {
-    /// The two halves the routing above would have split, handed to a policy
-    /// test that has no vault to route through.
+    /// Builds a `Declared` directly for policy tests without a vault.
     pub fn with_parts<'a>(
         stored: impl IntoIterator<Item = (&'a str, Value)>,
         mintable: impl IntoIterator<Item = (&'a str, &'a str)>,
@@ -234,19 +319,14 @@ impl Declared {
     }
 }
 
-/// Reports a declared credential the vault does not hold.
 fn missing(workspace_id: &Uuid7, name: &str) -> crate::Error {
-    let code = error_code::AGENTSFLEET_CREDENTIAL_MISSING.as_str();
-    let workspace = workspace_id.as_str();
-    {
-        let (error_code, event, workspace_id, message) = (
-            &code,
-            &EVENT_CREDENTIAL_NOT_FOUND,
-            &workspace,
-            format_args!("the fleet declared a credential this workspace does not hold"),
-        );
-        tracing::warn!(message, error_code, event, workspace_id, name);
-    };
+    let (error_code, event, workspace_id, message) = (
+        error_code::AGENTSFLEET_CREDENTIAL_MISSING.as_str(),
+        &EVENT_CREDENTIAL_NOT_FOUND,
+        workspace_id.as_str(),
+        format_args!("the fleet declared a credential this workspace does not hold"),
+    );
+    tracing::warn!(message, error_code, event, workspace_id, name);
     credential_missing()
 }
 

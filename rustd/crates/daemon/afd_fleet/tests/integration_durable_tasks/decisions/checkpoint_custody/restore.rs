@@ -11,7 +11,7 @@ use af_wire::durable_task::{
     CheckpointTransferPurpose,
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::value::RawValue;
 
 pub(super) async fn run(case: &Case) {
@@ -101,7 +101,7 @@ async fn credentials(fixture: &Decisions<'_>, case: &Case) {
         .create(
             &case.scope.workspace_id,
             &SecretName::parse("checkpoint-test").expect("name"),
-            &SecretBody::parse(&secret).expect("credentials"),
+            &SecretBody::parse(&secret, Kind::PlatformKey).expect("credentials"),
             clock::now(),
         )
         .await

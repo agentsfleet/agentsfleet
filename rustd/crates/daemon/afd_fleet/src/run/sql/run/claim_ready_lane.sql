@@ -217,7 +217,7 @@ WITH instant AS MATERIALIZED (
              s.meta_base_url, encode(sha256(s.secret_ciphertext), 'hex')
          )::text, 'UTF8')), 'hex') AS platform_secret_digest
   FROM model.platform_defaults p
-  JOIN vault.secrets s ON s.workspace_id = p.source_workspace_id AND s.key_name = p.provider
+  JOIN vault.secrets s ON s.workspace_id = p.source_workspace_id
   WHERE p.active AND s.meta_has_key AND s.meta_provider = p.provider
   ORDER BY p.provider LIMIT 1
 )

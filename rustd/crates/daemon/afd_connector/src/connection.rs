@@ -272,6 +272,8 @@ mod tests {
         assert!(row(Provider::Slack).configured && row(Provider::Slack).connected);
         assert!(row(Provider::Jira).configured && !row(Provider::Jira).connected);
         assert!(!row(Provider::Linear).configured && !row(Provider::Linear).connected);
+        assert!(row(Provider::GitHub).is_app_install());
+        assert!(!row(Provider::Slack).is_app_install());
     }
 
     /// A connection whose app was later unconfigured still reads as connected.

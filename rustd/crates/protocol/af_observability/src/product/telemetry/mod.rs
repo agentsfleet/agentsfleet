@@ -150,7 +150,7 @@ pub enum InviteEmailOutcome {
         /// The relay's reply code, when it answered.
         reply: Option<u16>,
     },
-    /// No usable `smtp-relay` bag, or no admin workspace to hold one.
+    /// No usable `mail-smtp` bag, or no admin workspace to hold one.
     Unconfigured,
 }
 

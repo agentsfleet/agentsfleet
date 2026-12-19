@@ -21,7 +21,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+      - uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
           export-env: true
         env:
@@ -141,17 +141,17 @@ jobs:
       # sync is what puts it in reach; without it every connector answers 503
       # UZ-CONN-001.
       #
-      # `typesafe` is the decision model's key; without it the setup edit check
+      # `decision-typesafe` is the decision model's key; without it the setup edit check
       # is unavailable and a typed "Save" cannot finish.
       #
-      # `parallel` and `exa` are the web search vendors' keys; without them
+      # `search-parallel` and `search-exa` are the web search vendors' keys; without them
       # every web search and read has no key.
       - name: Seed platform vault secrets
         run: |
           ENV=dev ./playbooks/lib/platform_secret_sync.sh approval-signing
-          ENV=dev ./playbooks/lib/platform_secret_sync.sh typesafe
-          ENV=dev ./playbooks/lib/platform_secret_sync.sh parallel
-          ENV=dev ./playbooks/lib/platform_secret_sync.sh exa
+          ENV=dev ./playbooks/lib/platform_secret_sync.sh decision-typesafe
+          ENV=dev ./playbooks/lib/platform_secret_sync.sh search-parallel
+          ENV=dev ./playbooks/lib/platform_secret_sync.sh search-exa
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           VAULT: ${{ vars.VAULT_DEV }}

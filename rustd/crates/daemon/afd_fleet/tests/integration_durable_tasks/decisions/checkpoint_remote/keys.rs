@@ -8,7 +8,7 @@ use af_wire::durable_task::{
     CheckpointUpload, CheckpointUploadsInput, DecisionDurableTaskVersion,
 };
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
-use afd_vault::{CHECKPOINT_KEY_NAME, SecretBody, SecretName};
+use afd_vault::{CHECKPOINT_KEY_NAME, Kind, SecretBody, SecretName};
 use serde_json::value::RawValue;
 
 use super::{
@@ -65,7 +65,7 @@ async fn faults(case: &Case) {
         .replace(
             &case.scope.workspace_id,
             &SecretName::parse(CHECKPOINT_KEY_NAME).expect("name"),
-            &SecretBody::parse(&foreign).expect("a key document"),
+            &SecretBody::parse(&foreign, Kind::EncryptionKey).expect("a key document"),
         )
         .await
         .expect("the key is replaced behind the daemon");

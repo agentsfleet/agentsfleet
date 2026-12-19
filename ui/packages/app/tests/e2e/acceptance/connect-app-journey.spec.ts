@@ -11,7 +11,7 @@
  * Slack runs whichever journey the deployment supports, read from the same
  * catalogue the page renders. Configured, it walks Linear's path with a seeded
  * Slack connection. Unconfigured (the local acceptance bootstrap stores only
- * `github-app`), the row offers Request access instead of Connect, and the
+ * `app-github`), the row offers Request access instead of Connect, and the
  * daemon refuses the connect the page does not offer. The other case is
  * reported as skipped, with the reason, never passed.
  */
@@ -58,7 +58,7 @@ test.describe("connect an app", () => {
     await expect(row).toContainText("Connected");
     await row.getByRole("button", { name: `Disconnect ${PROVIDER}`, exact: true }).click();
     const connect = row.getByRole("button", { name: `Connect ${PROVIDER}`, exact: true });
-    await expect(connect, "the deployment must configure the Linear app (sync the linear-app bag)").toBeVisible({ timeout: ACTION_TIMEOUT_MS });
+    await expect(connect, "the deployment must configure the Linear app (sync the app-linear bag)").toBeVisible({ timeout: ACTION_TIMEOUT_MS });
     await expect(row).toContainText("Not connected");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const stored = await clientFor(FIXTURE_KEY.regular).get<{ secrets: { name: string }[] }>(`/v1/workspaces/${workspaceId}/secrets`);
@@ -116,7 +116,7 @@ test.describe("connect Slack", () => {
 
   test("a configured Slack connection is disconnected from its row and reconnected through consent", async ({ page, baseURL }) => {
     workspaceId = (await ensureSecondWorkspace(FIXTURE_KEY.regular, JOURNEY_WORKSPACE)).id;
-    test.skip(!(await slackEntry(workspaceId)).configured, "this deployment has no slack-app bag; the unconfigured journey runs instead");
+    test.skip(!(await slackEntry(workspaceId)).configured, "this deployment has no app-slack bag; the unconfigured journey runs instead");
     await ensureConnectorHandle(FIXTURE_KEY.regular, workspaceId, SLACK_HANDLE);
     await signInAs(page, FIXTURE_KEY.regular);
     await page.goto(workspaceHref(workspaceId, "integrations"));

@@ -1,6 +1,6 @@
 {
   "name": "@agentsfleet/cli",
-  "version": "0.170.0",
+  "version": "0.180.0",
   "description": "agentsfleet CLI",
   "repository": {
     "type": "git",
@@ -19,7 +19,7 @@
     "README.md"
   ],
   "engines": {
-    "bun": ">=1.4.5"
+    "bun": ">=1.5.0"
   },
   "scripts": {
     "test": "bun run build && bun ./scripts/enforce-coverage.mjs",
@@ -46,7 +46,7 @@
     "@clerk/testing": "^2.3.1",
     "@playwright/test": "1.65.1",
     "@types/node": "^26.6.6",
-    "bun-types": "^1.4.5",
+    "bun-types": "^1.5.0",
     "oxlint": "^1.94.0",
     "playwright": "^1.65.1",
     "tsrs": "0.25.0-ts7.1.0-beta"

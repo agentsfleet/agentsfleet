@@ -15,8 +15,7 @@ use crate::credential::platform::Platform;
 use crate::credential::{github, oauth};
 use crate::secrets::connector::{Connector, Exchange};
 
-/// The vault-handle field a `static` connector's credential sits in.
-const FIELD_TOKEN: &str = "token";
+use af_secrets::FIELD_TOKEN;
 
 /// Performs one exchange, whatever the connector's kind.
 ///

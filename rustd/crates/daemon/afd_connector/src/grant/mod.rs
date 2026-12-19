@@ -62,7 +62,7 @@ const CONTEXT_INSTALL: &str = "record a connector install";
 /// not serialize, which a map of strings and integers never does.
 fn handle_body(grant: &Grant) -> Result<SecretBody> {
     let raw = serde_json::value::to_raw_value(&grant.handle)?;
-    Ok(SecretBody::parse(&raw)?)
+    Ok(SecretBody::parse(&raw, afd_vault::Kind::Connection)?)
 }
 
 /// Where a connection lands: the vault it is sealed in and the rows it routes.

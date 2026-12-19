@@ -45,9 +45,12 @@ impl Runs {
                     Ok(count) => removed += count,
                     Err(failure) => {
                         deferred += 1;
-                        let error_code = failure.code();
-                        tracing::warn!(event = "turn_checkpoint_retention_deferred",
-                            turn_id = %candidate.event, %error_code);
+                        let (event, turn_id, error_code) = (
+                            &"turn_checkpoint_retention_deferred",
+                            candidate.event.as_str(),
+                            failure.code().as_str(),
+                        );
+                        tracing::warn!(event, turn_id, error_code);
                     }
                 }
             }

@@ -2,8 +2,9 @@
 
 use super::{
     Captured, Interim, MemoryLoadResponse, MemoryPushRequest, MemoryRecallRequest,
-    MemoryRecallResponse, MessageRequest, MintCredentialRequest, Minted, RunPlane, Standing,
-    SteerSender, Timestamp, ToolCallRecordsRequest, ToolCallRecordsStored, Uuid7,
+    MemoryRecallResponse, MessageRequest, MintCredentialRequest, Minted, NotifyDelivered,
+    NotifyRequest, RunPlane, Standing, SteerSender, Timestamp, ToolCallRecordsRequest,
+    ToolCallRecordsStored, Uuid7,
 };
 use af_wire::access_verb::AccessRequest;
 use af_wire::trigger_verb::TriggerAddRequest;
@@ -105,6 +106,14 @@ impl RunPlane for RunService {
         request: &MessageRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send {
         Self::message(self, runner_id, run_id, request)
+    }
+
+    fn notify(
+        &self,
+        standing: &Standing,
+        request: &NotifyRequest<'_>,
+    ) -> impl Future<Output = afd_fleet::Result<NotifyDelivered>> + Send {
+        Self::notify(self, standing, request)
     }
 
     fn claim_effect(

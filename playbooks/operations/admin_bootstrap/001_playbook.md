@@ -48,23 +48,24 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    runner:register runner:write stream:read model:admin platform-key:admin workspace:any
    ```
 
-3. **Sign the CLI in.** Run this from an interactive terminal; `login` refuses a shell without one.
+3. **Sign the CLI in and create the system workspace.** Run this from an interactive terminal; `login` refuses a shell without one. Create a dedicated fleetless `system` workspace (do not reuse the administrator's personal workspace; the system workspace refuses fleet creation and boots only while fleetless):
 
    ```bash
    agentsfleet login --force
    agentsfleet whoami
-   agentsfleet workspace list
+   agentsfleet workspace create system --json
    ```
 
-   `whoami` lists the six platform scopes from step 2, and `workspace list` shows one workspace.
-4. **Point the daemon at that workspace.** Save its ID in `agentsfleet-admin/platform_admin_workspace_id`, then:
+   `whoami` lists the six platform scopes from step 2, and `workspace create` returns the system workspace's `workspace_id`.
+4. **Point the daemon at the system workspace.** Save that ID in `agentsfleet-admin/platform_admin_workspace_id`, then:
 
    ```bash
-   flyctl secrets set --app "$FLY_APP" \
-     "PLATFORM_ADMIN_WORKSPACE_ID=$(op read "op://$VAULT/agentsfleet-admin/platform_admin_workspace_id")"
+   printf 'PLATFORM_ADMIN_WORKSPACE_ID=%s\n' \
+     "$(op read "op://$VAULT/agentsfleet-admin/platform_admin_workspace_id")" \
+     | flyctl secrets import --app "$FLY_APP"
    ```
 
-   The daemon restarts; wait for `/readyz`. Never use the Clerk `tenant_id` or `user.id` here.
+   The daemon restarts; wait for `/readyz`. Never use the Clerk `tenant_id`, `user.id`, or a workspace holding fleets here.
 5. **Create the sync key.** Run `agentsfleet api-keys create --name platform-priming --json`; it reveals the `ak_` value once.
    Store it in the concealed `api-key` field of `agentsfleet-admin` through a template file, never as a command argument.
    Use `op item get --format json`, set the field, then `op item edit --template <file>`, and delete the file.
@@ -73,7 +74,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 
 ```bash
 ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
-# or sync all 18 bags at once:
+# or sync all declared platform bags at once:
 ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all
 ```
 
@@ -86,18 +87,19 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 
 | Bag | 1Password item and fields | `agentsfleetd` reads it |
 |---|---|---|
-| `approval-signing` | `approval-signing-secret`: `credential`, stored as `webhook_secret` | Per request |
-| `smtp-relay` | `smtp-relay`: `host`, `port`, `username`, `password`, `from_address` | Per send |
-| `github-app` | `github-app`: `app_id`, `app_slug`, `client_id`, `client_secret`, `private_key_pem`, `webhook_secret` | At startup |
-| `slack-app` | `slack-app`: `client_id`, `client_secret`, `signing_secret` | Per request |
-| `linear-app` | `linear-app`: `client_id`, `client_secret`, `signing_secret` | At startup / per webhook |
-| `jira-app`, `zoho-app`, `notion-mcp-app`, `sentry-mcp-app` | Same-named item: `client_id`, `client_secret` | At startup |
-| `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` | Per semantic recall / async ingest |
-| `posthog-analytics` | `posthog-{env}`: `credential`, stored as `api_key` | Once post-database at boot (degrades silently when absent) |
-| `typesafe` | `typesafe`: `credential`, stored as `api_key` | Per decision call |
-| `parallel`, `exa` | Same-named item: `credential`, stored as `api_key` | Per web search |
-| `blazeinfer`, `openrouter`, `anthropic` | `blazeinfer`, `openrouter-api-token` and `agentsfleet-anthropic-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |
-| `cloudflare-r2` | `cloudflare-r2`: `access-key-id`, `secret-access-key`, stored as `access_key_id`, `secret_access_key` | Per task checkpoint, named by `[checkpoint.storage]` `credential_name` |
+| `approval-signing` | `approval-signing-secret`: `credential`, stored as `webhook_secret` (`platform_key`) | Per request |
+| `mail-smtp` | `smtp-relay`: `host`, `port`, `username`, `password`, `from_address` (`platform_key`) | Per send |
+| `app-github` | `github-app`: `app_id`, `app_slug`, `client_id`, `client_secret`, `private_key_pem`, `webhook_secret` (`platform_key`) | At startup |
+| `app-slack` | `slack-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | Per request |
+| `app-linear` | `linear-app`: `client_id`, `client_secret`, `signing_secret` (`platform_key`) | At startup / per webhook |
+| `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp` | `<provider>-app` item: `client_id`, `client_secret` (`platform_key`) | At startup |
+| `app-pushover` | `pushover-app`: `token`, `subscription_code` (`platform_key`) | Per Pushover connect and `notify` send |
+| `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` (`platform_key`) | Per semantic recall / async ingest |
+| `analytics-posthog` | `posthog-{env}`: `credential`, stored as `api_key` (`platform_key`) | Once post-database at boot (degrades silently when absent) |
+| `decision-typesafe` | `typesafe`: `credential`, stored as `api_key` (`platform_key`) | Per decision call |
+| `search-parallel`, `search-exa` | `<vendor>` item: `credential`, stored as `api_key` (`platform_key`) | Per web search |
+| `model-blazeinfer`, `model-openrouter`, `model-anthropic` | `blazeinfer`, `openrouter-api-token` and `agentsfleet-anthropic-api-token`: `credential`, stored as `api_key` beside `provider` (`provider_key`) | Per run on the platform default |
+| `storage-r2` | `cloudflare-r2`: `access-key-id`, `secret-access-key`, stored as `access_key_id`, `secret_access_key` (`platform_key`) | Per task checkpoint, named by `[checkpoint.storage]` `credential_name` |
 
 A startup-read bag takes effect at the next restart, such as the runner redeploy.
 
@@ -108,7 +110,7 @@ agentsfleet whoami
 agentsfleet secrets list
 ```
 
-`whoami` lists the platform scopes, and `secret list` shows every synced bag.
+`whoami` lists the platform scopes, and `secrets list` shows every synced bag.
 
 ## Common problems
 

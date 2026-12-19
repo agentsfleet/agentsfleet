@@ -263,10 +263,30 @@ describe("SecretsList — deleting a connection's secret", () => {
   });
 });
 
-it("keeps all workspace secrets visible without making extra requests", () => {
-  renderList(twoSecrets());
-  expect(screen.getByRole("button", {name: "Manage openai"})).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Manage anthropic"})).toBeTruthy();
-  expect(refreshMock).not.toHaveBeenCalled();
-  expect(deleteSecretActionMock).not.toHaveBeenCalled();
-});
+  it("keeps all workspace secrets visible without making extra requests", () => {
+    renderList(twoSecrets());
+    expect(screen.getByRole("button", {name: "Manage openai"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Manage anthropic"})).toBeTruthy();
+    expect(refreshMock).not.toHaveBeenCalled();
+    expect(deleteSecretActionMock).not.toHaveBeenCalled();
+  });
+
+  it("shows Sends to, MCP servers only, and every stored kind label", () => {
+    renderList([
+      { kind: SECRET_KIND.custom_secret, name: "grafana", host: "randy.grafana.net", shape: "token", created_at: CREATED_AT },
+      { kind: SECRET_KIND.custom_secret, name: "mcp-key", shape: "token", created_at: CREATED_AT },
+      { kind: SECRET_KIND.platform_key, name: "mail-smtp", created_at: CREATED_AT },
+      { kind: SECRET_KIND.webhook_secret, name: "hook", created_at: CREATED_AT },
+      { kind: SECRET_KIND.connection, name: "github", created_at: CREATED_AT },
+      { kind: SECRET_KIND.encryption_key, name: "encryption-checkpoint", created_at: CREATED_AT },
+      { kind: SECRET_KIND.unplaceable, name: "mystery", created_at: CREATED_AT },
+    ]);
+    expect(screen.getByText("Sends to")).toBeTruthy();
+    expect(within(screen.getByText("grafana").closest("tr") as HTMLElement).getByText("randy.grafana.net")).toBeTruthy();
+    expect(within(screen.getByText("mcp-key").closest("tr") as HTMLElement).getByText("MCP servers only")).toBeTruthy();
+    expect(screen.getByText("Platform key")).toBeTruthy();
+    expect(screen.getByText("Webhook secret")).toBeTruthy();
+    expect(screen.getByText("Connected app")).toBeTruthy();
+    expect(screen.getByText("Encryption key")).toBeTruthy();
+    expect(screen.getByText("Unknown")).toBeTruthy();
+  });

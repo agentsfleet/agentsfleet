@@ -95,7 +95,8 @@ impl Fixture {
             .create(
                 &self.admin,
                 &SecretName::parse(key).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                &SecretBody::parse(&raw, Kind::PlatformKey)
+                    .expect("the fixture credential is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;
@@ -138,7 +139,7 @@ impl Fixture {
     /// A count as well as a read: a second connect that sealed under a second
     /// name would leave the first grant intact and pass a read-only assertion
     /// while a runner opened the wrong one.
-    pub(crate) async fn secret_names(&self) -> Vec<String> {
+    pub(crate) async fn stored_secret_names(&self) -> Vec<String> {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
             "SELECT key_name FROM vault.secrets WHERE workspace_id = $1 ORDER BY key_name",

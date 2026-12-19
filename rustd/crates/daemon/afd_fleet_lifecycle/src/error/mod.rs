@@ -48,6 +48,12 @@ pub(crate) use self::kind::ErrorKind;
 const STATE_ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 
 impl Error {
+    /// Refuses fleet creation inside the deployment's system workspace (`UZ-AGT-029`).
+    #[must_use]
+    pub fn system_workspace() -> Self {
+        ErrorKind::SystemWorkspace.into()
+    }
+
     /// The code and the sentence, decided together — see the module note.
     fn answer(&self) -> (ErrorCode, &'static str) {
         match &self.inner.kind {
@@ -73,6 +79,7 @@ impl Error {
             ErrorKind::Approval { source } => (source.code(), titled(source.code())),
             ErrorKind::Triggers { source } => (source.code(), source.detail()),
             ErrorKind::Hidden => titled_answer(error_code::AUTH_FORBIDDEN),
+            ErrorKind::SystemWorkspace => titled_answer(error_code::FLEET_SYSTEM_WORKSPACE),
             ErrorKind::NameExists => titled_answer(error_code::AGENTSFLEET_NAME_EXISTS),
             ErrorKind::Stale { .. } => titled_answer(error_code::FLEET_STALE),
             ErrorKind::Precondition => titled_answer(error_code::FLEET_PRECONDITION),

@@ -1,4 +1,4 @@
-//! The relay the `smtp-relay` platform bag names, and how this daemon reaches it.
+//! The relay the `mail-smtp` platform bag names, and how this daemon reaches it.
 //!
 //! The bag is five string fields written by `playbooks/lib/platform_secret_sync.sh`.
 //! A bag missing any of them, or carrying one this build cannot use, reads as
@@ -20,9 +20,6 @@ use lettre::{AsyncSmtpTransport, Tokio1Executor};
 use serde::Deserialize;
 
 use crate::Result;
-
-/// The platform bag holding the relay, in the admin workspace's vault.
-pub const SMTP_RELAY_BAG: &str = "smtp-relay";
 
 /// The port SMTP over implicit Transport Layer Security (TLS) answers on.
 pub(crate) const SMTPS_PORT: u16 = 465;

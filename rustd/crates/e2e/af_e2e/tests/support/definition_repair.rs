@@ -48,9 +48,10 @@ impl Repo {
     }
 }
 
-/// The `Authorization` header every GitHub call writes.
+/// Plain empty header map for GitHub API calls (the egress guard attaches
+/// the connected GitHub installation bearer automatically by host).
 pub(crate) fn github_auth() -> Value {
-    json!({"Authorization": "Bearer ${secrets.github.token}"})
+    json!({})
 }
 
 /// The walk, with `reads` — the fleet's evidence reads plus the head and the

@@ -126,6 +126,15 @@ impl Error {
         }
     }
 
+    /// A notification refusal with masked vendor status details.
+    #[must_use]
+    pub fn notify_failure(&self) -> Option<&crate::run::notify::Failure> {
+        match &self.inner.kind {
+            ErrorKind::Notify { reason } => Some(reason),
+            _ => None,
+        }
+    }
+
     /// Raises `kind` as an error, capturing a backtrace.
     ///
     /// A thin pass through the generated `From<ErrorKind>` — kept because the

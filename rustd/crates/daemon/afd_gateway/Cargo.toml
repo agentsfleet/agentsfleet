@@ -1,6 +1,7 @@
 [package]
 name = "afd_gateway"
 description = "Authenticated native runner connections over the shared domain services."
+autotests = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -71,3 +72,12 @@ tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "gateway_suite"
+path = "tests/gateway_suite.rs"
+
+# Contention test that races on shared lane locking; stays isolated per nextest.toml.
+[[test]]
+name = "integration_skip_locked_lanes"
+path = "tests/integration_skip_locked_lanes.rs"

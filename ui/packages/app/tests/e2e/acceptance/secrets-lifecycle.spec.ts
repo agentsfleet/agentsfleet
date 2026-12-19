@@ -19,7 +19,7 @@ import { gotoWorkspace } from "./fixtures/nav";
 const ACTION_TIMEOUT_MS = 15_000;
 // Three dialogs against a remote deployment, with the sign-in in front of them.
 const JOURNEY_TIMEOUT_MS = 120_000;
-const ACCESS_COLUMN = 3;
+const ACCESS_COLUMN = 4;
 // The secret names a host the egress allowlist reads; no run sends it anywhere.
 const SECRET_HOST = "example.com";
 
@@ -54,22 +54,18 @@ test.describe("secrets lifecycle", () => {
   test("an operator adds a secret no fleet holds, replaces its value and deletes it", async ({ page }) => {
     test.setTimeout(JOURNEY_TIMEOUT_MS);
     workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);
-    const name = `e2e_secret_${suffix()}`;
+    const name = `e2e-secret-${suffix()}`;
     secretName = name;
     await signInAs(page, FIXTURE_KEY.regular);
     await gotoWorkspace(page, FIXTURE_KEY.regular, "secrets");
     await expect(page.getByRole("heading", { name: /^secrets$/i })).toBeVisible();
 
-    // Add, with named fields, through the dialog.
+    // Add a token sign-in with a host through the dialog.
     await page.getByRole("button", { name: "Add secret", exact: true }).click();
     const add = page.getByRole("dialog");
     await add.getByLabel("Name", { exact: true }).fill(name);
-    await add.getByRole("button", { name: "Use named fields" }).click();
-    await add.getByLabel("Field 1 name").fill("api_key");
-    await add.getByLabel("Field 1 value").fill("FIXTURE_TOKEN");
-    await add.getByRole("button", { name: "Add field" }).click();
-    await add.getByLabel("Field 2 name").fill("host");
-    await add.getByLabel("Field 2 value").fill(SECRET_HOST);
+    await add.getByLabel("Sends to", { exact: true }).fill(SECRET_HOST);
+    await add.getByLabel("Token", { exact: true }).fill("FIXTURE_TOKEN");
     await add.getByRole("button", { name: "Add secret", exact: true }).click();
     await expect(add).toBeHidden({ timeout: ACTION_TIMEOUT_MS });
 
@@ -82,9 +78,8 @@ test.describe("secrets lifecycle", () => {
     const replace = page.getByRole("dialog", { name: "Replace secret" });
     await expect(replace.getByLabel("Name", { exact: true })).toHaveValue(name);
     await expect(replace.getByLabel("Name", { exact: true })).toHaveAttribute("readonly", "");
-    await expect(replace.getByLabel("Field 1 value")).toHaveAttribute("type", "password");
-    await replace.getByLabel("Field 1 name").fill("api_key");
-    await replace.getByLabel("Field 1 value").fill("ROTATED_TOKEN");
+    await expect(replace.getByLabel("Token", { exact: true })).toHaveAttribute("type", "password");
+    await replace.getByLabel("Token", { exact: true }).fill("ROTATED_TOKEN");
     await replace.getByRole("button", { name: "Replace value", exact: true }).click();
     await expect(replace).toBeHidden({ timeout: ACTION_TIMEOUT_MS });
     await expect(page.getByRole("table").getByRole("row").filter({ hasText: name })).toBeVisible();

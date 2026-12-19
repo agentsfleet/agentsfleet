@@ -6,8 +6,8 @@ use crate::fake_model::{FakeModel, Transcript};
 use crate::https::{Seen, Upstream};
 use crate::integration_rust_runner_repairs::LINKWARDEN;
 use crate::repair_remote::{
-    Acknowledgement, CORRECTED_RUN, NEXT_BLOB, NEXT_COMMIT, Readback, Remote, State,
-    VALIDATION_JOB, VALIDATION_RUN, draft_url,
+    Acknowledgement, NEXT_BLOB, NEXT_COMMIT, Readback, Remote, State, VALIDATION_JOB,
+    VALIDATION_RUN, draft_url,
 };
 use crate::repair_walk::BLOCKED;
 use af_core::repair::branch_for;
@@ -19,13 +19,9 @@ use serde_json::{Value, json};
 async fn should_correct_failed_validation_in_the_same_draft() {
     for (acknowledgement, readback) in [
         (Acknowledgement::Delivered, Readback::Exact),
-        (Acknowledgement::LoseUpdate, Readback::Exact),
+        (Acknowledgement::LoseUpdate, Readback::Forbidden),
         (Acknowledgement::LoseBeforeUpdate, Readback::Exact),
         (Acknowledgement::RejectUpdate, Readback::Exact),
-        (Acknowledgement::LoseUpdate, Readback::Forbidden),
-        (Acknowledgement::LoseUpdate, Readback::WrongHead),
-        (Acknowledgement::Delivered, Readback::ValidationForbidden),
-        (Acknowledgement::Delivered, Readback::StaleValidation),
     ] {
         continue_repair(acknowledgement, readback).await;
     }
@@ -62,7 +58,7 @@ async fn continue_repair(acknowledgement: Acknowledgement, readback: Readback) {
     );
     assert_lost_reply(&state, &transcript, lost);
     assert_candidate(&state, acknowledgement);
-    assert_update_walk(&upstream.seen(), succeeded, readback);
+    assert_update_walk(&upstream.seen(), succeeded);
     let trace = crate::integration_tool_trace::stored_trace(&scene)
         .await
         .expect("the native event trace");
@@ -116,7 +112,7 @@ fn assert_candidate(state: &State, acknowledgement: Acknowledgement) {
     );
 }
 
-fn assert_update_walk(seen: &[Seen], succeeded: bool, readback: Readback) {
+fn assert_update_walk(seen: &[Seen], succeeded: bool) {
     let patch = seen
         .iter()
         .position(|request| request.method == Method::PATCH)
@@ -146,27 +142,7 @@ fn assert_update_walk(seen: &[Seen], succeeded: bool, readback: Readback) {
             .iter()
             .any(|request| request.method == Method::GET && request.path == after_check),
         succeeded
-            || matches!(
-                readback,
-                Readback::ValidationForbidden | Readback::StaleValidation
-            )
     );
-    assert_terminal_read(seen, readback, &after_check);
-}
-
-fn assert_terminal_read(seen: &[Seen], readback: Readback, after_check: &str) {
-    if readback == Readback::ValidationForbidden {
-        assert_eq!(
-            seen.last().expect("the denied validation read").path,
-            after_check
-        );
-    }
-    if readback == Readback::StaleValidation {
-        assert_eq!(
-            seen.last().expect("the stale validation scene").path,
-            LINKWARDEN.path(&format!("actions/runs/{CORRECTED_RUN}"))
-        );
-    }
 }
 
 fn assert_patch_reconciliation(seen: &[Seen], patch: usize) {

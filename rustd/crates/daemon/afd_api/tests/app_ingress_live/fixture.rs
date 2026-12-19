@@ -26,7 +26,7 @@ use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, InstallSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_tenant::test_util::{Signup, sign_up};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use super::harness;
 
@@ -34,10 +34,7 @@ use super::harness;
 const WEBHOOK_SECRET_FIELD: &str = "webhook_secret";
 
 /// The vault key the App's own signing secret is held under.
-///
-/// `app_route.rs`'s `APP_IDENTITY_GITHUB`. A fixture spelling it differently
-/// would seal a secret nothing reads, and the wall answers `UZ-WH-020` for that.
-const APP_IDENTITY: &str = "github-app";
+const APP_IDENTITY: &str = "app-github";
 
 /// What the App signs its deliveries with.
 pub(super) const APP_SECRET: &[u8] = b"fixture-github-app-signing-secret";
@@ -221,7 +218,8 @@ impl Fixture {
             .create(
                 &self.admin,
                 &SecretName::parse(key).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                &SecretBody::parse(&raw, Kind::PlatformKey)
+                    .expect("the fixture credential is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;

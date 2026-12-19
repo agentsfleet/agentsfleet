@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one GitHub App per environment and stores it as the `github-app` bag.
+Creates one GitHub App per environment and stores it as the `app-github` bag (`kind: platform_key`).
 Finish development, including live acceptance, before production.
 Indy owns GitHub settings and 1Password; the agent syncs and verifies.
 
@@ -47,7 +47,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 3. Indy names the expected deployment integration for each mapped repository.
 4. Indy stores the `github-app` fields: `app_id` is the App ID, `app_slug` comes from `github.com/apps/<app_slug>`, and `private_key_pem` is the full Privacy-Enhanced Mail (PEM) key.
 5. Indy moves the downloaded key file to Trash and empties it.
-6. The agent syncs `github-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
+6. The agent syncs `app-github` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
 
 Any identity that can push can create a deployment status.
 The handler accepts any signed status from the mapped installation and checks neither its creator nor App identity.

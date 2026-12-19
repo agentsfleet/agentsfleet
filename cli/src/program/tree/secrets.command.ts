@@ -11,7 +11,20 @@ import {
   secretUpdateEffectFromFlags,
 } from "../../commands/secret/secret.ts";
 import { secretListEffect } from "../../commands/secret/list.ts";
-import { apiKeyFlag, baseUrlFlag, dataFlag, dataReplacementFlag, modelFlag, opt, providerFlag, secretNameArgument, VERB } from "./flags.ts";
+import {
+  apiKeyFlag,
+  baseUrlFlag,
+  dataFlag,
+  dataReplacementFlag,
+  modelFlag,
+  opt,
+  providerFlag,
+  secretHostFlag,
+  secretKindFlag,
+  secretNameArgument,
+  secretReplaceFlag,
+  VERB,
+} from "./flags.ts";
 
 
 // Two ways to supply the body: the generic `--data` blob, or the typed
@@ -20,6 +33,9 @@ import { apiKeyFlag, baseUrlFlag, dataFlag, dataReplacementFlag, modelFlag, opt,
 // because its accepted set is whatever this server's catalogue serves.
 const secretCreateCommand = Command.make("create", {
   name: secretNameArgument,
+  kind: secretKindFlag,
+  host: secretHostFlag,
+  replace: secretReplaceFlag,
   data: dataFlag,
   provider: providerFlag,
   baseUrl: baseUrlFlag,
@@ -27,9 +43,12 @@ const secretCreateCommand = Command.make("create", {
   model: modelFlag,
 }).pipe(
   Command.withDescription("Save a secret (a JSON object) in this workspace"),
-  guardedHandler(({ name, data, provider, baseUrl, apiKey, model }) =>
+  guardedHandler(({ name, kind, host, replace, data, provider, baseUrl, apiKey, model }) =>
     secretAddEffectFromFlags({
       name,
+      kind: opt(kind),
+      host: opt(host),
+      replace: opt(replace),
       data: opt(data),
       provider: opt(provider),
       baseUrl: opt(baseUrl),
@@ -44,6 +63,7 @@ const secretCreateCommand = Command.make("create", {
 // replaces a value, but leaves a window where the name does not exist.
 const secretUpdateCommand = Command.make(VERB.update, {
   name: secretNameArgument,
+  host: secretHostFlag,
   data: dataReplacementFlag,
   provider: providerFlag,
   baseUrl: baseUrlFlag,
@@ -51,9 +71,10 @@ const secretUpdateCommand = Command.make(VERB.update, {
   model: modelFlag,
 }).pipe(
   Command.withDescription("Replace a secret's value, keeping its name"),
-  guardedHandler(({ name, data, provider, baseUrl, apiKey, model }) =>
+  guardedHandler(({ name, host, data, provider, baseUrl, apiKey, model }) =>
     secretUpdateEffectFromFlags({
       name,
+      host: opt(host),
       data: opt(data),
       provider: opt(provider),
       baseUrl: opt(baseUrl),

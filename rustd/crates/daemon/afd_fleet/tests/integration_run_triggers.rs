@@ -93,10 +93,11 @@ async fn rows(held: &Held) -> Vec<TriggerRow> {
 /// Stores the signing secret in the held fleet's workspace.
 async fn store_signing_secret(held: &Held) {
     held.fixtures
-        .store_secret(
+        .store_secret_kind(
             &held.acquired.workspace_id,
             SIGNING_SECRET,
-            &json!({"secret": "whsec_fixture"}),
+            afd_vault::Kind::WebhookSecret,
+            &json!({"webhook_secret": "whsec_fixture"}),
         )
         .await;
 }

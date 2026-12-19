@@ -28,8 +28,8 @@ const TENANT_MODEL_ENTRY: &str = "INSERT INTO model.tenant_models \
 
 const TENANT_SECRET_ROW: &str = "INSERT INTO vault.secrets \
     (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, secret_nonce, \
-     secret_ciphertext, secret_tag, kek_version, meta_provider, meta_has_key, created_at, updated_at) \
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, now(), now())";
+     secret_ciphertext, secret_tag, kek_version, meta_kind, meta_provider, meta_has_key, created_at, updated_at) \
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'provider_key', $11, true, now(), now())";
 
 /// A runner `tenant` registered, tagged for `fleet`, that has reported capable.
 async fn tenant_runner(fixtures: &Fixtures, tenant: &Uuid7, fleet: &Uuid7) -> Uuid7 {

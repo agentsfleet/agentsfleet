@@ -2,6 +2,8 @@ import type { ActionResult } from "@/lib/actions/with-token";
 import { isDefiniteRefusal } from "@/lib/api/errors";
 import { presentErrorString, UNCONFIRMED_REQUEST_MESSAGE } from "@/lib/errors";
 import { createSecretAction } from "@/app/(dashboard)/w/[workspaceId]/secrets/actions";
+import { SECRET_KIND } from "@/lib/api/secrets-types";
+import { OPENAI_COMPATIBLE_PROVIDER } from "@/lib/types";
 import { createModelEntryAction, findRegisteredModelAction, readModelActivationAction, setProviderSelfManagedAction } from "../actions";
 import { captureModelActivated } from "../lib/track";
 import { EVENTS } from "@/lib/analytics/events";
@@ -29,7 +31,8 @@ async function attempt<T>(call: () => Promise<ActionResult<T>>): Promise<ActionR
 export async function createModel(request: ModelCreationRequest, data: Record<string, unknown> | undefined, operation: Operation): Promise<ModelCreationState> {
   if (cancelled(operation)) return EMPTY_CREATION;
   if (data !== undefined) {
-    const stored = await attempt(() => createSecretAction(request.workspaceId, {name: request.secretRef, data}));
+    const kind = data.provider === OPENAI_COMPATIBLE_PROVIDER ? SECRET_KIND.custom_endpoint : SECRET_KIND.provider_key;
+    const stored = await attempt(() => createSecretAction(request.workspaceId, {name: request.secretRef, kind, data}));
     if (cancelled(operation)) return EMPTY_CREATION;
     if (!stored.ok) {
       const refused = isDefiniteRefusal(stored.status);

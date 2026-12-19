@@ -76,11 +76,11 @@ pub enum ToolErrorCode {
     /// The host is, or resolves to, a private, loopback or reserved address,
     /// which no request leaves for.
     EgressDenied,
-    /// A placeholder, or a header, stands where none may.
-    CredentialPlacementNotAllowed,
-    /// The credential a placeholder names is not sent to this host.
+    /// A caller header collided with a header the host's sign-in sets.
+    CredentialHeaderConflict,
+    /// A credential is not sent to this host.
     CredentialHostNotAllowed,
-    /// A placeholder names a secret the fleet does not have.
+    /// A required secret is missing or invalid for this fleet.
     SecretNotFound,
     /// The host's origin rules admit no request of this shape.
     RequestPolicyNotAllowed,
@@ -151,7 +151,7 @@ impl ToolErrorCode {
             Self::MethodNotAllowed => code::METHOD_NOT_ALLOWED.as_str(),
             Self::HostNotAllowed => code::HOST_NOT_ALLOWED.as_str(),
             Self::EgressDenied => code::EGRESS_DENIED.as_str(),
-            Self::CredentialPlacementNotAllowed => "credential_placement_not_allowed",
+            Self::CredentialHeaderConflict => code::CREDENTIAL_HEADER_CONFLICT.as_str(),
             Self::CredentialHostNotAllowed => "credential_host_not_allowed",
             Self::SecretNotFound => code::SECRET_NOT_FOUND.as_str(),
             Self::RequestPolicyNotAllowed => "request_policy_not_allowed",

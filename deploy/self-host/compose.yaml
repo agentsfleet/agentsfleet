@@ -54,7 +54,7 @@ services:
         condition: service_healthy
 
   catalogue:
-    image: docker.io/oven/bun:1.4.5
+    image: docker.io/oven/bun:1.5.0
     profiles: ["maintenance"]
     working_dir: /src
     volumes:

@@ -2,7 +2,7 @@
 
 use std::net::Ipv4Addr;
 
-use af_egress::{Draft, Egress, Placement, Resolve, blocked_literal, unblocked};
+use af_egress::{Draft, Egress, Resolve, SignInChoice, blocked_literal, unblocked};
 use guffbolt::tools::{Refusal, code};
 use url::{Host, Url};
 
@@ -36,7 +36,7 @@ pub async fn check_browser_request(
             url,
             headers: Vec::new(),
             body,
-            placement: Placement::Nowhere,
+            sign_in: SignInChoice::Never,
         })
         .await;
     let outbound = outcome.map_err(|error| {

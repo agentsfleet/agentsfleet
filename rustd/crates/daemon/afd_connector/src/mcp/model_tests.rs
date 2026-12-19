@@ -63,15 +63,15 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
 }
 
 #[test]
-fn extracts_token_from_vault_json_object() {
+fn extracts_token_only_from_sign_in_token_shape_or_hosted_access_token() {
     let tok = extract_secret_token(br#"{"token":"sntry_live","host":"sentry.io"}"#);
     assert_eq!(tok.as_ref().map(SecretString::expose), Some("sntry_live"));
     assert!(extract_secret_token(br#"{"provider":"openai","api_key":"private"}"#).is_none());
     let oauth = extract_secret_token(br#"{"access_token":"access","refresh_token":"refresh"}"#);
     assert_eq!(oauth.as_ref().map(SecretString::expose), Some("access"));
     assert!(extract_secret_token(br#"{"refresh_token":"refresh"}"#).is_none());
-    let single = extract_secret_token(br#"{"pat":"abc123","host":"example.com"}"#);
-    assert_eq!(single.as_ref().map(SecretString::expose), Some("abc123"));
-    let ambiguous = extract_secret_token(br#"{"a":"1","b":"2"}"#);
-    assert!(ambiguous.is_none());
+    // Arbitrary field names and guess-list aliases are no longer accepted.
+    assert!(extract_secret_token(br#"{"pat":"abc123","host":"example.com"}"#).is_none());
+    assert!(extract_secret_token(br#"{"api_key":"abc123"}"#).is_none());
+    assert!(extract_secret_token(br#"{"a":"1","b":"2"}"#).is_none());
 }

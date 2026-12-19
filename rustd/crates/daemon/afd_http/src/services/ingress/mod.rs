@@ -14,8 +14,5 @@ pub trait WebhookIngress: WebhookDelivery + MentionIngress {}
 
 impl<T: WebhookDelivery + MentionIngress> WebhookIngress for T {}
 
-/// The vault key the approval signing secret is stored under.
-pub const APPROVAL_IDENTITY: &str = "approval-signing";
-
 #[cfg(test)]
 mod tests;

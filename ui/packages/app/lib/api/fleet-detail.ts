@@ -7,8 +7,6 @@ import { ScheduleSchema } from "./schedule-types";
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
 /** `afd_api_wire::grant::status`: a deny is stored as revoked. */
 export const GRANT_STATUS = {pending: "pending", approved: "approved", revoked: "revoked"} as const;
-/** The grant name a GitHub request carries; its scope names repositories and a reach. */
-export const GITHUB_GRANT = "github";
 export const TRIGGER_KIND = {webhook: "webhook", appEvent: "app_event", mention: "mention"} as const;
 
 const DecimalSchema = z.string().regex(/^(0|[1-9][0-9]*)$/);
@@ -62,5 +60,5 @@ export function githubScope(value: unknown): GithubScope | null {
 }
 
 export function githubGrantScope(grant: FleetGrant): GithubScope | null {
-  return grant.name === GITHUB_GRANT && (grant.kind === "integration" || grant.kind === undefined) ? githubScope(grant.scope) : null;
+  return (grant.kind === "integration" || grant.kind === undefined) ? githubScope(grant.scope) : null;
 }

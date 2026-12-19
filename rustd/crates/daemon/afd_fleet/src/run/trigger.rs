@@ -173,11 +173,18 @@ impl RunService {
         match checked.kind {
             TriggerKind::Webhook => {
                 let secret = request.secret_name.as_deref().unwrap_or(checked.source);
-                self.vault
-                    .find_on(connection, &standing.workspace_id, secret)
-                    .await?
-                    .map(drop)
-                    .ok_or_else(|| FleetRefusal::TriggerSecretNotFound.into())
+                let described = self
+                    .vault
+                    .directory()
+                    .describe_on(connection, &standing.workspace_id, &[secret])
+                    .await?;
+                if described.get(secret).is_some_and(|descriptor| {
+                    descriptor.kind() == Some(afd_vault::Kind::WebhookSecret)
+                }) {
+                    Ok(())
+                } else {
+                    Err(FleetRefusal::TriggerSecretNotFound.into())
+                }
             }
             TriggerKind::AppEvent | TriggerKind::Mention => {
                 if provider_connected(connection, &standing.workspace_id, checked.source).await? {

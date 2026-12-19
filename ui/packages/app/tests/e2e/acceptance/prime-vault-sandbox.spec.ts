@@ -42,7 +42,7 @@ const KIND_SECRET = "secret";
 const HELD_WORD = "HELD";
 const REFUSED_WORD = "REFUSED";
 const SECRET_HOST = "example.com";
-const ACCESS_COLUMN = 3;
+const ACCESS_COLUMN = 4;
 const CONNECTION_RESOLVER = `connection:${wanted.name}`;
 const SecretsSchema = z.object({secrets: z.array(z.object({name: z.string(), available_to: z.array(z.object({id: z.string()})).optional()}))});
 
@@ -87,7 +87,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     test.setTimeout(STEP_TIMEOUT_MS);
     workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
     await clientFor(PRIME_PERSON).post(`/v1/workspaces/${workspaceId}/secrets`,
-      {name: wanted.name, data: {token: `fixture-${uniqueTag()}`, host: SECRET_HOST}});
+      {name: wanted.name, kind: "custom_secret", data: {token: `fixture-${uniqueTag()}`, host: SECRET_HOST}});
     fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture));
   });
 

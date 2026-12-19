@@ -88,6 +88,8 @@ pub enum RunnerRoute {
     Extracts,
     /// A line said to the event's thread before the answer.
     Messages,
+    /// A push notification delivered by the daemon through a connected provider.
+    Notifications,
     /// Work the held fleet puts on another fleet in its workspace.
     Steers,
     /// The fleets of the held fleet's workspace.
@@ -140,6 +142,7 @@ impl RunnerRoute {
         Self::Searches,
         Self::Extracts,
         Self::Messages,
+        Self::Notifications,
         Self::Steers,
         Self::Fleets,
         Self::FleetTurns,
@@ -191,6 +194,7 @@ impl RunnerRoute {
             | Self::DurableTaskCheckpointUploads
             | Self::DurableTaskCheckpointAuthorizations
             | Self::Messages
+            | Self::Notifications
             | Self::Searches
             | Self::Extracts
             | Self::Access
@@ -241,6 +245,7 @@ impl RunnerRoute {
             Self::Extracts => paths::RUN_EXTRACTS,
             Self::Access => paths::RUN_ACCESS,
             Self::Messages => paths::RUN_MESSAGES,
+            Self::Notifications => paths::RUN_NOTIFICATIONS,
             Self::Steers => paths::RUN_STEERS,
             Self::Fleets => paths::RUN_FLEETS,
             Self::FleetTurns => paths::RUN_FLEET_TURNS,

@@ -51,10 +51,10 @@ const EVERY_SECRET_SCOPE: ScopeSet =
     ScopeSet::from_scopes(&[Scope::SecretRead, Scope::SecretWrite]);
 
 /// A well-formed create body, for the tests isolating another axis.
-const VALID_CREATE: &str = r#"{"name":"anthropic-prod","data":{"api_key":"sk-live"}}"#;
+const VALID_CREATE: &str = r#"{"name":"anthropic-prod","kind":"provider_key","data":{"provider":"anthropic","api_key":"sk-live"}}"#;
 
 /// A well-formed replace body, for the same reason.
-const VALID_REPLACE: &str = r#"{"data":{"api_key":"sk-live"}}"#;
+const VALID_REPLACE: &str = r#"{"data":{"provider":"anthropic","api_key":"sk-live"}}"#;
 
 /// The collection path, under the workspace the fixture owns.
 fn collection() -> String {

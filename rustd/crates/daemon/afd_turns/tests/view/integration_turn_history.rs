@@ -128,3 +128,36 @@ async fn a_thread_page_of_100_is_served() {
 
     lane.cleanup().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn filtered_thread_page_pages_by_event_type_with_and_without_cursor() {
+    let lane = TurnsLane::open().await;
+    let ledger = lane.turns();
+    for number in 0..3 {
+        let key = format!("{}-filtered-{number}", lane.fleet);
+        let admitted = ledger
+            .admit(turn(&lane, &key))
+            .await
+            .expect("the turn is taken");
+        lane.seed_event(&admitted.stored.id, SHARED_INSTANT).await;
+    }
+
+    let history = History::new(lane.database.clone());
+    let first_page = history
+        .filtered_thread_page(&lane.workspace, &lane.fleet, None, 2, Some("chat"))
+        .await
+        .expect("first filtered page");
+    assert_eq!(first_page.len(), 2);
+    let last = first_page.last().expect("second row present");
+    let cursor = afd_turns::view::Cursor {
+        created_at: last.row.created_at,
+        turn_id: last.row.turn_id.clone(),
+    };
+    let next_page = history
+        .filtered_thread_page(&lane.workspace, &lane.fleet, Some(&cursor), 2, Some("chat"))
+        .await
+        .expect("next filtered page");
+    assert_eq!(next_page.len(), 1);
+
+    lane.cleanup().await;
+}

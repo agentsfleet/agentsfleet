@@ -79,14 +79,14 @@ async fn local_outbound_refuses_a_name_that_resolves_private_or_not_at_all() {
     let lookup = Arc::new(Fixed::default().answering("inside.test", "10.0.0.7:443"));
     let outbound = LocalOutbound::resolving(Allowlist::Any, Arc::<Fixed>::clone(&lookup))
         .expect("the client builds")
-        .with_secret("api", "token", "s3cret");
+        .with_bearer("inside.test", "s3cret");
     let tools = web(&outbound, &["http_request"]);
 
     let inside = dispatch(
         &tools,
         "http_request",
         json!({"url": "https://inside.test/v1", "method": "POST", "body": "{}",
-               "headers": {"Authorization": "Bearer ${secrets.api.token}", "X-Trace": "1"}}),
+               "headers": {"X-Trace": "1"}}),
     )
     .await;
     let nowhere = dispatch(
@@ -124,9 +124,6 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
     let masked = outbound
         .mask("ada sent s3cret, and s3cret again".to_owned())
         .await;
-    let token = outbound.secret("http_request", "api", "token").await;
-    let no_field = outbound.secret("http_request", "api", "password").await;
-    let no_secret = outbound.secret("http_request", "db", "token").await;
     let admitted = outbound.connect("mcp", "https://docs.test/mcp").await;
     let plain = outbound.connect("mcp", "http://docs.test/mcp").await;
     let resolved: Vec<SocketAddr> = outbound
@@ -139,21 +136,6 @@ async fn local_outbound_masks_places_and_admits_as_its_secrets_and_allowlist_say
     assert_eq!(
         masked, "[masked] sent [masked], and [masked] again",
         "a blank secret masks nothing"
-    );
-    assert_eq!(token, Ok("s3cret".to_owned()));
-    assert_eq!(
-        no_field,
-        Err(Refused::new(
-            code::SECRET_NOT_FOUND,
-            "no secret api with a field password"
-        ))
-    );
-    assert_eq!(
-        no_secret,
-        Err(Refused::new(
-            code::SECRET_NOT_FOUND,
-            "no secret db with a field token"
-        ))
     );
     assert_eq!(
         admitted,

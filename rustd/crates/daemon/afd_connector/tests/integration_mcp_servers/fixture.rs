@@ -13,7 +13,7 @@ use afd_connector::mcp::{
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
 
 const FIXTURE_KEK_HEX: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
@@ -110,10 +110,10 @@ impl Fixture {
         }
     }
 
-    pub(crate) async fn seed_secret(&self, name: &str, json_body: &str) {
+    pub(crate) async fn seed_secret(&self, name: &str, kind: Kind, json_body: &str) {
         let key = SecretName::parse(name).expect("secret name");
         let raw = serde_json::value::RawValue::from_string(json_body.to_owned()).expect("json");
-        let body = SecretBody::parse(&raw).expect("body");
+        let body = SecretBody::parse(&raw, kind).expect("body");
         self.vault
             .create(&self.workspace, &key, &body, NOW)
             .await

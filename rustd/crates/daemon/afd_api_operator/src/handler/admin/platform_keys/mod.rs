@@ -30,6 +30,7 @@ const DETAIL_WORKSPACE_ID: &str = "source_workspace_id must be a canonical UUIDv
 const DETAIL_BASE_URL: &str = "base_url invalid: openai-compatible needs an https SSRF-safe URL; a named provider must omit it";
 const DETAIL_WORKSPACE_UNKNOWN: &str =
     "source_workspace_id does not reference an existing workspace";
+const DETAIL_SOURCE_NOT_SYSTEM_WORKSPACE: &str = "source_workspace_id must be the system workspace";
 const DETAIL_MODEL_UNKNOWN: &str =
     "model is not a priced catalogue row for this provider; add it to /admin/models first";
 
@@ -87,6 +88,9 @@ pub(crate) async fn set<D: OperatorPlane>(
     let provider = request.provider.into_owned();
     let model = request.model.into_owned();
     let workspace = request.source_workspace_id;
+    if let Err(response) = ensure_system_workspace(services.as_ref(), &workspace) {
+        return response;
+    }
     let input = PlatformKeyInput {
         provider: provider.clone(),
         source_workspace_id: workspace.clone(),
@@ -94,25 +98,7 @@ pub(crate) async fn set<D: OperatorPlane>(
         base_url: request.base_url.map(Cow::into_owned),
     };
     match services.platform_keys().set(input).await {
-        Ok(SetPlatformKey::Set(key)) => {
-            // Hoisted: the `log` bridge duplicates field expressions and
-            // llvm-cov scores the dead copy.
-            let (actor_id, set_provider) = (identity.subject(), key.provider.as_str());
-            let set_model = key.model.as_deref();
-            {
-                let (provider, model, event) =
-                    (&set_provider, &set_model, &"admin_platform_default_set");
-                tracing::info!(actor_id, provider, model, event);
-            };
-            Json(PlatformKeySetResponse {
-                provider: Cow::Owned(provider),
-                model: Cow::Owned(model),
-                source_workspace_id: Cow::Owned(workspace.to_string()),
-                active: true,
-                request_id: request_id(),
-            })
-            .into_response()
-        }
+        Ok(SetPlatformKey::Set(key)) => set_ok(&identity, &key, provider, model, &workspace),
         Ok(SetPlatformKey::WorkspaceNotFound) => reject(
             error_code::PROVIDER_SOURCE_WORKSPACE_NOT_FOUND,
             DETAIL_WORKSPACE_UNKNOWN,
@@ -123,6 +109,44 @@ pub(crate) async fn set<D: OperatorPlane>(
         ),
         Err(error) => refuse(&error, "admin_platform_key_set_failed"),
     }
+}
+
+fn ensure_system_workspace<D: OperatorPlane>(
+    services: &D,
+    workspace: &Uuid7,
+) -> Result<(), Response> {
+    if services.platform_admin_workspace() != Some(workspace) {
+        return Err(reject(
+            error_code::INVALID_REQUEST,
+            DETAIL_SOURCE_NOT_SYSTEM_WORKSPACE,
+        ));
+    }
+    Ok(())
+}
+
+fn set_ok(
+    identity: &PersonIdentity,
+    key: &PlatformKey,
+    provider: String,
+    model: String,
+    workspace: &Uuid7,
+) -> Response {
+    // Hoisted: the `log` bridge duplicates field expressions and
+    // llvm-cov scores the dead copy.
+    let (actor_id, set_provider) = (identity.subject(), key.provider.as_str());
+    let set_model = key.model.as_deref();
+    {
+        let (provider, model, event) = (&set_provider, &set_model, &"admin_platform_default_set");
+        tracing::info!(actor_id, provider, model, event);
+    };
+    Json(PlatformKeySetResponse {
+        provider: Cow::Owned(provider),
+        model: Cow::Owned(model),
+        source_workspace_id: Cow::Owned(workspace.to_string()),
+        active: true,
+        request_id: request_id(),
+    })
+    .into_response()
 }
 
 /// Deactivates a provider whether or not it currently has a row.

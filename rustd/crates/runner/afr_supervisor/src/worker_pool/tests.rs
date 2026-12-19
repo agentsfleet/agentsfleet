@@ -230,6 +230,75 @@ async fn unread_assignments_from_a_disconnected_session_are_not_executed() -> Te
     Ok(())
 }
 
+#[tokio::test]
+async fn workers_wait_when_zero_and_refuse_non_run_frames() -> TestResult {
+    let rig = rig();
+    let (tx, watching) = watch::channel(assigned(0));
+    let (assignments, assigned_rx) = mpsc::channel(RUNS_MAX);
+    let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned_rx));
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    let (budget, _) = Budget::duplex(MemoryLimits::default());
+    let session = CancellationToken::new();
+    let non_run = af_stream::encode(
+        &Down::Pong {
+            request_id: std::num::NonZeroU64::new(1).ok_or("non-zero")?,
+        },
+        &budget,
+        StreamKind::Work,
+        &session,
+        Instant::now() + Duration::from_secs(5),
+    )
+    .await?;
+    let registration = rig
+        .lessee
+        .plane
+        .stream
+        .running
+        .assign(Uuid7::parse(FIRST)?, false)?;
+    assignments
+        .send(Assigned {
+            frame: non_run,
+            registration,
+            session,
+        })
+        .await?;
+    tx.send(assigned(1))?;
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    drop(tx);
+    rig.shutdown.cancel();
+    bounded("non-run pool shutdown", pool).await?;
+    assert_eq!(rig.runs.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn zero_worker_pool_exits_on_watch_close_or_shutdown_and_finish_logs_coordinator_panic()
+-> TestResult {
+    let rig1 = rig();
+    let (tx1, watching1) = watch::channel(assigned(0));
+    let (_a1, rx1) = mpsc::channel(RUNS_MAX);
+    let pool1 = tokio::spawn(serve(Arc::clone(&rig1.lessee), watching1, rx1));
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    drop(tx1);
+    bounded("watch close exits workers", pool1).await?;
+
+    let rig2 = rig();
+    let (_tx2, watching2) = watch::channel(assigned(0));
+    let (_a2, rx2) = mpsc::channel(RUNS_MAX);
+    let pool2 = tokio::spawn(serve(Arc::clone(&rig2.lessee), watching2, rx2));
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    rig2.shutdown.cancel();
+    bounded("shutdown exits parked workers", pool2).await?;
+
+    let rig3 = rig();
+    let (turns, _) = super::FleetTurns::start();
+    let aborted = tokio::spawn(std::future::pending::<()>());
+    aborted.abort();
+    let mut workers = tokio::task::JoinSet::new();
+    super::finish_pool(&rig3.lessee, turns, aborted, &mut workers).await;
+    Ok(())
+}
+
 async fn wait_for_report(calls: &mut crate::test_support::Calls) -> TestResult {
     bounded("A's report submission", async {
         loop {

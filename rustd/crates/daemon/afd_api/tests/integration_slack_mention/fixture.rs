@@ -20,7 +20,7 @@ use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, GrantSeed, InstallSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_turns::Producer;
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use super::{Subscribed, harness};
 use afd_connector::test_util::FakeSlack;
@@ -161,12 +161,14 @@ impl Fixture {
         self.seal(
             &self.admin,
             &Provider::Slack.app_key(),
+            Kind::PlatformKey,
             &format!(r#"{{"client_id":"fixture","{SIGNING_FIELD}":"{secret}"}}"#),
         )
         .await;
         self.seal(
             &self.workspace,
             Provider::Slack.grant_key(),
+            Kind::Connection,
             r#"{"bot_token":"xoxb-fixture"}"#,
         )
         .await;
@@ -293,14 +295,14 @@ impl Fixture {
         .expect("the turn count reads")
     }
 
-    async fn seal(&self, workspace: &Uuid7, key: &str, document: &str) {
+    async fn seal(&self, workspace: &Uuid7, key: &str, kind: Kind, document: &str) {
         let raw = serde_json::value::RawValue::from_string(document.to_owned())
             .expect("the fixture bag is an object");
         let sealed = harness::vault(self.database.clone())
             .create(
                 workspace,
                 &SecretName::parse(key).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture bag is a storable body"),
+                &SecretBody::parse(&raw, kind).expect("the fixture bag is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;

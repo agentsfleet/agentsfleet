@@ -55,7 +55,7 @@ pub(crate) use self::exporting::{
 };
 use self::listen::listen;
 pub use self::listen::{ACCEPT_LOOP, dual_stack_listener};
-pub use self::optional::{POSTHOG_VAULT_BAG_NAME, open_analytics};
+pub use self::optional::open_analytics;
 use self::runtime::{Runtime, open_runtime, spawn_background};
 #[doc(inline)]
 pub use crate::error::BootFailure;

@@ -2,8 +2,7 @@
 //!
 //! ```text
 //!  http_request ─┐
-//!  web_fetch ────┼─► Outbound::send ──► admit, rewrite or refuse ──► the network
-//!  a notifier ───┤   Outbound::secret: a credential the sender places itself
+//!  web_fetch ────┼─► Outbound::send ──► admit, sign in or refuse ──► the network
 //!  MCP over HTTP ┘   Outbound::connect: a server a client connects to
 //!                    Outbound::lookup: how that client looks a name up
 //! ```
@@ -18,6 +17,7 @@
 
 mod guard;
 mod local;
+mod local_sign_in;
 #[cfg(test)]
 pub(crate) mod testing;
 
@@ -41,14 +41,13 @@ pub const RESPONSE_MAX_BYTES: usize = 1024 * 1024;
 /// One outbound call's work.
 pub type OutboundFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Refused>> + Send + 'a>>;
 
-/// Where a request may carry a credential placeholder the hook puts in
-/// place as it sends.
+/// Whether a request may have the host's bound sign-in attached at send time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Placement {
-    /// In the `Authorization` header only.
-    Authorization,
-    /// Nowhere: the request carries no placeholder.
-    Nowhere,
+pub enum SignInChoice {
+    /// Attach the sign-in bound to the request's host, if any.
+    Automatic,
+    /// Never attach a sign-in.
+    Never,
 }
 
 /// Whether a request's redirects are followed.
@@ -71,8 +70,8 @@ pub struct Request {
     pub headers: Vec<(String, String)>,
     /// The body, sent as written.
     pub body: Option<String>,
-    /// Where a credential placeholder may stand.
-    pub placement: Placement,
+    /// Whether the hook attaches the host's sign-in.
+    pub sign_in: SignInChoice,
     /// Whether its redirects are followed.
     pub redirects: Redirects,
 }
@@ -155,6 +154,16 @@ pub fn client(timeout: Duration, lookup: Arc<dyn Resolve>) -> reqwest::ClientBui
 ///
 /// `tool` names the tool asking, for the hook's records. Each method
 /// answers a boxed future so a tool holds any hook as `&dyn Outbound`.
+///
+/// The trait exposes no secret-reading method, so no tool can read a
+/// credential field outside the egress guard:
+///
+/// ```compile_fail
+/// use guffbolt::tools::outbound::Outbound;
+/// async fn cannot_read_secret(outbound: &dyn Outbound) {
+///     let _ = outbound.secret("http_request", "api", "token").await;
+/// }
+/// ```
 pub trait Outbound: Send + Sync + fmt::Debug {
     /// Admits `request`, sends it and answers what came back, masked; a
     /// refusal is the code and sentence the model reads.
@@ -167,15 +176,6 @@ pub trait Outbound: Send + Sync + fmt::Debug {
     /// `text` with every secret the hook placed masked; `text` itself when
     /// none is in it.
     fn mask(&self, text: String) -> Pin<Box<dyn Future<Output = String> + Send + '_>>;
-
-    /// The `field` of the secret `name`, for a tool that places a credential
-    /// itself, such as in a body.
-    fn secret<'a>(
-        &'a self,
-        tool: &'a str,
-        name: &'a str,
-        field: &'a str,
-    ) -> OutboundFuture<'a, String>;
 
     /// Admits a connection to `url`, for a client that speaks to a server
     /// itself, such as an MCP client; the answer says where and with what.

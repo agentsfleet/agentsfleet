@@ -4,7 +4,7 @@
     clippy::panic,
     reason = "fixture setup and selected plan shape must fail the proof loudly"
 )]
-mod support;
+use crate::support;
 
 use af_context::{Compaction, Plan, PortFuture, Summarizer, Summary, TokenEstimator, Window};
 use std::sync::atomic::{AtomicBool, Ordering};

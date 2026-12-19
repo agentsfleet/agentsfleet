@@ -88,12 +88,15 @@ impl Runs {
             let parsed =
                 Provider::parse(&connector).map(|provider| ReplyDestination { provider, address });
             if parsed.is_none() {
-                tracing::warn!(
-                    fleet_id = %fleet_id,
-                    agentsfleet_turn_id = %turn_id,
-                    event = %EVENT_REPLY_PROVIDER_UNKNOWN,
-                    "the recorded connector names no connector; the answer is owed nowhere"
+                let (fleet_id, agentsfleet_turn_id, event, message) = (
+                    fleet_id.as_str(),
+                    turn_id.as_str(),
+                    EVENT_REPLY_PROVIDER_UNKNOWN,
+                    format_args!(
+                        "the recorded connector names no connector; the answer is owed nowhere"
+                    ),
                 );
+                tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
             }
             parsed
         }))

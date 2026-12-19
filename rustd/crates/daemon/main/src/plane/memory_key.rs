@@ -3,9 +3,10 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_memory::backend::hybrid::{HybridKeySource, KeyLookup, VAULT_BAG_NAME};
+use afd_memory::backend::hybrid::{HybridKeySource, KeyLookup};
 use afd_vault::Vault;
 use afd_vault::bag::{self, Bag, BagFault};
+use afd_vault::platform::MEMORY_OPENAI;
 use async_trait::async_trait;
 
 const EVENT_KEY_UNUSABLE: &str = "memory_openai_key_unusable";
@@ -52,7 +53,7 @@ impl HybridKeySource for VaultMemoryKeySource {
     async fn api_key(&self) -> KeyLookup {
         match self
             .vault
-            .bag::<MemoryOpenAiKey>(self.admin_workspace.as_ref(), VAULT_BAG_NAME)
+            .bag::<MemoryOpenAiKey>(self.admin_workspace.as_ref(), MEMORY_OPENAI)
             .await
         {
             Ok(Ok(key)) => KeyLookup::Configured(key.0),
@@ -60,10 +61,10 @@ impl HybridKeySource for VaultMemoryKeySource {
             Ok(Err(fault)) => {
                 fault.warn(
                     EVENT_KEY_UNUSABLE,
-                    VAULT_BAG_NAME,
+                    MEMORY_OPENAI,
                     af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
                 );
-                KeyLookup::Failed(format!("invalid {VAULT_BAG_NAME} bag: {fault}"))
+                KeyLookup::Failed(format!("invalid {MEMORY_OPENAI} bag: {fault}"))
             }
             Err(err) => {
                 let reason = err.to_string();

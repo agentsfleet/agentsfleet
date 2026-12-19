@@ -1,11 +1,11 @@
 "use server";
 
 import { withToken, type ActionResult } from "@/lib/actions/with-token";
-import { createSecret, deleteSecret, replaceSecret } from "@/lib/api/secrets";
+import { createSecret, deleteSecret, replaceSecret, type CreateSecretBody } from "@/lib/api/secrets";
 
 export async function createSecretAction(
   workspaceId: string,
-  body: { name: string; data: Record<string, unknown> },
+  body: CreateSecretBody,
 ): Promise<ActionResult<{ name: string }>> {
   return withToken((t) => createSecret(workspaceId, body, t));
 }

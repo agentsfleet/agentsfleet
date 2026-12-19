@@ -17,11 +17,12 @@ use crate::integration_tool_trace::{stored_trace, tenant_get};
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn should_read_text_through_admitted_redirects() {
+    // Representative method-rewriting (302) and method-preserving (307) redirects
+    // across 200 and 403 terminals; `af_egress` unit tests exhaustively cover all
+    // five redirect codes (301/302/303/307/308).
     let provider = provider_listener().await;
-    for redirect in [301, 302, 303, 307, 308] {
-        for status in [200, 403] {
-            read_redirect_case(&provider, redirect, status).await;
-        }
+    for (redirect, status) in [(302, 200), (307, 403)] {
+        read_redirect_case(&provider, redirect, status).await;
     }
 }
 

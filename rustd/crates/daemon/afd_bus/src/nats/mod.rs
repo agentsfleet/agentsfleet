@@ -334,12 +334,11 @@ fn joined(event: &'static str, join: core::result::Result<(), tokio::task::JoinE
     if let Err(failure) = join
         && failure.is_panic()
     {
-        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-        tracing::warn!(
-            event,
-            error_code,
-            "a bus task panicked before shutdown joined it"
+        let (error_code, message) = (
+            af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+            format_args!("a bus task panicked before shutdown joined it"),
         );
+        tracing::warn!(message, event, error_code);
     }
 }
 

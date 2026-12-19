@@ -26,11 +26,13 @@ const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 pub(super) fn layer(origin: &str) -> CorsLayer {
     let allow_origin = HeaderValue::from_str(origin).map_or_else(
         |_| {
-            let event = "cors_origin_invalid";
-            tracing::warn!(
-                event,
-                "configured dashboard origin is not a valid HTTP header value; CORS closed"
+            let (event, message) = (
+                &"cors_origin_invalid",
+                format_args!(
+                    "configured dashboard origin is not a valid HTTP header value; CORS closed"
+                ),
             );
+            tracing::warn!(message, event);
             AllowOrigin::list(std::iter::empty::<HeaderValue>())
         },
         |value| AllowOrigin::list([value]),

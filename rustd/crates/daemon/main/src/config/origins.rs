@@ -61,11 +61,8 @@ impl Origins {
 
     pub(super) fn announce(&self) {
         for &(knob, source) in &self.0 {
-            tracing::warn!(
-                event = "daemon_configuration_overrides_environment",
-                knob,
-                source
-            );
+            let event = &"daemon_configuration_overrides_environment";
+            tracing::warn!(event, knob, source);
         }
     }
 }

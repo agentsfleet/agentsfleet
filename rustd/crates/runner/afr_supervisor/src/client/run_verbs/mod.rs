@@ -23,6 +23,7 @@ use super::{Body, ControlPlane, Verb, run_path};
 use crate::error::Result;
 
 mod access;
+mod notify;
 mod subagents;
 mod web;
 

@@ -100,10 +100,11 @@ async fn stage(
         .await
         .expect("the bucket's custody seeds");
     seal_webhook_secret(&scene, custody.admin()).await;
-    crate::definition_install::seal(
+    crate::definition_install::seal_kind(
         &scene.booted,
         custody.admin(),
-        "typesafe",
+        "decision-typesafe",
+        afd_vault::Kind::PlatformKey,
         r#"{"api_key":"kvm-decision-fixture-key"}"#,
         scene.seeded_at,
     )

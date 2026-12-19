@@ -114,7 +114,7 @@ async fn every_reader_on_the_seam_reaches_a_store() {
         &WebhookDelivery::signing_secret(&ingress, &held).await
     ));
     assert!(refused(
-        &WebhookDelivery::platform_secret(&ingress, &fleet, "github-app").await
+        &WebhookDelivery::platform_secret(&ingress, &fleet, &Provider::GitHub.app_key()).await
     ));
     assert!(refused(
         &WebhookDelivery::installation_workspace(&ingress, "github", "1").await

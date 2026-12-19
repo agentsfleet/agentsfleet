@@ -92,7 +92,7 @@ pub(super) const API_URL_DEFAULT: &str = "https://api.agentsfleet.net";
 pub(super) const WHY_API_URL: &str = "an absolute http(s) URL with no query or fragment; \
      webhook callbacks and minted credentials record it as this deployment's origin";
 
-/// Where `PostHog` product events are ingested when the `posthog-analytics` admin
+/// Where `PostHog` product events are ingested when the `analytics-posthog` system
 /// vault bag holds an `api_key`.
 ///
 /// `POSTHOG_HOST`. Unset leaves the `posthog` client on its own default

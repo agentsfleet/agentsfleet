@@ -29,7 +29,7 @@ use afd_fleet::{
 };
 use afd_runner::Runners;
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use axum::Router;
 use serde_json::{json, value::RawValue};
 
@@ -38,7 +38,7 @@ pub(super) use owner::{BALANCE, MESSAGE, Owner};
 use crate::harness;
 
 /// The provider bag the decision model's key is read from.
-const DECISION_PROVIDER_BAG: &str = "typesafe";
+const DECISION_PROVIDER_BAG: &str = "decision-typesafe";
 
 /// Tasks and decisions owned by the case's tenant, then the tenant itself.
 const CLEANUP_TENANT: &str = "\
@@ -260,7 +260,7 @@ async fn save_key(database: &Db, workspace: &Uuid7, key: &str) {
         .create(
             workspace,
             &SecretName::parse(DECISION_PROVIDER_BAG).expect("provider bag"),
-            &SecretBody::parse(&raw).expect("valid key body"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("valid key body"),
             clock::now(),
         )
         .await

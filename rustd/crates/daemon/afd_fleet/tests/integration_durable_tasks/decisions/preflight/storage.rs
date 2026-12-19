@@ -6,7 +6,7 @@ use super::super::{
 };
 use af_core::clock;
 use afd_fleet::durable_task::storage::{CheckpointStorageConfig, R2CheckpointStore};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::{json, value::RawValue};
 
 pub(super) async fn configure(fixture: &mut Decisions<'_>, server: &Server) {
@@ -17,7 +17,7 @@ pub(super) async fn configure(fixture: &mut Decisions<'_>, server: &Server) {
         .create(
             &case.scope.workspace_id,
             &SecretName::parse("preflight-checkpoint").expect("credential name"),
-            &SecretBody::parse(&raw).expect("credential object"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("credential object"),
             clock::now(),
         )
         .await

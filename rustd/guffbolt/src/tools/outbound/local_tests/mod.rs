@@ -21,7 +21,7 @@ use super::{Allowlist, LocalOutbound, REQUEST_TIMEOUT, RESPONSE_MAX_BYTES};
 use crate::tools::code;
 use crate::tools::outbound::testing::{Counted, FixedLookup, incoming};
 use crate::tools::outbound::{
-    Outbound as _, Placement, Redirects, Refused, Request, Response, client,
+    Outbound as _, Redirects, Refused, Request, Response, SignInChoice, client,
 };
 
 mod answers;
@@ -53,6 +53,7 @@ impl LocalOutbound {
             client,
             lookup,
             allowlist: Allowlist::Any,
+            sign_ins: BTreeMap::new(),
             secrets: BTreeMap::new(),
             timeout: REQUEST_TIMEOUT,
         }
@@ -66,7 +67,7 @@ fn get(url: &str) -> Request {
         url: url.to_owned(),
         headers: Vec::new(),
         body: None,
-        placement: Placement::Nowhere,
+        sign_in: SignInChoice::Never,
         redirects: Redirects::Follow,
     }
 }

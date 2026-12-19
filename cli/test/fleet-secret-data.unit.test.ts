@@ -267,3 +267,49 @@ describe("secretAddEffectFromFlags JSON-mode already-exists", () => {
     expect(parsed).toEqual({ status: "stored", name: "k" });
   });
 });
+
+describe("secret --host, --kind, and --replace validation", () => {
+  test("refuses giving both --host and a host field inside --data", async () => {
+    const exit = await runAdd({ name: "k", host: "a.example", data: '{"token":"t","host":"b.example"}' }, []);
+    expect(Exit.isFailure(exit)).toBe(true);
+    if (Exit.isFailure(exit)) {
+      const err = Option.getOrNull(Cause.findErrorOption(exit.cause));
+      expect(err).toBeInstanceOf(ValidationError);
+      expect((err as ValidationError).detail).toMatch(/not both/i);
+    }
+  });
+
+  test("refuses blank --host, blank --replace, and --replace on non-custom kinds", async () => {
+    for (const flags of [
+      { name: "k", host: "   ", data: '{"token":"t"}' },
+      { name: "k", replace: "   ", data: '{"token":"t"}' },
+      { name: "k", kind: "webhook_secret", replace: "old", data: '{"secret":"s"}' },
+      { name: "k", provider: "anthropic", apiKey: "sk-1", model: "claude", host: "api.anthropic.com" },
+      { name: "k", provider: "anthropic", apiKey: "sk-1", model: "claude", kind: "custom_secret" },
+    ]) {
+      const exit = await runAdd(flags, []);
+      expect(Exit.isFailure(exit)).toBe(true);
+    }
+  });
+
+  test("posts explicit --kind platform_key without replaces", async () => {
+    const bodies: unknown[] = [];
+    const http = Layer.succeed(HttpClient, {
+      request: ((input: { body?: unknown }) => {
+        bodies.push(input.body);
+        return Effect.succeed({});
+      }) as HttpClient["request"],
+    });
+    const exit = await Effect.runPromiseExit(
+      secretAddEffectFromFlags({ name: "mail-smtp", kind: "platform_key", data: '{"token":"t"}' }).pipe(
+        Effect.provide(makeConfigLayer(false)),
+        Effect.provide(makeCredsLayer()),
+        Effect.provide(http),
+        Effect.provide(makeOutputLayer([])),
+        Effect.provide(makeWsLayer(WS_ID)),
+      ),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(bodies).toEqual([{ name: "mail-smtp", kind: "platform_key", data: { token: "t" } }]);
+  });
+});

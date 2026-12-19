@@ -4,16 +4,19 @@ use std::borrow::Cow;
 
 use af_fleet_runtime::config::HttpEgress as Stored;
 use af_wire::policy::{ExecutionPolicy, HttpEgress};
-use afd_credential::provider::{Dialled, Resolved};
+use afd_credential::provider::Resolved;
 use afd_credential::secrets::Declared;
 use serde_json::json;
 
-use super::{Inputs, assemble};
+use super::{Inputs, NotifyReadiness, assemble};
 use crate::policy::approved::Approved;
 use crate::policy::catalog;
 use crate::policy::context::ToolWindows;
-use crate::policy::fixture::{KEY, RESOLVED_CAP_TOKENS, approved, provider, resolved_with};
+use crate::policy::fixture::{approved, provider};
 use crate::policy::shape::Network;
+
+#[path = "tests_network_notify.rs"]
+mod network_notify;
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
@@ -36,6 +39,7 @@ fn inputs<'a>(
         judged: false,
         durable_task: false,
         mcp_servers: &[],
+        notify: NotifyReadiness::default(),
     }
 }
 
@@ -49,7 +53,7 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     let policy = ready(inputs(&approved, &declared, &resolved))?;
 
     assert_eq!(policy.tools, catalog::offered(false));
-    assert_eq!(policy.tools.len(), 33);
+    assert_eq!(policy.tools.len(), 32);
     // `null` tells the tool bridge nothing was approved; `{}` would claim
     // something was and resolved to nothing.
     assert!(policy.secrets_map.is_none());
@@ -220,13 +224,13 @@ fn should_admit_egress_by_three_postures_only() -> Outcome {
 #[test]
 fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcome {
     let approved = approved(&[], &[], None);
-    let declared = Declared::with_parts([("sentry_tok", json!({"token": "sntryu_abc"}))], []);
+    let declared = Declared::with_parts([("sentry-tok", json!({"token": "sntryu_abc"}))], []);
     let resolved = provider(None);
     let mcp = [af_wire::policy::McpServerPolicy {
         slug: Cow::Borrowed("sentry"),
         endpoint_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
         auth_kind: Cow::Borrowed("bearer_secret"),
-        secret_name: Some(Cow::Borrowed("sentry_tok")),
+        secret_name: Some(Cow::Borrowed("sentry-tok")),
         auth_header: None,
     }];
     let policy = ready(Inputs {
@@ -239,7 +243,7 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
     assert_eq!(policy.mcp_servers.len(), 1);
     assert_eq!(
         policy.secrets_map,
-        Some(json!({"sentry_tok": {"token": "sntryu_abc"}}))
+        Some(json!({"sentry-tok": {"token": "sntryu_abc"}}))
     );
     Ok(())
 }
@@ -248,19 +252,18 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
 fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome {
     let declared = Declared::with_parts(
         [],
-        [
-            ("github", "github"),
-            ("linear", "linear"),
-            ("slack", "slack"),
-        ],
+        [("github", "github"), ("linear", "linear"), ("jira", "jira")],
     );
-    let effective =
-        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let effective = Approved::none().with_workspace_defaults(
+        &std::collections::BTreeSet::new(),
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
     let resolved = provider(None);
     let policy = ready(inputs(&effective, &declared, &resolved))?;
 
     let names: Vec<&str> = policy.mintable.iter().map(|m| m.name.as_ref()).collect();
-    assert_eq!(names, ["linear", "slack"]);
+    assert_eq!(names, ["linear", "jira"]);
     Ok(())
 }
 
@@ -268,12 +271,19 @@ fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome 
 fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
     let declared = Declared::with_parts(
         [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
-        [("linear", "linear"), ("slack", "slack")],
+        [("linear", "linear"), ("jira", "jira")],
     );
     let revoked = std::collections::BTreeSet::from(["linear".to_owned(), "grafana".to_owned()]);
-    let fleet_a = Approved::none().with_workspace_defaults(&revoked, &declared);
-    let fleet_b =
-        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let fleet_a = Approved::none().with_workspace_defaults(
+        &revoked,
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
+    let fleet_b = Approved::none().with_workspace_defaults(
+        &std::collections::BTreeSet::new(),
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
     let resolved = provider(None);
 
     let policy_a = ready(inputs(&fleet_a, &declared, &resolved))?;
@@ -285,7 +295,7 @@ fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
             .iter()
             .map(|m| m.name.as_ref())
             .collect::<Vec<_>>(),
-        ["slack"]
+        ["jira"]
     );
     assert!(policy_a.secrets_map.is_none());
     assert_eq!(
@@ -294,7 +304,7 @@ fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
             .iter()
             .map(|m| m.name.as_ref())
             .collect::<Vec<_>>(),
-        ["linear", "slack"]
+        ["linear", "jira"]
     );
     assert!(policy_b.secrets_map.is_some());
     Ok(())
@@ -309,8 +319,11 @@ fn integration_static_secret_works_without_approval_card() -> Outcome {
         )],
         [],
     );
-    let effective =
-        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let effective = Approved::none().with_workspace_defaults(
+        &std::collections::BTreeSet::new(),
+        &declared,
+        &afd_credential::secrets::Registry::SHIPPED,
+    );
     let resolved = provider(None);
     let policy = ready(inputs(&effective, &declared, &resolved))?;
 
@@ -332,67 +345,6 @@ fn an_unreadable_approved_scope_fails_the_run_permanently() -> Outcome {
     assert_eq!(
         refused.code(),
         af_core::error_code::INTERNAL_OPERATION_FAILED
-    );
-    Ok(())
-}
-
-#[test]
-fn a_person_opened_network_reaches_the_run() -> Outcome {
-    let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
-    let policy = ready(Inputs {
-        network: Network {
-            http_egress: Stored::Public,
-            package_domains: true,
-        },
-        ..inputs(&approved, &declared, &resolved)
-    })?;
-
-    assert_eq!(policy.network_policy.http_egress, HttpEgress::Public);
-    assert!(policy.network_policy.package_manager_domains);
-    Ok(())
-}
-
-#[test]
-fn the_key_on_the_wire_is_the_key_that_was_billed() -> Outcome {
-    // Carried forward from the resolution the money gates priced, never
-    // re-resolved — so there is no second lookup to disagree with the
-    // provider the tenant was charged for.
-    let (approved, declared, resolved) = (Approved::none(), Declared::default(), provider(None));
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
-
-    assert_eq!(policy.api_key, KEY);
-    assert_eq!(policy.provider, "anthropic");
-    assert_eq!(policy.base_url, None);
-    assert_eq!(policy.inference_host, "");
-    Ok(())
-}
-
-#[test]
-fn a_configured_endpoint_reaches_the_wire_with_its_provider() -> Outcome {
-    let resolved = provider(Some(Dialled {
-        base_url: "https://vllm.corp/v1".into(),
-        inference_host: "vllm.corp".into(),
-    }));
-    let (approved, declared) = (Approved::none(), Declared::default());
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
-
-    assert_eq!(policy.provider, "anthropic");
-    assert_eq!(policy.base_url.as_deref(), Some("https://vllm.corp/v1"));
-    assert_eq!(policy.inference_host, "vllm.corp");
-    Ok(())
-}
-
-#[test]
-fn the_context_budget_comes_from_the_resolved_model() -> Outcome {
-    let resolved = resolved_with("resolved-model", RESOLVED_CAP_TOKENS, None);
-    let (approved, declared) = (Approved::none(), Declared::default());
-    let policy = ready(inputs(&approved, &declared, &resolved))?;
-
-    assert_eq!(policy.context.model, "resolved-model");
-    assert_eq!(policy.context.context_cap_tokens, RESOLVED_CAP_TOKENS);
-    assert_eq!(
-        serde_json::to_value(&policy)?.get("model_context_tokens"),
-        Some(&json!(RESOLVED_CAP_TOKENS))
     );
     Ok(())
 }

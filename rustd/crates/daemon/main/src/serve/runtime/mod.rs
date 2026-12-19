@@ -39,7 +39,7 @@ pub(super) struct Runtime {
     /// The answer-delivery worker's own pool, built with the plane's before
     /// anything was spawned.
     pub(super) outbound_client: reqwest::Client,
-    /// Product analytics resolved once post-database from the `posthog-analytics` admin vault bag.
+    /// Product analytics resolved once post-database from the `analytics-posthog` system vault bag.
     pub(super) analytics: Analytics,
 }
 
@@ -48,6 +48,7 @@ mod plane;
 pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFailure> {
     let clients = open_clients(config)?;
     let database = open_database(config).await?;
+    verify_configured_system_workspace(&database, config).await?;
     let identity = crate::identity::resolve(
         config.identity(),
         config.runtime.operations.tuning.identity(),
@@ -127,6 +128,52 @@ async fn open_database(config: &BootConfig) -> Result<Db, BootFailure> {
     Ok(database)
 }
 
+async fn verify_configured_system_workspace(
+    database: &Db,
+    config: &BootConfig,
+) -> Result<(), BootFailure> {
+    if let Some(system_workspace) = config.platform_admin_workspace() {
+        verify_system_workspace(database, system_workspace).await?;
+    }
+    Ok(())
+}
+
+/// Refuses boot when the configured system workspace holds any fleet or an
+/// active platform model default sources from another workspace.
+async fn verify_system_workspace(
+    database: &Db,
+    system_workspace: &af_core::id::Uuid7,
+) -> Result<(), BootFailure> {
+    let page = afd_fleet_lifecycle::Fleets::new(database.clone())
+        .page(system_workspace, None, 1)
+        .await
+        .map_err(BootFailure::SystemWorkspaceFleets)?;
+    if !page.rows.is_empty() {
+        return Err(BootFailure::SystemWorkspace {
+            reason: format!(
+                "system workspace {system_workspace} holds at least one fleet; \
+                 point PLATFORM_ADMIN_WORKSPACE_ID at a dedicated fleetless workspace"
+            ),
+        });
+    }
+    let defaults = afd_admin::PlatformKeys::new(database.clone())
+        .list()
+        .await
+        .map_err(BootFailure::SystemWorkspaceDefaults)?;
+    if let Some(foreign) = defaults
+        .iter()
+        .find(|row| row.active && &row.source_workspace_id != system_workspace)
+    {
+        return Err(BootFailure::SystemWorkspace {
+            reason: format!(
+                "active platform default '{}' sources from workspace {} instead of system workspace {system_workspace}",
+                foreign.provider, foreign.source_workspace_id
+            ),
+        });
+    }
+    Ok(())
+}
+
 /// The credential broker, minting through the platform admin workspace's
 /// vault when one is set.
 async fn open_broker(
@@ -190,13 +237,12 @@ pub(super) async fn spawn_background(
     supervisor.spawn(crate::BUS_SHUTDOWN, async move |token| {
         token.cancelled().await;
         if let Err(error) = bus.shutdown().await {
-            let error_code = error.code().as_str();
-            let reason = error.reason();
-            tracing::warn!(
-                event = "notification_bus_shutdown_failed",
-                error_code,
-                reason
+            let (event, error_code, reason) = (
+                &"notification_bus_shutdown_failed",
+                error.code().as_str(),
+                error.reason(),
             );
+            tracing::warn!(event, error_code, reason);
         }
     });
     // The connector answer-delivery worker. It claims from

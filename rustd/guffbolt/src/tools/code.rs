@@ -24,6 +24,8 @@ pub const HOST_NOT_ALLOWED: ErrorCode = ErrorCode::new("host_not_allowed");
 /// The host is, or resolves to, a private, loopback or reserved address, which
 /// no request leaves for.
 pub const EGRESS_DENIED: ErrorCode = ErrorCode::new("egress_denied");
+/// A request header collided with a header the host's sign-in sets.
+pub const CREDENTIAL_HEADER_CONFLICT: ErrorCode = ErrorCode::new("credential_header_conflict");
 /// A secret the tool needs is not one the run holds.
 pub const SECRET_NOT_FOUND: ErrorCode = ErrorCode::new("secret_not_found");
 /// The request left and no answer came back.

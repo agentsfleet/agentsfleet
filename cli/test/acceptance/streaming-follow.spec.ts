@@ -262,7 +262,7 @@ describe("steer transport reaches a truthful terminal result", () => {
     expect(counts.readbacks).toBe(1);
     const toolLines = result.stdout.split("\n").filter(line => line.startsWith("[tool] "));
     expect(toolLines).toEqual(trace.calls.map(call => `[tool] ${call.name} ${call.status} ${call.duration_ms}ms`));
-    expect(result.stdout).toContain("[tool] shell succeeded 264ms\n1.4.5\nExit 0");
+    expect(result.stdout).toContain("[tool] shell succeeded 264ms\n1.5.0\nExit 0");
     expect(result.stdout).not.toContain('"command": "bun --version"');
     expect(result.stdout).not.toContain("\n{}\n");
     expect(result.stdout).toContain("Plan · 1/3 complete");

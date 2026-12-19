@@ -24,7 +24,7 @@ use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::definition_install::seal;
+use crate::definition_install::{seal, seal_kind};
 use crate::schedules::Assigned;
 
 /// The workspace secret the cases ask for.
@@ -76,7 +76,15 @@ async fn connect_github(held: &Assigned) {
         .expect("the host provides entropy");
     let installation = u32::from_be_bytes(bytes).to_string();
     let handle = json!({"integration": Provider::GitHub.id(), "installation_id": installation});
-    store(held, Provider::GitHub.id(), &handle).await;
+    seal_kind(
+        &held.scene.booted,
+        &held.scene.workspace,
+        Provider::GitHub.id(),
+        afd_vault::Kind::Connection,
+        &handle.to_string(),
+        af_core::clock::now(),
+    )
+    .await;
     let seed = InstallSeed::new(Provider::GitHub.id(), &installation, &held.scene.workspace);
     seed.insert(&mut *held.connection().await)
         .await

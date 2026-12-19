@@ -21,9 +21,9 @@ secret_name="${1:-}"
 
 if [ "$secret_name" = "all" ]; then
   for bag in \
-    github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app \
-    smtp-relay memory-openai posthog-analytics approval-signing typesafe \
-    cloudflare-r2 parallel exa blazeinfer openrouter anthropic; do
+    app-github app-slack app-linear app-jira app-zoho app-notion-mcp app-sentry-mcp app-pushover \
+    mail-smtp memory-openai analytics-posthog approval-signing decision-typesafe \
+    storage-r2 search-parallel search-exa model-blazeinfer model-openrouter model-anthropic; do
     bash "$0" "$bag"
   done
   exit 0
@@ -56,8 +56,9 @@ provider_item() {
 declare -a field_refs
 # Fields whose value is fixed by the bag, not read from 1Password.
 declare -a field_literals=()
+secret_kind="platform_key"
 case "$secret_name" in
-  github-app)
+  app-github)
     field_refs=(
       "app_id|github-app/app_id"
       "app_slug|github-app/app_slug"
@@ -67,14 +68,14 @@ case "$secret_name" in
       "webhook_secret|github-app/webhook_secret"
     )
     ;;
-  slack-app)
+  app-slack)
     field_refs=(
       "client_id|slack-app/client_id"
       "client_secret|slack-app/client_secret"
       "signing_secret|slack-app/signing_secret"
     )
     ;;
-  smtp-relay)
+  mail-smtp)
     # The invite email's relay. Five fields, no test field: the integration
     # lane seals its own bag pointing at a loopback relay instead
     # (rustd/crates/daemon/afd_api/tests/integration_invite_email.rs).
@@ -86,28 +87,37 @@ case "$secret_name" in
       "from_address|smtp-relay/from_address"
     )
     ;;
-  zoho-app | jira-app | notion-mcp-app | sentry-mcp-app)
+  app-zoho | app-jira | app-notion-mcp | app-sentry-mcp)
+    op_item="${secret_name#app-}-app"
     field_refs=(
-      "client_id|$secret_name/client_id"
-      "client_secret|$secret_name/client_secret"
+      "client_id|$op_item/client_id"
+      "client_secret|$op_item/client_secret"
     )
     ;;
-  linear-app)
+  app-linear)
     field_refs=(
       "client_id|linear-app/client_id"
       "client_secret|linear-app/client_secret"
       "signing_secret|linear-app/signing_secret"
     )
     ;;
+  app-pushover)
+    # Platform Pushover application token and subscription code. Read from the
+    # system workspace when starting a Pushover connect and sending notifications.
+    field_refs=(
+      "token|pushover-app/token"
+      "subscription_code|pushover-app/subscription_code"
+    )
+    ;;
   memory-openai)
     # Semantic memory embeddings and single-call fact reconciliation key.
-    # Read from the admin workspace vault at runtime; no daemon env var needed.
+    # Read from the system workspace vault at runtime; no daemon env var needed.
     field_refs=(
       "api_key|mem0/openai-api-key"
     )
     ;;
-  posthog-analytics)
-    # Product analytics project key; read from the admin workspace vault at startup.
+  analytics-posthog)
+    # Product analytics project key; read from the system workspace vault at startup.
     field_refs=(
       "api_key|posthog-${env_name}/credential"
     )
@@ -116,23 +126,21 @@ case "$secret_name" in
     # The deployment-level HMAC key. The daemon reads it as a vault row, never
     # from the environment, so this sync is what puts it in reach. The row
     # name and the 1Password item name differ on purpose: the daemon's key is
-    # `approval-signing` (APPROVAL_IDENTITY) while the item has always been
-    # `approval-signing-secret`, and renaming either would rotate a live key.
-    # `webhook_secret` is the field name the reader projects — see
-    # `afd_ingress::secret::webhook_secret_field`.
+    # `approval-signing` (`afd_vault::platform::APPROVAL_SIGNING`) while the
+    # item has always been `approval-signing-secret`.
     field_refs=(
       "webhook_secret|approval-signing-secret/credential"
     )
     ;;
-  typesafe)
+  decision-typesafe)
     # The decision model's key: a durable task's goal check calls TypeSafe
-    # with it. The daemon reads it only from this admin-workspace row, named
-    # after the decision API (`afd_credential::provider::decision`).
+    # with it. The daemon reads it only from this system-workspace row, named
+    # `decision-<api>` (`afd_credential::provider::decision`).
     field_refs=(
       "api_key|typesafe/credential"
     )
     ;;
-  cloudflare-r2)
+  storage-r2)
     # The task checkpoint bucket's scoped keys. `[checkpoint.storage]` names
     # this row as its `credential_name`; the reader takes exactly these two
     # fields (`afd_fleet::durable_task::storage::backend`).
@@ -141,23 +149,26 @@ case "$secret_name" in
       "secret_access_key|cloudflare-r2/secret-access-key"
     )
     ;;
-  parallel | exa)
-    # The web search vendors' keys. The daemon reads each from the admin
-    # workspace row named after its vendor, field `api_key`
+  search-parallel | search-exa)
+    # The web search vendors' keys. The daemon reads each from the system
+    # workspace row `search-<vendor>`, field `api_key`
     # (`afd_fleet::run::web::credential`); without them web search has no key.
+    op_item="${secret_name#search-}"
     field_refs=(
-      "api_key|$secret_name/credential"
+      "api_key|$op_item/credential"
     )
     ;;
-  blazeinfer | openrouter | anthropic)
+  model-blazeinfer | model-openrouter | model-anthropic)
     # A platform model provider's key. The daemon resolves the platform
-    # default's key from the admin workspace row named after the provider,
-    # which must name that provider (`afd_credential::provider::managed`).
+    # default's key from the system workspace by `meta_provider`
+    # (`afd_credential::provider::managed`), named `model-<provider>`.
+    provider="${secret_name#model-}"
+    secret_kind="provider_key"
     field_refs=(
-      "api_key|$(provider_item "$secret_name")/credential"
+      "api_key|$(provider_item "$provider")/credential"
     )
     field_literals=(
-      "provider|$secret_name"
+      "provider|$provider"
     )
     ;;
   *)
@@ -238,8 +249,8 @@ if jq -e --arg name "$secret_name" \
 else
   method=POST
   endpoint="$secrets_url"
-  jq -n --arg name "$secret_name" --slurpfile data "$data_file" \
-    '{name: $name, data: $data[0]}' >"$payload_file"
+  jq -n --arg name "$secret_name" --arg kind "$secret_kind" --slurpfile data "$data_file" \
+    '{name: $name, kind: $kind, data: $data[0]}' >"$payload_file"
   outcome=created
 fi
 

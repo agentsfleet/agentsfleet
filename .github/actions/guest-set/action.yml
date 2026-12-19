@@ -23,22 +23,16 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Install the guest builder
-      shell: bash
-      run: |
-        set -euo pipefail
-        sudo apt-get update -qq
-        bash scripts/toolbox/guest.sh packages | xargs sudo apt-get install -y -qq --no-install-recommends
-
-    # The kernel's bytes are the compiler's output, so the builder's package
-    # versions, its compiler and its linker are part of the key.
-    - name: Fingerprint the installed builder tools
+    # The kernel's bytes are the compiler and linker output, so fingerprint
+    # gcc and ld alone (both preinstalled on ubuntu-24.04). Hashing unrelated
+    # apt packages such as curl, perl, or jq invalidated the kernel cache on
+    # routine Ubuntu security updates and forced an 11-minute rebuild.
+    - name: Fingerprint the guest kernel compiler
       id: builder
       shell: bash
       run: |
         set -euo pipefail
         fingerprint=$({
-          bash scripts/toolbox/guest.sh packages | xargs dpkg-query -W -f="\${Package}=\${Version}\n"
           gcc --version | sed -n 1p
           ld --version | sed -n 1p
         } | sha256sum | cut -d' ' -f1)
@@ -52,7 +46,15 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ inputs.pinned-dir }}
-        key: guest-pinned-${{ runner.arch }}-v1-${{ steps.builder.outputs.fingerprint }}-${{ hashFiles('scripts/toolbox/guest.sh', 'scripts/toolbox/guest.txt', 'scripts/toolbox/guest.config') }}
+        key: guest-pinned-${{ runner.arch }}-v2-${{ steps.builder.outputs.fingerprint }}-${{ hashFiles('scripts/toolbox/guest.sh', 'scripts/toolbox/guest.txt', 'scripts/toolbox/guest.config') }}
+
+    - name: Install the guest builder on a cache miss
+      if: steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        sudo apt-get update -qq
+        bash scripts/toolbox/guest.sh packages | xargs sudo apt-get install -y -qq --no-install-recommends
 
     - name: Build from the pinned manifest on a cache miss
       if: steps.restore.outputs.cache-hit != 'true'
@@ -80,6 +82,7 @@ runs:
         OUTPUT_DIR: ${{ inputs.output-dir }}
       run: |
         set -euo pipefail
+        command -v cpio >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends cpio; }
         # An artifact download drops the execute bit; guest-set runs the
         # binary to read its version.
         chmod +x "$GUEST_BINARY"

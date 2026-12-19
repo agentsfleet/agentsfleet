@@ -27,6 +27,10 @@ import {
   SECRET_FIELD_API_KEY,
   SECRET_FIELD_BASE_URL,
   SECRET_FIELD_MODEL,
+  SECRET_FIELD_HOST,
+  SECRET_KIND_CUSTOM,
+  SECRET_KIND_CUSTOM_ENDPOINT,
+  SECRET_KIND_PROVIDER_KEY,
 } from "../../constants/custom-endpoint.ts";
 import { isString } from "../../lib/guards.ts";
 
@@ -37,11 +41,20 @@ const MISSING_DATA_HINT =
 
 export interface SecretAddFlags {
   readonly name?: string | undefined;
+  readonly kind?: string | undefined;
+  readonly host?: string | undefined;
+  readonly replace?: string | undefined;
   readonly data?: string | undefined;
   readonly provider?: string | undefined;
   readonly baseUrl?: string | undefined;
   readonly apiKey?: string | undefined;
   readonly model?: string | undefined;
+}
+
+export interface ResolvedSecretPayload {
+  readonly kind: string;
+  readonly data: Record<string, unknown>;
+  readonly replaces?: string | undefined;
 }
 
 type ParsedData =
@@ -185,32 +198,81 @@ const resolveDataSource = (
     return raw;
   });
 
-// Resolve the secret `data` object from whichever input form the caller
-// used: the typed custom-endpoint flags, or the generic `--data` blob.
+type HostMergeResult =
+  | { readonly ok: true; readonly value: Record<string, unknown> }
+  | { readonly ok: false; readonly message: string; readonly suggestion: string };
+
+const mergeHostFlag = (
+  obj: Record<string, unknown>,
+  rawHost: string | undefined,
+): HostMergeResult => {
+  if (!isString(rawHost)) return { ok: true, value: obj };
+  const host = rawHost.trim();
+  if (host.length === 0) {
+    return { ok: false, message: "--host must be a non-empty hostname", suggestion: "pass --host api.example.com" };
+  }
+  if (Object.prototype.hasOwnProperty.call(obj, SECRET_FIELD_HOST)) {
+    return {
+      ok: false,
+      message: 'pass either --host or a "host" field in --data, not both',
+      suggestion: "remove one of --host or the host key inside --data",
+    };
+  }
+  return { ok: true, value: { ...obj, [SECRET_FIELD_HOST]: host } };
+};
+
+const resolveTypedPayload = (
+  flags: SecretAddFlags,
+): Effect.Effect<ResolvedSecretPayload, CliError> =>
+  Effect.gen(function* () {
+    if (isString(flags.data)) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: "pass either --data or the typed --provider/--base-url/--api-key flags, not both",
+          suggestion: PROVIDER_ADD_USAGE,
+        }),
+      );
+    }
+    if (isString(flags.host) || isString(flags.replace)) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: "--host and --replace are only valid for custom_secret with --data",
+          suggestion: PROVIDER_ADD_USAGE,
+        }),
+      );
+    }
+    const typed = typedProviderBody(flags);
+    if (!typed.ok) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: typed.message,
+          suggestion: typed.suggestion ?? PROVIDER_ADD_USAGE,
+        }),
+      );
+    }
+    const expectedKind =
+      typed.value[SECRET_FIELD_PROVIDER] === OPENAI_COMPATIBLE_PROVIDER
+        ? SECRET_KIND_CUSTOM_ENDPOINT
+        : SECRET_KIND_PROVIDER_KEY;
+    if (isString(flags.kind) && flags.kind !== expectedKind) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: `--kind ${flags.kind} does not match the typed provider flags (expected ${expectedKind})`,
+          suggestion: `omit --kind or pass --kind ${expectedKind}`,
+        }),
+      );
+    }
+    return { kind: expectedKind, data: typed.value };
+  });
+
+// Resolve the secret `kind`, `data` object, and optional `replaces` target
+// from whichever input form the caller used: typed flags or `--data`.
 export const resolveSecretBody = (
   flags: SecretAddFlags,
-): Effect.Effect<Record<string, unknown>, CliError> =>
+): Effect.Effect<ResolvedSecretPayload, CliError> =>
   Effect.gen(function* () {
-    if (usedTypedForm(flags)) {
-      if (isString(flags.data)) {
-        return yield* Effect.fail(
-          new ValidationError({
-            detail: "pass either --data or the typed --provider/--base-url/--api-key flags, not both",
-            suggestion: PROVIDER_ADD_USAGE,
-          }),
-        );
-      }
-      const typed = typedProviderBody(flags);
-      if (!typed.ok) {
-        return yield* Effect.fail(
-          new ValidationError({
-            detail: typed.message,
-            suggestion: typed.suggestion ?? PROVIDER_ADD_USAGE,
-          }),
-        );
-      }
-      return typed.value;
-    }
+    if (usedTypedForm(flags)) return yield* resolveTypedPayload(flags);
+    const kind = flags.kind ?? SECRET_KIND_CUSTOM;
     const raw = yield* resolveDataSource(flags.data);
     const validated = parseDataObject(raw);
     if (!validated.ok) {
@@ -221,5 +283,22 @@ export const resolveSecretBody = (
         }),
       );
     }
-    return validated.value;
+    const merged = mergeHostFlag(validated.value, flags.host);
+    if (!merged.ok) {
+      return yield* Effect.fail(
+        new ValidationError({ detail: merged.message, suggestion: merged.suggestion }),
+      );
+    }
+    const replaces = flags.replace?.trim();
+    if (isString(flags.replace) && (!replaces || kind !== SECRET_KIND_CUSTOM)) {
+      return yield* Effect.fail(
+        new ValidationError({
+          detail: !replaces
+            ? "--replace must name an existing secret"
+            : "--replace is only valid with kind custom_secret",
+          suggestion: "pass --replace <existing-secret-name> on a custom_secret create",
+        }),
+      );
+    }
+    return { kind, data: merged.value, ...(replaces ? { replaces } : {}) };
   });

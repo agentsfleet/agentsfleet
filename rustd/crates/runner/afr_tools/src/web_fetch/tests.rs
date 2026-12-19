@@ -52,7 +52,7 @@ async fn fetched(arguments: Value) -> (ToolOutput, Vec<Sent>) {
 async fn test_web_fetch_is_get_only_and_credential_free() {
     for refused in [
         json!({"url": PAGE, "method": "POST"}),
-        json!({"url": PAGE, "headers": {"Authorization": "${secrets.grafana.token}"}}),
+        json!({"url": PAGE, "headers": {"Authorization": "Bearer explicit"}}),
     ] {
         let (output, sent) = fetched(refused).await;
         assert_eq!(
@@ -62,10 +62,10 @@ async fn test_web_fetch_is_get_only_and_credential_free() {
         assert_eq!(sent, Vec::new());
     }
 
-    let (output, sent) = fetched(json!({"url": "https://${secrets.grafana.host}/"})).await;
+    let (output, sent) = fetched(json!({"url": "https://user:pass@demo-grafana.internal/"})).await;
     assert_eq!(
         output.error_code,
-        Some(ToolErrorCode::CredentialPlacementNotAllowed.into())
+        Some(ToolErrorCode::InvalidArguments.into())
     );
     assert_eq!(sent, Vec::new());
 
@@ -109,7 +109,6 @@ async fn should_mask_a_minted_token_a_page_spells_in_entities() {
     let request = sending(&HTTP_REQUEST, minting);
     let read = json!({
         "url": "https://api.github.com/repos/acme/widgets/",
-        "headers": {"Authorization": "Bearer ${secrets.github.token}"},
     });
     assert_eq!(call(&request, &run, read).await.error_code, None);
     let (page, _sent) = RecordingTransport::answering(|_outbound| {

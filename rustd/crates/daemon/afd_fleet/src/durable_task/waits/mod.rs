@@ -89,11 +89,8 @@ pub(in crate::durable_task) async fn arm(
         },
     )
     .await?;
-    tracing::info!(
-        event = "dt_wait_armed",
-        durable_task_id = %task,
-        wait_sequence = generation
-    );
+    let (event, durable_task_id, wait_sequence) = (&"dt_wait_armed", task.as_str(), generation);
+    tracing::info!(event, durable_task_id, wait_sequence);
     Ok(())
 }
 

@@ -16,6 +16,7 @@
 //! a site listing that fails leaves nothing half-connected.
 
 use af_core::id::Uuid7;
+use af_crypto::secret::SecretString;
 use jiff::Timestamp;
 use serde_json::Value;
 use tracing::Instrument as _;
@@ -52,6 +53,10 @@ pub struct Finishing<'f> {
     /// Already shape-checked by the handler; the claim is PROBED here, never
     /// trusted — see [`crate::github`].
     pub installation_id: Option<&'f str>,
+    /// The returned subscription user key (for Pushover).
+    pub user_key: Option<&'f SecretString>,
+    /// Whether the subscription vendor signalled an unsubscribe return.
+    pub unsubscribed: bool,
     /// The callback URI the code was minted against, echoed exactly.
     pub redirect_uri: &'f str,
     /// This deployment's public API origin (for example `https://api.agentsfleet.net`),
@@ -64,6 +69,8 @@ pub struct Finishing<'f> {
 pub enum Landed {
     /// The grant is sealed and whatever it routes is routed.
     Connected,
+    /// A subscription unsubscribe return removed this workspace's connection.
+    Disconnected,
     /// This deployment has configured no app for the provider.
     NotConfigured,
 }
@@ -80,6 +87,9 @@ impl Connectors {
     /// refused, an answer carrying no readable grant, and a vault or datastore
     /// that would not take the write.
     pub async fn finish(&self, finishing: Finishing<'_>, now: Timestamp) -> Result<Landed> {
+        if let Archetype::Subscription(flow) = finishing.provider.archetype() {
+            return self.finish_subscription(flow, finishing, now).await;
+        }
         let Some(credentials) = self
             .app
             .credentials(finishing.admin, finishing.provider)
@@ -88,7 +98,8 @@ impl Connectors {
             return Ok(Landed::NotConfigured);
         };
         let provider = finishing.provider.id();
-        let endpoint = token_endpoint(finishing.provider, finishing.location);
+        let endpoint = token_endpoint(finishing.provider, finishing.location)
+            .ok_or_else(error::exchange_unreadable)?;
         let exchanged = self
             .exchange
             .redeem(
@@ -131,6 +142,47 @@ impl Connectors {
                 .instrument(span),
             );
         }
+        Ok(Landed::Connected)
+    }
+
+    async fn finish_subscription(
+        &self,
+        flow: crate::registry::SubscriptionFlow,
+        finishing: Finishing<'_>,
+        now: Timestamp,
+    ) -> Result<Landed> {
+        let workspace = finishing.spent.workspace();
+        if finishing.unsubscribed {
+            let _forgotten = self.grants.forget(workspace, finishing.provider).await?;
+            return Ok(Landed::Disconnected);
+        }
+        let Some(user_key) = crate::subscription::usable_user_key(finishing.user_key) else {
+            return Err(error::exchange_unreadable());
+        };
+        let Some(creds) = self
+            .app
+            .subscription_credentials(finishing.admin, finishing.provider)
+            .await?
+        else {
+            return Ok(Landed::NotConfigured);
+        };
+        let valid = crate::subscription::validate_user_key(
+            &self.client,
+            self.exchange.pinned_endpoint(),
+            flow.validate_url,
+            &creds.token,
+            &user_key,
+        )
+        .await?;
+        if !valid {
+            return Err(error::exchange_unreadable());
+        }
+        let connected_at = self.grants.stamp(now);
+        let grant = parse::pushover(&user_key, connected_at);
+        let subject = Some(finishing.spent.authenticated_subject.as_str());
+        self.grants
+            .land_for(workspace, finishing.provider, &grant, now, subject)
+            .await?;
         Ok(Landed::Connected)
     }
 
@@ -211,6 +263,7 @@ impl Connectors {
                     None,
                 ));
             }
+            Provider::Pushover => None,
         };
 
         grant
@@ -268,11 +321,12 @@ impl Connectors {
 /// Per-callback rather than per-provider for exactly one connector: a Zoho code
 /// is only redeemable at the data centre that issued it, named by the
 /// callback's own `location`. Everything else answers its registry endpoint.
-fn token_endpoint(provider: Provider, location: Option<&str>) -> String {
+fn token_endpoint(provider: Provider, location: Option<&str>) -> Option<String> {
     match (provider, provider.archetype()) {
-        (Provider::Zoho, _) => zoho::token_endpoint(location),
-        (_, Archetype::Oauth2(flow)) => flow.token_endpoint.to_owned(),
-        (_, Archetype::AppInstall(install)) => install.token_endpoint.to_owned(),
+        (Provider::Zoho, _) => Some(zoho::token_endpoint(location)),
+        (_, Archetype::Oauth2(flow)) => Some(flow.token_endpoint.to_owned()),
+        (_, Archetype::AppInstall(install)) => Some(install.token_endpoint.to_owned()),
+        (_, Archetype::Subscription(_)) => None,
     }
 }
 

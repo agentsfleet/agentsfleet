@@ -66,6 +66,7 @@ fn a_test_registry_answers_where_the_shipped_one_does_not() {
             token_url: "https://accounts.example.test/oauth/token",
         },
         &["api.acme.example"],
+        super::Scope::None,
     ));
 
     assert!(mintable(&Registry, &json!({"integration": "acme"})).is_none());
@@ -90,6 +91,7 @@ fn every_declared_name_resolves_back_to_itself() {
             .expect("a declared connector resolves");
         assert_eq!(resolved.name(), declared.name);
         assert_eq!(resolved.supply(), declared.supply());
+        assert_eq!(resolved.scope(), declared.scope());
     }
 }
 

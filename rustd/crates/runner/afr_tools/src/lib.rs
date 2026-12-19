@@ -7,7 +7,7 @@
 //! where its [`Runtime`] says (`docs/architecture/runner_execution.md` §"Tool
 //! catalog"). The generic tools are `guffbolt`'s, each built per run over
 //! its backend ([`Backends`]): the run's sandbox ([`LazySandboxEnv`]), its
-//! egress guard, its memory, its verbs ([`Fenced`]), Pushover and its
+//! egress guard, its memory, its verbs ([`Fenced`]), and its
 //! children, whose subagent tools this catalog publishes under `guffbolt`'s
 //! own names.
 
@@ -38,7 +38,6 @@ mod http_request;
 mod memory;
 #[cfg(test)]
 mod plan;
-mod pushover;
 mod run;
 mod runtime;
 #[cfg(test)]

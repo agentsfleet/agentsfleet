@@ -96,7 +96,7 @@ impl HostedRefresh {
             .entry("refresh_token")
             .or_insert_with(|| refresh.into());
         let raw = serde_json::value::to_raw_value(&renewed.handle)?;
-        let body = SecretBody::parse(&raw)?;
+        let body = SecretBody::parse(&raw, afd_vault::Kind::Connection)?;
         let notice = vault.replace_in(&mut tx, workspace, &name, &body).await?;
         vault
             .commit_activity(tx, notice)

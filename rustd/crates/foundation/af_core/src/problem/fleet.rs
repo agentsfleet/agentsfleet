@@ -294,6 +294,15 @@ pub(super) const FLEET: &[Problem] = &[
         ),
     },
     Problem {
+        code: error_code::FLEET_SYSTEM_WORKSPACE,
+        status: 403,
+        title: "System workspace cannot run fleets",
+        hint: "No fleet runs in the system workspace. Create the fleet in a tenant workspace instead.",
+        user_message: Some(
+            "This workspace holds deployment keys only and cannot run fleets. Switch to another workspace to create a fleet.",
+        ),
+    },
+    Problem {
         code: error_code::FLEET_STEER_SELF,
         status: 409,
         title: "Fleet cannot steer itself",

@@ -41,14 +41,43 @@ fn test_static_secret_values_skip_the_host_and_non_strings() {
         "broken": "not an object"
     });
 
-    let mut values: Vec<_> = StaticSecrets::new(Some(&map)).values().collect();
+    let mut values: Vec<_> = StaticSecrets::new(Some(&map))
+        .values()
+        .map(|(k, v)| (k, v.as_str().to_owned()))
+        .collect();
     values.sort();
 
     assert_eq!(
         values,
         vec![
-            ("fly.api_token".to_owned(), "fly_1"),
-            ("github.token".to_owned(), "ghp_1"),
+            ("fly.api_token".to_owned(), "fly_1".to_owned()),
+            ("github.token".to_owned(), "ghp_1".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn test_static_secret_values_include_headers_and_derived_basic() {
+    let map = json!({
+        "metrics": {"username": "alice", "password": "secret", "host": "metrics.example.com"},
+        "billing": {"headers": {"X-API-Key": "k-live-99"}, "host": "billing.example.com"}
+    });
+    let mut values: Vec<_> = StaticSecrets::new(Some(&map))
+        .values()
+        .map(|(k, v)| (k, v.as_str().to_owned()))
+        .collect();
+    values.sort();
+
+    assert_eq!(
+        values,
+        vec![
+            (
+                "billing.headers.x-api-key".to_owned(),
+                "k-live-99".to_owned()
+            ),
+            ("metrics.basic".to_owned(), "YWxpY2U6c2VjcmV0".to_owned()),
+            ("metrics.password".to_owned(), "secret".to_owned()),
+            ("metrics.username".to_owned(), "alice".to_owned()),
         ]
     );
 }
@@ -69,9 +98,18 @@ fn test_a_map_view_reads_as_the_policy_view() {
     let policy = json!({"github": {"token": "ghp_1", "host": "api.github.com"}});
     let map = policy.as_object().cloned().unwrap_or_default();
 
-    let from_map: Vec<_> = StaticSecrets::of_map(&map).values().collect();
-    let from_policy: Vec<_> = StaticSecrets::new(Some(&policy)).values().collect();
+    let from_map: Vec<_> = StaticSecrets::of_map(&map)
+        .values()
+        .map(|(k, v)| (k, v.as_str().to_owned()))
+        .collect();
+    let from_policy: Vec<_> = StaticSecrets::new(Some(&policy))
+        .values()
+        .map(|(k, v)| (k, v.as_str().to_owned()))
+        .collect();
 
     assert_eq!(from_map, from_policy);
-    assert_eq!(from_map, vec![("github.token".to_owned(), "ghp_1")]);
+    assert_eq!(
+        from_map,
+        vec![("github.token".to_owned(), "ghp_1".to_owned())]
+    );
 }

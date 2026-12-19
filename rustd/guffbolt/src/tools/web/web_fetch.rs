@@ -8,7 +8,7 @@ use url::Url;
 use super::{SearchBackend, answered};
 use crate::Source;
 use crate::tool::ToolOutput;
-use crate::tools::outbound::{Outbound, Placement, Redirects, Refused, Request, Response};
+use crate::tools::outbound::{Outbound, Redirects, Refused, Request, Response, SignInChoice};
 use crate::tools::process::output::DEFAULT_BYTES;
 use crate::tools::{Context, Handler, code};
 
@@ -57,7 +57,7 @@ impl<'a> WebFetch<'a> {
             url: url.to_owned(),
             headers: Vec::new(),
             body: None,
-            placement: Placement::Nowhere,
+            sign_in: SignInChoice::Never,
             redirects: Redirects::Follow,
         };
         self.outbound

@@ -125,7 +125,7 @@ impl FakeRelay {
             .clone()
     }
 
-    /// The relay a sealed `smtp-relay` bag naming this listener parses to.
+    /// The relay a sealed `mail-smtp` bag naming this listener parses to.
     #[cfg(test)]
     pub(crate) fn relay(&self) -> crate::relay::Relay {
         let bag = af_crypto::secret::SecretBytes::new(bag_json(LOOPBACK, self.port()).into_bytes());
@@ -133,7 +133,7 @@ impl FakeRelay {
     }
 }
 
-/// The `smtp-relay` bag naming a relay at `host:port`, as
+/// The `mail-smtp` bag naming a relay at `host:port`, as
 /// `playbooks/lib/platform_secret_sync.sh` writes it: five strings.
 #[must_use]
 pub fn bag_json(host: &str, port: u16) -> String {

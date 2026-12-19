@@ -6,7 +6,7 @@ use crate::grant::install_rows::{hosted_mcp_slugs_on, workspace_installs_on};
 use crate::{Provider, Result};
 use af_core::id::Uuid7;
 use af_core::json::non_empty_str;
-use afd_vault::SecretName;
+use afd_vault::{Kind, SecretName};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -29,6 +29,14 @@ struct SlackVault<'a> {
 struct HostedMcpVault<'a> {
     #[serde(borrow)]
     access_token: Option<&'a serde_json::value::RawValue>,
+}
+
+#[derive(Deserialize)]
+struct PushoverVault<'a> {
+    #[serde(borrow)]
+    integration: Option<std::borrow::Cow<'a, str>>,
+    #[serde(borrow)]
+    user_key: Option<&'a serde_json::value::RawValue>,
 }
 
 fn has_non_empty_json_str(raw: Option<&serde_json::value::RawValue>) -> bool {
@@ -67,6 +75,16 @@ impl Connection {
     pub(super) fn from_hosted_mcp(bytes: &[u8]) -> Option<Self> {
         let vault: HostedMcpVault<'_> = serde_json::from_slice(bytes).ok()?;
         has_non_empty_json_str(vault.access_token).then_some(Self { label: None })
+    }
+
+    /// Reads a Pushover subscription connection backed by a valid vault handle
+    /// carrying `integration == "pushover"` and a non-empty `user_key`, without
+    /// allocating the key onto the heap.
+    pub(super) fn from_pushover(bytes: &[u8]) -> Option<Self> {
+        let vault: PushoverVault<'_> = serde_json::from_slice(bytes).ok()?;
+        (vault.integration.as_deref() == Some(Provider::Pushover.id())
+            && has_non_empty_json_str(vault.user_key))
+        .then_some(Self { label: None })
     }
 
     /// Reads public metadata from `connector.installs.metadata` first, falling
@@ -111,17 +129,23 @@ impl Grants {
         let hosted_mcp = hosted_mcp_slugs_on(&mut connection, workspace).await?;
         let opened = self
             .vault
-            .load_many_on(&mut connection, workspace, &names)
+            .load_many_on_with_kind(&mut connection, workspace, &names)
             .await?;
         drop(connection);
         Ok(Provider::ALL
             .iter()
             .filter_map(|provider| {
-                let bytes = opened.get(provider.grant_key())?.expose();
+                let entry = opened.get(provider.grant_key())?;
+                if entry.kind != Kind::Connection {
+                    return None;
+                }
+                let bytes = entry.bytes.expose();
                 let conn = if *provider == Provider::Slack {
                     installs
                         .get(provider.id())
                         .and_then(|meta| Connection::from_slack(bytes, meta))
+                } else if *provider == Provider::Pushover {
+                    Connection::from_pushover(bytes)
                 } else if provider.mcp_resource().is_some() {
                     hosted_mcp
                         .contains(provider.id())
@@ -206,5 +230,25 @@ mod tests {
             Some(Connection { label: None })
         );
         assert_eq!(Connection::from_hosted_mcp(br"{}"), None);
+    }
+
+    #[test]
+    fn pushover_connections_require_integration_marker_and_non_empty_user_key() {
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"pushover","user_key":"u123"}"#),
+            Some(Connection { label: None })
+        );
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"pushover","user_key":""}"#),
+            None
+        );
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"pushover"}"#),
+            None
+        );
+        assert_eq!(
+            Connection::from_pushover(br#"{"integration":"slack","user_key":"u123"}"#),
+            None
+        );
     }
 }

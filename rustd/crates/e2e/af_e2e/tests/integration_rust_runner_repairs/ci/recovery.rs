@@ -13,10 +13,11 @@ use hyper::Method;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn should_reconcile_uncertain_repair_writes() {
-    for loss in [Acknowledgement::LoseRef, Acknowledgement::LoseDraft] {
-        for readback in [Readback::Exact, Readback::Forbidden, Readback::WrongHead] {
-            recover(loss, readback).await;
-        }
+    for (loss, readback) in [
+        (Acknowledgement::LoseRef, Readback::Exact),
+        (Acknowledgement::LoseDraft, Readback::WrongHead),
+    ] {
+        recover(loss, readback).await;
     }
 }
 

@@ -105,10 +105,11 @@ pub(super) async fn apply(
     if wakes {
         wake.confirm(tasks).await;
     }
-    tracing::info!(
-        event = "dt_statements_edited",
-        durable_task_id = durable_task_id.as_str(),
-        generation = snapshot.context.generation
+    let (event, durable_task_id, generation) = (
+        &"dt_statements_edited",
+        durable_task_id.as_str(),
+        snapshot.context.generation,
     );
+    tracing::info!(event, durable_task_id, generation);
     Ok(snapshot)
 }

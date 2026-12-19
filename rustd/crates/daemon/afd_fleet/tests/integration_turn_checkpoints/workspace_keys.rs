@@ -8,7 +8,7 @@ use super::{
 use af_core::test_util::trace::Capture;
 use af_crypto::checkpoint::{Aes256Gcm, CheckpointScope, ChunkCipher as _};
 use af_wire::durable_task::{CheckpointCipher, CheckpointObjectStatus};
-use afd_vault::{CHECKPOINT_KEY_NAME, SecretBody, SecretName};
+use afd_vault::{CHECKPOINT_KEY_NAME, Kind, SecretBody, SecretName};
 use serde_json::value::RawValue;
 use std::sync::Arc;
 use zeroize::Zeroizing;
@@ -155,7 +155,7 @@ async fn replaced_behind_the_daemon(files: &mut Files, capture: &Capture) -> Che
         .replace(
             &workspace,
             &SecretName::parse(CHECKPOINT_KEY_NAME)?,
-            &SecretBody::parse(&replacement)?,
+            &SecretBody::parse(&replacement, Kind::EncryptionKey)?,
         )
         .await?;
     files.case.replace().await?;

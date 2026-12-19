@@ -8,7 +8,7 @@
 
 ## Run the dashboard locally
 
-Install [Rust 1.100.1](https://rustup.rs), [Bun 1.4.5](https://bun.sh), and [Docker](https://www.docker.com). Use a Clerk development project for dashboard sign-in.
+Install [Rust 1.100.1](https://rustup.rs), [Bun 1.5.0](https://bun.sh), and [Docker](https://www.docker.com). Use a Clerk development project for dashboard sign-in.
 The Rust workspace pins its toolchain in `rustd/rust-toolchain.toml`.
 
 Install the [1Password command-line client](https://1password.com/downloads/command-line/) before running `provision-env-1password`.
@@ -186,7 +186,7 @@ On a fresh acceptance database, bootstrap takes the app's six fields from `LOCAL
 It takes the Slack app's `client_id`, `client_secret` and `signing_secret` from `LOCAL_SLACK_*` the same way.
 
 
-The setup edit check uses `TYPESAFE_API_KEY`, which bootstrap stores as the platform workspace's `typesafe` key.
+The setup edit check uses `TYPESAFE_API_KEY`, which bootstrap stores as the system workspace's `decision-typesafe` key.
 Bootstrap adds a decision model that asks for `jev-latest`, accepts only the reviewed `jev-1.14.0` answer and names it in the runner's policy.
 A typed "Save" skips that check, because its turn refuses every proposal itself.
 

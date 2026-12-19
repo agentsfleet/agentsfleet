@@ -20,6 +20,7 @@ use afd_db::Db;
 pub struct Runs {
     pub(super) workspace_mcp: Option<std::sync::Arc<afd_connector::mcp::McpServers>>,
     pub(super) web: super::web::Web,
+    pub(super) notify: super::notify::NotifyRuntime,
     clock: afd_runner::timing::RunClock,
     resume_from_checkpoint: bool,
     database: Db,
@@ -84,6 +85,7 @@ impl Runs {
         Self {
             workspace_mcp: None,
             web: super::web::Web::default(),
+            notify: super::notify::NotifyRuntime::default(),
             clock: afd_runner::timing::RunClock::default(),
             resume_from_checkpoint: true,
             database,

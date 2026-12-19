@@ -20,6 +20,7 @@ import {
 import {
   HTTPS_SCHEME_PREFIX,
   OPENAI_COMPATIBLE_PROVIDER,
+  SECRET_WRITABLE_KINDS,
 } from "../../constants/custom-endpoint.ts";
 import { API_KEY_SORTS } from "../../constants/api-key.ts";
 import { eventTime } from "../../lib/event-time.ts";
@@ -57,29 +58,12 @@ const PAGE_SIZE = "How many to show" as const;
 // names the number, so a copy here would only drift from it.
 const LIST_LIMIT_MIN = 1;
 
-// The placeholder a flag advertises in help. The library defaults to the
-// parsed TYPE — `--limit integer` — which names what the parser does rather
-// than what the operator types. The house convention is the value's role:
-// `--limit <n>`, `--cursor <token>`. The acceptance suite asserts it, because
-// the CLI is the highest-frequency surface this product has.
+// The placeholder a flag advertises in help: `--limit <n>`, `--cursor <token>`.
 export const METAVAR = {
-  count: "<n>",
-  id: "<id>",
-  token: "<token>",
-  name: "<name>",
-  label: "<label>",
-  url: "<url>",
-  glob: "<glob>",
-  when: "<when>",
-  json: "<json>",
-  expression: "<expr>",
-  timezone: "<tz>",
-  status: "<status>",
-  message: "<message>",
-  text: "<text>",
-  ref: "<ref>",
-  etag: "<etag>",
-  path: "<path>",
+  count: "<n>", id: "<id>", token: "<token>", name: "<name>", label: "<label>",
+  url: "<url>", host: "<host>", kind: "<kind>", glob: "<glob>", when: "<when>",
+  json: "<json>", expression: "<expr>", timezone: "<tz>", status: "<status>",
+  message: "<message>", text: "<text>", ref: "<ref>", etag: "<etag>", path: "<path>",
 } as const;
 
 /**
@@ -206,6 +190,21 @@ export const dataFlag = textFlag(FLAG.data, "The secret as a JSON object, or @- 
 export const dataReplacementFlag = textFlag(
   FLAG.data,
   "The new JSON object, or @- to read it from stdin",
+);
+export const secretKindFlag = Flag.Literals("kind", SECRET_WRITABLE_KINDS).pipe(
+  Flag.withDescription("Secret kind (default: custom_secret, or provider_key/custom_endpoint with --provider)"),
+  Flag.withMetavar(METAVAR.kind),
+  Flag.optional,
+);
+export const secretHostFlag = textFlag(
+  "host",
+  "Host this secret signs in to (e.g. api.stripe.com)",
+  METAVAR.host,
+);
+export const secretReplaceFlag = textFlag(
+  "replace",
+  "Existing secret holding the same host to replace atomically",
+  METAVAR.name,
 );
 
 export const categoryFlag = textFlag("category", "Filter by category", METAVAR.name);

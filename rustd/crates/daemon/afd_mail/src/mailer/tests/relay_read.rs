@@ -26,7 +26,7 @@ use crate::mailer::{
 };
 use crate::relay::{Relay, Server};
 use crate::test_util::{FakeRelay, LOOPBACK, PASSWORD, Session, bag_json};
-use crate::{IDEMPOTENCY_HEADER, InviteMailer, SMTP_RELAY_BAG};
+use crate::{IDEMPOTENCY_HEADER, InviteMailer};
 use afd_vault::bag::BagFault;
 
 /// What the vault read resolves to, already.
@@ -100,7 +100,7 @@ async fn test_unconfigured_logs_one_error_naming_bag() {
         let error = the_one(&events, |event| event.level == Level::ERROR);
         assert_eq!(field(error, "event"), Some(EVENT_FAILED));
         assert_eq!(field(error, "reason"), Some(REASON_UNCONFIGURED));
-        assert_eq!(field(error, "bag"), Some(SMTP_RELAY_BAG));
+        assert_eq!(field(error, "bag"), Some(afd_vault::platform::MAIL_SMTP));
         // pin test: literal is the contract
         assert_eq!(field(error, "fault"), Some("absent"));
         assert_eq!(field(error, "field"), None);
