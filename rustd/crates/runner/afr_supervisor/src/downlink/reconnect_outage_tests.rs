@@ -101,16 +101,23 @@ fn failure_reason(attempt: crate::Result<Connection>) -> Option<Reason> {
 /// both carriers. The first connection after it must still prefer HTTP/3: a healthy HTTP/2 link
 /// is never interrupted, so whatever carries the first success carries the session.
 ///
-/// A deadline that has already passed fails both carriers before either reaches the daemon.
+/// The outage attempt has no time left and dials an endpoint that never answers, not the counted
+/// daemon: tokio polls a future before its timer, so an expired deadline can still let one TCP
+/// connect through, and the daemon counts HTTP/2 at accept.
 #[tokio::test]
 async fn a_daemon_that_returns_after_an_outage_is_reached_over_http3() -> Proof {
     let identity = IdentityFixture::new(vec!["localhost".to_owned()])?;
     let daemon = Daemon::start(&identity).await?;
+    let silent_tcp = TcpListener::bind("[::1]:0").await?;
+    let address = silent_tcp.local_addr()?;
+    let _silent_udp = UdpSocket::bind(address).await?;
+    let down = StreamConfig {
+        endpoint: Endpoint::parse(&format!("https://localhost:{}", address.port()))?,
+        trust: identity.trust(),
+    };
     let stop = CancellationToken::new();
     let mut preference = Preference::default();
-    let outage = preference
-        .connect(&daemon.config, &stop, Instant::now())
-        .await;
+    let outage = preference.connect(&down, &stop, Instant::now()).await;
     assert_eq!(
         failure_reason(outage),
         Some(Reason::Timeout),
