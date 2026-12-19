@@ -23,7 +23,9 @@
 
 ## Keeping the browser views aligned
 
-Browser checks open the approved HTML alongside routed React components. They compare sender alignment, cue colors and timing, sidebar selection, tool receipt layout, and Guffy’s resting pixels. The failure comparison also checks the heading, recovery action, disclosure, typography, and color. Twelve screenshots cover active, completed, and failed replies in both themes on desktop and phone.
+Browser checks open the approved HTML alongside routed React components. They compare sender alignment, cue colors and timing, sidebar selection, tool receipt layout, and Guffy’s resting pixels.
+
+The failure comparison checks the heading, recovery action, disclosure, typography, and color. Twelve screenshots cover active, completed, and failed replies in both themes on desktop and phone.
 
 [Browser comparisons](../../ui/packages/app/tests/e2e/fleet-conversation-motion.spec.ts)
 
@@ -31,7 +33,9 @@ The CLI checks compare the same approval scopes and card geometry in both themes
 
 [CLI approval checks](../../ui/packages/app/tests/e2e/oauth-facade.spec.ts) · [Route checks](../../ui/packages/app/tests/oauth-facade-routes.test.tsx)
 
-For an approved design change, update the prototype and compare the affected state with React. Review the screenshot before changing its baseline. The direct assertions run even when a screenshot changes. The prototype synchronization test also checks that the HTML embeds the same named scenarios, fixtures, and checkpoints used by the browser tests.
+For an approved design change, update the prototype and compare the affected state with React. Review the screenshot before changing its baseline. The direct assertions run even when a screenshot changes.
+
+The prototype synchronization test checks that the HTML embeds the same named scenarios, fixtures, and checkpoints used by the browser tests.
 
 ## Fleet and tool coverage
 
@@ -58,9 +62,13 @@ The independent review reproduced a stale queued state when the first frame afte
 
 [Queue and Stop checks](../../ui/packages/app/lib/streaming/fleet-stream-reply-frames.test.ts)
 
-The adversarial review reproduced loss of a cancelled reply's partial text. The detail read now keeps that text when there is no saved answer. An expanded tool row also stops its loading cue during a gap. The visual review found a different failure hierarchy in React. The mock and React now put the reported cause above the operation and recovery action.
+The adversarial review reproduced loss of a cancelled reply's partial text. The detail read now keeps that text when there is no saved answer. An expanded tool row also stops its loading cue during a gap.
 
-The converter test checks 100 and 1,000 settled turns. In both cases thirteen appended updates reconvert thirteen active replies and zero settled entries. The registry still copies the ordered array when the active turn changes. Tool groups use the shared reply projection to decide which group can show the run's duration.
+The visual review found a different failure hierarchy in React. The mock and React now put the reported cause above the operation and recovery action.
+
+The converter test checks 100 and 1,000 settled turns. In both cases thirteen appended updates reconvert thirteen active replies and zero settled entries. The registry still copies the ordered array when the active turn changes.
+
+Tool groups use the shared reply projection to decide which group can show the run's duration.
 
 [Conversion check](../../ui/packages/app/components/domain/conversation/thread/useFleetThreadEntries.test.tsx)
 
