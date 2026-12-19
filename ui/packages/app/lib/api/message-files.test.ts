@@ -20,6 +20,7 @@ describe("file attachments", () => {
       expect(messageFiles({...draft, attachments: [{...firstAttachment, file: undefined}, ...attachments]})).toEqual([first, second]);
       expect(sameFiles([first, second], [first, second])).toBe(true);
       expect(sameFiles([first], [])).toBe(false);
+      expect(sameFiles([undefined], [first])).toBe(false);
       expect(sameFiles([first, second], [second, first])).toBe(false);
       const body = buildMultipartRequest({message: ""}, [first, second]);
       expect([...body.keys()]).toEqual(["request", "file", "file"]);

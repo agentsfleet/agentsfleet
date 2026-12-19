@@ -52,7 +52,8 @@ type DeliveryCtx = {
 type Restored = {
   operationId: string;
   text: string;
-  files: readonly File[];
+  // The composer owns the bytes after dismissal, even when only the file is removed.
+  files: readonly WeakRef<File>[];
   ledger: PendingSendWriters;
   spent: boolean;
   shown: boolean;
@@ -97,7 +98,7 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
     if (!text && !files.length) return;
     // Empty captions and duplicate filenames are common. Only the actual returned draft can retire its conflict.
     const back = send === undefined ? null : take();
-    const restored = back?.text === text && back.ledger === writers && sameFiles(back.files, files) ? back : null;
+    const restored = back?.text === text && back.ledger === writers && sameFiles(back.files.map(file => file.deref()), files) ? back : null;
     const operationId = restored && !restored.spent ? restored.operationId : mintOrNull();
     if (operationId === null) throw new MessageNotSentError();
     restored?.restoreRoute?.();
@@ -193,7 +194,9 @@ function useRestoredDraft(writers: PendingSendWriters) {
 
   const remember = useCallback((operationId: string, text: string, files: readonly File[] = []) => {
     const spent = writers.find(operationId)?.state === PENDING_SEND_STATE.CONFLICT;
-    restored.current = { operationId, text, files, spent, ledger: writers, shown: false, cleared: false };
+    restored.current = {
+      operationId, text, files: files.map(file => new WeakRef(file)), spent, ledger: writers, shown: false, cleared: false,
+    };
   }, [writers]);
 
   // An edit ends the recovery: the words the operator puts in the composer
