@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EVENTS } from "@/lib/analytics/events";
 
-import { turnHeadlineFrom, turnLinkFrom, turnReferenceFrom } from "./turn-payload";
+import { taskReportHeadline, turnHeadlineFrom, turnLinkFrom, turnReferenceFrom } from "./turn-payload";
 
 const proposal = (over: Record<string, unknown> = {}) =>
   JSON.stringify({ action: "opened", repo: "o/r", number: 7, ...over });
@@ -54,4 +54,11 @@ describe("turnReferenceFrom", () => {
     expect(turnReferenceFrom(JSON.stringify({ repo: "o/r" }))).toBeNull();
     expect(turnReferenceFrom(null)).toBeNull();
   });
+});
+
+it("ignores non-report payloads and avoids an empty status on an unknown task state", () => {
+  const actor = "durable_task_report:abc";
+  const task = {durable_task_id: "abc", title: "Verify restore", state: "unknown"};
+  expect(taskReportHeadline(actor, JSON.stringify({...task, kind: "message"}))).toBeNull();
+  expect(taskReportHeadline(actor, JSON.stringify({...task, kind: "durable_task_report"}))).toBe(task.title);
 });

@@ -77,6 +77,10 @@ it("puts the native upstream error status and recorded failure in one footer", (
 it.each([
   ["list_mcp_resources", 'docs: {"uri":"docs://guide","name":"Guide"}', "docs · docs://guide · Guide", "1 resource"],
   ["list_mcp_resource_templates", 'docs: {"uriTemplate":"docs://{id}","name":"Page"}', "docs · docs://{id} · Page", "1 template"],
+  ["list_mcp_resources", 'docs: {"uri":"docs://guide"}', "docs · docs://guide", "1 resource"],
+  ["list_mcp_resources", "Unavailable", "Unavailable", ""],
+  ["list_mcp_resources", "docs: null", "docs: null", ""],
+  ["list_mcp_resources", 'docs: {"uri":""}', 'docs: {"uri":""}', ""],
   ["list_mcp_resources", "docs: incomplete", "docs: incomplete", ""],
 ])("keeps %s compact and counts only readable results (%s)", (name, line, text, count) => {
   renderTrace(savedToolTrace([{name, label: "", arguments: {server: "docs"}, output: [line]}]));
@@ -90,4 +94,27 @@ it.each([
   expect(!!within(cell).queryByRole("button", {name: "Show all"})).toBe(!!count);
   expect(within(cell).queryByText("Recorded input")).toBeNull();
   expect(within(cell).getByRole("button", {name: "Copy output"})).toBeTruthy();
+});
+
+it("counts a complete resource list but never counts a cut or paginated preview", () => {
+  const output = ["docs://one", "docs://two"];
+  const trace = savedToolTrace([output, [...output, "docs://three", "docs://four"], output].map(lines =>
+    ({name: "list_mcp_resources", label: "", arguments: {server: "docs"}, output: lines})));
+  renderTrace({calls: trace.calls.map((call, index) => index === 2 ? {...call, output_tail: "docs://last"} : call)});
+  const rows = cells().map(cell => {
+    fireEvent.click(within(cell).getByRole("button"));
+    return [...cell.querySelectorAll("[data-compact-result] p")].map(p => p.textContent);
+  });
+  expect(rows).toEqual([[...output, "2 resources"], [...output, "docs://three", "+1 line"], [...output, "… output continues"]]);
+});
+
+it("keeps the requested direction visible when a task input fails", () => {
+  const text = "Check the latest pull request head.";
+  renderTrace(savedToolTrace([{name: "task_input", label: "", arguments: {text}, status: "failed", output: ["Task paused"]}]));
+  const [cell] = cells();
+  if (!cell) throw new Error("Missing failed task input");
+  fireEvent.click(within(cell).getByRole("button"));
+  expect(within(cell).getByText(text)).toBeTruthy();
+  expect(cell.textContent).toContain("Task paused");
+  expect(cell.querySelector("[data-command-outcome]")?.textContent).toContain("Failed");
 });
