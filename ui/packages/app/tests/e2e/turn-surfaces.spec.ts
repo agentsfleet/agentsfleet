@@ -2,6 +2,9 @@ import { checkFleetScreenshots } from "./fixtures/fleet-receipt-screenshot";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
+// Use the same font rasterization for the two Linux Chromium captures.
+test.use({launchOptions: {args: ["--font-render-hinting=full", "--disable-skia-runtime-opts"]}});
+
 const typography = ["font-size", "line-height", "font-weight", "color"];
 const palette = ["background-color", "border-top-color", "border-top-width", "border-radius"];
 const padding = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
@@ -117,9 +120,20 @@ test("task activity uses the reference log frame, headers and footers", async ({
   await ref.close();
 });
 
+async function loadHeadingFont(label: Locator) {
+  await label.evaluate(async node => {
+    const {fontWeight, fontSize, fontFamily} = getComputedStyle(node);
+    const font = `${fontWeight} ${fontSize} ${fontFamily}`;
+    const faces = await document.fonts.load(font, node.textContent ?? "");
+    if (!faces.length) throw new Error(`Missing subagent font ${font}`);
+    await document.fonts.ready;
+  });
+}
+
 test("delegated assignment and hand-back retain reference typography and disclosures", async ({page,chatProbe},info) => {
   const ref = await page.context().newPage();
   await ref.setViewportSize(page.viewportSize()!);
+  await ref.emulateMedia({reducedMotion: "reduce"});
   await pair(page,ref,"?alignment=1&toolCases=title-comparison","guffbolt-review",chatProbe);
   const agents = page.getByRole("log",{name:"Chat"}).getByRole("region",{name:"Subagents",exact:true});
   const helper = ref.getByRole("region",{name:"Subagent 1",exact:true});
@@ -130,6 +144,7 @@ test("delegated assignment and hand-back retain reference typography and disclos
   await expect(heading.locator("svg")).toHaveCSS("height","16px");
   await agents.locator("summary").press("Enter");
   await helper.locator("summary").last().press("Enter");
+  await Promise.all([heading, helper.locator(".helper-heading strong")].map(loadHeadingFont));
   for (const mode of ["dark","light"]) {
     await theme([page,ref],mode);
     const purple = mode === "dark" ? "rgb(194, 182, 255)" : "rgb(102, 82, 154)";
