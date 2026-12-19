@@ -38,10 +38,7 @@
 .guffy-hello h1 { position: relative; margin: -4px 0 0; font-size: clamp(28px, 3vw, 42px); line-height: 1.25; letter-spacing: -.055em; }
 .guffy-hello p { margin: 8px auto 0; padding-inline: var(--sp-2xl); max-width: 42ch; font-size: 16px;
   line-height: 1.6; text-wrap: balance; color: var(--text-muted); }
-.guffy-hello .flight-replay { display: none; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .guffy-hello .flight-replay { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px;
-    min-height: 40px; color: var(--pulse); padding-inline: 12px; margin-top: 12px; font-size: 13px; }
   .guffy-hello .flight-art { animation-name: return-flight; transform-origin: 50% 82%; }
   .guffy-account[data-arrival="first"] .flight-art { animation-name: first-flight; }
   .guffy-hello .watch-sky::before { animation: touchdown 3.6s ease-in-out both; }
@@ -98,7 +95,6 @@
   .guffy-hello .flight { width: min(41%, 20dvh); }
   .guffy-hello h1 { font-size: 26px; margin-top: -6px; }
   .guffy-hello p { margin-top: 6px; font-size: 15px; }
-  .guffy-hello .flight-replay { margin-top: 2px; min-height: 44px; }
   .guffy-form { padding: 12px 5%; }
 }
 @media (min-width: 801px) and (max-height: 680px) {

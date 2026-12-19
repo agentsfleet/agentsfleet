@@ -46,6 +46,10 @@ test("conversation turns and composer edges match the reference", async ({page, 
   const ref = await page.context().newPage();
   await ref.setViewportSize(page.viewportSize()!);
   await pair(page, ref, "?visual=1&state=wake-up", "scheduled", chatProbe);
+  const portrait = page.locator('[data-slot="guffy-avatar"]').first();
+  await expect(portrait).toHaveCSS("width", "32px");
+  await compare(portrait, ref.locator(".assistant-turn .guffy-portrait").first(),
+    ["width", "height", "background-size", "background-position"]);
   const actual = ["[data-conversation-date]", "[data-role=user] .bg-muted", "[data-role=user] time", "[data-testid=chat-message-header]", "[data-role=assistant] p", ".fleet-composer-surface"];
   const reference = [".day-marker", ".user-bubble", ".user-turn .message-meta", ".assistant-turn .message-meta", ".assistant-turn > p", ".composer"];
   for (const mode of ["dark", "light"]) {

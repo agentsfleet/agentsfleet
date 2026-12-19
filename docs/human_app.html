@@ -1477,10 +1477,7 @@ body { background: radial-gradient(ellipse at 0 80%, var(--sky-tint), transparen
 .guffy-hello h1 { position: relative; margin: -4px 0 0; font-size: clamp(28px, 3vw, 42px); letter-spacing: -.055em; }
 .guffy-hello p { margin: 8px auto 0; padding-inline: var(--s6); max-width: 42ch; font-size: 16px;
   line-height: 1.6; text-wrap: balance; color: var(--secondary); }
-.flight-replay { display: none; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  .flight-replay { display: inline-flex; align-items: center; gap: 6px; border-radius: 12px;
-    min-height: 40px; color: var(--accent); padding-inline: 12px; margin-top: 12px; font-size: 13px; }
   .guffy-hello .flight { animation-name: return-flight; transform-origin: 50% 82%; }
   .guffy-account[data-arrival="first"] .flight { animation-name: first-flight; }
   .guffy-hello .watch-sky::before { animation: touchdown 3.6s ease-in-out both; }
@@ -1543,7 +1540,6 @@ body { background: radial-gradient(ellipse at 0 80%, var(--sky-tint), transparen
   .guffy-hello .flight { width: min(41%, 20dvh); }
   .guffy-hello h1 { font-size: 26px; margin-top: -6px; }
   .guffy-hello p { margin-top: 6px; font-size: 15px; }
-  .flight-replay { margin-top: 2px; min-height: 44px; }
   .guffy-form { padding: 12px 5%; }
   .guffy-account .app-loading-preview { min-height: 156px; }
   .preview-account { gap: 16px; }
@@ -1908,7 +1904,7 @@ i svg[fill="none"] { fill: none; }
 .journey-start button, .return-to-chat { align-items: center; gap: 6px; color: var(--aurora); font-size: 12px; min-height: 36px; padding: 4px 8px; border-radius: 8px; }
 .journey-start button { display: flex; }
 .guffy-portrait { display: block; flex: none; background: var(--guffy-portrait) center / contain no-repeat; }
-.message-meta .guffy-portrait { width: 44px; height: 44px; margin: -6px -3px -6px -5px; }
+.message-meta .guffy-portrait { width: var(--s8); height: var(--s8); background-size: 125%; background-position: 12.5% center; }
 .initial-request { display: flex; align-items: start; justify-content: space-between; text-align: left; width: 100%; gap: 10px; padding: 8px 0; }
 .initial-request span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .initial-request i { flex: none; color: var(--aurora); }
@@ -2856,8 +2852,10 @@ function pixelGuffy() {
   </span>`;
 }
 
-function welcomeScene() {
-  return $('#watch-landscape').innerHTML;
+function welcomeScene({replay = true} = {}) {
+  const scene = $('#watch-landscape').cloneNode(true);
+  if (!replay) scene.content.querySelector('[data-action="replay-flight"]').remove();
+  return scene.innerHTML;
 }
 
 function accountView(view, label) {
@@ -2874,10 +2872,9 @@ function accountView(view, label) {
   return `<div class="guffy-account" data-arrival="${signup ? 'first' : 'return'}">
     <div class="auth-loading-brand">${mark}agentsfleet</div>
     <div class="guffy-hello">
-      ${welcomeScene()}
-      <h1>${signup ? 'Meet Guffy.' : 'Welcome back.'}</h1>
-      <p>${signup ? 'Your fleet coordinator helps your agents work together.' : 'See what your agents did while you were away.'}</p>
-      <button type="button" class="flight-replay" data-action="replay-flight">${icon('arrow-clockwise')}Replay flight</button>
+      ${welcomeScene({replay: false})}
+      <h1>${signup ? 'Start with a goal.' : 'Welcome back.'}</h1>
+      <p>${signup ? 'Your agents work together to get it done.' : 'See what your agents did while you were away.'}</p>
     </div>
     <div class="guffy-form">${view.endsWith('-loading') ? appLoadingView(label) : form}</div>
   </div>`;
@@ -3252,7 +3249,7 @@ function uploadChip(file, index) {
 function userTurn(text, meta='You · 11:42', files=[]) {
   return `<article class="user-turn"><div class="user-bubble">${files.map(file => uploadChip(file)).join('')}${text ? `<p>${text}</p>` : ''}</div><div class="message-meta">${meta}</div></article>`;
 }
-function assistantMeta(view,time) { return `<div class="message-meta">${view === 'linkwarden-restore' || view.startsWith('fleet-') ? guffyPortrait : '<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt="">'}<strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong>${time ? `<span>· ${time}</span>` : ''}</div>`; }
+function assistantMeta(view,time) { return `<div class="message-meta">${guffyPortrait}<strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong>${time ? `<span>· ${time}</span>` : ''}</div>`; }
 function workGroup() {
   return toolExampleGroup('Worked for 2m 18s · 3 tools, 1 command', 'check-circle-fill', [
     chatToolCall('image-build-files', 'file_edit', {label: 'Edited 3 files', target: 'Dockerfile', result: 'At least +1 −1',
@@ -5391,7 +5388,7 @@ function reviewView() {
   <section class="prior-review" aria-labelledby="background-review-title">
     <h3 id="background-review-title">Previously approved by Indy</h3>
     <ul class="review-list">
-      <li>${icon('check-circle')}<div><strong>Guffy’s flight approved</strong><p>Tap Guffy on Sign up, Sign in or New fleet to replay the flight.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>Guffy’s flight approved</strong><p>Guffy lands once on Sign up and Sign in. Tap Guffy on New fleet to replay the flight.</p></div></li>
       <li>${icon('check-circle')}<div><strong>Conversation approved</strong><p>The new Summary, reply suggestions and sidebar are ready for review.</p></div></li>
       <li>${icon('check-circle')}<div><strong>App loading spinner approved</strong><p>The <a href="#app-loading">Guffy loader</a> marks the wait while the workspace opens.</p></div></li>
       <li>${icon('check-circle')}<div><strong>CLI progress spinner and Orbit approved</strong><p>Play Orbit in <a href="#terminal">Terminal</a>.</p></div></li>
@@ -5763,7 +5760,7 @@ document.addEventListener('click', e=>{
     case 'rename-fleet':editChatName();break;
     case 'saved-memories':openSavedMemories();break;
     case 'replay-flight':
-      for (const animation of (b.closest('.watch-sky') || $('.watch-sky', b.closest('.guffy-hello'))).getAnimations({subtree: true})) {
+      for (const animation of b.closest('.watch-sky').getAnimations({subtree: true})) {
         animation.currentTime = 0;
         animation.play();
       }

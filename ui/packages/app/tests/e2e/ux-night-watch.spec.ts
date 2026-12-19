@@ -173,7 +173,7 @@ test("Sign-off and App loading open Guffy, and sign-in and sign-up have direct t
   for (const name of ["Sign in", "Sign up"]) {
     await page.getByRole("button", {name, exact: true}).click();
     await expect(page.getByRole("img", {name: /Guffy/})).toBeVisible();
-    const greeting = name === "Sign in" ? "Welcome back." : "Meet Guffy.";
+    const greeting = name === "Sign in" ? "Welcome back." : "Start with a goal.";
     await expect(page.getByRole("heading", {name: greeting})).toBeVisible();
     await page.getByRole("button", {name: "Preview loading"}).click();
     await expect(page.getByRole("heading", {name: greeting})).toBeVisible();
@@ -185,7 +185,7 @@ test("Sign-off and App loading open Guffy, and sign-in and sign-up have direct t
   await expect(guffy).toBeVisible();
 });
 
-test("Guffy returns at night and arrives at dawn with feathered scenery and replay", async ({page}) => {
+test("Guffy returns at night and arrives at dawn with a single arrival", async ({page}) => {
   for (const [view, animation] of [["sign-in", "return-flight"], ["sign-up", "first-flight"]] as const) {
     await page.emulateMedia({reducedMotion: "no-preference"});
     await page.goto(review(view));
@@ -193,12 +193,9 @@ test("Guffy returns at night and arrives at dawn with feathered scenery and repl
     await expect(flight).toHaveCSS("animation-name", animation);
     await expect(page.locator(".horizon")).toHaveCSS("mask-image", /radial-gradient/);
     await flight.evaluate(node => node.getAnimations().forEach(item => item.finish()));
-    const replay = page.getByRole("button", {name: "Replay flight"});
-    await replay.click();
-    await expect.poll(() => flight.evaluate(node => node.getAnimations()[0]?.playState)).toBe("running");
+    await expect(page.locator(".guffy-hello button")).toHaveCount(0);
     await page.emulateMedia({reducedMotion: "reduce"});
     await expect(flight).toHaveCSS("animation-name", "none");
-    await expect(replay).toBeHidden();
     await expect(flight.locator("img")).toHaveCSS("opacity", "1");
   }
 });

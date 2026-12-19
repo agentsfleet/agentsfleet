@@ -29,7 +29,7 @@ Use `CreationHeader` for model, API key and secret dialogs. The default `Button`
 Use `ServiceMark` to decorate registered services by ID or server slug. An unknown service keeps its name and a plug icon.
 
 
-- **Sign in and sign up** share the account panel. Guffy, your fleet coordinator, lands above the greeting.
+- **Sign in and sign up** share the account panel. The mascot lands once above the greeting. Keep the form as the only interactive area.
 - **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
 - **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
 - **Apps & tools** lists direct connections first. GitHub, Slack, Linear, Jira and Zoho Desk come from the workspace catalog. Show Model Context Protocol (MCP) servers separately.
@@ -37,7 +37,7 @@ Use `ServiceMark` to decorate registered services by ID or server slug. An unkno
 - **Active** marks the default for new work. Keep the credential name and workspace visible on phones.
 - **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
 
-Use the shared `WatchSky` component for the account, fleet and summary variants. Guffy lands once and can replay the flight when motion is enabled. Use a still frame for reduced motion and forced colors.
+Use the shared `WatchSky` component for the account, fleet and summary variants. Only New fleet offers replay when motion is enabled. Use a still frame for reduced motion and forced colors.
 
 Render this file when comparing layouts, typography, controls and themes.
 Its sample records do not establish product facts or grant permission to activate paused features.
