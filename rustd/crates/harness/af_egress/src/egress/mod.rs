@@ -178,23 +178,23 @@ impl<'run> Egress<'run> {
 /// Infallible linear fallback masker used only if `AhoCorasick` construction
 /// fails, so `Egress::mask` never fails open for static credentials.
 pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
-    let mut pairs: Vec<(String, String)> = Vec::new();
+    let mut pairs: Vec<(String, af_secrets::SecretValue<'_>)> = Vec::new();
     if !policy.api_key.is_empty() {
         pairs.push((
             "«secret:llm.api_key»".to_owned(),
-            policy.api_key.as_ref().to_owned(),
+            af_secrets::SecretValue::Borrowed(policy.api_key.as_ref()),
         ));
     }
     for (name, value) in StaticSecrets::new(policy.secrets_map.as_ref()).values() {
         if !value.as_str().is_empty() {
             let safe_name = name.replace('\0', "\u{fffd}");
-            pairs.push((format!("«secret:{safe_name}»"), value.as_str().to_owned()));
+            pairs.push((format!("«secret:{safe_name}»"), value));
         }
     }
-    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.len()));
+    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.as_str().len()));
     let mut masked = text.to_owned();
     for (replacement, secret) in pairs {
-        masked = masked.replace(&secret, &replacement);
+        masked = masked.replace(secret.as_str(), &replacement);
     }
     masked.replace('\0', "\u{fffd}")
 }

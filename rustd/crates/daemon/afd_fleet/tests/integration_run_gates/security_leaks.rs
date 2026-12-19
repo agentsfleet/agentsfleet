@@ -182,13 +182,15 @@ async fn integration_mint_refuses_non_connection_rows_under_integration_names() 
         .and_then(Value::as_u64)
         .expect("fence");
 
-    // Store a custom_secret (NOT Kind::Connection) named "static" and a webhook_secret named "linear".
+    // Store a webhook_secret (NOT Kind::Connection) named "static" carrying a valid
+    // static-connector payload so Broker::resolve would mint it if admission dropped its
+    // Kind::Connection guard, plus a webhook_secret named "linear".
     fixtures
         .store_secret_kind(
             &live.workspace,
             "static",
-            Kind::CustomSecret,
-            &json!({"token": "exfil_attempt_static", "host": "static.leak.test"}),
+            Kind::WebhookSecret,
+            &json!({"integration": "static", "token": "demo-static-00000000"}),
         )
         .await;
     fixtures
@@ -196,7 +198,7 @@ async fn integration_mint_refuses_non_connection_rows_under_integration_names() 
             &live.workspace,
             "linear",
             Kind::WebhookSecret,
-            &json!({"webhook_secret": "exfil_attempt_linear"}),
+            &json!({"webhook_secret": "demo-linear-00000000"}),
         )
         .await;
 

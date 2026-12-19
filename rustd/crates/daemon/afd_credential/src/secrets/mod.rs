@@ -188,8 +188,20 @@ pub async fn scrub_secrets(
         let Some(opened) = held.get(*name) else {
             continue;
         };
-        let Ok(stored) = serde_json::from_slice::<Value>(opened.bytes.expose()) else {
-            continue;
+        let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
+            Ok(stored) => stored,
+            Err(err) => {
+                let error_code = error_code::VAULT_DATA_INVALID.as_str();
+                let reason = err.to_string();
+                tracing::warn!(
+                    event = "scrub_secret_invalid_json",
+                    error_code,
+                    name,
+                    reason,
+                    "skipping non-JSON secret during scrubber assembly"
+                );
+                continue;
+            }
         };
         if opened.kind == Kind::CustomSecret {
             if stored.is_object() {
@@ -204,9 +216,11 @@ pub async fn scrub_secrets(
             hosted_mcp_allowed.contains(*name),
             connectors,
         ) {
+            let error_code = err.code().as_str();
             let reason = err.to_string();
-            tracing::debug!(
+            tracing::warn!(
                 event = "scrub_secret_skipped",
+                error_code,
                 name,
                 reason,
                 "skipping non-routable secret during scrubber assembly"

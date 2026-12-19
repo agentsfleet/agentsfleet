@@ -175,9 +175,9 @@ impl ServingPlane {
         let common = construction::Common::new(&parts);
         let tuning = parts.runtime.operations.tuning.clone();
         let (database, kek) = (parts.database, parts.kek);
-        let (tenant, admin, activity) = build_stores(&database, &kek, &common, &tuning);
-        let durable_task_turns = common.turns.clone();
-        let memory_client = parts.vendor_client.clone();
+        let stores = build_stores(&database, &kek, &common, &tuning);
+        let (durable_task_turns, memory_client) =
+            (common.turns.clone(), parts.vendor_client.clone());
         let outbound = surfaces::outbound(
             &database,
             &kek,
@@ -191,7 +191,13 @@ impl ServingPlane {
                 tuning: tuning.clone(),
             },
         );
-        let storage_credential_name = storage_credential_name(parts.checkpoint_storage.as_ref());
+        let storage_credential_name = parts
+            .checkpoint_storage
+            .as_ref()
+            .map_or(afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL, |cfg| {
+                cfg.credential_name.as_str()
+            })
+            .into();
         let native = construction::NativeInputs {
             mcp: outbound.connectors.mcp(),
             runtime: parts.runtime,
@@ -212,47 +218,82 @@ impl ServingPlane {
             analytics: parts.analytics.clone(),
         }
         .build();
+        Self::assemble(
+            database,
+            common.creations,
+            stores,
+            outbound,
+            native,
+            storage_credential_name,
+            &tuning,
+            PlaneTail {
+                login: parts.login,
+                signup_writeback: parts.signup_writeback,
+                capabilities: parts.capabilities,
+                sessions: parts.sessions,
+                api_keys: parts.api_keys,
+                bus: parts.bus,
+                identity_webhook_secret: parts.identity_webhook_secret,
+                platform_admin_workspace: parts.platform_admin_workspace,
+                live: parts.live,
+                analytics: parts.analytics,
+            },
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal assembly helper keeping Plane::new within method length limits"
+    )]
+    fn assemble(
+        database: afd_db::Db,
+        creations: afd_fleet_lifecycle::Creations,
+        (tenant, admin, activity): (stores::Tenant, stores::Admin, stores::Activity),
+        outbound: surfaces::Outbound,
+        native: construction::Native,
+        storage_credential_name: Box<str>,
+        tuning: &crate::config::tuning::Tuning,
+        tail: PlaneTail,
+    ) -> Self {
         Self {
-            creations: common.creations,
+            creations,
             tenant,
             admin,
             activity,
             outbound,
-            login: surfaces::login(parts.login),
-            probes: LiveDependencies::new(database.clone(), parts.bus.clone()),
-            signup_writeback: parts.signup_writeback,
+            login: surfaces::login(tail.login),
+            probes: LiveDependencies::new(database.clone(), tail.bus.clone()),
+            signup_writeback: tail.signup_writeback,
             subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
-            capabilities: parts.capabilities.clone(),
-            api_keys: parts.api_keys.clone(),
-            authenticator: authenticator(
-                database,
-                parts.capabilities,
-                parts.sessions,
-                parts.api_keys,
-            ),
+            capabilities: tail.capabilities.clone(),
+            api_keys: tail.api_keys.clone(),
+            authenticator: authenticator(database, tail.capabilities, tail.sessions, tail.api_keys),
             runners: native.runners,
             runner_streams: native.streams,
-            runner_commands: parts.bus,
+            runner_commands: tail.bus,
             runs: native.runs,
             tasks: native.tasks,
-            identity_webhook_secret: parts.identity_webhook_secret,
-            platform_admin_workspace: parts.platform_admin_workspace,
+            identity_webhook_secret: tail.identity_webhook_secret,
+            platform_admin_workspace: tail.platform_admin_workspace,
             storage_credential_name,
-            live: parts.live,
-            analytics: parts.analytics,
+            live: tail.live,
+            analytics: tail.analytics,
             pages: construction::pages(&tuning.api),
         }
     }
 }
 
-fn storage_credential_name(
-    storage: Option<&garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
-) -> Box<str> {
-    storage
-        .map_or(afd_vault::platform::DEFAULT_STORAGE_CREDENTIAL, |cfg| {
-            cfg.credential_name.as_str()
-        })
-        .into()
+struct PlaneTail {
+    login: LoginConfig,
+    signup_writeback: SignupWriteback,
+    capabilities: Capabilities,
+    sessions: Sessions,
+    api_keys: ApiKeysBackend,
+    bus: afd_bus::Handle,
+    identity_webhook_secret: Option<SecretBytes>,
+    platform_admin_workspace: Option<Uuid7>,
+    live: Live,
+    analytics: Analytics,
 }
 
 fn build_stores(

@@ -12,6 +12,7 @@ pub mod failure;
 
 use std::sync::Arc;
 
+use af_core::error_code::ErrorCode;
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use af_providers::notify::{NotifyFailure, OutboundNotification, Pushover, Vendor};
@@ -270,55 +271,57 @@ fn record_send_outcome(
     masked_title: Option<String>,
     priority: NotifyPriority,
 ) -> Result<NotifyDelivered> {
-    match send_result {
+    let err = match send_result {
         Ok(()) => {
             let level = priority.as_str();
             tracing::info!(event = EVENT_SENT, run_id, priority = level);
-            Ok(NotifyDelivered {
+            return Ok(NotifyDelivered {
                 response: NotifyResponse { delivered: true },
                 masked_message,
                 masked_title,
                 priority,
-            })
+            });
         }
-        Err(NotifyFailure::AllowanceExhausted) => {
-            let error_code = af_core::error_code::NOTIFY_ALLOWANCE_EXHAUSTED.as_str();
+        Err(err) => err,
+    };
+    let (reason, code, vendor_status, failure) = classify_send_failure(run_id, err);
+    log_refused(run_id, reason, code, vendor_status);
+    Err(failure.into())
+}
+
+type SendRefusal = (&'static str, ErrorCode, Option<u16>, Failure);
+
+fn classify_send_failure(run_id: &str, err: NotifyFailure) -> SendRefusal {
+    use af_core::error_code as ec;
+    match err {
+        NotifyFailure::AllowanceExhausted => {
+            let error_code = ec::NOTIFY_ALLOWANCE_EXHAUSTED.as_str();
             tracing::warn!(event = EVENT_QUOTA_EXHAUSTED, error_code, run_id);
-            log_refused(
-                run_id,
+            (
                 "allowance_exhausted",
-                af_core::error_code::NOTIFY_ALLOWANCE_EXHAUSTED,
+                ec::NOTIFY_ALLOWANCE_EXHAUSTED,
                 Some(429),
-            );
-            Err(Failure::AllowanceExhausted.into())
+                Failure::AllowanceExhausted,
+            )
         }
-        Err(NotifyFailure::VendorRefused { status, detail }) => {
-            log_refused(
-                run_id,
-                "vendor_refused",
-                af_core::error_code::NOTIFY_VENDOR_REFUSED,
-                Some(status),
-            );
-            Err(Failure::VendorRefused { status, detail }.into())
-        }
-        Err(NotifyFailure::DeadlineExceeded) => {
-            log_refused(
-                run_id,
-                "deadline_exceeded",
-                af_core::error_code::NOTIFY_DEADLINE_EXCEEDED,
-                None,
-            );
-            Err(Failure::DeadlineExceeded.into())
-        }
-        Err(NotifyFailure::InvalidCredential) => {
-            log_refused(
-                run_id,
-                "unconfigured",
-                af_core::error_code::NOTIFY_UNCONFIGURED,
-                None,
-            );
-            Err(Failure::Unconfigured.into())
-        }
+        NotifyFailure::VendorRefused { status, detail } => (
+            "vendor_refused",
+            ec::NOTIFY_VENDOR_REFUSED,
+            Some(status),
+            Failure::VendorRefused { status, detail },
+        ),
+        NotifyFailure::DeadlineExceeded => (
+            "deadline_exceeded",
+            ec::NOTIFY_DEADLINE_EXCEEDED,
+            None,
+            Failure::DeadlineExceeded,
+        ),
+        NotifyFailure::InvalidCredential => (
+            "unconfigured",
+            ec::NOTIFY_UNCONFIGURED,
+            None,
+            Failure::Unconfigured,
+        ),
     }
 }
 
@@ -327,12 +330,7 @@ fn scrub_credentials(text: &str, token: &SecretString, user_key: &SecretString) 
         .replace(user_key.expose(), "[masked]")
 }
 
-fn log_refused(
-    run_id: &str,
-    reason: &'static str,
-    code: af_core::error_code::ErrorCode,
-    vendor_status: Option<u16>,
-) {
+fn log_refused(run_id: &str, reason: &'static str, code: ErrorCode, vendor_status: Option<u16>) {
     let error_code = code.as_str();
     tracing::warn!(
         event = EVENT_REFUSED,

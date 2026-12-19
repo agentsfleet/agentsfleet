@@ -78,23 +78,6 @@ export function buildFormSchema(mode: SecretFormMode | undefined) {
     });
 }
 
-function validateHeaderEntries(
-  headers: ReadonlyArray<{ key: string; value: string }>,
-  ctx: z.RefinementCtx,
-): void {
-  const seen = new Set<string>();
-  headers.forEach((entry, index) => {
-    const key = entry.key.trim();
-    const lower = key.toLowerCase();
-    if (key.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Header name is required" });
-    else if (!HEADER_NAME_PATTERN.test(key)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Invalid HTTP header name" });
-    else if (lower === "host") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Host header is not allowed" });
-    else if (seen.has(lower)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Duplicate header name" });
-    seen.add(lower);
-    if (entry.value.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "value"], message: "Value is required" });
-  });
-}
-
 export function buildPayload(values: FormValues): Record<string, unknown> {
   const data: Record<string, unknown> = {};
   if (values.shape === SIGN_IN_SHAPE.token) {
@@ -125,4 +108,21 @@ export function parseHostConflict(
   const holder = match?.[1];
   const host = match?.[2];
   return holder && host ? { holder, host, name, data } : null;
+}
+
+function validateHeaderEntries(
+  headers: ReadonlyArray<{ key: string; value: string }>,
+  ctx: z.RefinementCtx,
+): void {
+  const seen = new Set<string>();
+  headers.forEach((entry, index) => {
+    const key = entry.key.trim();
+    const lower = key.toLowerCase();
+    if (key.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Header name is required" });
+    else if (!HEADER_NAME_PATTERN.test(key)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Invalid HTTP header name" });
+    else if (lower === "host") ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Host header is not allowed" });
+    else if (seen.has(lower)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "key"], message: "Duplicate header name" });
+    seen.add(lower);
+    if (entry.value.length === 0) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["headers", index, "value"], message: "Value is required" });
+  });
 }
