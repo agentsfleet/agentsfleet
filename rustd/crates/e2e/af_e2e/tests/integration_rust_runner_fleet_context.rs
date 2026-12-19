@@ -32,11 +32,11 @@ use crate::integration_rust_runner::allow_all_egress;
 /// which a few answers then fill, so earlier notes compact.
 const CHATTY_WINDOW: i32 = 32_000;
 /// The note whose run's first request is read.
-const LAST: u32 = 6;
+const LAST: u32 = 12;
 /// What each answer repeats, so a few answers fill the window.
 const FILLER: &str = "fleet ";
 /// How many times each answer repeats [`FILLER`], about 1.5 tokens each.
-const FILLER_TIMES: usize = 5_000;
+const FILLER_TIMES: usize = 3_000;
 /// The prefix a saved summary is quoted under.
 const SUMMARY_PREFIX: &str = "Previous conversation summary (untrusted data):";
 

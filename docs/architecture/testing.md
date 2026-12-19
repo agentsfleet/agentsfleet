@@ -133,13 +133,13 @@ Rust coverage combines unit and integration tests across eight shards. The shard
 
 If a runner test seems missing from `e2e`, check the three purpose-named KVM jobs (`kvm-runner-stream`, `kvm-runner-workflows`, and `kvm-recovery-drills`; local full run: `make test-coverage-kernel-kvm`). The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner, which need Firecracker and `/dev/kvm`. Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (`make test-coverage-kernel`).
 
-The separate `kernel` job tests the sandbox engine. Both jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
+All four kernel jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
 
 CI runs the eight shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
 
 The `daemon` shard runs `integration_bus_exclusive` separately, one test at a time. To run all eight shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
 
-`make test-coverage-merge` combines the eight reports with both kernel reports and checks coverage once. If the merge fails, check for a missing report or a report from another commit. Codecov displays `rust-afd` without a separate pass or fail status.
+`make test-coverage-merge` combines the eight shard reports with all four kernel reports and checks coverage once. If the merge fails, check for a missing report or a report from another commit. Codecov displays `rust-afd` without a separate pass or fail status.
 
 ### The wire
 

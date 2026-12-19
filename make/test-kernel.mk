@@ -38,8 +38,9 @@ test-kernel-startup:  ## Prove default and explicit engine startup under systemd
 # as a Firecracker microVM, so these run only where one boots: Linux, root, a
 # usable /dev/kvm, and the toolbox image and guest kernel and initramfs the
 # kernel lane takes (AFR_TOOLBOX_IMAGE, AFR_GUEST_KERNEL, AFR_GUEST_INITRD,
-# AFR_TOOLBOX_SOURCE). Continuous Integration's kernel-kvm job runs them under
-# coverage (test-coverage-kernel-kvm); every other lane skips them by name. The
+# AFR_TOOLBOX_SOURCE). Continuous Integration runs them across three purpose-named
+# KVM coverage jobs (`test-coverage-kvm-{stream,workflows,drills}`, or all at once
+# locally via `test-coverage-kernel-kvm`); every other lane skips them by name. The
 # drills checkpoint into the CI R2 bucket, so they read AGENTSFLEET_R2_CI_* too.
 # The `kvm` profile of rustd/.config/nextest.toml names the suites, by module
 # path, and a test that starts a runner joins it there. The recovery drills

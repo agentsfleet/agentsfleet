@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-website-${{ hashFiles('ui/packages/website/bun.lock') }}
+          key: ${{ runner.os }}-playwright-website-${{ hashFiles('bun.lock', 'ui/packages/website/package.json') }}
           restore-keys: |
             ${{ runner.os }}-playwright-website-
       - name: Install Playwright browsers
@@ -42,7 +42,12 @@ jobs:
         run: make dry-website
 
   dry-app:
+    name: dry-app (${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
@@ -56,7 +61,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-app-${{ hashFiles('ui/packages/app/bun.lock') }}
+          key: ${{ runner.os }}-playwright-app-${{ hashFiles('bun.lock', 'ui/packages/app/package.json') }}
           restore-keys: |
             ${{ runner.os }}-playwright-app-
       - name: Install Playwright browsers
@@ -75,7 +80,10 @@ jobs:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
           CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
-      - name: Run app dry lane
+      - name: Run app dry lane (shard ${{ matrix.shard }}/2)
+        env:
+          AF_DRY_PROD_SERVER: '1'
+          PLAYWRIGHT_SHARD: ${{ matrix.shard }}/2
         run: make dry-app
 
   dry:

@@ -27,7 +27,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-website-${{ hashFiles('ui/packages/website/bun.lock') }}
+          key: ${{ runner.os }}-playwright-website-${{ hashFiles('bun.lock', 'ui/packages/website/package.json') }}
           restore-keys: |
             ${{ runner.os }}-playwright-website-
       - name: Install Playwright browsers
@@ -56,7 +56,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-app-${{ hashFiles('ui/packages/app/bun.lock') }}
+          key: ${{ runner.os }}-playwright-app-${{ hashFiles('bun.lock', 'ui/packages/app/package.json') }}
           restore-keys: |
             ${{ runner.os }}-playwright-app-
       - name: Install Playwright browsers

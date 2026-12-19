@@ -234,7 +234,7 @@ jobs:
             report: kvm-runner-stream
             target: test-coverage-kvm-stream
             datastores: true
-            r2: false
+            r2: true
           - label: kvm-runner-workflows
             report: kvm-runner-workflows
             target: test-coverage-kvm-workflows

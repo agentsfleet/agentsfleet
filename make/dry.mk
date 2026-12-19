@@ -11,8 +11,8 @@ dry-website-smoke:  ## Run the website dry smoke — Playwright smoke spec, no l
 	@echo "✓ [website] Dry smoke passed"
 
 dry-app:  ## Run app dry lane — Playwright page renders, no Clerk auth (Vitest runs in test-unit-app)
-	@echo "→ [app] Running dry lane (no login)..."
-	@cd ui/packages/app && bun run test:e2e
+	@echo "→ [app] Running dry lane (no login)$(if $(PLAYWRIGHT_SHARD), [shard $(PLAYWRIGHT_SHARD)])..."
+	@cd ui/packages/app && bun run test:e2e $(if $(PLAYWRIGHT_SHARD),--shard=$(PLAYWRIGHT_SHARD))
 	@echo "✓ [app] Dry lane passed"
 
 dry-app-smoke:  ## Run app dry smoke lane — Playwright smoke spec, no Clerk auth

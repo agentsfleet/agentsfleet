@@ -6,6 +6,8 @@ import tailwind from "@tailwindcss/postcss";
 
 /** Embed font assets so relative fixture URLs cannot silently use fallback fonts. */
 export async function applicationCss(appRoot: string): Promise<string> {
+  const prebuilt = process.env.AF_DRY_APP_CSS_FILE;
+  if (prebuilt) return readFile(prebuilt, "utf8");
   const source = path.join(appRoot, "app/globals.css");
   const plugin = tailwind({base: appRoot});
   const processor = "postcssPlugin" in plugin ? postcss(plugin) : plugin;

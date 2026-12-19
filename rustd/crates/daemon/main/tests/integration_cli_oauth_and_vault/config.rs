@@ -1,5 +1,7 @@
 //! `GET /v1/auth/cli-config` TOML discovery, zero-DB proof, and preflight audience isolation.
 
+use std::time::Duration;
+
 use af_core::error_code;
 use afd_db::test_util::statements::{Window, counted_database};
 use agentsfleetd::error::BootFailure;
@@ -10,6 +12,34 @@ use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 use super::{AUDIENCE, CLIENT_ID, direct_client, toml_env};
+
+/// Terminal idle-probe SQL fragments from all four DB-backed background workers
+/// (outbound delivery, timer dispatcher, checkpoint maintenance, memory ingest).
+const BOOT_IDLE_PROBE_MARKERS: [&str; 4] = [
+    "min(claim_expires_at)",
+    "MIN(fire_at)",
+    "runner.checkpoint_purges",
+    "GREATEST(next_attempt_at",
+];
+
+async fn wait_for_boot_idle_probes(boot_window: &Window) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let snap = boot_window.snapshot().await;
+        if BOOT_IDLE_PROBE_MARKERS
+            .iter()
+            .all(|marker| snap.calls_containing(marker) > 0)
+        {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "background workers did not finish initial idle probes within 15s: {:?}",
+            snap.statements()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
 
 fn write_identity_toml(dir: &tempfile::TempDir, name: &str, body: &str) -> String {
     let path = dir.path().join(name);
@@ -31,11 +61,13 @@ async fn assert_cli_config_served_zero_db(
             "[server]\napp_url = \"https://app.toml-fixture.test\"\n\n[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\nclient_id = \"{CLIENT_ID}\"\napi = \"https://api.clerk.toml-fixture.test/v1\"\n"
         ),
     );
+    let boot_window = Window::open(owner).await;
     let mut supervisor = Supervisor::new();
     let booted = boot(&toml_env(&toml_str, api_url, nats), 0, &mut supervisor)
         .await
         .expect("daemon boots with [identity] read purely from agentsfleetd.toml");
-    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+    wait_for_boot_idle_probes(&boot_window).await;
+    drop(boot_window.close().await);
     let window = Window::open(owner).await;
     let resp = client
         .get(format!("http://{}/v1/auth/cli-config", booted.address))
