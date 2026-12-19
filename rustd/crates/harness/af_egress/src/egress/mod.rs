@@ -37,14 +37,12 @@ impl<'run> Egress<'run> {
         let static_scrub = match Scrub::new(policy) {
             Ok(scrub) => Some(scrub),
             Err(err) => {
-                let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
                 let reason = err.to_string();
-                tracing::error!(
-                    error_code,
-                    run_id,
-                    reason,
-                    event = "egress_static_scrub_build_failed"
+                let (error_code, event) = (
+                    af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                    &"egress_static_scrub_build_failed",
                 );
+                tracing::error!(error_code, run_id, reason, event);
                 None
             }
         };

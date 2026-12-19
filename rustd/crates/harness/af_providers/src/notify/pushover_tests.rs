@@ -20,6 +20,13 @@ use super::{
     masked_error_detail, priority_value,
 };
 
+struct FailingSerialize;
+impl serde::Serialize for FailingSerialize {
+    fn serialize<S: serde::Serializer>(&self, _: S) -> Result<S::Ok, S::Error> {
+        Err(serde::ser::Error::custom("cannot serialize"))
+    }
+}
+
 struct FakeReply {
     status: StatusCode,
     body: Vec<u8>,
@@ -37,34 +44,15 @@ async fn spawn_fake(
     let status = reply.status;
     let body = Bytes::from(reply.body);
 
-    let msg_seen = Arc::clone(&recorded);
-    let msg_body = body.clone();
-    let val_seen = Arc::clone(&recorded);
-    let val_body = body;
-
-    let app = Router::new()
-        .route(
-            "/messages.json",
-            post(move |payload: String| {
-                let seen = Arc::clone(&msg_seen);
-                let out = msg_body.clone();
-                async move {
-                    seen.lock().expect("seen lock").push(payload);
-                    (status, out)
-                }
-            }),
-        )
-        .route(
-            "/users/validate.json",
-            post(move |payload: String| {
-                let seen = Arc::clone(&val_seen);
-                let out = val_body.clone();
-                async move {
-                    seen.lock().expect("seen lock").push(payload);
-                    (status, out)
-                }
-            }),
-        );
+    let seen = Arc::clone(&recorded);
+    let app = Router::new().fallback(post(move |payload: String| {
+        let seen = Arc::clone(&seen);
+        let out = body.clone();
+        async move {
+            seen.lock().expect("seen lock").push(payload);
+            (status, out)
+        }
+    }));
 
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
@@ -233,6 +221,30 @@ async fn send_handles_4xx_5xx_and_unreachable() {
         Err(NotifyFailure::DeadlineExceeded)
     );
     server.abort();
+
+    // Truncated HTTP body (EOF before Content-Length) hits the stream-error branch.
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let trunc_addr = listener.local_addr().expect("addr");
+    let trunc_server = tokio::spawn(async move {
+        use tokio::io::AsyncWriteExt as _;
+        if let Ok((mut stream, _)) = listener.accept().await {
+            let _written = stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nhi")
+                .await;
+        }
+    });
+    let trunc_url = Url::parse(&format!("http://{trunc_addr}/messages.json")).expect("url");
+    assert_eq!(
+        client_for(trunc_url.clone(), trunc_url)
+            .send(&tok, &usr, note, timeout)
+            .await,
+        Err(NotifyFailure::DeadlineExceeded)
+    );
+    let _joined = trunc_server.await;
+    assert_eq!(
+        super::encode_json(&FailingSerialize),
+        Err(NotifyFailure::DeadlineExceeded)
+    );
 
     let closed = Url::parse("http://127.0.0.1:9/messages.json").expect("url");
     assert_eq!(

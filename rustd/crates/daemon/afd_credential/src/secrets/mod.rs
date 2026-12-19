@@ -85,13 +85,14 @@ impl Declared {
                 continue;
             };
             if claimed.contains(host) {
-                let secret_name = name.as_str();
-                tracing::warn!(
-                    event = "sign_in_host_collision",
-                    secret_name,
-                    host,
-                    "connected app claims this host; connection takes precedence over custom_secret"
+                let (secret_name, event, message) = (
+                    name.as_str(),
+                    &"sign_in_host_collision",
+                    format_args!(
+                        "connected app claims this host; connection takes precedence over custom_secret"
+                    ),
                 );
+                tracing::warn!(message, event, secret_name, host);
                 if !mcp_secret_names.contains(secret_name) {
                     to_remove.push(name.clone());
                 }
@@ -208,15 +209,13 @@ fn route_scrub_entry(
     let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
         Ok(stored) => stored,
         Err(err) => {
-            let error_code = error_code::VAULT_DATA_INVALID.as_str();
-            let reason = err.to_string();
-            tracing::warn!(
-                event = "scrub_secret_invalid_json",
-                error_code,
-                name,
-                reason,
-                "skipping non-JSON secret during scrubber assembly"
+            let (reason, event, error_code, message) = (
+                err.to_string(),
+                &"scrub_secret_invalid_json",
+                error_code::VAULT_DATA_INVALID.as_str(),
+                format_args!("skipping non-JSON secret during scrubber assembly"),
             );
+            tracing::warn!(message, event, error_code, name, reason);
             return;
         }
     };
@@ -321,15 +320,13 @@ impl Declared {
 }
 
 fn missing(workspace_id: &Uuid7, name: &str) -> crate::Error {
-    let code = error_code::AGENTSFLEET_CREDENTIAL_MISSING.as_str();
-    let workspace = workspace_id.as_str();
-    tracing::warn!(
-        error_code = code,
-        event = EVENT_CREDENTIAL_NOT_FOUND,
-        workspace_id = workspace,
-        name,
-        "the fleet declared a credential this workspace does not hold"
+    let (error_code, event, workspace_id, message) = (
+        error_code::AGENTSFLEET_CREDENTIAL_MISSING.as_str(),
+        &EVENT_CREDENTIAL_NOT_FOUND,
+        workspace_id.as_str(),
+        format_args!("the fleet declared a credential this workspace does not hold"),
     );
+    tracing::warn!(message, error_code, event, workspace_id, name);
     credential_missing()
 }
 

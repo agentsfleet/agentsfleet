@@ -33,11 +33,11 @@ pub(super) async fn run(gateway: Gateway, stop: CancellationToken) {
                 }
             }
             Ok(Err(error)) => {
-                let error_code = error.code().as_str();
-                tracing::warn!(
-                    event = "runner_stream_wake_subscriptions_failed",
-                    error_code
+                let (event, error_code) = (
+                    &"runner_stream_wake_subscriptions_failed",
+                    error.code().as_str(),
                 );
+                tracing::warn!(event, error_code);
             }
             Err(source) => timed_out(source),
         }
@@ -72,11 +72,8 @@ fn timed_out(source: tokio::time::error::Elapsed) {
     }
     .into();
     let Logged { error_code, reason } = failure.logged();
-    tracing::warn!(
-        event = "runner_stream_wake_subscriptions_timed_out",
-        error_code,
-        reason
-    );
+    let event = &"runner_stream_wake_subscriptions_timed_out";
+    tracing::warn!(event, error_code, reason);
 }
 
 #[cfg(test)]

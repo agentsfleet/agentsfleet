@@ -18,8 +18,27 @@ use afr_tools::verbs::DecisionEvaluation;
 impl FencedVerbs<'_> {
     pub(super) async fn evaluate(
         &self,
-        mut input: DecisionReservationInput,
+        input: DecisionReservationInput,
     ) -> Result<DecisionEvaluation> {
+        self.evaluate_with(input, async |dispatch, timeouts, stop| {
+            physical(dispatch, timeouts, &stop).await
+        })
+        .await
+    }
+
+    async fn evaluate_with<F, Fut>(
+        &self,
+        mut input: DecisionReservationInput,
+        mut run_physical: F,
+    ) -> Result<DecisionEvaluation>
+    where
+        F: FnMut(
+            DecisionDispatch<'static>,
+            DecisionTimeouts,
+            tokio_util::sync::CancellationToken,
+        ) -> Fut,
+        Fut: Future<Output = DecisionReceipt>,
+    {
         input.fencing_token = self.fencing_token;
         // Native code permits only one 429/529 retry and retains the original
         // quote, evidence and 30-second logical deadline across both attempts.
@@ -41,7 +60,12 @@ impl FencedVerbs<'_> {
                     });
                 }
                 DecisionReservationResult::Dispatch { call_id, dispatch } => {
-                    self.dispatch(call_id, *dispatch).await?
+                    let owned = DecisionDispatch {
+                        api_key: std::borrow::Cow::Owned(dispatch.api_key.into_owned()),
+                        ..*dispatch
+                    };
+                    self.dispatch_with(call_id, owned, &mut run_physical)
+                        .await?
                 }
             };
             let Some((delay, expires_at)) =
@@ -82,14 +106,23 @@ impl FencedVerbs<'_> {
         .await;
     }
 
-    async fn dispatch(
+    async fn dispatch_with<F, Fut>(
         &self,
         call_id: String,
-        dispatch: DecisionDispatch<'_>,
+        dispatch: DecisionDispatch<'static>,
+        run_physical: &mut F,
     ) -> Result<(
         DecisionEvaluation,
         Option<(std::time::Duration, jiff::Timestamp)>,
-    )> {
+    )>
+    where
+        F: FnMut(
+            DecisionDispatch<'static>,
+            DecisionTimeouts,
+            tokio_util::sync::CancellationToken,
+        ) -> Fut,
+        Fut: Future<Output = DecisionReceipt>,
+    {
         let call = Uuid7::parse(&call_id)?;
         if dispatch.request.call_id != call_id {
             return Err(error::config(
@@ -106,7 +139,7 @@ impl FencedVerbs<'_> {
         .await;
         let expires_at = dispatch.expires_at;
         let attempt = dispatch.attempt;
-        let receipt = physical(dispatch, self.plane.tuning.decision, self.stop).await;
+        let receipt = run_physical(dispatch, self.plane.tuning.decision, self.stop.clone()).await;
         let retry = retry_delay(&receipt)
             .filter(|_| attempt == 0)
             .map(|delay| (delay, expires_at));
@@ -222,8 +255,17 @@ async fn physical(
             cause: DecisionNotSentCause::Build,
         };
     };
+    execute_call(client, request, dispatch.expires_at, stop).await
+}
+
+async fn execute_call(
+    client: DecisionClient,
+    request: garde::Valid<af_wire::decision::DecisionRequest>,
+    expires_at: jiff::Timestamp,
+    stop: &tokio_util::sync::CancellationToken,
+) -> DecisionReceipt {
     let now = af_core::clock::now();
-    if stop.is_cancelled() || dispatch.expires_at <= now {
+    if stop.is_cancelled() || expires_at <= now {
         return DecisionReceipt::NotSent {
             cause: DecisionNotSentCause::Preflight,
         };
@@ -231,7 +273,7 @@ async fn physical(
     let result = tokio::select! {
         biased;
         () = stop.cancelled() => return DecisionReceipt::Unknown { cause: DecisionUnavailableCause::Transport },
-        result = tokio::time::timeout(af_core::clock::elapsed(now, dispatch.expires_at), client.evaluate(&request)) => result,
+        result = tokio::time::timeout(af_core::clock::elapsed(now, expires_at), client.evaluate(&request)) => result,
     };
     match result {
         Ok(Ok(result)) => DecisionReceipt::Provider { result },
@@ -289,3 +331,7 @@ fn retry_delay(receipt: &DecisionReceipt) -> Option<std::time::Duration> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+#[path = "evaluate_tests.rs"]
+mod evaluate_tests;

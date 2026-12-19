@@ -219,14 +219,12 @@ impl RunService {
             .await
             .unwrap_or_else(|failure| {
                 let Logged { error_code, reason } = failure.logged();
-                let fleet_id = acquired.fleet_id.as_str();
-                tracing::warn!(
-                    event = EVENT_TASK_SOURCE_UNREAD,
-                    error_code,
-                    fleet_id,
-                    reason,
-                    "the run issues without a default task source; the read failed"
+                let (event, fleet_id, message) = (
+                    EVENT_TASK_SOURCE_UNREAD,
+                    acquired.fleet_id.as_str(),
+                    format_args!("the run issues without a default task source; the read failed"),
                 );
+                tracing::warn!(message, event, error_code, fleet_id, reason);
                 None
             })
     }

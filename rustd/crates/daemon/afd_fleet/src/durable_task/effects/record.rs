@@ -31,6 +31,21 @@ impl<'a> PublicationPermit<'a> {
     ) {
         (self.effect_id, self.target, self.input)
     }
+
+    #[cfg(test)]
+    pub(in crate::durable_task) const fn for_test(
+        deadline: jiff::Timestamp,
+        effect_id: String,
+        target: super::super::github::BoundPr,
+        input: &'a garde::Valid<DurableTaskEffectInput>,
+    ) -> Self {
+        Self {
+            deadline,
+            effect_id,
+            target,
+            input,
+        }
+    }
 }
 
 pub(super) async fn issue<'a>(

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::value::RawValue;
 
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
+use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets};
 
 use super::{EVENT_REPLACE, STATE_HOST_HELD};
 
@@ -136,13 +136,13 @@ pub(super) async fn check_put_connected_app_host<D: TenantPlane>(
 }
 
 /// Builds a 409 `UZ-VAULT-007` refusal after a `POST` unique-host conflict or missed `replaces`.
-pub(super) async fn host_conflict_refusal<D: TenantPlane>(
-    services: &D,
+pub(super) async fn host_conflict_refusal<S: WorkspaceSecrets>(
+    secrets: &S,
     workspace: &Uuid7,
     host: &str,
     event: &'static str,
 ) -> Refusal {
-    match services.secrets().find_host_holder(workspace, host).await {
+    match secrets.find_host_holder(workspace, host).await {
         Ok(Some(holder)) => Refusal::conflict_sentence(
             SECRET_HOST_TAKEN,
             format!(
@@ -160,13 +160,13 @@ pub(super) async fn host_conflict_refusal<D: TenantPlane>(
 }
 
 /// Builds a 409 `UZ-VAULT-007` refusal after a `PUT` unique-host conflict.
-pub(super) async fn put_host_conflict_refusal<D: TenantPlane>(
-    services: &D,
+pub(super) async fn put_host_conflict_refusal<S: WorkspaceSecrets>(
+    secrets: &S,
     workspace: &Uuid7,
     host: &str,
     event: &'static str,
 ) -> Refusal {
-    match services.secrets().find_host_holder(workspace, host).await {
+    match secrets.find_host_holder(workspace, host).await {
         Ok(Some(holder)) => Refusal::conflict_sentence(
             SECRET_HOST_TAKEN,
             format!(

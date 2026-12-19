@@ -76,15 +76,13 @@ impl Vault {
         let mut out = Vec::with_capacity(rows.len());
         for row in rows {
             let Some(kind) = Kind::parse(&row.meta_kind) else {
-                let error_code = af_core::error_code::VAULT_DATA_INVALID.as_str();
-                let secret_name = row.key_name.as_str();
-                let stored = row.meta_kind.as_str();
-                tracing::warn!(
-                    error_code,
-                    name = secret_name,
-                    stored,
-                    event = "secret_unplaceable_refused"
+                let (error_code, name, stored, event) = (
+                    af_core::error_code::VAULT_DATA_INVALID.as_str(),
+                    row.key_name.as_str(),
+                    row.meta_kind.as_str(),
+                    "secret_unplaceable_refused",
                 );
+                tracing::warn!(error_code, name, stored, event);
                 continue;
             };
             let plaintext = row
@@ -129,15 +127,13 @@ impl Vault {
             return Ok(Ok(Rewritten::Absent));
         };
         let Some(stored_kind) = Kind::parse(&row.meta_kind) else {
-            let error_code = af_core::error_code::VAULT_DATA_INVALID.as_str();
-            let secret_name = name.as_str();
-            let stored = row.meta_kind.as_str();
-            tracing::warn!(
-                error_code,
-                name = secret_name,
-                stored,
-                event = "secret_unplaceable_refused"
+            let (error_code, name, stored, event) = (
+                af_core::error_code::VAULT_DATA_INVALID.as_str(),
+                name.as_str(),
+                row.meta_kind.as_str(),
+                "secret_unplaceable_refused",
             );
+            tracing::warn!(error_code, name, stored, event);
             return Err(ErrorKind::Unplaceable.into());
         };
         let aad = Aad::new(workspace.as_str(), name.as_str());

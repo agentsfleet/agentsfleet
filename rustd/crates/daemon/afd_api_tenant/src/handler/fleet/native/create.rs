@@ -58,12 +58,12 @@ pub(crate) async fn create<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     if services.platform_admin_workspace() == Some(&owned.workspace) {
         let error = afd_fleet_lifecycle::Error::system_workspace();
-        let error_code = error.code().as_str();
-        tracing::warn!(
-            event = "system_workspace_write_refused",
-            reason = "fleet_create",
-            error_code
+        let (event, reason, error_code) = (
+            &"system_workspace_write_refused",
+            &"fleet_create",
+            error.code().as_str(),
         );
+        tracing::warn!(event, reason, error_code);
         return Err(fleet_refusal(error));
     }
     let created = if multipart::is_multipart(request.headers()) {

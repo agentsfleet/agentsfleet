@@ -193,20 +193,15 @@ impl Exchange {
             .inspect_err(|_source| {
                 // The provider and nothing else: the form held the client
                 // secret, and `reqwest`'s own error renders the URL it dialled.
-                tracing::warn!(
-                    provider = provider.id(),
-                    event = "connector_exchange_unreachable",
-                );
+                let (provider, event) = (provider.id(), &"connector_exchange_unreachable");
+                tracing::warn!(provider, event);
             })?;
 
         let status = answer.status();
         if !status.is_success() {
             let refused = status.as_u16();
-            tracing::warn!(
-                provider = provider.id(),
-                status = refused,
-                event = "connector_exchange_refused",
-            );
+            let (provider, status, event) = (provider.id(), refused, &"connector_exchange_refused");
+            tracing::warn!(provider, status, event);
             return Err(error::exchange_refused(refused));
         }
 
@@ -271,8 +266,13 @@ mod tests {
         let addr = listener.local_addr()?;
         let app =
             axum::Router::new().fallback(async || (axum::http::StatusCode::BAD_REQUEST, "bad"));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
-            let _served = axum::serve(listener, app).await;
+            let _served = axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _stopped = stop_rx.await;
+                })
+                .await;
         });
         let refused = exchange
             .redeem(
@@ -284,7 +284,8 @@ mod tests {
                 "nonce-1",
             )
             .await;
-        server.abort();
+        let _sent = stop_tx.send(());
+        let _joined = server.await;
         assert!(refused.err().is_some());
         Ok(())
     }

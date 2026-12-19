@@ -93,7 +93,7 @@ impl NoWork {
         owned: af_wire::notify::NotifyRequest<'static>,
     ) -> afd_fleet::Result<afd_fleet::run::notify::NotifyDelivered> {
         match live {
-            Some(service) => service.notify(&standing, &owned).await,
+            Some(service) => RunPlane::notify(service.as_ref(), &standing, &owned).await,
             None => Err(afd_fleet::Error::run_not_found()),
         }
     }

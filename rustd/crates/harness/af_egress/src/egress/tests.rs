@@ -327,8 +327,10 @@ async fn mask_combines_minted_and_static_and_caller_auth_header_is_sensitive()
     let _prepared = egress.prepare(post(REFS, &named)).await?;
     let combined = format!("minted={MINTED} static={GRAFANA_TOKEN}");
     let both = egress.mask(&combined);
-    assert!(!both.contains(MINTED), "{both}");
-    assert!(!both.contains(GRAFANA_TOKEN), "{both}");
+    assert!(!both.contains(MINTED) && !both.contains(GRAFANA_TOKEN));
+    egress.static_scrub = None;
+    let fallback = egress.mask(&combined);
+    assert!(!fallback.contains(MINTED) && !fallback.contains(GRAFANA_TOKEN));
 
     let mut caller_auth = get("https://unclaimed.example/public");
     caller_auth

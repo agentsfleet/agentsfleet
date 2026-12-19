@@ -44,16 +44,12 @@ pub fn shed(limit: NonZeroUsize, uri: &Uri) -> Response {
     af_observability::producers::http::request_shed();
     let request_id = RequestId::current();
     let (limit, path) = (limit.get(), uri.path());
-    let (request_id_field, code) = (request_id.as_str(), error_code::API_BACKPRESSURE.as_str());
-    tracing::warn!(
-        error_code = code,
-        request_id = request_id_field,
-        limit,
-        path,
-        event = "request_shed",
-        "request shed at the in-flight ceiling"
+    let (error_code, event, message) = (
+        error_code::API_BACKPRESSURE.as_str(),
+        &"request_shed",
+        format_args!("request shed at the in-flight ceiling"),
     );
-    (
+    let response = (
         [
             (header::RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECONDS)),
             (HEADER_RATELIMIT_LIMIT, HeaderValue::from(limit)),
@@ -63,9 +59,16 @@ pub fn shed(limit: NonZeroUsize, uri: &Uri) -> Response {
                 HeaderValue::from(clock::now().as_second().saturating_add(RETRY_AFTER_SECONDS)),
             ),
         ],
-        ProblemResponse::new(error_code::API_BACKPRESSURE, SHED_DETAIL, request_id),
+        ProblemResponse::new(
+            error_code::API_BACKPRESSURE,
+            SHED_DETAIL,
+            request_id.clone(),
+        ),
     )
-        .into_response()
+        .into_response();
+    let request_id = request_id.as_str();
+    tracing::warn!(message, error_code, request_id, limit, path, event);
+    response
 }
 
 #[cfg(test)]

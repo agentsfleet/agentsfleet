@@ -30,11 +30,7 @@ impl Egressed<'_, '_> {
                 return Err(restricted());
             }
             if matches!(
-                guard.web_text(query).map_err(|e| refused(
-                    WEB_SEARCH.name(),
-                    self.run.run_id,
-                    &e
-                ))?,
+                web_text(&mut guard, WEB_SEARCH.name(), self.run.run_id, query)?,
                 Cow::Owned(_)
             ) {
                 return Err(Refused::new(
@@ -95,14 +91,7 @@ impl Egressed<'_, '_> {
                 refused(tool, run.run_id, &failure)
             }
         })?;
-        if !local
-            && matches!(
-                guard
-                    .web_text(url)
-                    .map_err(|e| refused(tool, run.run_id, &e))?,
-                Cow::Owned(_)
-            )
-        {
+        if !local && matches!(web_text(&mut guard, tool, run.run_id, url)?, Cow::Owned(_)) {
             return Err(Refused::new(
                 ToolErrorCode::InvalidArguments.into(),
                 PRIVATE_INPUT,
@@ -116,13 +105,10 @@ impl Egressed<'_, '_> {
                     return Ok((
                         Response {
                             status: 200,
-                            body: run
-                                .egress
-                                .lock()
-                                .await
-                                .web_text(&page.content)
-                                .map_err(|e| refused(tool, run.run_id, &e))?
-                                .into_owned(),
+                            body: {
+                                let mut guard = run.egress.lock().await;
+                                web_text(&mut guard, tool, run.run_id, &page.content)?.into_owned()
+                            },
                             content_type: Some("text/markdown".to_owned()),
                             ..Response::default()
                         },
@@ -166,9 +152,7 @@ impl Egressed<'_, '_> {
         let origin = match origin {
             Some(origin)
                 if matches!(
-                    guard
-                        .web_text(&origin)
-                        .map_err(|e| refused(tool, self.run.run_id, &e))?,
+                    web_text(&mut guard, tool, self.run.run_id, &origin)?,
                     Cow::Borrowed(_)
                 ) =>
             {
@@ -227,6 +211,15 @@ fn clean_result(
             .map(clean)
             .collect::<af_egress::Result<_>>()?,
     }))
+}
+
+fn web_text<'t>(
+    guard: &mut af_egress::Egress<'_>,
+    tool: &str,
+    run_id: &str,
+    text: &'t str,
+) -> Result<Cow<'t, str>, Refused> {
+    guard.web_text(text).map_err(|e| refused(tool, run_id, &e))
 }
 
 fn restricted() -> Refused {

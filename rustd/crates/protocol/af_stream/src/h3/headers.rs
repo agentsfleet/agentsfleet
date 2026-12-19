@@ -265,12 +265,12 @@ mod tests {
             .err()
             .is_some()
         );
-        let (http_parts, ()) = http::Request::builder()
-            .uri("http://example.com/")
-            .body(())
-            .unwrap_or_else(|never| unreachable!("{never}"))
-            .into_parts();
-        assert!(Encoded::try_from(http_parts).err().is_some());
+        assert!(
+            http::Request::builder()
+                .uri("http://example.com/")
+                .body(())
+                .is_ok_and(|req| Encoded::try_from(req.into_parts().0).is_err())
+        );
     }
 
     #[test]

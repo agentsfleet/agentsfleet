@@ -62,33 +62,31 @@ impl Vault {
             return Ok(None);
         };
         let Some(kind) = Kind::parse(&row.meta_kind) else {
-            let error_code = af_core::error_code::VAULT_DATA_INVALID.as_str();
-            let secret_name = name.as_str();
-            let stored = row.meta_kind.as_str();
-            tracing::warn!(
-                error_code,
-                name = secret_name,
-                stored,
-                event = "secret_unplaceable_refused"
+            let (error_code, name, stored, event) = (
+                af_core::error_code::VAULT_DATA_INVALID.as_str(),
+                name.as_str(),
+                row.meta_kind.as_str(),
+                "secret_unplaceable_refused",
             );
+            tracing::warn!(error_code, name, stored, event);
             return Ok(None);
         };
 
         let envelope = row.envelope.into_envelope()?;
         let opened = envelope.open(&self.kek, &Aad::new(workspace.as_str(), name.as_str()))?;
 
-        let (workspace_id, secret_name, kind_str) =
-            (workspace.as_str(), name.as_str(), kind.as_str());
-        tracing::debug!(
-            workspace = workspace_id,
-            name = secret_name,
-            kind = kind_str,
-            event = "secret_opened"
-        );
-        Ok(Some(OpenedSecret {
+        let opened = OpenedSecret {
             kind,
             bytes: opened,
-        }))
+        };
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            opened.kind.as_str(),
+            "secret_opened",
+        );
+        tracing::debug!(workspace, name, kind, event);
+        Ok(Some(opened))
     }
 
     /// The plaintext of one secret this workspace holds.
@@ -233,15 +231,13 @@ impl Vault {
         let mut out = BTreeMap::new();
         for row in rows {
             let Some(kind) = Kind::parse(&row.meta_kind) else {
-                let error_code = af_core::error_code::VAULT_DATA_INVALID.as_str();
-                let secret_name = row.key_name.as_str();
-                let stored = row.meta_kind.as_str();
-                tracing::warn!(
-                    error_code,
-                    name = secret_name,
-                    stored,
-                    event = "secret_unplaceable_refused"
+                let (error_code, name, stored, event) = (
+                    af_core::error_code::VAULT_DATA_INVALID.as_str(),
+                    row.key_name.as_str(),
+                    row.meta_kind.as_str(),
+                    "secret_unplaceable_refused",
                 );
+                tracing::warn!(error_code, name, stored, event);
                 continue;
             };
             let envelope = row.envelope.into_envelope()?;

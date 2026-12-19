@@ -131,14 +131,13 @@ impl Vault {
             afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
                 .await
                 .map_err(query(CONTEXT_CREATE))?;
-        let (workspace_id, secret_name, kind_str) =
-            (workspace.as_str(), name.as_str(), projection.kind.as_str());
-        tracing::debug!(
-            workspace = workspace_id,
-            name = secret_name,
-            kind = kind_str,
-            event = "secret_created"
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            projection.kind.as_str(),
+            "secret_created",
         );
+        tracing::debug!(workspace, name, kind, event);
         Ok(fleets)
     }
 
@@ -191,14 +190,13 @@ impl Vault {
         self.commit_activity(transaction, fleets)
             .await
             .map_err(query(CONTEXT_REPLACE))?;
-        let (workspace_id, secret_name, kind_str) =
-            (workspace.as_str(), name.as_str(), projection.kind.as_str());
-        tracing::debug!(
-            workspace = workspace_id,
-            name = secret_name,
-            kind = kind_str,
-            event = "secret_replaced"
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            projection.kind.as_str(),
+            "secret_replaced",
         );
+        tracing::debug!(workspace, name, kind, event);
         Ok(Ok(()))
     }
 
@@ -268,14 +266,13 @@ impl Vault {
             afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
                 .await
                 .map_err(query(CONTEXT_REPLACE))?;
-        let (workspace_id, secret_name, kind_str) =
-            (workspace.as_str(), name.as_str(), projection.kind.as_str());
-        tracing::debug!(
-            workspace = workspace_id,
-            name = secret_name,
-            kind = kind_str,
-            event = "secret_replaced"
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            projection.kind.as_str(),
+            "secret_replaced",
         );
+        tracing::debug!(workspace, name, kind, event);
         Ok(fleets)
     }
 

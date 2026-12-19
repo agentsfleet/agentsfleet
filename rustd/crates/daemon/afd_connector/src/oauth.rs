@@ -100,7 +100,6 @@ pub const fn exchange_form<'f>(
 mod tests {
     #![expect(
         clippy::expect_used,
-        clippy::panic,
         reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
     )]
 
@@ -112,13 +111,17 @@ mod tests {
     const REDIRECT: &str = "https://app.example.test/api/connectors/slack/callback";
 
     /// The flow one provider runs, for a case that needs a real one.
-    fn flow(provider: Provider) -> crate::registry::Oauth2Flow {
+    fn flow(provider: Provider) -> Option<crate::registry::Oauth2Flow> {
         match provider.archetype() {
-            Archetype::Oauth2(flow) => flow,
-            Archetype::AppInstall(_) | Archetype::Subscription(_) => {
-                panic!("`{provider}` is not an OAuth connector")
-            }
+            Archetype::Oauth2(flow) => Some(flow),
+            Archetype::AppInstall(_) | Archetype::Subscription(_) => None,
         }
+    }
+
+    #[test]
+    fn non_oauth_connectors_have_no_oauth_flow() {
+        assert!(flow(Provider::GitHub).is_none());
+        assert!(flow(Provider::Pushover).is_none());
     }
 
     /// Every shared parameter lands, and the redirect URI is escaped.
@@ -128,8 +131,13 @@ mod tests {
     /// this deployment never published.
     #[test]
     fn the_authorize_url_carries_the_five_shared_parameters_escaped() {
-        let url = authorize_url(flow(Provider::Slack), "CID123", REDIRECT, "st.mac")
-            .expect("a shipped connector's endpoint is a URL");
+        let url = authorize_url(
+            flow(Provider::Slack).expect("slack is OAuth"),
+            "CID123",
+            REDIRECT,
+            "st.mac",
+        )
+        .expect("a shipped connector's endpoint is a URL");
 
         assert!(url.starts_with("https://slack.com/oauth/v2/authorize?"));
         assert!(url.contains("response_type=code"));
@@ -148,8 +156,13 @@ mod tests {
     /// nobody can connect.
     #[test]
     fn a_providers_own_parameters_are_appended_and_escaped() {
-        let url = authorize_url(flow(Provider::Jira), "CID", REDIRECT, "st")
-            .expect("a shipped connector's endpoint is a URL");
+        let url = authorize_url(
+            flow(Provider::Jira).expect("jira is OAuth"),
+            "CID",
+            REDIRECT,
+            "st",
+        )
+        .expect("a shipped connector's endpoint is a URL");
 
         assert!(url.contains("audience=api.atlassian.com"));
         assert!(url.contains("prompt=consent"));
@@ -165,8 +178,13 @@ mod tests {
     /// the least and the encoder is what keeps that true.
     #[test]
     fn a_state_with_reserved_characters_does_not_escape_its_parameter() {
-        let url = authorize_url(flow(Provider::Slack), "CID", REDIRECT, "a&b=c")
-            .expect("a shipped connector's endpoint is a URL");
+        let url = authorize_url(
+            flow(Provider::Slack).expect("slack is OAuth"),
+            "CID",
+            REDIRECT,
+            "a&b=c",
+        )
+        .expect("a shipped connector's endpoint is a URL");
 
         assert!(url.contains("state=a%26b%3Dc"));
         assert!(!url.contains("state=a&b=c"));

@@ -109,9 +109,7 @@ impl Pushover {
             title: notification.title,
             priority: priority_value(notification.priority),
         };
-        let Ok(encoded) = serde_json::to_string(&payload) else {
-            return Err(NotifyFailure::DeadlineExceeded);
-        };
+        let encoded = encode_json(&payload)?;
         let Ok(response) = self
             .client
             .post(self.messages_url.clone())
@@ -151,9 +149,7 @@ impl Pushover {
             token: token.expose(),
             user: user_key.expose(),
         };
-        let Ok(encoded) = serde_json::to_string(&payload) else {
-            return Err(NotifyFailure::DeadlineExceeded);
-        };
+        let encoded = encode_json(&payload)?;
         let Ok(response) = self
             .client
             .post(self.validate_url.clone())
@@ -201,6 +197,10 @@ impl Vendor for Pushover {
     }
 }
 
+fn encode_json<T: Serialize>(payload: &T) -> std::result::Result<String, NotifyFailure> {
+    serde_json::to_string(payload).map_err(|_err| NotifyFailure::DeadlineExceeded)
+}
+
 async fn read_bounded(response: reqwest::Response) -> std::result::Result<Vec<u8>, NotifyFailure> {
     let mut bytes = Vec::new();
     let mut stream = response.bytes_stream();
@@ -208,9 +208,7 @@ async fn read_bounded(response: reqwest::Response) -> std::result::Result<Vec<u8
         match stream.try_next().await {
             Ok(Some(chunk)) => {
                 let room = MAX_REPLY_BYTES.saturating_sub(bytes.len());
-                if let Some(slice) = chunk.get(..chunk.len().min(room)) {
-                    bytes.extend_from_slice(slice);
-                }
+                bytes.extend(chunk.iter().copied().take(room));
                 if bytes.len() >= MAX_REPLY_BYTES {
                     break;
                 }

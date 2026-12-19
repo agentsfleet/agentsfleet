@@ -314,33 +314,37 @@ mod tests {
     #[tokio::test]
     async fn a_ceiling_refused_at_install_is_still_a_census_refusal() -> Result<(), &'static str> {
         let config = af_otlp::OtlpConfig::new("http://127.0.0.1:1", af_otlp::OTEL_ENDPOINT_KNOB)
-            .map_err(|_refused| "an absolute URL")?;
-        let zero = Registry::read(ZERO_CEILING).map_err(|_refused| "a zero ceiling reads")?;
+            .map_err(|_refused| "url")?;
+        let zero = Registry::read(ZERO_CEILING).map_err(|_refused| "zero")?;
         let refused =
             af_otlp::Builder::new(&config, af_otlp::Service::new("a-test", "0.0.0"), zero)
                 .install()
                 .err()
-                .ok_or("the SDK refuses a zero ceiling")?;
-
+                .ok_or("zero ceiling")?;
         assert!(matches!(
             BootFailure::from(refused),
             BootFailure::Contract(_)
         ));
 
-        let knob = af_otlp::Error::from(af_otlp::Refused {
+        let exporter = BootFailure::from(af_otlp::Error::from(af_otlp::Refused {
             knob: af_otlp::OTEL_ENDPOINT_KNOB,
             why: "a sentence",
-        });
-        let exporter = BootFailure::from(knob);
+        }));
         assert!(matches!(exporter, BootFailure::Exporter(_)));
-        assert!(
-            std::error::Error::source(&exporter).is_some(),
-            "the transport's reason is the cause a boot log walks to"
+        assert!(std::error::Error::source(&exporter).is_some());
+        let db = afd_db::test_util::unreachable_db();
+        let err = afd_admin::PlatformKeys::new(db)
+            .list()
+            .await
+            .err()
+            .ok_or("db")?;
+        assert_eq!(
+            BootFailure::SystemWorkspaceDefaults(err).phase(),
+            "system_workspace"
         );
         Ok(())
     }
 
-    /// A census of one counter whose ceiling the SDK refuses.
     const ZERO_CEILING: &str = "name\tkind\tnumber\tunit\ttemporality\tlabels\tbounds\tpolicy\tlive_read\tcategory\twatch_for\n\
                                 a.family\tcounter\tu64\t1\tcumulative\t-\t-\tfixed:0\tno\ttraffic\tnothing\n";
 }

@@ -130,6 +130,48 @@ async fn grant_handle_rejects_malformed_and_mismatched_brokered_shapes() {
             .expect("ok")
             .is_none()
     );
+    // A non-connection vault row under a connector key name is ignored by both
+    // `landed_handle_with_install` and `bot_identity`.
+    let slack_body = afd_vault::SecretBody::parse(
+        &serde_json::value::RawValue::from_string(r#"{"token":"tok"}"#.to_owned()).expect("raw"),
+        afd_vault::Kind::CustomSecret,
+    )
+    .expect("body");
+    round
+        .vault
+        .create(
+            &round.workspace,
+            &SecretName::parse("slack").expect("name"),
+            &slack_body,
+            NOW,
+        )
+        .await
+        .expect("seed non-connection slack row");
+    let mut conn = round.database.acquire().await.expect("conn");
+    afd_db::test_util::InstallSeed::new(
+        "slack",
+        &format!("T-NONCONN-{}", round.workspace),
+        &round.workspace,
+    )
+    .metadata_json(r#"{"bot_user_id":"U1"}"#)
+    .insert(&mut *conn)
+    .await
+    .expect("install seeds");
+    drop(conn);
+    assert!(
+        grants
+            .bot_identity(&round.workspace, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    assert!(
+        grants
+            .grant_handle(&round.workspace, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
     round.cleanup().await;
 }
 

@@ -15,6 +15,13 @@ pub fn still_referenced_sample() -> Error {
     still_referenced()
 }
 
+/// A write refused because another `custom_secret` already holds the host.
+#[cfg(feature = "test-util")]
+#[must_use]
+pub fn host_taken_sample() -> Error {
+    Error::from(ErrorKind::HostTaken)
+}
+
 /// The result every fallible function in this crate returns.
 pub type Result<T, E = Error> = core::result::Result<T, E>;
 

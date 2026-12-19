@@ -19,7 +19,7 @@ use std::time::Duration;
 use af_core::clock::{self, Clock};
 use af_secrets::{FIELD_TOKEN, Scrub, Secret};
 
-use crate::error::{Error, Result, raise};
+use crate::error::{Result, raise};
 use crate::mint::{Mint, Minted};
 use crate::sign_in::HostSignIn;
 
@@ -82,16 +82,8 @@ impl<'run> Vault<'run> {
     ) -> Result<Vec<(String, Secret)>> {
         match chosen {
             HostSignIn::Mintable { name, integration } => {
-                self.hold(name, integration).await?;
-                let token = self
-                    .minted
-                    .get(*name)
-                    .map(Minted::expose)
-                    .ok_or_else(|| Error::secret_not_found(name, FIELD_TOKEN))?;
-                Ok(vec![(
-                    "authorization".to_owned(),
-                    Secret::new(format!("Bearer {token}")),
-                )])
+                let bearer = self.hold_bearer(name, integration).await?;
+                Ok(vec![("authorization".to_owned(), bearer)])
             }
             HostSignIn::Static { sign_in, .. } => {
                 let pairs = sign_in.headers();
@@ -110,15 +102,15 @@ impl<'run> Vault<'run> {
             .map_or(Cow::Borrowed(text), |masker| masker.text(text))
     }
 
-    /// Makes sure a fresh token for `name` is held, minting one if not.
-    async fn hold(&mut self, name: &str, integration: &str) -> Result<()> {
+    /// Makes sure a fresh token for `name` is held, minting one if not, and returns its Bearer header value.
+    async fn hold_bearer(&mut self, name: &str, integration: &str) -> Result<Secret> {
         let needed_until = clock::after(self.clock.now(), REFRESH_MARGIN);
-        if self
+        if let Some(held) = self
             .minted
             .get(name)
-            .is_some_and(|held| needed_until < held.expires_at())
+            .filter(|held| needed_until < held.expires_at())
         {
-            return Ok(());
+            return Ok(Secret::new(format!("Bearer {}", held.expose())));
         }
         let minted = self.mint.mint(integration).await?;
         // The masker is built before the token is held: a token nothing can
@@ -133,6 +125,7 @@ impl<'run> Vault<'run> {
                 .map(|(held, token)| (format!("{held}.{FIELD_TOKEN}"), token)),
         )
         .map_err(raise::unmaskable)?;
+        let bearer = Secret::new(format!("Bearer {}", minted.expose()));
         let expires_at = minted.expires_at();
         let run_id = self.run_id;
         let event = EVENT_CREDENTIAL_MINTED;
@@ -145,7 +138,7 @@ impl<'run> Vault<'run> {
             .0
             .write()
             .unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(masker));
-        Ok(())
+        Ok(bearer)
     }
 }
 

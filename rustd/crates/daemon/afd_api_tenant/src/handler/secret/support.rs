@@ -146,12 +146,16 @@ pub(super) fn check_stored_kind_writable(
     is_system: bool,
     name: &SecretName,
 ) -> Result<(), Refusal> {
-    if !kind.is_route_writable() {
-        return match kind {
-            Kind::Connection => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_CONNECTION)),
-            Kind::EncryptionKey => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY)),
-            _ => Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_INVALID)),
-        };
+    match kind {
+        Kind::Connection => return Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_CONNECTION)),
+        Kind::EncryptionKey => {
+            return Err(Refusal::coded(INVALID_REQUEST, DETAIL_KIND_ENCRYPTION_KEY));
+        }
+        Kind::CustomSecret
+        | Kind::ProviderKey
+        | Kind::CustomEndpoint
+        | Kind::PlatformKey
+        | Kind::WebhookSecret => {}
     }
     if !is_system {
         if kind == Kind::PlatformKey {
@@ -294,14 +298,8 @@ fn log_system_refusal(
     reason: &'static str,
     code: ErrorCode,
 ) {
-    let error_code = code.as_str();
-    tracing::warn!(
-        event = "system_workspace_write_refused",
-        error_code,
-        route,
-        secret_name,
-        reason
-    );
+    let (event, error_code) = (&"system_workspace_write_refused", code.as_str());
+    tracing::warn!(event, error_code, route, secret_name, reason);
 }
 
 #[cfg(test)]

@@ -171,11 +171,17 @@ mod tests {
 
     const REDIRECT: &str = "https://app.example.test/api/connectors/pushover/callback";
 
+    fn subscription_flow(provider: Provider) -> Option<crate::registry::SubscriptionFlow> {
+        match provider.archetype() {
+            Archetype::Subscription(flow) => Some(flow),
+            Archetype::Oauth2(_) | Archetype::AppInstall(_) => None,
+        }
+    }
+
     #[test]
     fn subscribe_url_carries_code_and_encoded_success_and_failure_callbacks() {
-        let Archetype::Subscription(flow) = Provider::Pushover.archetype() else {
-            unreachable!("pushover uses the subscription archetype");
-        };
+        assert!(subscription_flow(Provider::Slack).is_none());
+        let flow = subscription_flow(Provider::Pushover).expect("pushover is a subscription");
         let built = subscribe_url(flow, "sub-code-42", REDIRECT, "signed.state")
             .expect("valid inputs build subscribe URL");
         let parsed = Url::parse(&built).expect("valid URL");
@@ -208,9 +214,7 @@ mod tests {
 
     #[test]
     fn rejects_empty_or_path_breaking_subscription_codes() {
-        let Archetype::Subscription(flow) = Provider::Pushover.archetype() else {
-            unreachable!("pushover uses the subscription archetype");
-        };
+        let flow = subscription_flow(Provider::Pushover).expect("pushover is a subscription");
         for bad in ["", " ", "a/b", "a?x=1", "a#frag", "a\\b", "user@host"] {
             assert!(!is_valid_code(bad), "code `{bad}` must be rejected");
             assert_eq!(subscribe_url(flow, bad, REDIRECT, "st"), None);
@@ -270,8 +274,13 @@ mod tests {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let app = axum::Router::new().fallback(async || (axum::http::StatusCode::OK, "not-json"));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
-            let _served = axum::serve(listener, app).await;
+            let _served = axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _stopped = stop_rx.await;
+                })
+                .await;
         });
         let non_json = super::validate_user_key(
             &client,
@@ -281,7 +290,8 @@ mod tests {
             &user,
         )
         .await;
-        server.abort();
+        let _sent = stop_tx.send(());
+        let _joined = server.await;
         assert!(non_json.err().is_some());
         Ok(())
     }

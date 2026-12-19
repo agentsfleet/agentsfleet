@@ -150,13 +150,12 @@ impl Classified {
         raw_shape: Option<&str>,
     ) -> Self {
         let Some(kind) = stored.and_then(Kind::parse) else {
-            let spelling = stored.unwrap_or_default();
-            tracing::debug!(
-                column = COLUMN_KIND,
-                stored = spelling,
-                name,
-                event = "secret_kind_unplaceable"
+            let (column, stored, event) = (
+                COLUMN_KIND,
+                stored.unwrap_or_default(),
+                "secret_kind_unplaceable",
             );
+            tracing::debug!(column, stored, name, event);
             return Self::Unplaceable;
         };
         match (kind, provider) {
@@ -171,12 +170,8 @@ impl Classified {
                 let shape = raw_shape.and_then(|value| {
                     let parsed = Shape::parse(value);
                     if parsed.is_none() {
-                        tracing::debug!(
-                            column = COLUMN_SHAPE,
-                            stored = value,
-                            name,
-                            event = "secret_shape_omitted"
-                        );
+                        let (column, stored, event) = (COLUMN_SHAPE, value, "secret_shape_omitted");
+                        tracing::debug!(column, stored, name, event);
                     }
                     parsed
                 });
@@ -190,13 +185,9 @@ impl Classified {
             (Kind::Connection, _) => Self::Connection,
             (Kind::EncryptionKey, _) => Self::EncryptionKey,
             (Kind::ProviderKey | Kind::CustomEndpoint, None) => {
-                let stored_kind = kind.as_str();
-                tracing::debug!(
-                    column = COLUMN_KIND,
-                    stored = stored_kind,
-                    name,
-                    event = "secret_provider_missing"
-                );
+                let (column, stored, event) =
+                    (COLUMN_KIND, kind.as_str(), "secret_provider_missing");
+                tracing::debug!(column, stored, name, event);
                 Self::Unplaceable
             }
         }

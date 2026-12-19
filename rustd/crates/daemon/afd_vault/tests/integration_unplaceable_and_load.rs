@@ -19,6 +19,7 @@ use crate::support::{Lane, MINTED_AT, body, named};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn unplaceable_rows_fail_closed_on_open_rewrite_and_replace_with_debug_traces() {
+    af_core::test_util::trace::install_subscriber();
     let _capture = Capture::install();
     let lane = Lane::create().await;
 
@@ -105,6 +106,12 @@ async fn assert_unplaceable_reads_skipped(lane: &Lane) {
     assert!(!batch.contains_key("unplaceable"));
 
     let mut conn = lane.pool.acquire().await.expect("pooled conn");
+    let empty_on = lane
+        .vault
+        .load_many_on_with_kind(&mut conn, &lane.workspace, &[])
+        .await
+        .expect("empty load_many_on_with_kind");
+    assert!(empty_on.is_empty());
     let shared = lane
         .vault
         .open_shared_on(

@@ -95,17 +95,15 @@ impl Ingress {
             return Ok(None);
         };
         if opened.kind != expected_kind {
-            let error_code = error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str();
-            let expected = expected_kind.as_str();
-            let actual = opened.kind.as_str();
-            tracing::warn!(
-                event = EVENT_SECRET_UNUSABLE,
-                error_code,
-                bag = key,
-                expected,
-                actual,
-                "secret kind does not match webhook verifier expectation"
+            let (event, error_code, bag, expected, actual, message) = (
+                &EVENT_SECRET_UNUSABLE,
+                error_code::WEBHOOK_CREDENTIAL_NOT_CONFIGURED.as_str(),
+                key,
+                expected_kind.as_str(),
+                opened.kind.as_str(),
+                format_args!("secret kind does not match webhook verifier expectation"),
             );
+            tracing::warn!(message, event, error_code, bag, expected, actual);
             return Ok(None);
         }
         let read = parse_bag::<WebhookSecret>(&opened.bytes);

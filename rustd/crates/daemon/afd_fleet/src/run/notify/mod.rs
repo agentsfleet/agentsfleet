@@ -41,17 +41,24 @@ pub(super) struct NotifyRuntime {
 
 impl NotifyRuntime {
     async fn vendor(&self) -> Result<&Arc<dyn Vendor>> {
+        self.vendor_with(Pushover::new).await
+    }
+
+    async fn vendor_with<F, E>(&self, init: F) -> Result<&Arc<dyn Vendor>>
+    where
+        F: FnOnce() -> std::result::Result<Pushover, E>,
+        E: std::fmt::Display,
+    {
         self.vendor
             .get_or_try_init(async || {
-                let pushover = Pushover::new().map_err(|err| {
-                    let error_code = af_core::error_code::NOTIFY_UNCONFIGURED.as_str();
-                    let reason = err.to_string();
-                    tracing::error!(
-                        event = EVENT_CLIENT_INIT_FAILED,
-                        error_code,
-                        reason,
-                        "could not construct Pushover HTTP client"
+                let pushover = init().map_err(|err| {
+                    let (event, error_code, reason, message) = (
+                        EVENT_CLIENT_INIT_FAILED,
+                        af_core::error_code::NOTIFY_UNCONFIGURED.as_str(),
+                        err.to_string(),
+                        format_args!("could not construct Pushover HTTP client"),
                     );
+                    tracing::error!(message, event, error_code, reason);
                     crate::Error::from(Failure::Unconfigured)
                 })?;
                 Ok(Arc::new(pushover) as Arc<dyn Vendor>)
@@ -331,14 +338,8 @@ fn scrub_credentials(text: &str, token: &SecretString, user_key: &SecretString) 
 }
 
 fn log_refused(run_id: &str, reason: &'static str, code: ErrorCode, vendor_status: Option<u16>) {
-    let error_code = code.as_str();
-    tracing::warn!(
-        event = EVENT_REFUSED,
-        error_code,
-        run_id,
-        reason,
-        vendor_status
-    );
+    let (event, error_code) = (&EVENT_REFUSED, code.as_str());
+    tracing::warn!(event, error_code, run_id, reason, vendor_status);
 }
 
 #[cfg(test)]

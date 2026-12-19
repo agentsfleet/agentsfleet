@@ -19,14 +19,13 @@ pub(super) fn parse_batch(
     }
     let total_items = items.len();
     if total_items > MAX_ZOHO_BATCH_ITEMS {
-        let dropped_items = total_items.saturating_sub(MAX_ZOHO_BATCH_ITEMS);
-        tracing::warn!(
-            provider = provider_id,
-            total_items,
-            processed_items = MAX_ZOHO_BATCH_ITEMS,
-            dropped_items,
-            event = "webhook_batch_truncated"
+        let (provider, processed_items, dropped_items, event) = (
+            provider_id,
+            MAX_ZOHO_BATCH_ITEMS,
+            total_items.saturating_sub(MAX_ZOHO_BATCH_ITEMS),
+            &"webhook_batch_truncated",
         );
+        tracing::warn!(provider, total_items, processed_items, dropped_items, event);
     }
     let base_id = afd_ingress::replay_id(raw);
     let single = total_items == 1;

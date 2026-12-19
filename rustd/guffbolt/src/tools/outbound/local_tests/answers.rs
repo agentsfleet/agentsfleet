@@ -288,6 +288,16 @@ async fn overlapping_secrets_and_location_headers_are_masked_longest_first() {
             .await,
         "prefix [masked] suffix"
     );
+    let basic_outbound = outbound.with_sign_in(
+        "public.test",
+        vec![("Authorization".to_owned(), "Basic dXNlcjpwYXNz".to_owned())],
+    );
+    assert_eq!(
+        basic_outbound
+            .mask("raw dXNlcjpwYXNz and Basic dXNlcjpwYXNz".to_owned())
+            .await,
+        "raw [masked] and [masked]"
+    );
 }
 
 #[tokio::test]

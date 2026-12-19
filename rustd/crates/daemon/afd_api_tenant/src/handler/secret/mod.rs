@@ -141,31 +141,45 @@ async fn write_created<D: TenantPlane>(
     secret: &SecretBody,
     replaces: Option<&SecretName>,
 ) -> Result<(), Refusal> {
+    write_created_with(
+        services.secrets(),
+        services.now(),
+        workspace,
+        name,
+        secret,
+        replaces,
+    )
+    .await
+}
+
+pub(super) async fn write_created_with<S: crate::services::WorkspaceSecrets>(
+    secrets: &S,
+    now: jiff::Timestamp,
+    workspace: &af_core::id::Uuid7,
+    name: &SecretName,
+    secret: &SecretBody,
+    replaces: Option<&SecretName>,
+) -> Result<(), Refusal> {
     if let (Some(old_name), Some(host)) = (replaces, secret.host()) {
-        match services
-            .secrets()
-            .store_replacing(workspace, name, secret, old_name, host, services.now())
+        match secrets
+            .store_replacing(workspace, name, secret, old_name, host, now)
             .await
         {
             Ok(ReplaceHost::Replaced) => Ok(()),
             Ok(ReplaceHost::NotHeld) => {
-                Err(host_conflict_refusal(services, workspace, host, EVENT_STORE).await)
+                Err(host_conflict_refusal(secrets, workspace, host, EVENT_STORE).await)
             }
             Err(fault) if fault.is_host_taken() => {
-                Err(host_conflict_refusal(services, workspace, host, EVENT_STORE).await)
+                Err(host_conflict_refusal(secrets, workspace, host, EVENT_STORE).await)
             }
             Err(fault) => Err(Refusal::at(EVENT_STORE)(fault)),
         }
     } else {
-        match services
-            .secrets()
-            .store(workspace, name, secret, services.now())
-            .await
-        {
+        match secrets.store(workspace, name, secret, now).await {
             Ok(()) => Ok(()),
             Err(fault) if fault.is_host_taken() => {
                 let host = secret.host().unwrap_or_default();
-                Err(host_conflict_refusal(services, workspace, host, EVENT_STORE).await)
+                Err(host_conflict_refusal(secrets, workspace, host, EVENT_STORE).await)
             }
             Err(fault) => Err(Refusal::at(EVENT_STORE)(fault)),
         }
@@ -217,12 +231,12 @@ pub(crate) async fn list<D: TenantPlane>(
             Ok(access) => Some(access),
             Err(fault) => {
                 let error_code = fault.code();
-                let error_code = error_code.as_str();
-                tracing::warn!(
-                    error_code,
-                    event = EVENT_ACCESS,
-                    "fleet secret access read failed"
+                let (error_code, event, message) = (
+                    error_code.as_str(),
+                    &EVENT_ACCESS,
+                    format_args!("fleet secret access read failed"),
                 );
+                tracing::warn!(message, error_code, event);
                 None
             }
         }
@@ -302,10 +316,13 @@ pub(crate) async fn replace<D: TenantPlane>(
         Ok(Err(refused)) => Err(refused),
         Err(fault) if fault.is_host_taken() => {
             let host = peeked_host.as_deref().unwrap_or_default();
-            Err(
-                put_host_conflict_refusal(services.as_ref(), &owned.workspace, host, EVENT_REPLACE)
-                    .await,
+            Err(put_host_conflict_refusal(
+                services.secrets(),
+                &owned.workspace,
+                host,
+                EVENT_REPLACE,
             )
+            .await)
         }
         Err(fault) => Err(Refusal::at(EVENT_REPLACE)(fault)),
     }

@@ -213,6 +213,22 @@ async fn integration_mcp_anon_probe_and_jira_forget_cleanup() {
         r#"{"webhook_secret":"whsec"}"#,
     )
     .await;
+    fx.seed_secret(
+        "other-host-secret",
+        Kind::CustomSecret,
+        r#"{"host":"other.example.test","token":"tok"}"#,
+    )
+    .await;
+    let wrong_host = fx
+        .servers
+        .create(
+            &fx.workspace,
+            sample_server("wrong-host", Some("other-host-secret")),
+            NOW,
+        )
+        .await
+        .expect_err("host-bound custom secret must match MCP endpoint host");
+    assert_eq!(wrong_host.code(), error_code::INVALID_REQUEST);
     let _ = grants
         .forget(&fx.workspace, afd_connector::Provider::Jira)
         .await

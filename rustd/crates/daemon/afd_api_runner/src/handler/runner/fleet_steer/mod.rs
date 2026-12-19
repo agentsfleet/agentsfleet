@@ -257,31 +257,22 @@ fn log_refused(standing: &Standing, target: &Uuid7, code: ErrorCode) {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
     let error_code = code.as_str();
     let run_id = standing.run_id.as_str();
-    let sender_fleet_id = standing.fleet_id.as_str();
-    let target_fleet_id = target.as_str();
-    tracing::warn!(
-        error_code,
-        run_id,
-        sender_fleet_id,
-        target_fleet_id,
-        event = EVENT_REFUSED
-    );
+    let (sender_fleet_id, target_fleet_id, event) =
+        (standing.fleet_id.as_str(), target.as_str(), EVENT_REFUSED);
+    tracing::warn!(error_code, run_id, sender_fleet_id, target_fleet_id, event);
 }
 
 /// Logs an admitted or repeated steer; never its words.
 fn log_admitted(standing: &Standing, target: &Uuid7, steered: &FleetSteered) {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let turn_id = steered.turn_id.as_str();
-    let sender_fleet_id = standing.fleet_id.as_str();
-    let target_fleet_id = target.as_str();
-    let replayed = steered.replayed();
-    tracing::info!(
-        turn_id,
-        sender_fleet_id,
-        target_fleet_id,
-        replayed,
-        event = EVENT_ADMITTED
+    let (turn_id, sender_fleet_id, target_fleet_id, replayed, event) = (
+        steered.turn_id.as_str(),
+        standing.fleet_id.as_str(),
+        target.as_str(),
+        steered.replayed(),
+        EVENT_ADMITTED,
     );
+    tracing::info!(turn_id, sender_fleet_id, target_fleet_id, replayed, event);
 }
 
 #[cfg(test)]

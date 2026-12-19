@@ -237,13 +237,12 @@ pub(super) async fn spawn_background(
     supervisor.spawn(crate::BUS_SHUTDOWN, async move |token| {
         token.cancelled().await;
         if let Err(error) = bus.shutdown().await {
-            let error_code = error.code().as_str();
-            let reason = error.reason();
-            tracing::warn!(
-                event = "notification_bus_shutdown_failed",
-                error_code,
-                reason
+            let (event, error_code, reason) = (
+                &"notification_bus_shutdown_failed",
+                error.code().as_str(),
+                error.reason(),
             );
+            tracing::warn!(event, error_code, reason);
         }
     });
     // The connector answer-delivery worker. It claims from

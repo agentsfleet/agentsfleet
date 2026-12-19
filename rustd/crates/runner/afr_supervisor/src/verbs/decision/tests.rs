@@ -9,7 +9,7 @@ use std::time::Duration;
 type TestResult<T = ()> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const ID: &str = "019f0000-0000-7000-8000-000000000001";
 
-fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
+pub(super) fn client(server: &TestHttpsServer) -> TestResult<DecisionClient> {
     let mut endpoint = url::Url::parse(server.endpoint())?;
     endpoint.set_path("/v1/systemone");
     endpoint.set_query(None);
@@ -257,5 +257,73 @@ async fn physical_handles_expired_invalid_and_loopback_preflight_refusals() -> T
         }
     ));
 
+    Ok(())
+}
+
+#[tokio::test]
+async fn execute_call_covers_success_preflight_timeout_and_cancellation() -> TestResult {
+    let ok_body =
+        br#"{"model":"fixture-model","usage":{"input_tokens":10,"output_tokens":5},"answers":{}}"#;
+    let server =
+        TestHttpsServer::with_headers(StatusCode::OK, ok_body.to_vec(), false, HeaderMap::new())
+            .await?;
+    let stop = tokio_util::sync::CancellationToken::new();
+    let future = af_core::clock::after(af_core::clock::now(), Duration::from_secs(5));
+    let ok = execute_call(client(&server)?, request()?, future, &stop).await;
+    assert!(matches!(ok, DecisionReceipt::Provider { .. }));
+
+    let pre_cancelled = tokio_util::sync::CancellationToken::new();
+    pre_cancelled.cancel();
+    let preflight = execute_call(client(&server)?, request()?, future, &pre_cancelled).await;
+    assert!(matches!(
+        preflight,
+        DecisionReceipt::NotSent {
+            cause: DecisionNotSentCause::Preflight
+        }
+    ));
+    server.finish().await?;
+
+    let silent = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let silent_addr = silent.local_addr()?;
+    let stall_profile = garde::Unvalidated::new(evaluate_tests::sample_profile(format!(
+        "https://stall.example.test:{}/v1/systemone",
+        silent_addr.port()
+    )))
+    .validate()?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "unit test pins synthetic hostname to silent loopback listener"
+    )]
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .resolve("stall.example.test", silent_addr)
+        .build()?;
+    let stall_client = || {
+        DecisionClient::with_client(
+            http.clone(),
+            stall_profile.clone(),
+            SecretString::new("fixture-key".to_owned()),
+        )
+    };
+    let soon = af_core::clock::after(af_core::clock::now(), Duration::from_millis(30));
+    assert!(matches!(
+        execute_call(stall_client(), request()?, soon, &stop).await,
+        DecisionReceipt::Unknown {
+            cause: DecisionUnavailableCause::Timeout
+        }
+    ));
+    let mid_stop = tokio_util::sync::CancellationToken::new();
+    let cancel_soon = mid_stop.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        cancel_soon.cancel();
+    });
+    assert!(matches!(
+        execute_call(stall_client(), request()?, future, &mid_stop).await,
+        DecisionReceipt::Unknown {
+            cause: DecisionUnavailableCause::Transport
+        }
+    ));
+    drop(silent);
     Ok(())
 }
