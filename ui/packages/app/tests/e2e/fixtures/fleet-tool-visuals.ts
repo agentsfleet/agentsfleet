@@ -5,12 +5,13 @@ import { captureFleetReceipt } from "./fleet-receipt-screenshot";
 const screenshotTools = new Set(["request_access", "run_command", "file_write", "http_request", "update_plan", "trigger_list", "wait_agent", "propose_change"]);
 const toolCases = {catalog: catalogToolCases, linkwarden: linkwardenToolCases};
 
-async function iconGeometry(icon: Locator) {
+async function iconAppearance(icon: Locator) {
   return icon.evaluate(node => {
     const svg = node.matches("svg") ? node : node.querySelector("svg");
-    const style = getComputedStyle(node);
-    return {paths: Array.from(svg?.querySelectorAll("path") ?? [], path => path.getAttribute("d")),
-      width: style.width, height: style.height};
+    if (!svg) throw new Error("Expected a tool icon");
+    const style = getComputedStyle(svg);
+    return {paths: Array.from(svg.querySelectorAll("path"), path => path.getAttribute("d")),
+      width: style.width, height: style.height, color: style.color};
   });
 }
 
@@ -63,6 +64,7 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     await expect(cell).toHaveAttribute("data-tool", tool.name);
     await expect(control).toContainText(tool.label);
     const sample = scenario === "catalog" ? design.locator(`#tool-case-${tool.name}`) : null;
+    await page.mouse.move(0, 0);
     if (sample) {
       await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
       const group = sample.locator("xpath=ancestor::details[1]");
@@ -73,11 +75,11 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
       await expect(sample.locator(":scope > summary .row-state"), tool.name).toHaveCount(0);
       await compareToolSize(cell, sample, tool.name + " collapsed");
       const glyph = sample.locator(":scope > summary > i:first-child");
-      expect(await iconGeometry(control.locator("[data-tool-bullet]")), tool.name).toEqual(await iconGeometry(glyph));
+      await expect.poll(() => iconAppearance(control.locator("[data-tool-bullet]")), {message: tool.name}).toEqual(await iconAppearance(glyph));
     }
     if (scenario === "linkwarden" && tool.name === "request_access") {
       const glyph = design.locator("#live-request-access > summary > i:first-child");
-      expect(await iconGeometry(control.locator("[data-tool-bullet]"))).toEqual(await iconGeometry(glyph));
+      expect(await iconAppearance(control.locator("[data-tool-bullet]"))).toEqual(await iconAppearance(glyph));
     }
     await expect(control.locator("[data-tool-bullet]")).toBeVisible();
     if (scenario === "catalog") {

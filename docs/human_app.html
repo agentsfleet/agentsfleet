@@ -817,6 +817,7 @@ button.completion-question:hover { text-decoration: underline; }
 .tool-example-row[data-command] .tool-target { font-family: 'Commit Mono', ui-monospace, monospace; }
 .tool-example-row .chat-log { font-weight: 400; }
 .resource-detail:has(details) > p { font-weight: 500; }
+.tool-example-row[data-command][data-state="Recorded"] > summary > i:first-child { color: var(--muted); }
 .tool-example-row[data-command][open] .tool-target { display: none; }
 .tool-example-row[open] > summary > .tool-action { white-space: normal; overflow-wrap: anywhere; }
 .screenshot-preview { display: block; width: 100%; padding: 0; cursor: zoom-in; }
@@ -5235,7 +5236,7 @@ function catalogExampleRow([name, , input, output, result]) {
   const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep'].includes(name);
   return chatToolCall('tool-case-' + name, name, {
     input, output, target: infer ? undefined : target || '', duration: command ? '' : '264ms', result, summary: '',
-    changes: catalogChanges[name], helper: catalogHelpers[name],
+    state: name === 'run_command' ? 'Recorded' : '', changes: catalogChanges[name], helper: catalogHelpers[name],
     resource: name === 'mcp__docs__lookup' ? 'docs · lookup' : '',
   });
 }
