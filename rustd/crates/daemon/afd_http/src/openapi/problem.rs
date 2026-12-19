@@ -51,4 +51,6 @@ pub struct ProblemBody {
     pub local_read_permitted: Option<bool>,
     /// A curated sentence for end users, where the code has one.
     pub user_message: Option<String>,
+    /// On a durable-task publication conflict, the previously recorded effect.
+    pub effect: Option<af_wire::durable_task::DurableTaskEffect>,
 }

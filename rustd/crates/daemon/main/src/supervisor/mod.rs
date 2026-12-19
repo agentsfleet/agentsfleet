@@ -192,25 +192,43 @@ impl Supervisor {
         };
         self.token.cancel();
 
+        // One shared join deadline across all supervised tasks so worst-case
+        // teardown is bounded by `self.join_timeout` rather than `N * join_timeout`,
+        // and any straggler past the deadline is aborted instead of leaked detached.
+        let deadline = tokio::time::Instant::now() + self.join_timeout;
         let mut report = ShutdownReport::default();
         for task in self.tasks {
-            settle(task, self.join_timeout, &mut report).await;
+            settle(task, deadline, self.join_timeout, &mut report).await;
         }
         report
     }
 }
 
-async fn settle(task: Supervised, timeout: Duration, report: &mut ShutdownReport) {
+async fn settle(
+    task: Supervised,
+    deadline: tokio::time::Instant,
+    timeout: Duration,
+    report: &mut ShutdownReport,
+) {
     let Supervised {
         task_id,
         name,
         started,
-        handle,
+        mut handle,
     } = task;
-    match tokio::time::timeout(timeout, handle).await {
+    match tokio::time::timeout_at(deadline, &mut handle).await {
         Ok(Ok(())) => completed(task_id, name, started, report),
         Ok(Err(_panicked)) => panicked(task_id, name, started, report),
-        Err(_elapsed) => timed_out(task_id, name, started, timeout, report),
+        Err(_elapsed) => {
+            handle.abort();
+            if let Err(err) = handle.await
+                && !err.is_cancelled()
+            {
+                panicked(task_id, name, started, report);
+                return;
+            }
+            timed_out(task_id, name, started, timeout, report);
+        }
     }
 }
 

@@ -149,7 +149,8 @@ impl Runners {
         .await;
         // After the capability write, so a malformed verdict cannot cost the
         // beat its reconciliation.
-        let reported = persist_selftest(connection, runner, authority, beat.selftest.as_ref()).await;
+        let reported =
+            persist_selftest(connection, runner, authority, beat.selftest.as_ref()).await;
         let valid = authority.is_some() && cordon::healthy(beat, incoming, verdict);
         let liveness = self
             .bump_liveness(

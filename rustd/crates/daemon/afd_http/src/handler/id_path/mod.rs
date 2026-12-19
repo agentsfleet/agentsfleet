@@ -10,12 +10,18 @@
 
 use std::marker::PhantomData;
 
+use af_core::error_code;
 use af_core::id::Uuid7;
+use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path};
 use axum::response::{IntoResponse, Response};
 use http::request::Parts;
 
-use super::parse_id;
+use super::{Refusal, parse_id};
+use crate::envelope::ProblemResponse;
+use crate::request_id::RequestId;
+
+const DETAIL_PATH_MISSING: &str = "Route identifier parameter is missing";
 
 /// What a route's identifier segment is, told by the refusal a malformed one
 /// earns.
@@ -45,7 +51,30 @@ impl<St: Send + Sync, S: IdSegment> FromRequestParts<St> for IdPath<S> {
     async fn from_request_parts(parts: &mut Parts, state: &St) -> Result<Self, Response> {
         let Path(raw) = Path::<String>::from_request_parts(parts, state)
             .await
-            .map_err(IntoResponse::into_response)?;
+            .map_err(|rejection| {
+                if let PathRejection::FailedToDeserializePathParams(ref inner) = rejection
+                    && matches!(
+                        inner.kind(),
+                        axum::extract::path::ErrorKind::InvalidUtf8InPathParam { .. }
+                    )
+                {
+                    Refusal::malformed(S::DETAIL).into_response()
+                } else {
+                    let id = RequestId::current();
+                    let (error_code, request_id, event) = (
+                        error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                        id.as_str(),
+                        "id_path_missing",
+                    );
+                    tracing::error!(error_code, request_id, event);
+                    ProblemResponse::new(
+                        error_code::INTERNAL_OPERATION_FAILED,
+                        DETAIL_PATH_MISSING,
+                        id,
+                    )
+                    .into_response()
+                }
+            })?;
         parse_id(&raw, S::DETAIL)
             .map(|id| Self(id, PhantomData))
             .map_err(IntoResponse::into_response)

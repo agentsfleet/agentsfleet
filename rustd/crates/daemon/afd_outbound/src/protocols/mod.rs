@@ -383,8 +383,7 @@ mod tests {
             ..auth
         };
         assert_eq!(
-            zoho.build_check_page(&client, &dest, &evil_auth, 0)
-                .err(),
+            zoho.build_check_page(&client, &dest, &evil_auth, 0).err(),
             Some("zoho_api_base_untrusted")
         );
     }

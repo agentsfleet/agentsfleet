@@ -113,9 +113,8 @@ impl FleetSchedules for SchedulePlane {
                 .delete_in_workspace(&target.workspace, &target.fleet, schedule)
                 .await?;
             if removed {
-                let fleet_id = target.fleet.as_str();
                 let schedule_id = schedule.as_str();
-                tracing::info!(fleet_id, schedule_id, event = EVENT_RETIRED);
+                tracing::info!(schedule_id, event = EVENT_RETIRED);
             }
         }
         Ok(fired)
@@ -135,5 +134,16 @@ impl FleetSchedules for SchedulePlane {
 
     async fn cancel_timer(&self, fleet: &Uuid7, timer: &Uuid7) -> CronResult<bool> {
         self.timers().cancel_for_fleet(fleet, timer).await
+    }
+
+    async fn cancel_timer_guarded(
+        &self,
+        fleet: &Uuid7,
+        timer: &Uuid7,
+        guard: &dyn Precondition,
+    ) -> CronResult<Result<bool, Refused>> {
+        self.timers()
+            .cancel_for_fleet_guarded(fleet, timer, guard)
+            .await
     }
 }

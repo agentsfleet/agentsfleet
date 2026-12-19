@@ -94,12 +94,8 @@ pub(crate) async fn create<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
 
-    let (workspace_id, slug, auth_kind) = (
-        owned.workspace.as_str(),
-        saved.slug.as_str(),
-        saved.auth_kind.as_str(),
-    );
-    tracing::info!(event = "mcp_server_added", workspace_id, slug, auth_kind);
+    let (slug, auth_kind) = (saved.slug.as_str(), saved.auth_kind.as_str());
+    tracing::info!(event = "mcp_server_added", slug, auth_kind);
 
     Ok(respond_record(&saved, StatusCode::CREATED))
 }
@@ -189,7 +185,10 @@ pub(crate) async fn update<D: TenantPlane>(
         .get(&owned.workspace, &id)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
-    super::authorize_credential(&principal, auth_kind.unwrap_or(current.auth_kind))?;
+    super::authorize_credential(&principal, current.auth_kind)?;
+    if let Some(next_kind) = auth_kind {
+        super::authorize_credential(&principal, next_kind)?;
+    }
     let saved = servers
         .update(
             &owned.workspace,

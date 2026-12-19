@@ -9,7 +9,6 @@
 
 pub mod auth;
 pub mod body;
-pub mod client;
 pub mod envelope;
 pub mod handler;
 pub mod in_flight;

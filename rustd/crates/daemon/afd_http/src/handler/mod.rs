@@ -79,11 +79,14 @@ fn log_unknown_field(failure: &serde_json::Error) {
     if let Some(field) = af_core::json::unknown_field_of(failure) {
         let event = EVENT_UNKNOWN_FIELD;
         let error_code = af_core::error_code::INVALID_REQUEST.as_str();
+        let request_id = crate::request_id::RequestId::current();
+        let request_id_field = request_id.as_str();
         {
-            let (message,) = (format_args!(
-                "a request named a field this build does not carry; it was refused"
-            ),);
-            tracing::warn!(message, event, error_code, field);
+            let (request_id, message) = (
+                request_id_field,
+                format_args!("a request named a field this build does not carry; it was refused"),
+            );
+            tracing::warn!(message, event, error_code, request_id, field);
         };
     }
 }

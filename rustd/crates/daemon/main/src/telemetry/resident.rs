@@ -5,21 +5,17 @@
 
 /// How many bytes of memory this process is holding, where that is readable.
 ///
-/// Linux only, and absent everywhere else rather than approximated. `statm`
-/// answers in pages and its second field is the resident set; a developer's
-/// macOS box has no such file, and a number invented for it would be a
-/// measurement nobody took reported as one that was.
+/// Linux only, and absent everywhere else rather than approximated. Reads
+/// `VmRSS:` in KiB from `/proc/self/status`, which is page-size independent
+/// across 4 KiB, 16 KiB, and 64 KiB kernels.
 pub(crate) fn resident_bytes() -> Option<u64> {
-    let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
-    let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
-    Some(pages.saturating_mul(PAGE_SIZE))
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let kib: u64 = status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmRSS:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some(kib.saturating_mul(1_024))
 }
-
-/// The page size the reading above is multiplied by.
-///
-/// Stated rather than probed: `sysconf` needs a libc dependency this crate
-/// carries for nothing else, and the deployment this reading is taken on is a
-/// 4 KiB-page Linux. On a host with larger pages the number would under-report
-/// — which is why the constant is named and not inlined, so the assumption is
-/// one line to find and one line to change.
-const PAGE_SIZE: u64 = 4_096;

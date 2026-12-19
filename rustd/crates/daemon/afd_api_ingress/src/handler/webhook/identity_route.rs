@@ -223,6 +223,12 @@ async fn bootstrap_signup<D: IngressPlane>(
             DETAIL_NO_ADDRESS,
         ));
     };
+    if Subject::new(&event.data.id).is_err() {
+        return Err(Refusal::coded(
+            error_code::INVALID_REQUEST,
+            "Identity event is missing a valid user id",
+        ));
+    }
     let display_name = event.data.display_name();
     let opened = services
         .signups()
@@ -275,11 +281,12 @@ async fn write_back<D: IngressPlane>(
     tenant_id: &str,
 ) -> Result<(), Refusal> {
     let Ok(subject) = Subject::new(subject) else {
-        // A blank subject cannot address a write. `bootstrap` already opened
-        // the account under it, so this is the provider sending something the
-        // account model tolerated and the API cannot use; a redelivery would
-        // carry the same subject.
-        tracing::warn!(event = EVENT_WRITEBACK, reason = "blank subject");
+        let error_code = error_code::INVALID_REQUEST.as_str();
+        tracing::warn!(
+            event = EVENT_WRITEBACK,
+            error_code,
+            reason = "blank subject"
+        );
         return Ok(());
     };
     let Err(unwritten) = services
@@ -294,12 +301,11 @@ async fn write_back<D: IngressPlane>(
     // workspace, so a call inside an event field compiles twice.
     let reason = unwritten.to_string();
     let redelivered = unwritten == MetadataUnwritten::Unreachable;
-    // Every kind leaves the account without its tenant claim, but the registry's
-    // code says the provider is unavailable, which is true of an unreachable
-    // provider alone. A refusal the provider answered is not an outage, and the
-    // registry has no narrower code for it, so that line carries its reason and
-    // no code rather than one that sends on-call to the provider's reachability.
-    let error_code = redelivered.then(|| error_code::AUTH_UNAVAILABLE.as_str());
+    let error_code = if redelivered {
+        error_code::AUTH_UNAVAILABLE.as_str()
+    } else {
+        error_code::INTERNAL_OPERATION_FAILED.as_str()
+    };
     {
         let (event, message) = (
             &EVENT_WRITEBACK,
@@ -309,7 +315,7 @@ async fn write_back<D: IngressPlane>(
          writes it"
             ),
         );
-        tracing::warn!(message, event, error_code, tenant_id, reason, redelivered);
+        tracing::warn!(message, event, error_code, reason, redelivered);
     };
     if redelivered {
         return Err(Refusal::coded(

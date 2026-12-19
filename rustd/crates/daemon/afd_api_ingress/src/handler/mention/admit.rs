@@ -97,8 +97,6 @@ pub(super) async fn routed<D: IngressPlane>(
         .map_err(Refusal::at(EVENT_MENTION))?;
 
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let workspace_id = workspace.as_str();
-    let fleet_id = fleet.fleet.as_str();
     let turn_id = admitted.stored.id.as_str();
     let thread_unavailable = read.as_ref().err().map(|reason| reason.as_str());
     {
@@ -109,8 +107,6 @@ pub(super) async fn routed<D: IngressPlane>(
             &EVENT_ROUTED,
         );
         tracing::info!(
-            workspace_id,
-            fleet_id,
             verdict,
             turn_id,
             replayed,

@@ -51,14 +51,17 @@ pub(super) struct EventQuery {
 /// The `?fleet` filter on the run list: an id or a name, bounded.
 #[derive(garde::Validate)]
 struct FleetFilter<'q> {
-    #[garde(inner(length(bytes, min = 1, max = MAX_FLEET_FILTER_LEN)))]
+    #[garde(inner(
+        length(bytes, min = 1, max = MAX_FLEET_FILTER_LEN),
+        custom(af_validate::rules::nul_free)
+    ))]
     fleet: Option<&'q str>,
 }
 
-/// An `?event_type` set split into its tokens, each non-empty.
+/// An `?event_type` set split into its tokens, each non-empty and capped.
 #[derive(garde::Validate)]
 struct EventTypeTokens<'q> {
-    #[garde(length(min = 1), inner(length(bytes, min = 1)))]
+    #[garde(length(min = 1, max = 64), inner(length(bytes, min = 1)))]
     tokens: Vec<&'q str>,
 }
 
@@ -225,12 +228,16 @@ fn split_tokens(raw: &str) -> Vec<&str> {
     raw.split(EVENT_TYPE_SEPARATOR).collect()
 }
 
-/// Each token of a set already inside its bounds, as a runner event type.
+/// Each token of a set already inside its bounds, deduplicated while preserving order.
 fn parse_event_types(set: &garde::Valid<EventTypeTokens<'_>>) -> Result<Vec<RunnerEventType>, Bad> {
-    set.tokens
-        .iter()
-        .map(|token| from_spelling(token).ok_or(Bad::Events))
-        .collect()
+    let mut parsed = Vec::with_capacity(set.tokens.len());
+    for token in &set.tokens {
+        let kind = from_spelling(token).ok_or(Bad::Events)?;
+        if !parsed.contains(&kind) {
+            parsed.push(kind);
+        }
+    }
+    Ok(parsed)
 }
 
 fn optional_instant(raw: Option<&String>) -> Result<Option<Timestamp>, Bad> {

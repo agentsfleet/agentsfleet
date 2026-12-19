@@ -188,7 +188,10 @@ fn io_and_source_samples() -> Vec<(&'static str, Error)> {
         .expect_err("mocked entropy fails when instructed");
     vec![
         ("decision model identifier", decision_model_id(bad_id)),
-        ("row malformed", row_malformed("runner.runners", "id")(bad_row_id)),
+        (
+            "row malformed",
+            row_malformed("runner.runners", "id")(bad_row_id),
+        ),
         (
             "stored json",
             stored_json("runner.runners", "labels")(bad_json),

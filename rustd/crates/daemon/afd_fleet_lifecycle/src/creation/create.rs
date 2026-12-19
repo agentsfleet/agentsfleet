@@ -165,15 +165,7 @@ impl Creations {
         model: Option<&Uuid7>,
         prepared: afd_turns::PreparedTurn<'_>,
     ) -> Result<Attempt> {
-        let inserted = insert(
-            &mut tx,
-            id,
-            create.access.workspace,
-            person,
-            name,
-            model,
-        )
-        .await?;
+        let inserted = insert(&mut tx, id, create.access.workspace, person, name, model).await?;
         if !inserted {
             tx.rollback().await.map_err(query(CONTEXT))?;
             return match create.request.name {

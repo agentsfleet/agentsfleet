@@ -59,9 +59,7 @@ fn normalize_declared_text(raw: &str) -> Option<String> {
         "text/vcard",
     ];
     let base = raw.split(';').next()?.trim().to_ascii_lowercase();
-    SAFE_TEXT_TYPES
-        .contains(&base.as_str())
-        .then_some(base)
+    SAFE_TEXT_TYPES.contains(&base.as_str()).then_some(base)
 }
 
 #[cfg(test)]

@@ -130,6 +130,10 @@ async fn verify_workspace_hmac<D: IngressPlane>(
     scheme: Scheme,
     request: InboundRequest<'_>,
 ) -> Result<ProvenEvent, Refusal> {
+    // Reject unsigned requests before spending any DB or vault round trip.
+    if request.headers.get(scheme.signature_header()).is_none() {
+        return Err(wall(WallRefusal::Signature));
+    }
     let account_id = request
         .account_hint
         .ok_or_else(|| wall(WallRefusal::Signature))?;
@@ -315,10 +319,11 @@ fn validate_time_claims(
     iat: Option<i64>,
     now: Timestamp,
 ) -> Result<(), Refusal> {
+    const JWT_MAX_FUTURE_EXP: Duration = Duration::from_secs(3_600);
     let exp_ts = exp
         .and_then(parse_unix_timestamp)
         .ok_or_else(|| wall(WallRefusal::StaleTimestamp))?;
-    if now >= exp_ts {
+    if now >= exp_ts || exp_ts > after(now, JWT_MAX_FUTURE_EXP) {
         return Err(wall(WallRefusal::StaleTimestamp));
     }
     if nbf.is_some_and(|raw| parse_unix_timestamp(raw).is_none_or(|ts| now < ts)) {

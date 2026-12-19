@@ -75,10 +75,10 @@ struct Wall<D> {
     members: Link,
     /// The workspace gained or lost a fleet: re-read the set.
     fleets: Link,
-    /// A wake asked to re-ask the caller's membership and re-read the set, and the
-    /// wall has not yet. Both are read on any notice: notices are rare, and a set
-    /// read that failed is read again at the next one, never on a frame.
-    owed: bool,
+    /// A member-change notice arrived and membership has not been re-checked yet.
+    members_owed: bool,
+    /// A fleet-change notice arrived and the fleet set has not been re-read yet.
+    fleets_owed: bool,
     /// Whether the opening `hello` has been sent.
     announced: bool,
 }
@@ -106,8 +106,9 @@ pub(super) async fn frames<D: TenantPlane>(
         members,
         fleets,
         // The wall authorized and enumerated before its links opened, so a removal
-        // or a fleet published in between is read here.
-        owed: true,
+        // or a fleet published in between is checked BEFORE the initial `hello`.
+        members_owed: true,
+        fleets_owed: true,
         announced: false,
     };
     until_revoked(wall, step)
@@ -115,19 +116,22 @@ pub(super) async fn frames<D: TenantPlane>(
 
 /// The next frame, and the wall that produced it.
 async fn step<D: TenantPlane>(mut wall: Wall<D>) -> Option<Turn<Wall<D>>> {
-    // The set is announced before any activity, so a client knows which tiles
-    // to open before the first frame arrives for one of them.
-    if !wall.announced {
-        wall.announced = true;
-        return Some(announce(wall).await);
-    }
     loop {
         match settle(&mut wall).await {
             Tick::Revoked => return Some(Turn::Revoked),
             // An outage is not a revocation: the wall ends with no frame.
             Tick::Unverified => return None,
-            Tick::Changed => return Some(announce(wall).await),
+            Tick::Changed => {
+                wall.announced = true;
+                return Some(announce(wall).await);
+            }
             Tick::Steady => {}
+        }
+        // The set is announced before any activity, ONLY after membership has
+        // been verified by `settle()` above so a revoked caller never sees `hello`.
+        if !wall.announced {
+            wall.announced = true;
+            return Some(announce(wall).await);
         }
         // No timer re-reads Postgres: the wall wakes on a frame, on a notice that the
         // account's members or the workspace's fleets changed, or on a gap or lost
@@ -156,7 +160,8 @@ async fn step<D: TenantPlane>(mut wall: Wall<D>) -> Option<Turn<Wall<D>>> {
                 tracing::debug!(event = EVENT_BUS_CLOSED);
                 return None;
             }
-            Woke::Members(Wake::Changed) | Woke::Fleets(Wake::Changed) => wall.owed = true,
+            Woke::Members(Wake::Changed) => wall.members_owed = true,
+            Woke::Fleets(Wake::Changed) => wall.fleets_owed = true,
         }
     }
 }
@@ -199,31 +204,36 @@ async fn hello<D: TenantPlane>(services: &D, workspace: &Uuid7, carried: Vec<Str
 }
 
 /// A `hello` whose counters did not answer: the set goes out without them.
-fn counters_unread(workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
-    let workspace_id = workspace.as_str();
+fn counters_unread(_workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
     let Logged { error_code, reason } = error.logged();
     {
         let event = &EVENT_HELLO_COUNTERS_UNREAD;
-        tracing::warn!(workspace_id, error_code, reason, event);
+        tracing::warn!(error_code, reason, event);
     };
 }
 
-/// Runs the reads the wall owes: the caller's membership, then the attached set aligned
-/// with the workspace's. A set read that fails keeps the set the wall has, logs, and is
-/// read again at the next notice.
+/// Runs only the reads the wall owes: membership on a member notice, and the
+/// attached fleet set on a fleet notice.
 async fn settle<D: TenantPlane>(wall: &mut Wall<D>) -> Tick {
-    if !std::mem::take(&mut wall.owed) {
+    let check_members = std::mem::take(&mut wall.members_owed);
+    let check_fleets = std::mem::take(&mut wall.fleets_owed);
+    if !check_members && !check_fleets {
         return Tick::Steady;
     }
-    match wall.watch.verdict().await {
-        Verdict::Admitted => {}
-        Verdict::Unverified => return Tick::Unverified,
-        Verdict::Revoked => {
-            // Detach before returning, so no frame already queued on an attached
-            // channel can still reach a caller who lost the right to it.
-            wall.fan_in.sync_to(&BTreeSet::new()).await;
-            return Tick::Revoked;
+    if check_members {
+        match wall.watch.verdict().await {
+            Verdict::Admitted => {}
+            Verdict::Unverified => return Tick::Unverified,
+            Verdict::Revoked => {
+                // Detach before returning, so no frame already queued on an attached
+                // channel can still reach a caller who lost the right to it.
+                wall.fan_in.sync_to(&BTreeSet::new()).await;
+                return Tick::Revoked;
+            }
         }
+    }
+    if !check_fleets {
+        return Tick::Steady;
     }
     let membership = wall.watch.question();
     let workspace = membership.workspace().clone();
@@ -243,12 +253,11 @@ async fn settle<D: TenantPlane>(wall: &mut Wall<D>) -> Tick {
 }
 
 /// A set read that did not answer: the wall keeps the set it has.
-fn set_unread(workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
-    let workspace_id = workspace.as_str();
+fn set_unread(_workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
     let Logged { error_code, reason } = error.logged();
     {
         let event = &EVENT_SET_UNREAD;
-        tracing::warn!(workspace_id, error_code, reason, event);
+        tracing::warn!(error_code, reason, event);
     };
 }
 

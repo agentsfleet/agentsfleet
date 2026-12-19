@@ -293,7 +293,9 @@ fn is_valid_jira_issue_key(key: &str) -> bool {
         return false;
     };
     let mut project_bytes = project.bytes();
-    project_bytes.next().is_some_and(|first| first.is_ascii_alphabetic())
+    project_bytes
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
         && project_bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
         && !number.is_empty()
         && number.bytes().all(|byte| byte.is_ascii_digit())

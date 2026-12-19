@@ -46,6 +46,6 @@ pub(crate) async fn handle<D: RunnerPlane>(
         .tasks()
         .release_checkpoint_pin(run, &checkpoint_id, &pin_id)
         .await
-        .map_err(Refusal::at(super::EVENT))?;
+        .map_err(super::refusal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

@@ -1,5 +1,5 @@
 //! `[memory.hybrid]` — optional native Postgres `pgvector` + `GIN` semantic
-//! memory settings (`M269_001`).
+//! memory settings.
 
 use std::time::Duration;
 
@@ -22,7 +22,7 @@ pub(crate) struct Memory {
 #[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct HybridMemorySettings {
-    #[garde(length(max = 512))]
+    #[garde(length(max = 512), custom(validate_openai_base_url))]
     pub openai_base_url: String,
     #[garde(length(max = 128))]
     pub llm_model: String,
@@ -58,4 +58,12 @@ impl HybridMemorySettings {
     pub(crate) const fn ingest_timeout(&self) -> Duration {
         Duration::from_millis(self.ingest_timeout_ms)
     }
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde custom validator signature takes &Context"
+)]
+fn validate_openai_base_url(raw: &str, &(): &()) -> garde::Result {
+    crate::config::urls::public(raw)
 }

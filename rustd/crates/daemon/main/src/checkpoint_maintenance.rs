@@ -82,13 +82,15 @@ async fn run(tasks: &DurableTasks, mut wake: Option<Subscription>, token: &Cance
         let delay = if errored || deferred_any {
             None
         } else {
-            tasks
-                .next_checkpoint_maintenance_delay()
-                .await
-                .unwrap_or_else(|failure| {
-                    warn_db_error("checkpoint_maintenance_next_due_failed", &failure);
-                    Some(DB_ERROR_RETRY)
-                })
+            let next_res = tokio::select! {
+                biased;
+                () = token.cancelled() => return,
+                res = tasks.next_checkpoint_maintenance_delay() => res,
+            };
+            next_res.unwrap_or_else(|failure| {
+                warn_db_error("checkpoint_maintenance_next_due_failed", &failure);
+                Some(DB_ERROR_RETRY)
+            })
         };
         let next_due = next_sleep_deadline(errored, deferred_any, delay);
         tokio::select! {

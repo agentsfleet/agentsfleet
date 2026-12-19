@@ -179,16 +179,14 @@ async fn send_unconfigured_hint<D: IngressPlane>(
 /// The drop reason for a mention `user` made, judged against the bot the
 /// workspace's grant speaks as, or `None` when someone else asked.
 pub(super) fn spoken_by_us(
-    workspace: &Uuid7,
+    _workspace: &Uuid7,
     identity: &BotIdentity,
     user: &str,
 ) -> Option<&'static str> {
     let Some(bot) = identity.user_id.as_deref() else {
-        let workspace_id = workspace.as_str();
-        {
-            let event = &EVENT_BOT_USER_UNKNOWN;
-            tracing::warn!(workspace_id, event);
-        };
+        let error_code = af_core::error_code::CONNECTOR_NOT_CONFIGURED.as_str();
+        let event = &EVENT_BOT_USER_UNKNOWN;
+        tracing::warn!(error_code, event);
         return Some(REASON_BOT_USER_UNKNOWN);
     };
     (bot == user).then_some(REASON_BOT_MESSAGE)

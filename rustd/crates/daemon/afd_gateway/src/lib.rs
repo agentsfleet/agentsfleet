@@ -98,8 +98,8 @@ impl Default for RecoverySettings {
     fn default() -> Self {
         // Bounded to 8 concurrent DB assignment transactions so one replica's recovery
         // drain never saturates the default API pool.
-        const ASSIGNMENTS: std::num::NonZeroUsize =
-            std::num::NonZeroUsize::new(8).expect("default concurrent assignment bound is non-zero");
+        const ASSIGNMENTS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(8)
+            .expect("default concurrent assignment bound is non-zero");
         Self {
             max_concurrent_assignments: ASSIGNMENTS,
             max_repair_backoff: scheduler::REPAIR_BACKOFF_MAX,

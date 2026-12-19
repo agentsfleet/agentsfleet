@@ -102,9 +102,11 @@ pub(super) async fn landed<A: serde::Serialize + Sync>(
         return Ok(response);
     }
     let (parts, body) = response.into_parts();
-    let bytes = to_bytes(body, usize::MAX).await.map_err(|_unreadable| {
-        Refusal::coded(error_code::INTERNAL_OPERATION_FAILED, DETAIL_BODY)
-    })?;
+    let bytes = to_bytes(body, af_wire::protocol::MESSAGE_BYTES_MAX)
+        .await
+        .map_err(|_unreadable| {
+            Refusal::coded(error_code::INTERNAL_OPERATION_FAILED, DETAIL_BODY)
+        })?;
     claimed
         .record(arguments, &String::from_utf8_lossy(&bytes))
         .await

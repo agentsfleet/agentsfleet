@@ -113,13 +113,10 @@ async fn check_secret_host_conflicts<D: TenantPlane>(
         .find_host_holders(workspace, allowed_hosts)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
-    if let Some((secret_name, host)) = holders.first() {
-        return Err(Refusal::conflict_sentence(
+    if !holders.is_empty() {
+        return Err(Refusal::conflict(
             af_core::error_code::SECRET_HOST_TAKEN,
-            format!(
-                "secret '{secret_name}' already signs in to {host}; delete or update it before connecting {}",
-                provider.display_name()
-            ),
+            "Another workspace secret already signs in to this provider's host; delete or update it before connecting",
             "host_held",
         ));
     }

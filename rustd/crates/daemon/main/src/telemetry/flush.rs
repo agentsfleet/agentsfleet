@@ -26,7 +26,12 @@ use super::Exports;
 /// Reports rather than raises, for [`Exports::flush`]'s own reason: the caller
 /// is already leaving, and a lost batch is worth a line, not a second fault.
 pub async fn flush_within(exports: Exports, budget: Duration) {
-    match tokio::time::timeout(budget, tokio::task::spawn_blocking(move || exports.flush())).await {
+    match tokio::time::timeout(
+        budget,
+        tokio::task::spawn_blocking(move || exports.shutdown()),
+    )
+    .await
+    {
         Ok(Ok(())) => {}
         Ok(Err(_panicked)) => tracing::warn!(
             event = "telemetry_flush_abandoned",

@@ -86,6 +86,11 @@ pub(crate) async fn steer<D: TenantPlane>(
     Path(FleetPath { fleet_id }): Path<FleetPath>,
     request: Request,
 ) -> Result<Response, Refusal> {
+    if request.headers().contains_key("idempotency-key") {
+        return Err(Refusal::malformed(
+            "Send operation_id in the request body instead of an Idempotency-Key header",
+        ));
+    }
     let mut clock = VerbClock::<SteerStage>::start();
     let fleet = parse_fleet_id(&fleet_id)?;
     clock.agent(fleet.as_str());
@@ -129,17 +134,22 @@ async fn read_multipart_message<D: TenantPlane>(
     fleet: &Uuid7,
     request: Request,
 ) -> Result<(String, Option<String>, Vec<Uuid7>), Refusal> {
-    // Scope-check fleet ownership BEFORE reading a single byte of the multipart body.
+    // Scope-check fleet ownership and active status BEFORE reading a single byte
+    // of the multipart body so archived/deleted fleets never orphan R2 uploads.
     let found = services
         .fleets()
         .ingress_status(workspace, fleet)
         .await
         .map_err(fleet_refusal)?;
-    if found.is_none() {
-        return Err(Refusal::coded(
-            error_code::AGENTSFLEET_NOT_FOUND,
-            DETAIL_FLEET_NOT_FOUND,
-        ));
+    match found {
+        None => {
+            return Err(Refusal::coded(
+                error_code::AGENTSFLEET_NOT_FOUND,
+                DETAIL_FLEET_NOT_FOUND,
+            ));
+        }
+        Some(status) if status != FleetStatus::Active => return Err(not_runnable(status)),
+        Some(_) => {}
     }
     let ((message, operation), mut form) =
         multipart::open_multipart(request, read_multipart_request).await?;

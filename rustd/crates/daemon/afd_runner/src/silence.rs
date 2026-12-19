@@ -103,8 +103,14 @@ impl Runners {
             .map_err(query(CONTEXT_OFFLINE))?;
         if cordoned {
             let metadata = json!({ sql::meta::REASON: crate::cordon::REASON });
-            self.history(&mut transaction, runner, crate::cordon::CORDONED, metadata, now)
-                .await?;
+            self.history(
+                &mut transaction,
+                runner,
+                crate::cordon::CORDONED,
+                metadata,
+                now,
+            )
+            .await?;
         }
         self.finish_drain_if_idle(&mut transaction, runner, now)
             .await?;

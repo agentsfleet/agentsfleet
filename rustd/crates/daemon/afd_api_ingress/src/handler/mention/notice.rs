@@ -50,10 +50,8 @@ pub(super) async fn owe<D: IngressPlane>(
     Ok(accepted(workspace, &owner.fleet, notice.kind(), owed))
 }
 
-fn accepted(workspace: &Uuid7, owner: &Uuid7, verdict: &str, owed: Uuid7) -> Outcome {
-    let workspace_id = workspace.as_str();
-    let fleet_id = owner.as_str();
-    tracing::info!(workspace_id, fleet_id, verdict, event = EVENT_ROUTED);
+fn accepted(_workspace: &Uuid7, _owner: &Uuid7, verdict: &str, owed: Uuid7) -> Outcome {
+    tracing::info!(verdict, event = EVENT_ROUTED);
     Outcome::Accepted(Accepted {
         turn_id: Cow::Owned(owed.into()),
         replayed: false,

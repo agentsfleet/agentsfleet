@@ -104,6 +104,7 @@ pub(crate) async fn list<D: OperatorPlane>(
     request_body = AdminModelCreate<'_>,
     responses(
         (status = 201, description = afd_http::openapi::CREATED, body = AdminModelCreated<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
@@ -111,7 +112,7 @@ pub(crate) async fn list<D: OperatorPlane>(
 ))]
 pub(crate) async fn create<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    identity: PersonIdentity,
+    _identity: PersonIdentity,
     body: Bytes,
 ) -> Response {
     let request = match create_request(&body) {
@@ -131,9 +132,8 @@ pub(crate) async fn create<D: OperatorPlane>(
     };
     match services.models().create(input, services.now()).await {
         Ok(CreateModel::Created(model)) => {
-            let actor_id = identity.subject();
             let model_id = model.id.as_str();
-            tracing::info!(actor_id, model_id, event = "admin_model_created",);
+            tracing::info!(model_id, event = "admin_model_created");
             (
                 StatusCode::CREATED,
                 Json(AdminModelCreated {
@@ -165,6 +165,7 @@ pub(crate) async fn create<D: OperatorPlane>(
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = AdminModelUpdated<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
@@ -172,7 +173,7 @@ pub(crate) async fn create<D: OperatorPlane>(
 ))]
 pub(crate) async fn update<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    identity: PersonIdentity,
+    _identity: PersonIdentity,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Response {
@@ -199,9 +200,8 @@ pub(crate) async fn update<D: OperatorPlane>(
         .await
     {
         Ok(true) => {
-            let actor_id = identity.subject();
             let model_id = id.as_str();
-            tracing::info!(actor_id, model_id, event = "admin_model_updated",);
+            tracing::info!(model_id, event = "admin_model_updated");
             Json(AdminModelUpdated {
                 id: Cow::Owned(id.to_string()),
                 updated: true,
@@ -230,6 +230,7 @@ pub(crate) async fn update<D: OperatorPlane>(
     ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         afd_http::openapi::GuardedFailures,
@@ -237,7 +238,7 @@ pub(crate) async fn update<D: OperatorPlane>(
 ))]
 pub(crate) async fn delete<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    identity: PersonIdentity,
+    _identity: PersonIdentity,
     Path(raw_id): Path<String>,
 ) -> Response {
     let id = match parse_id(&raw_id, DETAIL_ID) {
@@ -246,9 +247,8 @@ pub(crate) async fn delete<D: OperatorPlane>(
     };
     match services.models().delete(&id).await {
         Ok(DeleteModel::Deleted) => {
-            let actor_id = identity.subject();
             let model_id = id.as_str();
-            tracing::info!(actor_id, model_id, event = "admin_model_deleted",);
+            tracing::info!(model_id, event = "admin_model_deleted");
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(DeleteModel::NotFound) => reject(error_code::PROVIDER_MODEL_NOT_FOUND, DETAIL_NOT_FOUND),

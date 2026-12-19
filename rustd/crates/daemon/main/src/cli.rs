@@ -255,7 +255,12 @@ pub fn status_for(outcome: &Outcome) -> u8 {
         // what the caller reads. Hoisted per LOG-HOIST — the `log` bridge duplicates
         // field expressions and llvm-cov scores the dead copy.
         let detail = format!("{outcome:?}");
-        tracing::error!(outcome = detail, event = "serve_stopped_unclean");
+        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+        tracing::error!(
+            error_code,
+            outcome = detail,
+            event = "serve_stopped_unclean"
+        );
         FAILURE
     }
 }

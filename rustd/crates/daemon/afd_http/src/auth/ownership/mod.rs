@@ -58,8 +58,11 @@ const DETAIL_MALFORMED: &str = "workspace_id must be a valid UUIDv7";
 /// Names who CAN act, because that is the member's next step: ask the owner.
 const DETAIL_OWNER_ONLY: &str = "Only the account owner can do this";
 
+/// The refusal for a mis-wired ownership layer missing its path or guard.
+const DETAIL_INTERNAL_WIRING: &str = "Workspace ownership check could not complete";
+
 /// The workspace this request acts in, its owning tenant, and the membership
-/// facts resolved by the ownership layer (`M265_002` S14 / I12).
+/// facts resolved by the ownership layer.
 ///
 /// Inserted by the layer and read back by handlers through
 /// [`crate::auth::WorkspaceContext`]. Carrying tenant, optional user id, and
@@ -118,16 +121,7 @@ pub async fn own<D: Shared>(
     next: Next,
 ) -> Response {
     let Some(raw) = workspace_of(&mut request).await else {
-        // The layer is mounted from a template that CONTAINS the parameter, so
-        // a matched request always carries it. Reachable only through a router
-        // assembled by hand — and the honest answer then is that this daemon
-        // did not look, not that the workspace is missing.
-        return refuse(
-            error_code::INTERNAL_OPERATION_FAILED,
-            DETAIL_MALFORMED,
-            &owner,
-            "workspace_parameter_absent",
-        );
+        return refuse_internal(&owner, "workspace_parameter_absent");
     };
     let Ok(workspace) = Uuid7::parse(&raw) else {
         // Refused BEFORE the plane is asked, so the `::uuid` cast in the
@@ -144,14 +138,53 @@ pub async fn own<D: Shared>(
     // authentication arm here: a route with an ownership check is a bearer
     // route, and the two layers are mounted from the same table row.
     let Some(principal) = request.extensions().get::<Principal>().cloned() else {
-        return refuse(
-            error_code::INTERNAL_OPERATION_FAILED,
-            DETAIL_NOT_YOURS,
-            &owner,
-            "ownership_layer_without_guard",
-        );
+        return refuse_internal(&owner, "ownership_layer_without_guard");
     };
     authorize(&owner, request, next, &principal, workspace).await
+}
+
+/// Authorizes `principal` on `workspace` for routes whose workspace id arrives
+/// outside the URL path (such as OAuth callbacks carrying a signed state).
+///
+/// Enforces workspace membership, records the cross-tenant audit event, and
+/// applies `OWNER_ONLY` scope withholding identically to [`own`].
+///
+/// # Errors
+/// Returns `403 UZ-AUTH-001` when the workspace is not owned, `403 UZ-AUTH-026`
+/// when a member attempts an owner-only capability, or `503`/`500` on datastore fault.
+pub async fn authorize_workspace<D: Shared>(
+    services: &D,
+    principal: &Principal,
+    workspace: &Uuid7,
+    method: &http::Method,
+    scopes: Scopes,
+) -> Result<Owned, crate::handler::Refusal> {
+    let access = services
+        .workspaces()
+        .authorize(principal, workspace)
+        .await
+        .map_err(crate::handler::Refusal::at("workspace_authorize_failed"))?
+        .ok_or_else(|| {
+            crate::handler::Refusal::coded(error_code::AUTH_FORBIDDEN, DETAIL_NOT_YOURS)
+        })?;
+    crossing::audit(principal, &access, workspace, method.as_str());
+    let Access {
+        tenant,
+        user,
+        grant,
+    } = access;
+    if role::withholds(grant, scopes.required(method)) {
+        return Err(crate::handler::Refusal::coded(
+            error_code::AUTH_OWNER_ONLY,
+            DETAIL_OWNER_ONLY,
+        ));
+    }
+    Ok(Owned {
+        workspace: workspace.clone(),
+        tenant,
+        user,
+        grant,
+    })
 }
 
 async fn authorize<D: Shared>(
@@ -249,6 +282,23 @@ async fn workspace_of(request: &mut Request) -> Option<String> {
         .iter()
         .find(|(key, _)| *key == name)
         .map(|(_, value)| value.to_owned())
+}
+
+fn refuse_internal<D>(owner: &Owner<D>, event: &'static str) -> Response {
+    let request_id = RequestId::current();
+    let code_field = error_code::INTERNAL_OPERATION_FAILED.as_str();
+    let request_id_field = request_id.as_str();
+    let template = owner.template;
+    {
+        let (error_code, request_id, route) = (&code_field, &request_id_field, &template);
+        tracing::error!(error_code, request_id, route, event);
+    };
+    ProblemResponse::new(
+        error_code::INTERNAL_OPERATION_FAILED,
+        DETAIL_INTERNAL_WIRING,
+        request_id,
+    )
+    .into_response()
 }
 
 /// Writes a refusal, and logs it against the same request id the caller sees.

@@ -45,7 +45,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
         .tasks()
         .checkpoint_objects(run, &checkpoint_id, &input)
         .await
-        .map_err(Refusal::at(super::EVENT))?;
+        .map_err(super::refusal)?;
     let status = StatusCode::OK;
     Ok((status, [(header::CACHE_CONTROL, "no-store")], Json(result)).into_response())
 }

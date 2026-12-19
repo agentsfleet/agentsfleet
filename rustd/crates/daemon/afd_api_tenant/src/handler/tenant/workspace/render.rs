@@ -65,8 +65,7 @@ fn summary<'row>(
 ) -> Result<WorkspaceSummary<'row>, Refusal> {
     let account = accounts.get(&row.tenant_id).ok_or_else(|| {
         let code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-        let tenant_id = row.tenant_id.as_str();
-        tracing::error!(error_code = code, tenant_id, event = EVENT_ACCOUNT_UNHELD);
+        tracing::error!(error_code = code, event = EVENT_ACCOUNT_UNHELD);
         Refusal::coded(error_code::INTERNAL_OPERATION_FAILED, DETAIL_ACCOUNT_UNHELD)
     })?;
     Ok(WorkspaceSummary {
@@ -152,9 +151,6 @@ mod tests {
             logged.fields.get("error_code").map(String::as_str),
             Some(error_code::INTERNAL_OPERATION_FAILED.as_str())
         );
-        assert_eq!(
-            logged.fields.get("tenant_id").map(String::as_str),
-            Some(STRANGER)
-        );
+        assert_eq!(logged.fields.get("tenant_id"), None);
     }
 }

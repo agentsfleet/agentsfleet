@@ -32,7 +32,12 @@ impl RunService {
             Err(err) => {
                 let Logged { error_code, reason } = err.logged();
                 let turn_id = run.turn_id.as_str();
-                tracing::warn!(error_code, turn_id, reason, event = "memory_ingest_scrub_failed");
+                tracing::warn!(
+                    error_code,
+                    turn_id,
+                    reason,
+                    event = "memory_ingest_scrub_failed"
+                );
                 return;
             }
         };

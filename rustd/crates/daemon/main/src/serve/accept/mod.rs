@@ -58,11 +58,30 @@ pub(super) async fn accept_loop<A: Acceptor>(
     // Before the first accept, so a drain landing immediately still knows to
     // wait for this loop rather than reading a count it can still join.
     drain.attach();
+    let mut backoff_ms = 5_u64;
     while let Some(accepted) = next_accepted(&listener, &drain, &abort).await {
         let stream = match accepted {
-            Ok(stream) => stream,
+            Ok(stream) => {
+                backoff_ms = 5;
+                if let Err(err) = stream.set_nodelay(true) {
+                    let reason = err.to_string();
+                    let event = "tcp_nodelay_failed";
+                    tracing::debug!(reason, event);
+                }
+                stream
+            }
             Err(error) => {
                 log_accept_failure(&error);
+                if !is_transient_connection_error(&error) {
+                    let wait = Duration::from_millis(backoff_ms);
+                    backoff_ms = backoff_ms.saturating_mul(2).min(100);
+                    tokio::select! {
+                        biased;
+                        () = drain.accepting().cancelled() => break,
+                        () = abort.cancelled() => break,
+                        () = tokio::time::sleep(wait) => {}
+                    }
+                }
                 continue;
             }
         };
@@ -102,6 +121,15 @@ async fn next_accepted<A: Acceptor>(
     }
 }
 
+fn is_transient_connection_error(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::ConnectionAborted
+            | std::io::ErrorKind::BrokenPipe
+    )
+}
+
 /// Logs one failed accept. The loop keeps serving: a failure is one client.
 fn log_accept_failure(error: &std::io::Error) {
     // Hoisted: the `log` bridge duplicates field expressions and
@@ -127,6 +155,7 @@ fn spawn_connection(
 ) {
     let service = read_bounded(router.clone(), read_timeout);
     let connection_token = abort.clone();
+    let graceful = drain.accepting().clone();
     // Claimed BEFORE the spawn, deliberately: taken inside, there is a
     // window where the connection exists and is not counted, and a drain
     // landing in it would see zero and return while this request runs.
@@ -145,9 +174,19 @@ fn spawn_connection(
                 async move { tower::ServiceExt::oneshot(service, request).await }
             }),
         );
+        tokio::pin!(served);
         tokio::select! {
+            biased;
             () = connection_token.cancelled() => {}
-            result = served => drop(result),
+            result = &mut served => drop(result),
+            () = graceful.cancelled() => {
+                served.as_mut().graceful_shutdown();
+                tokio::select! {
+                    biased;
+                    () = connection_token.cancelled() => {}
+                    result = &mut served => drop(result),
+                }
+            }
         }
     });
 }

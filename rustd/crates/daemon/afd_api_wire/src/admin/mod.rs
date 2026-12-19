@@ -67,6 +67,7 @@ pub struct RunnerTokenRotatedResponse<'a> {
     #[serde(borrow)]
     pub id: Cow<'a, str>,
     /// The replacement bearer token. Secret — reveal once, then discard.
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-secret-handling" = json!("one-time-read")))))]
     #[serde(borrow)]
     pub runner_token: Cow<'a, str>,
 }

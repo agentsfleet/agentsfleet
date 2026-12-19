@@ -218,8 +218,10 @@ impl ProblemResponse {
         if self.local_read_permitted {
             body.insert("local_read_permitted".to_owned(), true.into());
         }
-        if let Some(effect) = &self.effect {
-            body.insert("effect".to_owned(), serde_json::json!(effect));
+        if let Some(effect) = &self.effect
+            && let Ok(value) = serde_json::to_value(effect)
+        {
+            body.insert("effect".to_owned(), value);
         }
         Value::Object(body)
     }

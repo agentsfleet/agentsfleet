@@ -243,7 +243,12 @@ pub(super) async fn standing<D: RunnerPlane>(
         .runs()
         .standing(runner, run(run_id)?, token)
         .await
-        .map_err(Refusal::at(EVENT_FAILED))
+        .map_err(Refusal::conflict_or_at(
+            EVENT_FAILED,
+            |error: &afd_fleet::Error| {
+                (error.code() == error_code::RUN_STALE_FENCING_TOKEN).then_some("superseded")
+            },
+        ))
 }
 
 /// The run a write under `run_id` proves again, on the write's own
@@ -285,11 +290,9 @@ pub(super) async fn masked<D: RunnerPlane>(
 
 /// Logs a schedule the fleet wrote, under `event`; never its message.
 pub(super) fn log_written(run: &Standing, schedule: &Uuid7, event: &'static str) {
-    // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let fleet_id = run.fleet_id.as_str();
     let schedule_id = schedule.as_str();
     let agentsfleet_turn_id = run.turn_id.as_str();
-    tracing::info!(fleet_id, schedule_id, agentsfleet_turn_id, event);
+    tracing::info!(schedule_id, agentsfleet_turn_id, event);
 }
 
 /// The schedule a path names.
@@ -325,9 +328,7 @@ pub(super) async fn fleet_owned<D: RunnerPlane>(
 }
 
 /// Logs a refused schedule write by its code; never the body.
-pub(super) fn log_refused(run: &Standing, code: ErrorCode) {
-    // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let fleet_id = run.fleet_id.as_str();
+pub(super) fn log_refused(_run: &Standing, code: ErrorCode) {
     let error_code = code.as_str();
-    tracing::info!(fleet_id, error_code, event = EVENT_REFUSED);
+    tracing::info!(error_code, event = EVENT_REFUSED);
 }

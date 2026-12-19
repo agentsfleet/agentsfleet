@@ -212,6 +212,16 @@
               }
             }
           },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
           "401": {
             "description": "Authentication is missing, invalid, or not accepted by this endpoint",
             "content": {
@@ -312,6 +322,16 @@
         "responses": {
           "204": {
             "description": "No content"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
           },
           "401": {
             "description": "Authentication is missing, invalid, or not accepted by this endpoint",
@@ -425,6 +445,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminModelUpdated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
                 }
               }
             }
@@ -715,6 +745,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PlatformKeyDeactivateResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
                 }
               }
             }
@@ -22586,7 +22626,7 @@
       },
       "CliConfigResponse": {
         "type": "object",
-        "description": "`GET /v1/auth/cli-config` — public OAuth 2.0 parameters for `agentsfleet login`.\n\nServes only non-secret public identifiers (`issuer`, `client_id`, `app_url`)\nread from `agentsfleetd.toml` (`[identity]` and `[server]`). Zero database\nqueries and zero credentials.",
+        "description": "`GET /v1/auth/cli-config` — public OAuth 2.0 parameters for `agentsfleet login`.\n\nServes only non-secret public identifiers (`issuer`, `client_id`, `app_url`).",
         "required": [
           "issuer",
           "client_id",
@@ -22659,7 +22699,8 @@
               "string",
               "null"
             ],
-            "description": "Subscription user key returned by Pushover."
+            "description": "Subscription user key returned by Pushover.",
+            "writeOnly": true
           }
         },
         "additionalProperties": false
@@ -27608,7 +27649,8 @@
           },
           "key": {
             "type": "string",
-            "description": "The credential itself. Shown once and never stored in this shape."
+            "description": "The credential itself. Shown once and never stored in this shape.",
+            "x-secret-handling": "one-time-read"
           },
           "key_name": {
             "type": "string",
@@ -28745,6 +28787,17 @@
             "type": "string",
             "description": "Where the error code is documented."
           },
+          "effect": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DurableTaskEffect",
+                "description": "On a durable-task publication conflict, the previously recorded effect."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "error_code": {
             "type": "string",
             "description": "The registry code, stable across releases."
@@ -28886,14 +28939,15 @@
           },
           "runner_token": {
             "type": "string",
-            "description": "The minted bearer token. Secret — revealed once, never re-readable."
+            "description": "The minted bearer token. Secret — revealed once, never re-readable.",
+            "x-secret-handling": "one-time-read"
           }
         },
         "additionalProperties": false
       },
       "ReplaceSecretRequest": {
         "type": "object",
-        "description": "`PUT /v1/workspaces/{workspace_id}/secrets/{secret_name}` — replace the body.",
+        "description": "`PUT /v1/workspaces/{workspace_id}/secrets/{name}` — replace the body.",
         "required": [
           "data"
         ],
@@ -29935,7 +29989,8 @@
           },
           "runner_token": {
             "type": "string",
-            "description": "The replacement bearer token. Secret — reveal once, then discard."
+            "description": "The replacement bearer token. Secret — reveal once, then discard.",
+            "x-secret-handling": "one-time-read"
           }
         },
         "additionalProperties": false
@@ -30763,7 +30818,7 @@
       },
       "StoreSecretRequest": {
         "type": "object",
-        "description": "Stores one secret under a name you choose.\n\nUnknown fields are refused (`deny_unknown_fields`). Every write states its\n`kind` explicitly (`custom_secret`, `provider_key`, `custom_endpoint`,\n`platform_key`, or `webhook_secret`).",
+        "description": "Stores one secret under a name you choose.\n\nEvery write states its `kind` explicitly (`custom_secret`, `provider_key`,\n`custom_endpoint`, `platform_key`, or `webhook_secret`).",
         "required": [
           "name",
           "kind",

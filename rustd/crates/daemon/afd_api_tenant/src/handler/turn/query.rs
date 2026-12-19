@@ -156,6 +156,16 @@ impl<'q> Params<'q> {
         if present(query, QUERY_ACTOR) && present(query, QUERY_ACTOR_PREFIX) {
             return Err(Refusal::malformed(DETAIL_ACTOR_AMBIGUOUS));
         }
+        for value in [params.actor.as_deref(), params.actor_prefix.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if value.len() > 256 || value.contains('\0') {
+                return Err(Refusal::malformed(
+                    "actor filter must be at most 256 bytes with no NUL",
+                ));
+            }
+        }
         Ok(params)
     }
 

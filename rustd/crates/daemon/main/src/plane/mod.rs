@@ -177,8 +177,7 @@ impl ServingPlane {
         let tuning = parts.runtime.operations.tuning.clone();
         let (database, kek) = (parts.database, parts.kek);
         let stores = build_stores(&database, &kek, &common, &tuning);
-        let (durable_task_turns, memory_client) =
-            (common.turns.clone(), parts.vendor_client.clone());
+        let (durable_task_turns, memory_client) = (common.turns.clone(), parts.memory_client);
         let outbound = surfaces::outbound(
             &database,
             &kek,

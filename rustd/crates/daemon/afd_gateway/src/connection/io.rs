@@ -91,10 +91,18 @@ impl TryFrom<BTreeMap<StreamKind, WriteQueue>> for StreamWriters {
 
     fn try_from(mut queues: BTreeMap<StreamKind, WriteQueue>) -> Result<Self> {
         Ok(Self {
-            control: queues.remove(&StreamKind::Control).ok_or(ErrorKind::Protocol)?,
-            work: queues.remove(&StreamKind::Work).ok_or(ErrorKind::Protocol)?,
-            reports: queues.remove(&StreamKind::Reports).ok_or(ErrorKind::Protocol)?,
-            progress: queues.remove(&StreamKind::Progress).ok_or(ErrorKind::Protocol)?,
+            control: queues
+                .remove(&StreamKind::Control)
+                .ok_or(ErrorKind::Protocol)?,
+            work: queues
+                .remove(&StreamKind::Work)
+                .ok_or(ErrorKind::Protocol)?,
+            reports: queues
+                .remove(&StreamKind::Reports)
+                .ok_or(ErrorKind::Protocol)?,
+            progress: queues
+                .remove(&StreamKind::Progress)
+                .ok_or(ErrorKind::Protocol)?,
         })
     }
 }

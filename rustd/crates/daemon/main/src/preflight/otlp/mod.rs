@@ -89,6 +89,13 @@ fn headers<E: EnvSource + ?Sized>(env: &E, faults: &mut Vec<Fault>) -> Vec<(Stri
             continue;
         };
         let name = name.trim().to_owned();
+        if name.is_empty() {
+            faults.push(Fault::Invalid {
+                knob: OTEL_HEADERS_KNOB,
+                why: WHY_HEADERS.to_owned(),
+            });
+            continue;
+        }
         headers.retain(|(existing, _value)| !existing.eq_ignore_ascii_case(&name));
         headers.push((name, value.trim().to_owned()));
     }

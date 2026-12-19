@@ -95,7 +95,9 @@ pub(crate) async fn list<D: TenantPlane>(
         return named(&*services, &owned.workspace, &name).await;
     }
     let limit = limit_or_default(parameter(&query, QUERY_LIMIT), services.pages().list);
-    let after = parse_cursor(parameter(&query, QUERY_STARTING_AFTER))?;
+    let raw_after = decoded_parameter(&query, QUERY_STARTING_AFTER)
+        .map_err(|_bad| Refusal::malformed("Invalid starting_after cursor"))?;
+    let after = parse_cursor(raw_after.as_deref())?;
 
     let page = services
         .fleets()

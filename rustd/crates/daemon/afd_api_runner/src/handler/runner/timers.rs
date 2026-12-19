@@ -91,7 +91,6 @@ pub(crate) async fn create<D: RunnerPlane>(
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let item_id = effect::item_id(&request.item_id)?;
     let validated = validate_create(&request, &item_id, now)?;
-    let prompt = masked(&*services, &run, &request.prompt).await?;
     let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;
     let call = afd_fleet::run::effect::asked(&body, &[]);
     let item = Effect {
@@ -106,6 +105,7 @@ pub(crate) async fn create<D: RunnerPlane>(
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),
     };
+    let prompt = masked(&*services, &run, &request.prompt).await?;
     let run_uuid = super::schedule::run(&run_id)?;
     let created = services
         .schedules()
@@ -114,7 +114,7 @@ pub(crate) async fn create<D: RunnerPlane>(
                 id: Some(&item_id),
                 workspace_id: Some(&run.workspace_id),
                 fleet_id: Some(&run.fleet_id),
-                thread_id: Some(&run.fleet_id),
+                thread_id: Some(&run.lane_id),
                 schedule_id: None,
                 durable_task_id: None,
                 timer_type: validated.timer_type,
@@ -214,11 +214,13 @@ pub(crate) async fn cancel<D: RunnerPlane>(
     let token = fence(query.as_deref())?;
     let run = standing(&*services, runner.id(), &run_id, token).await?;
     let timer = parse_id(&timer_id, DETAIL_TIMER_ID)?;
+    let guard = write_fence(runner.id(), &run_id, token)?;
     let cancelled = services
         .schedules()
-        .cancel_timer(&run.fleet_id, &timer)
+        .cancel_timer_guarded(&run.fleet_id, &timer, &guard)
         .await
-        .map_err(Refusal::at(EVENT_FAILED))?;
+        .map_err(Refusal::at(EVENT_FAILED))?
+        .map_err(refused_for(&run))?;
     if !cancelled {
         return Err(Refusal::coded(
             error_code::SCHEDULE_NOT_FOUND,
@@ -235,7 +237,9 @@ fn validate_create<'a>(
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
     let prompt = request.prompt.trim();
-    if prompt.is_empty() || request.prompt.len() > MAX_PROMPT_BYTES || request.prompt.contains('\0')
+    if prompt.is_empty()
+        || request.prompt.chars().count() > MAX_PROMPT_BYTES
+        || request.prompt.contains('\0')
     {
         return Err(Refusal::malformed(DETAIL_PROMPT));
     }
@@ -288,6 +292,14 @@ fn validate_cron<'a>(
     cron: &'a str,
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
+    if request
+        .timer_condition
+        .is_some_and(|cond| cond != TimerCancelCondition::Never)
+    {
+        return Err(Refusal::malformed(
+            "cron timers do not support timer_condition other than never",
+        ));
+    }
     if request.cancel_sender_id.is_some() {
         return Err(Refusal::malformed(DETAIL_SENDER_FORBIDDEN));
     }
@@ -332,8 +344,7 @@ fn summary_of(timer: Timer) -> TimerSummary<'static> {
 }
 
 fn log_timer(run: &Standing, timer: &Uuid7, event: &'static str) {
-    let fleet_id = run.fleet_id.as_str();
     let timer_id = timer.as_str();
     let agentsfleet_turn_id = run.turn_id.as_str();
-    tracing::info!(fleet_id, timer_id, agentsfleet_turn_id, event);
+    tracing::info!(timer_id, agentsfleet_turn_id, event);
 }

@@ -34,6 +34,13 @@ const DETAIL_REQUEST_FIRST: &str = "Multipart body must begin with a request par
 const DETAIL_ONLY_FILES_FOLLOW: &str =
     "Multipart body accepts only a leading request part followed by file parts";
 const DETAIL_REQUEST_TOO_LARGE: &str = "Request part exceeds the maximum size";
+/// Maximum `file` parts accepted in a single multipart request.
+pub const MAX_UPLOAD_FILES_PER_REQUEST: usize = 20;
+/// Maximum cumulative raw file bytes accepted in a single multipart request (100 MiB).
+pub const MAX_TOTAL_UPLOAD_BYTES_PER_REQUEST: u64 = 100 * 1024 * 1024;
+const DETAIL_TOO_MANY_FILES: &str = "Multipart request exceeds the 20 file attachment limit";
+const DETAIL_TOTAL_FILES_TOO_LARGE: &str =
+    "Multipart request exceeds the 100 MiB total attachment limit";
 const DETAIL_FILE_TOO_LARGE: &str = "Uploaded file exceeds the 20 MiB limit";
 const DETAIL_BODY_TOO_LARGE: &str = "The request body exceeds this endpoint's size limit";
 const DETAIL_BODY_UNREADABLE: &str = "Request body could not be read";
@@ -131,11 +138,13 @@ impl FramingBudget {
     }
 }
 
-/// Multipart stream carrying its framing header budget across sequential parts.
+/// Multipart stream carrying its framing header and cumulative file budgets across parts.
 #[derive(Debug)]
 pub struct MultipartParts {
     inner: Multipart,
     framing: FramingBudget,
+    files_read: usize,
+    total_file_bytes: u64,
 }
 
 /// Bounds `multer`'s `poll_stream` loop to one body chunk per poll so a fast or
@@ -234,6 +243,8 @@ where
         MultipartParts {
             inner: multipart,
             framing,
+            files_read: 0,
+            total_file_bytes: 0,
         },
     ))
 }
@@ -259,11 +270,35 @@ where
     if field.name() != Some(PART_FILE) {
         return Err(Refusal::malformed(DETAIL_ONLY_FILES_FOLLOW));
     }
+    if multipart.files_read >= MAX_UPLOAD_FILES_PER_REQUEST {
+        return Err(Refusal::coded(
+            error_code::PAYLOAD_TOO_LARGE,
+            DETAIL_TOO_MANY_FILES,
+        ));
+    }
+    let remaining_total =
+        MAX_TOTAL_UPLOAD_BYTES_PER_REQUEST.saturating_sub(multipart.total_file_bytes);
+    if remaining_total == 0 {
+        return Err(Refusal::coded(
+            error_code::PAYLOAD_TOO_LARGE,
+            DETAIL_TOTAL_FILES_TOO_LARGE,
+        ));
+    }
     on_part_header()?;
     let name = field.file_name().map(str::to_owned);
     let declared_media_type = field.content_type().map(str::to_owned);
-    let max_bytes = usize::try_from(MAX_UPLOAD_BYTES).unwrap_or(usize::MAX);
-    let bytes = read_field_bounded(field, max_bytes, DETAIL_FILE_TOO_LARGE).await?;
+    let per_file_cap = MAX_UPLOAD_BYTES.min(remaining_total);
+    let max_bytes = usize::try_from(per_file_cap).unwrap_or(usize::MAX);
+    let too_large_detail = if remaining_total < MAX_UPLOAD_BYTES {
+        DETAIL_TOTAL_FILES_TOO_LARGE
+    } else {
+        DETAIL_FILE_TOO_LARGE
+    };
+    let bytes = read_field_bounded(field, max_bytes, too_large_detail).await?;
+    multipart.files_read = multipart.files_read.saturating_add(1);
+    multipart.total_file_bytes = multipart
+        .total_file_bytes
+        .saturating_add(u64::try_from(bytes.len()).unwrap_or(u64::MAX));
     Ok(Some(UploadedPart {
         name,
         declared_media_type,

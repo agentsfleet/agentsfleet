@@ -140,7 +140,14 @@ impl Read {
     /// same one.
     pub(super) fn parse(query: &str, ceiling: Ceiling) -> Result<Self, Refusal> {
         let pairs = decode_pairs(query)?;
-        let lens = Lens::of(named(&pairs, QUERY_TEXT), named(&pairs, QUERY_CATEGORY));
+        let query_text = named(&pairs, QUERY_TEXT);
+        let category_text = named(&pairs, QUERY_CATEGORY);
+        for value in [query_text, category_text].into_iter().flatten() {
+            if value.len() > INDEXED_TEXT_MAX_BYTES || value.contains('\0') {
+                return Err(Refusal::malformed(DETAIL_MALFORMED_QUERY));
+            }
+        }
+        let lens = Lens::of(query_text, category_text);
         Ok(Self {
             limit: limit(named(&pairs, QUERY_LIMIT), ceiling)?,
             after: boundary(named(&pairs, QUERY_STARTING_AFTER))?,
@@ -260,7 +267,12 @@ pub(super) fn memory_key(path: &str) -> Result<String, Refusal> {
     };
     key.validate()
         .map_err(|_report| Refusal::malformed(DETAIL_KEY_BOUNDS))?;
-    String::from_utf8(key.bytes).map_err(|_not_text| Refusal::malformed(DETAIL_KEY_ENCODING))
+    let decoded = String::from_utf8(key.bytes)
+        .map_err(|_not_text| Refusal::malformed(DETAIL_KEY_ENCODING))?;
+    if decoded.contains('\0') {
+        return Err(Refusal::malformed(DETAIL_KEY_BOUNDS));
+    }
+    Ok(decoded)
 }
 
 /// A memory key as its path segment names it, percent-decoded.

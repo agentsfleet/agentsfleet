@@ -81,11 +81,12 @@ async fn refresh_provider_webhooks<T: TokenSource>(
 ) -> usize {
     let cutoff = before(now, age);
     let lease_cutoff = before(now, SWEEP_INTERVAL);
-    let stale = match ctx
-        .grants
-        .claim_stale_webhooks(provider, cutoff, lease_cutoff, now, CLAIM_BATCH_LIMIT)
-        .await
-    {
+    let claimed = tokio::select! {
+        biased;
+        () = ctx.shutdown.cancelled() => return 0,
+        res = ctx.grants.claim_stale_webhooks(provider, cutoff, lease_cutoff, now, CLAIM_BATCH_LIMIT) => res,
+    };
+    let stale = match claimed {
         Ok(rows) => rows,
         Err(fault) => {
             let (provider, error_code, event) = (
@@ -123,11 +124,18 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
     let auth = match ctx.tokens.resolve(&row.workspace_id, provider, None).await {
         TokenLookup::Ready(auth) => auth,
         TokenLookup::Retryable(reason) | TokenLookup::Permanent(reason) => {
-            let (provider, event) = (provider.id(), "connector_webhook_refresh_token_skipped");
-            tracing::warn!(provider, reason, event);
+            let (provider, error_code, event) = (
+                provider.id(),
+                af_core::error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str(),
+                "connector_webhook_refresh_token_skipped",
+            );
+            tracing::warn!(provider, error_code, reason, event);
             return false;
         }
     };
+    if ctx.shutdown.is_cancelled() {
+        return false;
+    }
     let Some(refresher) = refresher_for(provider, row.external_account_id.clone(), auth.token)
     else {
         return false;

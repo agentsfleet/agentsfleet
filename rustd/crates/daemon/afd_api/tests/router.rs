@@ -327,3 +327,21 @@ async fn send_cors_method(
         .await
         .expect("infallible")
 }
+
+#[tokio::test]
+async fn trailing_slash_redirects_308_and_blocks_protocol_relative_open_redirect() {
+    let router = Fleet::new().reporting(ALL_HEALTHY).router();
+    let redirected = harness::send(&router, Method::GET, "/healthz/?a=1", None, "").await;
+    assert_eq!(redirected.status(), StatusCode::PERMANENT_REDIRECT);
+    assert_eq!(
+        redirected
+            .headers()
+            .get(http::header::LOCATION)
+            .and_then(|v| v.to_str().ok()),
+        Some("/healthz?a=1")
+    );
+    let root = harness::send(&router, Method::GET, "/", None, "").await;
+    assert_ne!(root.status(), StatusCode::PERMANENT_REDIRECT);
+    let double_slash = harness::send(&router, Method::GET, "//evil.test/", None, "").await;
+    assert_ne!(double_slash.status(), StatusCode::PERMANENT_REDIRECT);
+}

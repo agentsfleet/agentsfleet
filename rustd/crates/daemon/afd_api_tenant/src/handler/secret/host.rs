@@ -47,18 +47,11 @@ pub(super) fn parse_replaces(
 struct HostPeek<'a> {
     #[serde(default, borrow)]
     host: Option<Cow<'a, str>>,
-    #[serde(default, borrow)]
-    provider: Option<&'a RawValue>,
-    #[serde(default, borrow)]
-    webhook_secret: Option<&'a RawValue>,
 }
 
 /// Peeks a candidate canonical host from a `PUT` body without deserializing secret values.
 pub(super) fn peek_custom_secret_host(data: &RawValue) -> Option<String> {
     let peek: HostPeek<'_> = serde_json::from_str(data.get()).ok()?;
-    if peek.provider.is_some() || peek.webhook_secret.is_some() {
-        return None;
-    }
     af_egress::canonical_host(peek.host.as_deref()?)
 }
 

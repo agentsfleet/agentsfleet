@@ -40,9 +40,7 @@ impl ConfirmedConnection {
             .await?;
         let gateway = self.gateway.clone();
         let cache = Arc::clone(&self.cache);
-        let result = self
-            .run_registered(&handle, commands_rx, passes_rx)
-            .await;
+        let result = self.run_registered(&handle, commands_rx, passes_rx).await;
         handle.stop.cancel();
         super::departure::depart(&gateway, &handle, &cache);
         result

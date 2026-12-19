@@ -172,6 +172,39 @@ impl TimerStore {
         Ok(cancelled.is_some())
     }
 
+    /// Cancels an active user-visible timer owned by `fleet_id` only if `guard`
+    /// holds on the same transaction, returning `Ok(Err(Refused::Unheld))` when superseded.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn cancel_for_fleet_guarded(
+        &self,
+        fleet_id: &Uuid7,
+        timer_id: &Uuid7,
+        guard: &dyn Precondition,
+    ) -> Result<core::result::Result<bool, Refused>> {
+        let mut conn = self.database.acquire().await?;
+        let mut tx = conn.begin().await.map_err(query(CONTEXT_CANCEL))?;
+        sqlx::query(queries::LOCK_GUARD_SCOPE)
+            .bind(Some(fleet_id))
+            .bind(Option::<&Uuid7>::None)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_CANCEL))?;
+        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_CANCEL))? {
+            return Ok(Err(Refused::Unheld));
+        }
+        let cancelled: Option<Uuid7> = sqlx::query_scalar(queries::CANCEL_FLEET_TIMER)
+            .bind(timer_id)
+            .bind(fleet_id)
+            .bind(TimerType::USER_VISIBLE)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_CANCEL))?;
+        tx.commit().await.map_err(query(CONTEXT_CANCEL))?;
+        Ok(Ok(cancelled.is_some()))
+    }
+
     /// Cancels all active timers linked to `schedule_id` on the caller's transaction.
     ///
     /// # Errors

@@ -171,7 +171,10 @@ pub struct ResolveApprovalRequest<'a> {
     #[serde(borrow, default)]
     // `inner` reaches through the `Option`: an absent note and an empty one are
     // the same answer, so only a note that was SENT is bounded.
-    #[garde(inner(length(bytes, max = APPROVAL_REASON_MAX_BYTES)))]
+    #[garde(inner(
+        length(bytes, max = APPROVAL_REASON_MAX_BYTES),
+        custom(af_validate::rules::nul_free)
+    ))]
     pub reason: Option<Cow<'a, str>>,
     /// The person's answer to a `question` gate, which the `answer`
     /// decision requires and stores as the gate's `detail`.

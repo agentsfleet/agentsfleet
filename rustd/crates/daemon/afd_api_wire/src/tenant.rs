@@ -29,6 +29,7 @@ pub struct MintedApiKeyResponse<'a> {
     /// What it is called.
     pub key_name: Cow<'a, str>,
     /// The credential itself. Shown once and never stored in this shape.
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-secret-handling" = json!("one-time-read")))))]
     pub key: Cow<'a, str>,
     /// When it was minted.
     #[serde(with = "af_wire::instant")]

@@ -43,7 +43,7 @@ const EVENT_FAILED: &str = "admin_checkpoint_key_rotate_failed";
 ))]
 pub(crate) async fn rotate<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    identity: PersonIdentity,
+    _identity: PersonIdentity,
     // The ownership layer parsed the path's workspace before this ran, so the
     // identifier here is the one it authorized.
     WorkspaceContext(owned): WorkspaceContext,
@@ -52,9 +52,8 @@ pub(crate) async fn rotate<D: OperatorPlane>(
     match services.checkpoint_keys().rotate(&workspace).await {
         Ok(Some(retired)) => {
             let event = "admin_checkpoint_key_rotated";
-            let (actor_id, workspace_id) = (identity.subject(), workspace.as_str());
             let (generations, objects) = (retired.generations, retired.objects);
-            tracing::info!(event, actor_id, workspace_id, generations, objects);
+            tracing::info!(event, generations, objects);
             Json(CheckpointKeyRotation {
                 retired_generations: retired.generations,
                 retired_objects: retired.objects,

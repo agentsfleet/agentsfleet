@@ -158,14 +158,22 @@ where
                         }
                         Err(failure) => {
                             report(EVENT_LAPSE_UNREAD, &failure);
-                            let delay = next_error_delay(&mut error_backoff, ERROR_BACKOFF_MIN, ERROR_BACKOFF_MAX);
+                            let delay = next_error_delay(
+                                &mut error_backoff,
+                                ERROR_BACKOFF_MIN,
+                                ERROR_BACKOFF_MAX,
+                            );
                             let retry_at = tokio::time::Instant::now() + delay;
                             lapse = Some(lapse.map_or(retry_at, |cur| cur.min(retry_at)));
                         }
                     },
                     Err(failure) => {
                         report(EVENT_CLAIM_FAILED, &failure);
-                        let delay = next_error_delay(&mut error_backoff, ERROR_BACKOFF_MIN, ERROR_BACKOFF_MAX);
+                        let delay = next_error_delay(
+                            &mut error_backoff,
+                            ERROR_BACKOFF_MIN,
+                            ERROR_BACKOFF_MAX,
+                        );
                         let retry_at = tokio::time::Instant::now() + delay;
                         lapse = Some(lapse.map_or(retry_at, |cur| cur.min(retry_at)));
                     }

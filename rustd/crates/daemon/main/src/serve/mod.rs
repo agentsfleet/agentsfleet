@@ -188,7 +188,16 @@ async fn report_startup_failure(analytics: &Analytics, failure: &BootFailure) {
         reason: failure.to_string(),
         error_code: failure.code().as_str().to_owned(),
     });
-    analytics.flush().await;
+    if tokio::time::timeout(std::time::Duration::from_secs(3), analytics.flush())
+        .await
+        .is_err()
+    {
+        let (error_code, event) = (
+            af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+            "analytics_flush_timed_out",
+        );
+        tracing::warn!(error_code, event);
+    }
 }
 
 /// Routes the plane, starts every background worker, then binds the port.

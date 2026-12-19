@@ -61,11 +61,7 @@ pub(crate) async fn read_bounded_bytes(
     max_bytes: usize,
 ) -> Result<Vec<u8>, Verdict> {
     let mut out = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_body| Verdict::Retryable)?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(|_body| Verdict::Retryable)? {
         if out.len().saturating_add(chunk.len()) > max_bytes {
             return Err(Verdict::Retryable);
         }

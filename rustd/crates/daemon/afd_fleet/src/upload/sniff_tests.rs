@@ -45,7 +45,10 @@ fn a_declared_picture_that_is_not_one_is_stored_as_plain_bytes() {
         "text/svg+xml",
         "text/bad/sub",
     ] {
-        assert_eq!(detect_media_type(b"<script>alert(1)</script>", Some(active)), TEXT_PLAIN);
+        assert_eq!(
+            detect_media_type(b"<script>alert(1)</script>", Some(active)),
+            TEXT_PLAIN
+        );
     }
     // Empty file is valid UTF-8 -> text/plain.
     assert_eq!(detect_media_type(b"", None), TEXT_PLAIN);

@@ -192,9 +192,9 @@ async fn test_daemon_otlp_install_is_unchanged() {
         exports.logger().is_some(),
         "the daemon still bridges its log records, so it still builds a log pipeline"
     );
-    tokio::task::spawn_blocking(move || exports.flush())
+    tokio::task::spawn_blocking(move || exports.shutdown())
         .await
-        .expect("the flush runs to completion");
+        .expect("the shutdown runs to completion");
 }
 
 /// The resident reading is a real measurement or nothing, never a guess.
