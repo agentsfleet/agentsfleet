@@ -112,6 +112,11 @@ RUSTD_COVER_DAEMON_EXCEPT := $(RUSTD_COVER_DAEMON_API_DIRS) $(RUSTD_COVER_DAEMON
 RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
 RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon e2e guffbolt
+# Shards whose tests open Postgres or NATS. Pure-Rust shards (`foundation`,
+# `harness`, `runner`, `guffbolt`) never touch either datastore; skipping
+# compose startup and `agentsfleetd -- migrate` on those saves ~5 minutes of
+# compile time per shard and keeps their coverage cache half the size.
+RUSTD_DB_SHARDS := daemon-api daemon-fleet daemon e2e
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
 # Plus the kernel lane's four purpose-named KVM reports: not shards, because
 # they need root and a real Linux kernel with `/dev/kvm`.
@@ -137,17 +142,20 @@ _rustd_shard_lane = $(call _rust_lane,rustd-coverage-$(2).log,[rustd] coverage: 
 _RUSTD_SHARD_UNKNOWN := $(filter-out $(RUSTD_SHARDS),$(RUSTD_SHARD))
 _RUSTD_SHARD_ALL := $(if $(filter-out $(RUSTD_SHARD),$(RUSTD_SHARDS)),,yes)
 _RUSTD_SHARD_ONE := $(if $(filter 1,$(words $(RUSTD_SHARD))),yes,)
+_RUSTD_SHARD_NEEDS_DB := $(if $(filter $(RUSTD_DB_SHARDS),$(RUSTD_SHARD)),yes,)
 _RUSTD_SHARD_LCOV := $(RUSTD_DIR)/lcov-$(RUSTD_SHARD).info
 
 # The instrument sits where the datastores are; every test still runs once.
-# Migrating through `cargo llvm-cov run --no-report` measures the migrator too. `--no-report` is accumulate mode, so the explicit `clean`
+# Migrating through `cargo llvm-cov run --no-report` measures the migrator too
+# on datastore shards. `--no-report` is accumulate mode, so the explicit `clean`
 # runs once, first; cargo-llvm-cov refuses `--no-clean` beside it.
-_integration-coverage: $(TEST_STATE_DEP)
+_integration-coverage: $(if $(_RUSTD_SHARD_NEEDS_DB),$(TEST_STATE_DEP))
 	@$(call _need,cargo-llvm-cov,cargo install cargo-llvm-cov)
 	@$(if $(_RUSTD_SHARD_UNKNOWN),echo "✗ [rustd] unknown RUSTD_SHARD: $(_RUSTD_SHARD_UNKNOWN) (known: $(RUSTD_SHARDS))"; exit 1,true)
 	@$(if $(or $(_RUSTD_SHARD_ALL),$(_RUSTD_SHARD_ONE)),true,echo "✗ [rustd] RUSTD_SHARD is one shard or unset; '$(RUSTD_SHARD)' would grade part of the lane"; exit 1)
 	@echo "→ [rustd] Removing stale instrumented workspace artifacts..."; \
 	cd $(RUSTD_DIR) && cargo llvm-cov clean --locked --workspace
+ifeq ($(_RUSTD_SHARD_NEEDS_DB),yes)
 	@echo "→ [infra] Applying migrations through the instrumented daemon..."; \
 	started=$$(date +%s); \
 	cd $(RUSTD_DIR) && DATABASE_URL_MIGRATOR="$(TEST_DATABASE_URL)" \
@@ -155,6 +163,7 @@ _integration-coverage: $(TEST_STATE_DEP)
 	  || { echo "✗ [infra] instrumented migrate failed"; exit 1; }; \
 	echo "✓ [infra] Instrumented schema applied ($$(( $$(date +%s) - started ))s, its build included)"
 	@$(_api_login)
+endif
 ifneq ($(filter foundation,$(RUSTD_SHARD)),)
 	@echo "→ [rustd] Shard foundation: the foundation and protocol layers..."; \
 	$(call _rustd_shard_lane,FOUNDATION,foundation,foundation and protocol)

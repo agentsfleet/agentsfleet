@@ -74,9 +74,9 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
    
    Proof: `agentsfleet whoami` lists the platform scopes.
 3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
-4. Sync all 18 system workspace vault bags in one command:
+4. Sync all 19 system workspace vault bags in one command:
    `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
-   Proof: all 18 bags print `✓ <BAG> created` (or `replaced`).
+   Proof: all 19 bags print `✓ <BAG> created` (or `replaced`).
 5. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$AF_ADMIN_WORKSPACE_ID"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
 6. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).

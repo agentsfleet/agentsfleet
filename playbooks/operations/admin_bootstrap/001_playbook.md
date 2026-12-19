@@ -53,15 +53,16 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    ```bash
    agentsfleet login --force
    agentsfleet whoami
-   agentsfleet workspace create --name system --json
+   agentsfleet workspace create system --json
    ```
 
    `whoami` lists the six platform scopes from step 2, and `workspace create` returns the system workspace's `workspace_id`.
 4. **Point the daemon at the system workspace.** Save that ID in `agentsfleet-admin/platform_admin_workspace_id`, then:
 
    ```bash
-   flyctl secrets set --app "$FLY_APP" \
-     "PLATFORM_ADMIN_WORKSPACE_ID=$(op read "op://$VAULT/agentsfleet-admin/platform_admin_workspace_id")"
+   printf 'PLATFORM_ADMIN_WORKSPACE_ID=%s\n' \
+     "$(op read "op://$VAULT/agentsfleet-admin/platform_admin_workspace_id")" \
+     | flyctl secrets import --app "$FLY_APP"
    ```
 
    The daemon restarts; wait for `/readyz`. Never use the Clerk `tenant_id`, `user.id`, or a workspace holding fleets here.
@@ -109,7 +110,7 @@ agentsfleet whoami
 agentsfleet secrets list
 ```
 
-`whoami` lists the platform scopes, and `secret list` shows every synced bag.
+`whoami` lists the platform scopes, and `secrets list` shows every synced bag.
 
 ## Common problems
 

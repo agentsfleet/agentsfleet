@@ -48,7 +48,7 @@ A self-hosted operator can use 1Password or an equivalent product that delivers 
 4. Run `agentsfleet login` and authorize the terminal in the configured dashboard. Run `agentsfleet whoami` and verify the person, API origin and effective scopes.
 5. Create a dedicated fleetless `system` workspace and select it. Do not reuse the administrator's personal workspace, because the daemon refuses boot if the system workspace holds a fleet:
    ```bash
-   AF_ADMIN_WORKSPACE_ID="$(agentsfleet workspace create --name system --json | jq -r '.workspace_id')"
+   AF_ADMIN_WORKSPACE_ID="$(agentsfleet workspace create system --json | jq -r '.workspace_id')"
    agentsfleet workspace use "$AF_ADMIN_WORKSPACE_ID"
    ```
 6. Save `AF_ADMIN_WORKSPACE_ID` as `PLATFORM_ADMIN_WORKSPACE_ID` in the deployment configuration. Recreate the daemon with `af_compose up -d daemon` and check readiness again. The tenant ID and Clerk user ID identify different records.

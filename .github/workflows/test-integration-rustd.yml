@@ -89,18 +89,21 @@ jobs:
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Dependency builds, one key per shard: an instrumented build differs
-      # from the unit jobs' and between shards, and Actions caches are
-      # immutable, so a shared key would hand one shard another's artifacts.
-      # The workspace's own artifacts cannot go stale here: rust-cache prunes
-      # them before saving, and the lane's `cargo llvm-cov clean --workspace`
-      # removes any left before the first build, so a report never reads two
-      # revisions. Pinned to the commit v2.9.3 resolved to, as test-unit-rustd.yml.
+      # Dependency builds share two coverage caches instead of twelve separate
+      # ~900 MiB shard caches so the repository stays well under GitHub Actions'
+      # 10 GiB cache cap (preventing eviction of toolbox, guest-set, and release
+      # caches):
+      #   rustd-coverage-e2e     saved by `e2e` (superset of daemon + runner + e2e deps);
+      #                          restored read-only by `daemon*` and the KVM e2e jobs
+      #   rustd-coverage-runner  saved by `runner` (non-DB runner/foundation/harness/guffbolt deps);
+      #                          restored read-only by `foundation`, `harness`, `guffbolt`, `kernel-sandbox`
+      # Workspace artifacts cannot go stale: rust-cache prunes them before saving,
+      # and `cargo llvm-cov clean --workspace` clears any left before building.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-${{ matrix.shard }}
-          save-if: true
+          shared-key: ${{ (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e') && 'rustd-coverage-e2e' || 'rustd-coverage-runner' }}
+          save-if: ${{ matrix.shard == 'e2e' || matrix.shard == 'runner' }}
       # Restore only. warm-cache.yml saves this key from main, so pull requests read
       # a complete registry rather than writing their own.
       - name: Cache cargo registry
@@ -126,11 +129,13 @@ jobs:
       - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
-      # The catalogue seeder's integration test runs the seeder under Bun.
+      # Only `daemon` (`afd_db` catalogue seeder) and `e2e` (CLI harness) invoke Bun.
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: matrix.shard == 'daemon' || matrix.shard == 'e2e'
         with:
           bun-version-file: package.json
       - name: Install the seeder's dependencies
+        if: matrix.shard == 'daemon' || matrix.shard == 'e2e'
         run: bun install --frozen-lockfile
       # `_reset-test-db` brings compose up, waits for healthchecks, drops
       # schemas. KEEP_TEST_STATE is never set here: a
@@ -157,7 +162,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Show datastore logs when the shard fails
-        if: failure()
+        if: failure() && (matrix.shard == 'daemon' || matrix.shard == 'daemon-api' || matrix.shard == 'daemon-fleet' || matrix.shard == 'e2e')
         # Every service the lane starts, by its compose name: a name that
         # does not exist fails this step and prints no logs at all, which is
         # a diagnostic that fails exactly when it is needed.
@@ -257,14 +262,14 @@ jobs:
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Dependency builds, one key per kernel job (mirroring the coverage shards
-      # above): keeps third-party instrumented crates warm across pushes while
-      # `cargo llvm-cov clean --workspace` clears workspace crates before running.
+      # Restore the matching shared coverage dependency cache read-only so the
+      # four KVM jobs reuse `rustd-coverage-e2e` / `rustd-coverage-runner`
+      # without adding ~3.6 GiB of duplicate caches toward the 10 GiB cap.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rustd -> target
-          shared-key: rustd-coverage-${{ matrix.part.report }}
-          save-if: true
+          shared-key: ${{ matrix.part.report == 'kernel-sandbox' && 'rustd-coverage-runner' || 'rustd-coverage-e2e' }}
+          save-if: false
       # Restore only. warm-cache.yml saves this key from main, shared with every
       # coverage shard so the registry is stored once in the 10 GiB cache budget.
       - name: Cache cargo registry
