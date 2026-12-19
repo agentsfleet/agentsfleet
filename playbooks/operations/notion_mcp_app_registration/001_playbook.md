@@ -9,7 +9,8 @@ executable: false
 
 ## What this does
 
-Creates one Notion Open Authorization (OAuth) 2.0 application per environment for the hosted Notion Model Context Protocol (MCP) endpoint (`https://mcp.notion.com/mcp`) and stores its credentials as the `app-notion-mcp` bag (`kind: platform_key`) in the system workspace vault.
+Creates one Notion Open Authorization (OAuth) 2.0 application per environment for `https://mcp.notion.com/mcp`. Stores its credentials as `app-notion-mcp` (`kind: platform_key`) in the system workspace vault.
+
 Repeat for production only after development acceptance.
 Indy owns Notion developer settings and 1Password; the agent syncs and verifies.
 

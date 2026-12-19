@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Creates one platform-owned Pushover application and subscription URL so any workspace can turn on phone notifications from the Integrations page without registering its own Pushover application.
+Creates one platform-owned Pushover application and subscription URL. Any workspace can then enable phone notifications on the Integrations page without registering its own Pushover app.
 
 ## Before you begin
 
@@ -19,7 +19,7 @@ Creates one platform-owned Pushover application and subscription URL so any work
 
 ## Steps
 
-1. **Create the Pushover application.** Sign in at `https://pushover.net/apps/build`, create an application (for example `agentsfleet` for production or `agentsfleet-dev` for development), and copy its **API Token/Key**.
+1. **Create the Pushover application.** Sign in at `https://pushover.net/apps/build` and create an app (`agentsfleet` for production or `agentsfleet-dev` for development). Copy its **API Token/Key**.
 2. **Enable subscription access.** On the application's settings page, enable **Subscription**:
    - **Subscription Type:** `User` (individual user subscriptions).
    - **Base URL:** Set to the dashboard callback origin for the target environment:

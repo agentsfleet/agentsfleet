@@ -9,7 +9,8 @@ executable: false
 
 ## What this does
 
-Creates one Sentry Open Authorization (OAuth) 2.0 application per environment for the hosted Sentry Model Context Protocol (MCP) endpoint (`https://mcp.sentry.dev/mcp`) and stores its credentials as the `app-sentry-mcp` bag (`kind: platform_key`) in the system workspace vault.
+Creates one Sentry Open Authorization (OAuth) 2.0 application per environment for `https://mcp.sentry.dev/mcp`. Stores its credentials as `app-sentry-mcp` (`kind: platform_key`) in the system workspace vault.
+
 Repeat for production only after development acceptance.
 Indy owns Sentry developer settings and 1Password; the agent syncs and verifies.
 

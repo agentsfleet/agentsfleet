@@ -66,7 +66,8 @@ The runner must support [durable tasks](./durable_tasks.md#how-a-task-starts) to
 The run also needs a decision profile, which selects the model for task decisions.
 
 A tool can use a credential only if the policy includes it.
-When sending an `http_request` to a bound host, `af_egress` attaches the run's sign-in headers automatically (`Authorization: Bearer`, `Authorization: Basic`, or explicit custom headers).
+On an `http_request` to a bound host, `af_egress` attaches the sign-in headers (`Authorization: Bearer`, `Authorization: Basic`, or custom headers).
+
 The model sends plain requests and never names or writes a credential.
 A cross-origin redirect strips request headers and never gains a sign-in on the new origin.
 

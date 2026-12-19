@@ -110,7 +110,7 @@ For Slack callbacks, the daemon verifies the signature.
 Either answer starts a [new turn](data_flow.md#waiting-on-a-person) to continue the work.
 
 **What changes after a revocation.** Use `agentsfleet fleet grants revoke` or choose **Remove** under **Can access**.
-Revocation takes effect from the fleet's next run; a live run keeps credentials it already received, while the next token mint request and the next run use the updated grant.
+Revocation takes effect from the fleet's next run. A live run keeps credentials it already received, while the next mint and next run use the updated grant.
 
 The daemon records `fleet_access_changed` for each request, approval, denial and revocation. See [product analytics](product_analytics.md).
 

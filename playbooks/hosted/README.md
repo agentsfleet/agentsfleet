@@ -70,7 +70,8 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 
 1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled (`DEV_RUNNER_READY=false`).
    Proof: `/readyz` succeeds.
-2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, and open the admin account with `playbooks/lib/admin_identity_replay.sh`, which also grants the platform scopes. Run `agentsfleet login --force`, create a dedicated fleetless `system` workspace (`agentsfleet workspace create --name system`), save its ID as `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
+2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, then run `playbooks/lib/admin_identity_replay.sh`. Run `agentsfleet login --force`, create a fleetless `system` workspace, and save its ID in 1Password and Fly. Mint the `platform-priming` `ak_` key into `agentsfleet-admin/api-key`.
+   
    Proof: `agentsfleet whoami` lists the platform scopes.
 3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
 4. Sync all 18 system workspace vault bags in one command:

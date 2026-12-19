@@ -209,7 +209,7 @@ See [which messages can join a live run](data_flow.md#reports-and-folded-message
 | Integration grant | Whether that fleet may call GitHub at all |
 | Queued turn (`loops.active_turns`) | One queued turn per matching fleet per delivery |
 
-When a fleet calls a connected GitHub host (such as `api.github.com`), the runner's egress guard matches the host and asks the daemon to mint a token on first use.
+When a fleet calls a connected GitHub host (such as `api.github.com`), the runner's egress guard matches the host. It asks the daemon to mint a token on first use.
 The daemon checks the fleet's approved grant and requests an [installation token](runner_execution.md#credentials) limited to the approved repositories.
 
 A read grant requests `contents` read access.

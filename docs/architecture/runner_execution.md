@@ -380,7 +380,7 @@ Static secrets go only to their own `host`. The daemon reads its search and extr
 
 For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress` and `package_domains`.
 
-By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A change of origin strips every supplied header and permanently disables sign-in attachment for the rest of the redirect chain, so an untrusted host cannot redirect a fleet onto a signed-in host to attach credentials.
+By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A cross-origin redirect strips supplied headers and disables sign-in attachment for the remaining chain. An untrusted host therefore cannot redirect a fleet onto a signed-in host to attach credentials.
 
 ### Model calls
 
@@ -398,7 +398,9 @@ The run carries model keys and references to approved fleet secrets. The supervi
 
 To [fetch a repository](../../rustd/crates/runner/afr_supervisor/src/workspace_clone/mod.rs), the supervisor sends a one-hour token for that repository in an in-memory header. The clone configuration contains only the plain URL. The supervisor sends the [checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs) from a temporary host directory through `import`, keeping the token outside the sandbox.
 
-The supervisor resolves a connected app's bearer token on first request to one of its `allowed_hosts` through `POST /v1/runners/me/credentials/mint`, and attaches static `custom_secret` sign-ins by canonical destination host (`{token}`, `{username, password}`, or `{headers}`). The daemon checks the fleet's current grants. The network guard refuses caller headers that collide with a sign-in (`credential_header_conflict`) and masks minted tokens, stored secret fields, custom header values, and derived Basic auth strings in responses.
+The supervisor mints a connected app's bearer token on first call to an `allowed_hosts` entry via `POST /v1/runners/me/credentials/mint`. It attaches static `custom_secret` sign-ins by canonical host (`{token}`, `{username, password}`, or `{headers}`). The daemon checks the fleet's current grants.
+
+The network guard refuses caller headers colliding with a sign-in (`credential_header_conflict`). It masks minted tokens, stored secret fields, custom header values, and derived Basic auth strings in responses.
 
 Revoking a grant blocks the next run and the next token request from using that grant. A live run keeps any token it already received.
 

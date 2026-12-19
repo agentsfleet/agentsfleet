@@ -46,7 +46,7 @@ A self-hosted operator can use 1Password or an equivalent product that delivers 
    The export is silent on success.
 
 4. Run `agentsfleet login` and authorize the terminal in the configured dashboard. Run `agentsfleet whoami` and verify the person, API origin and effective scopes.
-5. Create a dedicated fleetless `system` workspace (do not reuse the administrator's personal workspace, because the system workspace refuses fleets and the daemon refuses boot if it holds one) and select it:
+5. Create a dedicated fleetless `system` workspace and select it. Do not reuse the administrator's personal workspace, because the daemon refuses boot if the system workspace holds a fleet:
    ```bash
    AF_ADMIN_WORKSPACE_ID="$(agentsfleet workspace create --name system --json | jq -r '.workspace_id')"
    agentsfleet workspace use "$AF_ADMIN_WORKSPACE_ID"
