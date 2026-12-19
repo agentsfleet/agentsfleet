@@ -37,6 +37,6 @@ it("links home without a workspace and keeps the collapsed mark in its brand col
   const home = screen.getByRole("link", {name: "agentsfleet home"});
   expect(home.getAttribute("href")).toBe("/");
   const mark = home.querySelector('[data-brand-mark="signal"]');
-  expect(mark?.classList.contains("text-[color:var(--brand-tile-ray)]")).toBe(true);
+  expect(mark?.classList.contains("text-brand-ray")).toBe(true);
   expect(mark?.classList.contains("text-primary")).toBe(false);
 });

@@ -1,3 +1,4 @@
+import { checkFleetScreenshots } from "./fixtures/fleet-receipt-screenshot";
 import type { ThreadPage } from "@/lib/api/turns";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
@@ -73,6 +74,7 @@ test("work outcomes and command rows follow the Linkwarden conversation design",
         await expect(actual.locator("[data-chat-loading]")).toHaveCSS("color", pink);
         await expect(design.locator(".overflow-label")).toHaveCSS("color", pink);
         expect(expected.glyphColor).toBe(pink);
+        await checkFleetScreenshots(design, actual, `failed-${theme}`);
       }
       const prefix = theme === "dark" ? label : label + "-light";
       await actual.screenshot({path:info.outputPath(prefix+"-app.png"),animations:"disabled",scale:"css"});

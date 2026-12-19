@@ -1175,6 +1175,27 @@ The owner-approved account menu has Team, Security, Usage, Models, Appearance an
 Security shows keys and signed-in sessions, with identity available from the account avatar.
 The November 15 refinement removes the repeated identity card; the earlier account/sign-in widget and repeated header action remain removed.
 
+### Fleet conversation regression checks
+
+A recorded `spawn_agent` result supplies the numeric ID. Use **Subagent 1** for ID 1 in the conversation, tool result and Summary.
+
+Keep the assignment below the heading. The conversation card uses a 2px purple leading border, a 16px users icon and 14px horizontal padding.
+
+Run the fixture comparisons from `ui/packages/app` with the lockfile's Playwright Chromium installed.
+
+```sh
+BASE_URL=http://127.0.0.1:3100 bun run test:e2e --update-snapshots=none \
+  tests/e2e/fleet-tool-parity.spec.ts tests/e2e/fleet-tool-catalog.spec.ts \
+  tests/e2e/tool-row-parity.spec.ts tests/e2e/turn-surfaces.spec.ts \
+  tests/e2e/fleet-evidence-parity.spec.ts tests/e2e/fleet-header-parity.spec.ts
+```
+
+The local catalog check matches every tool by name against `human_app.html` on desktop and mobile, in both themes, at 1× and 2×, collapsed and expanded. It compares visible text, panels, disclosures and SVG geometry. Row dimensions allow one CSS pixel for fractional line heights.
+
+Linux Chromium also checks fixed screenshots of the failed command heading and expanded subagent card. Separate reference and dashboard images catch changes even when both implementations drift together. These checks do not establish pixel equality across the entire catalog or exercise live authentication.
+
+For an intentional design change, inspect the reference, actual and diff images before updating the affected snapshots. Document the reason in the change, keep the behavioral assertions, and rerun with snapshot updates disabled.
+
 ### Conversation shape and header cost
 
 Attachment chips use 10px corners. User messages use 22px corners with a 6px lower-right corner.

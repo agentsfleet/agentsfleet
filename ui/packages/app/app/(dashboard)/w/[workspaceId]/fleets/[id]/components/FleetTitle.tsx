@@ -2,7 +2,7 @@
 
 import type { FleetSettings } from "@/components/domain/fleet/FleetSettings";
 import { useEffect, useId, useRef, useState } from "react";
-import { StackIcon } from "@phosphor-icons/react/ssr";
+import { FleetLayersIcon } from "@/components/layout/RailIcons";
 import { Button, Input, PageTitle, cn } from "@agentsfleet/design-system";
 import { FLEET_NAME_MAX_BYTES, fleetNameFromLabel } from "@/lib/chat-address";
 
@@ -14,7 +14,7 @@ export function FleetTitle({name, rename}: {name: string; rename: ReturnType<typ
   const errorId = useId();
   const {edit, canRename, begin, cancel, submit, update, input, title, saving, saved} = rename;
   return <div className="flex min-w-0 items-center gap-md summary-medium:gap-lg">
-    <StackIcon data-app-header-icon="" size={20} className="hidden shrink-0 text-(--aurora) summary:block" aria-hidden="true" />
+    <FleetLayersIcon data-app-header-icon="" size={20} className="hidden shrink-0 text-(--aurora) summary:block" aria-hidden="true" />
     {edit ? <div className="min-w-0">
       <Input ref={input} className="field-sizing-content min-h-0 w-auto min-w-0 max-w-full truncate border-0 bg-transparent p-0 text-chat-title leading-label font-semibold tracking-label caret-primary focus-visible:underline focus-visible:ring-0 focus-visible:ring-offset-0 pointer-coarse:min-h-0"
         aria-label="Fleet name" aria-describedby={edit.error ? errorId : undefined} aria-invalid={edit.error !== null}

@@ -76,7 +76,8 @@ test("rail controls preserve their artwork, alignment and contrast at both width
   const nav = page.getByRole("navigation", {name: "Primary", exact: true});
   const brand = nav.getByRole("link", {name: "agentsfleet home"}).locator("svg");
   await expect(brand).toHaveCSS("color", "rgb(184, 240, 206)");
-  await expect(brand.locator("..")).toHaveCSS("background-color", "rgb(21, 23, 22)");
+  await expect(brand.locator("..")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(brand.locator("..")).toHaveCSS("box-shadow", "none");
   const collapse = nav.getByRole("button", {name: "Collapse navigation", exact: true});
   if (isMobile) {
     await expect(collapse).toBeHidden();

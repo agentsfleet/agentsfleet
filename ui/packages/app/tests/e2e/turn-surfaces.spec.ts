@@ -1,3 +1,4 @@
+import { checkFleetScreenshots } from "./fixtures/fleet-receipt-screenshot";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
@@ -122,21 +123,32 @@ test("delegated assignment and hand-back retain reference typography and disclos
   await pair(page,ref,"?alignment=1&toolCases=title-comparison","guffbolt-review",chatProbe);
   const agents = page.getByRole("log",{name:"Chat"}).getByRole("region",{name:"Subagents",exact:true});
   const helper = ref.getByRole("region",{name:"Subagent 1",exact:true});
+  const heading = agents.locator("li > div:first-child span:first-child");
+  await expect(heading).toHaveText("Subagent 1");
+  await expect(helper.locator(".helper-heading strong")).toHaveText("Subagent 1");
+  await expect(heading.locator("svg")).toHaveCSS("width","16px");
+  await expect(heading.locator("svg")).toHaveCSS("height","16px");
   await agents.locator("summary").press("Enter");
   await helper.locator("summary").last().press("Enter");
   for (const mode of ["dark","light"]) {
     await theme([page,ref],mode);
+    const purple = mode === "dark" ? "rgb(194, 182, 255)" : "rgb(102, 82, 154)";
+    await expect(heading).toHaveCSS("color",purple);
+    await expect(heading.locator("svg")).toHaveCSS("color",purple);
+    await expect(agents.locator("ul > li")).toHaveCSS("border-inline-start-color",purple);
     // Focus on neutral content so hover and focus emphasis do not tint the compared labels.
     await page.mouse.move(0,0);
     await ref.mouse.move(0,0);
     await agents.locator("summary").blur();
     await helper.locator("summary").last().blur();
+    await compare(agents.locator("ul > li"),helper,[...padding,"border-inline-start-width","border-inline-start-color","width","height"]);
+    await compare(agents.getByRole("button",{name:"Read full assignment"}),helper.locator(".helper-assignment summary"),[...typography,"height"]);
     for (const [a,b,props] of [
       ["li > div:first-child span:first-child",".helper-heading strong",typography],
       ["li > div:first-child span:last-child",".helper-heading small",typography],
       ["li > div:first-child svg",".helper-heading i",["height","color"]],
       ["li p",".assignment-preview",typography],
-      ["summary",".chat-disclosure",[...typography,"height","gap"]],
+      ["summary","details:last-child > .chat-disclosure",[...typography,"height","gap"]],
       ["details ol",".subagent-report ol",["padding-inline-start"]],
     ] as const) await compare(agents.locator(a),helper.locator(b),props);
     const gap = async (rows: Locator) => {
@@ -146,6 +158,7 @@ test("delegated assignment and hand-back retain reference typography and disclos
     expect(await gap(agents.locator("details ol li"))).toBe(await gap(helper.locator(".subagent-report ol li")));
     await capture(agents,`app-subagent-${mode}`,info);
     await capture(helper,`reference-subagent-${mode}`,info);
+    await checkFleetScreenshots(helper,agents,`subagent-${mode}`);
   }
   await ref.close();
 });

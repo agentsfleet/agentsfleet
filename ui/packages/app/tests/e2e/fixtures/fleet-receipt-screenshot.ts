@@ -17,3 +17,11 @@ export async function captureFleetReceipt(card: Locator, info: TestInfo, name: s
   await card.screenshot({path, animations: "disabled", scale: "css"});
   await info.attach(name, {path, contentType: "image/png"});
 }
+
+/** Freeze both renders so a shared CSS change cannot silently move the reference. */
+export async function checkFleetScreenshots(design: Locator, dashboard: Locator, name: string) {
+  if (process.platform !== "linux") return;
+  const options = {animations: "disabled", scale: "css", threshold: 0, maxDiffPixels: 0} as const;
+  await expect(design).toHaveScreenshot(name + "-reference.png", options);
+  await expect(dashboard).toHaveScreenshot(name + "-dashboard.png", options);
+}

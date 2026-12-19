@@ -241,7 +241,8 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await expect(progress.getByText("2/3 complete")).toBeVisible();
   await progress.locator(":scope > summary").press("Enter");
   await expect(progress.getByRole("listitem")).toHaveCount(3);
-  const verifier = chat.getByRole("region", {name: "Workspace verifier", exact: true});
+  const verifier = chat.getByRole("region", {name: "Subagent 1", exact: true});
+  await expect(verifier.locator(".helper-heading strong")).toHaveText("Subagent 1");
   const handBack = verifier.locator("summary").filter({hasText: "Read hand-back"});
   const report = verifier.locator(".subagent-report");
   await expect(verifier.getByText("Done", {exact: true})).toBeVisible();
@@ -273,6 +274,11 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await expect(input).toBeVisible();
   await expect(input).toContainText("https://api.github.com/repos/agentsfleet/linkwarden/pulls/11");
 
+  const start = chat.locator("#restore-helper-start");
+  await start.locator("xpath=ancestor::details[1]/summary").click();
+  await start.locator(":scope > summary").click();
+  await expect(start.getByText("Subagent 1 started", {exact: true})).toBeVisible();
+
   const session = chat.getByRole("group", {name: "Ran command · 1 session"});
   await session.locator(":scope > summary").click();
   await session.locator("#verify-call > summary").click();
@@ -295,6 +301,7 @@ test("Linkwarden shows its sections immediately and opens task details in the co
   expect(await summary.locator(":scope > section").evaluateAll(sections => sections.map(section => section.getAttribute("aria-label"))))
     .toEqual(["Durable tasks", "Changes", "Pull requests", "Subagents", "Background processes", "Wakes on", "Can access", "Output", "Sources"]);
   await expect(summary.getByText("Fleet details", {exact: true})).toHaveCount(0);
+  await expect(summary.getByRole("region", {name: "Subagents"}).locator("summary")).toHaveText("Subagent 1Done");
   await expect(summary.getByRole("region", {name: "Pull requests"}).getByRole("link")).toBeVisible();
   await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();
   const task = chat.getByRole("region", {name: "Task details", exact: true});

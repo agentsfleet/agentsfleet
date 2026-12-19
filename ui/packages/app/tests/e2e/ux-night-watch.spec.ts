@@ -193,6 +193,13 @@ test("Guffy returns at night and arrives at dawn with a single arrival", async (
     await page.goto(review(view));
     const flight = page.locator(".flight");
     await expect(flight).toHaveCSS("animation-name", animation);
+    await flight.locator("img").evaluate(async (image: HTMLImageElement) => {
+      await image.decode();
+      const sprite = new Image();
+      sprite.src = getComputedStyle(image.parentElement!, "::before").backgroundImage.slice(5, -2);
+      await sprite.decode();
+    });
+    expect(await page.evaluate(async () => (await document.fonts.load("600 13px Manrope")).length)).toBeGreaterThan(0);
     await expect(page.locator(".horizon")).toHaveCSS("mask-image", /radial-gradient/);
     await flight.evaluate(node => node.getAnimations().forEach(item => item.finish()));
     await expect(page.locator(".guffy-hello button")).toHaveCount(0);

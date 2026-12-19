@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { TooltipButton } from "@agentsfleet/design-system";
-import { StackIcon } from "@phosphor-icons/react/ssr";
+import { FleetLayersIcon } from "@/components/layout/RailIcons";
 import { useCurrentUser } from "@/lib/auth/client";
 import { shellSidebarState } from "./shell-sidebar-state";
 
@@ -17,5 +17,5 @@ export function SidebarFleets({account, workspace, onNavigate, overlay = false}:
 
 export function CollapsedFleetListTrigger() {
   return <TooltipButton variant="ghost" tooltip="Your Fleets" aria-label="Your Fleets" onClick={shellSidebarState.toggle}
-    className="mx-auto hidden size-12 px-0 hover:bg-muted hover:text-foreground md:inline-flex [&_svg]:size-5"><StackIcon size={20} aria-hidden="true" /></TooltipButton>;
+    className="mx-auto hidden size-12 px-0 hover:bg-muted hover:text-foreground md:inline-flex [&_svg]:size-5"><FleetLayersIcon size={20} aria-hidden="true" /></TooltipButton>;
 }
