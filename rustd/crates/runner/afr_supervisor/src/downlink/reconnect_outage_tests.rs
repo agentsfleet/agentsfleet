@@ -12,6 +12,7 @@ use af_stream::{
 use http::{Request, Response};
 use std::{
     convert::Infallible,
+    net::SocketAddr,
     sync::{
         Arc,
         atomic::{AtomicUsize, Ordering},
@@ -19,7 +20,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::{TcpListener, UdpSocket},
+    net::{TcpListener, TcpSocket, TcpStream, UdpSocket},
     time::Instant,
 };
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -170,6 +171,46 @@ async fn a_daemon_that_returns_after_an_unanswered_outage_is_reached_over_http3(
     Ok(())
 }
 
+/// A TCP port on both loopback addresses `localhost` resolves to, held by connected sockets so no
+/// other test's server can bind it. A port freed before the dial could be taken by a concurrent
+/// daemon, whose TLS refusal then replaces the network failure. A connected socket matches only its
+/// own peer, so a new connection finds no socket and is refused; macOS drops one to a socket that
+/// is bound and unconnected, which ends in a deadline instead.
+struct RefusingPort {
+    port: u16,
+    _held: [TcpStream; 2],
+    _peers: [TcpListener; 2],
+}
+
+impl RefusingPort {
+    /// A port already held on IPv4 draws again.
+    async fn hold() -> Proof<Self> {
+        loop {
+            let peer_ipv6 = TcpListener::bind("[::1]:0").await?;
+            let peer_ipv4 = TcpListener::bind("127.0.0.1:0").await?;
+            let ipv6 = TcpSocket::new_v6()?;
+            ipv6.bind("[::1]:0".parse()?)?;
+            let port = ipv6.local_addr()?.port();
+            let ipv4 = TcpSocket::new_v4()?;
+            match ipv4.bind(SocketAddr::from(([127, 0, 0, 1], port))) {
+                Ok(()) => {
+                    let held = [
+                        ipv6.connect(peer_ipv6.local_addr()?).await?,
+                        ipv4.connect(peer_ipv4.local_addr()?).await?,
+                    ];
+                    return Ok(Self {
+                        port,
+                        _held: held,
+                        _peers: [peer_ipv6, peer_ipv4],
+                    });
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
 /// A port nobody listens on refuses the connection, which is a network failure rather than a
 /// deadline: a rule that armed the skip for one of the two reasons would still pass the other
 /// outage tests.
@@ -177,9 +218,9 @@ async fn a_daemon_that_returns_after_an_unanswered_outage_is_reached_over_http3(
 async fn a_daemon_that_returns_after_a_refused_outage_is_reached_over_http3() -> Proof {
     let identity = IdentityFixture::new(vec!["localhost".to_owned()])?;
     let daemon = Daemon::start(&identity).await?;
-    let closed = TcpListener::bind("[::1]:0").await?.local_addr()?;
+    let closed = RefusingPort::hold().await?;
     let down = StreamConfig {
-        endpoint: Endpoint::parse(&format!("https://localhost:{}", closed.port()))?,
+        endpoint: Endpoint::parse(&format!("https://localhost:{}", closed.port))?,
         trust: identity.trust(),
     };
     let stop = CancellationToken::new();
