@@ -16,7 +16,7 @@ const TIMER_FIELD: &str = "timer_id";
 const MESSAGE: &str = "message";
 const ORIGIN: &str = "origin";
 
-use crate::supervisor_plane::SCHEDULE_ID;
+use crate::supervisor_plane::{GRAFANA, SCHEDULE_ID};
 use guffbolt::{Call, Chunk, TextKind};
 use serde_json::{Value, json};
 
@@ -107,10 +107,7 @@ fn grafana_call() -> Call {
     call(
         "grafana",
         "http_request",
-        request(
-            GET,
-            &format!("https://{}/api/search", af_egress::fixture::GRAFANA),
-        ),
+        request(GET, &format!("https://{GRAFANA}/api/search")),
     )
 }
 
@@ -122,7 +119,7 @@ pub(crate) fn refused_calls() -> Vec<Call> {
             "http_request",
             json!({
                 "method": GET,
-                "url": format!("https://{}/api/search", af_egress::fixture::GRAFANA),
+                "url": format!("https://{GRAFANA}/api/search"),
                 "headers": { "Authorization": "Bearer caller-override" }
             }),
         ),
