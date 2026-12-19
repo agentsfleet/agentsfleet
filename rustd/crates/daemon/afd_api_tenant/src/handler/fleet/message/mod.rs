@@ -16,11 +16,13 @@
 //! The write lives in `message_steer.rs`, split at the length cap.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use af_core::id::Uuid7;
 use af_validate::Ceiling;
 use af_validate::Limit;
-use af_wire::turn::ThreadResponse;
+use af_wire::turn::{ThreadResponse, TurnUpload};
 use afd_turns::view::{Cursor, TurnDetailRow};
 use axum::Json;
 use axum::extract::{Path, Query, RawQuery, State, rejection::QueryRejection};
@@ -28,7 +30,7 @@ use axum::response::{IntoResponse as _, Response};
 use serde::Deserialize;
 
 use crate::auth::WorkspaceContext;
-use crate::handler::turn::expanded;
+use crate::handler::turn::{expanded_with_uploads, load_uploads_for_turns};
 use crate::handler::{Refusal, parameter};
 use crate::services::{TenantPlane, WorkspaceTurns as _};
 
@@ -132,16 +134,40 @@ pub(crate) async fn thread<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_THREAD))?;
 
-    Ok(Json(page(&fetched, limit)).into_response())
+    let cap = usize::try_from(limit.max(0)).unwrap_or(usize::MAX);
+    let visible = fetched.get(..cap).unwrap_or(&fetched);
+    let uploads = load_uploads_for_turns(
+        services.as_ref(),
+        &owned.workspace,
+        &fleet,
+        visible,
+        EVENT_THREAD,
+    )
+    .await?;
+
+    Ok(Json(page_with_uploads(&fetched, limit, &uploads)).into_response())
+}
+
+/// One page of at most `limit` rows without upload metadata (used by unit tests).
+#[cfg(test)]
+fn page(fetched: &[TurnDetailRow], limit: i64) -> ThreadResponse<'_> {
+    page_with_uploads(fetched, limit, &BTreeMap::new())
 }
 
 /// One page of at most `limit` rows, and the cursor that continues it.
-fn page(fetched: &[TurnDetailRow], limit: i64) -> ThreadResponse<'_> {
+fn page_with_uploads<'a>(
+    fetched: &'a [TurnDetailRow],
+    limit: i64,
+    uploads: &BTreeMap<Uuid7, TurnUpload>,
+) -> ThreadResponse<'a> {
     let cap = usize::try_from(limit.max(0)).unwrap_or(usize::MAX);
     let items = fetched.get(..cap).unwrap_or(fetched);
     let has_more = fetched.len() > items.len();
     ThreadResponse {
-        items: items.iter().map(expanded).collect(),
+        items: items
+            .iter()
+            .map(|row| expanded_with_uploads(row, uploads))
+            .collect(),
         // Never populated — see `ThreadResponse::total` on why the key stays.
         total: None,
         next_cursor: has_more

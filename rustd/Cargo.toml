@@ -432,6 +432,9 @@ aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "al
 # because a hand-written `write!("{:02x}")` loop is a place for a leading zero
 # to go missing, and this workspace prefers a crate to a re-derivation.
 hex = { version = "0.4.3", default-features = false, features = ["std"] }
+# Magic-byte media-type detection for uploaded files; pinned exact so sniffing
+# rules change only on an explicit dependency bump.
+infer = { version = "=0.22.0", default-features = false, features = ["std"] }
 
 # No `derive`: `zeroize_derive` is the only crate in this graph still on syn 2,
 # and a duplicate syn fails `clippy::multiple_crate_versions`. Three hand-written

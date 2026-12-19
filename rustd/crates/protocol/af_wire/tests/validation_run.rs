@@ -48,16 +48,35 @@ fn a_run_must_name_its_fleet_history_resume_park_waiting_inputs_and_owner() {
 /// run made any, its calls.
 #[test]
 fn test_run_history_round_trips() {
+    let upload = serde_json::json!({
+        "id": "019a0000-0000-7000-8000-000000000001",
+        "name": "shot.png",
+        "media_type": "image/png",
+        "size_bytes": 42,
+        "sha256": "deadbeef",
+        "url": "https://r2.example.test/obj"
+    });
     let turns = serde_json::json!([
         {"sequence": 1, "actor": "steer:fixture", "event_type": "chat", "message": "m1",
-            "images": [{"media_type": "image/png", "data": "iVBORw=="}], "answer": "a1"},
+            "uploads": [upload], "answer": "a1"},
         {"sequence": 2, "actor": "machine", "event_type": "chat", "message": "m2", "calls": [{"call_id": "4:1", "tool": "shell",
             "arguments": {"command": "ls"}, "output": "a.txt", "status": "succeeded"}],
             "answer": "a2"},
     ]);
-    let carried = RUN.replace(r#""history":[]"#, &format!(r#""history":{turns}"#));
+    let current_upload = serde_json::json!([{
+        "id": "019a0000-0000-7000-8000-000000000002",
+        "media_type": "application/pdf",
+        "size_bytes": 128,
+        "sha256": "cafebabe"
+    }]);
+    let carried = RUN.replace(
+        r#""history":[]"#,
+        &format!(r#""history":{turns},"uploads":{current_upload}"#),
+    );
     let payload: RunPayload<'_> = serde_json::from_str(&carried).unwrap();
-    assert_eq!(serde_json::to_value(&payload).unwrap()["history"], turns);
+    let encoded = serde_json::to_value(&payload).unwrap();
+    assert_eq!(encoded["history"], turns);
+    assert_eq!(encoded["uploads"], current_upload);
 }
 
 /// A run that resumes the parked sandbox says so, and round-trips.

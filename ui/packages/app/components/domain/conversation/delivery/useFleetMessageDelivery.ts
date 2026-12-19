@@ -10,36 +10,12 @@ import { PENDING_SEND_STATE, type PendingSendOutcome, type PendingSendWriters } 
 import { outcomeOf, releaseRoute, routeOf } from "./useFleetMessageRoute";
 import type { useFleetTurnStream } from "../stream/useFleetTurnStream";
 import { postSteer } from "@/lib/api/fleet-steer";
-import { messageImages, type MessageImage } from "@/lib/api/message-images";
+import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { STEER_DISPOSITION, type SteerAccepted } from "@/lib/api/fleets-types";
 import { ACTOR } from "@/lib/turns/turn-summary";
 import { mintOperationId } from "@/lib/streaming/operation-id";
 import { SEND_MARK, sendMarks } from "@/lib/streaming/send-marks";
 import { workspacePath } from "@/lib/workspace-routes";
-import { ERROR_CODE } from "@/lib/errors";
-
-// The tail of the steer delivery chain, lifted out of `FleetThread` at its
-// length cap. Every send is one operation: named before the optimistic append,
-// held in the fleet's ledger until the daemon's 202 is reconciled, and sent
-// again under the same name by Resend, so the daemon answers the first
-// turn instead of running a second. A send that fails leaves the thread;
-// its text goes back to the composer the way Claude.ai does it — the handler
-// rejects with assistant-ui's `MessageNotSentError` and the composer restores
-// the draft it cleared — and its ledger entry keeps the recovery.
-//
-// Every send ends within `SEND_TIMEOUT_MS` of Send. One still queued behind an
-// earlier send by then never left the tab: it ends not sent, and its text comes
-// back. One on the wire is aborted and ends unknown, with Resend under the same
-// id. A reused id the daemon refuses as another message's ends in `conflict`,
-// and its text goes out again only under a new id.
-//
-// A message that opens with an address (`lib/chat-address.ts`) names its fleet.
-// Addressed to this fleet by its own name, it is sent here without the address;
-// to another, the name resolves first, the words go there, and the page opens
-// that fleet's chat. The ledger keeps the words as typed, so every delivery, a
-// Resend's included, reads the address again and never posts them here. A
-// Resend goes to the fleet its first attempt resolved to, even if the name was
-// renamed or taken since (`useFleetMessageRoute.ts`).
 
 // Placeholder actor on an optimistic row until the stream's matching
 // `TURN_RECEIVED` lands and reconciliation replaces it with the real
@@ -74,8 +50,8 @@ type DeliveryCtx = {
 /** A failed send's text and id, the ledger it belongs to, and what the
  * composer has done with it since: shown it, and emptied it after. */
 type Restored = { operationId: string; text: string; ledger: PendingSendWriters; shown: boolean; cleared: boolean };
-type HeldImages = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonly MessageImage[]> };
-const NO_IMAGES: HeldImages["sends"] = new Map();
+type HeldFiles = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonly File[]> };
+const NO_FILES: HeldFiles["sends"] = new Map();
 
 export type MessageDelivery = {
   /** assistant-ui's `onNew`: a message the composer submitted. */
@@ -88,7 +64,7 @@ export type MessageDelivery = {
   noteRestored: (operationId: string, text: string) => void;
   /** The composer's draft changed: whether a failed send's text came back. */
   noteDraft: (text: string) => void;
-  canResendImage: (operationId: string) => boolean;
+  canResendFiles: (operationId: string, draft?: readonly File[]) => boolean;
   dismiss: (operationId: string) => void;
 };
 
@@ -97,22 +73,25 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
   const { writers } = ctx;
   // Only the operation and its attachment marker outlive this conversation in
   // local storage. Keep the bytes in memory while this composer owns them.
-  const [heldImages, setHeldImages] = useState<HeldImages>();
-  const imageSends = heldImages?.owner === writers ? heldImages.sends : NO_IMAGES;
-  const holdImages = useCallback((id: string, images?: readonly MessageImage[]) => {
-    setHeldImages(previous => {
-      const held = previous?.owner === writers ? previous.sends : NO_IMAGES;
-      if (!images && !held.has(id)) return previous;
+  const [heldFiles, setHeldFiles] = useState<HeldFiles>();
+  const fileSends = heldFiles?.owner === writers ? heldFiles.sends : NO_FILES;
+  const holdFiles = useCallback((id: string, files?: readonly File[]) => {
+    setHeldFiles(previous => {
+      const held = previous?.owner === writers ? previous.sends : NO_FILES;
+      if (!files && !held.has(id)) return previous;
       const sends = new Map(held);
-      if (images) sends.set(id, images); else sends.delete(id);
+      if (files) sends.set(id, files); else sends.delete(id);
       return {owner: writers, sends};
     });
   }, [writers]);
-  const canResendImage = useCallback((id: string) => imageSends.has(id), [imageSends]);
+  const canResendFiles = useCallback((id: string, draft?: readonly File[]) => {
+    const files = fileSends.get(id);
+    return !!files && (!draft || sameFiles(files, draft));
+  }, [fileSends]);
   const dismiss = useCallback((id: string) => {
-    holdImages(id);
+    holdFiles(id);
     writers.dismiss(id);
-  }, [holdImages, writers]);
+  }, [holdFiles, writers]);
   const { take, forget, remember, noteDraft } = useRestoredDraft(writers);
   // Every submit the composer made, counted the way assistant-ui counts them:
   // it returns a failed send's draft only when no newer send started since.
@@ -122,33 +101,31 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
     async (msg: AppendMessage) => {
       const send = ++sends.current;
       const text = extractMessageText(msg);
-      if (text.length === 0) return;
-      const images = messageImages(msg);
+      const files = messageFiles(msg);
+      if (!text && !files.length) return;
       const back = take();
-      const operationId = !images.length && back?.text === text && back.ledger === writers ? back.operationId : mintOrNull();
+      const operationId = back?.text === text && back.ledger === writers && sameFiles(fileSends.get(back.operationId) ?? [], files) ? back.operationId : mintOrNull();
       if (operationId === null) throw new MessageNotSentError();
       dismissConflictsOf(writers, text);
-      if (images.length) holdImages(operationId, images);
-      if (await deliver(operationId, text, images)) {
-        if (images.length) holdImages(operationId);
+      if (files.length) holdFiles(operationId, files);
+      if (await deliver(operationId, text, files)) {
+        if (files.length) holdFiles(operationId);
         return;
       }
-      // The retry notice owns the full image message and its operation.
-      if (images.length) return;
       // A draft assistant-ui did not return is not this send's to reuse: the
       // same words typed later are a new message.
       if (sends.current === send) remember(operationId, text);
       throw new MessageNotSentError();
     },
-    [deliver, writers, take, remember, holdImages],
+    [deliver, writers, take, remember, holdFiles, fileSends],
   );
 
   const resend = useCallback(
     (operationId: string) => {
       const entry = writers.find(operationId);
       if (entry === undefined) return;
-      const images = imageSends.get(operationId);
-      if (entry.hasImages && images === undefined) return;
+      const files = fileSends.get(operationId);
+      if (entry.hasFiles && files === undefined) return;
       // Resent from the notice: the composer's copy is no longer a recovery.
       forget(operationId);
       // A conflict's id is spent: it is dismissed, and the text goes out as new.
@@ -156,17 +133,17 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
       const sendAs = spent ? mintOrNull() : operationId;
       if (sendAs === null) return;
       if (spent) dismiss(operationId);
-      if (images?.length) holdImages(sendAs, images);
-      void deliver(sendAs, entry.text, images).then(accepted => {
-        if (accepted && images?.length) holdImages(sendAs);
+      if (files?.length) holdFiles(sendAs, files);
+      void deliver(sendAs, entry.text, files).then(accepted => {
+        if (accepted && files?.length) holdFiles(sendAs);
       });
     },
-    [deliver, writers, forget, imageSends, holdImages, dismiss],
+    [deliver, writers, forget, fileSends, holdFiles, dismiss],
   );
 
   return useMemo(
-    () => ({ onNew, resend, noteRestored: remember, noteDraft, canResendImage, dismiss }),
-    [onNew, resend, remember, noteDraft, canResendImage, dismiss],
+    () => ({ onNew, resend, noteRestored: remember, noteDraft, canResendFiles, dismiss }),
+    [onNew, resend, remember, noteDraft, canResendFiles, dismiss],
   );
 }
 
@@ -231,16 +208,20 @@ function useRestoredDraft(writers: PendingSendWriters) {
 // Removing the browser-side queue let two rapid submissions race: their POSTs
 // could reach the server out of submission order, so "stop" could be assigned
 // an earlier turn id than the "deploy" it was meant to follow.
-function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: string, images?: readonly MessageImage[]) => Promise<boolean> {
+function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: string, files?: readonly File[]) => Promise<boolean> {
   const { workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers } = ctx;
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
-    (operationId: string, text: string, images?: readonly MessageImage[]): Promise<boolean> => {
+    (operationId: string, text: string, files?: readonly File[]): Promise<boolean> => {
       // The ledger entry is written first: a document that dies between here
       // and the acknowledgement leaves a record the next one can resend.
-      writers.begin({ operationId, text, submittedAtMs: Date.now(), ...(images?.length ? {hasImages: true} : {}) });
+      writers.begin({ operationId, text, submittedAtMs: Date.now(), ...(files?.length ? {hasFiles: true} : {}) });
       sendMarks.mark(SEND_MARK.SEND, operationId);
-      const tempId = appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
+      const tempId = files?.length
+        ? appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs, files.map((file, index) => ({
+          id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type,
+        })))
+        : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
       // The clock starts at Send, not at the send's turn in the queue: a send
       // behind a hung one ends when its own time is up, not a full clock later.
       const deadline = startDeadline();
@@ -261,17 +242,18 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
         if (deadline.passed()) return unsent();
         dispatched = true;
         try {
-          const route = await within(deadline, routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal));
+          const route = await within(
+            deadline,
+            routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal, Boolean(files?.length)),
+          );
           if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
           if (!route.ok) return ended(route.outcome);
-          const result = await within(deadline, images?.length
-            ? postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal, images)
+          const result = await within(deadline, files?.length
+            ? postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal, files)
             : postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal));
           if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
           if (result.ok) return acknowledged(operationId, tempId, result.data, route.fleetId);
-          const imageRefused = result.errorCode === ERROR_CODE.MESSAGE_IMAGE_INVALID
-            || result.errorCode === ERROR_CODE.MESSAGE_IMAGE_UNSUPPORTED;
-          return ended(outcomeOf(result), imageRefused ? result.error : undefined);
+          return ended(outcomeOf(result), files?.length ? result.error : undefined);
         } finally {
           deadline.clear();
         }

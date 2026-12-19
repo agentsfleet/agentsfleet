@@ -15,6 +15,26 @@ pub const ANSWER_FAILED: &str = "[the run failed: ";
 /// What closes a failed run's answer.
 pub const ANSWER_FAILED_END: &str = "]";
 
+/// One uploaded file descriptor delivered on a run payload or history turn.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunUpload {
+    /// Minted upload identifier.
+    pub id: String,
+    /// Original caller-supplied file name; omitted when unnamed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Server-verified media type (RFC 9110).
+    pub media_type: String,
+    /// Exact stored byte length.
+    pub size_bytes: u64,
+    /// Lowercase hex SHA-256 digest of the stored bytes.
+    pub sha256: String,
+    /// Time-bounded signed HTTPS download URL; omitted when link signing failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
 /// One earlier exchange in the conversation: what was asked, the tool calls
 /// its run made, and what the fleet answered.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -33,9 +53,9 @@ pub struct Turn<'a> {
     /// The turn's message, as `turn::message_of` reads it.
     #[serde(borrow)]
     pub message: Cow<'a, str>,
-    /// Images that accompanied the person's message.
+    /// Files that accompanied the person's message, delivered for sandbox placement.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub images: Vec<crate::turn::MessageImage>,
+    pub uploads: Vec<RunUpload>,
     /// Every tool call the turn's run made, in the order it made them, as
     /// `loops.items` keeps them; empty for a turn that called none. A task's
     /// turn carries none, since its calls are the task's own work.
@@ -220,4 +240,7 @@ pub struct RunPayload<'a> {
     /// available in this fleet's workspace (never secret values).
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub workspace_capabilities: Option<WorkspaceCapabilities<'a>>,
+    /// Uploaded files attached to the current turn, with signed download links.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uploads: Vec<RunUpload>,
 }

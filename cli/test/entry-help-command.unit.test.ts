@@ -38,7 +38,7 @@ describe("the help command form", () => {
   });
 
   test.each([
-    [["fleet", "create"], "agentsfleet fleet create [flags] <message>", "Start a fleet by sending its first message"],
+    [["fleet", "create"], "agentsfleet fleet create [flags] [<message>]", "Start a fleet by sending its first message"],
     [["fleet", "steer"], "agentsfleet fleet steer [flags] <fleet_id> [<message>]", "Send a message to a fleet. In a terminal, omit the message to open chat."],
     [["fleet", "model", "use"], "agentsfleet fleet model use [flags] <fleet_id> <model_ref>", "Use a model for the fleet's future work"],
     [["fleet", "network", "use"], "agentsfleet fleet network use [flags] <fleet_id> <mode>", "Choose allow-all or private internet access"],

@@ -40,6 +40,7 @@ const EVENT_SWEEP_FAILED: &str = "sandbox_sweep_failed";
 pub(super) struct Build<'b> {
     pub(super) prepared_durable_task: Option<&'b afr_agent::PreparedDurableTask>,
     pub(super) recovery: &'b OnceLock<super::recovery::State>,
+    pub(super) uploads: &'b OnceLock<Vec<afr_agent::PreparedUpload>>,
     /// The key a parked sandbox is found under, and the new one filed under.
     pub(super) key: &'b ParkKey,
     /// The size the sandbox enforces.
@@ -127,6 +128,19 @@ impl Run<'_> {
                 if let Ended::Failed(class, logged) = &ended {
                     self.build_failed(*class, logged);
                 }
+                if !matches!(ended, Ended::Stopped)
+                    && build.uploads.get().is_none()
+                    && super::uploads::has_uploads(self.payload)
+                {
+                    let prepared = super::uploads::prepare_run_uploads(
+                        self.ids.run.as_str(),
+                        &self.lessee.recovery.transfers,
+                        self.payload,
+                        None,
+                    )
+                    .await;
+                    let _set = build.uploads.set(prepared);
+                }
                 // Waiting calls hear why before this teardown, which can
                 // take seconds while the cgroup drains. A prepare that failed
                 // has already torn its own parts down inside the engine.
@@ -182,6 +196,16 @@ impl Run<'_> {
         };
         if landed.is_ok() && !build.stop.is_cancelled() {
             self.prepare_subagent_workspace(sandbox.as_ref()).await;
+            if super::uploads::has_uploads(self.payload) {
+                let prepared = super::uploads::prepare_run_uploads(
+                    self.ids.run.as_str(),
+                    &self.lessee.recovery.transfers,
+                    self.payload,
+                    Some(sandbox.agent()),
+                )
+                .await;
+                let _set = build.uploads.set(prepared);
+            }
         }
         // A stop outranks what the last step answered: the turn already ended.
         let landed = if build.stop.is_cancelled() {

@@ -44,11 +44,14 @@ jobs:
       # runner exposes /dev/kvm to root and the kvm group only.
       - uses: ./.github/actions/enable-kvm
 
-      # The runner mounts the toolbox image through a loop device and gives each
-      # microVM a tap, so both are checked before anything is built.
+      # The runner mounts the toolbox image through a loop device, gives each
+      # microVM a tap, and probes IPv4 forwarding plus FORWARD chain policy
+      # (Docker sets FORWARD DROP on hosted VMs).
       - name: Check the kernel for the runner sandbox
         run: |
           set -euo pipefail
+          sudo sysctl -w net.ipv4.ip_forward=1
+          sudo iptables -P FORWARD ACCEPT
           sudo modprobe -a erofs tun
           grep -qw erofs /proc/filesystems
           test -e /dev/loop-control
@@ -143,6 +146,7 @@ jobs:
           CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
           CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_DEV }}/clerk-dev/webhook-secret
           ANTHROPIC_API_KEY: op://${{ vars.VAULT_DEV }}/agentsfleet-anthropic-api-token/credential
+          BLAZEINFER_API_KEY: op://${{ vars.VAULT_DEV }}/blazeinfer/credential
           # The task goal check's decision model (deploy/local/bootstrap.ts).
           TYPESAFE_API_KEY: op://${{ vars.VAULT_DEV }}/typesafe/credential
           # The Slack app's bag (deploy/local/bootstrap.ts); the Slack journey

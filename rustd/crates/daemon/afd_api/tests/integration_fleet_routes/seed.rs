@@ -6,7 +6,7 @@ use af_core::id::Uuid7;
 use af_core::money::NANOS_PER_USD;
 use afd_api_tenant::services::TenantPlane as _;
 use afd_auth::Scope;
-use afd_db::test_util::ModelSeed;
+use afd_db::test_util::{ModelSeed, RunnerPolicy, RunnerSeed};
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_vault::{Kind, SecretBody, SecretName};
 
@@ -170,4 +170,78 @@ async fn extra_model(
     .execute(&mut *connection)
     .await
     .expect("register owner's extra model");
+}
+
+/// Seeds an active runner + active run on `fleet`/`head_turn` so new messages
+/// see a live run in progress.
+pub(super) async fn live_run(f: &Fixture, fleet: &Uuid7, head_turn: &Uuid7) {
+    let (runner, run_id) = (mint(), mint());
+    let mut conn = f.db.acquire().await.expect("conn");
+    RunnerSeed::new(
+        &runner,
+        afd_state::sql::RUNNER_STATUS_ACTIVE,
+        RunnerPolicy {
+            sandbox_tier: "firecracker",
+            network_policy: "deny_all_egress",
+        },
+    )
+    .insert(&mut *conn)
+    .await
+    .expect("runner");
+    sqlx::query(
+        "UPDATE loops.active_turns SET opened_at = now(), status = 'received' WHERE id = $1",
+    )
+    .bind(head_turn)
+    .execute(&mut *conn)
+    .await
+    .expect("open turn");
+    sqlx::query(
+        "INSERT INTO loops.runs \
+           (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+            posture, provider, model, last_metered_at, fencing_token, run_expires_at, status, created_at, updated_at) \
+         VALUES ($1, $3, $2, $3, $4, $5, $6, now(), 'platform', 'test', 'test', now(), 1, now() + interval '1 hour', 'active', now(), now())",
+    )
+    .bind(&run_id)
+    .bind(&runner)
+    .bind(fleet)
+    .bind(&f.workspace)
+    .bind(&f.tenant)
+    .bind(head_turn)
+    .execute(&mut *conn)
+    .await
+    .expect("run");
+    sqlx::query(
+        "UPDATE loops.threads SET last_runner_id = $2, active_run_id = $3, status = 'running', \
+         fencing_token = 1, run_expires_at = now() + interval '1 hour', ready_at = NULL WHERE id = $1",
+    )
+    .bind(fleet)
+    .bind(&runner)
+    .bind(&run_id)
+    .execute(&mut *conn)
+    .await
+    .expect("thread");
+}
+
+pub(super) const BOUNDARY: &str = "AfTestBoundary77";
+
+pub(super) type MultipartPart<'a> = (&'a str, Option<&'a str>, Option<&'a str>, &'a [u8]);
+
+pub(super) fn build_multipart(parts: &[MultipartPart<'_>]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (name, filename, content_type, data) in parts {
+        out.extend_from_slice(format!("--{BOUNDARY}\r\n").as_bytes());
+        let disp = filename.map_or_else(
+            || format!("Content-Disposition: form-data; name=\"{name}\"\r\n"),
+            |f| format!("Content-Disposition: form-data; name=\"{name}\"; filename=\"{f}\"\r\n"),
+        );
+        out.extend_from_slice(disp.as_bytes());
+        if let Some(ct) = content_type {
+            out.extend_from_slice(format!("Content-Type: {ct}\r\n").as_bytes());
+        }
+        out.extend_from_slice(b"\r\n");
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(format!("--{BOUNDARY}--\r\n").as_bytes());
+    out
 }

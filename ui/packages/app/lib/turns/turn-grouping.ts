@@ -18,7 +18,6 @@ import { turnSaveNotices } from "./turn-save-notices";
  * read as a stuck record; one is just a turn.
  */
 export const MIN_GROUP_RUN = 2;
-const NO_BREAKS: ReadonlySet<string> = new Set();
 
 export const ENTRY_KIND = {
   SINGLE: "single",
@@ -81,7 +80,6 @@ function sameRun(a: FleetTurn, b: FleetTurn): boolean {
 export function groupThreadTurns(
   turns: FleetTurn[],
   previous?: readonly ThreadEntry[],
-  breakBefore: ReadonlySet<string> = NO_BREAKS,
 ): ThreadEntry[] {
   const entries: ThreadEntry[] = [];
   const reusable = new Map<string, ThreadEntry>();
@@ -119,7 +117,7 @@ export function groupThreadTurns(
     const lead = run[0];
     // Extend only a groupable run of the same delivery; anything else — a
     // non-groupable lead, a role change, a differing outcome — starts fresh.
-    if (lead !== undefined && !breakBefore.has(turn.id) && groupable(lead) && groupable(turn) && sameRun(lead, turn)) {
+    if (lead !== undefined && groupable(lead) && groupable(turn) && sameRun(lead, turn)) {
       run.push(turn);
     } else {
       flush(run);

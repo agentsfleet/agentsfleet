@@ -29,10 +29,16 @@ export function releaseRoute(workspaceId: string, operationId: string): void {
 // before any lookup. The open fleet's own name resolves here. Any other name
 // resolves first, and one no fleet is saved under ends refused with nothing
 // posted.
-export async function routeOf(text: string, here: Here, operationId: string, signal: AbortSignal): Promise<Route> {
+export async function routeOf(
+  text: string,
+  here: Here,
+  operationId: string,
+  signal: AbortSignal,
+  hasFiles: boolean,
+): Promise<Route> {
   const address = parseChatAddress(text);
   if (address === null) return { ok: true, fleetId: here.fleetId, words: text };
-  if (address.rest.length === 0) return { ok: false, outcome: PENDING_SEND_STATE.REFUSED };
+  if (address.rest.length === 0 && !hasFiles) return { ok: false, outcome: PENDING_SEND_STATE.REFUSED };
   const key = pinKey(here.workspaceId, operationId);
   const pinned = RESOLVED.get(key);
   if (pinned !== undefined) return { ok: true, fleetId: pinned, words: address.rest };

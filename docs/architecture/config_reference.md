@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-12-09
+verified: 2026-12-18
 executable: false
 ---
 
@@ -444,7 +444,7 @@ Every build reads this section. Only the Firecracker engine uses these settings 
 | `max_shell_processes_per_run` | 64 | Runs need more interactive shells, or use too many |
 | `default_file_read_lines` | 2,000 | File reads without a limit return too much or too little |
 | `max_image_dimension_px` | 2,048 | Images reach the model too large or too blurry |
-| `max_image_mib` | 5 | Images are refused as too large |
+| `max_image_mib` | 5 | Resized model-wire images are refused as too large (conversation file uploads allow up to 20 MiB per file before resizing) |
 | `max_sleep_hours` | 12 | Runs need to sleep longer, or sleep too long |
 | `max_subagent_wait_seconds` | 3,600 | Runs give up on slow subagents too soon |
 | `max_open_subagents` | 8 | Runs need more subagents at once, or use too many |

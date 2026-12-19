@@ -36,5 +36,6 @@ pub mod run;
 pub mod subagent;
 #[cfg(feature = "test-util")]
 pub mod test_util;
+pub mod upload;
 
 pub use crate::error::{Error, Result};

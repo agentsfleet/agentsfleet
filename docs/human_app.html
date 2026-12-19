@@ -282,8 +282,29 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   min-width: 100%;
   white-space: nowrap;
 }
-.attached-files > .file-chip { width: 100%; min-width: 0; }
-.attached-files .overflow-label { flex: 1; }
+.attached-files:not(:empty) { margin-bottom: var(--s3); }
+.attached-files > .file-chip {
+  min-width: 0; max-width: min(100%, 18rem); min-height: 36px;
+  margin: 0; padding: 0 0 0 10px; gap: 6px; background: var(--raised);
+}
+.attached-files .overflow-label {
+  container-type: scroll-state; overflow-x: auto; white-space: nowrap; font-weight: 500;
+}
+.attached-files .file-extension {
+  position: sticky; right: 0; background: var(--raised);
+}
+@container scroll-state(scrollable: right) {
+  .file-extension { box-shadow: -4px 0 6px var(--raised); }
+  .file-extension::before { content: "…"; }
+}
+.attached-files .attachment-remove {
+  display: grid; place-items: center; width: 34px; height: 34px; margin: 0;
+  padding: 0; border-radius: inherit; color: var(--secondary);
+}
+.attached-files .attachment-remove:hover { color: var(--text); background: var(--sky-tint); }
+.attached-files .attachment-remove i { width: 14px; height: 14px; }
+@media (pointer: coarse) { .attached-files .attachment-remove { width: 44px; height: 44px; } }
+.file-chip .file-size { flex: none; color: var(--muted); white-space: nowrap; }
 .attached-files .file-chip > :is(i, button), .user-bubble .file-chip > i { flex: none; }
 .user-bubble .file-chip { max-width: 100%; }
 .user-bubble .file-chip > span { min-width: 0; overflow-wrap: anywhere; }
@@ -1198,7 +1219,7 @@ body { background: radial-gradient(ellipse at 0 80%, var(--sky-tint), transparen
 .user-bubble { background-image: linear-gradient(135deg, var(--glow), var(--sky-tint)); }
 .message-meta img { border-radius: 50%; }
 .workspace .summary-section { border-color: var(--horizon-line); }
-.workspace .summary-section:focus-within .summary-label { color: var(--aurora); }
+.workspace .summary-section:has(:focus-visible) .summary-label { color: var(--aurora); }
 .page .section-title { align-items: center; }
 .page .resource-row, .page .team-row { border-bottom-color: var(--horizon-line); }
 .page .resource-row:hover, .page .team-row:hover, .page .data-table tbody tr:hover { background-color: var(--glow); }
@@ -1621,7 +1642,15 @@ i svg[fill="none"] { fill: none; }
 .workspace .summary .summary-section { border-color: var(--horizon-line); }
 .workspace .summary .summary-section:has(.restore-summary-task) { padding-top: 0; border: none; }
 .workspace .summary:has(.restore-summary-task) { background: var(--lake); }
-.summary:has(.restore-summary-task) .summary-section:nth-of-type(n+3) { padding-block: 9px; }
+.workspace .compact-summary > .summary-section { padding-block: var(--s2) var(--s1); }
+/* Match plain values and single file paths to the 36px Summary rows. */
+.summary { --summary-row-pad: 8px; }
+@media (max-width: 680px), (pointer: coarse) { .summary { --summary-row-pad: 12px; } }
+.summary .summary-section > p:only-of-type, .summary .changed-file:not(:has(button)) {
+  padding-block: var(--summary-row-pad);
+  line-height: 20px;
+}
+.summary-stack .compact-summary > .summary-section > .wake-strip { margin-block-end: 0; }
 
 
 .summary .restore-summary-task > .task-title { white-space: normal; line-height: 1.5; font-weight: 650; }
@@ -1630,9 +1659,15 @@ i svg[fill="none"] { fill: none; }
 @media (hover:hover) { .summary .summary-row:is(a,button,summary):hover { background: var(--glow); border-radius: 6px; } }
 .summary:has(.restore-summary-task) .summary-row > i:first-child { color: var(--aurora); }
 .summary .wake-strip { border-radius: 12px; background: var(--cloud); border-color: var(--horizon-line); }
-.summary .summary-row .grant-scope { font-size: 12px; }
+.summary .summary-row .grant-scope {
+  position: relative;
+  display: flex; align-items: center; align-self: stretch; font-size: 12px; font-weight: 500;
+}
 .summary .wake-strip .icon-button:hover { color: var(--aurora); }
 .summary .web-sources a { text-underline-offset: 3px; }
+@media (max-width:360px), (min-width:681px) and (max-width:800px) {
+  #restore-access { gap: var(--s1); }
+}
 @media (min-width:681px) and (max-width:800px) {
   .summary-banner { margin: -12px -12px 10px; padding-inline: 12px; }
 }
@@ -1737,6 +1772,7 @@ i svg[fill="none"] { fill: none; }
 .summary-stack .summary-banner { margin: 0; }
 .summary-stack .plan-snapshot { margin: 0 20px; }
 .workspace .summary-stack .summary { margin: 0; width: 100%; max-height: none; padding: 20px; border-color: transparent; border-radius: 0; box-shadow: none; overflow: visible; }
+.workspace .summary-stack .summary:has(.restore-summary-task) { padding-block-start: calc(var(--s2) - 1px); }
 .summary-stack .plan-snapshot[data-state="blocked"] button:first-child { color: var(--warning); }
 .summary-stack [data-action=open-plan]:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .return-to-chat { display: none; }
@@ -3069,7 +3105,25 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   }
   if(view!=='terminal' && focus) $('#main').focus();
 }
-function userTurn(text, meta='You · 11:42', file='') { return `<article class="user-turn"><div class="user-bubble">${file ? `<div class="file-chip">${icon('file-text')}<span>${esc(file)}</span></div>`:''}<p>${text}</p></div><div class="message-meta">${meta}</div></article>`; }
+function formatUploadSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return Number((bytes / 1024).toFixed(1)) + ' KiB';
+  return Number((bytes / (1024 * 1024)).toFixed(1)) + ' MiB';
+}
+function draftFilename(name) {
+  const suffix = name.match(/.([.][a-z0-9]{1,10})$/i)?.[1] || '';
+  const stem = name.slice(0, name.length - suffix.length);
+  return `<span class="overflow-label" title="${esc(name)}" dir="ltr">${esc(stem)}<bdi class="file-extension">${esc(suffix)}</bdi></span>`;
+}
+function uploadChip(file, index) {
+  const staged = index !== undefined;
+  const label = staged ? draftFilename(file.name) : `<span>${esc(file.name)}</span>`;
+  const remove = staged ? `<button class="attachment-remove" data-remove-file="${index}" aria-label="Remove ${esc(file.name)}">${icon('x')}</button>` : '';
+  return `<span class="file-chip">${icon('file-text')}${label}<small class="file-size">${formatUploadSize(file.size)}</small>${remove}</span>`;
+}
+function userTurn(text, meta='You · 11:42', files=[]) {
+  return `<article class="user-turn"><div class="user-bubble">${files.map(file => uploadChip(file)).join('')}${text ? `<p>${text}</p>` : ''}</div><div class="message-meta">${meta}</div></article>`;
+}
 function assistantMeta(view,time) { return `<div class="message-meta">${view === 'linkwarden-restore' || view.startsWith('fleet-') ? guffyPortrait : '<img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt="">'}<strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong>${time ? `<span>· ${time}</span>` : ''}</div>`; }
 function workGroup() {
   return toolExampleGroup('Worked for 2m 18s · 3 tools, 1 command', 'check-circle-fill', [
@@ -3086,7 +3140,7 @@ function activityRow(id, glyph, label, output, result = '') {
   return chatToolCall(id, 'activity', {presentation: {label, glyph, panel: 'Activity'}, output: output ? [output] : [], result});
 }
 function activityConversation() {
-  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Review the launch page, check mobile, and prepare the changes. Include a UI review.','You · 11:40','launch-brief.md')}<article class="assistant-turn">${assistantMeta('activity','11:40')}<p>I’ll check the layout and mobile behavior, then bring back the changes for your review.</p><ul class="activity-stream web-steps" aria-label="Work activity">${activityRow('launch-read-3-files', 'file-text', 'Read 3 files', 'LaunchPage.tsx, theme.css, and launch-brief.md.')} ${activityRow('launch-viewed-2-images', 'images', 'Viewed 2 images', 'Desktop and mobile reference images.')} ${activityRow('launch-ui-reviewer-started', 'users', 'UI reviewer started', 'Checking text clarity, spacing, and responsive behavior.')} ${activityRow('launch-edited-files-ran-3-commands', 'pencil-simple', 'Edited files, ran 3 commands', 'Updated layout styles. Build and layout checks passed.')} ${activityRow('launch-ui-reviewer-finished', 'users', 'UI reviewer finished', 'Review complete. Two spacing issues found and corrected.')}</ul><p>The mobile layout had cramped labels. I widened the reading area and made the action buttons easier to find.</p><ul class="activity-stream web-steps">${activityRow('launch-used-github-integration', 'plugs-connected', 'Used GitHub integration', 'Read the current pull request checks. No changes were pushed.')} ${activityRow('launch-started-preview-server', 'terminal-window', 'Started preview server', 'The preview process is running. Open its output from Summary.')} ${activityRow('launch-checked-desktop-and-mobile-layouts', 'check-circle', 'Checked desktop and mobile layouts', 'Text, focus, and overflow checks passed at the sample widths.')}</ul><p><strong>The changes are ready.</strong> The file names and preview are in Summary.</p>${actions()}</article>${localMessages('activity')}`;
+  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Review the launch page, check mobile, and prepare the changes. Include a UI review.','You · 11:40',[{name:'launch-brief.md',size:1843}])}<article class="assistant-turn">${assistantMeta('activity','11:40')}<p>I’ll check the layout and mobile behavior, then bring back the changes for your review.</p><ul class="activity-stream web-steps" aria-label="Work activity">${activityRow('launch-read-3-files', 'file-text', 'Read 3 files', 'LaunchPage.tsx, theme.css, and launch-brief.md.')} ${activityRow('launch-viewed-2-images', 'images', 'Viewed 2 images', 'Desktop and mobile reference images.')} ${activityRow('launch-ui-reviewer-started', 'users', 'UI reviewer started', 'Checking text clarity, spacing, and responsive behavior.')} ${activityRow('launch-edited-files-ran-3-commands', 'pencil-simple', 'Edited files, ran 3 commands', 'Updated layout styles. Build and layout checks passed.')} ${activityRow('launch-ui-reviewer-finished', 'users', 'UI reviewer finished', 'Review complete. Two spacing issues found and corrected.')}</ul><p>The mobile layout had cramped labels. I widened the reading area and made the action buttons easier to find.</p><ul class="activity-stream web-steps">${activityRow('launch-used-github-integration', 'plugs-connected', 'Used GitHub integration', 'Read the current pull request checks. No changes were pushed.')} ${activityRow('launch-started-preview-server', 'terminal-window', 'Started preview server', 'The preview process is running. Open its output from Summary.')} ${activityRow('launch-checked-desktop-and-mobile-layouts', 'check-circle', 'Checked desktop and mobile layouts', 'Text, focus, and overflow checks passed at the sample widths.')}</ul><p><strong>The changes are ready.</strong> The file names and preview are in Summary.</p>${actions()}</article>${localMessages('activity')}`;
 }
 function summarySection(title, body, tone = '', count = '') {
   return `<section class="summary-section" aria-label="${esc(title)}"><h2 class="summary-label ${tone}">${esc(title)}${count ? `<span class="section-count">${count}</span>` : ''}</h2>${body}</section>`;
@@ -3308,13 +3362,13 @@ function conversation(view) {
       activityRow('scheduled-workflow', 'terminal-window', 'Checked latest workflow', '', 'Passed'),
     ])}<p>${scheduleFor().state==='active'?`Next check at <strong>${esc(scheduleFor().wake)} UTC</strong>. I’ll only notify you when something needs your attention.`:scheduleFor().state==='paused'?'The schedule is paused. Resume it when you want me to check again.':'The scheduled wake-up was cancelled.'}</p><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong><br>Notification will be sent after the merge and build checks.</span></div>${actions()}</article>${localMessages(view)}`;
   if(view!=='conversation') return localMessages(view);
-  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Update the runner image using the release checklist. Run the scans and open a pull request.','You · 11:42','release-notes.md')}<article class="assistant-turn">${assistantMeta('conversation','11:44')}<p>The runner update is ready. The image builds for both architectures, and both security scans passed.</p>${workGroup()}<p>${appState.publication ? 'I opened the pull request with the changes and scan results.' : appState.approved ? 'GitHub access was approved.' : appState.accessDenied ? 'GitHub access was denied. The update and scan results are here in the chat.' : 'GitHub access was removed earlier. Approve the request in Summary so I can open the pull request.'}</p>${appState.publication ? `<a class="artifact" href="${appState.publication}" target="_blank" rel="noopener noreferrer">${icon('git-pull-request')}<span><strong>Update runner image</strong><small>platform-images · Pull request #58 · 3 files changed</small></span>${icon('arrow-up-right')}</a><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong> — Review link delivered.</span><time>11:44</time></div>` : ''}${actions()}</article>${appState.approved?`<div class="event-line" role="status">${icon('check-circle')}<span><strong>You approved GitHub access.</strong></span></div>`:''}${localMessages(view)}`;
+  return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Update the runner image using the release checklist. Run the scans and open a pull request.','You · 11:42',[{name:'release-notes.md',size:2560}])}<article class="assistant-turn">${assistantMeta('conversation','11:44')}<p>The runner update is ready. The image builds for both architectures, and both security scans passed.</p>${workGroup()}<p>${appState.publication ? 'I opened the pull request with the changes and scan results.' : appState.approved ? 'GitHub access was approved.' : appState.accessDenied ? 'GitHub access was denied. The update and scan results are here in the chat.' : 'GitHub access was removed earlier. Approve the request in Summary so I can open the pull request.'}</p>${appState.publication ? `<a class="artifact" href="${appState.publication}" target="_blank" rel="noopener noreferrer">${icon('git-pull-request')}<span><strong>Update runner image</strong><small>platform-images · Pull request #58 · 3 files changed</small></span>${icon('arrow-up-right')}</a><div class="event-line">${icon('bell')}<span><strong>Slack · #releases</strong> — Review link delivered.</span><time>11:44</time></div>` : ''}${actions()}</article>${appState.approved?`<div class="event-line" role="status">${icon('check-circle')}<span><strong>You approved GitHub access.</strong></span></div>`:''}${localMessages(view)}`;
 }
 function replyProgress(label) {
   return `<output class="reply-progress" aria-label="${esc(label)}"><span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span><span data-chat-loading="true">${esc(label)}</span></output>`;
 }
 function localMessage(view, message) {
-  const prompt=userTurn(esc(message.text),'You · Preview',message.files.map(esc).join(', '));
+  const prompt=userTurn(esc(message.text),'You · Preview',message.files);
   if(!message.reply)return prompt;
   return `${prompt}<article class="assistant-turn" data-preview-reply="${message.reply.id}">${assistantMeta(view,'Preview')}<div class="preview-reply-body">${previewReplyBody(message.reply)}</div></article>`;
 }
@@ -3663,8 +3717,8 @@ function wakeStrip(view) {
 }
 function composer(empty=false) {
   const view=appState.view;
-  const attachLabel=empty?'Attach an image':'Attach an image or preview file';
-  return `<div class="composer-wrap">${view === 'linkwarden-restore' ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${view==='linkwarden-restore' ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${view==='linkwarden-restore' ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map((f,i)=>`<span class="file-chip">${icon('file-text')}${overflowLabel(f)}<button class="attachment-remove" data-remove-file="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetNames[view]}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden ${empty?'accept="image/png,image/jpeg,image/gif,image/webp"':''}><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel}">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  const attachLabel='Attach files';
+  return `<div class="composer-wrap">${view === 'linkwarden-restore' ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${view==='linkwarden-restore' ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${view==='linkwarden-restore' ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map(uploadChip).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetNames[view]}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'Try “Check the latest build and tell me what failed.”':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden accept="*/*"><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel} (up to 20 MiB each)">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
@@ -4099,7 +4153,7 @@ function linkwardenRestoreConversation(view) {
       </div>
       <details class="model-failure-details"><summary>View details</summary><p>The provider timed out while the fleet was waiting for a response.</p></details>
     </article>
-    ${userTurn('Fix the title regression on Linkwarden PR #11. Ask for write access before changing anything.', 'You · 1:13 AM', 'title-regression.log')}
+    ${userTurn('Fix the title regression on Linkwarden PR #11. Ask for write access before changing anything.', 'You · 1:13 AM', [{name:'title-regression.log',size:4102}])}
     <article class="assistant-turn">${assistantMeta(view,'1:13 AM')}
       <section id="restore-write-request" aria-label="GitHub write access" tabindex="-1">${restoreApprovalBody()}</section>
       ${linkwardenCommands()}
@@ -4195,9 +4249,11 @@ function restoreSummaryStatus(view) {
   return `<small class="row-state${state === 'blocked' ? ' attention' : ''}" data-activity="${state === 'done' ? 'Done' : state === 'running' ? 'Running' : ''}">${trackingTask(view) ? runningIndicator(status) : esc(status)}</small>`;
 }
 function restoreAccessRow() {
-  const scope = `agentsfleet/linkwarden · ${appState.restoreWriteDecision === 'approved' ? 'Read and write' : 'Read only'}`;
+  const repository = restoreAccessInput.scope.repositories[0];
+  const mode = appState.restoreWriteDecision === 'approved' ? 'Read and write' : 'Read only';
+  const scope = `${repository} · ${mode}`;
   return `<div class="summary-row" id="restore-access">${icon('key')}
-    <span class="grant-scope" title="${scope}">${scope}</span>
+    <a class="grant-scope" href="https://github.com/${esc(repository)}" target="_blank" rel="noopener noreferrer" title="${esc(scope)}">${esc(repository)}<span class="sr-only"> · ${mode}</span></a>
     ${appState.restoreWriteDecision === null ? '<button class="text-button" data-action="view-restore-approval" type="button" aria-label="Review write access request">Review</button>'
       : `<button class="icon-button" data-resource="github" type="button" aria-label="Revoke access: GitHub" title="Revoke access">${icon('lock-key')}</button>`}
   </div>`;
@@ -5023,7 +5079,7 @@ function syncPreviewControls(view) {
   const send=$('#send-message');
   const retry=$('[data-action="retry-model-reply"]');
   if(stop)stop.hidden=!running;
-  if(send)send.hidden=!!stop && running && !$('#message')?.value.trim();
+  if(send)send.hidden=!!stop && running && !$('#message')?.value.trim() && !appState.files[view]?.length;
   if(retry)retry.disabled=running;
 }
 function runPreviewReply(view, message) {
@@ -5052,7 +5108,7 @@ function anchorPreviewPrompt() {
     conversation.style.paddingBottom=`${Math.max(0,Math.ceil(scrollTop+transcript.clientHeight-transcript.scrollHeight))}px`;
     transcript.scrollTo({top:scrollTop,behavior:'instant'});
   } else {
-    prompt.scrollIntoView({block:'nearest',behavior:'instant'});
+    prompt.scrollIntoView({block:prompt.querySelector('.file-chip') ? 'start' : 'nearest',behavior:'instant'});
   }
 }
 function appendPreviewTurn(view, entry) {
@@ -5074,8 +5130,14 @@ function retryModelReply(view) {
 }
 function sendMessage() {
   const input=$('#message'),text=input?.value.trim();
-  if(!text){if(input){input.focus();$('#composer-status').hidden=false;$('#composer-status').textContent='Write a message to start your fleet.';}return;}
   const view=appState.view;
+  if (!input) return;
+  if (!text && !appState.files[view]?.length) {
+    input.focus();
+    $('#composer-status').hidden=false;
+    $('#composer-status').textContent='Write a message or attach a file.';
+    return;
+  }
   if (reviewQuestionPending(view)) {
     const keeps = /\b(keep|preserv\w*|retain)\b/i.test(text);
     const strips = /\b(strip|remov\w*|drop)\b/i.test(text);
@@ -5116,9 +5178,9 @@ function sendMessage() {
   const address=view!=='empty' && $('#address-options') && /^\s*@([a-z0-9-]+)(?:$|[\s:,]\s*)/i.exec(text);
   const target=address && eligibleFleets().find(fleet=>fleet.address===address[1].toLowerCase());
   const words=address?text.slice(address[0].length):text;
-  if(address && (!target || !words || appState.files[view]?.length)){
+  if(address && (!target || (!words && !appState.files[view]?.length))){
     const status=$('#composer-status');status.hidden=false;
-    status.textContent=!target?'No matching fleet in this workspace.':!words?'Add a message for this fleet.':'Remove attachments before addressing another fleet.';
+    status.textContent=!target?'No matching fleet in this workspace.':'Add a message or file for this fleet.';
     input.focus();return;
   }
   const entry={text:words,files:[...(appState.files[view]||[])]};
@@ -5488,7 +5550,20 @@ document.addEventListener('change',e=>{
     if (packages) packages.disabled = network.public;
   }
   if(e.target.id==='usage-period'||e.target.id==='usage-fleet')$('#usage-data').innerHTML=usageData($('#usage-period').value,$('#usage-fleet').value);
-  if(e.target.id==='file-input'){appState.files[appState.view]=(appState.files[appState.view]||[]).concat([...e.target.files].map(f=>f.name));showView(appState.view);}
+  if (e.target.id === 'file-input') {
+    const files = Array.from(e.target.files);
+    const limit = 20 * 1024 * 1024;
+    const accepted = files.filter(file => file.size <= limit).map(({name,size}) => ({name,size}));
+    const refused = files.filter(file => file.size > limit);
+    rememberComposer();
+    (appState.files[appState.view] ||= []).push(...accepted);
+    showView(appState.view);
+    if (refused.length) {
+      const status = $('#composer-status');
+      status.textContent = refused.map(file => file.name + ' exceeds the 20 MiB file limit.').join(' ');
+      status.hidden = false;
+    }
+  }
 });
 document.addEventListener('input',e=>{
   if(e.target.id==='message') {

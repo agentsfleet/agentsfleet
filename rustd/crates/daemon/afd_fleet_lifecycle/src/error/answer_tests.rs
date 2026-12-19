@@ -36,13 +36,6 @@ fn lifecycle_errors_expose_only_bounded_codes_and_recovery_states() {
             error_code::FLEET_PRECONDITION,
             None,
         ),
-        (
-            ErrorKind::ImageModel {
-                model: "chat-only".to_owned(),
-            },
-            error_code::MESSAGE_IMAGE_UNSUPPORTED,
-            None,
-        ),
     ] {
         let error = Error::from(kind);
         assert_eq!(error.code(), code);
@@ -116,16 +109,6 @@ fn an_archived_fleet_answers_its_own_sentence_and_names_its_state() {
     assert_eq!(error.current_state(), Some("archived"));
     assert_eq!(error.etag(), None);
     assert!(!error.is_datastore_unavailable());
-}
-
-#[test]
-fn only_a_refused_image_names_the_model_that_cannot_receive_it() {
-    let refused = Error::from(ErrorKind::ImageModel {
-        model: "chat-only".to_owned(),
-    });
-    assert_eq!(refused.image_model(), Some("chat-only"));
-    assert_eq!(Error::from(ErrorKind::Model).image_model(), None);
-    assert_eq!(Error::from(ErrorKind::Archived).image_model(), None);
 }
 
 #[test]

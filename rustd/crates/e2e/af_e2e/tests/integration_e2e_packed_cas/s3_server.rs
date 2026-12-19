@@ -64,7 +64,7 @@ struct State {
     delete_batches: Arc<AtomicUsize>,
 }
 
-pub(super) struct S3Server {
+pub(crate) struct S3Server {
     root: reqwest::Certificate,
     address: SocketAddr,
     state: State,
@@ -73,7 +73,7 @@ pub(super) struct S3Server {
 }
 
 impl S3Server {
-    pub(super) async fn start() -> Self {
+    pub(crate) async fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind local S3 fixture");
@@ -102,7 +102,7 @@ impl S3Server {
             .resolve(HOST, self.address)
     }
 
-    pub(super) fn client(&self) -> reqwest::Client {
+    pub(crate) fn client(&self) -> reqwest::Client {
         #[expect(
             clippy::disallowed_methods,
             reason = "fixture pins a generated CA hostname to its own ephemeral S3 listener"
@@ -126,7 +126,7 @@ impl S3Server {
         }
     }
 
-    pub(super) fn storage_knob_json() -> String {
+    pub(crate) fn storage_knob_json() -> String {
         serde_json::json!({
             "endpoint": format!("https://{HOST}"),
             "bucket": BUCKET,
@@ -139,11 +139,11 @@ impl S3Server {
         self.state.objects.lock().expect("objects lock").clone()
     }
 
-    pub(super) fn get_count(&self) -> usize {
+    pub(crate) fn get_count(&self) -> usize {
         self.state.get_count.load(Ordering::SeqCst)
     }
 
-    pub(super) fn put_count(&self) -> usize {
+    pub(crate) fn put_count(&self) -> usize {
         self.state.put_count.load(Ordering::SeqCst)
     }
 

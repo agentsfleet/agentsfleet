@@ -99,12 +99,11 @@ impl AgentEngine for Loop {
         let policy = &run.run.policy;
         let provider = self.connect.connect(run.run)?;
         let inputs = provider.inputs();
-        let image_input = inputs.contains(guffbolt::Kind::Image);
         let names = crate::offer::names(run.run, run.browser.is_some(), inputs);
         let selection = self.catalog.select(&names)?;
         let scrub = Scrub::new(policy)?;
         let span = spans::invoke_agent(policy);
-        let mut prompt = Prompt::new(run.run, &run.memory, selection.needs_sandbox(), image_input);
+        let mut prompt = Prompt::new(run.run, &run.memory, selection.needs_sandbox());
         prompt.instructions = scrub.clean(prompt.instructions).into_inner();
         prompt.task_context = prompt
             .task_context
@@ -125,15 +124,15 @@ impl AgentEngine for Loop {
             &scrub,
             saved.as_mut(),
             &run.run.history,
+            run.uploads,
             !names.is_empty(),
-            image_input,
             run.run.event.question_answer().is_some(),
         )?;
         let recovery_boundary::RootSetup {
             opening,
             memory,
             state,
-        } = recovery_boundary::prepare_root(&run, &scrub, opening, &prompt.message, image_input)?;
+        } = recovery_boundary::prepare_root(&run, &scrub, opening, &prompt.message, inputs)?;
         // The run's state outlives its tools: the tools a run builds over its
         // memory, verbs, guard, sandbox and children borrow it, and every loop
         // borrows them. A recovered root brings its children back from its
@@ -254,7 +253,6 @@ mod durable_task_inputs;
 mod durable_task_replies;
 mod durable_task_slice;
 mod finish;
-mod message_images;
 mod observe;
 mod publication;
 mod recovery_boundary;
@@ -263,6 +261,7 @@ mod recovery_receipt;
 pub(crate) mod shared;
 mod summary;
 mod task_source;
+mod uploads;
 
 #[cfg(test)]
 pub(crate) mod tests;
@@ -340,3 +339,6 @@ mod answer_tests;
 
 #[cfg(test)]
 mod mcp_tests;
+
+#[cfg(test)]
+mod uploads_tests;

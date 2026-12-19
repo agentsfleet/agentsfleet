@@ -46,6 +46,7 @@ impl Error {
             | ErrorKind::DurableTaskRefused { .. }
             | ErrorKind::FleetRefused { .. }
             | ErrorKind::SubagentRefused { .. }
+            | ErrorKind::UploadRefused { .. }
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
@@ -109,6 +110,7 @@ impl Error {
             | ErrorKind::DurableTaskRefused { .. }
             | ErrorKind::FleetRefused { .. }
             | ErrorKind::SubagentRefused { .. }
+            | ErrorKind::UploadRefused { .. }
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
@@ -175,6 +177,7 @@ impl Error {
             | ErrorKind::DurableTaskRefused { .. }
             | ErrorKind::FleetRefused { .. }
             | ErrorKind::SubagentRefused { .. }
+            | ErrorKind::UploadRefused { .. }
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }

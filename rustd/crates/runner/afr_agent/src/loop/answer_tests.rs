@@ -139,7 +139,7 @@ async fn a_checkpoint_free_credential_decision_keeps_the_persons_request() {
             actor: "steer:person".into(),
             event_type: Some(TurnKind::Chat),
             message: request.into(),
-            images: Vec::new(),
+            uploads: Vec::new(),
             calls: Vec::new(),
             answer: waiting.into(),
             task: None,
@@ -200,6 +200,7 @@ async fn resumed(run: &RunPayload<'_>, recovered: &TurnRecovery) -> (Vec<Message
 
     engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             recovered_durable_task: None,

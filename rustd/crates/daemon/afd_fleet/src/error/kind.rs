@@ -117,6 +117,12 @@ pub(crate) enum ErrorKind {
         reason: crate::subagent::SubagentRefusal,
     },
     #[error("{reason}")]
+    UploadRefused {
+        reason: crate::upload::UploadRefusal,
+        #[source]
+        source: Option<Box<dyn std::error::Error + Send + Sync>>,
+    },
+    #[error("{reason}")]
     TurnCheckpointRefused {
         reason: crate::run::turn_checkpoint::TurnCheckpointRefusal,
     },

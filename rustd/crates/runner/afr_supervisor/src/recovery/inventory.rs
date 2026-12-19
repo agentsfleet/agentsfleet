@@ -56,6 +56,9 @@ impl Inventory<'_> {
             } else {
                 format!("{path}/{name}")
             };
+            if af_guest_wire::uploads::is_uploads_relative_path(&relative) {
+                continue;
+            }
             files::valid_path(&relative)?;
             let kind = self.entry(&directory, &name, &relative)?;
             if self.entries.insert(relative, kind).is_some() {

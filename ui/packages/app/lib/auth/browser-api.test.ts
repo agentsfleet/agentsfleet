@@ -46,6 +46,15 @@ afterEach(() => {
 });
 
 describe("browser-api", () => {
+  it("leaves the multipart boundary to fetch", async () => {
+    registerBrowserTokenSource(async () => "browser-session");
+    const body = new FormData();
+    fetchMock.mockResolvedValueOnce(new Response());
+    await directRawFetch("/v1/files", {method: "POST", body});
+    const init = fetchMock.mock.calls[0]?.[1];
+    expect(init?.body).toBe(body);
+    expect(new Headers(init?.headers).has("Content-Type")).toBe(false);
+  });
   it("falls back when no token source is registered, returns null, or throws", async () => {
     const fallback = vi.fn().mockResolvedValue({ ok: true as const, data: "fb" });
     expect(await directVoidOrAction("/v1/x", { method: "DELETE" }, fallback)).toEqual({ ok: true, data: undefined });

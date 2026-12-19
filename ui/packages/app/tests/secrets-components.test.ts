@@ -142,7 +142,7 @@ describe("AddSecretDialog", () => {
     await user.click(screen.getByRole("button", { name: "Add secret" }));
     await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
     expect(
-      within(screen.getByRole("dialog")).getByRole("heading", { name: "Add secret" }),
+      await within(screen.getByRole("dialog")).findByRole("heading", { name: "Add secret" }),
     ).toBeTruthy();
     await waitFor(() => expect(screen.getByLabelText(/^name$/i)).toBeTruthy());
   });

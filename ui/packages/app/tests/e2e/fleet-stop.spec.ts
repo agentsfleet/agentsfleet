@@ -71,7 +71,7 @@ test("composer swaps Send for Stop until the user drafts a follow-up", async ({p
   const draft = composer.getByRole("textbox");
   await draft.fill("Keep this follow-up");
   await expect(send).toBeEnabled();
-  const attach = composer.getByRole("button", {name: "Attach an image or preview file"});
+  const attach = composer.getByRole("button", {name: "Attach files"});
   const mention = composer.getByRole("button", {name: "Address a workspace fleet"});
   const model = composer.getByRole("combobox", {name: "Fleet model"});
   await expectComposerRow([attach, mention, model, stop, send], isMobile);

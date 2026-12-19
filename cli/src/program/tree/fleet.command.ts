@@ -24,7 +24,7 @@ import { fleetModelUseEffect, fleetNetworkUseEffect, NETWORK_MODES } from "../..
 import { approvalsCommand, grantsCommand } from "./access.command.ts";
 import { scheduleCommand } from "./schedule.command.ts";
 import { memoryCommand } from "./memory.command.ts";
-import { actorFlag, cursorFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetImageFlag, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, VERB, workspaceFlag } from "./flags.ts";
+import { actorFlag, cursorFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, VERB, workspaceFlag } from "./flags.ts";
 
 // The verb that picks a setting, as `models use` picks the tenant's provider.
 const USE = "use" as const;
@@ -33,11 +33,11 @@ const createCommand = Command.make(VERB.create, {
   message: messageArgument,
   name: fleetNameFlag,
   model: fleetModelFlag,
-  image: fleetImageFlag,
+  attach: fleetAttachFlag,
 }).pipe(
   Command.withDescription("Start a fleet by sending its first message"),
-  guardedHandler(({ message, name, model, image }) =>
-    fleetCreateEffect(opt(message), { name: opt(name), model: opt(model), image: opt(image) }),
+  guardedHandler(({ message, name, model, attach }) =>
+    fleetCreateEffect(opt(message), { name: opt(name), model: opt(model), attach }),
   ),
 );
 
@@ -117,7 +117,7 @@ const steerCommand = Command.make("steer", {
   // An id or `@name`; the handler looks a name up before the stream opens.
   fleetId: fleetIdOrNameArgument,
   message: messageArgument,
-  image: fleetImageFlag,
+  attach: fleetAttachFlag,
   // Hidden, because it exists for the tests and for a terminal the runtime
   // misreports — not for anyone to type on purpose.
   [OPT_TTY]: Flag.Boolean(OPT_TTY).pipe(
@@ -130,7 +130,7 @@ const steerCommand = Command.make("steer", {
   guardedHandler((config) =>
     steerEffectFromArgs(config.fleetId, opt(config.message), {
       forceTty: config[OPT_TTY],
-      image: opt(config.image),
+      attach: config.attach,
     }),
   ),
 );

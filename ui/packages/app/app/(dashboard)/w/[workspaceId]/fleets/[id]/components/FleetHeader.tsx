@@ -34,6 +34,7 @@ export function FleetHeader({
         <FleetRunCost workspaceId={workspaceId} fleetId={fleet.id} initial={latestRun} />
         {exhaustedAt !== undefined ? <ExhaustionBadge exhaustedAt={exhaustedAt} /> : null}
         <NewFleetShortcut workspaceId={workspaceId} />
+        <div data-summary-slot="" className="empty:hidden" />
       </div>
     </header>
   );

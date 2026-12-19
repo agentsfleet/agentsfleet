@@ -64,7 +64,7 @@ else describe("chat and fleet create refuse what they cannot do", () => {
   it("fleet create with no message is refused before any fleet exists", async () => {
     const result = await run(["fleet", "create"]);
     assert.equal(result.code, 4);
-    assert.match(result.stderr, /message is required/i);
+    assert.match(result.stderr, /message or --attach is required/i);
     assert.equal(result.stdout.trim(), "");
   });
   it("refuses a taken name without reporting a second fleet", async () => {

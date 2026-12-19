@@ -130,23 +130,26 @@ async fn an_ownership_layer_mounted_by_hand_fails_closed() {
     }
 }
 
+const ALLOWED: &str = "https://app.fixture.test";
+
+fn acao(resp: &Response) -> Option<&str> {
+    resp.headers()
+        .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        .and_then(|v| v.to_str().ok())
+}
+
 /// Configured dashboard origin gets tenant CORS headers and preflight without
 /// `Access-Control-Allow-Credentials`; foreign preflights get no `ACAO` and
 /// do not hit auth (`401`).
 #[tokio::test]
 async fn cors_allows_dashboard_origin_on_declared_browser_routes_without_credentials() {
     use http::header;
-
-    const ALLOWED: &str = "https://app.fixture.test";
     const BROWSER_ROUTE: &str = "/v1/api-keys/ak_1";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
 
     let resp = send_cors(&router, Method::OPTIONS, BROWSER_ROUTE, Some(ALLOWED), true).await;
     assert!(resp.status().is_success());
-    assert_eq!(
-        resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-        Some(&header::HeaderValue::from_static(ALLOWED))
-    );
+    assert_eq!(acao(&resp), Some(ALLOWED));
     assert!(
         resp.headers()
             .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
@@ -167,12 +170,7 @@ async fn cors_allows_dashboard_origin_on_declared_browser_routes_without_credent
     )
     .await;
     assert_ne!(foreign.status(), StatusCode::UNAUTHORIZED);
-    assert!(
-        foreign
-            .headers()
-            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-            .is_none()
-    );
+    assert_eq!(acao(&foreign), None);
     assert!(foreign.headers().get(header::VARY).is_some());
 }
 
@@ -181,31 +179,21 @@ async fn cors_allows_dashboard_origin_on_declared_browser_routes_without_credent
 #[tokio::test]
 async fn cors_exposes_headers_to_dashboard_and_varies_for_other_callers() {
     use http::header;
-
-    const ALLOWED: &str = "https://app.fixture.test";
     const BROWSER_ROUTE: &str = "/v1/api-keys/ak_1";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
 
     let matched = send_cors(&router, Method::DELETE, BROWSER_ROUTE, Some(ALLOWED), false).await;
-    assert_eq!(
-        matched.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-        Some(&header::HeaderValue::from_static(ALLOWED))
-    );
-    assert!(
-        matched
-            .headers()
-            .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|v| v.contains("server-timing") && v.contains("x-request-id"))
-    );
+    assert_eq!(acao(&matched), Some(ALLOWED));
+    let exposed = matched
+        .headers()
+        .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    assert!(exposed.contains("server-timing") && exposed.contains("x-request-id"));
 
     for origin in [Some("https://evil.example"), None] {
         let resp = send_cors(&router, Method::DELETE, BROWSER_ROUTE, origin, false).await;
-        assert!(
-            resp.headers()
-                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-                .is_none()
-        );
+        assert_eq!(acao(&resp), None);
         assert!(resp.headers().get(header::VARY).is_some());
     }
 }
@@ -215,35 +203,26 @@ async fn cors_exposes_headers_to_dashboard_and_varies_for_other_callers() {
 #[tokio::test]
 async fn cors_allows_dashboard_origin_on_stream_routes_without_credentials() {
     use http::header;
-
-    const ALLOWED: &str = "https://app.fixture.test";
     const FLEET_STREAM: &str = "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d03/turns/stream";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
 
     let preflight = send_cors(&router, Method::OPTIONS, FLEET_STREAM, Some(ALLOWED), true).await;
     assert!(preflight.status().is_success(), "{FLEET_STREAM}");
-    assert_eq!(
-        preflight.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
-        Some(&header::HeaderValue::from_static(ALLOWED)),
-    );
+    assert_eq!(acao(&preflight), Some(ALLOWED));
     assert!(
         preflight
             .headers()
             .get(header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
-            .is_none(),
+            .is_none()
     );
     let actual = send_cors(&router, Method::GET, FLEET_STREAM, Some(ALLOWED), false).await;
     let exposed = actual
         .headers()
         .get(header::ACCESS_CONTROL_EXPOSE_HEADERS)
-        .and_then(|value| value.to_str().ok())
+        .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_ascii_lowercase();
-    assert!(
-        exposed.contains("retry-after"),
-        "browser CORS must expose Retry-After for 503 backoff, got {exposed:?}"
-    );
-
+    assert!(exposed.contains("retry-after"), "got {exposed:?}");
     let foreign = send_cors(
         &router,
         Method::OPTIONS,
@@ -252,21 +231,13 @@ async fn cors_allows_dashboard_origin_on_stream_routes_without_credentials() {
         true,
     )
     .await;
-    assert!(
-        foreign
-            .headers()
-            .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-            .is_none(),
-    );
+    assert_eq!(acao(&foreign), None);
 }
 
 /// Server-only tenant routes and non-tenant planes emit no CORS headers even
 /// when carrying the configured dashboard origin (`AUTH-CORS`).
 #[tokio::test]
 async fn cors_excludes_server_only_tenant_and_non_tenant_routes() {
-    use http::header;
-
-    const ALLOWED: &str = "https://app.fixture.test";
     let router = Fleet::new().reporting(ALL_HEALTHY).router();
     for path in [
         "/healthz",
@@ -283,22 +254,61 @@ async fn cors_excludes_server_only_tenant_and_non_tenant_routes() {
         "/v1/connectors/github/events",
     ] {
         let resp = send_cors(&router, Method::GET, path, Some(ALLOWED), false).await;
-        assert!(
-            resp.headers()
-                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
-                .is_none(),
-            "{path} must not emit Access-Control-Allow-Origin"
-        );
+        assert_eq!(acao(&resp), None, "{path} must not emit ACAO");
     }
 }
 
-#[expect(clippy::expect_used, reason = "test helper builds valid HTTP requests")]
+/// `WorkspaceRoute::Fleets` answers CORS for the configured dashboard origin alone.
+#[tokio::test]
+async fn the_create_route_answers_cors_for_the_dashboard_origin_alone() {
+    const FLEETS: &str = "/v1/workspaces/0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02/fleets";
+    let router = Fleet::new().reporting(ALL_HEALTHY).router();
+
+    for req_method in ["POST", "GET"] {
+        let resp = send_cors_method(
+            &router,
+            Method::OPTIONS,
+            FLEETS,
+            Some(ALLOWED),
+            Some(req_method),
+        )
+        .await;
+        assert!(resp.status().is_success(), "{req_method}");
+        assert_eq!(acao(&resp), Some(ALLOWED));
+        assert!(
+            resp.headers()
+                .get(http::header::ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                .is_none()
+        );
+    }
+    let foreign = send_cors(
+        &router,
+        Method::OPTIONS,
+        FLEETS,
+        Some("https://evil.example"),
+        true,
+    )
+    .await;
+    assert_eq!(acao(&foreign), None);
+}
+
 async fn send_cors(
     router: &axum::Router,
     method: Method,
     uri: &str,
     origin: Option<&str>,
     preflight: bool,
+) -> Response {
+    send_cors_method(router, method, uri, origin, preflight.then_some("DELETE")).await
+}
+
+#[expect(clippy::expect_used, reason = "test helper builds valid HTTP requests")]
+async fn send_cors_method(
+    router: &axum::Router,
+    method: Method,
+    uri: &str,
+    origin: Option<&str>,
+    preflight_method: Option<&str>,
 ) -> Response {
     use axum::body::Body;
     use http::{Request, header};
@@ -308,8 +318,8 @@ async fn send_cors(
     if let Some(value) = origin {
         req = req.header(header::ORIGIN, value);
     }
-    if preflight {
-        req = req.header(header::ACCESS_CONTROL_REQUEST_METHOD, "DELETE");
+    if let Some(m) = preflight_method {
+        req = req.header(header::ACCESS_CONTROL_REQUEST_METHOD, m);
     }
     router
         .clone()

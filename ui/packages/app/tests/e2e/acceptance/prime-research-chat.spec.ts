@@ -10,14 +10,18 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
+import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import { FleetDetailSchema } from "@/lib/api/fleet-detail";
 import { isSteerMessagesPathname } from "@/lib/api/fleets-types";
+import { formatUploadSize } from "@/lib/api/message-files";
 import { fixtureSubject, signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { Accepted, awaitTerminalTurn } from "./fixtures/chat-walk";
+import { refreshSessionToken } from "./fixtures/clerk-admin";
 import { cliEnv, deleteCliKey, makeCliStateDir, mintCliKey, spawnAgentsfleet, writeCliState } from "./fixtures/cli-runner";
 import { JWT_CACHE_PATH, POST_DEPLOY_TAG } from "./fixtures/constants";
 import { assertPassed, classifyTerminalTurn, JOURNEY_LEG, TURN_KIND_CHAT } from "./fixtures/execution";
@@ -36,6 +40,8 @@ import { purgeFixtureFleet } from "./fixtures/teardown";
 const fixture = primeFleet(PRIME_FLEET.researchChat);
 const proof = proofs(fixture, 7);
 const ROOT = fileURLToPath(new URL("../../../../../../", import.meta.url));
+const FIXTURE_FILES_DIR = path.join(ROOT, "tests/fixtures/fleets/files");
+const BLAZE_MODEL_ID = "deepseek-ai/deepseek-v4.1-flash-1214";
 const ANSWER_TIMEOUT_MS = 180_000;
 const RENDER_TIMEOUT_MS = 15_000;
 const STEP_TIMEOUT_MS = 480_000;
@@ -43,7 +49,7 @@ const CHAT_LABEL = "Fleet chat";
 const STATUS_ACTIVE = "active";
 const DESTINATION = "https://www.iana.org/domains/reserved";
 const TITLE = "IANA-managed Reserved Domains";
-const cacheSchema = z.record(z.string(), z.object({sessionJwt: z.string()}));
+const cacheSchema = z.record(z.string(), z.object({sessionJwt: z.string(), sessionId: z.string()}));
 const createdSchema = z.object({fleet_id: z.uuidv7(), turn_id: z.uuidv7()});
 const ToolSources = z.array(z.object({url: z.url({protocol: /^https?$/}), title: z.string().nullish()})).min(1);
 const Reservation = z.object({run_id: z.uuidv7(), vendor: z.string(), operation: z.string(), call_count: z.number().int()});
@@ -214,29 +220,30 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
 
   test(proof(5), async ({page}) => {
     if (named === null) throw new Error("first message made no fleet");
-    const image = fixture.image_png;
-    if (!image) throw new Error("research-chat has no image fixture");
+    const pdfBytes = readFileSync(path.join(FIXTURE_FILES_DIR, "sample.pdf"));
     await signInAs(page, PRIME_PERSON);
     await page.goto(workspaceHref(workspaceId, `fleets/${named.id}`));
     const composer = page.getByRole("form", {name: "Chat composer"});
     const chooser = page.waitForEvent("filechooser");
-    await composer.getByRole("button", {name: "Attach an image or preview file"}).click();
-    await (await chooser).setFiles({name: "picture.png", mimeType: "image/png", buffer: Buffer.from(image, "base64")});
-    const question = entry(fixture, fixture.follow_ups, 2, "image question");
+    await composer.getByRole("button", {name: "Attach files"}).click();
+    await (await chooser).setFiles({name: "q3.pdf", mimeType: "application/pdf", buffer: pdfBytes});
+    const question = entry(fixture, fixture.follow_ups, 2, "file question");
     await composer.getByRole("textbox").fill(question);
-    // The fleet's model may refuse images at admission (409); the reply says so,
-    // where waiting for a run that never starts would blame the runner.
     const fleetId = named.id;
     const [sent] = await Promise.all([
       page.waitForResponse((reply) => reply.request().method() === "POST" && isSteerMessagesPathname(new URL(reply.url()).pathname, workspaceId, fleetId)),
       composer.getByRole("button", {name: "Send", exact: true}).click(),
     ]);
-    expect(sent.status(), `the fleet accepted the image message: ${await sent.text()}`).toBe(202);
+    expect(sent.status(), `the fleet accepted the file message: ${await sent.text()}`).toBe(202);
     const receipt = Accepted.parse(await sent.json());
     const turn = await awaitTerminalTurn(workspaceId, named.id, receipt);
     assertPassed(classifyTerminalTurn(turn));
-    expect(JSON.parse(turn.request_json)).toMatchObject({message: question, images: [{media_type: "image/png", data: image}]});
-    expect(turn.response_text).toMatch(/\bred\b/i);
+    expect(turn.uploads).toEqual([expect.objectContaining({name: "q3.pdf", media_type: "application/pdf", size_bytes: pdfBytes.byteLength})]);
+    expect(turn.response_text).toContain("73915");
+    await page.reload();
+    const chip = page.getByRole("log", {name: "Chat"}).locator(".upload-chip").filter({hasText: "q3.pdf"}).first();
+    await expect(chip).toBeVisible({timeout: RENDER_TIMEOUT_MS});
+    await expect(chip.locator(".upload-size")).toHaveText(formatUploadSize(pdfBytes.byteLength));
   });
 
   test(proof(6), async ({page}) => {
@@ -261,3 +268,83 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(recalled.response_text).toMatch(/eu-west/i);
   });
 });
+
+async function renderLargePhoto(page: Page, answer: string): Promise<Buffer> {
+  const dataUrl = await page.evaluate((label) => {
+    const w = 6000, h = 4000, canvas = document.createElement("canvas");
+    canvas.width = w; canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("2d canvas unavailable");
+    const img = ctx.createImageData(w, h);
+    let seed = 0x517cc1b7;
+    for (let i = 0; i < img.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      img.data[i] = seed & 255; img.data[i + 1] = (seed >>> 8) & 255; img.data[i + 2] = (seed >>> 16) & 255; img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(1400, 1450, 3200, 1100);
+    ctx.fillStyle = "#000000"; ctx.font = "bold 640px monospace"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(label, w / 2, h / 2);
+    return canvas.toDataURL("image/jpeg", 0.65);
+  }, answer);
+  return Buffer.from(dataUrl.slice(dataUrl.indexOf(",") + 1), "base64");
+}
+
+async function postMultipartTurn(workspaceId: string, fleetId: string, form: FormData) {
+  const api = process.env.NEXT_PUBLIC_API_URL;
+  if (!api) throw new Error("NEXT_PUBLIC_API_URL is required");
+  const entryCache = cacheSchema.parse(JSON.parse(readFileSync(JWT_CACHE_PATH, "utf8")))[PRIME_PERSON];
+  if (!entryCache) throw new Error("signed-in person session is missing from fixture cache");
+  const url = `${api}/v1/workspaces/${workspaceId}/fleets/${fleetId}/messages`;
+  const send = (jwt: string) => fetch(url, {method: "POST", headers: {Authorization: `Bearer ${jwt}`}, body: form, signal: AbortSignal.timeout(ANSWER_TIMEOUT_MS)});
+  let res = await send(entryCache.sessionJwt);
+  if (res.status === 401) { await res.body?.cancel(); res = await send(await refreshSessionToken(entryCache.sessionId)); }
+  expect(res.status, `multipart file send failed: ${await res.clone().text()}`).toBe(202);
+  return Accepted.parse(await res.json());
+}
+
+if (process.env.LOCAL_ACCEPTANCE_STATE || process.env.BLAZEINFER_API_KEY) {
+  test.describe.serial("research-chat file_cases on blazeinfer open-weight model", () => {
+    test.setTimeout(STEP_TIMEOUT_MS);
+    let workspaceId = "", secretName = "", modelRef = "", fleetId = "";
+
+    test.beforeAll(async () => {
+      const apiKey = process.env.BLAZEINFER_API_KEY;
+      if (!apiKey) throw new Error("BLAZEINFER_API_KEY is required for research-chat file_cases");
+      workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
+      const client = clientFor(PRIME_PERSON);
+      secretName = `blazeinfer-files-${uniqueTag()}`;
+      await client.post(`/v1/workspaces/${workspaceId}/secrets`, {name: secretName, data: {provider: "blazeinfer", api_key: apiKey}});
+      modelRef = z.object({id: z.uuid()}).parse(await client.post<unknown>("/v1/tenants/me/models", {
+        workspace_id: workspaceId, model_id: BLAZE_MODEL_ID, secret_ref: secretName,
+      })).id;
+      const created = await createFixtureFleet(PRIME_PERSON, workspaceId, {
+        name: `${fixture.name}-files-${uniqueTag()}`, message: "Answer every question strictly from the attached file contents.", modelRef,
+      });
+      expect(created.fleet.model_ref).toBe(modelRef);
+      fleetId = created.fleet.id;
+      assertPassed(classifyTerminalTurn(await awaitTerminalTurn(workspaceId, fleetId, {turn_id: created.turnId})));
+    });
+
+    test.afterAll(async () => {
+      const client = clientFor(PRIME_PERSON);
+      if (fleetId) await purgeFixtureFleet(PRIME_PERSON, workspaceId, fleetId);
+      if (modelRef) await client.delete(`/v1/tenants/me/models/${modelRef}`).catch(() => undefined);
+      if (secretName) await client.delete(`/v1/workspaces/${workspaceId}/secrets/${encodeURIComponent(secretName)}`).catch(() => undefined);
+    });
+
+    for (const fileCase of fixture.file_cases ?? []) {
+      const label = "file" in fileCase ? fileCase.file : "generated-9mib.jpg";
+      test(`answers from ${label} on ${BLAZE_MODEL_ID}`, async ({page}) => {
+        const buffer = "file" in fileCase ? readFileSync(path.join(FIXTURE_FILES_DIR, fileCase.file)) : await renderLargePhoto(page, fileCase.answer);
+        if (!("file" in fileCase)) { expect(buffer.byteLength).toBeGreaterThan(8 * 1024 * 1024); expect(buffer.byteLength).toBeLessThanOrEqual(20 * 1024 * 1024); }
+        const form = new FormData();
+        form.append("request", new Blob([JSON.stringify({message: fileCase.question, operation_id: uuidv7()})], {type: "application/json"}));
+        form.append("file", new Blob([new Uint8Array(buffer)], {type: "application/octet-stream"}), label);
+        const turn = await awaitTerminalTurn(workspaceId, fleetId, await postMultipartTurn(workspaceId, fleetId, form));
+        assertPassed(classifyTerminalTurn(turn));
+        expect(turn.response_text).toContain(fileCase.answer);
+      });
+    }
+  });
+}

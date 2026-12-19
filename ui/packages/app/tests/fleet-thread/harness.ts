@@ -119,6 +119,7 @@ export function ev(
     thinking: over.thinking,
     reasoningStartedAtMs: over.reasoningStartedAtMs,
     reasoningEndedAtMs: over.reasoningEndedAtMs,
+    uploads: over.uploads,
     tools: over.tools,
     omittedCallCount: over.omittedCallCount,
     tokens: over.tokens,

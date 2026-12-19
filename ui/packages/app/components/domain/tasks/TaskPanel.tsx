@@ -5,13 +5,13 @@ import { latestServerTurn } from "@/lib/turns/run-summary";
 import { OUTCOME, TURN_STATUS, failureSentenceFor } from "@/lib/turns/turn-summary";
 import { turnOutcome } from "../activity/messages/fleetFailureCopy";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
-import type { Icon } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import type { DurableTaskResource } from "./use-task-read";
 import type { DurableTaskDetails } from "./use-task-details";
 import type { FleetDurableTaskProps } from "./FleetTaskProvider";
 import { useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
-import { ArchiveBoxIcon, CaretRightIcon, CheckCircleIcon, ClockIcon, DotOutlineIcon, PauseCircleIcon, StackIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react/ssr";
+import { ArchiveBoxIcon, CaretRightIcon, StackIcon } from "@phosphor-icons/react/ssr";
 import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
 import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
@@ -21,34 +21,35 @@ import { FleetDurableTaskProvider, useFleetDurableTaskView } from "./FleetTaskPr
 import { WorkApprovals, WorkChanges, WorkOutputs, WorkSources } from "../conversation/summary/WorkContextSections";
 import { RunResources } from "../conversation/summary/RunResources";
 import { recordedRunResources } from "../conversation/summary/recorded-run-resources";
-import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
+import { SummaryRowContent } from "../shared/summary/SummaryRow";
+import { panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { SummaryDisclosure } from "../shared/summary/SummaryDisclosure";
 import { SUMMARY_ROW } from "../shared/summary/summary-row";
 import { WorkSection } from "../shared/summary/WorkSection";
 
 type RowsProps = {workspaceId: string; fleetId: string; tasks: readonly DurableTaskSummary[]; details: DurableTaskDetails; retry: () => void; retryDetails: () => void};
-type StatusView = {label: string; Icon: Icon; color: string; attention?: true};
+type StatusView = {label: string; attention?: true};
 
 const EMPTY_DURABLE_TASKS: readonly DurableTaskSummary[] = [];
 const EMPTY_TURNS: readonly FleetTurn[] = [];
 const TASK_STATUS: Record<DurableTaskStatus, StatusView> = {
-  ready: {label: "Queued", Icon: ClockIcon, color: "text-muted-foreground"},
-  running: {label: "In progress", Icon: DotOutlineIcon, color: "text-info"},
-  waiting: {label: "Waiting", Icon: ClockIcon, color: "text-warning"},
-  blocked: {label: "Blocked", Icon: WarningCircleIcon, color: "text-warning", attention: true},
-  paused: {label: "Paused", Icon: PauseCircleIcon, color: "text-warning"},
-  done: {label: "Done", Icon: CheckCircleIcon, color: "text-success"},
-  cancelled: {label: "Canceled", Icon: XCircleIcon, color: "text-muted-foreground"},
+  ready: {label: "Queued"},
+  running: {label: "In progress"},
+  waiting: {label: "Waiting"},
+  blocked: {label: "Blocked", attention: true},
+  paused: {label: "Paused"},
+  done: {label: "Done"},
+  cancelled: {label: "Canceled"},
 };
 
 /** Standalone consumers share the same owner; the fleet chat supplies it above both surfaces. */
-export function DurableTaskPanel({approvalsInChat = false, ...props}: FleetDurableTaskProps & {approvalsInChat?: boolean}) {
+export function DurableTaskPanel({approvalsInChat = false, lists, ...props}: FleetDurableTaskProps & {approvalsInChat?: boolean; lists?: ReactNode}) {
   const view = useFleetDurableTaskView();
-  const work = <CurrentWork approvalsInChat={approvalsInChat} />;
+  const work = <CurrentWork approvalsInChat={approvalsInChat} lists={lists} />;
   return view ? work : <FleetDurableTaskProvider {...props}>{work}</FleetDurableTaskProvider>;
 }
 
-function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
+function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?: ReactNode}) {
   const view = useFleetDurableTaskView();
   const turns = view?.turns ?? EMPTY_TURNS;
   const resources = useMemo(() => {
@@ -60,18 +61,22 @@ function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
   const page = read ? confirmed(read.resource) : null;
   const tasks = page?.items ?? EMPTY_DURABLE_TASKS;
   const latest = latestServerTurn(turns);
+  const groupSettings = tasks.length > 0 && !view.readOnly;
   const savedWork = <>
     {read ? <WorkReadStatus resource={read.resource} retry={read.retry} /> : <WorkLoading />}
     {read && page ? <>
     {tasks.length ? <WorkSection title="Durable tasks"><DurableTaskRows workspaceId={workspaceId} fleetId={fleetId} tasks={tasks}
       details={read.details} retry={read.retry} retryDetails={read.retryDetails} /></WorkSection> : null}
     <WorkChanges turns={turns} repositories={view.changeRepositories} />
-    <WorkOutputs previews={resources.previews} details={read.details} expectedDetails={read.references.length} hideEmpty={turns.length > 0} />
-    <RunResources rows={resources.rows} />
+    <WorkOutputs previews={resources.previews} details={read.details} expectedDetails={read.references.length} hideEmpty={turns.length > 0}>
+      {tasks.length > 0 && <RunResources rows={resources.rows} />}
+      {groupSettings && lists}
+    </WorkOutputs>
+    {!tasks.length && <RunResources rows={resources.rows} />}
     <WorkSources sources={sources} files={files} turns={turns} />
     </> : null}
   </>;
-  return <Section asChild className="block gap-0"><section aria-label="Current work" className="ph-no-capture ph-no-record min-w-0">
+  return <><Section asChild className="block gap-0"><section aria-label="Current work" data-has-tasks={tasks.length > 0 || undefined} className="ph-no-capture ph-no-record min-w-0">
     {view.readOnly ? <WorkSection title="Status"><SummaryDisclosure label="Archived" icon={ArchiveBoxIcon}>
       <p>Permanently stopped. This fleet cannot resume.</p>
       {savedWork}
@@ -91,7 +96,7 @@ function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
       : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
     {savedWork}
     </>}
-  </section></Section>;
+  </section></Section>{!groupSettings && lists}</>;
 }
 
 function WorkLoading() {
@@ -126,24 +131,23 @@ function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDeta
       const detail = confirmed(resource);
       const active = !readOnly && view?.read?.resource.kind === "ready" && (task.status === "running" || trackingChecks(task, resource));
       const location = locations?.get(task.id)?.[0];
-      if (location) return <button type="button" key={task.id} title={task.title} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
-        className={cn(SUMMARY_ROW, "min-h-9 w-full rounded-sm py-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring max-summary:min-h-11 pointer-coarse:min-h-11")}>
-        <StackIcon className="size-4 shrink-0 text-info" aria-hidden="true" />
-        <OverflowLabel className="min-w-0 flex-1 text-label font-medium" title={task.title}>{task.title}</OverflowLabel>
-        <span data-chat-loading={active} className={cn("shrink-0 text-eyebrow", status.color)}>{status.label}</span>
+      const title = <SummaryRowContent icon={StackIcon} title={task.title} labelClassName="font-[650] leading-normal" trailing={
+        <span data-chat-loading={active} className={status.attention ? "shrink-0 text-eyebrow text-warning" : "sr-only"}>{status.label}</span>
+      }>{task.title}</SummaryRowContent>;
+      if (location) return <button type="button" key={task.id} title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} onClick={() => revealTaskCard(location)}
+        className={cn(SUMMARY_ROW, "w-full rounded-chip py-sm text-left hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring")}>
+        {title}
         <CaretRightIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       </button>;
       return <AccordionItem key={task.id} value={task.id} className="border-0">
-        <div className="group/task flex min-w-0 flex-wrap items-start [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
-          <AccordionTrigger data-task-heading="" onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0")}>
-            <span className={cn("shrink-0", status.color)}><status.Icon size={16} aria-hidden="true" /></span>
-            <OverflowLabel className="min-w-0 flex-1 font-medium" title={task.title}>{task.title}</OverflowLabel>
-            <span data-chat-loading={active} className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", status.color)}>{status.label}</span>
+        <div className="summary-task-row group/task relative flex min-w-0 flex-wrap items-start [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
+          <AccordionTrigger data-task-heading="" title={`${task.title} · ${status.label}`} onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "rounded-chip py-sm hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 [&>svg:last-child]:ml-0")}>
+            {title}
           </AccordionTrigger>
           {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
             enabled={resource.kind === "ready" && view?.read?.resource.kind === "ready"} onChanged={retry} /> : null}
         </div>
-        <AccordionContent className="pb-lg pt-sm"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
+        <AccordionContent className="pb-md pt-sm"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
           task={task} onChanged={retry} resource={resource} retry={retryDetails} /></AccordionContent>
       </AccordionItem>;
     })}

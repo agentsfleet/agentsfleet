@@ -16,25 +16,14 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct SteerRequest<'a> {
-    /// What to say to the fleet: 1 to 1,048,576 characters, with no NUL
-    /// character.
+    /// What to say to the fleet: 0 to 1,048,576 characters, with no NUL
+    /// character. May be empty only when multipart files are attached.
     ///
     /// Counted on the decoded text, which is what reaches the stream. The
     /// escaped form a client sends is not what counts against the limit.
-    //
-    // The ceiling is the one every text shares (`af_validate::TEXT_MAX_CHARS`);
-    // below it, the model's context window is the limit a person meets.
-    // NUL is refused because the run casts the stored body to `jsonb`, which
-    // cannot hold `\u0000`: accepted, such a message was answered 202 and then
-    // failed at run.
     #[serde(borrow)]
-    #[garde(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free))]
+    #[garde(length(chars, max = TEXT_MAX_CHARS), custom(nul_free))]
     pub message: Cow<'a, str>,
-
-    /// Images accompanying the message.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[garde(skip)]
-    pub images: Vec<super::MessageImage>,
 
     /// Your retry identifier, 1 to 2,647 bytes with no NUL character (U+0000).
     ///
@@ -56,6 +45,36 @@ pub struct SteerRequest<'a> {
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     #[garde(inner(length(bytes, min = 1, max = OPERATION_ID_MAX_BYTES), custom(nul_free)))]
     pub operation_id: Option<Cow<'a, str>>,
+}
+
+/// Leading `request` JSON part for a multipart steer message.
+#[cfg(feature = "openapi")]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SteerMultipartRequest {
+    /// What to say to the fleet: 0 to 1,048,576 characters, with no NUL
+    /// character. May be empty only when multipart files are attached.
+    #[schema(max_length = 1_048_576)]
+    pub message: String,
+    /// Required retry identifier: a version 7 universally unique identifier
+    /// (UUID). Reuse it with the same message, files, and sender for one run
+    /// and charge; reusing it with a different payload returns 409 `UZ-AGT-016`.
+    #[schema(min_length = 36, max_length = 36)]
+    pub operation_id: String,
+}
+
+/// Multipart `POST /v1/workspaces/{ws}/fleets/{id}/messages` body: a leading
+/// `request` JSON part (with `UUIDv7` `operation_id`) followed by zero or more
+/// `file` parts up to 20 MiB each.
+#[cfg(feature = "openapi")]
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SteerMultipart {
+    /// Leading JSON part matching `SteerMultipartRequest`.
+    pub request: SteerMultipartRequest,
+    /// Zero or more uploaded file parts (up to 20 MiB per file).
+    #[schema(value_type = Option<Vec<String>>, format = Binary, nullable = false)]
+    pub file: Option<Vec<Vec<u8>>>,
 }
 
 /// The longest client operation identity a steer may carry: what one btree

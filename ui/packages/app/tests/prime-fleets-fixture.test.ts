@@ -5,7 +5,7 @@
  * file it cannot stand behind is what keeps a journey from running on words
  * nobody wrote.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import { entry, PRIME_FLEET, primeFleet, proofs, wake } from "./e2e/acceptance/fixtures/prime-fleets";
@@ -54,6 +54,10 @@ describe("the prime set", () => {
   it("reads the words a journey sends from the file", () => {
     const research = primeFleet(PRIME_FLEET.researchChat);
     expect(entry(research, research.follow_ups, 0, "follow-up")).toBe("Say hello to the team.");
+    expect(research.file_cases).toHaveLength(6);
+    for (const item of research.file_cases ?? []) {
+      if ("file" in item) expect(existsSync(path.join(FIXTURE_DIR, "files", item.file))).toBe(true);
+    }
     const scout = primeFleet(PRIME_FLEET.releaseScout);
     expect(wake(scout, "schedule")).toEqual({kind: "schedule", cron: "* * * * *"});
     expect(wake(scout, "webhook")).toEqual({kind: "webhook", source: "owl-post", secret_name: "owl-post-key"});

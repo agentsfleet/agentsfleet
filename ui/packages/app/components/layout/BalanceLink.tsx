@@ -33,7 +33,7 @@ export function BalanceLink({
       aria-label={`${BALANCE_LABEL} ${balance}: ${isExhausted ? BALANCE_EXHAUSTED_ARIA_LABEL : BALANCE_ARIA_LABEL}`}
       data-exhausted={isExhausted ? "true" : undefined}
       className={cn(
-        "flex min-h-9 w-full items-center justify-between gap-sm rounded-md px-md no-underline hover:bg-muted",
+        "flex min-h-9 w-full items-center justify-between gap-sm rounded-sm bg-[var(--sky-tint)] px-md font-medium no-underline hover:bg-muted",
         "transition-colors duration-snap ease-snap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       )}
     >
@@ -42,8 +42,8 @@ export function BalanceLink({
       </span>
       <span
         className={cn(
-          "font-mono text-body-sm font-semibold tabular-nums",
-          isExhausted ? "text-destructive" : "text-foreground",
+          "text-label font-semibold tabular-nums",
+          isExhausted ? "text-destructive" : "text-[var(--aurora)]",
         )}
       >
         {balance}

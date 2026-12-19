@@ -609,7 +609,7 @@ While the page is visible, it requests renewal 15 seconds before expiry, or ever
 The keeper and account setup share one in-flight renewal, and account setup can request fresh claims right after signup.
 
 `AuthSessionKeeper` is the sole root-mounted owner that registers Clerk's `session.getToken` reader with `lib/auth/browser-token-source.ts`.
-`lib/auth/browser-api.ts` sends short-lived (~60 s) Clerk session JWTs directly to ten browser-declared `RouteMeta.browser_cors` routes without exposing tokens to components.
+`lib/auth/browser-api.ts` sends short-lived (~60 s) Clerk session JWTs directly to eleven browser-declared `RouteMeta.browser_cors` routes without exposing tokens to components.
 
 The root layout (`ui/packages/app/app/layout.tsx`) keeps `ClerkProvider` and
 `AuthSessionKeeper`. `ShellFrame` owns persistent markup on the server.
@@ -743,7 +743,7 @@ The browser never holds the bearer in the same-origin `/live/` fallback SSE stre
 For interactive writes and `FleetRoute::TurnsStream` SSE streams on canonical origins, `lib/auth/browser-api.ts` sends the short-lived Clerk JWT directly as `Authorization: Bearer` over CORS.
 `afd_api/src/router/cors.rs` allows only `Dashboard::origin()`, omits `Access-Control-Allow-Credentials`, exposes `ETag`, `Retry-After`, `Server-Timing`, and `X-Request-Id`, and emits `Vary: Origin`.
 
-Only ten `RouteMeta.browser_cors` routes opt in: `TenantRoute::ApiKey`, `WorkspaceRoute::{Secret,Approval,ApprovalResolve}`, `FleetRoute::{Messages,Memory,TurnsStream}`, and `ConnectorRoute::{Status,McpServer,McpServerProbe}`.
+Only eleven `RouteMeta.browser_cors` routes opt in: `TenantRoute::ApiKey`, `WorkspaceRoute::{Fleets,Secret,Approval,ApprovalResolve}`, `FleetRoute::{Messages,Memory,TurnsStream}`, and `ConnectorRoute::{Status,McpServer,McpServerProbe}`.
 Server-only tenant routes (such as billing, connect, and callback) and `/healthz`, `/v1/admin/*`, `/v1/runners/*`, and webhooks emit no CORS headers.
 
 > **Cookie clarification:** `clerkMiddleware` in `proxy.ts` is what makes the Route Handler's `auth()` call work. It runs on every request to Next.js and reads the `__session` cookie, which exists on the dashboard's app domain because the Clerk SDK in the browser writes it there after sign-in. The middleware verifies the cookie's token, decodes `sub`, and gates the page render. For the bearer sent to `agentsfleetd`, `credential()` then calls `getToken()` for that session. The cookie is the input; the bearer is the output.
@@ -1168,7 +1168,7 @@ Four paths mint a token `agentsfleetd` accepts, with different authorization sur
 |---|---|---|---|
 | Clerk OAuth 2.0 public client (`PKCE` / `RFC 8628`) | `agentsfleet` CLI + `/oauth/{consent,device}` facade | User consent in Clerk + PKCE verifier or device code | Standard OAuth 2.0 `id_token` (`aud == [identity] client_id`) + rotating `refresh_token`, accepted directly on tenant routes via JWKS |
 | Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: server-side rendering (SSR) reads, OAuth routes, same-origin `/live/` fallback SSE streams, and non-canonical fallback mutations |
-| Centralized Browser Auth Boundary (`lib/auth/browser-api.ts`) | Root-mounted `AuthSessionKeeper` (`lib/auth/client.ts`) | Active Clerk browser session (~60 s JWT, no secret key) | Direct canonical-origin browser → `agentsfleetd` calls on ten `RouteMeta.browser_cors` routes (`Authorization: Bearer`, no cookies) |
+| Centralized Browser Auth Boundary (`lib/auth/browser-api.ts`) | Root-mounted `AuthSessionKeeper` (`lib/auth/client.ts`) | Active Clerk browser session (~60 s JWT, no secret key) | Direct canonical-origin browser → `agentsfleetd` calls on eleven `RouteMeta.browser_cors` routes (`Authorization: Bearer`, no cookies) |
 | Backend admin API | Trusted servers / Continuous Integration (CI) | `CLERK_SECRET_KEY` only | e2e fixture mint, admin tooling |
 
 **Browser-path mints don't touch the secret key**. The publishable key (`pk_test_…` / `pk_live_…`) IS sent, but it's an instance identifier, not a credential. It says "talk to Clerk instance X".
@@ -1261,7 +1261,9 @@ carries `aud`, `metadata.tenant_id`, and a `scopes` claim, so one JWT satisfies
 `clerkMiddleware()` and the audience check together.
 
 Server-side `credential()` mints it for SSR reads, OAuth routes, and non-canonical fallback SSE streams and mutations.
-On canonical origins, `lib/auth/client.ts` and `lib/auth/browser-api.ts` send it directly to ten `RouteMeta.browser_cors` routes (including `FleetRoute::TurnsStream` for direct HTTP/3 SSE).
+On canonical origins, `lib/auth/client.ts` and `lib/auth/browser-api.ts` send it directly to eleven `RouteMeta.browser_cors` routes.
+Those routes include `WorkspaceRoute::Fleets` for direct multipart creation and `FleetRoute::TurnsStream` for direct HTTP/3 SSE.
+
 `.ast-grep/rules/app/app-client-credential.yml` keeps all components and other modules barred from reading or storing tokens.
 
 Workspace requests carry the browser's same-origin cookie to the narrow

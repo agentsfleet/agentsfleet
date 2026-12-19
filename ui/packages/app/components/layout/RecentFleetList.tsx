@@ -56,11 +56,11 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
 function FleetRow({fleet, workspace, pathname, onNavigate, deleting, onDelete}: {
   fleet: NativeFleetSummary; workspace: string; pathname: string; onNavigate: () => void; deleting: boolean; onDelete: () => void;
 }) {
-  return <div className="group flex min-w-0 items-center">
-    <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg" onClick={onNavigate}>
+  return <div className="group flex min-w-0 items-center rounded-sm has-[[aria-current=page]]:bg-[var(--glow)]">
+    <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg md:min-h-10 md:gap-2.5 md:py-1 md:font-[650] md:data-[active=true]:font-[650] before:hidden" onClick={onNavigate}>
       <Link href={`/w/${workspace}/fleets/${fleet.id}`} prefetch={false} onKeyDown={panOverflowLabel} title={`${fleet.name} · ${fleet.status}`}>
         <span aria-hidden="true" className="fleet-light" data-state={fleet.status} />
-        <OverflowLabel className="flex-1 font-semibold text-foreground">{fleet.name}</OverflowLabel>
+        <OverflowLabel className="flex-1 text-foreground group-has-[[aria-current=page]]:text-pulse">{fleet.name}</OverflowLabel>
         {fleet.status === AGENTSFLEET_STATUS.ARCHIVED ? <span className="shrink-0 text-eyebrow text-text-dim">Archived</span> : null}
       </Link>
     </NavItem>

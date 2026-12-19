@@ -664,11 +664,9 @@ dependencies = [
  "afd_turns",
  "afd_vault",
  "axum",
- "base64 0.23.1",
  "const_format",
  "futures-util",
  "garde",
- "guffbolt",
  "headers",
  "http",
  "jiff 1.1.1",
@@ -930,6 +928,7 @@ dependencies = [
  "guffbolt",
  "hex",
  "http",
+ "infer",
  "jiff 1.1.1",
  "jiff-sqlx",
  "jsonwebtoken",
@@ -1076,14 +1075,15 @@ dependencies = [
  "afd_vault",
  "axum",
  "axum-client-ip",
+ "futures-util",
  "garde",
  "hex",
  "http",
+ "http-body-util",
  "jiff 1.1.1",
  "percent-encoding",
  "serde",
  "serde_json",
- "sqlx",
  "tokio",
  "tower",
  "tower-http 0.7.1",
@@ -2312,6 +2312,7 @@ dependencies = [
  "matchit",
  "memchr",
  "mime",
+ "multer",
  "percent-encoding",
  "pin-project-lite",
  "serde_core",
@@ -2675,6 +2676,17 @@ dependencies = [
  "thrift_codec",
  "tokio",
  "trackable",
+]
+
+[[package]]
+name = "cfb"
+version = "0.14.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a347dcabdae9c31b0825fd6a8bed285ec9c2acb89c47827126d52fa4f59cece3"
+dependencies = [
+ "fnv",
+ "uuid",
+ "web-time",
 ]
 
 [[package]]
@@ -5583,6 +5595,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "infer"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4200d433cbd5178df7797c9c2e75b348b728e39631cf14520d1e2fc424201f4"
+dependencies = [
+ "cfb",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6225,6 +6246,23 @@ checksum = "c43bc72de2af4ccf9054523f29f90a5d5358c7fa55b10cbed92de2208ba71191"
 dependencies = [
  "num-traits",
  "pxfm",
+]
+
+[[package]]
+name = "multer"
+version = "3.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "83e87776546dc87511aa5ee218730c92b666d7264ab6ed41f9d215af9cd5224b"
+dependencies = [
+ "bytes",
+ "encoding_rs",
+ "futures-util",
+ "http",
+ "httparse",
+ "memchr",
+ "mime",
+ "spin 0.9.9",
+ "version_check",
 ]
 
 [[package]]

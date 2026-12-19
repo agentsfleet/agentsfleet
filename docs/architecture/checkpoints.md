@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-18
 executable: false
 ---
 
@@ -204,7 +204,7 @@ The runner checks the type of filesystem root before reading any chunks.
 A snapshot taken on a toolbox root can restore on a toolbox root across engine, toolbox and guest agent versions.
 
 The snapshot records the engine, toolbox digest and guest agent digest for reference.
-The guest agent digest is the SHA-256 hash of the initial filesystem the guest boots from.
+The guest agent digest is the Secure Hash Algorithm 256-bit (SHA-256) hash of the initial filesystem the guest boots from.
 
 The runner [streams files](../../rustd/crates/runner/afr_engine/src/file_snapshots/stream.rs) directly into the guest's `fs/import_stream` without creating an archive on either side.
 If a read, integrity check or write fails, the runner sends `Abort` so the guest removes partial writes.
@@ -297,6 +297,13 @@ Identical content in one workspace and repository reuses a stored object.
 Workspaces share no objects, so one tenant cannot use this check to discover another tenant's files.
 
 Anyone who compromises a runner host and also gains bucket access can read that workspace's checkpoints.
+
+Conversation file uploads (`fleet.uploads`) share the same `[checkpoint.storage]` bucket and `runner.checkpoint_purges` deletion queue.
+The daemon writes each file over Transport Layer Security (TLS) with `If-None-Match: *` using Cloudflare R2 Server-Side Encryption (SSE-S3) at rest.
+The runner verifies each file's plaintext SHA-256 digest and exact byte length after download.
+
+Uploads use no per-workspace vault key, so rotating `encryption-checkpoint` leaves every uploaded file readable.
+Guest workspace walks and checkpoint scans exclude `.agentsfleet/uploads/`, so uploaded files never enter quiesce tar streams or checkpoint storage budgets.
 
 ### Rotating a workspace's key
 

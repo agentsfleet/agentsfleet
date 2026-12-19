@@ -147,6 +147,9 @@ pub trait TenantPlane: Shared {
     /// Read-only subagent lane listing scoped to a workspace and fleet.
     fn subagents(&self) -> &afd_fleet::subagent::SubagentReads;
 
+    /// Fleet-scoped file upload store sharing `[checkpoint.storage]`.
+    fn uploads(&self) -> &afd_fleet::upload::Uploads;
+
     /// A fleet's create from its first message, its read, change and delete,
     /// its trigger rows and the workspace's model choices.
     fn creations(&self) -> &afd_fleet_lifecycle::Creations;

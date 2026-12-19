@@ -65,3 +65,71 @@ fn a_directory_dated_before_the_epoch_packs_with_no_time_and_a_later_one_keeps_i
 
     assert_eq!(entries, [("new".to_owned(), 1_000), ("old".to_owned(), 0)]);
 }
+
+/// Uploaded conversation files under `.agentsfleet/uploads/` stay out of full
+/// (`.`) and delta (`.agentsfleet`) quiesce tar streams.
+#[test]
+fn uploads_tree_is_excluded_from_full_and_delta_packs() {
+    let scratch = tempfile::tempdir().unwrap();
+    fs::write(scratch.path().join("keep.txt"), "kept").unwrap();
+    let uploads = scratch.path().join(".agentsfleet/uploads/u1");
+    fs::create_dir_all(&uploads).unwrap();
+    fs::write(uploads.join("q3.pdf"), b"%PDF-1.4").unwrap();
+    fs::write(scratch.path().join(".agentsfleet/other.txt"), "other").unwrap();
+    let dir = Dir::open_ambient_dir(scratch.path(), ambient_authority()).unwrap();
+
+    let full_paths: Vec<String> = packed(&dir).into_iter().map(|(p, _)| p).collect();
+    assert!(full_paths.contains(&"keep.txt".to_owned()));
+    assert!(full_paths.contains(&".agentsfleet/other.txt".to_owned()));
+    assert!(
+        !full_paths.iter().any(|p| p.contains("uploads")),
+        "full pack must omit uploads: {full_paths:?}"
+    );
+
+    let mut delta = Vec::new();
+    pack(
+        &dir,
+        &[Path::new(".agentsfleet")],
+        SecondNames::Whole,
+        &mut delta,
+    )
+    .unwrap();
+    let delta_paths: Vec<String> = Archive::new(delta.as_slice())
+        .entries()
+        .unwrap()
+        .map(|entry| {
+            entry
+                .unwrap()
+                .path()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    assert!(delta_paths.contains(&".agentsfleet/other.txt".to_owned()));
+    assert!(
+        !delta_paths.iter().any(|p| p.contains("uploads")),
+        "delta pack must omit uploads: {delta_paths:?}"
+    );
+}
+
+#[test]
+fn direct_uploads_root_pack_produces_empty_stream() {
+    let scratch = tempfile::tempdir().unwrap();
+    let uploads = scratch.path().join(".agentsfleet/uploads/u1");
+    fs::create_dir_all(&uploads).unwrap();
+    fs::write(uploads.join("q3.pdf"), b"%PDF-1.4").unwrap();
+    let dir = Dir::open_ambient_dir(scratch.path(), ambient_authority()).unwrap();
+    let mut direct = Vec::new();
+    pack(
+        &dir,
+        &[Path::new(".agentsfleet/uploads")],
+        SecondNames::Whole,
+        &mut direct,
+    )
+    .unwrap();
+    assert_eq!(
+        Archive::new(direct.as_slice()).entries().unwrap().count(),
+        0
+    );
+}

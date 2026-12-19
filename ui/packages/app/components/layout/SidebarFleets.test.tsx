@@ -13,7 +13,7 @@ it.each([false, true])("lists the workspace's fleets under Your Fleets (overlay 
   const view = render(<SidebarFleets account="account" workspace={WORKSPACE} overlay={overlay} onNavigate={() => {}} />);
   expect(screen.getByText("Your Fleets")).toBeTruthy();
   expect(await screen.findByRole("link", {name: FLEET_DETAIL.name})).toBeTruthy();
-  expect(view.container.firstElementChild?.classList.contains("md:px-lg")).toBe(!overlay);
+  expect(view.container.firstElementChild?.classList.contains("md:px-md")).toBe(!overlay);
   await waitFor(() => expect(fetcher).toHaveBeenCalledOnce());
 });
 

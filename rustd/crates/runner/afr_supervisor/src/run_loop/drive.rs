@@ -70,7 +70,7 @@ impl Run<'_> {
     /// lifetime when there is one, so the caller still destroys it.
     pub(super) async fn drive(
         &self,
-        memory: Seed<'_>,
+        (memory, uploads): (Seed<'_>, &[afr_agent::PreparedUpload]),
         (agent, browser): (&dyn AgentSource, bool),
         sink: ActivitySink,
         prepared_durable_task: Option<&afr_agent::PreparedDurableTask>,
@@ -107,6 +107,7 @@ impl Run<'_> {
             recovered_turn: recovered.turn,
             prepared_durable_task,
             run: self.payload,
+            uploads,
             memory,
             agent,
             mint: &mint,

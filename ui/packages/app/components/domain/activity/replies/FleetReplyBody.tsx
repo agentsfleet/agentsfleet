@@ -69,7 +69,7 @@ export function FleetReply({
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
     <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} turnId={turnId}
       reasoning={reasoningText(message)} span={span} content={message.content}
-      wallMs={readReplyWallMs(message)} contextProgress={context} plainText={message.metadata.custom.previewUpload === true} />
+      wallMs={readReplyWallMs(message)} contextProgress={context} />
     {running ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
     {errored && !running && !recovering ? <div id={`fleet-failure-${turnId}`} tabIndex={-1} className="rounded-chip focus-visible:outline-2 focus-visible:outline-ring"><FleetReplyFailure message={message} /></div> : null}

@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { createFleet } from "@/lib/api/fleet-client";
 import { definiteRefusal, RequestFailed, requestErrorMessage } from "@/lib/api/live-request";
 import { fleetMessageText } from "@/lib/chat-message-text";
-import { messageImages, sameMessageImages, type MessageImage } from "@/lib/api/message-images";
+import { messageFiles, sameFiles } from "@/lib/api/message-files";
 import { mintOperationId } from "@/lib/streaming/operation-id";
 import { workspacePath } from "@/lib/workspace-routes";
 import { PENDING_SEND_STATE } from "../conversation/delivery/useFleetPendingSends";
@@ -22,10 +22,11 @@ export type FleetCreation = {
   error: string | null;
   onNew: (message: AppendMessage) => Promise<void>;
   resend: (operationId: string) => void;
+  canResendFiles: (operationId: string, draft?: readonly File[]) => boolean;
   dismiss: (operationId: string) => void;
 };
 
-type CreateOperation = {operationId: string; model: string | null; images: readonly MessageImage[]};
+type CreateOperation = {operationId: string; model: string | null; files: readonly File[]};
 type PendingCreation = PendingSend & CreateOperation;
 
 const NO_PENDING: readonly PendingSend[] = [];
@@ -42,16 +43,17 @@ export function useFleetCreation(workspace: string, model: string | null): Fleet
 
   const onNew = useCallback(async (message: AppendMessage): Promise<void> => {
     const text = fleetMessageText(message);
-    if (text.length === 0) return;
-    const operation = operationFor(latest.current, text, model, messageImages(message));
+    const files = messageFiles(message);
+    if (!text && !files.length) return;
+    const operation = operationFor(latest.current, text, model, files);
     if (operation === null) {setError(MINT_UNAVAILABLE); throw new MessageNotSentError();}
-    if (!await create(operation, text) && !operation.images.length) throw new MessageNotSentError();
+    if (!await create(operation, text)) throw new MessageNotSentError();
   }, [create, latest, model, setError]);
 
   const resend = useCallback((operationId: string): void => {
     const entry = latest.current;
     if (entry?.operationId !== operationId) return;
-    const sendAs = operationFor(entry, entry.text, model, entry.images);
+    const sendAs = operationFor(entry, entry.text, model, entry.files);
     if (sendAs === null) {setError(MINT_UNAVAILABLE); return;}
     void create(sendAs, entry.text);
   }, [create, latest, model, setError]);
@@ -62,9 +64,11 @@ export function useFleetCreation(workspace: string, model: string | null): Fleet
     setError(null);
   }, [latest, remember, setError]);
 
+  const canResendFiles = useCallback((id: string, draft?: readonly File[]) =>
+    latest.current?.operationId === id && (!draft || sameFiles(latest.current.files, draft)), [latest]);
   const pending = useMemo(() => unsent ? [unsent] : NO_PENDING, [unsent]);
-  return useMemo(() => ({creating, destination, pending, error, onNew, resend, dismiss}),
-    [creating, destination, pending, error, onNew, resend, dismiss]);
+  return useMemo(() => ({creating, destination, pending, error, onNew, resend, canResendFiles, dismiss}),
+    [creating, destination, pending, error, onNew, resend, canResendFiles, dismiss]);
 }
 
 /** One `POST W/fleets` at a time, cancelled with its page; a create that made no fleet stays as the unsent message. */
@@ -83,13 +87,13 @@ function useCreateRequest(workspace: string) {
     return () => controller.abort();
   }, []);
   const remember = useCallback((entry: PendingCreation | null) => {latest.current = entry; setUnsent(entry);}, []);
-  const create = useCallback(async ({operationId, model, images}: CreateOperation, text: string): Promise<boolean> => {
+  const create = useCallback(async ({operationId, model, files}: CreateOperation, text: string): Promise<boolean> => {
     if (busy.current) return false;
     busy.current = true;
     setCreating(true); setError(null);
     try {
       const created = await createFleet(workspace, {message: text, operation_id: operationId,
-        ...(model === null ? {} : {model_ref: model}), ...(images.length ? {images} : {})}, owner.current.signal);
+        ...(model === null ? {} : {model_ref: model}), ...(files.length ? {files} : {})}, owner.current.signal);
       remember(null);
       // Keep creation pending until navigation replaces this composer.
       const href = workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`);
@@ -97,7 +101,7 @@ function useCreateRequest(workspace: string) {
       setDestination(href);
       return true;
     } catch (cause) {
-      remember({operationId, model, text, images, ...(images.length ? {hasImages: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
+      remember({operationId, model, text, files, ...(files.length ? {hasFiles: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
       setError(requestErrorMessage(cause));
       busy.current = false;
       setCreating(false);
@@ -109,9 +113,9 @@ function useCreateRequest(workspace: string) {
 
 // An unconfirmed create may already exist. Replay the model and operation the
 // daemon saw so a switch in the picker keeps the original request recoverable.
-function operationFor(previous: PendingCreation | null, text: string, model: string | null, images: readonly MessageImage[]): CreateOperation | null {
-  if (previous?.state === PENDING_SEND_STATE.UNKNOWN && previous.text === text && sameMessageImages(previous.images, images)) return previous;
-  try {return {operationId: mintOperationId(), model, images};} catch {return null;}
+function operationFor(previous: PendingCreation | null, text: string, model: string | null, files: readonly File[]): CreateOperation | null {
+  if (previous?.state === PENDING_SEND_STATE.UNKNOWN && previous.text === text && sameFiles(previous.files, files)) return previous;
+  try {return {operationId: mintOperationId(), model, files};} catch {return null;}
 }
 
 function outcomeOf(cause: unknown): PendingSend["state"] {

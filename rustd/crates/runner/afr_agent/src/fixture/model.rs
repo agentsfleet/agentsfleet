@@ -89,6 +89,12 @@ impl Script {
         self
     }
 
+    /// The same model, declaring custom `inputs`.
+    pub(crate) fn with_inputs(mut self, inputs: Inputs) -> Self {
+        self.replay.inputs = inputs;
+        self
+    }
+
     fn playing(turns: Vec<Turn>) -> Self {
         let (sent, received) = mpsc::channel();
         let turns = Arc::new(Turns {

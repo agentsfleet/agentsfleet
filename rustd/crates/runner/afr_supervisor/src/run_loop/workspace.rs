@@ -87,9 +87,11 @@ impl Run<'_> {
             && self.lessee.engine.has_browser();
         let stop = self.interrupt.child_token();
         let recovery = OnceLock::new();
+        let uploads = OnceLock::new();
         let build = Build {
             prepared_durable_task,
             recovery: &recovery,
+            uploads: &uploads,
             key: &key,
             limits: admitted.limits,
             bound: &admitted.bound,
@@ -121,8 +123,11 @@ impl Run<'_> {
                         "recovery workspace was not prepared",
                     );
                 }
+                if super::uploads::has_uploads(self.payload) && !self.uploads_ready(&slot).await {
+                    return failed(FailureClass::RenewalTerminate, super::DETAIL_RENEWAL);
+                }
                 self.drive(
-                    memory,
+                    (memory, uploads.get().map_or(&[][..], Vec::as_slice)),
                     (&watched, browser),
                     sink,
                     prepared_durable_task,
@@ -155,6 +160,13 @@ impl Run<'_> {
         }
         tokio::select! {
             ready = slot.get() => ready.is_ok(),
+            () = self.interrupt.cancelled() => false,
+        }
+    }
+
+    async fn uploads_ready(&self, slot: &AgentSlot<'_>) -> bool {
+        tokio::select! {
+            _ready = slot.get() => true,
             () = self.interrupt.cancelled() => false,
         }
     }

@@ -54,16 +54,6 @@ impl Error {
         ErrorKind::SystemWorkspace.into()
     }
 
-    /// The selected model when the first message's images were refused.
-    #[must_use]
-    pub fn image_model(&self) -> Option<&str> {
-        if let ErrorKind::ImageModel { model } = self.kind() {
-            Some(model)
-        } else {
-            None
-        }
-    }
-
     /// The code and the sentence, decided together — see the module note.
     fn answer(&self) -> (ErrorCode, &'static str) {
         match &self.inner.kind {
@@ -96,7 +86,6 @@ impl Error {
             ErrorKind::Replay => titled_answer(error_code::FLEET_REPLAY),
             ErrorKind::Gone => titled_answer(error_code::FLEET_GONE),
             ErrorKind::Model => titled_answer(error_code::FLEET_MODEL),
-            ErrorKind::ImageModel { .. } => titled_answer(error_code::MESSAGE_IMAGE_UNSUPPORTED),
             ErrorKind::Identifier { .. } | ErrorKind::Entropy { .. } => {
                 titled_answer(error_code::INTERNAL_OPERATION_FAILED)
             }

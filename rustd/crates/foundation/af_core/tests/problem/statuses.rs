@@ -55,8 +55,13 @@ fn durable_task_preconditions_are_distinct_from_lifecycle_and_allowance_refusals
         (error_code::SUBAGENT_CAP_REACHED, 400),
         (error_code::SUBAGENT_ROLE_EXISTS, 409),
         (error_code::SUBAGENT_PRIVILEGE_DENIED, 403),
+        (error_code::UPLOAD_STORAGE_UNAVAILABLE, 503),
     ] {
         assert_eq!(Problem::of(code).status(), status);
         assert!(REGISTRY.contains(&code));
     }
+    let upload = Problem::of(error_code::UPLOAD_STORAGE_UNAVAILABLE);
+    assert_eq!(upload.code().as_str(), "UZ-AGT-028");
+    assert_eq!(upload.title(), "Upload storage unavailable");
+    assert!(upload.user_message().is_some());
 }

@@ -26,9 +26,7 @@ fn sample_id(n: u16) -> Uuid7 {
     Uuid7::parse(&format!("019f0000-0000-7000-8000-{n:012x}")).expect("uuid")
 }
 
-#[tokio::test]
-async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() {
-    let _capture = Capture::install();
+fn unreachable_store() -> (afd_db::Db, R2CheckpointStore) {
     let db = afd_db::test_util::unreachable_db();
     let kek = Arc::new(Kek::from_bytes([0x66; 32]));
     let keys = CheckpointKeys::new(
@@ -47,6 +45,10 @@ async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() 
         .build()
         .expect("http client");
     let store = R2CheckpointStore::new(config, sample_id(1), keys, client);
+    (db, store)
+}
+
+fn unreachable_session(store: &R2CheckpointStore) -> StorageSession<'_> {
     let backend = AmazonS3Builder::new()
         .with_bucket_name("test-bucket")
         .with_endpoint("http://127.0.0.1:1")
@@ -57,20 +59,27 @@ async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() 
         .with_virtual_hosted_style_request(false)
         .build()
         .expect("s3 client");
-    let session = StorageSession::for_test(&store, backend);
+    StorageSession::for_test(store, backend)
+}
 
-    // Empty `purges` returns immediately (`purge.rs:70`).
+#[tokio::test]
+async fn delete_defers_on_empty_and_oversized_batches() {
+    let _capture = Capture::install();
+    let (_db, store) = unreachable_store();
+    let session = unreachable_session(&store);
+
     let mut deferred = 0;
     let empty = delete(&session, Vec::new(), &mut deferred).await;
     assert!(empty.is_empty());
     assert_eq!(deferred, 0);
 
-    // Oversized batch errors inside `delete_batch` and defers every key (`purge.rs:86-87`).
+    let stamp = jiff_sqlx::Timestamp::from(af_core::clock::now());
     let oversized: Vec<Purge> = (0..=DELETE_OBJECTS_KEYS)
         .map(|idx| Purge {
             object_id: sample_id(u16::try_from(idx + 10).unwrap_or(u16::MAX)),
             workspace_id: sample_id(2),
             bucket_reference: store.bucket_reference().to_owned(),
+            updated_at: stamp,
         })
         .collect();
     let failed = delete(&session, oversized, &mut deferred).await;
@@ -79,8 +88,13 @@ async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() 
         deferred,
         u64::try_from(DELETE_OBJECTS_KEYS + 1).unwrap_or(0)
     );
+}
 
-    // Unreachable DB during `acknowledge_all` defers every confirmed object (`purge.rs:105-106`).
+#[tokio::test]
+async fn acknowledge_all_defers_when_database_is_unreachable() {
+    let _capture = Capture::install();
+    let (db, _store) = unreachable_store();
+    let stamp = jiff_sqlx::Timestamp::from(af_core::clock::now());
     let plane = test_dead::plane();
     let turns = Turns::new(db, plane.runs.streams(), Entropy::new());
     let tasks = DurableTasks::new(
@@ -91,7 +105,10 @@ async fn delete_and_acknowledge_defer_on_empty_batch_error_and_unreachable_db() 
     let mut ack_deferred = 0;
     let completed = acknowledge_all(
         &tasks,
-        BTreeMap::from([(sample_id(2), vec![sample_id(3), sample_id(4)])]),
+        BTreeMap::from([(
+            sample_id(2),
+            vec![(sample_id(3), stamp), (sample_id(4), stamp)],
+        )]),
         &mut ack_deferred,
     )
     .await;

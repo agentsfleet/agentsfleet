@@ -21,6 +21,7 @@ const EMPTY_HINT = "Message this fleet or wait for its next trigger. Activity an
 
 type FleetThreadViewportProps = Omit<SteerComposerProps, "inputRef"> & {
   archived?: boolean;
+  schedulesInSummary?: boolean;
   turnsCount: number;
   connectionStatus: ConnectionStatus;
   /** Reconnects the live stream from the composer flap. */
@@ -32,14 +33,14 @@ type FleetThreadViewportProps = Omit<SteerComposerProps, "inputRef"> & {
 // Memoised: the thread re-renders on every streamed flush, and nothing this
 // shell draws moves with one. The messages below subscribe on their own.
 export const FleetThreadViewport = memo(function FleetThreadViewport({
-  turnsCount, connectionStatus, onRetry, pending, onResend, canResendImage, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed,
+  schedulesInSummary, turnsCount, connectionStatus, onRetry, pending, onResend, canResendFiles, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed,
 }: FleetThreadViewportProps) {
   const draft = useRef<HTMLTextAreaElement>(null);
   return <ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" question={answeringQuestion} footer={<>
-    {archived ? null : <><ChangesStrip /><WakeupStrip /></>}
+    {archived ? null : <><ChangesStrip />{!schedulesInSummary && <WakeupStrip />}</>}
     <FleetConnectionNotice status={connectionStatus} onRetry={onRetry} focusTarget={draft} />
     {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>
-      : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} canResendImage={canResendImage} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
+      : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} canResendFiles={canResendFiles} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
   </>}>
     <SettledReplyStatus><ChatHistory turnsCount={turnsCount} connectionStatus={connectionStatus} bindQuestion={bindQuestion} historyFailed={historyFailed} /></SettledReplyStatus>
   </ChatThread>;

@@ -56,6 +56,7 @@ pub struct ServingPlane {
     runner_commands: afd_bus::Handle,
     tasks: afd_fleet::durable_task::DurableTasks,
     subagents: afd_fleet::subagent::SubagentReads,
+    uploads: afd_fleet::upload::Uploads,
     /// What a signup event from the identity provider is verified against.
     identity_webhook_secret: Option<SecretBytes>,
     platform_admin_workspace: Option<Uuid7>,
@@ -222,8 +223,7 @@ impl ServingPlane {
             database,
             common.creations,
             stores,
-            outbound,
-            native,
+            (outbound, native),
             storage_credential_name,
             &tuning,
             PlaneTail {
@@ -241,16 +241,11 @@ impl ServingPlane {
         )
     }
 
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "internal assembly helper keeping Plane::new within method length limits"
-    )]
     fn assemble(
         database: afd_db::Db,
         creations: afd_fleet_lifecycle::Creations,
         (tenant, admin, activity): (stores::Tenant, stores::Admin, stores::Activity),
-        outbound: surfaces::Outbound,
-        native: construction::Native,
+        (outbound, native): (surfaces::Outbound, construction::Native),
         storage_credential_name: Box<str>,
         tuning: &crate::config::tuning::Tuning,
         tail: PlaneTail,
@@ -273,6 +268,7 @@ impl ServingPlane {
             runner_commands: tail.bus,
             runs: native.runs,
             tasks: native.tasks,
+            uploads: native.uploads,
             identity_webhook_secret: tail.identity_webhook_secret,
             platform_admin_workspace: tail.platform_admin_workspace,
             storage_credential_name,

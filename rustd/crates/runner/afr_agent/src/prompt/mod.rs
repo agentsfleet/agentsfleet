@@ -77,12 +77,7 @@ pub(crate) struct Prompt {
 
 impl Prompt {
     /// Builds the structured prompt for `run` and `memory`.
-    pub(crate) fn new(
-        run: &RunPayload<'_>,
-        memory: &Seed<'_>,
-        sandbox: bool,
-        image_input: bool,
-    ) -> Self {
+    pub(crate) fn new(run: &RunPayload<'_>, memory: &Seed<'_>, sandbox: bool) -> Self {
         let raw_message = message_of(&run.event.request_json);
         let message = turn_message(&raw_message, Some(run.event.event_type), &run.event.actor);
         let fixed = fixed(run);
@@ -98,7 +93,7 @@ impl Prompt {
             run.subagent.as_ref().map(subagent_block),
             tool_guidance(&run.policy.tools),
             memory_blocks.render_pinned(),
-            Some(environment(run.policy.network_policy, sandbox, image_input)),
+            Some(environment(run.policy.network_policy, sandbox)),
             integrations_block(run.workspace_capabilities.as_ref(), &run.policy.mcp_servers),
             Workspace::of(&run.policy).map(|workspace| workspace.to_string()),
             RepairContext::of(&run.policy).map(|context| context.to_string()),

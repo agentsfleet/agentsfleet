@@ -287,6 +287,7 @@ impl RunService {
 
 mod issue;
 mod queue_wait;
+mod uploads;
 mod window;
 
 fn log_issued(runner_id: &Uuid7, run_id: &Uuid7, acquired: &Acquired, issued_at: Timestamp) {

@@ -8,6 +8,7 @@ import {
   type ExternalThreadQueueAdapter,
 } from "@assistant-ui/react";
 
+import { messageFiles } from "@/lib/api/message-files";
 import { chatMessageDraft, fleetComposerText, RETRIED_REQUEST } from "@/lib/chat-message-text";
 
 // The fleet's daemon is the queue: its turn ledger orders every steer, so
@@ -54,6 +55,8 @@ export function useFleetSteerQueue(
         const text = current.quote ? fleetComposerText(returned) : returned.text;
         composer.setText([text, current.text].filter(Boolean).join(DRAFT_JOIN));
         if (!current.quote) composer.setQuote(returned.quote);
+        // Queue dispatch finishes before delivery, so the runtime cannot restore its attachments.
+        for (const file of messageFiles(message)) void composer.addAttachment(file);
       });
     };
     return {

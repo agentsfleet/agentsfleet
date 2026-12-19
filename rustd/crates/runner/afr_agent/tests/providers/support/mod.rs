@@ -281,7 +281,7 @@ pub(crate) async fn run_with_verbs(
     agent: Option<&dyn GuestAgent>,
     verbs: &dyn afr_tools::RunVerbs,
 ) -> (RunOutput, Vec<ActivityFrame<'static>>) {
-    drive(engine, run, agent, verbs, None).await
+    drive(engine, run, &[], agent, verbs, None).await
 }
 
 pub(crate) async fn run_with_browser(
@@ -290,12 +290,21 @@ pub(crate) async fn run_with_browser(
     agent: Option<&dyn GuestAgent>,
     browser: &dyn Browser,
 ) -> (RunOutput, Vec<ActivityFrame<'static>>) {
-    drive(engine, run, agent, &afr_tools::CLOSED, Some(browser)).await
+    drive(engine, run, &[], agent, &afr_tools::CLOSED, Some(browser)).await
+}
+
+pub(crate) async fn run_with_uploads(
+    engine: &Loop,
+    run: &RunPayload<'_>,
+    uploads: &[afr_agent::PreparedUpload],
+) -> (RunOutput, Vec<ActivityFrame<'static>>) {
+    drive(engine, run, uploads, None, &afr_tools::CLOSED, None).await
 }
 
 async fn drive(
     engine: &Loop,
     run: &RunPayload<'_>,
+    uploads: &[afr_agent::PreparedUpload],
     agent: Option<&dyn GuestAgent>,
     verbs: &dyn afr_tools::RunVerbs,
     browser: Option<&dyn Browser>,
@@ -314,6 +323,7 @@ async fn drive(
         recovered_durable_task: None,
         recovered_turn: None,
         run,
+        uploads,
         memory: afr_memory::Seed::default(),
         agent: &agent,
         mint: &CountingMint::never(),

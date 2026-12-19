@@ -77,6 +77,7 @@ async fn a_committed_boundary_receipt_advances_the_task_checkpoint_it_reports() 
     let sink = Committing::default();
     let output = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: Some(&sink),
             run: &this_run,
@@ -131,6 +132,7 @@ async fn recovered_history_without_a_current_native_task_is_refused_before_any_m
 
     let refused = engine
         .run(AgentRun {
+            uploads: &[],
             browser: None,
             recovery: None,
             run: &this_run,

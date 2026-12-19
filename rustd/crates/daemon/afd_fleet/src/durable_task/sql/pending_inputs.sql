@@ -40,7 +40,7 @@ WITH origin AS MATERIALIZED (
             )) AS assignable
     FROM conversation a
     WHERE ((a.producer = $4 AND a.actor <> $5 AND a.actor LIKE $6
-            AND NOT (a.request_json::jsonb ? 'images'))
+            AND NOT (a.request_json::jsonb ? 'uploads'))
         OR (a.producer = $13 AND connector.slack_person_allowed($2, a.actor, $14, $15, $16)))
       AND a.id <> $3 AND a.sequence > $7
     ORDER BY a.sequence LIMIT $8

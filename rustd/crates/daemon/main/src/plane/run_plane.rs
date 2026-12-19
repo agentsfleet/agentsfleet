@@ -68,23 +68,29 @@ pub(super) fn durable_task_plane(
     storage_config: Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
     client: reqwest::Client,
     policy: afd_fleet::durable_task::policy::DurableTaskPolicy,
-) -> afd_fleet::durable_task::DurableTasks {
+) -> (
+    afd_fleet::durable_task::DurableTasks,
+    Option<Arc<afd_fleet::durable_task::storage::R2CheckpointStore>>,
+) {
     use afd_fleet::durable_task::{
         DurableTaskDependencies, DurableTasks, Github, storage::R2CheckpointStore,
     };
     let keys = runs.turn_checkpoints.keys().clone();
     let storage = storage_config
         .zip(admin_workspace.clone())
-        .map(|(cfg, admin)| R2CheckpointStore::new(cfg, admin, keys, client.clone()));
-    runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
+        .map(|(cfg, admin)| Arc::new(R2CheckpointStore::new(cfg, admin, keys, client.clone())));
+    runs.turn_checkpoints = runs
+        .turn_checkpoints
+        .clone()
+        .with_storage(storage.as_deref().cloned());
     let deps = DurableTaskDependencies {
         policy,
         admin_workspace,
-        storage,
+        storage: storage.as_deref().cloned(),
         github: Some(Github::new(runs.clone(), client)),
         ..DurableTaskDependencies::from(&*runs)
     };
     let tasks = DurableTasks::new(runs.runs.clone(), turns, deps);
     runs.durable_task_reports = Some(Arc::new(tasks.clone()));
-    tasks
+    (tasks, storage)
 }

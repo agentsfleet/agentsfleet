@@ -11,7 +11,7 @@ import { useFleetSteerQueue } from "@/components/domain/conversation/delivery/us
 import { CONNECTION_STATUS, convertTurn } from "@/components/domain/conversation/stream/useFleetTurnStream";
 import { RENDER_KIND, RENDER_KIND_KEY, useFleetThreadEntries } from "@/components/domain/conversation/thread/useFleetThreadEntries";
 import { FleetThreadViewport } from "@/components/domain/conversation/thread/FleetThreadViewport";
-import { useFleetUploadPreviews } from "@/components/domain/conversation/composer/useFleetUploadPreviews";
+import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import { FleetModelContext } from "@/components/domain/models/FleetModelContext";
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import { SenderNamesProvider } from "@/components/domain/shared/identity/SenderNames";
@@ -138,11 +138,12 @@ export function FleetStopFixture() {
   const turnStop = useTurnStop(WORKSPACE, FLEET_ID, turns, reconcile);
   const grouped = useFleetThreadEntries(turns, convertTurn);
   const messages = useMemo(() => grouped.entries.map(grouped.convertEntry), [grouped]);
-  const previews = useFleetUploadPreviews({workspaceId: WORKSPACE, fleetId: FLEET_ID, subject: VIEWER, turns, onNew: async () => {}});
+  const attachments = useMemo(() => FileAttachmentAdapter.forComposer(), []);
   const runtimeRef = useRef<AssistantRuntime | null>(null);
-  const queue = useFleetSteerQueue(previews.onNew, runtimeRef);
+  const onNew = async () => {};
+  const queue = useFleetSteerQueue(onNew, runtimeRef);
   const runtime = useExternalStoreRuntime({messages, convertMessage: (row: ThreadMessageLike) => row,
-    isRunning: turnStop.visible, onNew: previews.onNew, queue, adapters: {attachments: previews.attachments}});
+    isRunning: turnStop.visible, onNew: onNew, queue, adapters: {attachments}});
   runtimeRef.current = runtime;
   return <FixtureShell fleetName={OPEN_FLEET} withRail>
     <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>

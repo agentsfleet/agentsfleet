@@ -1,6 +1,5 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
-import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
 import { NEW_FLEET } from "./fixtures/new-fleet-data";
 import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
@@ -97,23 +96,43 @@ test("the new fleet model picker reads its choices on first open", async ({page,
   expect(modelReads).toEqual(["GET"]);
 });
 
-test("a picture can accompany the first message of a new fleet", async ({page, chatProbe}) => {
-  const bytes = Buffer.from(researchChat.image_png, "base64");
+test("a file alone creates a fleet and appears in the saved first turn", async ({page, chatProbe}) => {
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
   await page.goto(`${chatProbe}?newFleet=1`);
   const form = page.getByRole("form", {name: "New fleet composer"});
   const chooser = page.waitForEvent("filechooser");
-  await form.getByRole("button", {name: "Attach an image", exact: true}).click();
-  await (await chooser).setFiles({name: "picture.png", mimeType: "image/png", buffer: bytes});
-  await form.getByRole("textbox").fill(MESSAGE);
+  await form.getByRole("button", {name: "Attach files", exact: true}).click();
+  const name = "linkwarden-restore-verification-workspace-title-regression-2026-12-08.png";
+  await (await chooser).setFiles({name, mimeType: "image/png", buffer: bytes});
+  const draft = form.getByTitle(name);
+  await expect(draft).toHaveText(name);
+  await expect(draft.locator("bdi")).toBeInViewport();
+  await expect(form.getByRole("button", {name: "Remove attachment"})).toBeInViewport();
+  expect(await draft.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
+  // Interception exposes Chromium's multipart payload, including the file bytes.
+  const direct = CREATE_PATH.slice(5);
+  let payload: FormData | undefined;
+  await page.route(`**${direct}`, async route => {
+    const request = route.request();
+    const raw = request.postDataBuffer();
+    if (!raw) throw new Error("Expected multipart request body");
+    payload = await new Response(Uint8Array.from(raw), {headers: request.headers()}).formData();
+    await route.continue();
+  });
   const [response] = await Promise.all([
-    page.waitForResponse(reply => reply.request().method() === "POST" && new URL(reply.url()).pathname === CREATE_PATH),
+    page.waitForResponse(reply => reply.request().method() === "POST" && new URL(reply.url()).pathname === direct),
     form.getByRole("button", {name: "Send", exact: true}).click(),
   ]);
   expect(response.status()).toBe(201);
-  expect(response.request().postDataJSON()).toMatchObject({
-    message: MESSAGE, images: [{media_type: "image/png", data: bytes.toString("base64")}],
-  });
-  await expect(page.getByRole("log", {name: "Chat"}).getByText(MESSAGE, {exact: true})).toBeVisible();
+  if (!payload) throw new Error("Expected captured multipart payload");
+  const file = payload.get("file");
+  if (!(file instanceof File)) throw new Error("Expected captured file part");
+  expect(file.name).toBe(name);
+  expect(Buffer.from(await file.arrayBuffer())).toEqual(bytes);
+  const requestPart = payload.get("request");
+  if (!(requestPart instanceof Blob)) throw new Error("Expected captured request part");
+  expect(JSON.parse(await requestPart.text())).toEqual({message: "", operation_id: expect.any(String)});
+  await expect(page.getByRole("log", {name: "Chat"}).getByText(file.name, {exact: true})).toBeVisible();
 });
 
 test("a rename refreshes the fleet label and sidebar, and saved memories preserve an unsent message", async ({page, chatProbe, isMobile}) => {

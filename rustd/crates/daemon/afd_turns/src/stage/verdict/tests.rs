@@ -19,6 +19,7 @@ fn open() -> Answer {
     Answer {
         fleet_found: true,
         status: Some(FleetStatus::Active.as_str().to_owned()),
+        uploads_valid: true,
         inserted: false,
         id: None,
         digest: None,
@@ -71,6 +72,13 @@ fn verdict_names_the_first_refusal_in_order() -> Outcome {
         refusal(&archived(open()), RUNNABLE_CLOSED)?.not_runnable(),
         Some(FleetStatus::Archived),
         "a status refusal comes before the ceiling"
+    );
+
+    let mut bad_upload = open();
+    bad_upload.uploads_valid = false;
+    assert!(
+        refusal(&bad_upload, RUNNABLE_CLOSED)?.is_invalid_upload(),
+        "an unstored or foreign upload is refused before the ceiling"
     );
 
     assert!(refusal(&open(), RUNNABLE_CLOSED)?.is_over_capacity());
