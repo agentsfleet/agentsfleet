@@ -15,8 +15,9 @@ import { CollapsedFleetListTrigger, SidebarFleets } from "./SidebarFleets";
 import WorkspaceSwitcher from "./WorkspaceSwitcher";
 import type { TenantBilling } from "@/lib/types";
 import { BalanceLink } from "./BalanceLink";
-import { ShellControls, SidebarExpandControl } from "./ShellControls";
+import { ShellControls } from "./ShellControls";
 import { useCurrentUser } from "@/lib/auth/client";
+import { FleetSelectionProvider } from "./FleetSelection";
 import { MobileNavigation } from "./MobileNavigation";
 
 const WorkspaceSearch = dynamic(() => import("./WorkspaceSearch").then(module => module.WorkspaceSearch));
@@ -76,19 +77,21 @@ export function SidebarNavigation({ pathname, workspaceId, collapsed, onNavigate
   const shared = { activeHref, workspaceId, onNavigate, collapsed };
   return <TooltipProvider><Nav aria-label="Primary" className="flex h-full min-h-0 flex-col gap-[5px] overflow-y-auto py-lg">
     <ShellControls workspaceId={workspaceId} collapsed={collapsed} />
-    <div className="shrink-0"><NavSection items={entries.slice(0,1)} {...shared} /></div>
-    {workspaceId && userId && account && <Suspense fallback={<div aria-hidden="true" className="min-h-11" />}>
-      <WorkspaceSearch key={`${account}:${workspaceId}:${userId}`} workspace={workspaceId} collapsed={collapsed} />
-    </Suspense>}
-    {!collapsed && desktop ? <div className="mt-[7px] hidden min-h-[84px] flex-1 overflow-y-auto md:block">
-      <Suspense><SidebarFleets account={account} workspace={workspaceId} onNavigate={onNavigate} /></Suspense>
-    </div> : <div className="flex flex-1 flex-col">{collapsed && desktop && workspaceId ? <CollapsedFleetListTrigger /> : null}</div>}
-    <div className="shrink-0 border-t border-[var(--horizon-line)] pt-2.5"><NavSection items={entries.slice(1)} {...shared} /></div>
-    <div className="flex shrink-0 flex-col gap-[3px] px-sm md:px-md">
-      {!collapsed && billing ? <div className="mt-0.5 mb-1.5 hidden md:block"><BalanceLink balanceNanos={billing.balance_nanos} isExhausted={billing.is_exhausted} /></div> : null}
-      <div className="hidden md:block"><SidebarExpandControl collapsed={collapsed} /></div>
-      <MobileNavigation pathname={pathname} workspaceId={workspaceId} account={account} />
-      <WorkspaceSwitcher workspaces={workspaces} collapsed={collapsed} billing={billing} />
+    <div className="shrink-0"><NavSection items={entries} {...shared} /></div>
+    <FleetSelectionProvider key={`${account}:${workspaceId}:${userId}`}>
+      {workspaceId && userId && account && <Suspense fallback={<div aria-hidden="true" className="min-h-11" />}>
+        <WorkspaceSearch workspace={workspaceId} collapsed={collapsed} />
+      </Suspense>}
+      {!collapsed && desktop ? <div className="mt-[7px] hidden min-h-[84px] flex-1 overflow-y-auto md:block">
+        <Suspense><SidebarFleets account={account} workspace={workspaceId} onNavigate={onNavigate} /></Suspense>
+      </div> : <div className="flex flex-1 flex-col">{collapsed && desktop && workspaceId ? <CollapsedFleetListTrigger /> : null}</div>}
+      <div className="flex shrink-0 flex-col gap-[3px] border-t border-[var(--horizon-line)] px-sm pt-2.5 md:px-md">
+        <MobileNavigation pathname={pathname} workspaceId={workspaceId} account={account} />
+      </div>
+    </FleetSelectionProvider>
+    <div className="flex shrink-0 items-center gap-xs px-sm md:px-md">
+      <div className="min-w-0 flex-1"><WorkspaceSwitcher workspaces={workspaces} collapsed={collapsed} billing={billing} /></div>
+      {!collapsed && billing && <BalanceLink balanceNanos={billing.balance_nanos} isExhausted={billing.is_exhausted} />}
     </div>
   </Nav></TooltipProvider>;
 }

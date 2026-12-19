@@ -29,11 +29,18 @@ for (const theme of ["dark", "light"] as const) {
     const section = main.getByRole("region", {name: "MCP servers"});
     const row = section.getByRole("listitem", {name: "Support tools"});
     const nav = page.getByRole("navigation", {name: "Primary", exact: true});
-    const current = nav.getByRole("link", {name: "Apps & tools", exact: true});
+    await expect(nav.getByRole("link", {name: "Apps & tools"})).toHaveCount(0);
+    const logo = nav.getByRole("link", {name: "agentsfleet home"}).locator("svg");
+    await expect(logo).toHaveCSS("color", theme === "dark" ? "rgb(184, 240, 206)" : "rgb(6, 105, 94)");
+    await expect(logo.locator("..")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await nav.getByTestId("workspace-switcher").click();
+    const current = page.getByRole("menuitem", {name: "Apps & tools", exact: true});
     await expect(nav.getByRole("link", {name: "agentsfleet home"}).locator("svg")).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(current).toHaveAttribute("aria-current", "page");
     await expect(current).toHaveAttribute("href", `/w/${WORKSPACE}/integrations`);
-    await expect(current).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(current).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(nav.getByTestId("workspace-switcher")).toBeFocused();
     await expect(main.getByRole("heading", {name: "GitHub"})).toBeVisible();
     for (const provider of ["Notion", "Sentry"]) {
       await expect(section.getByRole("listitem", {name: provider}).getByRole("button", {name: `Sign in to ${provider}`})).toBeEnabled();

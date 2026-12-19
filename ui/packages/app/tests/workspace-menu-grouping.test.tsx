@@ -50,7 +50,7 @@ describe("workspace menu grouped by account", () => {
     render(<WorkspaceSwitcherMenu open workspaces={[BOB_HOME]} onOpenChange={vi.fn()} />);
     await userEvent.setup().click(screen.getByRole("menuitem", {name: /^Switch workspace:/}));
     expect(screen.queryByText(OWN_ACCOUNT_LABEL)).toBeNull();
-    expect(screen.queryByRole("group")).toBeNull();
+    expect(within(screen.getByTestId("workspace-list-scroll")).queryByRole("group")).toBeNull();
     expect(screen.getByRole("menuitem", { name: "bob-home" })).toBeTruthy();
   });
 

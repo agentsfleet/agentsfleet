@@ -86,9 +86,8 @@ describe("app layouts and pages", () => {
     expect(authMarkup).toContain("agentsfleet");
     expect(authMarkup).toContain('data-brand-mark="signal"');
     expect(authMarkup).not.toContain("data-live");
-    // Configuration nav carries the consolidated Models destination
-    // (the standalone Credentials vault was folded into it).
-    expect(dashboardMarkup).toContain("Apps &amp; tools");
+    expect(dashboardMarkup).toContain("Workspace and account menu");
+    expect(dashboardMarkup).not.toContain("Apps &amp; tools");
     // M118: the Models destination is workspace-scoped — it carries the `/w/<id>`
     // segment (the switcher-seeded first workspace) rather than a bare root path.
     expect(dashboardMarkup).toContain('href="/w/ws_1/fleets/new"');

@@ -1,12 +1,12 @@
 "use client";
 
-import { OverflowLabel } from "@/components/shared/OverflowLabel";
+import { sameFiles } from "@/lib/api/message-files";
 import type { TurnStop } from "./useTurnStop";
 import { FleetAddressInput } from "./FleetAddressInput";
 import { useEffect, useId, useMemo, useRef, type RefObject } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ComposerPrimitive, ThreadPrimitive, useAui, useAuiState } from "@assistant-ui/react";
+import { ComposerPrimitive, useAui, useAuiState } from "@assistant-ui/react";
 import { Alert, Button, List, ListItem, cn } from "@agentsfleet/design-system";
 import { ArrowUpIcon, ClockClockwiseIcon, WarningCircleIcon } from "@phosphor-icons/react/ssr";
 import { PENDING_SEND_STATE, type PendingSend } from "../delivery/useFleetPendingSends";
@@ -47,7 +47,7 @@ export type SteerComposerProps = {
   /** The fleet's ledger of unresolved sends; the notice lists every one not in flight. */
   pending: readonly PendingSend[];
   onResend: (operationId: string) => void;
-  canResendFiles?: (operationId: string, draft?: readonly File[]) => boolean;
+  heldFilesFor?: (operationId: string) => readonly File[] | undefined;
   onDismiss: (operationId: string) => void;
   /** The composer put this send's text back on mount, so a Send of it unchanged is that send again. */
   onRestored: (operationId: string, text: string) => void;
@@ -61,7 +61,7 @@ export type SteerComposerProps = {
   answeringQuestion?: boolean;
 };
 
-export function SteerComposer({ pending, onResend, canResendFiles, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
+export function SteerComposer({ pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel = "Saved model", creating = false, sendError, inputRef, answeringQuestion = false }: SteerComposerProps) {
   const modelChanging = useFleetModelChoice()?.changing ?? false;
   const unresolved = useMemo(
     () => pending.filter((entry) => !NOT_NOTICED.has(entry.state)),
@@ -85,8 +85,7 @@ export function SteerComposer({ pending, onResend, canResendFiles, onDismiss, on
       </>}
       actions={<ComposerActions turnStop={turnStop} draftRef={draftRef} />}>
         <PendingSendNotices entries={unresolved} onResend={onResend} onDismiss={onDismiss} draftRef={draftRef}
-          retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} canResendFiles={canResendFiles} />
-        {answeringQuestion && <DraftStarters />}
+          retryLabel={creating ? "Resend" : RETRY_LABEL} sendError={sendError} heldFilesFor={heldFilesFor} />
         <DraftReporter onDraft={onDraft} />
         <ComposerUploadAttachments />
 
@@ -183,7 +182,7 @@ function useComposerPayload(): string {
   return useMemo(() => fleetComposerText({text, quote}), [text, quote]);
 }
 
-type NoticeProps = Pick<SteerComposerProps, "onResend" | "canResendFiles" | "onDismiss"> & {
+type NoticeProps = Pick<SteerComposerProps, "onResend" | "heldFilesFor" | "onDismiss"> & {
   draftRef: RefObject<HTMLTextAreaElement | null>;
   retryLabel: string;
   sendError?: string | null;
@@ -197,7 +196,8 @@ function PendingSendNotices({ entries, ...actions }: { entries: readonly Pending
     <List
       variant="plain"
       aria-label={NOTICES_LABEL}
-      className="flex max-h-32 flex-col gap-xs space-y-0 overflow-y-auto"
+      tabIndex={0}
+      className="flex max-h-32 flex-col gap-xs space-y-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
     >
       {entries.map((entry) => (
         <ListItem key={entry.operationId}>
@@ -215,11 +215,11 @@ function PendingSendNotices({ entries, ...actions }: { entries: readonly Pending
 // the first, and nothing answered for the second. A conflict's id is spent, so
 // its button sends the text as a new message rather than offering a Resend
 // that could only be refused again.
-function PendingSendNotice({ entry, onResend, canResendFiles, onDismiss, draftRef, retryLabel, sendError }: { entry: PendingSend } & NoticeProps) {
+function PendingSendNotice({ entry, onResend, heldFilesFor, onDismiss, draftRef, retryLabel, sendError }: { entry: PendingSend } & NoticeProps) {
   const aui = useAui();
-  const draftMatches = useComposerPayload() === entry.text;
   const modelChanging = useFleetModelChoice()?.changing ?? false;
-  const filesUnavailable = entry.hasFiles && canResendFiles?.(entry.operationId) === false;
+  const held = heldFilesFor?.(entry.operationId);
+  const filesUnavailable = entry.hasFiles && !held?.length;
   const textId = useId();
   // Sign-in returns to this fleet, where the notice's Resend is waiting.
   const pathname = usePathname();
@@ -227,7 +227,7 @@ function PendingSendNotice({ entry, onResend, canResendFiles, onDismiss, draftRe
     const composer = aui.composer();
     const draft = composer.getState();
     const files = draft.attachments.flatMap(({file}) => file ? [file] : []);
-    const matching = entry.hasFiles ? canResendFiles?.(entry.operationId, files) : !draft.attachments.length;
+    const matching = held?.length ? sameFiles(held, files) : !draft.attachments.length;
     if (matching && fleetComposerText(draft) === entry.text) {
       if (entry.hasFiles) void composer.clearAttachments();
       composer.setQuote(undefined);
@@ -250,13 +250,7 @@ function PendingSendNotice({ entry, onResend, canResendFiles, onDismiss, draftRe
     >
       <WarningCircleIcon className={cn("mt-xs size-4 shrink-0", unconfirmed ? "text-warning" : "text-destructive")} aria-hidden="true" />
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-lg gap-y-xs">
-        <span className="min-w-0">
-          <span className="block">{sentenceFor(entry)}</span>
-          {entry.errorDetail || sendError ? <span className="block wrap-anywhere">{entry.errorDetail ?? sendError}</span> : null}
-          {filesUnavailable ? <span className="block">The attachment is unavailable in this tab.</span> : null}
-          {draftMatches ? <span id={textId} className="sr-only">{entry.text}</span> :
-            <OverflowLabel id={textId} className="text-foreground">{entry.text}</OverflowLabel>}
-        </span>
+        <PendingPreview entry={entry} sendError={sendError} held={held} filesUnavailable={filesUnavailable} textId={textId} />
         {entry.state === PENDING_SEND_STATE.SESSION ? (
           <Button asChild type="button" variant="link" size="sm">
             <Link href={signInPath(pathname)}>{SIGN_IN_LABEL}</Link>
@@ -269,6 +263,21 @@ function PendingSendNotice({ entry, onResend, canResendFiles, onDismiss, draftRe
       </div>
     </Alert>
   );
+}
+
+function PendingPreview({entry, sendError, held, filesUnavailable, textId}: {
+  entry: PendingSend; sendError?: string | null; held?: readonly File[]; filesUnavailable?: boolean; textId: string;
+}) {
+  const draftMatches = useComposerPayload() === entry.text;
+  return <span className="min-w-0">
+    <span className="block">{sentenceFor(entry)}</span>
+    {entry.errorDetail || sendError ? <span className="block wrap-anywhere">{entry.errorDetail ?? sendError}</span> : null}
+    {filesUnavailable ? <span className="block">Files are unavailable in this tab. Attach the original files again to send a new message.</span> : null}
+    <span id={textId} className="block wrap-anywhere text-foreground">
+      <span className={draftMatches ? "sr-only" : "block whitespace-pre-wrap"}>{entry.text}</span>
+      {held?.length ? <span className="block">{held.map(file => file.name).join(", ")}</span> : null}
+    </span>
+  </span>;
 }
 
 function sentenceFor(entry: PendingSend): string {
@@ -291,21 +300,4 @@ function sentenceFor(entry: PendingSend): string {
 function recipientLabel(text: string): string {
   const address = parseChatAddress(text);
   return address ? `Fleet @${address.name}` : "This fleet";
-}
-
-// The question supplies free text. Offer editable starts without guessing the answer.
-const PREFERENCE = "My preference is ";
-const DETAILS = "Could you explain the options and trade-offs?";
-
-function DraftStarters() {
-  const replaceable = useAuiState(({composer}) => composer.isEmpty || composer.text === PREFERENCE || composer.text === DETAILS);
-  if (!replaceable) return null;
-  return <div className="flex flex-wrap gap-sm pb-sm">
-    <ThreadPrimitive.Suggestion prompt={PREFERENCE} send={false} asChild>
-      <Button variant="outline" size="sm">My preference…</Button>
-    </ThreadPrimitive.Suggestion>
-    <ThreadPrimitive.Suggestion prompt={DETAILS} send={false} asChild>
-      <Button variant="outline" size="sm">Ask for details</Button>
-    </ThreadPrimitive.Suggestion>
-  </div>;
 }

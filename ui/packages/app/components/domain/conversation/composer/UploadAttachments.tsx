@@ -3,7 +3,7 @@
 import { formatUploadSize, type TurnUpload } from "@/lib/api/message-files";
 import { useState } from "react";
 import { AttachmentPrimitive, ComposerPrimitive, useAuiEvent, useAuiState } from "@assistant-ui/react";
-import { Button } from "@agentsfleet/design-system";
+import { Button, Section } from "@agentsfleet/design-system";
 import { FileTextIcon, PaperclipIcon, XIcon } from "@phosphor-icons/react/ssr";
 
 /** Native attachment contexts own preparation, error state and removal. */
@@ -16,13 +16,16 @@ export function AddFiles() {
 }
 
 export function ComposerUploadAttachments() {
-  const [error, setError] = useState<string | null>(null);
-  useAuiEvent("composer.attachmentAddError", turn => setError(turn.message));
-  useAuiEvent("composer.attachmentAdd", () => setError(null));
+  // Each file completes independently. A valid sibling cannot acknowledge a rejection.
+  const [errors, setErrors] = useState<readonly string[]>([]);
+  useAuiEvent("composer.attachmentAddError", turn => setErrors(previous => [...new Set([...previous, turn.message])]));
+  useAuiEvent("composer.send", () => setErrors([]));
   return <>
-    {error ? <div role="alert" className="flex items-center gap-sm text-label text-destructive">
-      <span className="min-w-0 flex-1 break-words">{error}</span>
-      <Button variant="ghost" size="icon-sm" aria-label="Dismiss attachment error" onClick={() => setError(null)}><XIcon aria-hidden="true" /></Button>
+    {errors.length > 0 ? <div role="alert" className="flex items-center gap-sm text-label text-destructive">
+      <Section aria-label="Attachment errors" tabIndex={0} className="max-h-32 flex-1 gap-xs overflow-y-auto wrap-anywhere focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring">
+        {errors.map(error => <div key={error}>{error}</div>)}
+      </Section>
+      <Button variant="ghost" size="icon-sm" aria-label="Dismiss attachment error" onClick={() => setErrors([])}><XIcon aria-hidden="true" /></Button>
     </div> : null}
     <div className="upload-list mb-md">
       <ComposerPrimitive.Attachments>{() => <UploadAttachment />}</ComposerPrimitive.Attachments>

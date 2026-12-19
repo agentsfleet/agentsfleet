@@ -18,7 +18,7 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
   const starter = page.getByRole("button", {name:"Coordinate fleet work"});
   const referenceStarter = design.getByRole("button", {name:"Coordinate fleet work"});
   const logo = page.getByRole("link", {name:"agentsfleet home"}).locator("svg");
-  const referenceLogo = design.locator(".rail .brand img");
+  const referenceLogo = design.locator(".rail .brand svg");
   const newFleet = page.getByRole("navigation", {name: "Primary"}).getByRole("link", {name: "New fleet", exact: true});
   const referenceNewFleet = design.locator(".rail .new-fleet");
   const form = page.getByRole("form", {name:"New fleet composer"});
@@ -74,7 +74,17 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
     expect([actualForm.width,actualForm.radius]).toEqual([expectedForm.width,expectedForm.radius]);
     const logoBox=await geometry(logo), refMark=await geometry(referenceLogo);
     const selected=await geometry(newFleet);
-    expect([logoBox.width,logoBox.height]).toEqual([selected.height,selected.height]);
+    for (const mark of [logo, referenceLogo]) {
+      await expect(mark).toHaveCSS("color", theme === "dark" ? "rgb(184, 240, 206)" : "rgb(6, 105, 94)");
+      await expect(mark).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+      await expect(mark).toHaveCSS("box-shadow", "none");
+      await expect(mark.locator("path")).toHaveCount(8);
+      await expect(mark.locator("circle")).toHaveCount(1);
+      await expect(mark.locator("circle")).toHaveAttribute("r", "1.5");
+    }
+    expect([logoBox.width,logoBox.height]).toEqual([40,40]);
+    expect(selected.height).toBe(isMobile ? 44 : 48);
+    expect(selected.height).toBe((await geometry(referenceNewFleet)).height);
     expect([logoBox.width,logoBox.height]).toEqual([refMark.width,refMark.height]);
     await expect(newFleet).toHaveCSS("background-color", await referenceNewFleet.evaluate(node => getComputedStyle(node).backgroundColor));
     await expect(newFleet).toHaveCSS("color", await referenceNewFleet.evaluate(node => getComputedStyle(node).color));

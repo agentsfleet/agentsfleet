@@ -20,9 +20,12 @@ const RESOLVED = new Map<string, string>();
 const HTTP_STATUS_CONFLICT = 409;
 const pinKey = (workspaceId: string, operationId: string): string => `${workspaceId}:${operationId}`;
 
-/** Ends an operation's pin: the daemon holds the send, so nothing retries it. */
-export function releaseRoute(workspaceId: string, operationId: string): void {
-  RESOLVED.delete(pinKey(workspaceId, operationId));
+/** Remove the global pin. Only a matching restored draft may reinstate it. */
+export function releaseRoute(workspaceId: string, operationId: string): (() => void) | undefined {
+  const key = pinKey(workspaceId, operationId);
+  const target = RESOLVED.get(key);
+  RESOLVED.delete(key);
+  return target === undefined ? undefined : () => { RESOLVED.set(key, target); };
 }
 
 // An address with no words after it has nothing to send, so it ends refused

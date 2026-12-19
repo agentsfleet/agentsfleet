@@ -26,6 +26,17 @@ it("keeps explicit navigation analytics stable and derives a fallback for other 
 });
 const MENU = /Workspace and account menu/;
 function mount() { render(<ShellFrame workspaces={[WORKSPACE]}>Page content</ShellFrame>); }
+
+it("keeps workspace links and the credit balance available when the sidebar is collapsed", async () => {
+  render(<ShellFrame workspaces={[WORKSPACE]} billing={{balance_nanos: "3680000000", is_exhausted: false, exhausted_at: null, updated_at: "2026-11-11T00:00:00Z"}}>Page content</ShellFrame>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", {name: "Collapse navigation"}));
+  const menu = within(await openMenu());
+  expect(menu.getByLabelText("Credit balance").textContent).toBe("$3.68");
+  await user.click(menu.getByRole("menuitem", {name: "Apps & tools"}));
+  expect(mocks.track).toHaveBeenCalledWith({source: "app_sidebar_integrations", surface: "app_sidebar", target: "/w/ws_1/integrations"});
+  await user.click(screen.getByRole("button", {name: "Expand navigation"}));
+});
 beforeEach(() => { mocks.pathname.mockReturnValue("/w/ws_1/fleets"); Object.assign(mocks.identity, {displayName: undefined, emailAddress: undefined}); });
 afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); });
 
@@ -54,18 +65,29 @@ describe("conversation-first app navigation", () => {
     await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("link", {name: "agentsfleet home"}));
     await user.tab();
+    expect(document.activeElement).toBe(screen.getByRole("button", {name: "Expand navigation"}));
+    await user.tab();
     expect(document.activeElement).toBe(action);
     expect(await screen.findByRole("tooltip", {name: "New fleet"})).toBeTruthy();
   });
-  it("keeps the expanded sidebar free of search and fleet recents", () => {
+  it("keeps fleet history in a disclosure and omits the old chat search", async () => {
     mount();
-    expect(screen.getByText("Your Fleets").closest("summary")).toBeTruthy();
+    expect((await screen.findByText("Your Fleets")).closest("summary")).toBeTruthy();
     expect(screen.queryByRole("textbox", {name: "Search all chats"})).toBeNull();
     expect(screen.queryByText("Recents")).toBeNull();
   });
-  it("marks the current resource destination in the sidebar", () => {
-    render(<SidebarNavigation pathname="/w/ws_1/secrets" workspaceId={WORKSPACE.id} collapsed={false} onNavigate={vi.fn()} />);
-    expect(screen.getAllByRole("link", {name: "Secrets"})[0]?.getAttribute("data-active")).toBe("true");
+  it.each([["Secrets", "secrets"], ["Apps & tools", "integrations"]])("groups %s above account actions and marks it current", async (name, path) => {
+    mocks.pathname.mockReturnValue("/w/ws_1/" + path);
+    mount();
+    expect(screen.queryByRole("link", {name})).toBeNull();
+    const menu = await openMenu();
+    const group = within(menu).getByRole("group", {name: "Workspace"});
+    const selected = within(group).getByRole("menuitem", {name});
+    expect(selected.getAttribute("aria-current")).toBe("page");
+    expect(selected.querySelector("svg")?.getAttribute("stroke-width")).toBe("2.1");
+    expect(selected.getAttribute("href")).toBe("/w/ws_1/" + path);
+    expect(group.nextElementSibling?.getAttribute("role")).toBe("separator");
+    expect(within(group).getAllByRole("menuitem").map(row => row.textContent)).toEqual(["Apps & tools", "Secrets"]);
   });
   it("opens New fleet and records account destinations", async () => {
     mount(); const user = userEvent.setup();
@@ -137,7 +159,7 @@ it("keeps history and credits reachable when navigation is expanded, and drops s
   const view = render(<SidebarNavigation pathname="/w/ws_1/fleets" workspaceId="ws_1" collapsed={false}
     onNavigate={onNavigate} workspaces={[WORKSPACE]} billing={{balance_nanos: "3680000000", is_exhausted: false, exhausted_at: null, updated_at: "2026-11-11T00:00:00Z"}} />);
   expect(screen.getByRole("link", {name: /Credits \$3.68/}).getAttribute("href")).toBe("/settings/billing");
-  expect(screen.getByText("Your Fleets")).toBeTruthy();
+  expect(await screen.findByText("Your Fleets")).toBeTruthy();
   await userEvent.setup().click(screen.getAllByRole("link", {name: "New fleet"})[0]!);
   expect(onNavigate).toHaveBeenCalledOnce();
   view.rerender(<SidebarNavigation pathname="/w/missing/fleets" workspaceId="missing" collapsed={false} onNavigate={onNavigate} workspaces={[WORKSPACE]} />);

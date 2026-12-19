@@ -15,15 +15,16 @@ export function FleetCommandResult({command, outcome, state, fullOutput, toggleO
   const output = session?.output ?? outcome;
   const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
   const expanded = !!fullOutput;
+  const canToggle = toggleOutput && (expanded || preview.hiddenLines > 0 || preview.cut);
   return <div className="space-y-xs" aria-label="Command result">
     <TerminalBlock command={command} lines={preview.rows}
       done={state !== CELL_STATE.RUNNING} outcome={state === CELL_STATE.SETTLED ? "unconfirmed" : state === CELL_STATE.RUNNING ? undefined : state}
-      exitCode={outcome?.exitCode} sessionId={session?.id} truncated={preview.cut} fullOutput={fullOutput} />
-    {!expanded && preview.note ? <p className="text-label text-muted-foreground">{preview.note}</p> : null}
-    <div className="flex items-center gap-sm empty:hidden">
-      {!expanded && preview.hiddenLines > 0 ? <span className="text-label text-muted-foreground">{moreLinesLabel(preview.hiddenLines)}</span> : null}
-      {toggleOutput && (expanded || preview.hiddenLines > 0 || preview.cut)
-        ? <InlineOutputToggle expanded={expanded} onToggle={toggleOutput} /> : null}
-    </div>
+      exitCode={outcome?.exitCode} sessionId={session?.id} truncated={preview.cut} fullOutput={fullOutput}>
+      {!expanded && preview.note ? <p className="text-label text-muted-foreground">{preview.note}</p> : null}
+      {canToggle || (!expanded && preview.hiddenLines > 0) ? <div className="flex items-center gap-sm">
+        {!expanded && preview.hiddenLines > 0 ? <span className="text-label text-muted-foreground">{moreLinesLabel(preview.hiddenLines)}</span> : null}
+        {canToggle ? <InlineOutputToggle expanded={expanded} onToggle={toggleOutput} /> : null}
+      </div> : null}
+    </TerminalBlock>
   </div>;
 }

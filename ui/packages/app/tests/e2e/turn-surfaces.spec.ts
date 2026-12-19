@@ -42,10 +42,25 @@ test.beforeEach(async ({page, isMobile}) => {
   await page.emulateMedia({reducedMotion: "reduce"});
 });
 
-test("conversation turns and composer edges match the reference", async ({page, chatProbe}, info) => {
+test("conversation turns and composer edges match the reference", async ({page, chatProbe, isMobile}, info) => {
   const ref = await page.context().newPage();
   await ref.setViewportSize(page.viewportSize()!);
   await pair(page, ref, "?visual=1&state=wake-up", "scheduled", chatProbe);
+  const portrait = page.locator('[data-slot="guffy-avatar"]').first();
+  await expect(portrait).toHaveCSS("width", "28px");
+  await compare(portrait, ref.locator(".assistant-turn .guffy-portrait").first(),
+    ["width", "height", "background-size", "background-position"]);
+  if (!isMobile) {
+    for (const avatar of [portrait, ref.locator(".assistant-turn .guffy-portrait").first()]) {
+      const surface = avatar.page();
+      await surface.emulateMedia({reducedMotion: "no-preference"});
+      await avatar.hover();
+      await expect(avatar).toHaveCSS("animation-name", "guffy-nod");
+      await expect(avatar).toHaveCSS("animation-iteration-count", "1");
+      await surface.emulateMedia({reducedMotion: "reduce"});
+      await expect(avatar).toHaveCSS("animation-name", "none");
+    }
+  }
   const actual = ["[data-conversation-date]", "[data-role=user] .bg-muted", "[data-role=user] time", "[data-testid=chat-message-header]", "[data-role=assistant] p", ".fleet-composer-surface"];
   const reference = [".day-marker", ".user-bubble", ".user-turn .message-meta", ".assistant-turn .message-meta", ".assistant-turn > p", ".composer"];
   for (const mode of ["dark", "light"]) {
@@ -101,27 +116,50 @@ test("task activity uses the reference log frame, headers and footers", async ({
   await ref.close();
 });
 
+async function loadHeadingFont(label: Locator) {
+  await label.evaluate(async node => {
+    const {fontWeight, fontSize, fontFamily} = getComputedStyle(node);
+    const font = `${fontWeight} ${fontSize} ${fontFamily}`;
+    const faces = await document.fonts.load(font, node.textContent ?? "");
+    if (!faces.length) throw new Error(`Missing subagent font ${font}`);
+    await document.fonts.ready;
+  });
+}
+
 test("delegated assignment and hand-back retain reference typography and disclosures", async ({page,chatProbe},info) => {
   const ref = await page.context().newPage();
   await ref.setViewportSize(page.viewportSize()!);
+  await ref.emulateMedia({reducedMotion: "reduce"});
   await pair(page,ref,"?alignment=1&toolCases=title-comparison","guffbolt-review",chatProbe);
   const agents = page.getByRole("log",{name:"Chat"}).getByRole("region",{name:"Subagents",exact:true});
   const helper = ref.getByRole("region",{name:"Subagent 1",exact:true});
+  const heading = agents.locator("li > div:first-child span:first-child");
+  await expect(heading).toHaveText("Subagent 1");
+  await expect(helper.locator(".helper-heading strong")).toHaveText("Subagent 1");
+  await expect(heading.locator("svg")).toHaveCSS("width","16px");
+  await expect(heading.locator("svg")).toHaveCSS("height","16px");
   await agents.locator("summary").press("Enter");
   await helper.locator("summary").last().press("Enter");
+  await Promise.all([heading, helper.locator(".helper-heading strong")].map(loadHeadingFont));
   for (const mode of ["dark","light"]) {
     await theme([page,ref],mode);
+    const purple = mode === "dark" ? "rgb(194, 182, 255)" : "rgb(102, 82, 154)";
+    await expect(heading).toHaveCSS("color",purple);
+    await expect(heading.locator("svg")).toHaveCSS("color",purple);
+    await expect(agents.locator("ul > li")).toHaveCSS("border-inline-start-color",purple);
     // Focus on neutral content so hover and focus emphasis do not tint the compared labels.
     await page.mouse.move(0,0);
     await ref.mouse.move(0,0);
     await agents.locator("summary").blur();
     await helper.locator("summary").last().blur();
+    await compare(agents.locator("ul > li"),helper,[...padding,"border-inline-start-width","border-inline-start-color","width","height"]);
+    await compare(agents.getByRole("button",{name:"Read full assignment"}),helper.locator(".helper-assignment summary"),[...typography,"height"]);
     for (const [a,b,props] of [
       ["li > div:first-child span:first-child",".helper-heading strong",typography],
       ["li > div:first-child span:last-child",".helper-heading small",typography],
       ["li > div:first-child svg",".helper-heading i",["height","color"]],
       ["li p",".assignment-preview",typography],
-      ["summary",".chat-disclosure",[...typography,"height","gap"]],
+      ["summary","details:last-child > .chat-disclosure",[...typography,"height","gap"]],
       ["details ol",".subagent-report ol",["padding-inline-start"]],
     ] as const) await compare(agents.locator(a),helper.locator(b),props);
     const gap = async (rows: Locator) => {

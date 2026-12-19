@@ -15,5 +15,7 @@ export const TurnRowSchema = z.object({
 });
 
 export const TurnsPageSchema = z.object({items: z.array(TurnRowSchema), next_cursor: z.string().nullable()});
+// The message endpoint also includes text and tool receipts.
+export const HistoryPage = TurnsPageSchema.extend({items: z.array(TurnRowSchema.loose())});
 export type TurnRow = z.infer<typeof TurnRowSchema>;
 export type TurnsPage = z.infer<typeof TurnsPageSchema>;

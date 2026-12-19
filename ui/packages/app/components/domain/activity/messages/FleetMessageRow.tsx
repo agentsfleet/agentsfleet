@@ -148,7 +148,7 @@ export function FleetGroupRow({
                   <span
                     className={cn(
                       "min-w-0 break-words",
-                      failed && "text-foreground",
+                      failed && "text-fleet-failure",
                     )}
                   >
                     {outcome}

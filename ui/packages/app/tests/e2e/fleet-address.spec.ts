@@ -46,7 +46,7 @@ test("an interrupted send offers inline retry and reuses the original operation"
     return route.fulfill({status: 202, json: {status: "accepted", turn_id: "0199a801-1000-7000-8000-0000000000e0", replayed: true}});
   });
   await page.goto(`${chatProbe}?address=1`);
-  const message = "Check the release checklist when you’re ready.";
+  const message = "Check the release checklist when you’re ready. " + "0123456789abcdef".repeat(12);
   const input = page.getByRole("textbox", {name: COMPOSER_NAME});
   await input.fill(message);
   await page.getByRole("button", {name: SEND_LABEL, exact: true}).click();
@@ -60,9 +60,11 @@ test("an interrupted send offers inline retry and reuses the original operation"
   const returned = alert.getByText(message, {exact: true});
   await expect(returned).toHaveCSS("width", "1px");
   await input.fill("A different draft");
-  await expect(returned.locator("..")).toHaveClass(/overflow-label/);
   await expect(returned).toBeVisible();
-  await expect(returned).toHaveCSS("white-space", "nowrap");
+  // Keep the whole failed message available when a different draft is in the editor.
+  await expect(returned).toHaveCSS("white-space", "pre-wrap");
+  await expect(returned).toHaveCSS("overflow-wrap", "anywhere");
+  expect(await returned.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
   await expect(retry).toHaveAccessibleDescription(message);
   await input.fill(message);
   await page.screenshot({path: info.outputPath("send-interrupted.png"), animations: "disabled", scale: "css"});

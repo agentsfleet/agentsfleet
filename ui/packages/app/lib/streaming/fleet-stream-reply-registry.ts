@@ -258,14 +258,16 @@ export function readStalledReplies(
 /** A running turn can predate the list watermark. Read its persisted progress
  * after each coalesced gap recovery, even when new frames keep it from stalling.
  * One read at a time bounds the gap's detail traffic. */
-export async function recoverRunningReplies(entry: Entry, fleetId: string, apply: ApplyTurns, isCurrent: () => boolean): Promise<void> {
+export async function recoverRunningReplies(
+  entry: Entry, fleetId: string, apply: ApplyTurns, isCurrent: () => boolean, signal: AbortSignal,
+): Promise<void> {
   const ids = entry.snapshot.turns.filter((turn) => turn.status === AGENTSFLEET_TURN_STATUS.RECEIVED).map((turn) => turn.id);
   for (const turnId of ids) {
     if (!isCurrent()) return;
     // An older silence read may predate this gap. Wait for it, then read the
     // newly persisted progress under the same coalesced recovery owner.
     await entry.runningReads.get(turnId);
-    await settleFromDetail(entry, fleetId, turnId, apply, isCurrent);
+    await settleFromDetail(entry, fleetId, turnId, apply, isCurrent, signal);
   }
 }
 
@@ -282,13 +284,16 @@ async function settleFromDetail(
   turnId: string,
   apply: ApplyTurns,
   isCurrent: () => boolean,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (!isCurrent()) return;
   const pending = entry.runningReads.get(turnId);
   if (pending !== undefined) return pending;
   const attempt = entry.replyAttempts.get(turnId);
-  const owns = () => isCurrent() && entry.replyAttempts.get(turnId) === attempt;
-  const reading = readRunningDetail(entry, fleetId, turnId, apply, owns);
+  // Revocation clears the read map while keeping the fleet entry cached.
+  // A read joined before the gap must also lose ownership when that happens.
+  const owns = (): boolean => isCurrent() && entry.runningReads.get(turnId) === reading && entry.replyAttempts.get(turnId) === attempt;
+  const reading = readRunningDetail(entry, fleetId, turnId, apply, owns, signal);
   entry.runningReads.set(turnId, reading);
   try {
     await reading;
@@ -297,7 +302,9 @@ async function settleFromDetail(
   }
 }
 
-async function readRunningDetail(entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean): Promise<void> {
+async function readRunningDetail(
+  entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean, signal?: AbortSignal,
+): Promise<void> {
   const shown = entry.snapshot.turns.find((turn) => turn.id === turnId);
   if (shown?.status !== AGENTSFLEET_TURN_STATUS.RECEIVED) {
     endWatch(entry, turnId);
@@ -305,7 +312,8 @@ async function readRunningDetail(entry: Entry, fleetId: string, turnId: string, 
   }
   const read = readTurnDetail;
   if (read === null) return;
-  const result = await read(entry.workspaceId, fleetId, turnId).catch(() => null);
+  const pending = signal ? read(entry.workspaceId, fleetId, turnId, signal) : read(entry.workspaceId, fleetId, turnId);
+  const result = await pending.catch(() => null);
   if (!isCurrent()) return;
   if (!result?.ok) {
     // A failed read keeps the row as it is and reads again; a gone turn ends

@@ -12,7 +12,7 @@ export type ChatActivityRowProps = {
 };
 
 /** An activity uses one icon, a short heading and the same local clock as turns. */
-export function ChatActivityRow({sender, title, wokeOnSchedule, headline, createdAt, messageRole, outcome, failed, annotation, detailsLabel = "View turn", children}: ChatActivityRowProps) {
+export function ChatActivityRow({sender, title, wokeOnSchedule, headline, createdAt, messageRole, outcome, failed, annotation, detailsLabel = "Recorded event data", children}: ChatActivityRowProps) {
   const Icon = wokeOnSchedule ? ClockClockwiseIcon : title ? ClockIcon : BellIcon;
   return <div data-role={messageRole} data-compact="true" data-failed={failed || undefined}
     className={cn("flex w-full min-w-0 items-start gap-md text-muted-foreground", title ? "my-2.5 text-label font-medium leading-label" : "py-lg text-conversation leading-conversation")}>
@@ -25,7 +25,7 @@ export function ChatActivityRow({sender, title, wokeOnSchedule, headline, create
       {outcome ? <div className="mt-xs">{failed ? <FleetFailedOutcome>{outcome}</FleetFailedOutcome> : <p className={FLEET_OUTCOME_CLASS}>{outcome}</p>}</div> : null}
       {annotation ? <div className="mt-sm">{annotation}</div> : null}
       {children ? <Accordion type="single" collapsible><AccordionItem value="details" className="border-0">
-        <AccordionTrigger className="min-h-9 w-fit gap-sm py-sm text-label hover:no-underline">
+        <AccordionTrigger className="min-h-9 w-fit flex-none justify-start gap-md py-md text-label leading-label hover:no-underline max-summary:min-h-11 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0 [&[data-state=open]>svg:first-child]:rotate-0">
           <FileTextIcon size={14} aria-hidden="true" />{detailsLabel}
         </AccordionTrigger><AccordionContent>{children}</AccordionContent>
       </AccordionItem></Accordion> : null}

@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { NavItem, IconAction, Button, Spinner } from "@agentsfleet/design-system";
-import { TrashIcon } from "@phosphor-icons/react/ssr";
+import { CaretDownIcon, TrashIcon } from "@phosphor-icons/react/ssr";
 import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
 import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import type { RecentCollection } from "@/lib/api/recent-collection";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
+import { ArchivedDate, FleetSelection, PickFleet } from "./FleetSelection";
 import { FleetLifecycleDialog } from "./FleetLifecycleDialog";
 
 // Reuse a recent list during rapid switches and reconcile server-side changes on later navigation.
@@ -38,30 +39,73 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
     const known = (path: string) => items.some(fleet => path === `${fleetPath}${fleet.id}`);
     collection.refresh(known(previous) && known(pathname) ? FLEET_LIST_FRESH_MS : 0);
   }, [collection, pathname, workspace]);
+  const selection = useContext(FleetSelection);
   const removed = (id: string): void => {
+    if (selection?.fleet.id === id) selection.clear();
     collection.remove(id); setSelected(null);
     if (pathname.includes(`/fleets/${id}`)) router.replace(`/w/${workspace}/fleets/new`);
     else router.refresh();
   };
+  const isCurrent = (fleet: NativeFleetSummary) => pathname === `/w/${workspace}/fleets/${fleet.id}`;
+  const pick = selection && isCurrent(selection.fleet) ? selection : null;
+  const current = page.items.find(isCurrent);
+  const extra = pick && !current && page.more ? [pick.fleet] : [];
+  const archived = (current ?? extra[0])?.status === AGENTSFLEET_STATUS.ARCHIVED;
   return <>
-    {page.items.map(fleet => <FleetRow key={fleet.id} fleet={fleet} workspace={workspace} pathname={pathname} onNavigate={onNavigate}
-      deleting={selected !== null} onDelete={() => setSelected(fleet)} />)}
-    {page.loading && !page.items.length ? <Spinner size="sm" label="Loading fleets…" className="px-lg py-md text-eyebrow leading-eyebrow" /> : null}
-    {!page.loading && !page.error && !page.items.length ? <p className="px-lg py-md text-eyebrow leading-eyebrow text-muted-foreground">Your fleets will appear here.</p> : null}
-    {page.more ? <Button variant="ghost" size="sm" disabled={page.loading} onClick={() => {void collection.load(true);}}>Load more fleets</Button> : null}
+    <FleetSection key={`${pathname}:${archived}:${pick?.revision}`} archived={archived} reveal={Boolean(pick)}>
+      {showArchived => {
+        const rows = [...extra, ...page.items].filter(fleet => (fleet.status === AGENTSFLEET_STATUS.ARCHIVED) === showArchived);
+        return <>
+          {rows.map(fleet => <FleetRow key={fleet.id} fleet={fleet} workspace={workspace} pathname={pathname} onNavigate={onNavigate}
+            deleting={selected !== null} onDelete={() => setSelected(fleet)} />)}
+          {page.loading && !rows.length ? <Spinner size="sm" label="Loading fleets…" className="px-lg py-md text-eyebrow leading-eyebrow" /> : null}
+          {!page.loading && !page.error && !page.more && !rows.length ? <p className="px-lg py-md text-eyebrow leading-eyebrow text-muted-foreground">
+            {showArchived ? "No archived fleets." : page.items.length ? "No active fleets." : "Your fleets will appear here."}
+          </p> : null}
+          {page.more ? <Button variant="ghost" size="sm" disabled={page.loading} onClick={() => {void collection.load(true);}}>Load more fleets</Button> : null}
+        </>;
+      }}
+    </FleetSection>
     {selected ? <FleetLifecycleDialog action="delete" fleet={selected} workspace={workspace} onRemoved={removed} onClose={() => setSelected(null)} /> : null}
   </>;
+}
+
+function FleetSection({archived, reveal, children}: {archived: boolean; reveal: boolean; children: (archived: boolean) => ReactNode}) {
+  const [history, setHistory] = useState(archived);
+  const details = useRef<HTMLDetailsElement>(null);
+  const listId = useId();
+  useEffect(() => {
+    if (reveal) details.current?.querySelector('[aria-current="page"]')?.scrollIntoView({block: "nearest"});
+  }, [reveal]);
+  return <div className="relative">
+    <Button variant="ghost" size="sm" aria-label={history ? "Show active fleets" : "Show archived fleets"}
+      aria-controls={listId} className="absolute top-0 right-0 focus-visible:ring-inset min-h-9 px-md text-eyebrow font-semibold text-muted-foreground pointer-coarse:min-h-11"
+      onClick={() => {
+        details.current?.setAttribute("open", "");
+        setHistory(!history);
+      }}>{history ? "Active" : "Archived"}</Button>
+    <details open ref={details} id={listId} className="group/fleets">
+      <NavItem asChild appearance="list" className="w-[calc(100%-4.5rem)] focus-visible:ring-inset cursor-pointer list-none px-lg md:mb-[5px] md:rounded-[12px] md:px-md text-eyebrow font-bold leading-eyebrow text-text-dim [&::-webkit-details-marker]:hidden"><summary>
+        <span className="flex-1">{history ? "Archived" : "Your Fleets"}</span>
+        <CaretDownIcon size={14} className="shrink-0 -rotate-90 transition-transform group-open/fleets:rotate-0 motion-reduce:transition-none" aria-hidden="true" />
+      </summary></NavItem>
+      {children(history)}
+    </details>
+  </div>;
 }
 
 function FleetRow({fleet, workspace, pathname, onNavigate, deleting, onDelete}: {
   fleet: NativeFleetSummary; workspace: string; pathname: string; onNavigate: () => void; deleting: boolean; onDelete: () => void;
 }) {
+  const pick = useContext(PickFleet);
   return <div className="group flex min-w-0 items-center rounded-sm has-[[aria-current=page]]:bg-[var(--glow)]">
-    <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg md:min-h-10 md:gap-2.5 md:py-1 md:font-[650] md:data-[active=true]:font-[650] before:hidden" onClick={onNavigate}>
+    <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg md:min-h-10 md:gap-2.5 md:py-1 md:font-[650] md:data-[active=true]:font-[650] before:hidden" onClick={() => {pick?.(fleet); onNavigate();}}>
       <Link href={`/w/${workspace}/fleets/${fleet.id}`} prefetch={false} onKeyDown={panOverflowLabel} title={`${fleet.name} · ${fleet.status}`}>
         <span aria-hidden="true" className="fleet-light" data-state={fleet.status} />
-        <OverflowLabel className="flex-1 text-foreground group-has-[[aria-current=page]]:text-pulse">{fleet.name}</OverflowLabel>
-        {fleet.status === AGENTSFLEET_STATUS.ARCHIVED ? <span className="shrink-0 text-eyebrow text-text-dim">Archived</span> : null}
+        <span className="flex min-w-0 flex-1 flex-col">
+          <OverflowLabel className="text-foreground group-has-[[aria-current=page]]:text-pulse">{fleet.name}</OverflowLabel>
+          {fleet.status === AGENTSFLEET_STATUS.ARCHIVED ? <ArchivedDate fleet={fleet} /> : null}
+        </span>
       </Link>
     </NavItem>
     <IconAction revealOnRowFocus variant="ghost" label={`Permanently delete fleet: ${fleet.name}`} disabled={deleting}

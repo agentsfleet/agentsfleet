@@ -1,4 +1,4 @@
-import { Button, Time } from "@agentsfleet/design-system";
+import { Time } from "@agentsfleet/design-system";
 import type { DurableTaskDetail } from "@/lib/api/tasks";
 
 /** Native saved evidence stays distinct from local file edits and new checks. */
@@ -10,9 +10,6 @@ export function DurableTaskRepositoryProgress({detail, tracking}: {detail: Durab
   const published = publication?.state === "confirmed" && publication.pull_request_url === target.url ? publication.commit : null;
   const waiting = dependency?.active && ["ready", "running", "waiting", "blocked"].includes(detail.context.state);
   return <div className="space-y-sm break-words" aria-label="Repository progress">
-    <Button asChild variant="link" size="sm" className="h-auto whitespace-normal p-0">
-      <a href={target.url} target="_blank" rel="noopener noreferrer">{target.repository} #{target.number}</a>
-    </Button>
     <p className="text-eyebrow">Confirmed repository head · <span className="font-mono break-all">{target.head}</span></p>
     <p className="text-eyebrow text-muted-foreground">Local edits and saved recovery files are not a confirmed publication.</p>
     {publication ? <div className="space-y-xs text-eyebrow" aria-label="Publication receipt">

@@ -1,0 +1,62 @@
+import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
+import { shell } from "@/tests/helpers/thread-test-runtime";
+import { evt } from "@/tests/helpers/fleet-stream-fixtures";
+import { afterEach, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import * as work from "../summary/WorkContextSections";
+import { CONNECTION_STATUS, convertTurn } from "../stream/useFleetTurnStream";
+import { FleetThread } from "./FleetThread";
+
+const FLUSHES = 100;
+const SOURCES = {repositories: ["agentsfleet/agentsfleet"], access: "write" as const};
+const stream = {durableTasksSeq: 0, connectionStatus: CONNECTION_STATUS.LIVE, convertTurn,
+  appendOptimistic: vi.fn(), reconcileOptimistic: vi.fn(), discardOptimistic: vi.fn(), retryConnection: vi.fn(), reconcileRows: vi.fn()};
+
+afterEach(() => {cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
+
+it("keeps expanded Summary sources stable through 100 text flushes and shows new uploads and previews", async () => {
+  const paint = vi.spyOn(work, "WorkSources");
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  const sources = Array.from({length: 8}, (_, i) => ({url: `https://docs.example.test/${i}`, title: `Source ${i}`}));
+  const upload = {id: "brief", name: "brief.md", size_bytes: 10, media_type: "text/plain"};
+  const running: FleetTurn = {...evt({role: "user", actor: `steer:${shell.user}`}), uploads: [upload],
+    tools: [{name: "web_fetch", sources, startedAtMs: 1, ms: 1, status: "succeeded", done: true}]};
+  const workTurns = [running];
+  shell.stream.mockReturnValue({...stream, turns: workTurns, workTurns});
+  const view = render(thread());
+  const section = within(await screen.findByRole("region", {name: "Sources"}));
+  fireEvent.click(section.getByRole("button", {name: "View all 8 sources"}));
+  expect(section.getByText("1 attached file")).toBeTruthy();
+  paint.mockClear();
+  for (let count = 1; count <= FLUSHES; count += 1) {
+    shell.stream.mockReturnValue({...stream, turns: [{...running, reply: `Reply update ${count}`}], workTurns});
+    view.rerender(thread());
+  }
+  expect(paint).toHaveBeenCalledTimes(0);
+  expect(section.getByRole("link", {name: "Source 7"})).toBeTruthy();
+  const href = "https://preview.example.test/launch";
+  const updated: FleetTurn[] = [{...running, uploads: [upload, {...upload, id: "other", name: null}],
+    reply: `[Launch preview](${href})`, tools: [...(running.tools ?? []), {name: "run_command", args: {cmd: "bun run preview"},
+      outputHead: href, outputTail: "Process running with session ID 12", startedAtMs: 2, ms: 1, status: "succeeded", done: true}]}];
+  shell.stream.mockReturnValue({...stream, turns: updated, workTurns: updated});
+  view.rerender(thread());
+  expect(section.getByText("2 attached files")).toBeTruthy();
+  expect(section.getByText("Unnamed file")).toBeTruthy();
+  expect(within(screen.getByRole("region", {name: "Output"})).getByRole("link", {name: "Launch preview"}).getAttribute("href")).toBe(href);
+});
+
+it.each([["server", "server"], [null, "recovered"]])("loads history using the page cursor %s or the recovered cursor", async (cursor, expected) => {
+  const request = vi.fn(async () => Response.json({items: [], next_cursor: null}));
+  vi.stubGlobal("fetch", request);
+  const reconcileRows = vi.fn();
+  shell.stream.mockReturnValue({...stream, turns: [], workTurns: [], recoveredCursor: "recovered", reconcileRows});
+  render(thread(cursor));
+  fireEvent.click(await screen.findByRole("button", {name: "Load earlier messages"}));
+  await waitFor(() => expect(reconcileRows).toHaveBeenCalledWith([]));
+  expect(request).toHaveBeenCalledWith(`/live/v1/workspaces/ws_flush/fleets/fleet_flush/messages?starting_after=${expected}`, expect.anything());
+});
+
+function thread(historyCursor?: string | null) {
+  return <FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel="Reviewer"
+    initial={[]} historyCursor={historyCursor} viewer={shell.user} senderNames={[]} sources={SOURCES} />;
+}

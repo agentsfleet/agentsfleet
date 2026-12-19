@@ -8,7 +8,7 @@ type Props = {label: string; icon?: Icon; announcement?: "status" | "alert"; chi
 
 /** Keep the recorded explanation and its recovery action together when opened. */
 export function SummaryDisclosure({label, icon: StatusIcon = WarningCircleIcon, announcement = "status", children}: Props) {
-  return <details className="group/notice min-w-0">
+  return <details className="group/notice min-w-0" data-warning={StatusIcon === WarningCircleIcon}>
     <SummaryTrigger icon={StatusIcon} title={label} announcement={announcement} trailing={
       <CaretRightIcon className={`${SUMMARY_ICON} group-open/notice:rotate-90`} aria-hidden="true" />
     }>{label}</SummaryTrigger>

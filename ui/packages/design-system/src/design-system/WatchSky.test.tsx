@@ -3,8 +3,8 @@ import { expect, it } from "vitest";
 import { OrbitMark } from "./OrbitMark";
 import { WatchSky } from "./WatchSky";
 
-it.each(["fleet", "account"] as const)("replays Guffy without remounting the %s form", variant => {
-  render(<><WatchSky variant={variant} /><textarea defaultValue="Ship the update" /></>);
+it("replays Guffy without remounting the new fleet form", () => {
+  render(<><WatchSky variant="fleet" /><textarea defaultValue="Ship the update" /></>);
   const portrait = screen.getByRole("img", { name: /Guffy/ });
   const draft = screen.getByRole("textbox");
   const replay = screen.getByRole("button", { name: "Replay Guffy’s flight" });
@@ -13,6 +13,12 @@ it.each(["fleet", "account"] as const)("replays Guffy without remounting the %s 
   expect(document.activeElement).toBe(replay);
   expect(screen.getByRole("img")).not.toBe(portrait);
   expect(screen.getByRole("textbox")).toBe(draft);
+});
+
+it("keeps the account greeting free of replay controls", () => {
+  render(<WatchSky variant="account" />);
+  expect(screen.getByRole("img")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("keeps the summary skyline compact with no replay control", () => {

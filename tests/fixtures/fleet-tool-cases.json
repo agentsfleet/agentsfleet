@@ -88,7 +88,7 @@
       "name": "screenshot",
       "label": "Captured page",
       "arguments": {},
-      "output": ["Captured screenshot for the model."]
+      "output": ["Attached a screenshot (75610 bytes, image/png)"]
     },
     {
       "name": "image",
@@ -244,7 +244,7 @@
       "name": "task_start",
       "label": "Started background task",
       "arguments": {"title": "Verify the Linkwarden title check", "target": {"kind": "existing_pr", "repository": "agentsfleet/linkwarden", "number": 11}, "statements": [{"id": "title-check", "question": "Does the title check pass?", "yes": "The check passes on the pull request head.", "no": "The check fails or has not finished."}]},
-      "output": ["Verify the Linkwarden title check"]
+      "output": ["Task queued for the next available runner."]
     },
     {
       "name": "task_input",

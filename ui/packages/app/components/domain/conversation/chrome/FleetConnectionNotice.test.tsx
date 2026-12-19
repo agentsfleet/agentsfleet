@@ -47,6 +47,20 @@ describe("FleetConnectionNotice", () => {
     expect(screen.getByRole("status").textContent).toBe("");
   });
 
+  it("offers a history retry without claiming the live stream is paused", async () => {
+    const retry = vi.fn();
+    const view = render(<FleetConnectionNotice status={CONNECTION_STATUS.LIVE} historyRecovery="failed" onRetry={retry} />);
+    expect(screen.getByRole("status").textContent).toBe("Some messages may be missing");
+    await userEvent.click(screen.getByRole("button", {name: "Retry history"}));
+    expect(retry).toHaveBeenCalledTimes(1);
+    view.rerender(<FleetConnectionNotice status={CONNECTION_STATUS.LIVE} historyRecovery="retrying" onRetry={retry} />);
+    expect(screen.getByRole("status").textContent).toBe("Recovering history.");
+    await userEvent.click(screen.getByRole("button", {name: "Retrying…"}));
+    expect(retry).toHaveBeenCalledTimes(1);
+    view.rerender(<FleetConnectionNotice status={CONNECTION_STATUS.LIVE} onRetry={retry} />);
+    expect(screen.getByRole("status").textContent).toBe("History restored.");
+  });
+
   it("announces the paused updates and offers a reconnect", async () => {
     const retry = vi.fn();
     render(<FleetConnectionNotice status={CONNECTION_STATUS.OFFLINE} onRetry={retry} />);

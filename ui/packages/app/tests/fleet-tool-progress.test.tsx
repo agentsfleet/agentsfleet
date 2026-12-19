@@ -30,6 +30,7 @@ it("groups calls behind one disclosure with keyboard-accessible individual comma
   show([call(), call({name: TOOL_NAME.HTTP_REQUEST, status: FAILED}), call({name: "custom_check"})]);
   renderThread();
   const group = screen.getByRole("button", {name: /^Tool activity:/});
+  expect(group.textContent).toBe("Failed: making request · 2 tools, 1 command");
   expect(group.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("list", {name: TOOL_CALLS_LABEL})).toBeNull();
   const user = userEvent.setup();
@@ -79,6 +80,17 @@ it("keeps open details and row identity stable while another call streams and se
   expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toContain("Worked · 1 tool, 2 commands");
 });
 
+it.each([[FAILED, "Failed", "text-fleet-failure"], [INTERRUPTED, "Interrupted", "text-warning"]] as const)(
+  "keeps the %s command line out of the collapsed group's accessible name", (status, word, tone) => {
+    show([call({status})]);
+    renderThread();
+    const title = `${word}: running command`;
+    const group = screen.getByRole("button", {name: `Tool activity: ${title}`});
+    expect(within(group).getByText(title).classList.contains(tone)).toBe(true);
+    fireEvent.click(group);
+    expect(screen.getByRole("list", {name: TOOL_CALLS_LABEL}).textContent).toContain(COMMAND);
+  });
+
 it("keeps repeated failures separate and reveals only the command the reader opens", async () => {
   const url = "https://api.fly.io/prometheus/example";
   show([call({name: TOOL_NAME.HTTP_REQUEST, args: {url}, status: FAILED, outputHead: "first refusal"}),
@@ -86,6 +98,7 @@ it("keeps repeated failures separate and reveals only the command the reader ope
   renderThread(); openGroup();
   const [first, second] = rows();
   expect(screen.queryByText(/refusal/)).toBeNull();
+  expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toBe("Failed: making request · 1 more failure · 2 tools");
   expect(command(first!).textContent).toContain("Failed: making request");
   await userEvent.setup().click(command(second!));
   expect(second!.textContent).toContain("second refusal");

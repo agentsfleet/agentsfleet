@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
 import { test } from "./fixtures/chat-probe";
 import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
 
@@ -143,23 +144,25 @@ test("an oversized file stays local and a refused multipart send keeps its draft
   });
   await page.goto(`${chatProbe}?research=1&directFiles=1`);
   const form = page.getByRole("form", {name: "Chat composer"});
-  const attach = async (name: string, buffer: Buffer) => {
-    const chooser = page.waitForEvent("filechooser");
-    await form.getByRole("button", {name: "Attach files"}).click();
-    await (await chooser).setFiles({name, mimeType: "image/png", buffer});
-  };
-  await attach("too-large.png", Buffer.alloc(21 * 1024 * 1024));
+  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
+  const chooser = page.waitForEvent("filechooser");
+  await form.getByRole("button", {name: "Attach files"}).click();
+  await (await chooser).setFiles([
+    {name: "too-large.png", mimeType: "image/png", buffer: Buffer.alloc(21 * 1024 * 1024)},
+    {name: "picture.png", mimeType: "image/png", buffer: bytes},
+  ]);
+  await expect(form.getByTitle("picture.png")).toBeVisible();
   await expect(form.getByRole("alert")).toContainText("too-large.png exceeds the 20 MiB");
   expect(posts).toEqual([]);
-  const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aC1sAAAAASUVORK5CYII=", "base64");
-  await attach("picture.png", bytes);
+  await form.getByRole("button", {name: "Dismiss attachment error"}).click();
   const message = researchChat.follow_ups[2];
   if (!message) throw new Error("Expected third research follow-up");
   await form.getByRole("textbox").fill(message);
   await form.getByRole("button", {name: "Send", exact: true}).click();
   await expect(form.getByText("Upload storage is unavailable")).toBeVisible();
   await expect(form.getByRole("textbox")).toHaveValue(message);
-  await expect(form.getByText("picture.png")).toBeVisible();
+  await expect(form.getByTitle("picture.png")).toBeVisible();
+  await expect(form.getByRole("button", {name: "Try again"})).toHaveAccessibleDescription(/picture\.png/);
   await form.getByRole("button", {name: "Try again", exact: true}).click();
   await expect.poll(() => sent.length).toBe(2);
   expect(sent[0]).toEqual({message: {message, operation_id: expect.any(String)}, bytes, filename: "picture.png"});
@@ -167,6 +170,47 @@ test("an oversized file stays local and a refused multipart send keeps its draft
   expect(posts).toHaveLength(2);
   expect(posts.every(path => path.startsWith("/v1/"))).toBe(true);
   await expect(form.getByText("picture.png")).toHaveCount(0);
+});
+
+test("keyboard users can inspect both long failed messages before retrying", async ({page, chatProbe}) => {
+  await page.route("**/v1/workspaces/*/fleets/*/messages", route => route.request().method() === "POST"
+    ? route.fulfill({status: 400, json: {user_message: "Cannot send"}}) : route.fallback());
+  await page.goto(`${chatProbe}?research=1&directFiles=1`);
+  const form = page.getByRole("form", {name: "Chat composer"});
+  const list = form.getByRole("list", {name: "Unsent messages"});
+  const retries = list.getByRole("button", {name: "Try again"});
+  const input = form.getByRole("textbox");
+  const prefix = "build-release-".repeat(30);
+  const messages = [prefix + "staging", prefix + "production"];
+  for (const [index, message] of messages.entries()) {
+    await input.fill(message);
+    await input.press("Enter");
+    await expect(retries).toHaveCount(index + 1);
+  }
+  await input.fill("Separate draft");
+  for (const reducedMotion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({reducedMotion});
+    await list.focus();
+    await expect(list).toBeFocused();
+    expect(await list.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    for (const [index, text] of messages.entries()) {
+      const preview = list.getByText(text, {exact: true});
+      expect(await preview.evaluate(element => element.clientHeight > parseFloat(getComputedStyle(element).lineHeight))).toBe(true);
+      await page.keyboard.press("Tab");
+      await expect(retries.nth(index)).toBeFocused();
+      await expect(retries.nth(index)).toHaveAccessibleDescription(text);
+      await page.keyboard.press("Tab");
+      await expect(list.getByRole("button", {name: "Dismiss"}).nth(index)).toBeFocused();
+    }
+  }
+  const scan = await new AxeBuilder({page}).include('[aria-label="Unsent messages"]').withRules(["scrollable-region-focusable"]).analyze();
+  expect(scan.violations).toEqual([]);
+  await list.getByRole("button", {name: "Dismiss"}).first().press("Enter");
+  await expect(input).toBeFocused();
+  await expect(retries).toHaveCount(1);
+  await retries.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Separate draft");
 });
 
 test("archive and deletion confirmations lead to distinct readable sample states", async ({page, chatProbe}, info) => {

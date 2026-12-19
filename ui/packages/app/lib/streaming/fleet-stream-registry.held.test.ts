@@ -82,6 +82,27 @@ describe("fleet-stream-registry — turns held on a send's 202", () => {
     release();
   });
 
+  it("keeps a run started during gap recovery when its folded receipt arrives late", async () => {
+    fetchSpy.mockResolvedValueOnce(pageWith([row({ turn_id: MINE, actor: OWN, status: "received", response_text: null })]));
+    const release = subscribe(WS, Z_A, NO_SEED, () => {});
+    const es = sourceAt(0);
+    es.open();
+    es.heartbeat();
+    const temp = appendOptimistic(Z_A, "deploy the canary", PENDING, OWN);
+    announce(MINE);
+    toolStarted(MINE);
+    es.emit({ kind: FRAME_KIND.CATCHING_UP, dropped: 0 });
+    await flushBackfill();
+
+    reconcileOptimistic(Z_A, temp, MINE, false, "evt_run");
+    const turns = getSnapshot(Z_A).turns;
+    expect(ids()).toEqual([MINE]);
+    expect(turns[0]?.status).toBe("received");
+    expect(turns[0]?.tools?.[0]?.name).toBe("read_file");
+    expect(reportsOwnRun(turns, SUBJECT)).toBe(true);
+    release();
+  });
+
   it("lands a held turn's activity before a backfill settles it", async () => {
     // The row the gap walk reads back finished while its frames were held; the
     // list carries no tools, so only the held frames can put them on the row.

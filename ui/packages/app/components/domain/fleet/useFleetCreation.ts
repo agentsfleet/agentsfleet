@@ -5,7 +5,8 @@ import type { PendingSend } from "../conversation/delivery/useFleetPendingSends"
 import { MessageNotSentError } from "@assistant-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { createFleet } from "@/lib/api/fleet-client";
+import { createFleet, type CreateFleet } from "@/lib/api/fleet-client";
+import { DEFAULT_PROXY_WRITE_TIMEOUT_MS } from "@/lib/api/timeout-defaults";
 import { definiteRefusal, RequestFailed, requestErrorMessage } from "@/lib/api/live-request";
 import { fleetMessageText } from "@/lib/chat-message-text";
 import { messageFiles, sameFiles } from "@/lib/api/message-files";
@@ -22,7 +23,7 @@ export type FleetCreation = {
   error: string | null;
   onNew: (message: AppendMessage) => Promise<void>;
   resend: (operationId: string) => void;
-  canResendFiles: (operationId: string, draft?: readonly File[]) => boolean;
+  heldFilesFor: (operationId: string) => readonly File[] | undefined;
   dismiss: (operationId: string) => void;
 };
 
@@ -64,18 +65,16 @@ export function useFleetCreation(workspace: string, model: string | null): Fleet
     setError(null);
   }, [latest, remember, setError]);
 
-  const canResendFiles = useCallback((id: string, draft?: readonly File[]) =>
-    latest.current?.operationId === id && (!draft || sameFiles(latest.current.files, draft)), [latest]);
+  const heldFilesFor = useCallback((id: string) => unsent?.operationId === id ? unsent.files : undefined, [unsent]);
   const pending = useMemo(() => unsent ? [unsent] : NO_PENDING, [unsent]);
-  return useMemo(() => ({creating, destination, pending, error, onNew, resend, canResendFiles, dismiss}),
-    [creating, destination, pending, error, onNew, resend, canResendFiles, dismiss]);
+  return useMemo(() => ({creating, destination, pending, error, onNew, resend, heldFilesFor, dismiss}),
+    [creating, destination, pending, error, onNew, resend, heldFilesFor, dismiss]);
 }
 
 /** One `POST W/fleets` at a time, cancelled with its page; a create that made no fleet stays as the unsent message. */
 function useCreateRequest(workspace: string) {
   const router = useRouter();
-  const [creating, setCreating] = useState(false);
-  const [destination, setDestination] = useState<string | null>(null);
+  const [stage, setStage] = useState<"idle" | "creating" | {destination: string}>("idle");
   const [unsent, setUnsent] = useState<PendingCreation | null>(null);
   const [error, setError] = useState<string | null>(null);
   const latest = useRef<PendingCreation | null>(null);
@@ -90,25 +89,44 @@ function useCreateRequest(workspace: string) {
   const create = useCallback(async ({operationId, model, files}: CreateOperation, text: string): Promise<boolean> => {
     if (busy.current) return false;
     busy.current = true;
-    setCreating(true); setError(null);
+    setStage("creating"); setError(null);
     try {
-      const created = await createFleet(workspace, {message: text, operation_id: operationId,
+      const created = await createBeforeDeadline(workspace, {message: text, operation_id: operationId,
         ...(model === null ? {} : {model_ref: model}), ...(files.length ? {files} : {})}, owner.current.signal);
       remember(null);
       // Keep creation pending until navigation replaces this composer.
       const href = workspacePath(workspace, `fleets/${encodeURIComponent(created.fleetId)}`);
       router.replace(href);
-      setDestination(href);
+      setStage({destination: href});
       return true;
     } catch (cause) {
       remember({operationId, model, text, files, ...(files.length ? {hasFiles: true} : {}), submittedAtMs: Date.now(), state: outcomeOf(cause)});
       setError(requestErrorMessage(cause));
       busy.current = false;
-      setCreating(false);
+      setStage("idle");
       return false;
     }
   }, [workspace, router, remember]);
-  return {creating, destination, unsent, error, latest, create, remember, setError};
+  const destination = typeof stage === "object" ? stage.destination : null;
+  return {creating: stage !== "idle", destination, unsent, error, latest, create, remember, setError};
+}
+
+// Apply the existing write deadline to the whole attempt, including token acquisition
+// and parsing. Some steps may not observe cancellation until after the user retries.
+async function createBeforeDeadline(workspace: string, request: CreateFleet, owner: AbortSignal) {
+  owner.throwIfAborted();
+  const deadline = new AbortController();
+  const signal = AbortSignal.any([owner, deadline.signal]);
+  const expired = Promise.withResolvers<never>();
+  const cancel = () => expired.reject(signal.reason);
+  signal.addEventListener("abort", cancel);
+  const timer = setTimeout(() => deadline.abort(), DEFAULT_PROXY_WRITE_TIMEOUT_MS);
+  try {
+    return await Promise.race([createFleet(workspace, request, signal), expired.promise]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", cancel);
+  }
 }
 
 // An unconfirmed create may already exist. Replay the model and operation the

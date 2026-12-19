@@ -36,7 +36,7 @@ export function messageFiles(message: AppendMessage): File[] {
 }
 
 // A restored draft keeps its immutable File objects. A newly selected file is a new operation.
-export function sameFiles(first: readonly File[], second: readonly File[]): boolean {
+export function sameFiles(first: readonly (File | undefined)[], second: readonly File[]): boolean {
   return first.length === second.length && first.every((file, index) => file === second[index]);
 }
 

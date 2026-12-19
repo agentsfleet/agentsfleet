@@ -1,7 +1,8 @@
 /** A reply streamed over time into the real page, frame by frame through the
  * page's own EventSource: the Thought chip live then folded, a timed tool row,
  * and what the reply costs the main thread while it streams. */
-import type { Locator, Page } from "@playwright/test";
+import { startFrameProbe, stopFrameProbe } from "./fixtures/reply-frame-probe";
+import type { Locator } from "@playwright/test";
 import { expect, test } from "@playwright/test";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { formatMs } from "@/lib/utils";
@@ -40,8 +41,6 @@ const ANSWER = "Signed by the expected key.";
 // The pre-change reply measured 16.8 ms p95 on this lane (baseline run on
 // 5f236cbcc); the budget is the one PR #717 recorded before that.
 const FRAME_P95_BUDGET_MS = 17.6;
-const P95 = 0.95;
-const PROBE_KEY = "__replyFrameProbe";
 // The settled turns above the streaming reply while it is measured. Each is an
 // operator turn, so each renders as two messages — the history a streaming
 // frame must not re-convert.
@@ -62,13 +61,11 @@ test("test_slack_received_uses_readable_label_without_empty_details", async ({pa
     })}]);
     await expect(chat.getByText("Slack", {exact: true})).toBeVisible();
     await expect(chat.getByText("Message received", {exact: true})).toBeVisible();
-    await expect(chat.getByRole("button", {name: "View turn"})).toHaveCount(0);
+    await expect(chat.getByRole("button", {name: "Recorded event data"})).toHaveCount(0);
     await expect(chat.getByRole("button", {name: "View message", exact: true})).toHaveCount(0);
   });
 });
 
-type LongTask = { startMs: number; durationMs: number };
-type ProbeResult = { longTasks: number; tasks: LongTask[]; frames: number; p95FrameMs: number };
 
 test("test_stream_reply_parts_live_then_folded", async ({ page }) => {
   await withReplyPage(page, FLEET_NAME, async ({ chat, stream }) => {
@@ -333,40 +330,4 @@ function toolFrame(kind: string, extra: Record<string, unknown>): TimedFrame {
 
 function callFrame(name: string, kind: string, extra: Record<string, unknown>): TimedFrame {
   return { afterMs: 0, body: frame(kind, { turn_id: TURN_ID, name, ...extra }) };
-}
-
-// Long tasks from the browser's own observer; frame gaps from consecutive
-// animation frames, so a slow render shows as a long frame even under 50 ms.
-async function startFrameProbe(page: Page): Promise<void> {
-  await page.evaluate((key) => {
-    const probe = { longTasks: 0, tasks: [] as LongTask[], gaps: [] as number[], running: true };
-    const origin = performance.now();
-    // Each long task keeps when it started, from the probe's start, and how long it held the thread,
-    // so a failure says which moment of the reply cost it.
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        probe.longTasks += 1;
-        probe.tasks.push({ startMs: Math.round(entry.startTime - origin), durationMs: Math.round(entry.duration) });
-      }
-    }).observe({ type: "longtask" });
-    let last = performance.now();
-    const tick = (now: number) => {
-      probe.gaps.push(now - last);
-      last = now;
-      if (probe.running) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-    (window as unknown as Record<string, typeof probe>)[key] = probe;
-  }, PROBE_KEY);
-}
-
-async function stopFrameProbe(page: Page): Promise<ProbeResult> {
-  return page.evaluate(({ key, p95 }) => {
-    const probe = (window as unknown as Record<string, { longTasks: number; tasks: LongTask[]; gaps: number[]; running: boolean }>)[key];
-    if (probe === undefined) throw new Error("frame probe was never started");
-    probe.running = false;
-    const sorted = [...probe.gaps].sort((a, b) => a - b);
-    const at = Math.max(0, Math.ceil(sorted.length * p95) - 1);
-    return { longTasks: probe.longTasks, tasks: probe.tasks, frames: sorted.length, p95FrameMs: sorted[at] ?? 0 };
-  }, { key: PROBE_KEY, p95: P95 });
 }

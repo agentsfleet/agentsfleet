@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { getSnapshot, subscribe } from "@/tests/helpers/fleet-streams";
-import { setupRegistryTests, row, WS, Z_A, NO_SEED } from "@/tests/helpers/fleet-stream-registry-fixtures";
+import { FRAME_KIND } from "@/lib/api/turns-types";
+import { FAST_RECONNECT_ATTEMPTS } from "./fleet-stream-reconnect";
+import { getSnapshot, retryConnection, streams, subscribe } from "@/tests/helpers/fleet-streams";
+import { setupRegistryTests, sourceAt, row, WS, Z_A, NO_SEED } from "@/tests/helpers/fleet-stream-registry-fixtures";
 import { setupBackfillTests, SEED_AT_MS, MISSED_AT_MS, OUTAGE_NEWEST_MS, OUTAGE_UNREACHABLE_MS, SEED_OVERLAP_ROW, fetchSpy, pageWith, descRows, queryOf, flushBackfill, reconnect, reconnectAgain } from "@/tests/helpers/fleet-stream-backfill-fixtures";
 
 setupRegistryTests();
@@ -56,6 +58,7 @@ describe("fleet-stream-registry — pagination", () => {
     await flushBackfill();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(getSnapshot(Z_A).turns.map((e) => e.id)).toEqual(["evt_first_ever"]);
+    expect(getSnapshot(Z_A).recoveredCursor).toBe("cursor_page2");
     a();
   });
 
@@ -117,5 +120,106 @@ describe("fleet-stream-registry — pagination", () => {
     expect(url).not.toContain("limit=");
     expect(getSnapshot(Z_A).turns.map((e) => e.id)).toEqual(["evt_first_ever"]);
     a();
+  });
+});
+
+describe("gap recovery without a reconnect", () => {
+  function openGap() {
+    subscribe(WS, Z_A, [row()], () => {});
+    const es = sourceAt(0);
+    es.open();
+    es.heartbeat();
+    es.emit({kind: FRAME_KIND.CATCHING_UP, dropped: 1});
+    return es;
+  }
+
+  it("retries from the original watermark while live and deduplicates a partial page", async () => {
+    const first = pageWith(descRows(["newest"], OUTAGE_NEWEST_MS), "page-two");
+    fetchSpy.mockResolvedValueOnce(first).mockResolvedValueOnce({ok: false, status: 503})
+      .mockResolvedValueOnce(first).mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
+    const es = openGap();
+    await flushBackfill();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersToNextTimerAsync();
+    expect(fetchSpy).toHaveBeenCalledTimes(4);
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toEqual(["evt_in_seed_overlap", "evt_seed", "newest"]);
+    expect(es.closed).toBe(false);
+  });
+
+  it.each([408, 429])("retries a transient HTTP %i without waiting for another gap", async status => {
+    fetchSpy.mockResolvedValueOnce({ok: false, status}).mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
+    openGap();
+    await flushBackfill();
+    expect(getSnapshot(Z_A).historyRecovery).toBeNull();
+    await vi.advanceTimersToNextTimerAsync();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
+  });
+
+  it("offers a manual retry instead of repeatedly fetching refused or mismatched history", async () => {
+    fetchSpy.mockResolvedValueOnce({ok: false, status: 403})
+      .mockResolvedValueOnce(pageWith([row({turn_id: "foreign", fleet_id: "other"})]));
+    openGap();
+    await flushBackfill();
+    expect(getSnapshot(Z_A).historyRecovery).toBe("failed");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    retryConnection(Z_A);
+    await flushBackfill();
+    expect(getSnapshot(Z_A).historyRecovery).toBe("failed");
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toEqual(["evt_seed"]);
+  });
+
+  it("silently abandons an aborted read after close", async () => {
+    const response = Promise.withResolvers<unknown>();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    fetchSpy.mockReturnValueOnce(response.promise);
+    openGap();
+    streams.close();
+    response.reject(new DOMException("aborted", "AbortError"));
+    await flushBackfill();
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it("bounds retries, then lets the operator retry the same gap without reconnecting", async () => {
+    fetchSpy.mockRejectedValue(new Error("unavailable"));
+    const es = openGap();
+    await flushBackfill();
+    for (let i = 0; i < FAST_RECONNECT_ATTEMPTS; i++) {
+      es.heartbeat();
+      await vi.advanceTimersToNextTimerAsync();
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(1 + FAST_RECONNECT_ATTEMPTS);
+    expect(getSnapshot(Z_A).historyRecovery).toBe("failed");
+    fetchSpy.mockResolvedValueOnce(pageWith([SEED_OVERLAP_ROW]));
+    retryConnection(Z_A);
+    expect(getSnapshot(Z_A).historyRecovery).toBe("retrying");
+    await flushBackfill();
+    expect(getSnapshot(Z_A).historyRecovery).toBeNull();
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toContain(SEED_OVERLAP_ROW.turn_id);
+    expect(es.closed).toBe(false);
+  });
+
+  it.each(["revoke", "close"])("cancels a pending retry on %s", async action => {
+    fetchSpy.mockRejectedValue(new Error("unavailable"));
+    const es = openGap();
+    await flushBackfill();
+    if (action === "revoke") es.revokeAccess();
+    else streams.close();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("discards an in-flight page after revocation, even if the fleet is mounted again", async () => {
+    const response = Promise.withResolvers<unknown>();
+    fetchSpy.mockReturnValueOnce(response.promise);
+    const es = openGap();
+    es.revokeAccess();
+    subscribe(WS, Z_A, NO_SEED, () => {});
+    response.resolve(pageWith([SEED_OVERLAP_ROW]));
+    await flushBackfill();
+    expect(getSnapshot(Z_A).turns.map(turn => turn.id)).toEqual(["evt_seed"]);
+    expect(fetchSpy.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
   });
 });

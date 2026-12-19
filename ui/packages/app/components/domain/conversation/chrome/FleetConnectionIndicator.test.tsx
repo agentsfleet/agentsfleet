@@ -23,21 +23,17 @@ describe("FleetConnectionIndicator", () => {
     vi.useFakeTimers();
     const {container, rerender} = render(<FleetConnectionIndicator status={CONNECTION_STATUS.CONNECTING} />);
     act(() => { vi.advanceTimersByTime(300); });
-    const badge = container.querySelector("output");
-    expect(badge?.textContent).toBe("Connecting…");
-    expect(badge?.innerHTML).toContain("motion-safe:animate-pulse");
+    expect(container.textContent).toBe("Loading conversation…");
     rerender(<FleetConnectionIndicator status={CONNECTION_STATUS.LIVE} />);
-    expect(badge?.textContent).toBe("Live");
-    act(() => { vi.advanceTimersByTime(700); });
     expect(container.childElementCount).toBe(0);
   });
 
-  it("leaves recovery to the composer and confirms reconnection once", () => {
+  it("leaves recovery to the composer without flashing a second status", () => {
     vi.useFakeTimers();
     const {container, rerender} = render(<FleetConnectionIndicator status={CONNECTION_STATUS.RECONNECTING} />);
     expect(container.childElementCount).toBe(0);
     rerender(<FleetConnectionIndicator status={CONNECTION_STATUS.LIVE} />);
-    expect(container.textContent).toBe("Live");
+    expect(container.childElementCount).toBe(0);
     rerender(<FleetConnectionIndicator status={CONNECTION_STATUS.REVOKED} />);
     expect(container.childElementCount).toBe(0);
   });

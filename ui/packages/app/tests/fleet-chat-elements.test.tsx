@@ -33,7 +33,7 @@ describe("registered fleet chat elements", () => {
     renderThread();
     expect(screen.getByText("Scheduled wake-up")).toBeTruthy();
     expect(screen.getByText(`${SCHEDULE_SNAPSHOT.message} · ${SCHEDULE_SNAPSHOT.description}`)).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
   });
   it("renders mixed recorded outcomes through the real transcript", async () => {
     mockStream([
@@ -118,7 +118,7 @@ describe("registered fleet chat elements", () => {
 function mockMalformedGroup(members: unknown, text = "Invalid grouped activity") {
   const turn = ev({id: "bad-group", role: "system", actor: "webhook:github", text});
   useFleetTurnStreamMock.mockReturnValue({
-    turns: [turn], connectionStatus: CONNECTION_STATUS.LIVE, isRunning: false,
+    turns: [turn], workTurns: [turn], connectionStatus: CONNECTION_STATUS.LIVE, isRunning: false,
     appendOptimistic: vi.fn(), reconcileOptimistic: vi.fn(), discardOptimistic: vi.fn(), retryConnection: vi.fn(),
     convertTurn: (record: FleetTurn) => ({
       ...convertTurn(record), metadata: {custom: {[GROUP_META.MEMBERS]: members}},

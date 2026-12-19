@@ -23,12 +23,15 @@ export function states(scope: LedgerScope = SCOPE): [string, string][] {
 
 // Another tab's write, as the browser reports it to this one.
 export function otherTabWrote(key: string | null, newValue: string | null): void {
+  if (key !== null) {
+    if (newValue === null) window.localStorage.removeItem(key);
+    else window.localStorage.setItem(key, newValue);
+  }
   window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
 }
 
 // Another tab's write, landed in storage and reported here.
 export function otherTabStored(entries: PendingSend[], key = STORAGE_KEY): void {
-  window.localStorage.setItem(key, stored(entries));
   otherTabWrote(key, stored(entries));
 }
 

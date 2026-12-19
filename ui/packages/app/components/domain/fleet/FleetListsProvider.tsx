@@ -30,17 +30,6 @@ const Context = createContext<FleetLists | null>(null);
 
 export const useFleetLists = () => useContext(Context);
 
-/** Reads the lists again each time another turn settles: a run may have pinned, scheduled or added a trigger. */
-export function useReloadListsAfter(settledTurns: number): void {
-  const reload = useFleetLists()?.reload;
-  const seen = useRef(settledTurns);
-  useEffect(() => {
-    const grew = settledTurns > seen.current;
-    seen.current = settledTurns;
-    if (grew) reload?.();
-  }, [settledTurns, reload]);
-}
-
 /** Opens with the lists on the fleet detail. Pinned memory lives on its own route; a reload reads all four. */
 export function FleetListsProvider({workspace, fleet, initial, children}: {workspace: string; fleet: string; initial?: FleetListSeed; children: ReactNode}) {
   const [schedules, loadSchedules, setSchedules] = useFleetList(initial?.schedules);

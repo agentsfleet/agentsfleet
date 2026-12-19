@@ -43,10 +43,17 @@ for (const theme of ["dark", "light"] as const) {
     }
     const connected = navigation.getByRole("button", { name: "Apps & tools" });
     await connected.click();
-    const railItem = page.getByRole("navigation", { name: "Main navigation" }).getByRole("button", { name: "Apps & tools" });
+    const account = page.locator("#account-toggle");
+    await account.click();
+    const railItem = page.locator("#account-menu").getByRole("button", { name: "Apps & tools" });
+    await expect(page.getByRole("button", {name: /Switch workspace/})).toBeFocused();
+    await page.keyboard.press("ArrowDown");
+    await expect(railItem).toBeFocused();
+    await expect(connected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(railItem).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     for (const selected of [connected, railItem]) {
       await expect(selected).toHaveAttribute("aria-current", "page");
-      await expect(selected).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
       await expect(selected).toHaveCSS("background-image", "none");
       await expect(selected).toHaveCSS("box-shadow", "none");
     }
@@ -54,11 +61,14 @@ for (const theme of ["dark", "light"] as const) {
     await expect(page.locator("#mcp-server-list")).toHaveCSS("border-inline-start-width", "1px");
     const serverIcon = page.locator("#mcp-server-list .resource-icon").first();
     await expect(serverIcon).toHaveCSS("border-inline-start-width", "0px");
-    await railItem.focus();
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Shift+Tab");
+    await expect(page.locator("#account-menu").getByRole("button", {name:"Secrets"})).toBeVisible();
+    await page.keyboard.press("ArrowDown");
+    await expect(page.locator("#account-menu").getByRole("button", {name:"Secrets"})).toBeFocused();
+    await page.keyboard.press("ArrowUp");
     await expect(railItem).toBeFocused();
     await expect(railItem).toHaveCSS("outline-style", "solid");
+    await page.keyboard.press("Escape");
+    await expect(account).toBeFocused();
     expect(errors).toEqual([]);
   });
 }

@@ -60,6 +60,47 @@ describe("pending-sends ledger", () => {
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "[]")).toEqual(getPendingSends(SCOPE));
   });
 
+  it("reads the current ledger when an older removal event arrives after a failed send", () => {
+    beginPendingSend(SCOPE, send("local", "draft"));
+    failPendingSend(SCOPE, "local", PENDING_SEND_STATE.REFUSED);
+    window.dispatchEvent(new StorageEvent("storage", {key: STORAGE_KEY, newValue: null}));
+    expect(states()).toEqual([["local", "refused"]]);
+    __resetPendingSendsForTests({keepStorage: true});
+    expect(states()).toEqual([["local", "refused"]]);
+  });
+
+  it("keeps a refusal when storage access disappears before the event arrives", () => {
+    beginPendingSend(SCOPE, send("local", "draft"));
+    failPendingSend(SCOPE, "local", PENDING_SEND_STATE.REFUSED);
+    const revoked = vi.spyOn(window, "localStorage", "get").mockImplementation(() => {throw new Error("revoked");});
+    window.dispatchEvent(new StorageEvent("storage", {key: STORAGE_KEY, newValue: null}));
+    expect(revoked).toHaveBeenCalled();
+    expect(states()).toEqual([["local", "refused"]]);
+    revoked.mockRestore();
+  });
+
+  it("drops idle empty mirrors on unsubscribe, settlement or remote acknowledgement", () => {
+    for (const outcome of ["empty", "ack", "remote"]) {
+      const off = subscribePendingSends(SCOPE, () => {});
+      getPendingSends(SCOPE);
+      if (outcome !== "empty") beginPendingSend(SCOPE, send("local", "draft"));
+      off();
+      if (outcome === "ack") settlePendingSend(SCOPE, "local");
+      if (outcome === "remote") {
+        failPendingSend(SCOPE, "local", PENDING_SEND_STATE.REFUSED);
+        window.localStorage.removeItem(STORAGE_KEY);
+        otherTabWrote(STORAGE_KEY, null);
+      }
+      const get = vi.spyOn(window, "localStorage", "get");
+      otherTabWrote(null, null);
+      expect(get).not.toHaveBeenCalled();
+      get.mockRestore();
+      window.localStorage.setItem(STORAGE_KEY, stored([{...send("remote", "b"), state: PENDING_SEND_STATE.UNKNOWN}]));
+      expect(states()).toEqual([["remote", "unknown"]]);
+      __resetPendingSendsForTests();
+    }
+  });
+
   it("test_ledger_entry_lives_from_submit_to_ack", () => {
     beginPendingSend(SCOPE, send("op-1", "deploy"));
     expect(getPendingSends(SCOPE)).toEqual([
