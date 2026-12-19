@@ -31,16 +31,21 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/dashboard-smoke\.spec\.ts$/,
   /\/empty-fleet-design\.spec\.ts$/,
   /\/fleet-config-summary\.spec\.ts$/,
+  /\/fleet-conversation-(motion|performance|preview)\.spec\.ts$/,
   /\/fleet-navigation-labels\.spec\.ts$/,
+  /\/fleet-scenario-acceptance\.spec\.ts$/,
   /\/fleet-summary-layout\.spec\.ts$/,
+  /\/fleet-tool-parity\.spec\.ts$/,
   /\/human-app-mcp\.spec\.ts$/,
   /\/linkwarden-summary-narrow\.spec\.ts$/,
   /\/mcp-servers-integrations\.spec\.ts$/,
   /\/mobile-dashboard\.spec\.ts$/,
+  /\/oauth-facade\.spec\.ts$/,
   /\/resource-settings\.spec\.ts$/,
   /\/smoke\.spec\.ts$/,
   /\/turn-surfaces\.spec\.ts$/,
   /\/usage-report\.spec\.ts$/,
+  /\/web-research-chat\.spec\.ts$/,
 ];
 
 export default defineConfig({

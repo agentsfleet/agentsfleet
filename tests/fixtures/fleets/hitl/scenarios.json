@@ -1,0 +1,71 @@
+[
+  {
+    "name": "Restore and verify",
+    "sections": [
+      {"name": "Workspace recovery", "cases": ["linkwarden-restore", "linkwarden-question", "guffbolt-review", "linkwarden-retry"]},
+      {"name": "Chat states", "cases": ["chat-queued", "chat-running", "chat-context", "chat-active", "chat-writing", "chat-question", "chat-failure", "chat-reconnect", "chat-resumed", "chat-stopped", "chat-settled", "chat-history"]},
+      {"name": "Saved recovery receipts", "cases": ["restore-access", "restore-network", "restore-failure", "restore-interrupt", "restore-session", "restore-result", "restore-change", "restore-schedule", "restore-trigger", "restore-publish"]}
+    ]
+  },
+  {
+    "name": "Release watch",
+    "sections": [
+      {"name": "Review a release", "cases": ["conversation", "activity", "failure", "recorded-changes", "many-changed-files"]},
+      {"name": "Inspect and edit the checkout", "cases": ["tool-git", "tool-ls", "tool-find", "tool-grep", "tool-file_read", "tool-file_write", "tool-file_edit", "tool-apply_patch"]},
+      {"name": "Validate and publish", "cases": ["tool-update_plan", "tool-ask_user", "tool-shell", "tool-run_command", "tool-manage_process", "tool-propose_change"]}
+    ]
+  },
+  {
+    "name": "Research sources",
+    "sections": [
+      {"name": "Research with citations", "cases": ["curious-otter", "nosy-magpie", "posthog-sources"]},
+      {"name": "Search and browser receipts", "cases": ["tool-web_search", "tool-web_fetch", "tool-browser_open", "tool-browser", "tool-screenshot", "tool-image"]}
+    ]
+  },
+  {
+    "name": "Schedule release checks",
+    "sections": [
+      {"name": "Watch a release", "cases": ["scheduled", "tool-schedule", "tool-current_time", "tool-sleep"]},
+      {"name": "Manage recurring checks", "cases": ["tool-cron_add", "tool-cron_list", "tool-cron_update", "tool-cron_run", "tool-cron_runs", "tool-cron_remove"]},
+      {"name": "Manage event subscriptions", "cases": ["tool-trigger_add", "tool-trigger_list", "tool-trigger_remove"]}
+    ]
+  },
+  {
+    "name": "Coordinate handoffs",
+    "sections": [
+      {"name": "Send and receive a handoff", "cases": ["chief", "bob", "tool-fleet_activity", "tool-fleet_steer", "tool-message", "tool-notify"]},
+      {"name": "Delegate a review", "cases": ["tool-spawn_agent", "tool-send_input", "tool-followup_task", "tool-wait_agent", "tool-list_agents", "tool-interrupt_agent", "tool-close_agent", "tool-define_subagent", "tool-invoke_subagent", "tool-send_message", "tool-manage_subagents", "tool-delegate", "tool-spawn"]},
+      {"name": "Direct background work", "cases": ["tool-task_start", "tool-task_input", "tool-task_control"]}
+    ]
+  },
+  {
+    "name": "Connect workspace tools",
+    "sections": [
+      {"name": "Connect and authorize tools", "cases": ["mcp-scout", "tool-request_access", "tool-http_request"]},
+      {"name": "Discover and read resources", "cases": ["tool-tool_search", "tool-list_mcp_resources", "tool-list_mcp_resource_templates", "tool-read_mcp_resource", "tool-mcp__docs__lookup"]},
+      {"name": "Review connector receipts", "cases": ["tool-mcp__linear__list_issues", "tool-mcp__linear__get_issue", "tool-mcp__notion__search", "tool-mcp__sentry__list_projects"]}
+    ]
+  },
+  {
+    "name": "Manage saved preferences",
+    "sections": [
+      {"name": "Workspace preferences", "cases": ["preference-1", "preference-2", "preference-3", "preference-4"]}
+    ]
+  },
+  {
+    "name": "Review recorded tools",
+    "sections": [
+      {"name": "Search the tool catalog", "cases": ["linkwarden-tools"]}
+    ]
+  },
+  {
+    "name": "Live readiness drill",
+    "sections": [
+      {"name": "Incident exercise", "cases": ["hitl-i1"]},
+      {"name": "Recovery and scheduling", "cases": ["hitl-e1", "hitl-e2", "hitl-f1", "hitl-f2"]},
+      {"name": "Delegation and access", "cases": ["hitl-g1", "hitl-g2", "hitl-g3"]},
+      {"name": "Live integrations", "cases": ["hitl-h1", "hitl-h2", "hitl-h3", "hitl-h4", "hitl-h5a", "hitl-h5b", "hitl-h6", "hitl-h7"]},
+      {"name": "Set up test fleets", "cases": ["release-scout", "research-chat", "vault-sandbox", "live-connectors"]}
+    ]
+  }
+]

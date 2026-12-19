@@ -102,6 +102,11 @@ async function expectAnswerAndSources(page: Page, question: string, firstPage: s
   await expect(answer.locator("p").filter({hasText: /reserv|document|illustrat|designat|set aside/i}).first()).toBeVisible({timeout: RENDER_TIMEOUT_MS});
   await expect(answer.locator(`a[href=${JSON.stringify(firstPage)}]`).first()).toHaveAttribute("href", firstPage);
   const sources = page.getByRole("region", {name: "Sources", exact: true});
+  if (expected.size > 5) {
+    const preview = sources.getByRole("region", {name: "Web sources", exact: true});
+    await expect(preview.getByRole("listitem")).toHaveCount(5, {timeout: RENDER_TIMEOUT_MS});
+    await sources.getByRole("button", {name: `View all ${expected.size} sources`, exact: true}).click();
+  }
   await expect(sources.getByRole("link")).toHaveCount(expected.size, {timeout: RENDER_TIMEOUT_MS});
   for (const [url, label] of expected) {
     const link = sources.locator(`a[href=${JSON.stringify(url)}]`);

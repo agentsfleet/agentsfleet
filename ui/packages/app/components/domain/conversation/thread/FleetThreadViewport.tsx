@@ -7,6 +7,7 @@ import { Button } from "@agentsfleet/design-system";
 import { CONNECTION_STATUS, type ConnectionStatus, type UseFleetTurnStreamResult } from "../stream/useFleetTurnStream";
 import { SteerComposer, type SteerComposerProps } from "../composer/SteerComposer";
 import { FleetConnectionIndicator } from "../chrome/FleetConnectionIndicator";
+import { FleetLiveUpdates } from "../chrome/FleetLiveUpdates";
 import { FleetConnectionNotice } from "../chrome/FleetConnectionNotice";
 import { renderFleetMessage } from "../../activity/messages/fleetMessageRenderers";
 import { SettledReplyStatus } from "../../activity/replies/FleetReplyAnnouncements";
@@ -38,14 +39,14 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
   schedulesInSummary, turnsCount, connectionStatus, onRetry, pending, onResend, heldFilesFor, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed, historyRecovery,
 }: FleetThreadViewportProps) {
   const draft = useRef<HTMLTextAreaElement>(null);
-  return <ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" question={answeringQuestion} footer={<>
+  return <FleetLiveUpdates paused={connectionStatus === CONNECTION_STATUS.OFFLINE || connectionStatus === CONNECTION_STATUS.RECONNECTING || historyRecovery === "failed" || historyRecovery === "retrying"}><ChatThread testId="fleet-thread-root" archived={archived} label="Fleet chat" question={answeringQuestion} footer={<>
     {archived ? null : <><ChangesStrip />{!schedulesInSummary && <WakeupStrip />}</>}
     <FleetConnectionNotice status={connectionStatus} historyRecovery={historyRecovery} onRetry={onRetry} focusTarget={draft} />
     {archived ? <p className="flex items-center justify-start gap-md border-t border-border p-xl text-label text-muted-foreground summary:justify-center [&>svg]:shrink-0"><ArchiveIcon size={16} aria-hidden="true" />Archived · Permanently stopped. History is read-only.</p>
       : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} heldFilesFor={heldFilesFor} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
   </>}>
     <SettledReplyStatus><ChatHistory turnsCount={turnsCount} connectionStatus={connectionStatus} bindQuestion={bindQuestion} historyFailed={historyFailed} /></SettledReplyStatus>
-  </ChatThread>;
+  </ChatThread></FleetLiveUpdates>;
 });
 
 function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed }: Pick<FleetThreadViewportProps, "turnsCount" | "connectionStatus" | "bindQuestion" | "historyFailed">) {

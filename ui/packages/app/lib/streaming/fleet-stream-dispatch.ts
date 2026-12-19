@@ -5,9 +5,10 @@ import { backfillEntry } from "./fleet-stream-backfill";
 import type { Entry } from "./fleet-stream-entry";
 import { factsOf } from "./fleet-stream-facts";
 import { applyLiveFrame, mergeBackfill } from "./fleet-stream-frames";
-import { hideContextProgress } from "./fleet-stream-context";
+import { markUnconfirmedActivity } from "./fleet-stream-context";
 import {
   dispatchReplyFrame,
+  markReplyGap,
   recoverRunningReplies,
   settleRepliesFromBackfill,
   watchRunningRows,
@@ -31,7 +32,7 @@ const DurableTaskChange = z.object({durable_task_id: z.uuidv7(), resource_versio
 // costs one more walk after it, not one each.
 export function recoverGap(entry: LiveEntry, fleetId: string): void {
   patchSnapshot(entry, {durableTasksSeq: entry.snapshot.durableTasksSeq + 1, approvalsSeq: entry.snapshot.approvalsSeq + 1});
-  setTurns(entry, hideContextProgress);
+  setTurns(entry, markUnconfirmedActivity);
   void backfillEntry(entry, fleetId, {
     stillCurrent: entry.isCurrent,
     onComplete: (current, signal) => recoverRunningReplies(entry, fleetId, entry.apply, current, signal),
@@ -70,6 +71,7 @@ function applyFrame(entry: LiveEntry, fleetId: string, frame: LiveFrame): void {
   // The daemon lost frames for this stream — dropped behind a slow reader, or
   // a subscription lost and re-established — so read them back as a reconnect does.
   if (frame.kind === FRAME_KIND.CATCHING_UP) {
+    markReplyGap(entry);
     recoverGap(entry, fleetId);
     return;
   }

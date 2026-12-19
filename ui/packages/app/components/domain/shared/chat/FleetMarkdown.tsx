@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, memo, useContext, type ReactNode } from "react";
+import { createContext, memo, useContext, useState, type ReactNode } from "react";
 import { MarkdownTextPrimitive, memoizeMarkdownComponents } from "@assistant-ui/react-markdown";
 import { useAuiState } from "@assistant-ui/react";
 import Markdown, { type Components } from "react-markdown";
@@ -88,14 +88,32 @@ const EXTERNAL_COMPONENTS = {
 // Match the approved conversation type in setup and saved fleet chat.
 const BODY_CLASS = "space-y-md font-sans text-conversation leading-conversation text-foreground";
 
-const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
+const Streaming = createContext(false);
+
+// Markdown owns block identity. Animate only the new suffix of plain prose,
+// keeping at most one extra span even if a provider sends one character at a time.
+function ReplyParagraph({children}: {children?: ReactNode}) {
+  const streaming = useContext(Streaming);
+  // A selected text node stays attached when the stream settles.
+  const [arrivedLive] = useState(streaming);
+  return <p className="leading-conversation">{arrivedLive && typeof children === "string"
+    ? <ArrivingText text={children} streaming={streaming} /> : children}</p>;
+}
+
+function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
+  const [arrival, setArrival] = useState({length: text.length, from: 0});
+  if (arrival.length !== text.length) setArrival({length: text.length, from: streaming && text.length > arrival.length ? arrival.length : 0});
+  return <>{text.slice(0, arrival.from)}<span key={arrival.from} className="fleet-text-suffix">{text.slice(arrival.from)}</span></>;
+}
+
+const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS, p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
 export const FleetReplyMarkdown = memo(function FleetReplyMarkdown() {
   const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
   const running = useAuiState(state => state.message.status?.type === "running");
-  return <MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={BODY_CLASS} components={REPLY_COMPONENTS}
-    remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion>;
+  return <Streaming value={running}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={running ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
+    remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
 });
 
 export const FleetMarkdown = memo(function FleetMarkdown({ children, expandable = false, preserveBreaks = false, external = false }: {

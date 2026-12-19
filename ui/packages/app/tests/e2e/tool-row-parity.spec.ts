@@ -42,17 +42,20 @@ async function replayMixedGroup(page: Page) {
 test("work outcomes and command rows follow the Linkwarden conversation design", async ({page, chatProbe, isMobile}, info) => {
   const reference = await page.context().newPage();
   for (const surface of [page, reference]) await surface.setViewportSize({width: isMobile ? 393 : 1440, height: 920});
-  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
+  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
   const groups = reference.locator("#fleet-capture + article .work-group");
   const failed = groups.filter({has: reference.locator("summary").filter({hasText: /^Command failed · 2 tools, 9 commands$/})});
   const done = groups.filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})});
   const shell = reference.locator("#tool-case-shell");
-  await shell.locator("xpath=ancestor::details[1]/summary").click();
   for (const [query, design, label] of [
     ["?research=1", done.locator(":scope > summary"), "work-done"],
     ["?research=1", failed.locator(":scope > summary"), "work-failed"],
     ["?alignment=1&toolCases=catalog", shell.locator(":scope > summary"), "shell"],
   ] as const) {
+    if (label === "shell") {
+      await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
+      await shell.locator("xpath=ancestor::details[1]/summary").click();
+    }
     if (label === "work-failed") await replayMixedGroup(page);
     await page.goto(chatProbe + query);
     const group = page.getByRole("button",{name:/^Tool activity:/});

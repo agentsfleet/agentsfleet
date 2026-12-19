@@ -8,27 +8,23 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  Card,
   CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  PageTitle,
 } from "@agentsfleet/design-system";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import {
-  OAuthBrandHeader,
+  OAuthApproval,
+  OAuthCard,
   OAuthNotice,
-  OAuthScopeList,
   OAuthShell,
+  type OAuthScopeItem,
 } from "../OAuthShell";
 
 interface ConsentFormProps {
   readonly actionUrl: string;
   readonly applicationName: string;
   readonly userEmail: string | undefined;
-  readonly redirectTarget: string;
-  readonly scopes: readonly { readonly scope: string; readonly description: string | null }[];
+  readonly redirectTarget: string | null;
+  readonly scopes: readonly OAuthScopeItem[];
   readonly grantedScope: string;
   readonly forwardedParams: readonly (readonly [string, string])[];
 }
@@ -87,13 +83,17 @@ function OAuthConsentContent() {
     return <ConsentErrorView message="Invalid authorization consent target URL." />;
   }
   const grantedScope = data.scopes.map((item) => item.scope).join(" ") || requestedScope || DEFAULT_SCOPE;
+  const scopes = data.scopes.length > 0 ? data.scopes : [...new Set(grantedScope.trim().split(/\s+/))]
+    .filter(Boolean).map(scope => ({scope, description: null}));
+  const callback = URL.parse(redirectUri);
+  const redirectTarget = callback && LOOPBACK_HOSTS.has(callback.hostname) ? null : data.redirectDomain ?? redirectUri;
   return (
     <ConsentFormView
       actionUrl={actionUrl}
       applicationName={data.oauthApplicationName || "agentsfleet CLI"}
       userEmail={user?.primaryEmailAddress?.emailAddress}
-      redirectTarget={data.redirectDomain ?? redirectUri}
-      scopes={data.scopes}
+      redirectTarget={redirectTarget}
+      scopes={scopes}
       grantedScope={grantedScope}
       forwardedParams={forwardedParams}
     />
@@ -108,25 +108,11 @@ function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget
           <input key={key} type="hidden" name={key} value={value} />
         ))}
         <input type="hidden" name="scope" value={grantedScope} />
-        <Card className="mx-auto max-w-auth-card">
-          <CardHeader className="gap-md">
-            <OAuthBrandHeader />
-            <PageTitle>Authorize {applicationName}</PageTitle>
-            <CardDescription>
-              {userEmail ? `Signed in as ${userEmail}. Continue only if you started this sign-in.` : "Continue only if you started this sign-in."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-md">
-            <OAuthScopeList scopes={scopes} />
-            <p className="text-body-sm text-muted-foreground">
-              Authorizing redirects back to <span className="font-mono text-foreground">{redirectTarget}</span>.
-            </p>
-          </CardContent>
-          <CardFooter className="grid grid-cols-2 gap-sm">
-            <Button type="submit" name="consented" value="false" variant="outline">Deny</Button>
-            <Button type="submit" name="consented" value="true">Allow</Button>
-          </CardFooter>
-        </Card>
+        <OAuthApproval applicationName={applicationName} userEmail={userEmail} scopes={scopes}
+          verification={{kind: "callback", address: redirectTarget}}>
+          <Button type="submit" name="consented" value="false" variant="outline">Deny</Button>
+          <Button type="submit" name="consented" value="true">Allow</Button>
+        </OAuthApproval>
       </form>
     </OAuthShell>
   );
@@ -135,18 +121,14 @@ function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget
 function ConsentErrorView({ message }: { readonly message: string }) {
   return (
     <OAuthShell>
-      <Card>
-        <CardHeader className="gap-md">
-          <OAuthBrandHeader />
-          <PageTitle>Could not load authorization</PageTitle>
-        </CardHeader>
+      <OAuthCard title="Could not load authorization">
         <CardContent>
           <Alert variant="destructive">
             <AlertTitle>Authorization unavailable</AlertTitle>
             <AlertDescription>{message}</AlertDescription>
           </Alert>
         </CardContent>
-      </Card>
+      </OAuthCard>
     </OAuthShell>
   );
 }

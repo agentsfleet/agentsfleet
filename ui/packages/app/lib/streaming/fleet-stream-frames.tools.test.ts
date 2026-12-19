@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { type LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame, parseLiveFrame } from "./fleet-stream-frames";
+import type { FleetTurn } from "./fleet-stream-row";
 import { TOOL_CALL_STATUS } from "./fleet-stream-tool-trace";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 
@@ -33,6 +34,22 @@ describe("tool frames with required identifiers and outcomes", () => {
   it("keeps a progress update on an open call referentially unchanged", () => {
     const open = applyLiveFrame(seed(), started(), START);
     expect(applyLiveFrame(open, {kind: FRAME_KIND.TOOL_CALL_PROGRESS, turn_id: "e1", name: NAME, call_id: FIRST, elapsed_ms: 400}, END)).toBe(open);
+  });
+  it("clears a reconnect hold on live progress while leaving completed calls untouched", () => {
+    const [completedFirst] = applyLiveFrame(applyLiveFrame(seed(), started(), START), completed(), END);
+    const [openSecond] = applyLiveFrame([completedFirst!], started(SECOND), END);
+    const held: FleetTurn[] = [{...openSecond!, awaitingActivity: true}];
+    const progress = (callId: string): LiveFrame => ({
+      kind: FRAME_KIND.TOOL_CALL_PROGRESS, turn_id: "e1", name: NAME, call_id: callId, elapsed_ms: 500,
+    });
+    expect(applyLiveFrame(held, progress(FIRST), END)).toBe(held);
+    const released = applyLiveFrame(held, progress(SECOND), END);
+    expect(released[0]?.tools).toBe(held[0]?.tools);
+    expect(released[0]?.awaitingActivity).toBeUndefined();
+  });
+  it("hides a compaction receipt when a new tool confirms the run resumed", () => {
+    const turns = [evt({id: "e1", awaitingActivity: true, contextProgress: {generation: 1, state: "resuming"}})];
+    expect(applyLiveFrame(turns, started(), START)[0]).toMatchObject({contextProgressHidden: true, awaitingActivity: undefined});
   });
   it("uses identifiers to separate same-name calls even with equal timings", () => {
     const done = applyLiveFrame(applyLiveFrame(seed(), started(), START), completed(), END);

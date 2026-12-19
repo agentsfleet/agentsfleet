@@ -21,7 +21,7 @@ it("keeps unchanged tool activity out of streamed text updates and refreshes cha
       view.rerender(threadElement());
     }
     console.info(`TOOL_GROUP_RECOMPUTATIONS text_updates=10 calls=${summary.mock.calls.length}`);
-    expect(screen.getByText("Answer chunk 10")).toBeTruthy();
+    expect(screen.getByText((_, element) => element?.tagName === "P" && element.textContent === "Answer chunk 10")).toBeTruthy();
     expect(summary).toHaveBeenCalledTimes(0);
     update("Read failed", [{...tool, status: TOOL_CALL_STATUS.FAILED, outputHead: "read refused"}]);
     view.rerender(threadElement());

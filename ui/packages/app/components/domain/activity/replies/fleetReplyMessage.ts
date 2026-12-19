@@ -107,6 +107,8 @@ export function toReplyMessage(base: ThreadMessageLike, turn: FleetTurn, request
       custom: {
         ...base.metadata?.custom,
         requestActor,
+        awaitingActivity: turn.awaitingActivity,
+        observedStart: turn.observedStart,
         durableTaskActivity: turn.durableTaskActivity,
         durableTaskId: turn.durableTaskId,
         durableTaskTitle: turn.durableTaskTitle,

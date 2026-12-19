@@ -128,7 +128,7 @@ test("the Linkwarden file row matches the recorded path and line delta in the pr
   const reference = await page.context().newPage();
   await Promise.all([
     page.goto(chatProbe + "?alignment=1&toolCases=linkwarden"),
-    reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href),
+    reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href),
   ]);
   const app = page.getByRole("complementary", {name: "Summary"}), design = reference.locator("aside.summary");
   const changes = (panel: Locator) => panel.getByRole("region", {name: "Changes", exact: true});

@@ -16,6 +16,7 @@ import { FleetLifecycleDialog } from "./FleetLifecycleDialog";
 
 // Reuse a recent list during rapid switches and reconcile server-side changes on later navigation.
 const FLEET_LIST_FRESH_MS = 30_000;
+const SELECTION_MOTION = "(prefers-reduced-motion: no-preference) and (forced-colors: none)";
 
 export function RecentFleetList({workspace, onNavigate}: {workspace: string; onNavigate: () => void}) {
   const collection = useRecentPage(`/live${fleetsPath(workspace)}`, FleetListSchema);
@@ -27,6 +28,13 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
   const pathname = usePathname();
   const router = useRouter();
   const [selected, setSelected] = useState<NativeFleetSummary | null>(null);
+  const [picked, setPicked] = useState<{id: string; revision: number} | null>(null);
+  useEffect(() => {
+    const preference = window.matchMedia(SELECTION_MOTION);
+    const clear = () => setPicked(null);
+    preference.addEventListener("change", clear);
+    return () => preference.removeEventListener("change", clear);
+  }, []);
   const previousPath = useRef(pathname);
   useEffect(() => {
     const previous = previousPath.current;
@@ -52,12 +60,17 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
   const extra = pick && !current && page.more ? [pick.fleet] : [];
   const archived = (current ?? extra[0])?.status === AGENTSFLEET_STATUS.ARCHIVED;
   return <>
-    <FleetSection key={`${pathname}:${archived}:${pick?.revision}`} archived={archived} reveal={Boolean(pick)}>
+    <FleetSection key={`${pathname}:${archived}`} archived={archived} reveal={pick?.revision}>
       {showArchived => {
         const rows = [...extra, ...page.items].filter(fleet => (fleet.status === AGENTSFLEET_STATUS.ARCHIVED) === showArchived);
         return <>
           {rows.map(fleet => <FleetRow key={fleet.id} fleet={fleet} workspace={workspace} pathname={pathname} onNavigate={onNavigate}
-            deleting={selected !== null} onDelete={() => setSelected(fleet)} />)}
+            pulse={pick?.fleet.id === fleet.id && picked?.id === fleet.id && picked.revision === pick.revision ? picked.revision : undefined}
+            onPick={() => {
+              if (window.matchMedia(SELECTION_MOTION).matches)
+                setPicked({id: fleet.id, revision: (selection?.revision ?? 0) + 1});
+            }}
+            onPulseEnd={() => setPicked(null)} deleting={selected !== null} onDelete={() => setSelected(fleet)} />)}
           {page.loading && !rows.length ? <Spinner size="sm" label="Loading fleets…" className="px-lg py-md text-eyebrow leading-eyebrow" /> : null}
           {!page.loading && !page.error && !page.more && !rows.length ? <p className="px-lg py-md text-eyebrow leading-eyebrow text-muted-foreground">
             {showArchived ? "No archived fleets." : page.items.length ? "No active fleets." : "Your fleets will appear here."}
@@ -70,13 +83,21 @@ function FleetItems({collection, workspace, onNavigate}: {collection: RecentColl
   </>;
 }
 
-function FleetSection({archived, reveal, children}: {archived: boolean; reveal: boolean; children: (archived: boolean) => ReactNode}) {
+function FleetSection({archived, reveal, children}: {archived: boolean; reveal?: number; children: (archived: boolean) => ReactNode}) {
   const [history, setHistory] = useState(archived);
   const details = useRef<HTMLDetailsElement>(null);
+  const revealed = useRef<number | undefined>(undefined);
   const listId = useId();
   useEffect(() => {
-    if (reveal) details.current?.querySelector('[aria-current="page"]')?.scrollIntoView({block: "nearest"});
-  }, [reveal]);
+    if (!reveal || reveal === revealed.current || !details.current) return;
+    details.current.open = true;
+    if (history !== archived) {
+      setHistory(archived);
+      return;
+    }
+    revealed.current = reveal;
+    details.current.querySelector('[aria-current="page"]')?.scrollIntoView({block: "nearest"});
+  }, [archived, history, reveal]);
   return <div className="relative">
     <Button variant="ghost" size="sm" aria-label={history ? "Show active fleets" : "Show archived fleets"}
       aria-controls={listId} className="absolute top-0 right-0 focus-visible:ring-inset min-h-9 px-md text-eyebrow font-semibold text-muted-foreground pointer-coarse:min-h-11"
@@ -94,14 +115,20 @@ function FleetSection({archived, reveal, children}: {archived: boolean; reveal: 
   </div>;
 }
 
-function FleetRow({fleet, workspace, pathname, onNavigate, deleting, onDelete}: {
-  fleet: NativeFleetSummary; workspace: string; pathname: string; onNavigate: () => void; deleting: boolean; onDelete: () => void;
+function FleetRow({fleet, workspace, pathname, onNavigate, deleting, onDelete, pulse, onPick, onPulseEnd}: {
+  fleet: NativeFleetSummary; workspace: string; pathname: string; onNavigate: () => void; deleting: boolean; onDelete: () => void; pulse?: number; onPick: () => void; onPulseEnd: () => void;
 }) {
   const pick = useContext(PickFleet);
+  const href = `/w/${workspace}/fleets/${fleet.id}`;
   return <div className="group flex min-w-0 items-center rounded-sm has-[[aria-current=page]]:bg-[var(--glow)]">
-    <NavItem asChild appearance="list" active={pathname === `/w/${workspace}/fleets/${fleet.id}`} className="min-w-0 flex-1 px-lg md:min-h-10 md:gap-2.5 md:py-1 md:font-[650] md:data-[active=true]:font-[650] before:hidden" onClick={() => {pick?.(fleet); onNavigate();}}>
-      <Link href={`/w/${workspace}/fleets/${fleet.id}`} prefetch={false} onKeyDown={panOverflowLabel} title={`${fleet.name} · ${fleet.status}`}>
-        <span aria-hidden="true" className="fleet-light" data-state={fleet.status} />
+    <NavItem asChild appearance="list" active={pathname === href} className="min-w-0 flex-1 px-lg md:min-h-10 md:gap-2.5 md:py-1 md:font-[650] md:data-[active=true]:font-[650] before:hidden" onClick={event => {
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      if (pathname === href && !window.location.hash) event.preventDefault();
+      onPick(); pick?.(fleet); onNavigate();
+    }}>
+      <Link href={href} prefetch={false} onKeyDown={panOverflowLabel} title={`${fleet.name} · ${fleet.status}`}>
+        <span key={pulse ?? "idle"} aria-hidden="true" className="fleet-light" data-state={fleet.status} data-picked={pulse || undefined}
+          onAnimationEnd={event => {if (event.animationName === "fleet-selection-ring") onPulseEnd();}} />
         <span className="flex min-w-0 flex-1 flex-col">
           <OverflowLabel className="text-foreground group-has-[[aria-current=page]]:text-pulse">{fleet.name}</OverflowLabel>
           {fleet.status === AGENTSFLEET_STATUS.ARCHIVED ? <ArchivedDate fleet={fleet} /> : null}

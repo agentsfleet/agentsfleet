@@ -8,22 +8,19 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  Card,
   CardContent,
-  CardDescription,
   CardFooter,
-  CardHeader,
   Input,
   Label,
-  PageTitle,
   Spinner,
 } from "@agentsfleet/design-system";
 import { RouteLoading } from "@/components/layout/RouteLoading";
 import {
-  OAuthBrandHeader,
+  OAuthApproval,
+  OAuthCard,
   OAuthNotice,
-  OAuthScopeList,
   OAuthShell,
+  OAuthTerminalResult,
 } from "../OAuthShell";
 
 interface DeviceFormProps {
@@ -32,16 +29,6 @@ interface DeviceFormProps {
   readonly onSubmit: () => void;
   readonly isLoading: boolean;
   readonly errorText: string | null;
-}
-
-interface DeviceApprovalProps {
-  readonly appName: string;
-  readonly userEmail: string | undefined;
-  readonly code: string;
-  readonly scopes: readonly { readonly scope: string; readonly description: string | null }[];
-  readonly errorText: string | null;
-  readonly isSubmitting: boolean;
-  readonly onDecision: (action: "approve" | "deny") => void;
 }
 
 export default function OAuthDevicePage() {
@@ -72,15 +59,16 @@ function OAuthDeviceContent() {
     return <DeviceCodeForm code={code} onCodeChange={setCode} onSubmit={() => void runLookup(code)} isLoading={verification.isLoading} errorText={displayedError} />;
   }
   return (
-    <DeviceApprovalCard
-      appName={verification.data.oauthApplicationName || "agentsfleet CLI"}
-      userEmail={user?.primaryEmailAddress?.emailAddress}
-      code={code.trim()}
-      scopes={verification.data.scopes}
-      errorText={displayedError}
-      isSubmitting={verification.isSubmitting}
-      onDecision={(action) => void handleDecision(action)}
-    />
+    <OAuthShell>
+      <OAuthApproval applicationName={verification.data.oauthApplicationName || "agentsfleet CLI"}
+        userEmail={user?.primaryEmailAddress?.emailAddress} verification={{kind: "device", code: code.trim()}}
+        scopes={verification.data.scopes} errorText={displayedError}>
+        <Button type="button" variant="outline" disabled={verification.isSubmitting} onClick={() => void handleDecision("deny")}>Deny</Button>
+        <Button type="button" disabled={verification.isSubmitting} onClick={() => void handleDecision("approve")}>
+          {verification.isSubmitting ? <Spinner size="sm" label="Authorizing…" /> : "Allow"}
+        </Button>
+      </OAuthApproval>
+    </OAuthShell>
   );
 }
 
@@ -128,47 +116,11 @@ function useDeviceFlowState(initialCode: string, isLoaded: boolean, isSignedIn: 
   return { verification, code, setCode, localError, runLookup, handleDecision, handleReset };
 }
 
-function DeviceApprovalCard({ appName, userEmail, code, scopes, errorText, isSubmitting, onDecision }: DeviceApprovalProps) {
-  return (
-    <OAuthShell>
-      <Card className="mx-auto max-w-auth-card">
-        <CardHeader className="gap-md">
-          <OAuthBrandHeader />
-          <PageTitle>Authorize {appName}</PageTitle>
-          <CardDescription>
-            {userEmail ? `Signed in as ${userEmail}. Confirm code ${code} matches your terminal.` : `Confirm code ${code} matches your terminal.`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-md">
-          <OAuthScopeList scopes={scopes} />
-          {errorText ? (
-            <Alert variant="destructive">
-              <AlertTitle>Verification failed</AlertTitle>
-              <AlertDescription>{errorText}</AlertDescription>
-            </Alert>
-          ) : null}
-        </CardContent>
-        <CardFooter className="grid grid-cols-2 gap-sm">
-          <Button type="button" variant="outline" disabled={isSubmitting} onClick={() => onDecision("deny")}>Deny</Button>
-          <Button type="button" disabled={isSubmitting} onClick={() => onDecision("approve")}>
-            {isSubmitting ? <Spinner size="sm" label="Authorizing…" /> : "Allow"}
-          </Button>
-        </CardFooter>
-      </Card>
-    </OAuthShell>
-  );
-}
-
 function DeviceCodeForm({ code, onCodeChange, onSubmit, isLoading, errorText }: DeviceFormProps) {
   const codeId = useId();
   return (
     <OAuthShell>
-      <Card className="mx-auto max-w-auth-card">
-        <CardHeader className="gap-md">
-          <OAuthBrandHeader />
-          <PageTitle>Sign in to the agentsfleet CLI</PageTitle>
-          <CardDescription>Enter the code displayed in your terminal to continue.</CardDescription>
-        </CardHeader>
+      <OAuthCard title="Sign in to the agentsfleet CLI" description="Enter the code displayed in your terminal to continue.">
         <form onSubmit={(event) => { event.preventDefault(); onSubmit(); }}>
           <CardContent className="space-y-md">
             <div className="space-y-xs">
@@ -198,30 +150,20 @@ function DeviceCodeForm({ code, onCodeChange, onSubmit, isLoading, errorText }: 
             </Button>
           </CardFooter>
         </form>
-      </Card>
+      </OAuthCard>
     </OAuthShell>
   );
 }
 
 function DeviceResultView({ status, onReset }: { readonly status: "approved" | "denied" | "consumed"; readonly onReset: () => void }) {
-  if (status === "approved") {
-    return <OAuthNotice title="Authorization granted" message="Return to your terminal to finish signing in. You can close this tab." />;
-  }
-  if (status === "denied") {
-    return <OAuthNotice title="Authorization denied" message="No CLI credential was issued. You can close this tab." />;
-  }
+  if (status !== "consumed") return <OAuthTerminalResult status={status} />;
   return (
     <OAuthShell>
-      <Card>
-        <CardHeader className="gap-md">
-          <OAuthBrandHeader />
-          <PageTitle>Code already used</PageTitle>
-          <CardDescription>This device sign-in code has already been used. Start a new login from your terminal.</CardDescription>
-        </CardHeader>
+      <OAuthCard title="Code already used" description="Start a new sign-in from your terminal." focusTitle>
         <CardFooter>
           <Button variant="outline" onClick={onReset}>Enter another code</Button>
         </CardFooter>
-      </Card>
+      </OAuthCard>
     </OAuthShell>
   );
 }

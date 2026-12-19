@@ -8,6 +8,7 @@ import {
   AccordionTrigger,
   Badge,
   cn,
+  type GuffyMotion,
 } from "@agentsfleet/design-system";
 
 import { RelativeNowProvider, Timestamp } from "../../shared/identity/FleetTimestamp";
@@ -61,6 +62,7 @@ export type FleetMessageRowProps = {
   showSender?: boolean;
   /** When the turn was sent, on the row that opens it: one time per turn. */
   createdAt?: Date;
+  motion?: GuffyMotion;
   annotation?: ReactNode;
 };
 
@@ -72,11 +74,12 @@ export function FleetMessageRow({
   dimmed,
   failed,
   showSender,
+  motion,
   annotation,
   createdAt,
 }: FleetMessageRowProps) {
   return <ChatMessageRow sender={sender} operator={tone === ROW_TONE.OPERATOR} messageRole={messageRole}
-    dimmed={dimmed} failed={failed} showSender={showSender} annotation={annotation} timestamp={createdAt ? <Timestamp createdAt={createdAt} compact /> : undefined}>
+    motion={motion} dimmed={dimmed} failed={failed} showSender={showSender} annotation={annotation} timestamp={createdAt ? <Timestamp createdAt={createdAt} compact /> : undefined}>
     {children}
   </ChatMessageRow>;
 }

@@ -2,6 +2,7 @@ import type { LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import type { FleetTurn, FleetToolCall } from "./fleet-stream-row";
 import { readToolArgs, readToolOutcome, type ToolArgs, type ToolOutcome } from "./fleet-stream-tool-trace";
+import { startWaiting } from "./fleet-stream-admitted";
 
 // The three tool frames folded onto their turn, split out of
 // `fleet-stream-frames` because a tool frame needs more than the others do: it
@@ -83,10 +84,14 @@ function applyToolStep(
 
   const tools = turn.tools ?? [];
   const merged = byCallId(tools, step, nowMs);
-  if (merged === tools) return prev;
+  const confirmsProgress = turn.awaitingActivity && !step.done &&
+    tools.some(call => call.callId === step.callId && !call.done);
+  if (merged === tools && !confirmsProgress) return prev;
 
   const updated = [...prev];
-  updated[index] = { ...turn, tools: merged };
+  updated[index] = { ...startWaiting(turn), tools: merged, awaitingActivity: undefined,
+    ...(step.opens && turn.contextProgress && {contextProgressHidden: true}),
+  };
   return updated;
 }
 

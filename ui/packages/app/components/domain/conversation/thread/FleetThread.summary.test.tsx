@@ -56,6 +56,40 @@ it.each([["server", "server"], [null, "recovered"]])("loads history using the pa
   expect(request).toHaveBeenCalledWith(`/live/v1/workspaces/ws_flush/fleets/fleet_flush/messages?starting_after=${expected}`, expect.anything());
 });
 
+it("keeps the last confirmed plan during an outage and points to the reconnect action", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  const turn = evt({role: "user", actor: `steer:${shell.user}`, awaitingActivity: true, tools: [
+    {name: "update_plan", args: {plan: [{step: "Verify the restored workspace", status: "in_progress"}]},
+      startedAtMs: 1, ms: 1, status: "succeeded", done: true},
+  ]});
+  const turns = [turn];
+  shell.stream.mockReturnValue({...stream, connectionStatus: CONNECTION_STATUS.OFFLINE, turns, workTurns: turns});
+  const view = render(thread());
+  const step = within(await screen.findByRole("region", {name: "Progress"}));
+  expect(step.getByText("Last confirmed progress")).toBeTruthy();
+  expect(step.getByText("Verify the restored workspace")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "Review connection"}));
+  expect(document.activeElement).toBe(screen.getByRole("button", {name: "Reconnect"}));
+
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
+  view.rerender(thread());
+  expect(step.getByText("Last confirmed progress")).toBeTruthy();
+  expect(screen.queryByRole("button", {name: "Review connection"})).toBeNull();
+});
+
+it.each([false, true])("shows a stopped run in Progress with plan=%s", async planned => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  const turn = evt({role: "user", actor: `steer:${shell.user}`, status: "cancelled",
+    tools: planned ? [{name: "update_plan", args: {plan: [{step: "Verify the workspace", status: "in_progress"}]},
+      startedAtMs: 1, ms: 1, status: "succeeded", done: true}] : undefined});
+  const turns = [turn];
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
+  render(thread());
+  const progress = within(await screen.findByRole("region", {name: "Progress"}));
+  expect(progress.getByText("Run stopped")).toBeTruthy();
+  expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
+});
+
 function thread(historyCursor?: string | null) {
   return <FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel="Reviewer"
     initial={[]} historyCursor={historyCursor} viewer={shell.user} senderNames={[]} sources={SOURCES} />;

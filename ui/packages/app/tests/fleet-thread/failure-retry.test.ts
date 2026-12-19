@@ -78,6 +78,46 @@ it("does not replay another user's request", () => {
 });
 
 it.each([
+  {actor: ACTOR, tool: {name: "run_command", status: "failed" as const, args: {cmd: "bun test"}},
+    operation: "Failed: running command · bun test", canRetry: true},
+  {actor: "steer:another-user", tool: {name: "apply_patch", status: "interrupted" as const},
+    operation: "Interrupted: editing files", canRetry: false},
+])("explains the last adverse operation and available action for $tool.name", ({actor, tool, operation, canRetry}) => {
+  const id = "testing-nightly";
+  mockStream([ev({id, actor, role: "user", status: "fleet_error", text: REQUEST, outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: REQUEST})},
+    tools: [{...tool, done: true, startedAtMs: 1, ms: 500}],
+  })]);
+  renderThread();
+  const context = document.getElementById(`fleet-failure-${id}`);
+  expect(context?.classList.contains("fleet-failure-context")).toBe(true);
+  const failure = within(context!);
+  expect(failure.getByRole("heading", {name: "Your fleet couldn’t complete this request."})).toBeTruthy();
+  expect(failure.getByText(operation)).toBeTruthy();
+  expect(Boolean(failure.queryByRole("button", {name: "Retry request"}))).toBe(canRetry);
+  expect(Boolean(failure.queryByText("Resend the original request to try again."))).toBe(canRetry);
+  fireEvent.click(failure.getByRole("button", {name: "Technical details"}));
+  expect(failure.getByText("No further details were reported.")).toBeTruthy();
+});
+
+it("leads with the runner's cause and keeps the technical classification in the disclosure", () => {
+  const cause = "The test runner stopped responding";
+  mockStream([ev({actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: REQUEST, uploads: ["test-log"]})},
+    failureLabel: "transport_loss", failureDetail: cause,
+    tools: [{name: "run_command", args: {cmd: "bun test"}, status: "failed", done: true, startedAtMs: 1, ms: 500}],
+  })]);
+  renderThread();
+  const failure = within(screen.getByRole("alert", {name: cause}));
+  expect(failure.getByRole("heading", {name: cause})).toBeTruthy();
+  expect(failure.getByText(/attach the original files again/)).toBeTruthy();
+  expect(failure.queryByRole("button", {name: "Retry request"})).toBeNull();
+  fireEvent.click(failure.getByRole("button", {name: "Technical details"}));
+  expect(failure.getByText("Reason: transport_loss")).toBeTruthy();
+  expect(failure.getAllByText(cause)).toHaveLength(1);
+});
+
+it.each([
   {message: REQUEST, uploads: [{id: "one", name: "invoice.pdf", media_type: "application/pdf", size_bytes: 20}], ids: []},
   {message: REQUEST, uploads: [], ids: ["one"]},
   {message: "", uploads: [], ids: ["one"]},

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "bun:test";
 
 import { composeEnv, runFleetctl, spawnFleetctl } from "./fixtures/cli.js";
 import { makeStubbedStateDir } from "./fixtures/state-dir.ts";
-import { catalogToolCases, linkwardenToolCases, savedToolTrace } from "../../../tests/fixtures/fleet-tool-cases.ts";
+import { additionalToolCases, catalogToolCases, configuredToolCases, linkwardenToolCases, savedToolTrace } from "../../../tests/fixtures/fleet-tool-cases.ts";
 
 const WORKSPACE_ID = "01910000-0000-7000-8000-000000a6e711";
 const FLEET_ID = "01910000-0000-7000-8000-000000a67e57";
@@ -256,7 +256,7 @@ describe("steer transport reaches a truthful terminal result", () => {
   });
 
   it("prints the same saved tool catalog and Linkwarden restore evidence as Fleet chat", async () => {
-    const trace = savedToolTrace([...catalogToolCases, ...linkwardenToolCases]);
+    const trace = savedToolTrace([...catalogToolCases, ...additionalToolCases, ...configuredToolCases, ...linkwardenToolCases]);
     const {result, counts} = await runSteer(SERVER_MODE.sseTerminal, false, trace);
     expect(result.code).toBe(0);
     expect(counts.readbacks).toBe(1);

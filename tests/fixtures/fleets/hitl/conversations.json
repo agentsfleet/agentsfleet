@@ -1,0 +1,176 @@
+[
+  {
+    "route": "linkwarden-restore",
+    "name": "Restore and verify",
+    "expected": "Restore drill",
+    "exercise": "Use a disposable checkpointed PR task. Compare the restored file digest list, resume the same task and inspect the recorded check and Summary."
+  },
+  {
+    "route": "linkwarden-question",
+    "name": "Restore decision",
+    "expected": "Should saved titles keep their punctuation",
+    "exercise": "Ask the title task to stop for a punctuation decision. Answer through its composer and verify the same task resumes."
+  },
+  {
+    "route": "guffbolt-review",
+    "name": "Pull request review",
+    "expected": "Original task stopped at the goal check",
+    "exercise": "Open a recorded PR run with a subagent report. Expand the assignment and compare its hand-back with the actual child result."
+  },
+  {
+    "route": "linkwarden-tools",
+    "name": "Tool examples",
+    "expected": "Search tools",
+    "exercise": "Review each configured tool case in the shared receipt inventory. Expand the action and compare its inputs and outcome with the saved turn."
+  },
+  {
+    "route": "linkwarden-retry",
+    "name": "Model retry",
+    "expected": "The model timed out.",
+    "exercise": "Use an observed provider timeout in the test workspace. Keep an unsent draft, retry the original request and inspect the new attempt."
+  },
+  {
+    "route": "mcp-scout",
+    "name": "MCP tools",
+    "expected": "Linear has two open issues",
+    "exercise": "With an authorized Linear test connection, find open Linkwarden issues. Compare discovery and the returned issues with the provider."
+  },
+  {
+    "route": "posthog-sources",
+    "name": "PostHog research",
+    "expected": "How do I connect PostHog?",
+    "exercise": "Ask for current PostHog connection documentation. Open the cited sources and confirm they support the reply."
+  },
+  {
+    "route": "recorded-changes",
+    "name": "Linkwarden change review",
+    "expected": "Check the title regression on Linkwarden PR #49",
+    "exercise": "Inspect a test PR with a recorded changed file. Compare the path and line delta with the actual diff."
+  },
+  {
+    "route": "many-changed-files",
+    "name": "Checkpoint change review",
+    "expected": "Review the files changed in the checkpoint update",
+    "exercise": "Use a checkout with a known multi-file change set. Expand the list and compare every path and count with that checkout."
+  },
+  {
+    "route": "chat-queued",
+    "name": "Waiting for the title check to start",
+    "expected": "Waiting to start",
+    "exercise": "Send the title-regression request on a fleet with work awaiting admission. Observe the accepted turn before receipt. Record a missed transient if the runner starts too fast to see it."
+  },
+  {
+    "route": "chat-running",
+    "name": "Runner picked up the title check",
+    "expected": "Run started",
+    "exercise": "Observe the title-check turn after runner receipt and before the first tool or text. Check the start cue and Summary against the event timestamps."
+  },
+  {
+    "route": "chat-context",
+    "name": "Compacting the conversation",
+    "expected": "Compacting conversation context",
+    "exercise": "Use a long test thread that actually emits a compaction event. Confirm the compaction cue appears only during that event."
+  },
+  {
+    "route": "chat-active",
+    "name": "Title regression in progress",
+    "expected": "Re-running the title regression",
+    "exercise": "Ask the fleet to run the title regression. While the command is running, compare the visible activity and target with the actual command receipt."
+  },
+  {
+    "route": "chat-writing",
+    "name": "Streaming the title check result",
+    "expected": "The title regression passed",
+    "exercise": "Ask for a written summary of the title check. Observe the first visible text, continued arrival and composer responsiveness."
+  },
+  {
+    "route": "chat-question",
+    "name": "Choose how to save punctuation",
+    "expected": "Reply in chat.",
+    "exercise": "Ask the fleet to clarify whether saved titles should preserve punctuation. Answer in chat and verify the reply reaches the waiting turn."
+  },
+  {
+    "route": "chat-failure",
+    "name": "Runner stopped during validation",
+    "expected": "The test runner stopped responding",
+    "exercise": "Use a disposable failing title check. Read the cause, use the offered recovery action and verify the original failed attempt remains in history."
+  },
+  {
+    "route": "chat-reconnect",
+    "name": "Live updates disconnected",
+    "expected": "The last update was for the title regression",
+    "exercise": "With an agreed test turn in progress, briefly take the browser offline. Inspect the last confirmed activity and reconnect affordance."
+  },
+  {
+    "route": "chat-resumed",
+    "name": "Live updates reconnected",
+    "expected": "Waiting for the next update",
+    "exercise": "Reconnect the browser during a test turn. Confirm restored connectivity and wait for fresh work evidence before attributing progress."
+  },
+  {
+    "route": "chat-stopped",
+    "name": "Stopped with a partial result",
+    "expected": "Run stopped.",
+    "exercise": "Stop a test run after some reply text arrives. Confirm the partial reply, stopped state and available composer."
+  },
+  {
+    "route": "chat-settled",
+    "name": "Title fix verified",
+    "expected": "The result is ready for review.",
+    "exercise": "Let the title check finish. Inspect the final answer and resting Guffy, then navigate away and back."
+  },
+  {
+    "route": "chat-history",
+    "name": "Browse a long recovery history",
+    "expected": "Comparison 400 confirmed",
+    "exercise": "Open a long test conversation with a countable history. Scroll to an earlier turn while new text arrives and record visible stalls or lost position."
+  },
+  {
+    "route": "conversation",
+    "name": "Release watch",
+    "expected": "both security scans passed",
+    "exercise": "Request the runner image update in a sandbox repository. Review both platform checks and approve only the agreed repository scope."
+  },
+  {
+    "route": "activity",
+    "name": "Launch review",
+    "expected": "Review the launch page",
+    "exercise": "Attach a launch brief and request a mobile review. Inspect the returned changes, reviewer hand-back and preview process."
+  },
+  {
+    "route": "failure",
+    "name": "Deploy monitor",
+    "expected": "The deployment connection expired",
+    "exercise": "Use an interrupted deployment check in dev. Reconnect the approved test integration and verify the health-check result."
+  },
+  {
+    "route": "scheduled",
+    "name": "Merge watch",
+    "expected": "Watch pull request #58",
+    "exercise": "Schedule a check on a test PR and wait for an actual fire. Compare scheduled time, turn and delivered result."
+  },
+  {
+    "route": "curious-otter",
+    "name": "Read and cite official documentation",
+    "expected": "IANA reserves example.com",
+    "exercise": "Ask why example domains can be used in documentation. Open the IANA citation and verify the reply against the page."
+  },
+  {
+    "route": "nosy-magpie",
+    "name": "Follow a link and capture the page",
+    "expected": "The symbol beside the IANA logo",
+    "exercise": "Ask the fleet to follow the IANA reserved domains link and capture the destination. Inspect its page title and screenshot."
+  },
+  {
+    "route": "chief",
+    "name": "Send a handoff",
+    "expected": "Bob confirmed receipt",
+    "exercise": "Ask Bob to confirm the morning handoff. Correlate the outgoing message, Bob’s reply and the Chief of Staff transcript."
+  },
+  {
+    "route": "bob",
+    "name": "Confirm a handoff",
+    "expected": "I sent the receipt to @chief-of-staff",
+    "exercise": "Receive the Chief of Staff handoff as Bob. Send a confirmation and inspect the receipt on both fleets."
+  }
+]

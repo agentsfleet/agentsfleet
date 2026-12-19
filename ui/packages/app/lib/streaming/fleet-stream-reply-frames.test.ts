@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
+import type { LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { applyLiveFrame } from "./fleet-stream-frames";
+import { applyLiveFrame, mergeBackfill } from "./fleet-stream-frames";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { applyFinalReplyText, applyReplyDelta, applyReplyGone, applyReplyRecovery } from "./fleet-stream-reply-frames";
 import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
 import type { FleetTurn } from "./fleet-stream-row";
 import type { ReplyDelta } from "./reply-stream-decoder";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
+import { row } from "@/tests/helpers/fleet-stream-registry-fixtures";
+import { applyDetail } from "./fleet-stream-detail-recovery";
+import { markUnconfirmedActivity } from "./fleet-stream-context";
 
 // The reasoning span: when a reply started thinking, and when the answer,
 // the completion or a recovery ended it. The row carries it, so a chat that
@@ -31,6 +35,37 @@ function only(turns: FleetTurn[]): FleetTurn {
   if (turn === undefined) throw new Error("expected one event");
   return turn;
 }
+
+it("promotes a queued turn if its received frame fell in a gap", () => {
+  const waiting = markUnconfirmedActivity([evt({id: TURN, status: AGENTSFLEET_TURN_STATUS.QUEUED, observedStart: "queued"})]);
+  const active = applyLiveFrame(waiting, {kind: FRAME_KIND.TOOL_CALL_STARTED, turn_id: TURN, name: "run_command", call_id: "check", args_redacted: {}});
+  expect(only(active)).toMatchObject({status: "received", observedStart: "received", awaitingActivity: undefined});
+  const received = mergeBackfill(waiting, [row({turn_id: TURN, status: "received"})]);
+  expect(only(received)).toMatchObject({status: "received", observedStart: "received", awaitingActivity: undefined});
+  expect(only(applyReplyDelta(received, TURN, answer("First words")))).toMatchObject({observedStart: "received", reply: "First words"});
+});
+
+it.each<LiveFrame>([
+  {kind: FRAME_KIND.PROCESS_STARTED, turn_id: TURN, parent_lane_id: "root", process_id: "tests", status: "running"},
+  {kind: FRAME_KIND.SUBAGENT_SPAWNED, turn_id: TURN, parent_lane_id: "root", child_lane_id: "reviewer", role: "review",
+    workspace_mode: "shared", status: "running"},
+  {kind: FRAME_KIND.DURABLE_TASK_DECISION_STARTED, turn_id: TURN, progress: {
+    activity_id: "019f0000-0000-7000-8000-000000000001", durable_task_id: null, source_turn_id: null,
+    operation: "goal", phase: "starting", provider: null, model: null, completed: 0, total: null,
+  }},
+])("confirms the run when $kind arrives before the recovered start", frame => {
+  const waiting = markUnconfirmedActivity([evt({id: TURN, status: "queued", observedStart: "queued"})]);
+  const active = applyLiveFrame(waiting, frame);
+  expect(only(active)).toMatchObject({status: "received", observedStart: "received", awaitingActivity: undefined});
+  expect(applyLiveFrame(active, frame)).toBe(active);
+});
+
+it("preserves the partial answer after Stop and the recovered cancelled detail", () => {
+  const visible = markUnconfirmedActivity([evt({id: TURN, reply: "Partial response", status: AGENTSFLEET_TURN_STATUS.RECEIVED})]);
+  const detail = row({turn_id: TURN, status: "cancelled", response_text: null});
+  const saved = applyDetail(mergeBackfill(visible, [detail]), detail);
+  expect(only(saved)).toMatchObject({status: "cancelled", reply: "Partial response", replyRecovering: false});
+});
 
 describe("applyReplyDelta — reasoning span", () => {
   it("test_reasoning_span_stamped_once", () => {

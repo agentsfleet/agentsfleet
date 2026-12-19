@@ -12,8 +12,7 @@ const SUBAGENT_TONE = {
 };
 
 export function FleetRunProgress({progress, indices, running, turnId}: {turnId?: string; progress: ReturnType<typeof readRunProgress>; indices?: readonly number[]; running: boolean}) {
-  const {plan, agents} = progress;
-  const completed = plan?.steps.filter(step => step.status === "completed").length ?? 0;
+  const {plan, agents, completedSteps: completed, currentStep} = progress;
   return <>
     {plan && (!indices || indices.includes(progress.planIndex)) ? <section aria-label="Plan" className={AREA}>
       <details data-run-plan className="group"><summary className={`${PROGRESS_DISCLOSURE} px-3.5 font-semibold summary:min-h-9`}>
@@ -21,7 +20,7 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
         <span aria-hidden="true" className="ms-md h-sm min-w-0 flex-1 overflow-hidden rounded-full bg-border">
           <span className="block h-full bg-[var(--aurora)]" style={{width: `${100 * completed / plan.steps.length}%`}} />
         </span>
-        <span aria-live="polite" data-chat-loading={running && plan.steps.some(step => step.status === "in_progress")} className="text-eyebrow tabular-nums text-[var(--aurora)]">
+        <span aria-live="polite" data-chat-loading={running && currentStep !== undefined} className="text-eyebrow tabular-nums text-[var(--aurora)]">
           {completed}/{plan.steps.length} complete
         </span>
         <CaretDownIcon size={16} aria-hidden="true" className="group-open:rotate-180" />

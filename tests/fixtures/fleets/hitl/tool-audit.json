@@ -1,0 +1,12 @@
+{
+  "route": "tool-audit",
+  "name": "Run a release tool audit",
+  "goal": "Recover the saved Linkwarden checkout in the test workspace. Verify the title fix, document its sources and permissions, and leave the release team a follow-up with evidence.",
+  "stages": [
+    {"name": "Restore the workspace and verify the fix", "fleets": ["linkwarden-restore", "conversation"], "request": "Compare the recovered files with the saved checkout. Reproduce the title failure, verify the fix, and record the outcome of each command and change."},
+    {"name": "Verify sources and scoped access", "fleets": ["curious-otter", "mcp-scout"], "request": "Check the public documentation and linked work items. Review the access request and the connector resources used to verify the fix."},
+    {"name": "Collect reviews and hand off", "fleets": ["chief"], "request": "Ask the reviewers to compare the title result. Follow their reports and any interrupted work, then hand back the verified status."},
+    {"name": "Schedule release follow-up", "fleets": ["scheduled"], "request": "Set up a follow-up on the pull request and review its schedule and event receipts. Remove test subscriptions when the check is complete."},
+    {"name": "Review what the workspace remembers", "fleets": ["preference-1"], "request": "Save the staging region for future checks, recall the recorded preference, then remove the obsolete one."}
+  ]
+}

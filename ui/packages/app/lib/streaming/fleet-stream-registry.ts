@@ -5,6 +5,7 @@ import type { FleetFacts } from "@/lib/turns/run-summary";
 import { landFrames, onFrame, recoverGap, type LiveEntry } from "./fleet-stream-dispatch";
 import { mergeFacts } from "./fleet-stream-facts";
 import { foldRow, optimisticRow, reconcileRows } from "./fleet-stream-optimistic";
+import { markUnconfirmedActivity } from "./fleet-stream-context";
 import { patchSnapshot, setTurns } from "./fleet-stream-snapshot";
 import { ChatConnection } from "./chat-connection";
 import { cancelBackfill } from "./fleet-stream-backfill";
@@ -75,7 +76,11 @@ private connect(entry: LiveEntry, fleetId: string): void {
     directPath: directStreamFleetTurnsPath(entry.workspaceId, fleetId),
     events: [...ROUTED_FRAME_KINDS, FRAME_KIND.ACCESS_REVOKED],
     onOpen: (recovered) => { if (recovered) recoverGap(entry, fleetId); },
-    onInterrupted: () => {cancelPendingReconnect(entry.backfillRetry); markReplyGap(entry);},
+    onInterrupted: () => {
+      cancelPendingReconnect(entry.backfillRetry);
+      markReplyGap(entry);
+      setTurns(entry, markUnconfirmedActivity);
+    },
     onHeartbeat: () => readStalledReplies(entry, fleetId, entry.apply, entry.isCurrent, connection.silenceTimeoutMs()),
     onStatus: (connectionStatus) => {
       if (entry.snapshot.connectionStatus !== connectionStatus) patchSnapshot(entry, {connectionStatus});
