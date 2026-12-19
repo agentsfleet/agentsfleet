@@ -1839,11 +1839,11 @@ i svg[fill="none"] { fill: none; }
   background: linear-gradient(115deg,var(--sky-tint),transparent), var(--cloud); padding-inline: 14px;
   border: 1px solid var(--mist); border-radius: 16px; margin-block-start: 14px;
 }
-#restore-task-details > summary { min-height: 50px; font-size: 14px; border-radius: 8px; }
+#restore-task-details > summary { min-height: 48px; font-size: 14px; border-radius: 8px; }
 
 #restore-task-details #task-title { white-space: normal; line-height: 1.45; overflow-wrap: anywhere; font-weight: 700; }
 #restore-task-details .summary-task-details { padding: 0; }
-#restore-task-details #task-status { padding: 3px 8px; background: var(--lake); border-radius: 8px; }
+#restore-task-details #task-status { padding: var(--s1) var(--s2); background: var(--lake); border-radius: 8px; }
 #restore-task-details .task-disclosure > summary { min-height: 40px; padding-inline: 0; }
 #restore-journey .restore-task-actions { top: 7px; }
 #restore-journey .restore-task-action { opacity: 1; }
@@ -1851,7 +1851,7 @@ i svg[fill="none"] { fill: none; }
 #restore-journey .journey-plan > summary { padding-inline: 14px; color: var(--secondary); font-weight: 600; font-size: 13px; }
 #restore-journey .journey-plan > summary > small { color: var(--aurora); font-size: 12px; }
 #restore-journey .journey-plan > summary > span { display: flex; gap: 16px; align-items: center; }
-.journey-plan > summary > span::after { content: ''; flex: 1; height: 3px; border-radius: 4px; background: linear-gradient(to right,var(--aurora) 66.67%,var(--mist) 66.67%); }
+.journey-plan > summary > span::after { content: ''; flex: 1; height: var(--s1); border-radius: 4px; background: linear-gradient(to right,var(--aurora) 66.67%,var(--mist) 66.67%); }
 #restore-final-plan > summary > span::after { background: var(--aurora); }
 #restore-journey .assistant-turn:has(.helper-row) > .message-meta { display: none; }
 #restore-journey .helper-row { margin: 0; padding: 2px 14px; border-left: 2px solid var(--orchid); }

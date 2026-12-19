@@ -28,7 +28,7 @@ export function TaskConversationCard({taskId, children}: {taskId: string; childr
   return <Accordion type="single" collapsible defaultValue={task.id} className="rounded-md border border-border bg-card bg-linear-[115deg,var(--sky-tint),transparent] px-2.5 summary:px-3.5">
     <AccordionItem value={task.id} className="border-0">
       <div className="group/task flex min-w-0 flex-wrap items-center [&_fieldset_button]:opacity-100 [&>h3]:min-w-0 [&>h3]:flex-1 [&>h3]:basis-40">
-        <AccordionTrigger data-task-heading="" ref={location} className="min-h-[50px] gap-md py-md ps-md focus-visible:ring-inset focus-visible:ring-offset-0">
+        <AccordionTrigger data-task-heading="" ref={location} className="min-h-4xl gap-md py-md ps-md focus-visible:ring-inset focus-visible:ring-offset-0">
           <TaskRunHeading title={task.title} state={task.status} lastConfirmed={lastConfirmed} active={active} />
         </AccordionTrigger>
         {detail && !readOnly ? <DurableTaskControls workspaceId={view.workspaceId} fleetId={view.fleetId} detail={detail}

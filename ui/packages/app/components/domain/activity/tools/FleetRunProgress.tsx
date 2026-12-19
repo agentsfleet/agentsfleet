@@ -18,7 +18,7 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
     {plan && (!indices || indices.includes(progress.planIndex)) ? <section aria-label="Plan" className={AREA}>
       <details data-run-plan className="group"><summary className={`${PROGRESS_DISCLOSURE} px-3.5 font-semibold summary:min-h-9`}>
         <ListBulletsIcon aria-hidden="true" size={16} /><span>Plan</span>
-        <span aria-hidden="true" className="ms-md h-[3px] min-w-0 flex-1 overflow-hidden rounded-full bg-border">
+        <span aria-hidden="true" className="ms-md h-sm min-w-0 flex-1 overflow-hidden rounded-full bg-border">
           <span className="block h-full bg-[var(--aurora)]" style={{width: `${100 * completed / plan.steps.length}%`}} />
         </span>
         <span aria-live="polite" data-chat-loading={running && plan.steps.some(step => step.status === "in_progress")} className="text-eyebrow tabular-nums text-[var(--aurora)]">

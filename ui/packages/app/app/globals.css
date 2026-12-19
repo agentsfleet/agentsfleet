@@ -177,14 +177,14 @@ code, pre, kbd { font-family: var(--ff-mono); }
   background: color-mix(in srgb, var(--warn) 6%, transparent);
 }
 .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] {
-  font-size: 14px;
+  font-size: var(--fs-description);
   line-height: 1.6;
-  padding-block: 0 4px;
+  padding-block: 0 var(--sp-sm);
 }
 .fleet-thread-log [aria-label="Question for you"] output { font: inherit; }
 @media (max-width: 680px) {
   .fleet-thread-log [aria-label="Question for you"] { padding: var(--sp-lg); }
-  .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] { font-size: 16px; }
+  .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] { font-size: 1rem; }
 }
 .fleet-summary li:has(> .change-path) {
   --path-pad: var(--sp-md);
