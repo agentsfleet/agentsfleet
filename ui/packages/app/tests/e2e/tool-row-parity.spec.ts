@@ -77,3 +77,40 @@ test("commands stack until there is room for a side-by-side Summary", async ({pa
     }
   }
 });
+
+test("Work failed keeps the command gutter and hover color when the pointer moves", async ({page, chatProbe, isMobile}) => {
+  test.skip(isMobile, "Hover requires a mouse");
+  await page.goto(chatProbe + "?alignment=1&geometry=1");
+  await page.getByRole("button", {name: /^Tool activity: Work failed/}).click();
+  const command = page.locator('li[data-tool="shell"] button').first();
+  await page.mouse.move(0, 0);
+  await expect(command).toHaveCSS("color", "rgb(133, 139, 149)");
+  const metrics = await rowMetrics(command);
+  expect(metrics).toMatchObject({height: 36, padding: "8px 0px", textLeft: 26, caretInset: 0});
+  await command.hover();
+  await expect(command).toHaveCSS("color", "rgb(194, 199, 208)");
+  expect(await rowMetrics(command)).toMatchObject({height: metrics.height, textLeft: metrics.textLeft, caretInset: metrics.caretInset});
+  await command.press("Tab");
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Shift+Tab");
+  await expect(command).toBeFocused();
+  await expect(command).toHaveCSS("color", "rgb(194, 199, 208)");
+});
+
+test("long command targets remain readable with reduced motion", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 393, height: 844});
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await page.goto(chatProbe + "?alignment=1&toolCases=catalog");
+  await page.getByRole("button", {name: /^Tool activity:/}).click();
+  for (const name of ["http_request", "cron_update", "cron_run", "cron_runs", "cron_remove"]) {
+    const row = page.locator(`li[data-tool="${name}"] button`).first();
+    const label = row.locator(".overflow-label");
+    const distance = await label.evaluate(n => n.scrollWidth - n.clientWidth);
+    expect(distance, name).toBeGreaterThan(0);
+    await row.press("ArrowRight");
+    await expect.poll(() => label.evaluate(n => n.scrollLeft), {message: name}).toBeGreaterThanOrEqual(distance - 1);
+    await row.press("ArrowLeft");
+    await expect.poll(() => label.evaluate(n => n.scrollLeft), {message: name}).toBe(0);
+    await expect(row).toHaveAttribute("aria-expanded", "false");
+  }
+});

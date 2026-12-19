@@ -171,12 +171,21 @@ code, pre, kbd { font-family: var(--ff-mono); }
   background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
 }
 .fleet-thread-log [aria-label="Question for you"] {
-  padding: var(--sp-lg);
-  border: 1px solid color-mix(in srgb, var(--warn) 48%, transparent);
+  padding: var(--sp-xl);
+  border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
   border-radius: var(--r-md);
   background: color-mix(in srgb, var(--warn) 6%, transparent);
 }
-.fleet-thread-log [aria-label="Question for you"] h2 { color: var(--warn); }
+.fleet-thread-log [aria-label="Question for you"] [data-approval-gate] {
+  font-size: 14px;
+  line-height: 1.6;
+  padding-block: 0 4px;
+}
+.fleet-thread-log [aria-label="Question for you"] output { font: inherit; }
+@media (max-width: 680px) {
+  .fleet-thread-log [aria-label="Question for you"] { padding: var(--sp-lg); }
+  .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] { font-size: 16px; }
+}
 .fleet-summary li:has(> .change-path) {
   --path-pad: var(--sp-md);
   align-items: center;

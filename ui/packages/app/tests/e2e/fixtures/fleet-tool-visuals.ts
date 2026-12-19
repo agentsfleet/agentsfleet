@@ -108,8 +108,8 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
         const copy = cell.locator("[data-compact-result] [data-slot=copy-button]");
         const recorded = cell.getByRole("button", {name: "Recorded input"});
         await expect(copy).toBeVisible();
-        await recorded.scrollIntoViewIfNeeded();
-        expect(await recorded.evaluate(button => {
+        await recorded.evaluate(button => button.scrollIntoView({block: "center", behavior: "instant"}));
+        await expect.poll(() => recorded.evaluate(button => {
           const rect = button.getBoundingClientRect();
           return button.contains(document.elementFromPoint(rect.right - 16, rect.top + rect.height / 2));
         })).toBe(true);

@@ -2,7 +2,7 @@
 
 import type { DurableTaskSummary, DurableTaskDetail as NativeDurableTaskDetail } from "@/lib/api/tasks";
 import type { DurableTaskResource } from "./use-task-read";
-import { CaretDownIcon, CheckCircleIcon } from "@phosphor-icons/react/ssr";
+import { CaretDownIcon, CheckCircleIcon, ClockCounterClockwiseIcon } from "@phosphor-icons/react/ssr";
 import { useMemo } from "react";
 import { Button } from "@agentsfleet/design-system";
 import { durableTaskActivityLabel, latestDurableTaskActivity } from "@/lib/task-activity";
@@ -16,7 +16,7 @@ import { confirmed } from "./use-task-read";
 
 type Props = {workspaceId: string; fleetId: string; task: Pick<DurableTaskSummary, "id" | "title" | "status" | "resource_version">; readOnly?: boolean; inline?: boolean; onChanged: () => void};
 
-const DISCLOSURE = "min-h-9 cursor-pointer content-center rounded-sm px-sm py-sm text-label font-medium focus-visible:outline-2 focus-visible:outline-ring max-sm:min-h-11 pointer-coarse:min-h-11";
+const TRAILING_CARET = <CaretDownIcon size={16} className="shrink-0 text-muted-foreground in-open:rotate-180" aria-hidden="true" />;
 
 export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onChanged, resource, retry, readOnly}: Props & {resource: DurableTaskResource<NativeDurableTaskDetail>; retry: () => void}) {
   const detail = confirmed(resource);
@@ -33,7 +33,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
         <div className="flex flex-wrap gap-x-md"><dt>Recovery point</dt><dd>{detail.context.checkpoint_id ? "Saved" : "None saved"}</dd></div>
       </dl>
     </div>;
-  return <div className="task-details space-y-lg wrap-anywhere text-description leading-normal" aria-label={`${task.title} details`}>
+  return <div className={`task-details wrap-anywhere text-description leading-normal ${inline ? "text-muted-foreground [&>details>summary]:min-h-10 pointer-coarse:[&>details>summary]:min-h-11" : "space-y-lg"}`} aria-label={`${task.title} details`}>
     {resource.kind === "loading" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-muted-foreground">Loading task details…</output> : null}
     {resource.kind === "failed" ? <div className="space-y-xs text-muted-foreground">
       <output className="block">{detail ? "Couldn’t refresh task details. Last confirmed details are shown." : "Couldn’t load task details."}</output>
@@ -42,9 +42,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
     <DurableTaskNextStep task={task} resource={resource} archived={archived} tracking={tracking} />
     {detail ? <>
       <details className="min-w-0">
-        <SummaryTrigger icon={CheckCircleIcon} trailing={
-          <CaretDownIcon size={16} className="shrink-0 text-muted-foreground in-open:rotate-180" aria-hidden="true" />
-        }>Goal and checks</SummaryTrigger>
+        <SummaryTrigger icon={CheckCircleIcon} trailing={TRAILING_CARET}>Goal and checks</SummaryTrigger>
         <div className="space-y-md pt-sm">
           {detail.context.objective.trim() && detail.context.objective.trim() !== task.title.trim() && <div>
             <h3 className="text-label font-semibold text-text-dim">Goal</h3>
@@ -55,7 +53,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
         </div>
       </details>
       {inline ? <details>
-        <summary className={DISCLOSURE}>Progress and recovery</summary>
+        <SummaryTrigger icon={ClockCounterClockwiseIcon} trailing={TRAILING_CARET}>Progress and recovery</SummaryTrigger>
         {evidence}
       </details> : evidence}
     </> : null}

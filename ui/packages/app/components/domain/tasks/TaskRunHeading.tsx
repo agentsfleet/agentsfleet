@@ -23,10 +23,10 @@ const TASK_RUN_STATE_TONE: Record<DurableTaskStatus, string> = {
 };
 
 export function TaskRunHeading({title, state, lastConfirmed, active}: {title: string; state?: DurableTaskStatus; lastConfirmed: boolean; active?: boolean}) {
-  return <span className="flex min-w-0 flex-1 items-baseline gap-sm text-muted-foreground">
-    <StackIcon aria-hidden="true" size={16} className="shrink-0 self-center" />
-    <span data-testid="task-run-title" className="min-w-0 flex-1 wrap-anywhere text-label font-medium leading-label text-foreground">{title}</span>
-    {state && <span data-testid="task-run-state" data-chat-loading={active} className={cn("shrink-0 text-eyebrow font-medium leading-eyebrow",
+  return <span className="flex min-w-0 flex-1 items-center gap-md text-muted-foreground">
+    <StackIcon aria-hidden="true" size={16} className="shrink-0 self-center text-info" />
+    <span data-testid="task-run-title" className="min-w-0 flex-1 wrap-anywhere text-label font-bold leading-label text-foreground">{title}</span>
+    {state && <span data-testid="task-run-state" data-chat-loading={active} className={cn("shrink-0 rounded-lg bg-background px-md py-[3px] text-eyebrow font-medium leading-eyebrow",
       lastConfirmed ? "text-muted-foreground" : TASK_RUN_STATE_TONE[state])}>{lastConfirmed && "Last confirmed · "}{TASK_RUN_STATE_LABEL[state]}</span>}
   </span>;
 }
