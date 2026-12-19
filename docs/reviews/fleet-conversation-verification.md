@@ -46,7 +46,7 @@ Nine named fleets contain 126 inline cases. They cover 29 conversations, 63 tool
 | Receipts | Tests expand all 77 tool, restore, and privacy cases in the release audit. Routed React checks compare visual disclosure and verify the expected outcomes or privacy rules. |
 | Live effects | Four prime fixtures feed the deployed browser and CLI checks. External deliveries and approval decisions require their own observed evidence from the agreed workspace. |
 
-The broad local matrix passed 373 browser cases. A 288-case rerun covered the named fleets, browser approval, and conversation behavior. The failure comparison then passed in all four theme and viewport combinations.
+The broad local matrix passed 373 browser cases. A 288-case rerun covered the named fleets, browser approval, and conversation behavior. The final 70-case sweep included both failure examples, device and browser approval, and the prototype tabs in both themes on desktop and phone.
 
 [Scenario tests](../../ui/packages/app/tests/e2e/fleet-scenario-acceptance.spec.ts) · [HITL prompt](fleet-hitl-prompt.md)
 

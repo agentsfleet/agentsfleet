@@ -8,11 +8,11 @@ test("the conversation has one retry action and reports when the check succeeds"
   await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
   await page.goto(review("failure"));
   await expect(page.locator(".error-card")).toHaveCount(0);
-  await page.getByRole("button", {name: "Reconnect & retry"}).click();
-  await expect(page.getByRole("button", {name: "Retrying…"})).toBeDisabled();
+  await page.getByRole("button", {name: "Retry request"}).click();
+  await expect(page.getByRole("button", {name: "Trying again…"})).toBeDisabled();
   await page.clock.fastForward(700);
   await expect(page.getByText("Reconnected. Release v2.8.1 is healthy.", {exact: true}).first()).toBeVisible();
-  await expect(page.getByRole("button", {name: "Reconnect & retry"})).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Retry request"})).toHaveCount(0);
 });
 
 test("an addressed preview opens the new turn and quotes its streamed reply", async ({page}) => {

@@ -27,6 +27,7 @@ const MOBILE_DRY_SPECS: RegExp[] = [
   /\/brand-colors\.spec\.ts$/,
   /\/chat-alignment\.spec\.ts$/,
   /\/chat-typography\.spec\.ts$/,
+  /\/conversation-state-parity\.spec\.ts$/,
   /\/creation-dialogs\.spec\.ts$/,
   /\/dashboard-smoke\.spec\.ts$/,
   /\/empty-fleet-design\.spec\.ts$/,

@@ -5748,15 +5748,19 @@ function reviewStepCount() {
 function reviewLiveCue(label, target = '', tone = 'active') {
   return `<div class="review-live-cue" data-tone="${tone}">${esc(label)}${target ? `<small>${esc(target)}</small>` : ''}</div>`;
 }
-function reviewFailure() {
-  return `<section id="review-intervention" class="review-failure" tabindex="-1" aria-labelledby="review-failure-title">
-    <h2 id="review-failure-title">The test runner stopped responding</h2>
-    <p>Failed: running command · pnpm test -- title-regression</p>
+function transportFailureSample({id, cause, operation, action, retrying = false}) {
+  return `<section id="${esc(id)}" class="review-failure" role="alert" tabindex="-1" aria-labelledby="${esc(id)}-title">
+    <h2 id="${esc(id)}-title">${esc(cause)}</h2>
+    <p>${esc(operation)}</p>
     <p>Resend the original request to try again.</p>
-    <div class="retry-note">${icon('warning-circle')}<button type="button" class="text-button retry-action" data-action="retry-conversation-review">
-      ${icon('arrow-clockwise')}Retry request</button></div>
+    <div class="retry-note">${icon('warning-circle')}<button type="button" class="text-button retry-action" data-action="${esc(action)}"${retrying ? ' disabled' : ''}>
+      ${icon('clock-clockwise')}${retrying ? 'Trying again…' : 'Retry request'}</button></div>
     <details><summary>Technical details</summary><p>Reason: transport_loss</p></details>
   </section>`;
+}
+function reviewFailure() {
+  return transportFailureSample({id: 'review-intervention', cause: 'The test runner stopped responding',
+    operation: 'Failed: running command · pnpm test -- title-regression', action: 'retry-conversation-review'});
 }
 function reviewPlan(state) {
   const recorded = conversationReview.completed;
@@ -8445,7 +8449,9 @@ function signInView() {
 function retryConversation() {
   const result=appState.retried
     ? '<p class="retry-result" role="status">Reconnected. Release v2.8.1 is healthy.</p>'
-    : `<div class="retry-note">${icon('warning-circle')}<span>The deployment connection expired before the health check.</span><button class="text-button retry-action" data-action="reconnect" ${appState.retrying?'disabled':''}>${icon('clock-clockwise')}${appState.retrying?'Retrying…':'Reconnect &amp; retry'}</button></div>`;
+    : transportFailureSample({id: 'deploy-intervention',
+      cause: 'The deployment connection expired before the health check ran. Reconnect your deploy account, then retry the request.',
+      operation: 'Failed: checking environment · https://deploy.example.test', action: 'reconnect', retrying: appState.retrying});
   return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Check the latest deploy and tell me whether the service is healthy.','You · 11:48')}<article class="assistant-turn">${assistantMeta('failure','11:48')}<p>I found release v2.8.1.</p>${result}${actions()}</article>${localMessages('failure')}`;
 }
 
