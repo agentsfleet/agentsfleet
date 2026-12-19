@@ -131,7 +131,9 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ✅ model.platform_models has <varies> currently priced row(s) in env: <ENV>
    ✅ model-catalogue apply complete (env: <ENV>)
    ```
-2. Sync all 19 system workspace vault bags in one command (`app-github`, `app-slack`, `app-linear`, `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp`, `app-pushover`, `mail-smtp`, `memory-openai`, `analytics-posthog`, `approval-signing`, `decision-typesafe`, `storage-r2`, `search-parallel`, `search-exa`, `model-blazeinfer`, `model-openrouter`, `model-anthropic`):
+2. Sync all 19 system workspace vault bags in one command:
+   - Connectors: `app-github`, `app-slack`, `app-linear`, `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp`, `app-pushover`.
+   - Platform services: `mail-smtp`, `memory-openai`, `analytics-posthog`, `approval-signing`, `decision-typesafe`, `storage-r2`, `search-parallel`, `search-exa`, `model-blazeinfer`, `model-openrouter`, `model-anthropic`.
    ```bash
    ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
      ./playbooks/lib/platform_secret_sync.sh all
