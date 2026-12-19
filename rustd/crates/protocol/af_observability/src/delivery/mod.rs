@@ -144,17 +144,18 @@ impl Delivery<'_> {
     fn record_on<T: Tracer>(&self, tracer: &T, completed_at: SystemTime) {
         let Some(started_at) = self.started_at(completed_at) else {
             // `warn` rather than `debug`: a run this daemon cannot place in
-            // time is one an operator will look for and not find.
-            let fleet_id = self.fleet_id;
+            // time is one an operator will look for and not find. Raw fleet
+            // identifiers stay at `debug` per AUTH-LOGID.
             let wall_ms = self.wall.as_millis();
-            {
-                let (reason, event, message) = (
-                    &"unplaceable_start",
-                    &"skip_delivery_span",
-                    format_args!("the reported duration puts this run's start before the epoch"),
-                );
-                tracing::warn!(message, fleet_id, wall_ms, reason, event);
-            };
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let (reason, event, message) = (
+                &"unplaceable_start",
+                &"skip_delivery_span",
+                format_args!("the reported duration puts this run's start before the epoch"),
+            );
+            tracing::warn!(message, error_code, wall_ms, reason, event);
+            let fleet_id = self.fleet_id;
+            tracing::debug!(fleet_id, wall_ms, reason, event);
             return;
         };
 

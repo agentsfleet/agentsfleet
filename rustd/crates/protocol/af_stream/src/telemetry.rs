@@ -87,7 +87,6 @@ impl Drop for Observation {
         self.span.record("outcome", outcome);
         self.span.record("elapsed_seconds", elapsed_seconds);
         let error_code = self.error_code;
-        let io_kind = self.io_kind.map(|kind| format!("{kind:?}"));
         let _entered = self.span.enter();
         match self.outcome {
             StreamOutcome::Success => {
@@ -99,6 +98,7 @@ impl Drop for Observation {
                 tracing::debug!(event, outcome, elapsed_seconds, error_code);
             }
             _ => {
+                let io_kind = self.io_kind.map(|kind| format!("{kind:?}"));
                 let event = &"runner_stream_operation_failed";
                 tracing::warn!(event, outcome, elapsed_seconds, error_code, io_kind);
             }

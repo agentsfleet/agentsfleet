@@ -29,12 +29,14 @@ pub fn unpriced_tokens(provider: &str, model: &str, tokens: u64) {
         return;
     }
     if let Some(producers) = installed() {
-        producers.billing.unpriced.add(
-            tokens,
-            &[
-                KeyValue::new(semconv::ATTR_PROVIDER_NAME, provider.to_owned()),
-                KeyValue::new(semconv::ATTR_REQUEST_MODEL, model.to_owned()),
-            ],
-        );
+        let model_attr = KeyValue::new(semconv::ATTR_REQUEST_MODEL, model.to_owned());
+        if let Some(known) = semconv::provider::normalize(provider) {
+            producers.billing.unpriced.add(
+                tokens,
+                &[KeyValue::new(semconv::ATTR_PROVIDER_NAME, known), model_attr],
+            );
+        } else {
+            producers.billing.unpriced.add(tokens, &[model_attr]);
+        }
     }
 }

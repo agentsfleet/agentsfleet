@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 
 use super::{
     ARGS_LEAF_MAX_BYTES, ARGS_MAX_BYTES, ToolTraceCall, TraceRejection, changes_free_of_nul,
-    edge_fits, encoded_len, fields_free_of_nul, free_of_nul,
+    edge_fits, fields_free_of_nul, free_of_nul,
 };
 
 /// The smallest call number: calls count from 1.
@@ -65,7 +65,7 @@ pub(super) fn arguments_fit<C: ?Sized>(
     _context: &C,
 ) -> garde::Result {
     refuse_unless(
-        encoded_len(arguments) <= ARGS_MAX_BYTES,
+        af_validate::serialized_within(arguments, ARGS_MAX_BYTES),
         TraceRejection::ArgumentsTooLarge,
     )
 }

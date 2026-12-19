@@ -61,7 +61,7 @@ impl OwnedFrame {
         target: &Budget,
         kind: af_wire::protocol::StreamKind,
     ) -> Result<()> {
-        let reservation = target.try_reserve(kind, self.bytes.capacity())?;
+        let reservation = target.try_reserve(kind, self.reservation.num_permits())?;
         self.reservation = reservation;
         Ok(())
     }

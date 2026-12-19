@@ -217,3 +217,22 @@ fn a_pipe_entry_refuses_the_whole_stream_before_anything_lands() {
         0
     );
 }
+
+/// A symlink entry cannot act as a directory ancestor for a later archive entry.
+#[test]
+fn a_chained_symlink_ancestor_escape_is_refused_before_anything_lands() {
+    let (scratch, dir) = workspace();
+    let spool = stream(|builder| {
+        named_raw(builder, "a/b/c", EntryType::Symlink, "../..", b"");
+        file(builder, "a/b/c/evil.txt", b"escaped");
+    });
+
+    let refused = unpack(&dir, Path::new(""), spool).unwrap_err();
+
+    assert_eq!(refused.rpc_code(), crate::protocol::PATH_REFUSED_CODE);
+    assert_eq!(
+        fs::read_dir(scratch.path().join("inside")).unwrap().count(),
+        0
+    );
+    assert!(!scratch.path().join("evil.txt").exists());
+}

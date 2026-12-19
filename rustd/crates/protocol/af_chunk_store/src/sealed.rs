@@ -85,15 +85,20 @@ pub fn seal(
     object: &mut CheckpointObject,
     plaintext: Zeroizing<Vec<u8>>,
 ) -> Result<Vec<u8>> {
+    // Take the key out up front so an early validation refusal never leaves it on `object`.
+    let raw_key = object.data_key.take().map(Zeroizing::new);
     if byte_count(plaintext.len()) != object.plaintext.size
-        || af_core::etag::sha256_hex(&plaintext) != object.plaintext.sha256
+        || !af_crypto::constant_time::eq(
+            af_core::etag::sha256_hex(&plaintext).as_bytes(),
+            object.plaintext.sha256.as_bytes(),
+        )
     {
         return Err(refused(
             "checkpoint plaintext differs from native registration",
         ));
     }
     let id = Uuid7::parse(&object.object_id)?;
-    let (key, nonce) = material(object)?;
+    let (key, nonce) = material(raw_key, object.nonce.as_deref())?;
     let (form, body) = form::compress(plaintext);
     let scope = scope(workspace, &object.repository, &id, form);
     let mut stored = cipher(object.cipher).seal(&key, &nonce, &scope.binding(), body)?;
@@ -115,10 +120,14 @@ pub fn open(
     object: &mut CheckpointObject,
     mut ciphertext: Vec<u8>,
 ) -> Result<SecretBytes> {
+    // Take the key out up front so an early validation refusal never leaves it on `object`.
+    let raw_key = object.data_key.take().map(Zeroizing::new);
+    let actual_sha256 = af_core::etag::sha256_hex(&ciphertext);
     if object.ciphertext_length != Some(byte_count(ciphertext.len()))
         || byte_count(ciphertext.len()) > MAX_OBJECT_BYTES
-        || object.ciphertext_sha256.as_deref()
-            != Some(af_core::etag::sha256_hex(&ciphertext).as_str())
+        || !object.ciphertext_sha256.as_deref().is_some_and(|expected| {
+            af_crypto::constant_time::eq(expected.as_bytes(), actual_sha256.as_bytes())
+        })
     {
         return Err(refused(
             "checkpoint ciphertext differs from native registration",
@@ -134,12 +143,15 @@ pub fn open(
             .ok_or_else(|| refused("checkpoint stored form is absent"))?,
     )?;
     let id = Uuid7::parse(&object.object_id)?;
-    let (key, nonce) = material(object)?;
+    let (key, nonce) = material(raw_key, object.nonce.as_deref())?;
     let scope = scope(workspace, &object.repository, &id, form);
     let opened = cipher(object.cipher).open(&key, &nonce, &scope.binding(), ciphertext)?;
     let plaintext = form::decompress(form, opened, size)?;
     if byte_count(plaintext.expose().len()) != object.plaintext.size
-        || af_core::etag::sha256_hex(plaintext.expose()) != object.plaintext.sha256
+        || !af_crypto::constant_time::eq(
+            af_core::etag::sha256_hex(plaintext.expose()).as_bytes(),
+            object.plaintext.sha256.as_bytes(),
+        )
     {
         return Err(refused("checkpoint plaintext authentication mismatch"));
     }
@@ -164,25 +176,18 @@ const fn scope<'a>(
 }
 
 /// The key and nonce the daemon handed over, the key taken out of `object`.
-fn material(object: &mut CheckpointObject) -> Result<(SecretBytes, [u8; af_crypto::NONCE_LEN])> {
-    let key = Zeroizing::new(
-        object
-            .data_key
-            .take()
-            .ok_or_else(|| refused("checkpoint key is absent"))?,
-    );
+fn material(
+    raw_key: Option<Zeroizing<String>>,
+    raw_nonce: Option<&str>,
+) -> Result<(SecretBytes, [u8; af_crypto::NONCE_LEN])> {
+    let key = raw_key.ok_or_else(|| refused("checkpoint key is absent"))?;
     let key = SecretBytes::new(
         base64::prelude::BASE64_STANDARD
             .decode(key.as_bytes())
             .map_err(|source| encoding("checkpoint key encoding is invalid", source))?,
     );
     let nonce = base64::prelude::BASE64_STANDARD
-        .decode(
-            object
-                .nonce
-                .as_deref()
-                .ok_or_else(|| refused("checkpoint nonce is absent"))?,
-        )
+        .decode(raw_nonce.ok_or_else(|| refused("checkpoint nonce is absent"))?)
         .map_err(|source| encoding("checkpoint nonce encoding is invalid", source))?;
     let nonce = nonce
         .as_slice()

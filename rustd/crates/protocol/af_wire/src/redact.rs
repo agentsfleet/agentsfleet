@@ -21,6 +21,7 @@ use std::fmt::{self, Debug, Formatter};
 use crate::credentials::MintCredentialResponse;
 use crate::durable_task::{DecisionDispatch, DecisionRecorded, DecisionReservationResult};
 use crate::policy::ExecutionPolicy;
+use crate::run::RunUpload;
 use crate::runner::RegisterResponse;
 
 /// What a redacted field renders as. One spelling, so a log grep for leaked
@@ -67,6 +68,21 @@ impl Debug for ExecutionPolicy<'_> {
             .field("base_url", &self.base_url)
             .field("repository_binding", &self.repository_binding)
             .field("context", &self.context)
+            .field("inference", &self.inference)
+            .field("model_context_tokens", &self.model_context_tokens)
+            .finish()
+    }
+}
+
+impl Debug for RunUpload {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RunUpload")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("media_type", &self.media_type)
+            .field("size_bytes", &self.size_bytes)
+            .field("sha256", &self.sha256)
+            .field("url", &self.url.as_deref().map(redacted))
             .finish()
     }
 }

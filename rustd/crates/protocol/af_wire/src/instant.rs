@@ -14,7 +14,7 @@
 
 use std::borrow::Cow;
 
-use jiff::{RoundMode, Timestamp, TimestampRound, Unit};
+use jiff::Timestamp;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize as _, Serializer};
 
@@ -51,10 +51,7 @@ pub fn parse(text: &str) -> Result<Timestamp, Cow<'static, str>> {
     let at: Timestamp = text
         .parse()
         .map_err(|error: jiff::Error| Cow::Owned(error.to_string()))?;
-    let millisecond = TimestampRound::new()
-        .smallest(Unit::Millisecond)
-        .mode(RoundMode::Trunc);
-    if at.round(millisecond).is_ok_and(|whole| whole == at) {
+    if at.subsec_nanosecond() % 1_000_000 == 0 {
         Ok(at)
     } else {
         Err(Cow::Borrowed(SUB_MILLISECOND))

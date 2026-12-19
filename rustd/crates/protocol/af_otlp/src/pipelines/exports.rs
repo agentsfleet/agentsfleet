@@ -5,7 +5,7 @@
 
 use af_observability::metrics::export::BatchDrops;
 use af_observability::{LogDrops, SpanDrops};
-use opentelemetry_sdk::error::OTelSdkResult;
+use opentelemetry_sdk::error::{OTelSdkError, OTelSdkResult};
 use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::metrics::SdkMeterProvider;
 use opentelemetry_sdk::trace::SdkTracerProvider;
@@ -20,7 +20,6 @@ const SIGNAL_LOGS: &str = "logs";
 ///
 /// Not `Clone`: there is one per process, and a second would be a second set
 /// of pipelines exporting the same measurements twice.
-#[derive(Debug)]
 pub struct Exports {
     pub(super) tracer: SdkTracerProvider,
     pub(super) cumulative: SdkMeterProvider,
@@ -30,6 +29,17 @@ pub struct Exports {
     pub(super) spans_lost: SpanDrops,
     pub(super) cycles_lost: BatchDrops,
     pub(super) records_lost: LogDrops,
+}
+
+impl std::fmt::Debug for Exports {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Exports")
+            .field("has_logger", &self.logger.is_some())
+            .field("spans_lost", &self.spans_lost.count())
+            .field("cycles_lost", &self.cycles_lost.failed())
+            .field("records_lost", &self.records_lost.count())
+            .finish_non_exhaustive()
+    }
 }
 
 impl Exports {
@@ -114,13 +124,19 @@ impl Exports {
 fn report_failures(outcomes: [(&'static str, Option<OTelSdkResult>); 4]) {
     for (signal, outcome) in outcomes {
         if let Some(Err(failure)) = outcome {
-            let reason = failure.to_string();
+            let reason = match failure {
+                OTelSdkError::Timeout(_) => "export_uncertain",
+                OTelSdkError::AlreadyShutdown | OTelSdkError::InternalFailure(_) => {
+                    "export_rejected"
+                }
+            };
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
             {
                 let (event, message) = (
                     &"telemetry_flush_failed",
                     format_args!("a signal could not be flushed before shutdown"),
                 );
-                tracing::warn!(message, signal, reason, event);
+                tracing::warn!(message, error_code, signal, reason, event);
             };
         }
     }

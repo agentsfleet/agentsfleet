@@ -112,13 +112,14 @@ impl Connection {
                 .collect::<Vec<_>>())
         })
         .await?;
-        let count = u32::try_from(addresses.len())?;
-        if count == 0 {
+        if addresses.is_empty() {
             return Err(std::io::Error::from(std::io::ErrorKind::AddrNotAvailable).into());
         }
-        let share = deadline.saturating_duration_since(Instant::now()) / count;
         let mut last = None;
-        for address in addresses {
+        let total = addresses.len();
+        for (index, address) in addresses.into_iter().enumerate() {
+            let remaining = u32::try_from(total - index)?;
+            let share = deadline.saturating_duration_since(Instant::now()) / remaining;
             let mut resolved = endpoint.clone();
             resolved.dial = Some(address);
             let attempt = deadline.min(Instant::now() + share);

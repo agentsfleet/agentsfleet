@@ -56,6 +56,9 @@ fn placed_paths_stay_confined_and_uploads_prefix_matcher_is_exact() {
     assert!(is_uploads_relative_path(
         "./.agentsfleet/uploads/abc/q3.pdf"
     ));
+    assert!(is_uploads_relative_path(
+        ".agentsfleet/./uploads/abc/q3.pdf"
+    ));
     assert!(is_uploads_relative_path("/.agentsfleet/uploads/abc/q3.pdf"));
     assert!(!is_uploads_relative_path(
         ".agentsfleet/uploads-other/q3.pdf"
