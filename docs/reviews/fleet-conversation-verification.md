@@ -75,7 +75,9 @@ Tool groups use the shared reply projection to decide which group can show the r
 
 [Conversion check](../../ui/packages/app/components/domain/conversation/thread/useFleetThreadEntries.test.tsx)
 
-The dependency check used Bun 1.5.0 and found 64 dependency updates across the app, design system, and website. The website's jsdom compatibility pin is the exception to the stable dependency refresh. A frozen install passed. The version check passed for 0.190.0.
+The dependency check used Bun 1.5.0 and found 64 dependency updates across the app, design system, and website. The website's jsdom compatibility pin is the exception to the stable dependency refresh.
+
+A frozen install and the version check for 0.190.0 both passed.
 
 ## Conversation performance
 
