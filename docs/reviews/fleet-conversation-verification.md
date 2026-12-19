@@ -20,7 +20,7 @@
 | Summary could lose the result after reload. | Read the saved processed answer or completed plan to show Result. Put permission requests, connection trouble, and failures above confirmed progress. |
 | The CLI approval page split the device code and described access generically. | Show the exact requested scopes with descriptions. Align the approval card and result states. Keep the loopback address in the normal OAuth submission and use plain language on the visible page. |
 | A live Sources assertion counted the preview as the full list. | Check the five-row preview, open the complete list, and assert every source before and after reload. |
-| Vercel launched the website prebuild with Bun 1.4.4, which could not run the upgraded jsdom. | Run the site prebuild on the workspace's pinned Bun. The full website build passes when launched with either Bun 1.4.4 or Bun 1.5.0. |
+| Vercel runs the website prebuild on Bun 1.4.4, which fails with jsdom 31.1.0 through 31.3.0. | Pin website jsdom to 31.0.1, the newest release that passed on Vercel's Bun version. The design system uses jsdom 31.3.0. |
 
 ## Keeping the browser views aligned
 
@@ -75,7 +75,7 @@ Tool groups use the shared reply projection to decide which group can show the r
 
 [Conversion check](../../ui/packages/app/components/domain/conversation/thread/useFleetThreadEntries.test.tsx)
 
-The dependency check used Bun 1.5.0 and found 65 dependency updates across the app, design system, and website. A frozen install passed, and a new audit reported no outdated UI dependencies. The version check passed for 0.190.0.
+The dependency check used Bun 1.5.0 and found 64 dependency updates across the app, design system, and website. The website's jsdom compatibility pin is the exception to the stable dependency refresh. A frozen install passed. The version check passed for 0.190.0.
 
 ## Conversation performance
 

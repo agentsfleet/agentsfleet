@@ -100,13 +100,13 @@ test("Merge watch uses the same Summary sections in the dashboard and the design
   const app = page.getByRole("complementary", {name: "Summary", exact: true});
   const design = reference.getByRole("complementary", {name: "Fleet summary"});
   for (const panel of [app, design]) {
-    const headings = panel.locator("section:is([aria-label],[aria-labelledby]) > :is(h2,h3)");
-    await expect(headings).toHaveText(["Result", "Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
     await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveText(/Reply ready for review/);
     await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
     await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
     await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
   }
+  const sections = "section:is([aria-label],[aria-labelledby]) > :is(h2,h3)";
+  await expect(app.locator(sections)).toHaveText(await design.locator(sections).allTextContents());
   await reference.close();
 });
 
