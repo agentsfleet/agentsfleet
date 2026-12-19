@@ -37,7 +37,7 @@ pub enum Failure {
 }
 
 /// Every way a wire call fails.
-#[derive(Debug, thiserror::Error)]
+#[derive(thiserror::Error)]
 pub(crate) enum ErrorKind {
     #[error("the provider document cannot be decoded")]
     Document {
@@ -268,12 +268,15 @@ impl Error {
                     return Some(Failure::Refused { status });
                 }
                 Some(match source {
-                    ProviderError::Http(_) | ProviderError::Truncated => Failure::Lost,
+                    ProviderError::Http(_)
+                    | ProviderError::Truncated
+                    | ProviderError::Stalled(_) => Failure::Lost,
                     ProviderError::Provider(_) => Failure::Ended,
                     _ if source.provider_response().is_some() => Failure::Ended,
                     _ => Failure::Unread,
                 })
             }
+            ErrorKind::StreamDeadline | ErrorKind::StreamCancelled => Some(Failure::Lost),
             _ => None,
         }
     }
@@ -314,42 +317,8 @@ impl Error {
     }
 }
 
-/// Whether `failure` is this crate's byte bound.
-fn is_bound(failure: &(dyn std::error::Error + 'static)) -> bool {
-    failure
-        .downcast_ref::<Error>()
-        .is_some_and(|error| matches!(error.kind(), ErrorKind::ReplyTooLarge))
-}
-
-/// Whether `failure` is the embedder's guard refusing a destination.
-fn is_refusal(failure: &(dyn std::error::Error + 'static)) -> bool {
-    failure
-        .downcast_ref::<crate::wire::transport::SendError>()
-        .is_some_and(crate::wire::transport::SendError::is_refused)
-}
-
-/// Whether a transport failure beneath `failure` answers `matches`. rig keeps
-/// a transport's failure behind its own and names no source for it, so the
-/// walk starts there.
-fn walks(failure: &ProviderError, matches: fn(&(dyn std::error::Error + 'static)) -> bool) -> bool {
-    let ProviderError::Http(transport) = failure else {
-        return false;
-    };
-    let first: &(dyn std::error::Error + 'static) = &**transport;
-    std::iter::successors(Some(first), |&error| error.source()).any(matches)
-}
-
-/// Whether the transport ended `failure`'s read at the embedder's byte bound.
-pub(crate) fn oversize(failure: &ProviderError) -> bool {
-    walks(failure, is_bound)
-}
-
-/// Whether the embedder's guard refused `failure`'s destination.
-pub(crate) fn refused(failure: &ProviderError) -> bool {
-    walks(failure, is_refusal)
-}
-
 mod impls;
+pub(crate) use self::impls::{is_bound, is_refusal, oversize, refused, walks};
 
 #[cfg(test)]
 mod tests;

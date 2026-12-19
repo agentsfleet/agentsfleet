@@ -13,18 +13,10 @@ use image::{
     ImageReader,
 };
 
-use super::{JPEG_MAGIC, PNG_MAGIC};
 use crate::tool::ToolOutput;
 use crate::tools::code;
 use guffbolt_ai::{Media, MediaType};
 
-/// How a GIF begins.
-const GIF_MAGIC: &[u8] = b"GIF8";
-const RIFF_MAGIC: &[u8] = b"RIFF";
-/// What a RIFF container says at byte eight when it holds a WebP.
-const WEBP_MAGIC: &[u8] = b"WEBP";
-/// Where in a RIFF container that word sits.
-const WEBP_MAGIC_AT: usize = 8;
 /// Maximum decoded pixel allocation accepted by `image` to bound decompression
 /// bombs while accommodating a 6000x4000 RGBA photo (~96 MiB plus decoder buffers).
 const MAX_DECODE_ALLOC_BYTES: u64 = 128 * 1024 * 1024;
@@ -60,20 +52,13 @@ impl PictureFormat {
 }
 
 pub(super) fn sniff_format(bytes: &[u8]) -> Option<PictureFormat> {
-    let webp = bytes.starts_with(RIFF_MAGIC)
-        && bytes
-            .get(WEBP_MAGIC_AT..WEBP_MAGIC_AT + WEBP_MAGIC.len())
-            .is_some_and(|word| word == WEBP_MAGIC);
-    if bytes.starts_with(PNG_MAGIC) {
-        Some(PictureFormat::Png)
-    } else if bytes.starts_with(JPEG_MAGIC) {
-        Some(PictureFormat::Jpeg)
-    } else if bytes.starts_with(GIF_MAGIC) {
-        Some(PictureFormat::Gif)
-    } else if webp {
-        Some(PictureFormat::Webp)
-    } else {
-        None
+    match image::guess_format(bytes).ok() {
+        Some(ImageFormat::Png) => Some(PictureFormat::Png),
+        Some(ImageFormat::Jpeg) => Some(PictureFormat::Jpeg),
+        Some(ImageFormat::Gif) => Some(PictureFormat::Gif),
+        Some(ImageFormat::WebP) => Some(PictureFormat::Webp),
+        _ if bytes.starts_with(b"GIF8") => Some(PictureFormat::Gif),
+        _ => None,
     }
 }
 

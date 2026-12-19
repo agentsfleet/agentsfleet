@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use rmcp::model::ReadResourceRequestParams;
+use futures_util::{StreamExt as _, stream};
+use rmcp::model::{ReadResourceRequestParams, ResourceContents};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde::Serialize;
-use serde_json::Value;
 
 use super::{CALL_TIMEOUT, Server};
 use crate::tool::ToolOutput;
@@ -128,6 +128,44 @@ impl ReadMcpResource {
     }
 }
 
+/// Maximum MCP servers queried concurrently when listing resources or templates.
+const MAX_CONCURRENT_MCP: usize = 8;
+
+/// Queries `servers` concurrently in deterministic order under [`CALL_TIMEOUT`].
+async fn collect_from_servers<'s, T, F, Fut>(
+    servers: Vec<&'s Server>,
+    fetch: F,
+) -> Result<Vec<(&'s str, T)>, ToolOutput>
+where
+    F: Fn(&'s Server) -> Fut,
+    Fut: Future<Output = Result<Vec<T>, rmcp::ServiceError>>,
+{
+    let tasks: Vec<_> = servers
+        .into_iter()
+        .map(|server| {
+            let name = server.name();
+            let fut = fetch(server);
+            async move {
+                match tokio::time::timeout(CALL_TIMEOUT, fut).await {
+                    Ok(Ok(items)) => Ok((name, items)),
+                    Ok(Err(failure)) => {
+                        Err(ToolOutput::failed(code::MCP_FAILED, &failure.to_string()))
+                    }
+                    Err(elapsed) => Err(ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string())),
+                }
+            }
+        })
+        .collect();
+    let mut results = stream::iter(tasks).buffered(MAX_CONCURRENT_MCP);
+
+    let mut found = Vec::new();
+    while let Some(step) = results.next().await {
+        let (name, items) = step?;
+        found.extend(items.into_iter().map(|item| (name, item)));
+    }
+    Ok(found)
+}
+
 impl Handler for ListMcpResources {
     const NAME: &'static str = "list_mcp_resources";
     const DESCRIPTION: &'static str = "List the resources this run's MCP servers hold: each \
@@ -139,23 +177,10 @@ impl Handler for ListMcpResources {
             Ok(servers) => servers,
             Err(refused) => return refused,
         };
-        let mut found = Vec::new();
-        for server in servers {
-            match tokio::time::timeout(CALL_TIMEOUT, server.service.list_all_resources()).await {
-                Ok(Ok(resources)) => {
-                    found.extend(
-                        resources
-                            .into_iter()
-                            .map(|resource| (server.name(), resource)),
-                    );
-                }
-                Ok(Err(failure)) => {
-                    return ToolOutput::failed(code::MCP_FAILED, &failure.to_string());
-                }
-                Err(elapsed) => return ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string()),
-            }
+        match collect_from_servers(servers, |server| server.service.list_all_resources()).await {
+            Ok(found) => ToolOutput::succeeded(listed(&found)),
+            Err(refused) => refused,
         }
-        ToolOutput::succeeded(listed(&found))
     }
 }
 
@@ -170,24 +195,14 @@ impl Handler for ListMcpResourceTemplates {
             Ok(servers) => servers,
             Err(refused) => return refused,
         };
-        let mut found = Vec::new();
-        for server in servers {
-            let listing = server.service.list_all_resource_templates();
-            match tokio::time::timeout(CALL_TIMEOUT, listing).await {
-                Ok(Ok(templates)) => {
-                    found.extend(
-                        templates
-                            .into_iter()
-                            .map(|template| (server.name(), template)),
-                    );
-                }
-                Ok(Err(failure)) => {
-                    return ToolOutput::failed(code::MCP_FAILED, &failure.to_string());
-                }
-                Err(elapsed) => return ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string()),
-            }
+        match collect_from_servers(servers, |server| {
+            server.service.list_all_resource_templates()
+        })
+        .await
+        {
+            Ok(found) => ToolOutput::succeeded(listed(&found)),
+            Err(refused) => refused,
         }
-        ToolOutput::succeeded(listed(&found))
     }
 }
 
@@ -205,11 +220,7 @@ impl Handler for ReadMcpResource {
         let params = ReadResourceRequestParams::new(arguments.uri);
         match tokio::time::timeout(CALL_TIMEOUT, server.service.read_resource(params)).await {
             Ok(Ok(read)) => {
-                let value = serde_json::to_value(&read).unwrap_or_default();
-                let parts: Vec<String> = value
-                    .get("contents")
-                    .and_then(Value::as_array)
-                    .map_or_default(|contents| contents.iter().map(content).collect());
+                let parts: Vec<String> = read.contents.iter().map(content).collect();
                 ToolOutput::succeeded(parts.join("\n"))
             }
             Ok(Err(failure)) => ToolOutput::failed(code::MCP_FAILED, &failure.to_string()),
@@ -219,16 +230,13 @@ impl Handler for ReadMcpResource {
 }
 
 /// One part of a read resource: its text, or a line naming its bytes.
-fn content(part: &Value) -> String {
-    part.get("text").and_then(Value::as_str).map_or_else(
-        || {
-            let uri = part.get("uri").and_then(Value::as_str).unwrap_or_default();
-            let kind = part
-                .get("mimeType")
-                .and_then(Value::as_str)
-                .unwrap_or("bytes");
+fn content(part: &ResourceContents) -> String {
+    match part {
+        ResourceContents::TextResourceContents { text, .. } => text.clone(),
+        ResourceContents::BlobResourceContents { uri, mime_type, .. } => {
+            let kind = mime_type.as_deref().unwrap_or("bytes");
             format!("[{kind} {uri}]")
-        },
-        str::to_owned,
-    )
+        }
+        _ => String::new(),
+    }
 }

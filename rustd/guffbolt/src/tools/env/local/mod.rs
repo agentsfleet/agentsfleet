@@ -124,7 +124,7 @@ impl LocalEnv {
     async fn make_parent(&self, full: &Path) -> Result<()> {
         tokio::fs::create_dir_all(full.parent().unwrap_or(&self.root))
             .await
-            .map_err(|failure| failed(&failure))
+            .map_err(failed)
     }
 
     async fn start(&self, spawn: &Spawn) -> Result<Process> {
@@ -149,7 +149,7 @@ impl LocalEnv {
         // A host with no pseudo-terminal runs a terminal asked for on pipes.
         #[cfg(not(unix))]
         let started = process::on_pipes(command, output, queued);
-        let child = started.map_err(|failure| failed(&failure))?;
+        let child = started.map_err(failed)?;
         let id = ProcessId::new(self.next.fetch_add(1, Ordering::Relaxed));
         let kill = Arc::new(Notify::new());
         let (feed, events) = pipe();
@@ -165,7 +165,9 @@ impl LocalEnv {
             said,
             feed,
             kill,
-            deadline: spawn.time_limit().map(|limit| Instant::now() + limit),
+            deadline: spawn
+                .time_limit()
+                .and_then(|limit| Instant::now().checked_add(limit)),
         };
         let running = Arc::clone(&self.running);
         tokio::spawn(async move {
@@ -218,9 +220,7 @@ impl Env for LocalEnv {
     fn read_file<'a>(&'a self, path: &'a str, max_bytes: u64) -> EnvFuture<'a, FileContent> {
         Box::pin(async move {
             let full = self.resolve(path).await?;
-            let file = tokio::fs::File::open(&full)
-                .await
-                .map_err(|failure| failed(&failure))?;
+            let file = tokio::fs::File::open(&full).await.map_err(failed)?;
             let length = file.metadata().await.map(|metadata| metadata.len());
             files::read(file, length, max_bytes).await
         })
@@ -230,36 +230,28 @@ impl Env for LocalEnv {
         Box::pin(async move {
             let full = self.resolve(path).await?;
             self.make_parent(&full).await?;
-            tokio::fs::write(&full, &data)
-                .await
-                .map_err(|failure| failed(&failure))
+            tokio::fs::write(&full, &data).await.map_err(failed)
         })
     }
 
     fn delete_file<'a>(&'a self, path: &'a str) -> EnvFuture<'a, ()> {
         Box::pin(async move {
             let full = self.resolve(path).await?;
-            let metadata = tokio::fs::symlink_metadata(&full)
-                .await
-                .map_err(|failure| failed(&failure))?;
+            let metadata = tokio::fs::symlink_metadata(&full).await.map_err(failed)?;
             if !metadata.is_file() {
                 return Err(EnvError::new(
                     EnvErrorKind::Unavailable,
                     format!("{path} is not a regular file"),
                 ));
             }
-            tokio::fs::remove_file(&full)
-                .await
-                .map_err(|failure| failed(&failure))
+            tokio::fs::remove_file(&full).await.map_err(failed)
         })
     }
 
     fn list_dir<'a>(&'a self, path: &'a str) -> EnvFuture<'a, Listing> {
         Box::pin(async move {
             let full = self.resolve(path).await?;
-            let read = tokio::fs::read_dir(&full)
-                .await
-                .map_err(|failure| failed(&failure))?;
+            let read = tokio::fs::read_dir(&full).await.map_err(failed)?;
             files::list(futures_util::stream::try_unfold(read, async |mut read| {
                 read.next_entry()
                     .await
@@ -275,14 +267,15 @@ impl Env for LocalEnv {
 }
 
 /// An operating-system failure, sorted: a name that is not there, or
-/// anything else in the system's own words.
-fn failed(failure: &io::Error) -> EnvError {
+/// anything else in the system's own words, keeping the typed cause.
+fn failed(failure: io::Error) -> EnvError {
     let kind = if failure.kind() == io::ErrorKind::NotFound {
         EnvErrorKind::NotFound
     } else {
         EnvErrorKind::Unavailable
     };
-    EnvError::new(kind, failure.to_string())
+    let message = failure.to_string();
+    EnvError::new(kind, message).caused_by(failure)
 }
 
 #[cfg(all(test, unix))]

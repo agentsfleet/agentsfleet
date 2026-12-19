@@ -242,14 +242,16 @@ impl Sessions {
             return;
         };
         entry.backgrounded = true;
-        self.started
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push_back(StartedProcess {
-                process_id: id,
-                command_line: entry.command_line.clone(),
-                daemon: entry.daemon,
-            });
+        let mut started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+        if started.len() >= book::MAX_QUEUED_EVENTS {
+            started.pop_front();
+        }
+        started.push_back(StartedProcess {
+            process_id: id,
+            command_line: entry.command_line.clone(),
+            daemon: entry.daemon,
+        });
+        drop(started);
         if !initial_output.is_empty() {
             entry
                 .state

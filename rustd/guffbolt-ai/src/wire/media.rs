@@ -25,8 +25,23 @@ pub(crate) enum Encoded {
 impl Encoded {
     /// Encodes `media` once into its matching `rig-core` base64 payload.
     pub(crate) fn from_media(media: &Media) -> Self {
-        let data = DocumentSourceKind::Base64(BASE64_STANDARD.encode(&media.data));
-        match media.media_type {
+        Self::with_data(
+            media.media_type,
+            DocumentSourceKind::Base64(BASE64_STANDARD.encode(&media.data)),
+        )
+    }
+
+    /// Lightweight probe payload carrying [`PROBE_BASE64`] instead of encoding
+    /// potentially multi-megabyte media bytes before wire support is checked.
+    pub(crate) fn probe(media_type: MediaType) -> Self {
+        Self::with_data(
+            media_type,
+            DocumentSourceKind::Base64(PROBE_BASE64.to_owned()),
+        )
+    }
+
+    fn with_data(media_type: MediaType, data: DocumentSourceKind) -> Self {
+        match media_type {
             MediaType::Png => Self::image(data, ImageMediaType::PNG),
             MediaType::Jpeg => Self::image(data, ImageMediaType::JPEG),
             MediaType::Gif => Self::image(data, ImageMediaType::GIF),
@@ -98,7 +113,21 @@ impl Encoded {
 /// Extracts an image payload for a tool result; non-image media returns `None`
 /// because `rig-core` tool results carry only text and pictures.
 pub(crate) fn tool_image(media: &Media) -> Option<Image> {
+    if media.kind() != Kind::Image {
+        return None;
+    }
     match Encoded::from_media(media) {
+        Encoded::Image(image) => Some(image),
+        Encoded::Document(_) | Encoded::Audio(_) | Encoded::Video(_) => None,
+    }
+}
+
+/// Lightweight image probe for tool-result capability checks before base64 encoding.
+pub(crate) fn probe_tool_image(media: &Media) -> Option<Image> {
+    if media.kind() != Kind::Image {
+        return None;
+    }
+    match Encoded::probe(media.media_type) {
         Encoded::Image(image) => Some(image),
         Encoded::Document(_) | Encoded::Audio(_) | Encoded::Video(_) => None,
     }

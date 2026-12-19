@@ -69,6 +69,10 @@ fn a_refusal_names_its_status_and_nothing_the_provider_wrote() {
         "the model provider refused the turn with status 429"
     );
     assert!(!format!("{failure}").contains("sk-live-secret"));
+    assert!(
+        !format!("{failure:?}").contains("sk-live-secret"),
+        "Debug formatting must never echo provider response bodies"
+    );
 }
 
 #[test]
@@ -102,6 +106,10 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
     assert_eq!(ended.provider_code().as_deref(), Some("overloaded_error"));
     for (failure, kind) in [
         (ProviderError::Truncated, Failure::Lost),
+        (
+            ProviderError::Stalled(std::time::Duration::from_secs(5)),
+            Failure::Lost,
+        ),
         (ProviderError::Provider("diagnostic".into()), Failure::Ended),
         (
             ProviderError::Response("no choices".into()),
@@ -112,6 +120,14 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
         assert_eq!(failure.failure(), Some(kind));
         assert_eq!(failure.provider_code(), None);
     }
+    assert_eq!(
+        Error::from(ErrorKind::StreamDeadline).failure(),
+        Some(Failure::Lost)
+    );
+    assert_eq!(
+        Error::from(ErrorKind::StreamCancelled).failure(),
+        Some(Failure::Lost)
+    );
 }
 
 #[test]

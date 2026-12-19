@@ -82,7 +82,7 @@ impl Models {
     /// row or the transport cannot be built.
     #[expect(
         clippy::disallowed_methods,
-        reason = "guffbolt-ai links no agentsfleet crate, so a provider's key is read from the process environment here, its one reader"
+        reason = "standalone provider crate reads its key from the process environment at this single boundary"
     )]
     pub fn connect(&self, provider: &str, id: &str) -> Result<Connected> {
         self.connect_reading(provider, id, |variable| std::env::var(variable).ok())

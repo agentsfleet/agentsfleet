@@ -65,8 +65,11 @@ pub(super) async fn run_to_end(
     };
     let mut collected = Collected::default();
     let runner_wait = timeout.saturating_add(env.ending_grace());
+    let deadline = Instant::now()
+        .checked_add(runner_wait)
+        .unwrap_or_else(|| Instant::now() + TIMEOUT_MAX);
     let ending = collected
-        .until(&mut process, Instant::now() + runner_wait)
+        .until(&mut process, deadline)
         .await
         .unwrap_or_else(|| missing_ending(&mut process, run_id, timeout, runner_wait));
     let text = collected.text(output::budget(None, env.edge_bytes()));

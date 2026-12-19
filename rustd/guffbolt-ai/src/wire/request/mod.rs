@@ -161,9 +161,9 @@ impl<'a> Conversation<'a> {
         if !filter.inputs.contains(media.kind()) {
             return UserContent::text(media::not_sent(media));
         }
-        let encoded = Encoded::from_media(media);
-        if filter.route.encodes_user(filter.model, &encoded) {
-            encoded.into_user_content()
+        let probe = Encoded::probe(media.media_type);
+        if filter.route.encodes_user(filter.model, &probe) {
+            Encoded::from_media(media).into_user_content()
         } else {
             UserContent::text(media::not_sent(media))
         }
@@ -211,14 +211,20 @@ impl<'a> Conversation<'a> {
     }
 
     fn tool_media(&self, media: &Media) -> ToolResultContent {
-        let Some(image) = media::tool_image(media) else {
+        let Some(filter) = self.filter else {
+            return media::tool_image(media).map_or_else(
+                || ToolResultContent::text(media::not_sent(media)),
+                ToolResultContent::Image,
+            );
+        };
+        if !filter.inputs.contains(Kind::Image) {
+            return ToolResultContent::text(media::not_sent(media));
+        }
+        let Some(probe) = media::probe_tool_image(media) else {
             return ToolResultContent::text(media::not_sent(media));
         };
-        let Some(filter) = self.filter else {
-            return ToolResultContent::Image(image);
-        };
-        if filter.inputs.contains(Kind::Image)
-            && filter.route.encodes_tool_image(filter.model, &image)
+        if filter.route.encodes_tool_image(filter.model, &probe)
+            && let Some(image) = media::tool_image(media)
         {
             ToolResultContent::Image(image)
         } else {

@@ -29,8 +29,7 @@ use super::transport::{Body, SendError, Sender, Sent};
 const ATTEMPTS: usize = 3;
 /// The first backoff, before jitter.
 const BACKOFF: Duration = Duration::from_secs(1);
-/// The longest `Retry-After` waited: 60 s, the reference agent library's
-/// longest retry delay.
+/// The longest `Retry-After` waited: 60 s.
 const WAIT_CEILING: Duration = Duration::from_secs(60);
 
 /// How often a turn's request is sent and its stream opened. Totals include
@@ -130,6 +129,9 @@ impl Retried {
 
 impl Sender for Retried {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
+        if self.retry.attempts <= 1 {
+            return self.inner.send(request);
+        }
         let inner = Arc::clone(&self.inner);
         let observer = self.observer.clone();
         let retry = self.retry;
@@ -171,11 +173,17 @@ impl Unanswered {
     /// than the wait ceiling.
     fn wait(&self, backoff: Option<Duration>, ceiling: Duration) -> Option<Duration> {
         let backoff = backoff?;
-        let wait = match self {
-            Self::Status { retry_after, .. } => retry_after.unwrap_or(backoff),
-            Self::Transport(_) => backoff,
+        let chosen = match self {
+            Self::Status {
+                retry_after: Some(provider_wait),
+                ..
+            } => *provider_wait,
+            Self::Status {
+                retry_after: None, ..
+            }
+            | Self::Transport(_) => backoff,
         };
-        (wait <= ceiling).then_some(wait)
+        (chosen <= ceiling).then_some(chosen)
     }
 
     fn status(&self) -> Option<u16> {
@@ -208,6 +216,7 @@ async fn send(
 ) -> Result<Response<Body>, SendError> {
     let policy = ExponentialBuilder::default()
         .with_min_delay(settings.backoff)
+        .with_max_delay(settings.wait_ceiling.max(settings.backoff))
         .with_max_times(settings.attempts.saturating_sub(1))
         .with_jitter();
     let mut attempt = 0;
@@ -248,7 +257,7 @@ fn answered(sent: Result<Response<Body>, SendError>) -> Result<Response<Body>, U
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
-    reason = "the HTTP date parses to a SystemTime and the wait is a Duration between two SystemTimes; this crate links no agentsfleet clock"
+    reason = "HTTP-date Retry-After computes a Duration relative to SystemTime::now() in a standalone crate"
 )]
 pub fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();
