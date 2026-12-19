@@ -62,7 +62,7 @@ test("test_slack_received_uses_readable_label_without_empty_details", async ({pa
     })}]);
     await expect(chat.getByText("Slack", {exact: true})).toBeVisible();
     await expect(chat.getByText("Message received", {exact: true})).toBeVisible();
-    await expect(chat.getByRole("button", {name: "View turn"})).toHaveCount(0);
+    await expect(chat.getByRole("button", {name: "Recorded event data"})).toHaveCount(0);
     await expect(chat.getByRole("button", {name: "View message", exact: true})).toHaveCount(0);
   });
 });

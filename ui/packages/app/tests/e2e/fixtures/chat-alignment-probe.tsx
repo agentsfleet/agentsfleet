@@ -114,7 +114,7 @@ export function ChatAlignmentFixture() {
     repositories: ["agentsfleet/linkwarden", "agentsfleet/repository-with-a-long-name", "agentsfleet/another-repository-with-a-long-name"],
   }})) : geometryGrants;
   const [receiptTurns] = useState(() => toolCases ? [toolReceiptTurn(toolCases)] : []);
-  const [messages, setMessages] = useState(() => toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
+  const [messages, setMessages] = useState(() => query.has("emptyChat") ? [] : toolCases ? receiptTurns.map(turn => toReplyMessage({id: turn.id, role: "assistant", content: []}, turn)) : scaleWork ? [SCALE_PATCHES] : query.has("scale")
     ? Array.from({length: 5}, (_, batch) => history.map(message => ({...message, id: `${batch}-${message.id}`}))).flat()
     : geometry ? geometryMessages : history);
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(() => query.has("offline") ? CONNECTION_STATUS.OFFLINE :
@@ -126,7 +126,7 @@ export function ChatAlignmentFixture() {
     sources={{repositories: geometry ? ["agentsfleet/linkwarden", "agentsfleet/docs"] : ["agentsfleet/linkwarden"], access: "write"}} />;
   return <AppRouterContext value={router}><ChatFixtureShell>
     {connectionStatus === CONNECTION_STATUS.CONNECTING && <button className="fixed top-0 right-0 z-50" onClick={() => setConnectionStatus(CONNECTION_STATUS.LIVE)}>Connect stream</button>}
-    <FleetThreadPanel status={connectionStatus}>
+    <FleetThreadPanel>
     <FleetScopeProvider workspaceId={WORKSPACE} fleetId={FLEET_ID}>
     <AssistantRuntimeProvider runtime={runtime} config={toolCases ? FLEET_CHAT_CONFIG : undefined}><FleetConversationLayout work={geometry
       ? <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={{schedules: toolCases === "restore" ? [{...SCHEDULE, description: "Daily check", next_run_at: "2026-12-08T12:30:00Z"}] : [], triggers: [], grants}}>{work}</FleetListsProvider>

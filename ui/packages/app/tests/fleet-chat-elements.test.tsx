@@ -33,7 +33,7 @@ describe("registered fleet chat elements", () => {
     renderThread();
     expect(screen.getByText("Scheduled wake-up")).toBeTruthy();
     expect(screen.getByText(`${SCHEDULE_SNAPSHOT.message} · ${SCHEDULE_SNAPSHOT.description}`)).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
   });
   it("renders mixed recorded outcomes through the real transcript", async () => {
     mockStream([

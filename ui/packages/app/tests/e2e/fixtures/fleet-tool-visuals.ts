@@ -61,6 +61,10 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
       if (tool.name === "cron_remove") await expect(control).toContainText(String(tool.arguments.schedule_id));
     }
     await control.click();
+    if (tool.name === "task_start" && scenario === "catalog") {
+      await expect(control).toContainText(String(tool.arguments.title));
+      await expect(cell.getByText("Task queued for the next available runner.", {exact: true})).toBeVisible();
+    }
     if (tool.name === "file_edit") await expect(cell.locator("[data-diff=added]")).toContainText("Title check");
     if (tool.name === "manage_process" && tool.exitCode === 0) await expect(cell.locator("[data-command-outcome]")).toHaveText("exit 0");
     const geometry = await cell.evaluate(node => {

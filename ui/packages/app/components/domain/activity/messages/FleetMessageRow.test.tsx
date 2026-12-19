@@ -133,14 +133,14 @@ describe("FleetActivityRow", () => {
 
     expect(screen.getByText("agentsfleet/agentsfleet#546 was edited")).toBeTruthy();
     expect(screen.getByText("EDITED")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "View turn" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Recorded event data" })).toBeTruthy();
     expect(time.dateTime).toBe(AT.toISOString());
     expect(time.getAttribute("aria-hidden")).toBe("true");
     expect(time.textContent).toBe("10:42 AM");
     expect(time.title).not.toBe("");
     expect(accessibleTime.textContent).toContain(time.title);
     expect(outcome.querySelector("svg")?.getAttribute("class")).toMatch(
-      /text-destructive/,
+      /fleet-failure/,
     );
   });
 
@@ -212,13 +212,13 @@ describe("FleetGroupRow", () => {
     expect(onToggle).toHaveBeenCalledTimes(1);
   });
 
-  it("pairs a destructive repeat count with a neutral failure result", () => {
+  it("marks the repeated failure result with the Fleet failure color", () => {
     renderGroup(false, "Failed a startup safety check", true);
 
     const count = screen.getByTestId("group-count");
     const outcome = screen.getByText("Failed a startup safety check");
     expect(count.className).toMatch(/text-destructive/);
-    expect(outcome.className).toMatch(/text-foreground/);
+    expect(outcome.className).toMatch(/fleet-failure/);
   });
 });
 

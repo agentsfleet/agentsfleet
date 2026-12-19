@@ -16,7 +16,7 @@ import { ACCOUNT_NAV } from "./account-menu-data";
 import { PRIMARY_NAV, resolveHref } from "./sidebar-navigation-data";
 
 const PAGES = [...PRIMARY_NAV, ...ACCOUNT_NAV];
-const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label hover:bg-muted focus-visible:bg-muted";
+const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
 
 export function WorkspaceSearch({workspace, collapsed}: {workspace: string; collapsed: boolean}) {
   const [open, setOpen] = useState(false);
@@ -39,8 +39,8 @@ export function WorkspaceSearch({workspace, collapsed}: {workspace: string; coll
     </DialogTrigger>
     <DialogContent onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
-        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input, a"));
-        if (event.key === "Enter" && event.target === rows[0]) rows[1]?.click();
+        const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("input, a, [data-load-fleets]:not([disabled])"));
+        if (event.key === "Enter" && event.target === rows[0]) rows.find(row => row.tagName === "A")?.click();
         if (event.key === "ArrowUp" || event.key === "ArrowDown") {
           event.preventDefault();
           const index = rows.findIndex(row => row === event.target);
@@ -96,6 +96,9 @@ function Matches({collection, workspace, query, close, hasPages}: {
     {page.error ? <p role="alert">Couldn’t load fleets. Reopen search to retry.</p> :
       page.loading ? <output>Loading fleets…</output> :
       !hasPages && !matches.length ? <output>No matches in the loaded results.</output> : null}
-    {page.more && <Button variant="ghost" disabled={page.loading} onClick={() => void collection.load(true)}>Load more fleets</Button>}
+    {page.more && <Button data-load-fleets="" variant="ghost" disabled={page.loading} onClick={event => {
+      event.currentTarget.closest('[role="dialog"]')?.querySelector("input")?.focus();
+      void collection.load(true);
+    }}>Load more fleets</Button>}
   </>;
 }

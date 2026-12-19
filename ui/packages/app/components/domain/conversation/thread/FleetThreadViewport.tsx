@@ -6,6 +6,7 @@ import { ArchiveIcon } from "@phosphor-icons/react/ssr";
 import { Button } from "@agentsfleet/design-system";
 import { CONNECTION_STATUS, type ConnectionStatus } from "../stream/useFleetTurnStream";
 import { SteerComposer, type SteerComposerProps } from "../composer/SteerComposer";
+import { FleetConnectionIndicator } from "../chrome/FleetConnectionIndicator";
 import { FleetConnectionNotice } from "../chrome/FleetConnectionNotice";
 import { renderFleetMessage } from "../../activity/messages/fleetMessageRenderers";
 import { SettledReplyStatus } from "../../activity/replies/FleetReplyAnnouncements";
@@ -48,7 +49,7 @@ export const FleetThreadViewport = memo(function FleetThreadViewport({
 
 function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed }: Pick<FleetThreadViewportProps, "turnsCount" | "connectionStatus" | "bindQuestion" | "historyFailed">) {
   const readingHistory = useAuiState(s => s.thread.isLoadingEarlier);
-  // Connecting is already shown above the log, and reconnecting beside the draft.
+  // Only an empty conversation needs a loading cue. Recovery stays beside the draft.
   const isIdleEmpty = turnsCount === 0 && connectionStatus === CONNECTION_STATUS.LIVE;
   return (
     // A log is a polite live region by default, and a streamed reply rewrites
@@ -70,6 +71,7 @@ function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed
         : historyFailed ? <ThreadPrimitive.LoadEarlier asChild>
           <Button variant="ghost" size="sm" className="self-center">Retry loading history</Button>
         </ThreadPrimitive.LoadEarlier> : null}
+      {!turnsCount && !readingHistory && !historyFailed && <FleetConnectionIndicator status={connectionStatus} />}
       {isIdleEmpty ? (
         <p className="px-sm py-lg text-sm text-muted-foreground">{EMPTY_HINT}</p>
       ) : null}

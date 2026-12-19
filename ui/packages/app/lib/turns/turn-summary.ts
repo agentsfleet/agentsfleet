@@ -14,6 +14,7 @@ import type { TurnDetail, TurnRow, TurnStatusValue } from "@/lib/api/turns";
 import { FLEET_ACTIVITY, fleetActivityText } from "./fleet-activity";
 // Re-exported below so every consumer keeps importing this one module.
 import {
+  TASK_REPORT_PREFIX, taskReportHeadline,
   turnHeadlineFrom,
   steerMessageFrom,
 } from "./turn-payload";
@@ -72,6 +73,7 @@ export const SENDER = {
   ANOTHER_FLEET: "Another fleet",
   FLEET_FALLBACK: "Fleet",
   SCHEDULE: "Schedule",
+  TASK_REPORT: "Task report",
   CONTINUATION: "Continuation",
   CONFIG_RELOAD: "Config reload",
   APPROVAL_GATE: "Approval gate",
@@ -124,6 +126,7 @@ export function senderLabelFor(actor: string, fleetName?: string): string {
   if (base.startsWith(ACTOR.STEER_PREFIX)) return SENDER.OPERATOR;
   if (base === ACTOR.FLEET) return fleetName && fleetName.length > 0 ? fleetName : SENDER.FLEET_FALLBACK;
   if (base.startsWith(ACTOR.WEBHOOK_PREFIX)) return sourceOf(base.slice(ACTOR.WEBHOOK_PREFIX.length));
+  if (base.startsWith(TASK_REPORT_PREFIX)) return SENDER.TASK_REPORT;
   if (base === ACTOR.CRON || base.startsWith(`${ACTOR.CRON}:`)) return SENDER.SCHEDULE;
   if (base === ACTOR.CONTINUATION || (actor !== base && isUuid(base))) return SENDER.CONTINUATION;
   if (base === ACTOR.CONFIG_RELOAD) return SENDER.CONFIG_RELOAD;
@@ -287,7 +290,7 @@ export function triggerBodyFor(row: Pick<TurnDetail, "actor" | "request_json" | 
   const role = roleFor(row.actor);
   if (role === "user") return steerMessageFrom(row.request_json);
   if (role === "assistant") return "";
-  return turnHeadlineFrom(row.request_json, row.event_type);
+  return taskReportHeadline(row.actor, row.request_json) ?? turnHeadlineFrom(row.request_json, row.event_type);
 }
 
 /**

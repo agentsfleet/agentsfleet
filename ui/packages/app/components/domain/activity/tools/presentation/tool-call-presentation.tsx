@@ -12,7 +12,7 @@ export const TRIGGER_CLASS = "min-h-11 w-full min-w-0 justify-start gap-md round
 export const CELL_COPY: Record<CellState, {label: string; tone: string; icon: ReactNode}> = {
   [CELL_STATE.RUNNING]: {label: "Running", tone: "text-info", icon: <ClockIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SUCCEEDED]: {label: "Success", tone: "text-success", icon: <CheckCircleIcon className="size-4" aria-hidden="true" />},
-  [CELL_STATE.FAILED]: {label: "Failed", tone: "text-destructive", icon: <XIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.FAILED]: {label: "Failed", tone: "fleet-failure", icon: <XIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-warning", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SETTLED]: {label: "Outcome unavailable", tone: "text-text-dim", icon: <QuestionIcon className="size-4" aria-hidden="true" />},
 };

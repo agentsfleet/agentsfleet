@@ -88,11 +88,8 @@ describe("FleetThread — role rendering: turns and connection", () => {
   it("shows motion but no saved-history band while connecting to an empty thread", async () => {
     mockStream([], { connectionStatus: CONNECTION_STATUS.CONNECTING });
     const { container } = renderThread();
-    await screen.findByText("Connecting…");
-    expect(
-      container.querySelector('[data-connection="connecting"]'),
-    ).toBeTruthy();
-    expect(container.querySelector('[data-connection="connecting"] .motion-safe\\:animate-pulse')).toBeTruthy();
+    await screen.findByText("Loading conversation…");
+    expect(container.querySelector('[data-testid="fleet-chat-header"]')).toBeTruthy();
     expect(screen.queryByTestId("fleet-connection-notice")).toBeNull();
     expect(screen.queryByText(/saved history/i)).toBeNull();
   });
@@ -129,23 +126,18 @@ describe("FleetThread — role rendering: turns and connection", () => {
     expect(screen.queryByTestId("fleet-chat-header")).toBeNull();
   });
 
-  it("announces arrival once, and only when it was actually waiting", async () => {
+  it("clears the wait silently on arrival", async () => {
     mockStream([], { connectionStatus: CONNECTION_STATUS.CONNECTING });
     const view = renderThread();
-    await screen.findByText("Connecting…");
+    await screen.findByText("Loading conversation…");
     mockStream([], { connectionStatus: CONNECTION_STATUS.LIVE });
     await act(async () => {
       view.rerender(threadElement());
     });
 
-    const indicator = view.container.querySelector('[data-connection="live"]');
-    expect(indicator?.getAttribute("data-arrived")).toBe("true");
+    expect(screen.queryByTestId("fleet-chat-header")).toBeNull();
     view.unmount();
 
-    // A surface that mounts already-live announces nothing — and now shows
-    // nothing either. The header row is chrome for the states that need
-    // explaining; arriving to a working stream needs none, so there is no
-    // indicator to carry a cue in the first place.
     mockStream([], { connectionStatus: CONNECTION_STATUS.LIVE });
     const fresh = renderThread();
     expect(fresh.container.querySelector('[data-connection="live"]')).toBeNull();

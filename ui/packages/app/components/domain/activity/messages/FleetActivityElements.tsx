@@ -4,7 +4,7 @@ import { useContext, type ReactNode } from "react";
 import type { ActivityElementData, FleetChatElementData } from "./fleet-chat-elements";
 import { Button } from "@agentsfleet/design-system";
 import { CheckCircleIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
-import { senderLabelFor } from "@/lib/turns/turn-summary";
+import { SENDER, senderLabelFor } from "@/lib/turns/turn-summary";
 import { FleetActivityRow, useSenderLabel } from "./FleetMessageRow";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { FleetPayloadDisclosure } from "./FleetPayloadDisclosure";
@@ -37,7 +37,9 @@ function ActivityRow({data, annotation, wokeOnSchedule}: {data: ActivityElementD
   const senderLabel = useSenderLabel();
   const {details} = data;
   const body = details.kind === "message" ? <FleetMarkdown expandable external>{details.text}</FleetMarkdown> : null;
-  return <FleetActivityRow sender={senderLabelFor(data.actor, senderLabel)} createdAt={data.createdAt}
+  const sender = senderLabelFor(data.actor, senderLabel);
+  return <FleetActivityRow sender={sender} createdAt={data.createdAt}
+    detailsLabel={sender === SENDER.TASK_REPORT ? "Report details" : undefined}
     title={data.title} wokeOnSchedule={wokeOnSchedule} headline={data.headline} outcome={data.outcome} failed={data.failed} messageRole="system"
     annotation={body ? <>{body}{annotation}</> : annotation}>
     {details.kind === "payload" ? <FleetPayloadDisclosure json={details.json} inline /> : null}

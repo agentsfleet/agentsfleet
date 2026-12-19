@@ -6,7 +6,7 @@ export const SHOW_LESS_LABEL = "Show less";
 
 export function InlineOutputToggle({expanded, onToggle}: {expanded: boolean; onToggle: () => void}) {
   return <Button type="button" variant="link" size="eyebrow" aria-expanded={expanded} onClick={onToggle}
-    className="gap-xs px-0 text-label pointer-coarse:min-h-11">
+    className="min-h-9 gap-xs px-0 text-label pointer-coarse:min-h-11">
     {expanded ? SHOW_LESS_LABEL : SHOW_ALL_LABEL}
     <CaretDownIcon size={14} className={expanded ? "rotate-180" : undefined} aria-hidden="true" />
   </Button>;

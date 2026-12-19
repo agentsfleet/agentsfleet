@@ -20,7 +20,7 @@ import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges } from "./recorded-changes";
 
 type PullRequestRecord = {target: {url: string; number: number; repository: string}; published: boolean; stale: boolean};
-const FILE_PREVIEW_LIMIT = 5;
+const SUMMARY_PREVIEW_ROWS = 5;
 
 export function WorkOutputs({children, details, expectedDetails = details.size, hideEmpty = false, previews = []}: {children?: ReactNode; previews?: readonly string[]; details: DurableTaskDetails; expectedDetails?: number; hideEmpty?: boolean}) {
   const published = new Map<string, PullRequestRecord>();
@@ -62,24 +62,36 @@ export function WorkChanges({turns, repositories}: {turns: readonly FleetTurn[];
 
 /** Explicit repository metadata is required for repository labels. */
 export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) {
-  const listId = useId();
-  const [expanded, setExpanded] = useState(false);
   if (!changes.length) return null;
   const groups = groupRecordedChanges(changes);
-  const count = changes.length;
-  const canExpand = count > FILE_PREVIEW_LIMIT;
-  const showAll = canExpand && expanded;
   return <WorkSection title="Changes">
-    <Section id={listId} data-change-paths="" aria-label="Changed file paths" tabIndex={showAll ? 0 : -1} className={cn("block", showAll &&
+    <SummaryPreview kind="files" count={changes.length}>
+      {preview => <ChangeGroups groups={groups} preview={preview} />}
+    </SummaryPreview>
+  </WorkSection>;
+}
+
+/** Only Summary previews long lists. The transcript keeps the complete record. */
+function SummaryPreview({kind, count, children}: {
+  kind: "files" | "sources"; count: number; children: (preview: boolean) => ReactNode;
+}) {
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
+  const files = kind === "files";
+  if (!files && count <= SUMMARY_PREVIEW_ROWS) return children(false);
+  const canExpand = count > SUMMARY_PREVIEW_ROWS;
+  const showAll = canExpand && expanded;
+  return <>
+    <Section id={listId} data-change-paths={files ? "" : undefined} aria-label={files ? "Changed file paths" : "Web sources"} tabIndex={showAll ? 0 : -1} className={cn("block", showAll &&
       "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
-      <ChangeGroups groups={groups} preview={!showAll} />
+      {children(!showAll)}
     </Section>
     {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-1 px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
       aria-expanded={showAll} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
       <CaretDownIcon aria-hidden="true" className={cn("size-4", showAll && "rotate-180")} />
-      {showAll ? "Show fewer files" : `View all ${count} files`}
+      {showAll ? `Show fewer ${kind}` : `View all ${count} ${kind}`}
     </Button>}
-  </WorkSection>;
+  </>;
 }
 
 export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
@@ -91,9 +103,12 @@ export function WorkSources({sources, files, turns = []}: {turns?: readonly Flee
   for (const source of turns.flatMap(turn => turn.tools?.flatMap(call => call.sources ?? []) ?? [])) {
     if (source.title?.trim() || !pages.has(source.url)) pages.set(source.url, source);
   }
+  const links = [...pages.values()];
   if (grants && !repositories.length && !files?.length && !pages.size) return null;
   return <WorkSection title="Sources">
-    <WebSources pages={[...pages.values()]} />
+    <SummaryPreview kind="sources" count={links.length}>
+      {preview => <WebSources pages={preview ? links.slice(0, SUMMARY_PREVIEW_ROWS) : links} />}
+    </SummaryPreview>
     {files?.length ? <AttachedSources files={files} /> : null}
     {sources && repositories.length ? <RepositorySources sources={{...sources, repositories}} /> : files?.length || pages.size ? null :
       <SummaryValue>No sources configured.</SummaryValue>}
@@ -123,7 +138,7 @@ function PullRequestRows({records}: {records: PullRequestRecord[]}) {
 }
 
 function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolean}) {
-  let remaining = preview ? FILE_PREVIEW_LIMIT : Infinity;
+  let remaining = preview ? SUMMARY_PREVIEW_ROWS : Infinity;
   return groups.map(group => {
     if (remaining === 0) return null;
     const files = group.changes.slice(0, remaining);

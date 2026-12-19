@@ -157,7 +157,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
     async connectionStatus => {
       mockStream([], { connectionStatus });
       const { container } = renderThread();
-      expect(await screen.findAllByText(/^(?:Reconnecting|Connecting)…$/)).toHaveLength(1);
+      expect(await screen.findAllByText(/^(?:Reconnecting|Loading conversation)…$/)).toHaveLength(1);
       expect(screen.getByRole("form", { name: "Chat composer" })).toBeTruthy();
       expect(screen.queryByText(/Message this fleet or wait for its next trigger/i)).toBeNull();
       expect(container.querySelector('[data-slot="skeleton"], .guffy-loader')).toBeNull();

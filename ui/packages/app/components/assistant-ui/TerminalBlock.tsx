@@ -21,6 +21,7 @@ export function TerminalBlock({
   sessionId,
   truncated,
   fullOutput,
+  children,
 }: {
   command: string;
   lines: readonly string[];
@@ -30,6 +31,7 @@ export function TerminalBlock({
   sessionId?: string | undefined;
   truncated?: boolean | undefined;
   fullOutput?: ReactNode;
+  children?: ReactNode;
 }) {
   const failed = done && outcome !== "interrupted" && (outcome === "failed" || (exitCode !== undefined && exitCode !== 0));
   const confirmed = outcome !== "interrupted" && (outcome === "succeeded" || exitCode === 0);
@@ -37,7 +39,7 @@ export function TerminalBlock({
 
   return (
     <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span data-command-outcome="" className={cn(
-        failed && "text-destructive", state === "interrupted" && "text-warning")}>
+        failed && "fleet-failure", state === "interrupted" && "text-warning")}>
         {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
       </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command output</span>
@@ -73,6 +75,7 @@ export function TerminalBlock({
         {!done && <span aria-hidden className="inline-block h-3 w-1.5 bg-blue-500/70" />}
       </div>
       {fullOutput}
+      {children && <div className="px-lg pb-md font-sans empty:hidden">{children}</div>}
     </OutputPanel>
   );
 }

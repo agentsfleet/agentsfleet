@@ -38,7 +38,7 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     plan.steps.some(({step}) => mayBeClipped(step)) ||
     (outcome?.outputLineCount ?? 0) > plan.steps.length + Number(Boolean(plan.explanation))
   );
-  const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : name === TOOL_NAME.TASK_START ? stringArg(args, "title") : undefined;
+  const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : undefined;
   let body: ReactNode = null;
   let copy: ReactNode = null;
   if (plan || structured) {
@@ -56,7 +56,7 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     const output = http?.output ?? session?.output ?? outcome;
     const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
     copy = fullOutput ? null : <ToolPreviewCopy preview={preview} />;
-    body = <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
+    body = <><h4 className="sr-only">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
       <ToolCallBody preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
   }
   const footer = showOutcome || http || exit !== undefined ? <span className={cn("inline-flex items-center gap-sm", showOutcome && status.tone)} data-command-outcome="">

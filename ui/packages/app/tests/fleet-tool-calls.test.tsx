@@ -28,7 +28,7 @@ const RECEIVED: FleetTurnStatus = "received";
 const PROCESSED: FleetTurnStatus = "processed";
 const CALL_ID = "f1:0";
 const SUCCESS = "text-success";
-const DESTRUCTIVE = "text-destructive";
+const FAILURE = "fleet-failure";
 
 function renderThread() {
   const view = renderToolThread();
@@ -128,7 +128,7 @@ describe("FleetThread — tool cells", () => {
     ], RECEIVED);
     const [ok, bad, cut, unsaid, live] = cells();
     expect(bulletOf(ok!).getAttribute("class")).toContain("text-inherit");
-    expect(bulletOf(bad!).getAttribute("class")).toContain(DESTRUCTIVE);
+    expect(bulletOf(bad!).getAttribute("class")).toContain(FAILURE);
     // A failure says so in words, never by colour alone.
     expect(headerOf(bad!)).toContain("Failed: making request GET https://x/ Failed");
     expect(bulletOf(cut!).getAttribute("class")).toContain("text-warning");
@@ -202,7 +202,7 @@ describe("FleetThread — tool cells", () => {
     expect(headerOf(ran!)).toMatch(/^Failed: running command Failed$/);
     // The exit code says how it failed; "(failed)" would repeat it.
     expect(headerOf(ran!)).not.toContain("(failed)");
-    expect(within(ran!).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(DESTRUCTIVE);
+    expect(within(ran!).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(FAILURE);
     expect(ran!.textContent).toContain("echo two");
     expect(within(ran!).getByText("boom")).toBeTruthy();
     expect(headerOf(shell!)).toMatch(/^Ran command Success$/);
@@ -243,6 +243,7 @@ describe("FleetThread — tool cells", () => {
       fireEvent.click(screen.getByRole("button", {name: SHOW_ALL_LABEL}));
       const copy = await screen.findByRole("button", {name: "Copy output"});
       expect(screen.queryByRole("button", {name: "Copy output preview"})).toBeNull();
+      expect(screen.getByRole("region", {name: "Full tool output"}).querySelector("[data-terminal-panel]")).toBeNull();
       fireEvent.click(copy);
       await waitFor(() => expect(writeText).toHaveBeenNthCalledWith(2, output));
     } finally {

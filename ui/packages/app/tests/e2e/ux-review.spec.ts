@@ -257,7 +257,7 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
 
   await evidence.locator("#restore-file-change > summary").click();
   const changes = evidence.locator("#restore-file-change");
-  await expect(changes.locator(".chat-log pre")).toHaveText("CAUSE.md  +2");
+  await expect(changes.locator(".chat-log code")).toHaveText("CAUSE.md  +2");
 
   const request = evidence.locator("#restore-http-call");
   await request.locator(":scope > summary").click();

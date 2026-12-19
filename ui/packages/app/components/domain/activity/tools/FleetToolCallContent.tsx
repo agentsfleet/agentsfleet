@@ -37,7 +37,7 @@ export function ToolCallContent({kind, name, args, argsText, outcome, state, set
   if (shown && !canShowAll) setShown(false);
   const toggleOutput = canShowAll ? () => setShown(value => !value) : undefined;
   const fullOutput = shown && canShowAll ? <Suspense fallback={FULL_OUTPUT_LOADING}>
-    <FleetToolOutput scope={scope} turnId={turnId} callId={callId} name={name} outcome={outcome} embedded={command} />
+    <FleetToolOutput scope={scope} turnId={turnId} callId={callId} name={name} outcome={outcome} embedded />
   </Suspense> : null;
   if (card === null) {
     const key = name === TOOL_NAME.RUN_COMMAND ? "cmd" : "command";

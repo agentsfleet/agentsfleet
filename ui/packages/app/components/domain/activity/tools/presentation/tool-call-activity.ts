@@ -148,6 +148,7 @@ function describe(name: string, args: ToolArgs | undefined): Description {
 
 function catalogTarget(name: string, args: ToolArgs | undefined): string {
   switch (name) {
+    case TOOL_NAME.TASK_START: return first(stringArg(args, "title"));
     case TOOL_NAME.SCHEDULE: case TOOL_NAME.CRON_ADD: return first(stringArg(args, "message"));
     case TOOL_NAME.CRON_REMOVE: case TOOL_NAME.CRON_RUN: case TOOL_NAME.CRON_RUNS: return first(stringArg(args, "schedule_id"));
     case TOOL_NAME.IMAGE: case TOOL_NAME.LS: return pathArg(args);

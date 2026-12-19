@@ -22,8 +22,13 @@ it("finds workspace fleets by keyboard, follows more results and remembers the o
   fireEvent.keyDown(window, {key: "K", metaKey: true});
   const field = await screen.findByRole("searchbox");
   fireEvent.keyDown(window, {key: "k", ctrlKey: true});
-  fireEvent.click(await screen.findByRole("button", {name: "Load more fleets"}));
+  const more = await screen.findByRole("button", {name: "Load more fleets"});
+  fireEvent.keyDown(field, {key: "ArrowDown"});
+  fireEvent.keyDown(document.activeElement!, {key: "ArrowDown"});
+  expect(document.activeElement).toBe(more);
+  fireEvent.click(more);
   const link = await screen.findByRole("link", {name: "release-watch"});
+  expect(document.activeElement).toBe(field);
   expect(link.getAttribute("href")).toBe(`/w/${WORKSPACE}/fleets/more`);
   fireEvent.change(field, {target: {value: "@release"}});
   fireEvent.keyDown(field, {key: "ArrowDown"});
@@ -63,7 +68,8 @@ it("opens the matching app or server in this workspace, with access status", asy
   for (const [query, name, id] of [["slack","Slack App","app-slack"], ["build","Build MCP server","server-b"], ["dog","Datadog Disabled server","server-a"]] as const) {
     fireEvent.change(field, {target: {value: query}});
     const link = await screen.findByRole("link", {name});
-    expect(link.getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations#${id}`);
+    expect(document.activeElement).toBe(field);
+  expect(link.getAttribute("href")).toBe(`/w/${WORKSPACE}/integrations#${id}`);
     expect(screen.queryByText(/No matches/)).toBeNull();
   }
   fireEvent.keyDown(field, {key: "Enter"});

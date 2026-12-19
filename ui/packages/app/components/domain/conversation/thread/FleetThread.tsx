@@ -106,7 +106,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
       <FleetScopeProvider workspaceId={props.workspaceId} fleetId={props.fleetId}>
         <SenderLabelProvider senderLabel={props.senderLabel}>
           <SenderNamesProvider names={names}>
-            <FleetThreadPanel status={connectionStatus}>
+            <FleetThreadPanel>
               <FleetDurableTaskProvider files={files} workspaceId={props.workspaceId} fleetId={props.fleetId} subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} schedules={props.schedules} approvals={props.approvals} approvalRevision={stream.approvalsSeq} readOnly={props.archived}>
               <FleetConversationLayout work={work}><FleetThreadViewport schedulesInSummary={Boolean(props.lists)} modelLabel={props.modelLabel}
                 archived={props.archived} bindQuestion={bindQuestion} answeringQuestion={answeringQuestion} historyFailed={historyFailed}

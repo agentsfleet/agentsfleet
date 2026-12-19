@@ -16,6 +16,28 @@ export const HEADLINE = {
   TURN_FALLBACK: "Turn received",
 } as const;
 
+export const TASK_REPORT_PREFIX = "durable_task_report:";
+const REPORT_STATES = new Map([
+  ["done", "Done"], ["blocked", "Blocked"], ["cancelled", "Canceled"], ["question", "Needs a reply"], ["paused", "Paused"],
+]);
+
+/** Only the task producer can label an event as a task result. */
+export function taskReportHeadline(actor: string, json: string | null | undefined): string | null {
+  if (!actor.startsWith(TASK_REPORT_PREFIX)) return null;
+  const payload = parsePayload(json);
+  if (payload?.kind !== "durable_task_report") return null;
+  const id = text(payload, "durable_task_id");
+  const title = text(payload, "title");
+  if (!id || actor !== TASK_REPORT_PREFIX + id || !title) return null;
+  const status = text(payload, "state");
+  const state = REPORT_STATES.get(status);
+  // Control codes stay in Report details.
+  const reason = text(payload, "reason");
+  const detail = text(payload, "summary") || (reason === "human_control" || reason === "fleet_control" ? "" : reason);
+  const summary = detail.length > 180 ? detail.slice(0, 179).trimEnd() + "…" : detail;
+  return title + (state ? ` · ${state}` : "") + (summary ? `. ${summary}` : "");
+}
+
 const PAYLOAD_MESSAGE_KEY = "message";
 const SEPARATOR = " · ";
 const TITLE_SEPARATOR = " — ";

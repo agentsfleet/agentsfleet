@@ -703,11 +703,15 @@ A missing specialized view uses readable text or a safe resource name/link. Keep
 
 Never print arbitrary payload objects or model-provided component definitions. Activity links use the shared Button link variant with 16px glyphs and 36px desktop / 44px phone targets.
 
-Preview uploads use native composer/message attachment primitives and an authenticated acknowledgement stub. The composer allows up to five files, each at most 5 MiB. The temporary endpoint checks the current fleet's access and returns fixed plain text.
+Fleet messages use native attachments. The client and server enforce a 20 MiB limit per file. The composer sends each selected file as a separate multipart field.
 
-It does not read or parse the request body. It does not inspect files, store bytes or run analysis. Temporary preview turns never enter durable fleet history and clear when the account or conversation changes.
+Draft chips stay compact, and sent messages show full filenames.
 
-Archive remains read-only. Once a backend is selected, the route becomes a forwarding boundary and that backend owns upload validation, storage and ingestion.
+Archive remains read-only. In Summary, show up to five sources and five changed files per section before offering the full list. Keep expansion local to each section and preserve the total count.
+
+When a new conversation takes longer than 300 ms to arrive, center a loading message in the empty thread. Once messages appear, keep the thread clear of connection badges.
+
+Use the Fleet failure color alongside a status word or icon for recorded failures. Keep removed-line counts in their existing diff color.
 
 Running, succeeded, failed, interrupted and unconfirmed are separate recorded states. A proposed change and an applied change remain distinct. Keep requests bound to their workspace, fleet and operation identity; cancellation or navigation must prevent a late result appearing in another conversation.
 
