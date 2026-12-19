@@ -36,7 +36,7 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
       custom: {requestJson: JSON.stringify({message: text, asked_turn_id: "different"})}})]);
     renderThread();
     expect(screen.queryByText(text)).toBeNull();
-    expect(screen.getByRole("button", {name: "View turn"})).toBeTruthy();
+    expect(screen.getByRole("button", {name: "Recorded event data"})).toBeTruthy();
   });
 
   it("keeps grouped Slack messages readable without exposing their envelopes", async () => {
@@ -55,7 +55,7 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     mockStream([ev({role: "system", actor: "slack:member", text: "Message received", reply: "", status: "received", custom: {requestJson: "{}"}})]);
     renderThread();
     expect(screen.getByText("Message received")).toBeTruthy();
-    expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
   });
   it("collapses a run of identical deliveries into one row that opens on demand", async () => {
     const burst = Array.from({ length: 15 }, (_, i) =>
@@ -116,7 +116,7 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     await act(async () => {
       fireEvent.click(within(screen.getByRole("log", { name: "Chat" })).getByRole("button", { expanded: false }));
     });
-    expect(screen.getAllByText("View turn")).toHaveLength(2);
+    expect(screen.getAllByText("Recorded event data")).toHaveLength(2);
   });
 
   it("keeps reply-bearing activity as separate conversation turns", async () => {
@@ -145,7 +145,7 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     expect(container.querySelectorAll('[data-role="assistant"]')).toHaveLength(
       2,
     );
-    fireEvent.click(screen.getByRole("button", { name: "View turn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Recorded event data" }));
     expect(screen.getByText(/"repo":\s*"o\/r"/)).toBeTruthy();
   });
 
@@ -267,7 +267,7 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
       /text-muted-foreground/,
     );
     // Disclosure remains reachable beside the source evidence.
-    expect(screen.getByText("View turn")).toBeTruthy();
+    expect(screen.getByText("Recorded event data")).toBeTruthy();
   });
 
   it("keeps conversation rows distinct without sender chrome", () => {

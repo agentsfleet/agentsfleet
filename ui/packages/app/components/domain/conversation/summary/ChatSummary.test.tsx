@@ -88,21 +88,24 @@ it("omits an absent work reader without hiding the conversation", () => {
   expect(screen.getByRole("textbox")).toBeTruthy();
 });
 
-it("focuses the current plan or question without submitting a message", () => {
+it.each([
+  ["pending", "Show plan 1 of 2 steps"],
+  ["in_progress", "Verify 1 of 2 steps · Show plan"],
+])("names the %s plan with its visible progress and focuses it without submitting", (status, name) => {
   const messages: ThreadMessageLike[] = [{role:"assistant", content:[{
     type:"tool-call", toolName:"update_plan", toolCallId:"plan", args:{plan:[
-      {step:"Review", status:"completed"}, {step:"Verify", status:"pending"},
+      {step:"Review", status:"completed"}, {step:"Verify", status},
     ]}, result:{status:"succeeded", outputHead:"Updated"},
   }]}];
-  render(<Conversation work={<p>Task</p>} messages={messages} question />);
-  const plan = screen.getByRole("button", {name: /Show plan/});
+  render(<Conversation work={<textarea aria-label="Edit completion check" />} messages={messages} question />);
+  const plan = screen.getByRole("button", {name});
   expect(plan.textContent).toContain("1 of 2 steps");
   fireEvent.click(plan);
   expect(document.activeElement?.textContent).toBe("Steps");
   screen.getByText("Steps").parentElement?.remove();
   fireEvent.click(plan);
   fireEvent.click(screen.getByRole("button", {name:"Review question"}));
-  expect(document.activeElement).toBe(screen.getByRole("textbox"));
+  expect(document.activeElement).toBe(screen.getByRole("textbox", {name: "Draft"}));
 });
 
 function Conversation({work, messages = NO_MESSAGES, question, footer}: {work?: ReactNode; footer?: ReactNode; messages?: ThreadMessageLike[]; question?: boolean}) {

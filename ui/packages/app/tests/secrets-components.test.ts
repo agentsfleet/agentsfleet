@@ -152,7 +152,7 @@ describe("AddSecretDialog", () => {
     await renderDialog();
     await userEvent.setup().click(screen.getByRole("button", {name: "Add secret"}));
     expect(await screen.findByLabelText("Value")).toHaveProperty("type", "password");
-    expect(screen.getAllByText("Secret values are hidden after saving. You can replace them later.")).toHaveLength(1);
+    expect(await screen.findAllByText("Secret values are hidden after saving. You can replace them later.")).toHaveLength(1);
   });
 
   it("closes the dialog after a successful submit (onDone wiring)", async () => {

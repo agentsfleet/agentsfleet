@@ -87,13 +87,10 @@ for (const route of AUTH_ROUTES) {
     await expect(flight).toHaveCSS("animation-name", route === "/sign-up" ? "first-flight" : "return-flight");
     await flight.evaluate(node => node.getAnimations().forEach(animation => animation.finish()));
     await input.fill("guffy@example.com");
-    const replay = page.getByRole("button", {name: "Replay flight"});
-    await replay.press("Enter");
-    await expect.poll(() => flight.evaluate(node => node.getAnimations()[0]?.playState)).toBe("running");
+    await expect(page.locator(".guffy-hello button")).toHaveCount(0);
     await expect(input).toHaveValue("guffy@example.com");
-    await expect(replay).toBeFocused();
+    await expect(input).toBeFocused();
     await page.emulateMedia({reducedMotion: "reduce"});
-    await expect(replay).toBeHidden();
     await expect(flight).toHaveCSS("animation-name", "none");
     const card = await page.locator(".cl-cardBox").boundingBox();
     expect(card).not.toBeNull();

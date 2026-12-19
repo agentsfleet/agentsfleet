@@ -155,6 +155,7 @@ async function serveFleetChild(
   } else if (child[2] === "turns/stream") {
     response.writeHead(200, {"content-type": "text/event-stream", "cache-control": "no-cache"});
     response.write(HEARTBEAT);
+    if (source.searchParams.has("historyGap")) response.write('event: catching_up\ndata: {"kind":"catching_up","dropped":1}\n\n');
   } else if (child[2] === "messages" && source.searchParams.has("research")) {
     json({items: [researchTurn(SCHEDULE_TURN, source.searchParams.has("plain"))], total: null, next_cursor: null});
   } else if (child[2] === "messages") {

@@ -57,18 +57,27 @@ it("opens and focuses the single task editor from Summary while every attempt st
 
 it("retains the terminal task's goal and recovery point from a native turn binding", async () => {
   const done = summary(task.id, "done", 4);
+  const saved = detail(done, done.id);
+  const target = {kind: "existing_pr", repository: "api/console", number: 123, branch: "repair",
+    head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/api/console/pull/123"};
   const network = vi.fn<typeof fetch>().mockImplementation(async input => Response.json(typeof input === "string" && input.includes("?limit=")
-    ? {items: [], next_cursor: null} : detail(done, done.id)));
+    ? {items: [], next_cursor: null} : {...saved, context: {...saved.context, target}}));
   vi.stubGlobal("fetch", network);
   render(<Conversation rows={["Published the repair"]} />);
   const replies = within(screen.getByRole("region", {name: "Replies"}));
   expect(await replies.findByRole("button", {expanded: true, name: /PR #123 repair.*Done/})).toBeTruthy();
   const disclosure = await replies.findByText("Goal and checks");
   fireEvent.click(disclosure);
+  const details = disclosure.closest("details");
+  if (!details) throw new Error("Missing goal disclosure");
+  const goal = within(details);
+  expect(goal.getByRole("link", {name: "api/console #123"}).getAttribute("href")).toBe(target.url);
   const evidence = replies.getByText("Progress and recovery").closest("details");
   expect(evidence?.open).toBe(false);
   fireEvent.click(replies.getByText("Progress and recovery"));
   expect(evidence?.open).toBe(true);
+  expect(replies.getAllByRole("link", {name: "api/console #123"})).toHaveLength(1);
+  expect(replies.getByText(target.head)).toBeTruthy();
   expect(replies.getByText("Saved", {selector: "dd"})).toBeTruthy();
   expect(replies.queryByRole("button", {name: /^Edit completion check/})).toBeNull();
   expect(screen.queryByRole("region", {name: "Durable tasks"})).toBeNull();

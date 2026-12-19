@@ -14,7 +14,7 @@ import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY } from "./fixtures/constants";
 import { getDefaultWorkspaceId, seedFleet, expectFleetActive } from "./fixtures/seed";
 import { cleanWorkspaceFleets } from "./fixtures/teardown";
-import { openFleetFromSidebar, workspaceHref, workspaceUrlPattern } from "./fixtures/nav";
+import { openSettingsDestination, openFleetFromSidebar, workspaceHref, workspaceUrlPattern } from "./fixtures/nav";
 import { isFleetStreamPathname, SSE_CONTENT_TYPE, sseFrame, streamCorsHeaders } from "./fixtures/sse";
 import { auditStream, documentIsMarked, markDocument, streamCount } from "./fixtures/soft-navigation";
 import { FRAME_KIND, streamFleetTurnsUrl } from "@/lib/api/turns-types";
@@ -240,7 +240,7 @@ test.describe("fleet thread surface", () => {
     await expect.poll(() => streamCount(page), { timeout: ROUND_TRIP_TIMEOUT_MS }).toEqual(ONE_OPEN_STREAM);
     await markDocument(page);
 
-    await page.getByRole("navigation", { name: "Primary" }).getByRole("link", { name: "Secrets", exact: true }).click();
+    await openSettingsDestination(page, "Secrets");
     await expect(page).toHaveURL(workspaceHref(workspaceId, "secrets"));
     await expect.poll(() => streamCount(page)).toEqual({created: 1, open: 0});
     await openFleetFromSidebar(page, workspaceId, fleet.id);

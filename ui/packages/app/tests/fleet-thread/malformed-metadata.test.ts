@@ -36,7 +36,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
       },
     });
     useFleetTurnStreamMock.mockReturnValue({
-      turns: [broken],
+      turns: [broken], workTurns: [broken],
       connectionStatus: CONNECTION_STATUS.LIVE,
       isRunning: false,
       appendOptimistic: vi.fn(),
@@ -57,7 +57,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
       text: "non-string status",
     });
     useFleetTurnStreamMock.mockReturnValue({
-      turns: [e],
+      turns: [e], workTurns: [e],
       connectionStatus: CONNECTION_STATUS.LIVE,
       isRunning: false,
       appendOptimistic: vi.fn(),
@@ -88,7 +88,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
     // the shape survives even when there is nothing to say.
     const e = ev({ role: "user", actor: "steer:user_3gkbg", text: "" });
     useFleetTurnStreamMock.mockReturnValue({
-      turns: [e],
+      turns: [e], workTurns: [e],
       connectionStatus: CONNECTION_STATUS.LIVE,
       isRunning: false,
       appendOptimistic: vi.fn(),
@@ -124,7 +124,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
     // Contrast the image-only case above: that one has content and keeps its row.
     const e = ev({ role: "user", actor: "steer:user_3gkbg", text: "" });
     useFleetTurnStreamMock.mockReturnValue({
-      turns: [e],
+      turns: [e], workTurns: [e],
       connectionStatus: CONNECTION_STATUS.LIVE,
       isRunning: false,
       appendOptimistic: vi.fn(),
@@ -157,7 +157,7 @@ describe("FleetThread — robustness against malformed metadata", () => {
     async connectionStatus => {
       mockStream([], { connectionStatus });
       const { container } = renderThread();
-      expect(await screen.findAllByText(/^(?:Reconnecting|Connecting)…$/)).toHaveLength(1);
+      expect(await screen.findAllByText(/^(?:Reconnecting|Loading conversation)…$/)).toHaveLength(1);
       expect(screen.getByRole("form", { name: "Chat composer" })).toBeTruthy();
       expect(screen.queryByText(/Message this fleet or wait for its next trigger/i)).toBeNull();
       expect(container.querySelector('[data-slot="skeleton"], .guffy-loader')).toBeNull();

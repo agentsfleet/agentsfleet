@@ -17,6 +17,11 @@ export const VaultKeyIcon = railIcon("VaultKeyIcon", <>
   <circle className="rail-signal" cx="16.3" cy="7.7" r="1" fill="currentColor" stroke="none" />
 </>);
 
+export const FleetLayersIcon = railIcon("FleetLayersIcon", <>
+  <path d="m2 7 10-5 10 5-10 5Z" />
+  <path d="m2 12 10 5 10-5M2 17l10 5 10-5" />
+</>);
+
 export const CollapseIcon = railIcon("CollapseIcon", <>
   <rect x="2" y="4" width="20" height="16" rx="3" />
   <path className="rail-signal" d="M9 4v16" />

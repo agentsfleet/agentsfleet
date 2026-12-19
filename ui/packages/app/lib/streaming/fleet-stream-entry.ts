@@ -26,6 +26,9 @@ export type FleetStreamSnapshot = {
   /** Turns last published to the work panel. Ordinary reply text stays in the transcript. */
   workTurns: readonly FleetTurn[];
   connectionStatus: ConnectionStatus;
+  /** The next older page after recovery seeded an empty chat. */
+  recoveredCursor: string | null;
+  historyRecovery: "failed" | "retrying" | null;
   // What the server render and the live tail last said about the fleet
   // itself: its lifecycle status and how many approvals wait on it. The
   // console's summary strip reads these beside `latest`; both keep their
@@ -82,7 +85,8 @@ export type Entry = {
   // optimistic rows, and never by a failed backfill (so a failure cannot seal
   // the gap it left).
   serverSinceMs: number | null;
-  backfillInFlight: boolean;
+  backfillInFlight: AbortController | null;
+  backfillRetry: {reconnectTimer: ReturnType<typeof setTimeout> | null};
   // A recovery asked for while a walk was in flight: one more walk runs after it.
   backfillQueued: boolean;
   // A steer's frames waiting on a send's 202 to say which tab sent it.
@@ -93,7 +97,8 @@ export const EMPTY_SNAPSHOT: FleetStreamSnapshot = Object.freeze({
   turns: [],
   workTurns: [],
   connectionStatus: CONNECTION_STATUS.CONNECTING,
-
+  recoveredCursor: null,
+  historyRecovery: null,
   fleet: NO_FACTS,
   factsSeq: 0,
   durableTasksSeq: 0,
@@ -109,7 +114,8 @@ export function createEntry(workspaceId: string, initial: TurnRow[]): Entry {
       turns,
       workTurns: turns,
       connectionStatus: CONNECTION_STATUS.CONNECTING,
-
+      recoveredCursor: null,
+      historyRecovery: null,
       fleet: NO_FACTS,
       factsSeq: 0,
       durableTasksSeq: 0,
@@ -131,7 +137,8 @@ export function createEntry(workspaceId: string, initial: TurnRow[]): Entry {
     eventSource: null,
     idleTimer: null,
     serverSinceMs: maxServerCreatedAt(null, initial),
-    backfillInFlight: false,
+    backfillInFlight: null,
+    backfillRetry: {reconnectTimer: null},
     backfillQueued: false,
     held: new HeldTurns(),
   };

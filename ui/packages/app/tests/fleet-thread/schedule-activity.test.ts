@@ -11,7 +11,7 @@ it("keeps schedule messages and confirmed outcomes readable through a queued-to-
   const headline = "Scheduled wake-up: Review support failures — 東京 🦉";
   expect(screen.getByText(headline)).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Run details"})).toBeNull();
-  expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
   mockStream([rowToTurn({...queued, status: "fleet_error", failure_label: "oom_kill", failure_detail: "Memory cap reached"})]);
   view.rerender(threadElement());
   expect(screen.getByText(headline)).toBeTruthy();
@@ -29,7 +29,7 @@ it("retains native run identity for every expanded schedule fire in a burst", as
   await act(async () => {fireEvent.click(screen.getByRole("button", {name: /×2/, expanded: false}));});
   expect(screen.getAllByRole("button", {name: "Run details"})).toHaveLength(2);
   expect(screen.getAllByText("Completed.")).toHaveLength(3);
-  expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
 });
 
 it("shows a sync failure as a recorded fact without JSON, a run link, or an assistant reply", () => {
@@ -40,7 +40,7 @@ it("shows a sync failure as a recorded fact without JSON, a run link, or an assi
   expect(screen.getByText(/Scheduler refused. Will retry on the next sync./)).toBeTruthy();
   expect(screen.queryByText("unapproved body")).toBeNull();
   expect(screen.queryByRole("button", {name: "Run details"})).toBeNull();
-  expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
   expect(container.querySelector('[data-role="assistant"]')).toBeNull();
   expect(screen.queryByRole("link")).toBeNull();
   expect(container.querySelector("pre")).toBeNull();
@@ -55,8 +55,32 @@ it("keeps excluded payload fields hidden when repeated schedule receipts are exp
   expect(screen.getByTestId("group-count").textContent).toBe("×2");
   await act(async () => {fireEvent.click(screen.getByRole("button", {name: /×2/, expanded: false}));});
   expect(screen.getAllByText(/Scheduler refused. Will retry on the next sync./)).toHaveLength(3);
-  expect(screen.queryByRole("button", {name: "View turn"})).toBeNull();
+  expect(screen.queryByRole("button", {name: "Recorded event data"})).toBeNull();
   expect(screen.queryByRole("button", {name: "Run details"})).toBeNull();
   expect(screen.queryByText("private diagnostic")).toBeNull();
   expect(container.querySelector("pre, a")).toBeNull();
+});
+
+it("names a durable task stop and discloses the recorded report separately", () => {
+  const id = "019f0000-0000-7000-8000-000000000001";
+  const payload = {kind: "durable_task_report", durable_task_id: id, title: "Check the release",
+    state: "blocked", summary: "No release found.", reason: "Missing tag", generation: 2};
+  const row = {...SCHEDULE_TURN, event_type: "chat", actor: "durable_task_report:" + id, request_json: JSON.stringify(payload)};
+  mockStream([rowToTurn(row)]);
+  const {container} = renderThread();
+  expect(screen.getByText("Task report")).toBeTruthy();
+  expect(screen.getByText("Check the release · Blocked. No release found.")).toBeTruthy();
+  expect(container.querySelector("pre")).toBeNull();
+  fireEvent.click(screen.getByRole("button", {name: "Report details"}));
+  expect(container.querySelector("pre")?.textContent).toContain("Missing tag");
+  expect(rowToTurn({...row, actor: "slack:member"}).text).toBe("Message received");
+  expect(rowToTurn({...row, actor: "durable_task_report:other"}).text).toBe("Message received");
+  const headline = (state: string, summary: string | null, reason: string | null) =>
+    rowToTurn({...row, request_json: JSON.stringify({...payload, state, summary, reason})}).text;
+  expect(headline("blocked", null, "Missing tag")).toBe("Check the release · Blocked. Missing tag");
+  expect(headline("paused", null, "human_control")).toBe("Check the release · Paused");
+  expect(headline("cancelled", null, "fleet_control")).toBe("Check the release · Canceled");
+  const longSummary = "Review the result. ".repeat(24) + "✅";
+  expect(headline("done", longSummary, null)).toContain(longSummary);
+  expect(headline("question", "Which tag?", null)).toBe("Check the release · Needs a reply. Which tag?");
 });

@@ -76,9 +76,12 @@ export function reconcileRows(
 /** A send the live run took: named by the server, settled with no reply of its
  * own, and labelled so the operator reads where it went. */
 export function foldRow(prev: FleetTurn[], tempId: string, realTurnId: string): FleetTurn[] {
-  return prev.map((turn) =>
-    turn.id === tempId
-      ? { ...turn, id: realTurnId, status: AGENTSFLEET_TURN_STATUS.FOLDED, outcome: FOLDED_OUTCOME }
+  // A recovered turn may already be running independently or finished.
+  // Only a still-queued server row can take the earlier receipt's label.
+  const {turns, loaded} = reconcileRows(prev, tempId, realTurnId);
+  return turns.map((turn) =>
+    turn.id === realTurnId && (!loaded || turn.status === AGENTSFLEET_TURN_STATUS.QUEUED)
+      ? { ...turn, status: AGENTSFLEET_TURN_STATUS.FOLDED, outcome: FOLDED_OUTCOME }
       : turn,
   );
 }

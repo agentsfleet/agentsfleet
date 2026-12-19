@@ -85,10 +85,12 @@ test("captured work, drill and reference share one chat and one tool presentatio
     await call.locator("xpath=ancestor::details[1]/summary").click();
     await expect(call.locator(".trace-detail > *")).toHaveCount(0);
     await call.locator(":scope > summary").click();
-    await expect(call.locator("footer")).toHaveText("1 schedule");
     await expect(call.locator(".tool-input")).toHaveCount(0);
   }
-  await expect(sample.locator(":scope > summary")).toHaveText(await drill.locator(":scope > summary").innerText(), {useInnerText: true});
+  await expect(drill.locator("footer")).toHaveText("1 schedule");
+  await expect(sample.locator(".compact-tool-output p")).toHaveText(["Check Linkwarden pull request #11.", "Every 30 minutes"]);
+  await expect(sample.getByRole("button", {name: "Copy output"})).toBeVisible();
+  await expect(sample.locator(":scope > summary .tool-action")).toHaveText(await drill.locator(":scope > summary .tool-action").innerText(), {useInnerText: true});
   await page.mouse.move(0, 0);
   for (const theme of ["light", "dark"]) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
@@ -106,10 +108,17 @@ test("captured work, drill and reference share one chat and one tool presentatio
 test("questions and approvals say who needs to act before expansion", async ({page, isMobile}) => {
   if (isMobile) await page.setViewportSize({width: 320, height: 844});
   await page.goto(review("linkwarden-tools"));
-  const question = page.locator("#tool-case-ask_user");
+  const saved = page.locator("#tool-case-ask_user");
+  await saved.locator("xpath=ancestor::details[1]/summary").click();
+  for (const call of [saved, page.locator("#tool-case-request_access")]) {
+    await call.locator(":scope > summary").click();
+    await expect(call.locator(".log-meta")).toHaveText("Duration 264ms");
+    await expect(call).not.toContainText("Waiting for");
+  }
+  const question = page.locator("#pending-question");
   await question.locator("xpath=ancestor::details[1]/summary").click();
   await expect(question.locator("summary .row-state")).toHaveText("Waiting for an answer");
-  const access = page.locator("#tool-case-request_access");
+  const access = page.locator("#pending-access");
   await expect(access.locator("summary .row-state")).toHaveText("Waiting for approval");
   await expect(access.locator("summary .tool-target")).toContainText("agentsfleet/linkwarden");
   await expect(question.locator(".trace-detail > *")).toHaveCount(0);
@@ -119,6 +128,10 @@ test("questions and approvals say who needs to act before expansion", async ({pa
   }
   await question.locator(":scope > summary").focus();
   await page.keyboard.press("Enter");
+  await expect(question.locator("footer")).toContainText("Waiting for an answer");
+  await access.locator(":scope > summary").click();
+  await expect(access.locator("footer")).toContainText("Waiting for approval");
+  await expect(access.locator("summary .tool-target")).toBeVisible();
   await question.locator(".tool-input > summary").click();
   await expect(question.locator(".tool-input pre")).toContainText("Leave it for now");
   await expect(question.locator(".tool-input pre")).not.toContainText('"question"');

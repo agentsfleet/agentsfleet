@@ -15,10 +15,10 @@ export function SubagentText({text, field, turnId, callId}: Props) {
   const key = scope && turnId && callId ? JSON.stringify([scope.workspaceId, scope.fleetId, turnId, callId]) : "";
   const preview = field === "assignment" ? clipMarked(text) : text;
   const expanded = !!key && selection === key;
-  return <><div className={field === "assignment" ? "mb-xl" : undefined} id={id}>{expanded && scope && turnId && callId
+  return <><div className={field === "assignment" ? "my-sm" : undefined} id={id}>{expanded && scope && turnId && callId
     ? <FullSubagentText scope={scope} turnId={turnId} callId={callId} preview={preview} field={field} />
     : <SubagentProse text={preview} />}</div>
-    {key && <button type="button" className="flex min-h-11 w-full items-center justify-between gap-md text-start text-activity-caption hover:text-muted-foreground focus-visible:text-muted-foreground summary:min-h-9 pointer-coarse:min-h-11" aria-expanded={expanded} aria-controls={id} onClick={() => setSelection(expanded ? "" : key)}>
+    {key && <button type="button" className="flex min-h-11 w-full items-center justify-between gap-md text-start text-activity-caption in-[.fleet-summary]:text-text-dim hover:text-muted-foreground focus-visible:text-muted-foreground summary:min-h-9 pointer-coarse:min-h-11" aria-expanded={expanded} aria-controls={id} onClick={() => setSelection(expanded ? "" : key)}>
     {expanded ? "Show preview" : field === "assignment" ? "Read full assignment" : "Read full report"}
     <CaretDownIcon size={16} aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
   </button>}</>;

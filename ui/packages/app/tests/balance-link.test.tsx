@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import React from "react";
+import { TooltipProvider } from "@agentsfleet/design-system";
+import userEvent from "@testing-library/user-event";
 
 vi.mock("next/link", () => ({
   default: ({ href, children, ...rest }: { href: string; children: React.ReactNode }) =>
@@ -12,47 +14,33 @@ const {
   formatHeaderBalance,
   BALANCE_HREF,
   BALANCE_LABEL,
-  BALANCE_ARIA_LABEL,
   BALANCE_EXHAUSTED_ARIA_LABEL,
 } = await import("../components/layout/BalanceLink");
 
 afterEach(() => cleanup());
 
 const link = () => screen.getByRole("link");
-const figure = () => screen.getByText(/^\$/);
 
 describe("BalanceLink", () => {
-  it("names the figure and links to the page that can change it", () => {
-    render(<BalanceLink balanceNanos="4806600000" isExhausted={false} />);
-    // Labelled, not a bare number beside a glyph: an operator scanning the
-    // header for "how much is left" has to be told which figure this is.
-    expect(screen.getByText(BALANCE_LABEL)).toBeTruthy();
-    expect(figure().textContent).toBe("$4.81");
+  it("links to Usage and exposes the exact credit balance on keyboard focus", async () => {
+    render(<TooltipProvider><BalanceLink balanceNanos="4806600000" isExhausted={false} /></TooltipProvider>);
     expect(link().getAttribute("href")).toBe(BALANCE_HREF);
-    expect(link().getAttribute("aria-label")).toBe(`${BALANCE_LABEL} $4.81: ${BALANCE_ARIA_LABEL}`);
+    expect(link().getAttribute("aria-label")).toBe(`${BALANCE_LABEL} $4.81`);
+    expect(link().textContent).toBe("");
+    expect(link().dataset.exhausted).toBeUndefined();
+    expect(link().querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    await userEvent.setup().tab();
+    expect((await screen.findByRole("tooltip")).textContent).toContain("$4.81");
   });
 
   it.each([["0", "$0.00"], ["-50000000", "-$0.05"], ["-50", ">-$0.0001"]])(
-    "shows exhausted balance %s with destructive treatment", (balanceNanos, expected) => {
-    // Exhausted is the one state an operator has to act on: new fleet turns
-    // gate-block until a top-up.
-    render(<BalanceLink balanceNanos={balanceNanos} isExhausted />);
-    expect(screen.getByText(expected).className).toContain("text-destructive");
-    expect(screen.getByText(expected).className).not.toContain("text-foreground");
-    expect(link().className).not.toMatch(/\bborder-.*\/40\b/);
-    expect(link().className).not.toContain("border-info/40");
-    expect(link().dataset.exhausted).toBe("true");
-    expect(link().getAttribute("aria-label")).toBe(`${BALANCE_LABEL} ${expected}: ${BALANCE_EXHAUSTED_ARIA_LABEL}`);
-  });
-
-  it("uses the sidebar accent for available credit", () => {
-    render(<BalanceLink balanceNanos="4806600000" isExhausted={false} />);
-    expect(link().dataset.exhausted).toBeUndefined();
-    expect(figure().className).toContain("text-[var(--aurora)]");
-    expect(figure().className).toContain("font-semibold");
-    expect(link().className).not.toContain("border-info/40");
-  });
-
+    "flags an exhausted balance %s with a distinct symbol and accessible text", (balanceNanos, expected) => {
+      render(<TooltipProvider><BalanceLink balanceNanos={balanceNanos} isExhausted /></TooltipProvider>);
+      expect(link().className).toContain("text-destructive");
+      expect(link().dataset.exhausted).toBe("true");
+      expect(link().querySelector("svg path")).toBeTruthy();
+      expect(link().getAttribute("aria-label")).toBe(`${BALANCE_LABEL} ${expected} · ${BALANCE_EXHAUSTED_ARIA_LABEL}`);
+    });
 });
 
 describe("formatHeaderBalance", () => {

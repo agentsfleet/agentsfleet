@@ -7,6 +7,8 @@ import { FLEET_DETAIL, FLEET_ID, MODEL, TURN_ID, WORKSPACE, response } from "@/t
 import { SEND_LABEL, UUID_V7 } from "@/tests/fleet-thread/steer-copy";
 import starters from "@/public/fleet-starters.json" with { type: "json" };
 import { DIRECT_FILES_UNAVAILABLE } from "@/lib/api/message-files";
+import * as fleetClient from "@/lib/api/fleet-client";
+import {DEFAULT_PROXY_WRITE_TIMEOUT_MS} from "@/lib/api/timeout-defaults";
 import { NewFleetChat } from "./NewFleetChat";
 import { useFleetCreation } from "./useFleetCreation";
 import { useNewFleetModels } from "./use-new-fleet-models";
@@ -208,6 +210,7 @@ describe("the creation owner", () => {
     await act(async () => {await result.current.onNew(appended(MESSAGE)).catch(() => undefined);});
     const unsent = result.current.pending[0];
     expect(unsent).toMatchObject({text: MESSAGE, state: "refused"});
+    expect(result.current.heldFilesFor("another-operation")).toBeUndefined();
     act(() => {result.current.resend("another-operation"); result.current.dismiss("another-operation");});
     expect(posts).toHaveLength(1);
     expect(result.current.pending).toEqual([unsent]);
@@ -239,6 +242,39 @@ describe("the creation owner", () => {
     held.resolve(CREATED());
     await expect(sending).rejects.toThrow();
     expect(navigation.replace).not.toHaveBeenCalled();
+  });
+
+  it("returns a stalled upload and replays its operation once without late navigation", async () => {
+    vi.useFakeTimers();
+    const held = Promise.withResolvers<fleetClient.CreatedFleet>();
+    const answer = {fleetId: FLEET_ID, turnId: TURN_ID, replayed: true};
+    const create = vi.spyOn(fleetClient, "createFleet").mockReturnValueOnce(held.promise).mockResolvedValueOnce(answer);
+    try {
+      const {result, rerender} = renderHook(model => useFleetCreation(WORKSPACE, model), {initialProps: MODEL.ref});
+      const file = new File(["receipt"], "invoice.pdf");
+      const request: AppendMessage = {...appended(MESSAGE), attachments: [{
+        type: "file", file, name: file.name, id: "invoice", status: {type: "complete"}, content: [],
+      }]};
+      await act(async () => {
+        void result.current.onNew(request).catch(() => undefined);
+        await vi.advanceTimersByTimeAsync(DEFAULT_PROXY_WRITE_TIMEOUT_MS);
+      });
+      expect(result.current.creating).toBe(false);
+      expect(result.current.pending[0]).toMatchObject({state: "unknown", text: MESSAGE, hasFiles: true});
+      expect(create.mock.calls[0]?.[2].aborted).toBe(true);
+      expect(navigation.replace).not.toHaveBeenCalled();
+      rerender(DEFAULT_MODEL.ref);
+      await act(async () => {result.current.resend(result.current.pending[0]?.operationId ?? "");});
+      expect(create).toHaveBeenCalledTimes(2);
+      expect(create.mock.calls[1]?.[1]).toEqual(create.mock.calls[0]?.[1]);
+      expect(create.mock.calls[1]?.[1].files?.[0]).toBe(file);
+      expect(create.mock.calls[1]?.[2].aborted).toBe(false);
+      await act(async () => {held.resolve(answer);});
+      expect(navigation.replace).toHaveBeenCalledExactlyOnceWith(`/w/${WORKSPACE}/fleets/${FLEET_ID}`);
+    } finally {
+      create.mockRestore();
+      vi.useRealTimers();
+    }
   });
 });
 

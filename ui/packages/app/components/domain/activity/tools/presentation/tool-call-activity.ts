@@ -66,10 +66,15 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   let state: CellState = CELL_STATE.SUCCEEDED;
   let active: ToolActivity | undefined;
   let activeCount = 0;
+  let firstFailure: (typeof calls)[number] | undefined;
+  let failures = 0;
+  let commands = 0;
   for (const call of calls) {
+    if (isCommand(call.toolName)) commands++;
     const result = readToolResult(call.result);
     const current = recordedToolState(call.toolName, result, running && call.result === undefined);
     if (current === CELL_STATE.RUNNING) {active ??= toolActivity(call.toolName, call.args, current); activeCount++; continue;}
+    if (current === CELL_STATE.FAILED) {firstFailure ??= call; failures++;}
     if (PRIORITY[current] > PRIORITY[state]) state = current;
   }
   if (active) return activeCount === 1 ? active : {...active, target: [active.target, `${activeCount} active`].filter(Boolean).join(" · ")};
@@ -81,12 +86,25 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
     && calls[0]?.toolName === TOOL_NAME.WEB_SEARCH && calls[1]?.toolName === TOOL_NAME.WEB_FETCH) {
     return {label: "Searched the web and read a page", target: "", kind: "request", state};
   }
-  const commands = calls.filter(call => call.toolName === TOOL_NAME.RUN_COMMAND || call.toolName === TOOL_NAME.SHELL).length;
   const tools = calls.length - commands;
   const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
+  if (firstFailure) {
+    const label = tools === 0 ? `${failures} of ${commands} commands failed` : `${failureSummary(firstFailure, failures)} · ${counts}`;
+    return {label, target: "", state, kind: "tool"};
+  }
   const worked = wallMs != null && Number.isFinite(wallMs) && wallMs >= 0 ? `Worked for ${formatElapsed(wallMs)}` : "Worked";
-  const outcome = state === CELL_STATE.SUCCEEDED ? worked : state === CELL_STATE.FAILED ? "Work failed" : state === CELL_STATE.INTERRUPTED ? "Interrupted" : "Outcome unavailable";
+  const outcome = state === CELL_STATE.SUCCEEDED ? worked : state === CELL_STATE.INTERRUPTED ? "Interrupted" : "Outcome unavailable";
   return {label: counts ? `${outcome} · ${counts}` : "Tool activity", target: "", state: calls.length === 0 ? CELL_STATE.SETTLED : state, kind: "tool"};
+}
+
+function isCommand(name: string): boolean {
+  return name === TOOL_NAME.RUN_COMMAND || name === TOOL_NAME.SHELL;
+}
+
+// Only the action belongs in the heading. Never promote a command line, target or output.
+function failureSummary(call: {toolName: string; args: ToolArgs}, failures: number) {
+  const action = isCommand(call.toolName) ? "Command failed" : toolActivityLabel(toolActivity(call.toolName, call.args, CELL_STATE.FAILED));
+  return failures === 1 ? action : `${action} · ${failures - 1} more ${failures === 2 ? "failure" : "failures"}`;
 }
 
 function describe(name: string, args: ToolArgs | undefined): Description {
@@ -148,6 +166,9 @@ function describe(name: string, args: ToolArgs | undefined): Description {
 
 function catalogTarget(name: string, args: ToolArgs | undefined): string {
   switch (name) {
+    case TOOL_NAME.LIST_MCP_RESOURCES: case TOOL_NAME.LIST_MCP_RESOURCE_TEMPLATES:
+      return first(stringArg(args, "server"));
+    case TOOL_NAME.TASK_START: return first(stringArg(args, "title"));
     case TOOL_NAME.SCHEDULE: case TOOL_NAME.CRON_ADD: return first(stringArg(args, "message"));
     case TOOL_NAME.CRON_REMOVE: case TOOL_NAME.CRON_RUN: case TOOL_NAME.CRON_RUNS: return first(stringArg(args, "schedule_id"));
     case TOOL_NAME.IMAGE: case TOOL_NAME.LS: return pathArg(args);

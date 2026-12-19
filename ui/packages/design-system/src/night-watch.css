@@ -103,7 +103,7 @@
 }
 [data-slot="provider-mark"]:is([data-provider=platform], [data-provider=github], [data-provider=openrouter], [data-provider=elastic], [data-provider=notion]) { color: var(--pulse); }
 [data-slot="provider-mark"]:is([data-provider=openai], [data-provider=jira], [data-provider=gemini], [data-provider=meta]) { color: var(--info); }
-[data-slot="provider-mark"]:is([data-provider=anthropic], [data-provider=fireworks], [data-provider=blazeinfer], [data-provider=mistral], [data-provider=grafana], [data-provider=sentry], [data-provider=zoho]) { color: var(--warn); }
+[data-slot="provider-mark"]:is([data-provider=anthropic], [data-provider=fireworks], [data-provider=blazeinfer], [data-provider=mistral], [data-provider=grafana], [data-provider=sentry], [data-provider=zoho]) { color: var(--provider-amber, var(--warn)); }
 [data-slot="provider-mark"] [data-model-family] {
   position: absolute; right: -5px; bottom: -4px; color: var(--mention);
   background: var(--surface-1); border-radius: 50%; box-shadow: 0 0 0 1px currentColor;

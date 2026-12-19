@@ -52,7 +52,7 @@ function PayloadContent({ payload }: { payload: string }) {
     <TerminalPanel
       title={PAYLOAD_TITLE}
       tag={<CopyButton value={payload} label={PAYLOAD_COPY_LABEL} />}
-      className="mt-xs"
+      className="mt-xs rounded-sm"
       bodyClassName="bg-surface-deep"
     >
       <pre className={cn("max-h-64 overflow-auto p-lg", "font-mono text-mono leading-mono text-foreground")}>

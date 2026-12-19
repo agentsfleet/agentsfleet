@@ -44,6 +44,9 @@ export async function expectSidebarFleetState(
   state: RowState,
 ): Promise<void> {
   const navigation = await fleetNavigation(page);
+  const toggle = navigation.getByRole("button", {name: `Show ${state} fleets`});
+  await expect(navigation.locator("summary").filter({hasText: /Your Fleets|Archived/})).toBeVisible();
+  if (await toggle.isVisible()) await toggle.click();
   const row = navigation.locator(`a[href$="/fleets/${fleetId}"]`).filter({visible: true});
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute("title", new RegExp(` · ${state}$`), {

@@ -21,7 +21,7 @@ test.describe("settings navigation — Models + Integrations", () => {
     await page.goto("/");
 
     // Integrations — nav click lands on /w/<id>/integrations and renders connectors.
-    await page.getByRole("navigation", { name: "Primary", exact: true }).getByRole("link", { name: "Apps & tools", exact: true }).click();
+    await openSettingsDestination(page, "Apps & tools");
     await expect(page).toHaveURL(workspaceUrlPattern("integrations"));
     await expect(page.getByRole("heading", { name: "Apps & tools", exact: true })).toBeVisible();
     await expect(page.getByTestId("integrations-connectors")).toBeVisible();

@@ -5,6 +5,7 @@ import { formatMs } from "@/lib/utils";
 import type { ReactNode } from "react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { OutputPanel, cn } from "@agentsfleet/design-system";
+import { CompactToolResult, compactResult, resourceList } from "./CompactToolResult";
 import { ToolCallBody, ToolPreviewCopy } from "./FleetToolCallBody";
 import { ToolCallInputPreview } from "./FleetToolInputElements";
 import { CELL_STATE, outputPreview } from "./copy/tool-call-copy";
@@ -18,12 +19,13 @@ import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { clipMarked, mayBeClipped, stringArg } from "./presentation/tool-call-text";
 
-export function ToolCallDetails({name, kind, args, argsText, outcome, state, card, fullOutput, toggleOutput}: {
+type ToolDetailsProps = {
   card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
   state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
-}) {
+};
+
+function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggleOutput}: ToolDetailsProps) {
   const status = CELL_COPY[state];
-  const {Icon, weight} = receiptIcon(name, kind);
   const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
   const schedule = scheduleReceipt(name, outcome);
   const session = name === TOOL_NAME.MANAGE_PROCESS ? sessionReceipt(outcome) : undefined;
@@ -38,7 +40,8 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     plan.steps.some(({step}) => mayBeClipped(step)) ||
     (outcome?.outputLineCount ?? 0) > plan.steps.length + Number(Boolean(plan.explanation))
   );
-  const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : name === TOOL_NAME.TASK_START ? stringArg(args, "title") : undefined;
+  const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : undefined;
+  const compact = !showOutcome && compactResult(name, kind);
   let body: ReactNode = null;
   let copy: ReactNode = null;
   if (plan || structured) {
@@ -55,8 +58,9 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
   } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {
     const output = http?.output ?? session?.output ?? outcome;
     const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
-    copy = fullOutput ? null : <ToolPreviewCopy preview={preview} />;
-    body = <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
+    copy = compact || fullOutput ? null : <ToolPreviewCopy preview={preview} />;
+    body = compact ? <CompactToolResult name={name} preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} />
+      : <><h4 className="sr-only">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
       <ToolCallBody preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
   }
   const footer = showOutcome || http || exit !== undefined ? <span className={cn("inline-flex items-center gap-sm", showOutcome && status.tone)} data-command-outcome="">
@@ -65,10 +69,26 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     {!showOutcome && exit !== undefined ? <span>exit {exit}</span> : null}
     {http ? <span>{http.status}</span> : null}
   </span> : null;
+  return {web, plan, taskText, compact, body, copy, footer};
+}
+
+export function ToolCallDetails(props: ToolDetailsProps) {
+  const {name, kind, args, argsText, state, card, fullOutput} = props;
+  const {web, plan, taskText, compact, body, copy, footer} = receiptBody(props);
+  const {Icon, weight} = receiptIcon(name, kind);
+  if (compact) {
+    const onlyServer = resourceList(name) && args && Object.keys(args).length === 1
+      && typeof args.server === "string" && !!args.server && !mayBeClipped(args.server) && !args.server.includes("\n");
+    return <>
+      {taskText && <p className="whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p>}
+      {body}
+      {argsText === undefined || onlyServer ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}
+    </>;
+  }
   const title = receiptPanelTitle(name);
   return <><OutputPanel header={<><Icon size={16} weight={weight} aria-hidden="true" /><span title={name}>{title ?? `Action · ${name}`}{title && <span className="sr-only"> ({name})</span>}</span>
     {copy}</>} footer={footer}>
-      <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label" : "py-lg leading-[1.65]")}>
+      <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label has-[[data-tool-duration]]:pt-lg" : "py-lg leading-[1.65]")}>
         <CallDuration running={state === CELL_STATE.RUNNING} />
         {taskText ? <p className="font-sans whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p> : null}
         {web && web.length > 0 ? <div className="font-sans" aria-label="Recorded web sources"><WebSources pages={web} /></div> : null}

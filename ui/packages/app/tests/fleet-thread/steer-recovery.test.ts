@@ -44,6 +44,19 @@ describe("FleetThread — steer recovery", () => {
     expect(getPendingSends(SCOPE).map((entry) => entry.state)).toEqual([PENDING_SEND_STATE.TARGET_INACTIVE]);
   });
 
+  it("keeps the restored draft idempotent after dismissing an unconfirmed send", async () => {
+    mockStream([], { appendOptimistic: vi.fn().mockReturnValue("temp_u") });
+    postSteerMock.mockResolvedValueOnce(UNAVAILABLE).mockResolvedValueOnce(ACCEPTED("evt_confirmed"));
+    renderThread();
+    await send("run once");
+    await waitFor(() => expect(composerInput().value).toBe("run once"));
+    fireEvent.click(screen.getByRole("button", {name: DISMISS_LABEL}));
+    expect(noticed()).toHaveLength(0);
+    fireEvent.keyDown(composerInput(), {key: "Enter", code: "Enter"});
+    await waitFor(() => expect(postSteerMock).toHaveBeenCalledTimes(2));
+    expect(operationIdOf(1)).toEqual(operationIdOf(0));
+  });
+
   it("test_unknown_delivery_notice", async () => {
     // The steer's transport failed: nothing answered, so the message
     // may or may not have landed. The notice says so, and Resend carries the

@@ -106,7 +106,7 @@ describe("recorded tool activity", () => {
   it("summarizes only the group's own actions and preserves mixed outcomes", () => {
     const content = [part("file_read", SUCCESS), {type: "text", text: "reply"}, part("file_write", CELL_STATE.FAILED), part("unknown", SUCCESS)] satisfies MessageState["content"];
     expect(toolGroupActivity(content, [0], false).label).toBe("Read file");
-    expect(toolGroupActivity(content, [0, 2, 3], false)).toMatchObject({state: CELL_STATE.FAILED, label: "Work failed · 3 tools"});
+    expect(toolGroupActivity(content, [0, 2, 3], false)).toMatchObject({state: CELL_STATE.FAILED, label: "Failed: writing file · 3 tools"});
     expect(toolGroupActivity([part("file_read", SUCCESS), part("file_read", SUCCESS)], [0, 1], false).label).toBe("Worked · 2 tools");
     expect(toolGroupActivity([part("file_read", CELL_STATE.INTERRUPTED), part("file_read", SUCCESS)], [0, 1], false).state).toBe(CELL_STATE.INTERRUPTED);
     expect(toolGroupActivity([part("unknown")], [0], false)).toMatchObject({label: "Interrupted: using", target: "unknown"});
@@ -123,7 +123,7 @@ describe("recorded tool activity", () => {
     const read = part(TOOL_NAME.WEB_FETCH, SUCCESS);
     expect(toolGroupActivity([search, read], [0, 1], false)).toMatchObject({label: "Searched the web and read a page", state: SUCCESS});
     expect(toolGroupActivity([read, search], [0, 1], false).label).toBe("Worked · 2 tools");
-    expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH, CELL_STATE.FAILED)], [0, 1], false).label).toBe("Work failed · 2 tools");
+    expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH, CELL_STATE.FAILED)], [0, 1], false).label).toBe("Failed: reading page · 2 tools");
     expect(toolGroupActivity([search, part(TOOL_NAME.WEB_FETCH)], [0, 1], true).label).toBe("Reading page");
   });
 
@@ -138,6 +138,32 @@ describe("recorded tool activity", () => {
     });
     expect(toolGroupActivity([recorded], [0], false, 3030).label).toBe("Worked for 3s · 1 tool");
     expect(toolGroupActivity([recorded, recorded], [0, 1], false).label).toBe("Worked · 2 tools");
+  });
+
+  it("counts failed commands including nonzero exits without treating an interruption as a failure", () => {
+    const passed = part(TOOL_NAME.SHELL, SUCCESS);
+    const failed = {...part(TOOL_NAME.RUN_COMMAND), result: {status: SUCCESS, exitCode: 1}};
+    const interrupted = part(TOOL_NAME.SHELL, CELL_STATE.INTERRUPTED);
+    expect(toolGroupActivity([passed, failed, interrupted], [0, 1, 2], false)).toEqual({
+      state: CELL_STATE.FAILED, label: "1 of 3 commands failed", target: "", kind: "tool",
+    });
+    expect(toolGroupActivity([failed, part(TOOL_NAME.SHELL, CELL_STATE.FAILED)], [0, 1], false).label).toBe("2 of 2 commands failed");
+  });
+
+  it("identifies the failing action without promoting arguments, output or private tool names into a heading", () => {
+    const passed = part(TOOL_NAME.FILE_READ, SUCCESS);
+    const failed = Object.defineProperty(part(TOOL_NAME.SHELL, CELL_STATE.FAILED), "args", {
+      get() {throw new Error("A collapsed group read a command line");},
+    });
+    const task = part(TOOL_NAME.TASK_START, CELL_STATE.FAILED);
+    const unknown = part("private_tool", CELL_STATE.FAILED);
+    const pull = {...part(TOOL_NAME.HTTP_REQUEST, CELL_STATE.FAILED), args: {url: `${GITHUB}/pulls?token=private`, method: "POST"}};
+    expect(toolGroupActivity([passed, pull], [0, 1], false)).toMatchObject({label: "Failed: opening pull request · 2 tools", target: ""});
+    expect(toolGroupActivity([passed, failed], [0, 1], false).label).toBe("Command failed · 1 tool, 1 command");
+    expect(toolGroupActivity([passed, task, passed], [0, 1, 2], false).label).toBe("Failed: starting background task · 3 tools");
+    expect(toolGroupActivity([passed, unknown], [0, 1], false).label).toBe("Failed: using tool · 2 tools");
+    expect(toolGroupActivity([failed, task], [0, 1], false).label).toBe("Command failed · 1 more failure · 1 tool, 1 command");
+    expect(toolGroupActivity([task, failed, unknown], [0, 1, 2], false).label).toBe("Failed: starting background task · 2 more failures · 2 tools, 1 command");
   });
 
   it("shows current work and the number of concurrently active calls", () => {

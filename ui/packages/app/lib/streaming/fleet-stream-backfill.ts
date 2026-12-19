@@ -1,4 +1,6 @@
-import { type TurnRow, type TurnsPage } from "@/lib/api/turns";
+import { HistoryPage, type TurnRow, type TurnsPage } from "@/lib/api/turn-history-schema";
+import { cancelPendingReconnect, FAST_RECONNECT_ATTEMPTS, fastBackoffMs } from "./fleet-stream-reconnect";
+import { patchSnapshot } from "./fleet-stream-snapshot";
 import { steerMessagesUrl } from "@/lib/api/fleets-types";
 import type { Entry } from "./fleet-stream-entry";
 import { maxServerCreatedAt } from "./fleet-stream-frames";
@@ -12,9 +14,7 @@ import { AGENTSFLEET_TURN_STATUS } from "./fleet-stream-row";
 // let mergeBackfill deduplicate by the stored row's ID.
 const BACKFILL_OVERLAP_MS = 2_000;
 
-// A backfill failure is deliberately swallowed (live frames have already
-// resumed; the next reconnect retries), so this console line is its only
-// surfacing — hence the single-site no-console override.
+// Keep diagnostics out of the retry notice shown in the conversation.
 export function warnBackfillFailure(detail: unknown): void {
   // oxlint-disable-next-line no-console
   console.warn("fleet-stream backfill failed", detail);
@@ -22,13 +22,15 @@ export function warnBackfillFailure(detail: unknown): void {
 
 // `ok: false` means "do not advance the watermark" — the window is unrecovered
 // and the next reconnect must retry it from the same anchor.
-export type BackfillOutcome = { ok: true; watermark: number | null } | { ok: false };
+type BackfillFailure = {ok: false; permanent?: boolean};
+export type BackfillOutcome = {ok: true; watermark: number | null; continuation?: string} | BackfillFailure;
 
 export type BackfillRequest = {
   workspaceId: string;
   fleetId: string;
   /** Newest server-confirmed created_at, or null for a never-seeded fleet. */
   anchorMs: number | null;
+  signal?: AbortSignal;
   /** Where the watermark starts when the walk reaches back past it; the anchor otherwise. */
   watermarkMs?: number | null;
   /** False once the owning entry has been torn down mid-flight. */
@@ -40,19 +42,19 @@ export type BackfillRequest = {
 // One page of the same message history the initial chat reads. Its rows carry
 // the recorded activity and replies needed to recover from a stream gap.
 async function fetchBackfillPage(
-  url: string,
-): Promise<TurnsPage | null> {
-  const res = await fetch(url);
+  url: string, req: BackfillRequest,
+): Promise<TurnsPage | BackfillFailure> {
+  const res = await fetch(url, {signal: req.signal});
   if (!res.ok) {
     warnBackfillFailure(`HTTP ${res.status}`);
-    return null;
+    return res.status >= 500 || res.status === 408 || res.status === 429 ? {ok: false} : {ok: false, permanent: true};
   }
-  const page = (await res.json()) as TurnsPage;
-  if (!Array.isArray(page.items)) {
+  const page = HistoryPage.safeParse(await res.json());
+  if (!page.success || page.data.items.some(row => row.workspace_id !== req.workspaceId || row.fleet_id !== req.fleetId)) {
     warnBackfillFailure("malformed page body");
-    return null;
+    return {ok: false, permanent: true};
   }
-  return page;
+  return page.data;
 }
 
 // Rows arrive newest-first (`created_at DESC`), so the last one is the oldest.
@@ -90,20 +92,21 @@ async function walkPages(req: BackfillRequest, fetched: TurnRow[]): Promise<Back
 
   for (;;) {
     const url = cursor === undefined ? messages : `${messages}?${new URLSearchParams({starting_after: cursor})}`;
-    const body = await fetchBackfillPage(url);
-    if (body === null) return { ok: false };
+    const body = await fetchBackfillPage(url, req);
+    if ("ok" in body) return body;
     if (!stillCurrent()) return { ok: false };
 
     watermark = maxServerCreatedAt(watermark, body.items);
     fetched.push(...(floorMs === null ? body.items : body.items.filter(row => Date.parse(row.created_at) >= floorMs)));
 
     const oldest = oldestCreatedAt(body.items);
+    if (floorMs === null && body.next_cursor) return {ok: true, watermark, continuation: body.next_cursor};
     if (!body.next_cursor || floorMs === null || oldest === null || oldest < floorMs) {
       return { ok: true, watermark };
     }
     if (followed.has(body.next_cursor)) {
       warnBackfillFailure(`recovery repeated page cursor ${body.next_cursor}`);
-      return { ok: false };
+      return {ok: false, permanent: true};
     }
     followed.add(body.next_cursor);
     cursor = body.next_cursor;
@@ -112,7 +115,7 @@ async function walkPages(req: BackfillRequest, fetched: TurnRow[]): Promise<Back
 
 type EntryWalk = Pick<BackfillRequest, "stillCurrent" | "onPage"> & {
   /** Runs inside the same coalesced recovery, including an empty/failed list. */
-  onComplete?: () => Promise<void>;
+  onComplete: (stillCurrent: () => boolean, signal: AbortSignal) => Promise<void>;
 };
 
 /**
@@ -127,25 +130,45 @@ type EntryWalk = Pick<BackfillRequest, "stillCurrent" | "onPage"> & {
  * run from the advanced watermark when this one ends; any number of requests
  * meanwhile share that one.
  */
-export async function backfillEntry(entry: Entry, fleetId: string, walk: EntryWalk): Promise<void> {
+export async function backfillEntry(entry: Entry, fleetId: string, walk: EntryWalk, attempt = 0): Promise<void> {
+  cancelPendingReconnect(entry.backfillRetry);
   if (entry.backfillInFlight) {
     entry.backfillQueued = true;
     return;
   }
-  entry.backfillInFlight = true;
+  const controller = new AbortController();
+  const stillCurrent = () => !controller.signal.aborted && walk.stillCurrent();
+  entry.backfillInFlight = controller;
+  if (entry.snapshot.historyRecovery === "failed") patchSnapshot(entry, {historyRecovery: "retrying"});
   try {
+    let result: BackfillOutcome;
     do {
-      await walkEntry(entry, fleetId, walk);
-    } while (entry.backfillQueued && walk.stillCurrent());
+      result = await walkEntry(entry, fleetId, {...walk, stillCurrent}, controller.signal);
+    } while (entry.backfillQueued && stillCurrent());
+    if (!stillCurrent()) return;
+    if (result.ok) {
+      if (entry.snapshot.historyRecovery !== null) patchSnapshot(entry, {historyRecovery: null});
+    } else if (result.permanent || attempt >= FAST_RECONNECT_ATTEMPTS) {
+      patchSnapshot(entry, {historyRecovery: "failed"});
+    } else {
+      // Reuse the stream's bounded fast retry policy. A new gap or reconnect
+      // takes over this timer and starts immediately from the same watermark.
+      entry.backfillRetry.reconnectTimer = setTimeout(() => {
+        void backfillEntry(entry, fleetId, walk, attempt + 1);
+      }, fastBackoffMs(attempt + 1));
+    }
   } finally {
-    entry.backfillInFlight = false;
-    entry.backfillQueued = false;
+    if (entry.backfillInFlight === controller) entry.backfillInFlight = null;
   }
 }
 
-// A walk reads everything asked for before it starts, so starting one takes
-// whatever was queued; only a request that arrives during it queues another.
-async function walkEntry(entry: Entry, fleetId: string, walk: EntryWalk): Promise<void> {
+export function cancelBackfill(entry: Entry): void {
+  cancelPendingReconnect(entry.backfillRetry);
+  entry.backfillInFlight?.abort();
+  entry.backfillInFlight = null;
+}
+
+async function walkEntry(entry: Entry, fleetId: string, walk: EntryWalk, signal: AbortSignal): Promise<BackfillOutcome> {
   entry.backfillQueued = false;
   try {
     const outcome = await runBackfill({
@@ -153,13 +176,19 @@ async function walkEntry(entry: Entry, fleetId: string, walk: EntryWalk): Promis
       fleetId,
       anchorMs: recoveryAnchorMs(entry),
       watermarkMs: entry.serverSinceMs,
+      signal,
       ...walk,
     });
-    if (outcome.ok) entry.serverSinceMs = outcome.watermark;
+    if (outcome.ok && walk.stillCurrent()) {
+      entry.serverSinceMs = outcome.watermark;
+      if (outcome.continuation) patchSnapshot(entry, {recoveredCursor: outcome.continuation});
+    }
+    return outcome;
   } catch (err) {
-    warnBackfillFailure(err);
+    if (walk.stillCurrent()) warnBackfillFailure(err);
+    return {ok: false};
   } finally {
-    if (walk.stillCurrent()) await walk.onComplete?.();
+    if (walk.stillCurrent()) await walk.onComplete(walk.stillCurrent, signal);
   }
 }
 

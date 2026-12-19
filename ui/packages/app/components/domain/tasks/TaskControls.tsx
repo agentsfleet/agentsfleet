@@ -54,7 +54,7 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
       {status.kind === "sending" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-eyebrow text-muted-foreground">{status.label}…</output> : null}
       {needsRefresh ? <Button variant="ghost" size="sm" className="max-w-full whitespace-normal" onClick={onChanged}>Refresh progress</Button> : null}
     </div>
-    {status.kind === "failed" ? <output className="block text-eyebrow text-muted-foreground">{status.message}</output> : null}
+    {status.kind === "failed" ? <output className="block text-eyebrow text-error">{status.message}</output> : null}
   </fieldset>;
 }
 

@@ -16,7 +16,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(wrap.locator("br")).toHaveCount(1);
   await expect(log.getByRole("listitem").filter({hasText: "Save the result."}).locator("br")).toHaveCount(1);
   await expect(log.getByRole("listitem").filter({hasText: "Save its output."}).locator("br")).toHaveCount(1);
-  const group = log.getByRole("button", {name: /^Tool activity: Work failed/});
+  const group = log.getByRole("button", {name: "Tool activity: 1 of 2 commands failed", exact: true});
   const composer = page.getByRole("form", {name: "Chat composer"});
   await expect(group).toBeVisible();
   await group.click();
@@ -213,18 +213,23 @@ test("reconnect leaves a fifty-message transcript and twelve loaded fleets in pl
   expect(reads).toHaveLength(before);
 });
 
-test("selected Secrets stays unfilled and is identified as the current page", async ({page, chatProbe}, info) => {
-  const phone = info.project.name === "mobile-chromium";
+test("Secrets is current inside the avatar menu and reachable by keyboard", async ({page, chatProbe}, info) => {
   await page.goto(`${chatProbe}?alignment=1&secrets=1`);
-  if (phone) await page.getByRole("button", {name: "Open navigation", exact: true}).click();
-  const nav = page.getByRole("navigation", {name: phone ? "Expanded navigation" : "Primary"});
-  const secrets = nav.getByRole("link", {name: "Secrets", exact: true});
+  const nav = page.getByRole("navigation", {name: "Primary"});
+  await expect(nav.getByRole("link", {name: "Secrets"})).toHaveCount(0);
+  await nav.getByTestId("workspace-switcher").press("Enter");
+  const menu = page.getByRole("menu");
+  const secrets = menu.getByRole("menuitem", {name: "Secrets", exact: true});
   const create = nav.getByRole("link", {name: "New fleet", exact: true});
   await expect(secrets).toHaveAttribute("aria-current", "page");
   await expect(create).not.toHaveAttribute("aria-current");
   await expect(create).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(secrets).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await nav.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
+  await expect(menu.getByRole("menuitem", {name: /^Switch workspace:/})).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", {name: "Apps & tools"})).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(secrets).toBeFocused();
+  await menu.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
 });
 
 test("the fleet disclosure retains loaded pages when collapsed and reopened", async ({page, chatProbe}, info) => {
@@ -257,10 +262,10 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   await expect(disclosure.locator("svg")).toHaveCount(1);
   await expect(fleet.locator("svg")).toHaveCount(0);
   await expect(fleet.locator("span").first()).toHaveCSS("font-weight", mobile ? "600" : "650");
-  const [disclosureEdge, fleetEdge, secretsEdge, fleetBox, rail] = await Promise.all([
+  const [disclosureEdge, fleetEdge, createEdge, fleetBox, rail] = await Promise.all([
     requireBox(disclosure.locator("span").first()), requireBox(fleet.locator("span").first()),
-    requireBox(nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")), requireBox(fleet), requireBox(nav)]);
-  expect(secretsEdge.x).toBe(disclosureEdge.x);
+    requireBox(nav.getByRole("link", {name: "New fleet", exact: true}).locator("svg")), requireBox(fleet), requireBox(nav)]);
+  expect(createEdge.x).toBe(disclosureEdge.x);
   expect(fleetEdge.x).toBe(disclosureEdge.x + (mobile ? 0 : 4));
   expect(fleetBox.x + fleetBox.width).toBeLessThan(rail.x + rail.width);
   await disclosure.focus();

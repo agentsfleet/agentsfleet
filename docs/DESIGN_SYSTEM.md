@@ -29,7 +29,7 @@ Use `CreationHeader` for model, API key and secret dialogs. The default `Button`
 Use `ServiceMark` to decorate registered services by ID or server slug. An unknown service keeps its name and a plug icon.
 
 
-- **Sign in and sign up** share the account panel. Guffy, your fleet coordinator, lands above the greeting.
+- **Sign in and sign up** share the account panel. The mascot lands once above the greeting. Keep the form as the only interactive area.
 - **New fleet** uses the same flight. Replaying it leaves the draft and attachments in place.
 - **Search** opens with Ctrl K or Command K. Show pages, fleets, apps and servers in the current workspace. Let people load more results.
 - **Apps & tools** lists direct connections first. GitHub, Slack, Linear, Jira and Zoho Desk come from the workspace catalog. Show Model Context Protocol (MCP) servers separately.
@@ -37,7 +37,7 @@ Use `ServiceMark` to decorate registered services by ID or server slug. An unkno
 - **Active** marks the default for new work. Keep the credential name and workspace visible on phones.
 - **CLI sign-in** shows the browser result. The command-line interface (CLI) serves the page locally with inline graphics and no scripts. The separate device-code flow keeps its consent controls.
 
-Use the shared `WatchSky` component for the account, fleet and summary variants. Guffy lands once and can replay the flight when motion is enabled. Use a still frame for reduced motion and forced colors.
+Use the shared `WatchSky` component for the account, fleet and summary variants. Only New fleet offers replay when motion is enabled. Use a still frame for reduced motion and forced colors.
 
 Render this file when comparing layouts, typography, controls and themes.
 Its sample records do not establish product facts or grant permission to activate paused features.
@@ -703,11 +703,15 @@ A missing specialized view uses readable text or a safe resource name/link. Keep
 
 Never print arbitrary payload objects or model-provided component definitions. Activity links use the shared Button link variant with 16px glyphs and 36px desktop / 44px phone targets.
 
-Preview uploads use native composer/message attachment primitives and an authenticated acknowledgement stub. The composer allows up to five files, each at most 5 MiB. The temporary endpoint checks the current fleet's access and returns fixed plain text.
+Fleet messages use native attachments. The client and server enforce a 20 MiB limit per file. The composer sends each selected file as a separate multipart field.
 
-It does not read or parse the request body. It does not inspect files, store bytes or run analysis. Temporary preview turns never enter durable fleet history and clear when the account or conversation changes.
+Draft chips stay compact, and sent messages show full filenames.
 
-Archive remains read-only. Once a backend is selected, the route becomes a forwarding boundary and that backend owns upload validation, storage and ingestion.
+Archive remains read-only. In Summary, show up to five sources and five changed files per section before offering the full list. Keep expansion local to each section and preserve the total count.
+
+When a new conversation takes longer than 300 ms to arrive, center a loading message in the empty thread. Once messages appear, keep the thread clear of connection badges.
+
+Use the Fleet failure color alongside a status word or icon for recorded failures. Keep removed-line counts in their existing diff color.
 
 Running, succeeded, failed, interrupted and unconfirmed are separate recorded states. A proposed change and an applied change remain distinct. Keep requests bound to their workspace, fleet and operation identity; cancellation or navigation must prevent a late result appearing in another conversation.
 
@@ -1170,6 +1174,25 @@ The owner-approved account menu has Team, Security, Usage, Models, Appearance an
 
 Security shows keys and signed-in sessions, with identity available from the account avatar.
 The November 15 refinement removes the repeated identity card; the earlier account/sign-in widget and repeated header action remain removed.
+
+### Fleet conversation regression checks
+
+A recorded `spawn_agent` result supplies the numeric ID. Use **Subagent 1** for ID 1 in the conversation, tool result and Summary.
+
+Keep the assignment below the heading. The conversation card uses a 2px purple leading border, a 16px users icon and 14px horizontal padding.
+
+Run the fixture comparisons from `ui/packages/app` with the lockfile's Playwright Chromium installed.
+
+```sh
+BASE_URL=http://127.0.0.1:3100 bun run test:e2e \
+  tests/e2e/fleet-tool-parity.spec.ts tests/e2e/fleet-tool-catalog.spec.ts \
+  tests/e2e/tool-row-parity.spec.ts tests/e2e/turn-surfaces.spec.ts \
+  tests/e2e/fleet-evidence-parity.spec.ts tests/e2e/fleet-header-parity.spec.ts
+```
+
+The local catalog check matches every tool by name against `human_app.html` on desktop and mobile, in both themes, at 1× and 2×, collapsed and expanded. It compares visible text, panels, disclosures and SVG geometry. Row dimensions allow one CSS pixel for fractional line heights.
+
+Fleet conversation tests exercise computed styles, spacing and interactions. Use fixture captures for manual review. Verify authenticated workflows against a deployment.
 
 ### Conversation shape and header cost
 

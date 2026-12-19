@@ -36,7 +36,6 @@ import {
   ledgerKey,
   live,
   mirror,
-  parseEntries,
   claimReader,
   purgeOtherUsers,
   readLedger,
@@ -192,6 +191,15 @@ function writeMirror(store: Storage, key: string, operationId: string, next: rea
 
 function notify(key: string): void {
   for (const listener of LISTENERS.get(key) ?? []) listener();
+  releaseEmpty(key);
+}
+
+// A remount can hydrate an empty ledger afresh. Keep outstanding sends,
+// dismissal tombstones and changes that storage could not accept.
+function releaseEmpty(key: string): void {
+  if (LISTENERS.has(key) || UNSAVED.has(key) || LEDGERS.get(key)?.length !== 0) return;
+  LEDGERS.delete(key);
+  MIRRORED.delete(key);
 }
 
 // Another tab wrote a key this one holds: merge its value in. No
@@ -204,7 +212,9 @@ function onStorage(event: StorageEvent): void {
   for (const key of keys) {
     const held = MIRRORED.has(key) ? LEDGERS.get(key) : undefined;
     if (held === undefined) continue;
-    const incoming = event.key === null ? readStored(storage(), key) : parseEntries(event.newValue);
+    // A newer write may already have superseded the event's snapshot.
+    const store = storage();
+    const incoming = store === null ? null : readStored(store, key);
     // A read that throws is not an empty ledger, here as in `mutate`.
     if (incoming === null) continue;
     adopt(key, mergeIncoming(live(incoming, nowMs), held, UNSAVED.get(key) ?? NONE_UNSAVED));
@@ -253,7 +263,10 @@ export function subscribePendingSends(scope: LedgerScope, listener: () => void):
   LISTENERS.set(key, listeners);
   return () => {
     listeners.delete(listener);
-    if (listeners.size === 0) LISTENERS.delete(key);
+    if (listeners.size === 0) {
+      LISTENERS.delete(key);
+      releaseEmpty(key);
+    }
   };
 }
 
@@ -310,6 +323,7 @@ export const NO_PENDING_SENDS = EMPTY;
 // last one mirrored.
 export function __resetPendingSendsForTests({ keepStorage = false }: { keepStorage?: boolean } = {}): void {
   LEDGERS.clear();
+  LISTENERS.clear();
   LOCKS.clear();
   OWN_IN_FLIGHT.clear();
   MIRRORED.clear();
