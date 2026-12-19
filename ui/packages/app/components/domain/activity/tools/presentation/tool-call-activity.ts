@@ -148,6 +148,8 @@ function describe(name: string, args: ToolArgs | undefined): Description {
 
 function catalogTarget(name: string, args: ToolArgs | undefined): string {
   switch (name) {
+    case TOOL_NAME.LIST_MCP_RESOURCES: case TOOL_NAME.LIST_MCP_RESOURCE_TEMPLATES:
+      return first(stringArg(args, "server"));
     case TOOL_NAME.TASK_START: return first(stringArg(args, "title"));
     case TOOL_NAME.SCHEDULE: case TOOL_NAME.CRON_ADD: return first(stringArg(args, "message"));
     case TOOL_NAME.CRON_REMOVE: case TOOL_NAME.CRON_RUN: case TOOL_NAME.CRON_RUNS: return first(stringArg(args, "schedule_id"));

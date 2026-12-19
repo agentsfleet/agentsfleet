@@ -1038,7 +1038,7 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .receipt .receipt-lines code:first-child::before { content: '└'; position: absolute; left: 0; color: var(--muted); }
 .receipt .inline-chat-count { padding-left: 10px; }
 .receipt .receipt-lines [data-extra-lines]:not([hidden]) { display: contents; }
-.receipt .inline-chat-toggle { gap: 2px; align-self: stretch; justify-content: center; min-height: 36px; padding: 0; font-size: inherit; line-height: inherit; }
+.receipt .inline-chat-toggle { gap: var(--s2); width: 100%; justify-content: space-between; min-height: 36px; padding: var(--s2); color: var(--accent); font-size: inherit; line-height: inherit; }
 .receipt .inline-chat-toggle i { width: 16px; height: 16px; }
 .change-counts { color: var(--success); font: 400 13px/20px 'Commit Mono', monospace; white-space: nowrap; }
 .change-counts span + span, .requested-edit code:first-child { color: var(--error); }
@@ -1046,17 +1046,30 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .requested-edit code { display: block; font: inherit; }
 .requested-edit .chat-log pre { padding: var(--s1) var(--s3); font: 400 13px/24px 'Commit Mono', monospace; }
 .requested-edit + .inline-chat-detail { margin-top: var(--s2); }
-.receipt .helper-result { display: flex; flex-direction: column; gap: 2px; }
-.receipt .helper-result .inline-chat-toggle { align-self: flex-start; }
-.receipt .receipt-body .helper-answer { color: var(--text); white-space: pre-line; line-height: 20px; }
-@media (max-width: 639px), (pointer: coarse) {
-  .receipt .receipt-body .helper-answer { font-size: 16px; line-height: 26px; }
-  .resource-detail summary { min-height: 44px; }
+.compact-tool, .helper-result { padding-top: var(--s3); font: 400 13px/20px Manrope, sans-serif; color: var(--secondary); overflow-wrap: anywhere; }
+.compact-tool p, .helper-result p { margin: 0; white-space: pre-wrap; }
+.compact-tool-output { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: start; }
+.compact-tool-output > .icon-button { justify-self: end; width: 32px; height: 32px; min-height: 32px; opacity: 0; }
+.compact-tool-output:hover .icon-button, .compact-tool-output:focus-within .icon-button { opacity: 1; }
+.compact-tool-output small { color: var(--muted); font: 400 12px/16px Manrope, sans-serif; }
+.compact-tool p + .compact-tool-output { margin-top: var(--s2); }
+.compact-tool-output div { display: grid; gap: var(--s1); }
+.helper-result { display: flex; flex-direction: column; gap: 2px; }
+.helper-result .inline-chat-toggle { width: 100%; justify-content: space-between; min-height: 36px; padding: var(--s2); color: var(--accent); font: inherit; }
+.helper-result .inline-chat-toggle i { width: 16px; height: 16px; }
+.helper-result .helper-answer { color: var(--text); }
+@media (pointer: coarse) {
+  .helper-result .inline-chat-toggle { min-height: 44px; }
+  .compact-tool-output > .icon-button { width: 44px; height: 44px; opacity: 1; }
+}
+@media (max-width: 639px) {
+  .helper-result .helper-answer { font-size: 16px; line-height: 26px; }
 }
 .resource-detail { display: grid; gap: var(--s2); padding-top: var(--s3); color: var(--secondary); font: 400 13px/20px Manrope, sans-serif; }
 .resource-detail p { margin: 0; }
 .resource-detail:has(details) { gap: var(--s1); }
-.resource-detail summary { cursor: pointer; display: list-item; padding: var(--s2); }
+.conversation .resource-detail .chat-disclosure { padding: var(--s2); font: 500 13px/20px Manrope, sans-serif; color: var(--secondary); }
+@media (max-width: 639px), (pointer: coarse) { .conversation .resource-detail .chat-disclosure { min-height: 44px; } }
 .resource-detail code { justify-self: start; border-radius: 10px; background: var(--soft-line); padding-inline: var(--s1); font: 400 13px/20px 'Commit Mono', monospace; overflow-wrap: anywhere; }
 .resource-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .receipt .receipt-body > .log-meta:first-child { font-variant-numeric: tabular-nums; }
@@ -4261,10 +4274,10 @@ function restoreJourneyHelper(state, reviewing = false) {
 }
 
 function chatToolDetail(id, tool, subject, {presentation, input, command, output = [], result = '', state = '', notice = '', duration, pages, screenshot, discovered, changes, helper, resource}) {
-  if (helper) return helperReceipt(id, duration, helper, output) + recordedInput(id, tool, input, subject);
+  if (helper) return helperReceipt(id, helper, output) + recordedInput(id, tool, input, subject);
   if (resource) return `<div class="resource-detail"><p>${esc(resource)}</p>
     ${[['Arguments', JSON.stringify(input, null, 2)], ['Result', output.join('\n')]].map(([label, text]) =>
-      `<details><summary>${label}</summary><pre>${esc(text)}</pre></details>`).join('')}</div>`;
+      `<details class="mcp-call-section"><summary class="chat-disclosure"><span>${label}</span>${icon('caret-down')}</summary><pre>${esc(text)}</pre></details>`).join('')}</div>`;
   if (tool === 'tool_search' && output.length && !discovered) {
     return `<div class="resource-detail"><p>${esc(input.query)}</p><code>${esc(output[0])}</code></div>`;
   }
@@ -4298,6 +4311,10 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
   const repeated = ['Image captured', 'Plan updated', 'Page fetched', 'Page opened', 'Page read', 'Wait finished'];
   const footer = (content || lines.length) && repeated.includes(result) ? '' : result || state;
   const inputDetail = recordedInput(id, tool, input, subject, recordedCommand);
+  if (duration && !state && briefTools.has(tool) && lines.length && lines.length <= 3) {
+    const serverOnly = input?.server === subject.text && input?.server && Object.keys(input).length === 1;
+    return compactToolResult(id, tool, input, lines) + (serverOnly ? '' : inputDetail);
+  }
   const compact = !recordedCommand && !content && !duration && !logTools.has(tool);
   if (compact) {
     const text = lines.filter(line => line !== subject.text);
@@ -4320,16 +4337,26 @@ function requestedEdit(path, edits) {
   </div></section>`;
 }
 
-function helperReceipt(id, duration, helper, output) {
-  return `<section class="inline-chat-detail"><div class="tool-output chat-log receipt">
-    <header>${icon('users')}<span>Subagent result</span></header>
-    <div class="receipt-body">
-      <p class="log-meta">Duration ${esc(duration)}</p>
-      <div class="helper-result"><p class="log-meta">${esc(helper)}</p>
-      ${output[0]?.answer ? `<p class="log-meta helper-answer">${esc(output[0].answer)}</p>` : ''}
-      <pre hidden id="${id}-full">${esc(JSON.stringify(output[0], null, 2))}</pre>
-      ${inlineChatToggle(id)}</div>
-    </div></div></section>`;
+function helperReceipt(id, helper, output) {
+  return `<div class="helper-result"><p>${esc(helper)}</p>
+    ${output[0]?.answer ? `<p class="helper-answer">${esc(output[0].answer)}</p>` : ''}
+    <pre hidden id="${id}-full">${esc(JSON.stringify(output[0], null, 2))}</pre>
+    ${inlineChatToggle(id)}</div>`;
+}
+
+const briefTools = new Set(['schedule', 'cron_add', 'cron_list', 'cron_update', 'cron_run', 'cron_runs', 'cron_remove',
+  'trigger_add', 'trigger_list', 'trigger_remove', 'message', 'notify', 'fleet_activity', 'fleet_steer',
+  'task_start', 'task_input', 'task_control', 'current_time', 'sleep', 'list_mcp_resources',
+  'list_mcp_resource_templates', 'read_mcp_resource']);
+function compactToolResult(id, tool, input, lines) {
+  const noun = tool === 'list_mcp_resources' ? 'resource' : tool === 'list_mcp_resource_templates' ? 'template' : '';
+  const count = noun ? `<small>${lines.length} ${noun}${lines.length === 1 ? '' : 's'}</small>` : '';
+  return `<div class="compact-tool">
+    ${tool === 'task_input' ? `<p>${esc(input.text)}</p>` : ''}
+    <div class="compact-tool-output">
+      <div><div id="${id}-lines">${lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>${count}</div>
+      ${copyToolText(id + '-lines', 'Copy output')}
+    </div></div>`;
 }
 
 function mountToolReference(reference) {
@@ -5201,6 +5228,7 @@ function catalogExampleRow([name, , input, output, result]) {
     file_read: input.path, file_edit: input.path, file_write: input.path, image: input.path, ls: input.path,
     web_search: input.query, web_fetch: input.url, browser: input.target, task_start: input.title,
     schedule: input.message, cron_add: input.message,
+    list_mcp_resources: input.server, list_mcp_resource_templates: input.server,
   }[name] ?? input.schedule_id;
   const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep'].includes(name);
   return chatToolCall('tool-case-' + name, name, {
@@ -5567,8 +5595,8 @@ document.addEventListener('click', e=>{
   }
   if (b.dataset.copyToolText) {
     const source = $(`#${b.dataset.copyToolText}`);
-    const output = source.matches('.receipt-lines')
-      ? [...source.querySelectorAll('code')].filter(row => !row.closest('[hidden]')).map(row => row.textContent).join('\n')
+    const output = source.matches('.receipt-lines, .compact-tool-output [id]')
+      ? [...source.querySelectorAll('code, p')].filter(row => !row.closest('[hidden]')).map(row => row.textContent).join('\n')
       : source.innerText;
     const announcement = $('#action-announcement');
     const showCopyError = () => { announcement.textContent = 'Couldn’t copy. Select the text to copy it.'; };

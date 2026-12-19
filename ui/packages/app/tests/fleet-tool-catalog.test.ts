@@ -73,3 +73,21 @@ it("puts the native upstream error status and recorded failure in one footer", (
   expect(cell.textContent).toContain("Denied");
   expect(cell.textContent).not.toContain("upstream_status");
 });
+
+it.each([
+  ["list_mcp_resources", 'docs: {"uri":"docs://guide","name":"Guide"}', "docs · docs://guide · Guide", "1 resource"],
+  ["list_mcp_resource_templates", 'docs: {"uriTemplate":"docs://{id}","name":"Page"}', "docs · docs://{id} · Page", "1 template"],
+  ["list_mcp_resources", "docs: incomplete", "docs: incomplete", ""],
+])("keeps %s compact and counts only readable results (%s)", (name, line, text, count) => {
+  renderTrace(savedToolTrace([{name, label: "", arguments: {server: "docs"}, output: [line]}]));
+  const [cell] = cells();
+  if (!cell) throw new Error("Missing resource list");
+  fireEvent.click(within(cell).getByRole("button"));
+  expect(cell.querySelector("[data-command-heading]")?.textContent).toContain("docs");
+  expect(cell.querySelector("[data-dashboard-panel]")).toBeNull();
+  const rows = [...cell.querySelectorAll("[data-compact-result] p")].map(p => p.textContent);
+  expect(rows).toEqual(count ? [text, count] : [text]);
+  expect(!!within(cell).queryByRole("button", {name: "Show all"})).toBe(!!count);
+  expect(within(cell).queryByText("Recorded input")).toBeNull();
+  expect(within(cell).getByRole("button", {name: "Copy output"})).toBeTruthy();
+});

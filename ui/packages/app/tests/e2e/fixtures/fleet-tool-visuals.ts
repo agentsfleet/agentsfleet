@@ -104,6 +104,28 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
         }
       }
       await compareToolSize(cell, sample, tool.name + " expanded");
+      if (tool.name === "cron_remove" || tool.name === "notify") {
+        const copy = cell.locator("[data-compact-result] [data-slot=copy-button]");
+        const recorded = cell.getByRole("button", {name: "Recorded input"});
+        await expect(copy).toBeVisible();
+        await recorded.scrollIntoViewIfNeeded();
+        expect(await recorded.evaluate(button => {
+          const rect = button.getBoundingClientRect();
+          return button.contains(document.elementFromPoint(rect.right - 16, rect.top + rect.height / 2));
+        })).toBe(true);
+      }
+      if (tool.name === "run_command" || tool.name === "mcp__docs__lookup") {
+        for (const label of tool.name === "run_command" ? ["Command options"] : ["Arguments", "Result"]) {
+          const summary = cell.locator("summary").filter({hasText: label});
+          const caret = summary.locator(":scope > svg:last-child");
+          await expect(caret).toBeVisible();
+          expect(await caret.evaluate(icon => icon.parentElement!.getBoundingClientRect().right - icon.getBoundingClientRect().right)).toBeLessThanOrEqual(8);
+          await summary.press("Enter");
+          await expect(summary.locator("..").locator("pre").first()).toBeVisible();
+          await summary.press("Enter");
+          await expect(summary.locator("..").locator("pre").first()).toBeHidden();
+        }
+      }
     }
     if (sample && tool.name === "update_plan") {
       await expect(cell.locator("[data-tool-duration]")).toHaveText("Duration 264ms");

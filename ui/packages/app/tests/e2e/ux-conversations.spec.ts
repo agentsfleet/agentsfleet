@@ -88,8 +88,7 @@ test("captured work, drill and reference share one chat and one tool presentatio
     await expect(call.locator(".tool-input")).toHaveCount(0);
   }
   await expect(drill.locator("footer")).toHaveText("1 schedule");
-  await expect(sample.locator(".log-meta")).toHaveText("Duration 264ms");
-  await expect(sample.locator(".receipt-lines code")).toHaveText(["Check Linkwarden pull request #11.", "Every 30 minutes"]);
+  await expect(sample.locator(".compact-tool-output p")).toHaveText(["Check Linkwarden pull request #11.", "Every 30 minutes"]);
   await expect(sample.getByRole("button", {name: "Copy output"})).toBeVisible();
   await expect(sample.locator(":scope > summary .tool-action")).toHaveText(await drill.locator(":scope > summary .tool-action").innerText(), {useInnerText: true});
   await page.mouse.move(0, 0);
