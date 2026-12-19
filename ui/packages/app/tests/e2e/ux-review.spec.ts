@@ -138,8 +138,11 @@ test("the Goal and checks header is centered between its dividers", async ({ pag
   await expect(label).toBeVisible();
   expect(await label.evaluate(node => {
     const text = node.getBoundingClientRect();
-    const topDivider = node.closest("details")!.getBoundingClientRect().top;
-    const bottomDivider = node.closest(".task-journey")!.querySelector("#restore-recovery")!.getBoundingClientRect().top;
+    const details = node.closest("details");
+    const recovery = node.closest(".task-journey")?.querySelector("#restore-recovery");
+    if (!details || !recovery) throw new Error("Missing restore dividers");
+    const topDivider = details.getBoundingClientRect().top;
+    const bottomDivider = recovery.getBoundingClientRect().top;
     return Math.abs((text.top - topDivider) - (bottomDivider - text.bottom));
   })).toBeLessThanOrEqual(1);
   await summary.press("Enter");

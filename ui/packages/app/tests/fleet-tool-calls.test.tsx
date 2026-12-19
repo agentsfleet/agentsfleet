@@ -100,18 +100,19 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.FILE_WRITE, status: undefined }), running({ name: TOOL_NAME.FILE_WRITE }),
     ], RECEIVED);
     const [ok, bad, cut, unsaid, live] = cells();
-    expect(bulletOf(ok!).getAttribute("class")).toContain("text-inherit");
-    expect(bulletOf(bad!).getAttribute("class")).toContain(FAILURE);
+    if (!ok || !bad || !cut || !unsaid || !live) throw new Error("Missing tool rows");
+    expect(bulletOf(ok).getAttribute("class")).toContain("text-inherit");
+    expect(bulletOf(bad).getAttribute("class")).toContain(FAILURE);
     // A failure says so in words, never by colour alone.
-    expect(headerOf(bad!)).toContain("Failed: making request GET https://x/ Failed");
-    expect(bulletOf(cut!).getAttribute("class")).toContain("text-warning");
-    expect(headerOf(cut!)).toContain("Interrupted");
+    expect(headerOf(bad)).toContain("Failed: making request GET https://x/ Failed");
+    expect(bulletOf(cut).getAttribute("class")).toContain("text-warning");
+    expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
-    expect(bulletOf(unsaid!).getAttribute("class")).not.toContain(SUCCESS);
-    expect(bulletOf(unsaid!).getAttribute("class")).toContain("text-text-dim");
-    expect(bulletOf(live!).getAttribute("data-tool-shimmer")).toBeNull();
-    expect(bulletOf(live!).getAttribute("class")).toContain("text-info");
-    expect(bulletOf(ok!).getAttribute("data-tool-shimmer")).toBeNull();
+    expect(bulletOf(unsaid).getAttribute("class")).not.toContain(SUCCESS);
+    expect(bulletOf(unsaid).getAttribute("class")).toContain("text-text-dim");
+    expect(bulletOf(live).getAttribute("data-tool-shimmer")).toBeNull();
+    expect(bulletOf(live).getAttribute("class")).toContain("text-info");
+    expect(bulletOf(ok).getAttribute("data-tool-shimmer")).toBeNull();
   });
 
   it("test_tool_cell_previews_three_rows", () => {
@@ -172,14 +173,15 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.SHELL, args: { command: "ls" }, exitCode: 0, outputHead: "a.md", outputLineCount: 1 }),
     ]);
     const [ran, shell] = cells();
-    expect(headerOf(ran!)).toMatch(/^Failed: running command Failed$/);
+    if (!ran || !shell) throw new Error("Missing tool rows");
+    expect(headerOf(ran)).toMatch(/^Failed: running command Failed$/);
     // The exit code says how it failed; "(failed)" would repeat it.
-    expect(headerOf(ran!)).not.toContain("(failed)");
-    expect(within(ran!).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(FAILURE);
-    expect(ran!.textContent).toContain("echo two");
-    expect(within(ran!).getByText("boom")).toBeTruthy();
-    expect(headerOf(shell!)).toMatch(/^Ran command Success$/);
-    expect(headerOf(shell!)).not.toContain("exit");
+    expect(headerOf(ran)).not.toContain("(failed)");
+    expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(FAILURE);
+    expect(ran.textContent).toContain("echo two");
+    expect(within(ran).getByText("boom")).toBeTruthy();
+    expect(headerOf(shell)).toMatch(/^Ran command Success$/);
+    expect(headerOf(shell)).not.toContain("exit");
   });
 
   it("test_edit_cell_renders_its_recorded_changes", () => {

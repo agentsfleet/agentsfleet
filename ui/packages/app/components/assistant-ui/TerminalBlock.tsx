@@ -12,17 +12,7 @@ const plainText = (line: string) =>
     .map((segment) => segment.text)
     .join("");
 
-export function TerminalBlock({
-  command,
-  lines,
-  done,
-  exitCode,
-  outcome,
-  sessionId,
-  truncated,
-  fullOutput,
-  children,
-}: {
+type TerminalProps = {
   command: string;
   lines: readonly string[];
   done: boolean;
@@ -32,7 +22,9 @@ export function TerminalBlock({
   truncated?: boolean | undefined;
   fullOutput?: ReactNode;
   children?: ReactNode;
-}) {
+};
+
+export function TerminalBlock({command, lines, done, exitCode, outcome, sessionId, truncated, fullOutput, children}: TerminalProps) {
   const failed = done && outcome !== "interrupted" && (outcome === "failed" || (exitCode !== undefined && exitCode !== 0));
   const confirmed = outcome !== "interrupted" && (outcome === "succeeded" || exitCode === 0);
   const state = !done ? "running" : failed ? "failed" : outcome === "interrupted" ? "interrupted" : confirmed ? "done" : "unconfirmed";

@@ -68,7 +68,9 @@ it("retains the terminal task's goal and recovery point from a native turn bindi
   expect(await replies.findByRole("button", {expanded: true, name: /PR #123 repair.*Done/})).toBeTruthy();
   const disclosure = await replies.findByText("Goal and checks");
   fireEvent.click(disclosure);
-  const goal = within(disclosure.closest("details")!);
+  const details = disclosure.closest("details");
+  if (!details) throw new Error("Missing goal disclosure");
+  const goal = within(details);
   expect(goal.getByRole("link", {name: "api/console #123"}).getAttribute("href")).toBe(target.url);
   const evidence = replies.getByText("Progress and recovery").closest("details");
   expect(evidence?.open).toBe(false);

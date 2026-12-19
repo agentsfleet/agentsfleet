@@ -139,7 +139,8 @@ it.each([1, 5, 6, 32])("previews %i unique web sources independently of uploads 
   expect(section.getByRole("link", {name: "Article 1"})).toBeTruthy();
   const toggle = section.queryByRole("button", {name: `View all ${count} sources`});
   if (count <= 5) return expect(toggle).toBeNull();
-  fireEvent.click(toggle!);
+  if (!toggle) throw new Error("Missing source list toggle");
+  fireEvent.click(toggle);
   expect(section.getAllByRole("link", {name: /^Article /})).toHaveLength(count);
   expect(section.getByRole("link", {name: `Article ${count}`})).toBeTruthy();
   expect(section.getByRole("region", {name: "Web sources"}).tabIndex).toBe(0);

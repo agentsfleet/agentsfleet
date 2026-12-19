@@ -140,3 +140,20 @@ it.each(["", "deploy"])("preserves other file conflicts with caption %j and rele
   expect(result.current.actions.heldFilesFor(a)).toBeUndefined();
   expect(result.current.actions.heldFilesFor(c)?.[0]).toBe(next);
 });
+
+it.each([false, true])("reuses a dismissed unconfirmed upload only for the original file (replacement %s)", async replace => {
+  postSteerMock.mockResolvedValueOnce({ok: false, status: 503, error: "Unavailable"}).mockResolvedValueOnce(ACCEPTED("saved"));
+  const {result} = delivery();
+  const original = new File(["A"], "notes.txt");
+  const submit = (file: File) => result.current.actions.onNew({...appendMessage("deploy"), attachments: [{
+    id: "file", type: "file", file, name: file.name, status: {type: "complete"}, content: [],
+  }]});
+  await act(async () => {await expect(submit(original)).rejects.toBeInstanceOf(MessageNotSentError);});
+  const operation = postSteerMock.mock.calls[0]?.[3];
+  act(() => result.current.actions.dismiss(operation));
+  expect(result.current.actions.heldFilesFor(operation)).toBeUndefined();
+  const retry = replace ? new File(["B"], original.name) : original;
+  await act(async () => {await submit(retry);});
+  expect(postSteerMock.mock.calls[1]?.[5]?.[0]).toBe(retry);
+  expect(postSteerMock.mock.calls[1]?.[3] === operation).toBe(!replace);
+});

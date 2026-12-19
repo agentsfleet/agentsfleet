@@ -11,19 +11,15 @@ const OFFLINE_MESSAGE = "Live updates paused";
 export const ACCESS_REVOKED_MESSAGE = "You no longer have access to this workspace.";
 const NOTICE_TEST_ID = "fleet-connection-notice";
 
-export function FleetConnectionNotice({
-  status,
-  historyRecovery,
-  onRetry,
-  focusTarget,
-}: {
+type NoticeProps = {
   status: ConnectionStatus;
   historyRecovery?: UseFleetTurnStreamResult["historyRecovery"];
   onRetry: () => void;
   focusTarget?: RefObject<HTMLElement | null>;
-}) {
-  const description = useId();
-  const retryFocused = useRef(false);
+};
+
+function useConnectionFeedback({status, historyRecovery, focusTarget}: NoticeProps) {
+  const retryFocusedRef = useRef(false);
   const interrupted = useRef<"history" | "connection" | null>(null);
   const [announcement, setAnnouncement] = useState("");
   const history = status === CONNECTION_STATUS.LIVE ? historyRecovery : null;
@@ -40,13 +36,20 @@ export function FleetConnectionNotice({
     const restored = interrupted.current && status === CONNECTION_STATUS.LIVE;
     setAnnouncement(restored ? (interrupted.current === "history" ? "History restored." : "Live updates restored.") : "");
     const target = focusTarget?.current;
-    if (restored && retryFocused.current && target && target.ownerDocument.activeElement === target.ownerDocument.body) {
+    if (restored && retryFocusedRef.current && target && target.ownerDocument.activeElement === target.ownerDocument.body) {
       target.focus({preventScroll: true});
     }
     interrupted.current = null;
-    retryFocused.current = false;
+    retryFocusedRef.current = false;
   }, [canRetry, reconnecting, status, focusTarget, history, message]);
 
+  return {retryFocusedRef, announcement, canRetry, reconnecting, message, button};
+}
+
+export function FleetConnectionNotice(props: NoticeProps) {
+  const {status, onRetry} = props;
+  const description = useId();
+  const {retryFocusedRef, announcement, canRetry, reconnecting, message, button} = useConnectionFeedback(props);
   if (status === CONNECTION_STATUS.REVOKED) {
     return (
       <Alert variant="destructive" data-testid={NOTICE_TEST_ID} className="mb-sm flex w-full items-center gap-md rounded-md px-lg py-sm">
@@ -64,7 +67,7 @@ export function FleetConnectionNotice({
         </span>
         <Button size="compact" variant="ghost" className="shrink-0 text-pulse hover:bg-accent aria-disabled:cursor-default aria-disabled:text-muted-foreground"
           aria-describedby={description} aria-disabled={reconnecting || undefined} onClick={() => {if (canRetry) onRetry();}}
-          onFocus={() => {retryFocused.current = true;}} onBlur={() => {retryFocused.current = false;}}>
+          onFocus={() => {retryFocusedRef.current = true;}} onBlur={() => {retryFocusedRef.current = false;}}>
           <span data-chat-loading={reconnecting}>{button}</span>
         </Button>
       </div>

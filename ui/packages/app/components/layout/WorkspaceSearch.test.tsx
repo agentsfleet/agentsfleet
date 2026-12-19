@@ -24,7 +24,9 @@ it("finds workspace fleets by keyboard, follows more results and remembers the o
   fireEvent.keyDown(window, {key: "k", ctrlKey: true});
   const more = await screen.findByRole("button", {name: "Load more fleets"});
   fireEvent.keyDown(field, {key: "ArrowDown"});
-  fireEvent.keyDown(document.activeElement!, {key: "ArrowDown"});
+  const selected = document.activeElement;
+  if (!selected) throw new Error("Missing focused search result");
+  fireEvent.keyDown(selected, {key: "ArrowDown"});
   expect(document.activeElement).toBe(more);
   fireEvent.click(more);
   const link = await screen.findByRole("link", {name: "release-watch"});

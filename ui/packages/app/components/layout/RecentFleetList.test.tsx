@@ -60,7 +60,8 @@ it("keeps idle fleets active, separates archived dates and opens a folded list w
   render(<RecentFleetList workspace={WORKSPACE} onNavigate={vi.fn()} />);
   await screen.findByRole("link", {name: active.name});
   expect(screen.queryByText(archived.name)).toBeNull();
-  const details = screen.getByText("Your Fleets").closest("details")!;
+  const details = screen.getByText("Your Fleets").closest("details");
+  if (!details) throw new Error("Missing fleet list disclosure");
   details.open = false;
   fireEvent.click(screen.getByRole("button", {name: "Show archived fleets"}));
   expect(details.open).toBe(true);

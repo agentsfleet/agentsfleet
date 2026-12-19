@@ -49,7 +49,16 @@ type DeliveryCtx = {
 
 /** A failed send's text and id, the ledger it belongs to, and what the
  * composer has done with it since: shown it, and emptied it after. */
-type Restored = { operationId: string; text: string; ledger: PendingSendWriters; spent: boolean; shown: boolean; cleared: boolean; restoreRoute?: () => void };
+type Restored = {
+  operationId: string;
+  text: string;
+  files: readonly File[];
+  ledger: PendingSendWriters;
+  spent: boolean;
+  shown: boolean;
+  cleared: boolean;
+  restoreRoute?: () => void;
+};
 type HeldFiles = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonly File[]> };
 const NO_FILES: HeldFiles["sends"] = new Map();
 
@@ -88,16 +97,16 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
     if (!text && !files.length) return;
     // Empty captions and duplicate filenames are common. Only the actual returned draft can retire its conflict.
     const back = send === undefined ? null : take();
-    const restored = back?.text === text && back.ledger === writers && sameFiles(heldFilesFor(back.operationId) ?? [], files) ? back : null;
+    const restored = back?.text === text && back.ledger === writers && sameFiles(back.files, files) ? back : null;
     const operationId = restored && !restored.spent ? restored.operationId : mintOrNull();
     if (operationId === null) throw new MessageNotSentError();
     restored?.restoreRoute?.();
     if (restored?.spent) dismiss(restored.operationId);
     if (await deliver(operationId, text, files)) return;
     // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
-    if (sends.current === send) remember(operationId, text);
+    if (sends.current === send) remember(operationId, text, files);
     throw new MessageNotSentError();
-  }, [deliver, writers, take, remember, heldFilesFor, dismiss]);
+  }, [deliver, writers, take, remember, dismiss]);
 
   const resend = useCallback((operationId: string) => {
     const entry = writers.find(operationId);
@@ -182,9 +191,9 @@ function useRestoredDraft(writers: PendingSendWriters) {
     if (restored.current?.operationId === operationId) restored.current = null;
   }, []);
 
-  const remember = useCallback((operationId: string, text: string) => {
+  const remember = useCallback((operationId: string, text: string, files: readonly File[] = []) => {
     const spent = writers.find(operationId)?.state === PENDING_SEND_STATE.CONFLICT;
-    restored.current = { operationId, text, spent, ledger: writers, shown: false, cleared: false };
+    restored.current = { operationId, text, files, spent, ledger: writers, shown: false, cleared: false };
   }, [writers]);
 
   // An edit ends the recovery: the words the operator puts in the composer
@@ -200,12 +209,12 @@ function useRestoredDraft(writers: PendingSendWriters) {
   }, []);
 
   // Dismissing the notice leaves the draft in the editor. A 503 can follow a
-  // committed POST, so Enter on that unchanged text must retry the same send.
+  // committed POST, so Enter on the unchanged draft must retry the same send.
   const dismissDraft = useCallback((id: string, restoreRoute: Restored["restoreRoute"]) => {
     const back = restored.current;
     if (back?.operationId !== id) return;
     const entry = writers.find(id);
-    if (entry?.state === PENDING_SEND_STATE.UNKNOWN && !entry.hasFiles) back.restoreRoute = restoreRoute;
+    if (entry?.state === PENDING_SEND_STATE.UNKNOWN) back.restoreRoute = restoreRoute;
     else restored.current = null;
   }, [writers]);
 
