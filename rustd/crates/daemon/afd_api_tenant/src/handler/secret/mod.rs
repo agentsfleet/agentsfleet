@@ -6,9 +6,9 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use afd_api_wire::secret::{
-    ReplaceSecretRequest, SecretsResponse, StoreSecretRequest, StoredSecretResponse,
-};
+#[cfg(feature = "openapi")]
+use afd_api_wire::secret::StoreSecretRequest;
+use afd_api_wire::secret::{ReplaceSecretRequest, SecretsResponse, StoredSecretResponse};
 use afd_vault::{ReplaceHost, SecretBody, SecretName};
 use axum::Json;
 use axum::body::Bytes;

@@ -11,8 +11,8 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_validate::Sentences;
 #[cfg(feature = "openapi")]
-use af_wire::notify::NotifyResponse;
-use af_wire::notify::{NOTIFY_DEADLINE, NotifyPriority, NotifyRequest};
+use af_wire::notify::{NOTIFY_DEADLINE, NotifyResponse};
+use af_wire::notify::{NotifyPriority, NotifyRequest};
 use afd_fleet::run::effect::{Effect, Landing};
 use afd_http::envelope::ProblemResponse;
 use afd_http::handler::{Refusal, read_strict_body};
