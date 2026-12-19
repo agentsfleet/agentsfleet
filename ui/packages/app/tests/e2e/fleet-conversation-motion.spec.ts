@@ -59,7 +59,13 @@ function senderLayout(header: Locator) {
   });
 }
 
-test.use({deviceScaleFactor: 1});
+// Keep screenshot text rasterization independent of the runner's display settings.
+test.use({
+  deviceScaleFactor: 1,
+  locale: "en-US",
+  timezoneId: "UTC",
+  launchOptions: {args: ["--disable-lcd-text", "--font-render-hinting=none"]},
+});
 for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mode} prototype through settlement`, async ({page, chatProbe, isMobile}) => {
   const ref = await page.context().newPage();
   const viewport = isMobile ? {width: 390, height: 844} : {width: 1440, height: 1000};

@@ -51,9 +51,11 @@ test("configuration rows keep long text and controls reachable with reduced moti
 test("configuration starts with the first visible heading after work finishes loading", async ({page, chatProbe, isMobile}, info) => {
   await page.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1000, height: 360});
   const taskPage = Promise.withResolvers<void>();
-  const reply = newFleetTurn(SCHEDULE_TURN, "Review the title.");
+  // Give the conversation a scrollable request without a saved result so this
+  // still exercises a Summary with configuration as its only content.
+  const request = newFleetTurn(SCHEDULE_TURN, Array(24).fill("Review the title and record the result of each check.").join("\n\n"));
   await page.route(`**/fleets/${FLEET_ID}/messages?*`, route => route.fulfill({json: {
-    items: [{...reply, fleet_id: FLEET_ID, response_text: Array(24).fill(reply.response_text).join("\n\n")}],
+    items: [{...request, fleet_id: FLEET_ID, response_text: null}],
     total: 1, next_cursor: null,
   }}));
   await page.route(`**/fleets/${FLEET_ID}/durable_tasks?*`, async route => {

@@ -20,12 +20,15 @@
 | Summary could lose the result after reload. | Read the saved processed answer or completed plan to show Result. Put permission requests, connection trouble, and failures above confirmed progress. |
 | The CLI approval page split the device code and described access generically. | Show the exact requested scopes with descriptions. Align the approval card and result states. Keep the loopback address in the normal OAuth submission and use plain language on the visible page. |
 | A live Sources assertion counted the preview as the full list. | Check the five-row preview, open the complete list, and assert every source before and after reload. |
+| Vercel launched the website prebuild with Bun 1.4.4, which could not run the upgraded jsdom. | Run the site prebuild on the workspace's pinned Bun. The full website build passes when launched with either Bun 1.4.4 or Bun 1.5.0. |
 
 ## Keeping the browser views aligned
 
 Browser checks open the approved HTML alongside routed React components. They compare sender alignment, cue colors and timing, sidebar selection, tool receipt layout, and Guffy’s resting pixels.
 
 The failure comparison checks the heading, recovery action, disclosure, typography, and color. Twelve screenshots cover active, completed, and failed replies in both themes on desktop and phone.
+
+The conversation screenshot tests fix the locale and time zone and use grayscale text rendering for captures. The same twelve snapshots pass pixel comparisons on Debian and Ubuntu. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
 
 [Browser comparisons](../../ui/packages/app/tests/e2e/fleet-conversation-motion.spec.ts)
 

@@ -5594,7 +5594,7 @@ function summary(view) {
       ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`));
     work.push(repositorySources());
   } else if (view === 'scheduled') {
-    work.push(summaryTask(view), repositorySources());
+    work.push(summarySection('Result', '<div>Reply ready for review</div>'), summaryTask(view), repositorySources());
   } else if (view === 'failure') {
     const recovered = appState.retried;
     work.push(summarySection(recovered ? 'Recovered' : 'Needs attention', summaryFact(

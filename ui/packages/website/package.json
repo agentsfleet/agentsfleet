@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "bun run prebuild development && bun run --bun vite",
-    "prebuild": "bun ./scripts/prebuild.mjs",
+    "prebuild": "bun ./scripts/run-prebuild.mjs",
     "build": "bun run --bun tsrs -b && bun run --bun vite build",
     "preview": "bun run --bun vite preview",
     "lint": "bun run --bun oxlint src tests/e2e playwright.config.ts",

@@ -2,6 +2,7 @@ import type { ThreadPage } from "@/lib/api/turns";
 import type { Locator, Page } from "@playwright/test";
 import { expect } from "@playwright/test";
 import {test} from "./fixtures/chat-probe";
+import { DEPLOY_FAILURE_CAUSE } from "./fixtures/deploy-failure-data";
 
 async function rowMetrics(row: Locator) {
   return row.evaluate(element => {
@@ -111,10 +112,11 @@ test("a blocked task and the failed request share the theme's warning tone", asy
   await page.goto(chatProbe + "?visual=1&state=error");
   const summary = page.getByRole("complementary", {name: "Summary", includeHidden: true});
   const attention = summary.locator('section[aria-label="Needs attention"]');
-  const reason = page.getByRole("alert", {name: "Couldn’t complete this request"}).getByText(/deployment connection expired before the health check/i);
+  const failure = page.getByRole("alert", {name: DEPLOY_FAILURE_CAUSE});
+  await expect(failure.getByRole("heading", {name: DEPLOY_FAILURE_CAUSE})).toBeVisible();
   for (const [theme, pink] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
-    await expect(reason).toHaveCSS("color", pink);
+    await expect(failure.locator("..")).toHaveCSS("border-inline-start-color", pink);
     await expect(attention.locator("h2")).toHaveCSS("color", pink);
     await expect(attention.locator(".overflow-label")).toHaveCSS("color", pink);
     await expect(attention.locator(".summary-leading")).toHaveCSS("color", pink);
