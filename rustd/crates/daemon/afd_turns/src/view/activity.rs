@@ -267,20 +267,19 @@ mod tests {
     use super::Announcement;
 
     #[test]
-    fn announcement_append_merges_fleets() {
+    fn announcement_append_merges_fleets() -> Result<(), Box<dyn std::error::Error>> {
         let mut first = Announcement {
-            fleets: vec![
-                af_core::id::Uuid7::parse("01900000-0000-7000-8000-000000000001")
-                    .unwrap_or_else(|e| panic!("{e}")),
-            ],
+            fleets: vec![af_core::id::Uuid7::parse(
+                "01900000-0000-7000-8000-000000000001",
+            )?],
         };
         let second = Announcement {
-            fleets: vec![
-                af_core::id::Uuid7::parse("01900000-0000-7000-8000-000000000002")
-                    .unwrap_or_else(|e| panic!("{e}")),
-            ],
+            fleets: vec![af_core::id::Uuid7::parse(
+                "01900000-0000-7000-8000-000000000002",
+            )?],
         };
         first.append(second);
         assert_eq!(first.fleets.len(), 2);
+        Ok(())
     }
 }

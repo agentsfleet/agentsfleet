@@ -190,14 +190,14 @@ mod tests {
     use super::Claims;
 
     #[test]
-    fn null_metadata_workspace_ceiling_reads_as_absent() {
+    fn null_metadata_workspace_ceiling_reads_as_absent() -> Result<(), Box<dyn std::error::Error>> {
         let claims: Claims = serde_json::from_value(serde_json::json!({
             "sub": "user_1",
-            "exp": 9999999999_u64,
+            "exp": 9_999_999_999_u64,
             "metadata": { "workspace_id": null }
-        }))
-        .unwrap_or_else(|e| panic!("{e}"));
+        }))?;
         assert_eq!(claims.ceiling(), Ok(None));
         assert_eq!(claims.identifier("missing"), None);
+        Ok(())
     }
 }

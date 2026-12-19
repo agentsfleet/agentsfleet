@@ -37,8 +37,6 @@ pub(crate) enum Readback {
     Exact,
     Forbidden,
     WrongHead,
-    ValidationForbidden,
-    StaleValidation,
 }
 
 #[derive(Clone, Debug, Default)]

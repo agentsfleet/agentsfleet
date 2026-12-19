@@ -137,24 +137,29 @@ mod tests {
     use super::Silent;
 
     #[tokio::test]
-    async fn silent_bus_parks_publish_and_subscribes_and_shuts_down() {
+    async fn silent_bus_parks_publish_and_subscribes_and_shuts_down()
+    -> Result<(), Box<dyn std::error::Error>> {
         let silent = Silent;
         let subject = Subject::LaneReady;
         assert!(
             tokio::time::timeout(Duration::from_millis(5), silent.publish(&subject, "{}"))
                 .await
-                .is_err()
+                .err()
+                .is_some()
         );
         assert!(
             tokio::time::timeout(Duration::from_millis(5), silent.subscribe(&subject))
                 .await
-                .is_err()
+                .err()
+                .is_some()
         );
         assert!(
             tokio::time::timeout(Duration::from_millis(5), silent.subscribe_thread_wakes())
                 .await
-                .is_err()
+                .err()
+                .is_some()
         );
-        assert!(silent.shutdown().await.is_ok());
+        silent.shutdown().await?;
+        Ok(())
     }
 }

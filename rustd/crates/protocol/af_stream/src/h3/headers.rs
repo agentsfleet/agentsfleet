@@ -223,18 +223,22 @@ mod tests {
         ] {
             let mut headers = request();
             headers.push(extra);
-            assert!(RequestHead::try_from(headers.as_slice()).is_err());
+            assert!(RequestHead::try_from(headers.as_slice()).err().is_some());
         }
         let mut headers = vec![Header::new(b"content-type", b"application/json")];
         headers.extend(request());
-        assert!(RequestHead::try_from(headers.as_slice()).is_err());
+        assert!(RequestHead::try_from(headers.as_slice()).err().is_some());
     }
 
     #[test]
     fn missing_request_fields_and_invalid_response_status_are_refused() {
-        assert!(RequestHead::try_from([].as_slice()).is_err());
-        assert!(ResponseHead::try_from([Header::new(b":status", b"invalid")].as_slice()).is_err());
-        assert!(ResponseHead::try_from(request().as_slice()).is_err());
+        assert!(RequestHead::try_from([].as_slice()).err().is_some());
+        assert!(
+            ResponseHead::try_from([Header::new(b":status", b"invalid")].as_slice())
+                .err()
+                .is_some()
+        );
+        assert!(ResponseHead::try_from(request().as_slice()).err().is_some());
         assert!(
             RequestHead::try_from(
                 [
@@ -245,7 +249,8 @@ mod tests {
                 ]
                 .as_slice()
             )
-            .is_err()
+            .err()
+            .is_some()
         );
         assert!(
             RequestHead::try_from(
@@ -257,14 +262,15 @@ mod tests {
                 ]
                 .as_slice()
             )
-            .is_err()
+            .err()
+            .is_some()
         );
         let (http_parts, ()) = http::Request::builder()
             .uri("http://example.com/")
             .body(())
             .unwrap_or_else(|never| unreachable!("{never}"))
             .into_parts();
-        assert!(Encoded::try_from(http_parts).is_err());
+        assert!(Encoded::try_from(http_parts).err().is_some());
     }
 
     #[test]

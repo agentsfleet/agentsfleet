@@ -234,8 +234,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn validate_user_key_handles_malformed_url_unreachable_and_non_json() {
-        let client = reqwest::Client::new();
+    async fn validate_user_key_handles_malformed_url_unreachable_and_non_json()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let client = afd_identity::direct(std::time::Duration::from_secs(5)).build()?;
         let token = SecretString::new("app-tok".to_owned());
         let user = SecretString::new("user-key-123".to_owned());
 
@@ -247,14 +248,13 @@ mod tests {
             &user,
         )
         .await
-        .expect_err("malformed pinned url must fail");
+        .err()
+        .ok_or("malformed pinned url must fail")?;
         assert!(malformed.to_string().contains("grant"));
 
         // Bind then drop to guarantee an unreachable loopback port.
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let closed_addr = closed.local_addr().expect("addr");
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let closed_addr = closed.local_addr()?;
         drop(closed);
         let unreachable = super::validate_user_key(
             &client,
@@ -264,16 +264,14 @@ mod tests {
             &user,
         )
         .await;
-        assert!(unreachable.is_err());
+        assert!(unreachable.err().is_some());
 
         // 200 OK with non-JSON body returns unreadable error.
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let addr = listener.local_addr().expect("addr");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
         let app = axum::Router::new().fallback(async || (axum::http::StatusCode::OK, "not-json"));
         let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _served = axum::serve(listener, app).await;
         });
         let non_json = super::validate_user_key(
             &client,
@@ -284,6 +282,7 @@ mod tests {
         )
         .await;
         server.abort();
-        assert!(non_json.is_err());
+        assert!(non_json.err().is_some());
+        Ok(())
     }
 }

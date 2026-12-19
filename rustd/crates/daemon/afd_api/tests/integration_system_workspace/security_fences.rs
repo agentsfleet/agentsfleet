@@ -193,11 +193,16 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
     let doc = json_body(put_connected).await;
     assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
 
+    assert_connector_and_delete_fences(&f, &admin, &secrets).await;
+    f.cleanup().await;
+}
+
+async fn assert_connector_and_delete_fences(f: &Fixture, admin: &axum::Router, secrets: &str) {
     // POST with replaces targeting an unheld host answers 409 "retry without replaces".
     let missed_replace = send(
-        &admin,
+        admin,
         Method::POST,
-        &secrets,
+        secrets,
         Some(&f.token),
         r#"{"name":"svc-c","kind":"custom_secret","data":{"token":"t","host":"unheld.example.test"},"replaces":"nobody"}"#,
     )
@@ -208,7 +213,7 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
 
     // Empty PUT body returns 400.
     let empty_put = send(
-        &admin,
+        admin,
         Method::PUT,
         &format!("{secrets}/svc-b"),
         Some(&f.token),
@@ -220,16 +225,16 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
     // When a connector is NOT connected (Linear), POST and PUT for its host succeed,
     // and then connecting Linear refuses with 409 naming the holding secret.
     let post_linear = send(
-        &admin,
+        admin,
         Method::POST,
-        &secrets,
+        secrets,
         Some(&f.token),
         r#"{"name":"lin-tok","kind":"custom_secret","data":{"token":"t1","host":"api.linear.app"}}"#,
     )
     .await;
     assert_eq!(post_linear.status(), StatusCode::CREATED);
     let put_linear = send(
-        &admin,
+        admin,
         Method::PUT,
         &format!("{secrets}/lin-tok"),
         Some(&f.token),
@@ -238,7 +243,7 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
     .await;
     assert_eq!(put_linear.status(), StatusCode::OK);
     let connect_linear = send(
-        &admin,
+        admin,
         Method::POST,
         &format!("/v1/workspaces/{}/connectors/linear/connect", f.tenant_ws),
         Some(&f.token),
@@ -263,6 +268,4 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
     )
     .await;
     assert_eq!(forbidden_del.status(), StatusCode::FORBIDDEN);
-
-    f.cleanup().await;
 }

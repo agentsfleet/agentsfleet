@@ -1,6 +1,7 @@
 [package]
 name = "afd_connector"
 description = "Connecting a workspace to a third party: the signed install state, the code-for-token exchange, and the grant that lands in the vault."
+autotests = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -92,3 +93,12 @@ af_observability = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "connector_suite"
+path = "tests/connector_suite.rs"
+
+# Installs an exclusive global meter provider via `af_observability::test_util::Capture`.
+[[test]]
+name = "integration_mcp_probe_metrics"
+path = "tests/integration_mcp_probe_metrics.rs"

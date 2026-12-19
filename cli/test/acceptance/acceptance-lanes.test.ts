@@ -90,7 +90,7 @@ describe("CLI acceptance lane membership", () => {
     }
   }, 45_000);
 
-  it("runs every acceptance file the live list does not name in the deterministic lane", async () => {
+  it("runs every acceptance spec the live list does not name in the deterministic lane", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "agentsfleet-lane-tree-"));
     try {
       await mkdir(path.join(root, "test", "acceptance", "fixtures"), { recursive: true });
@@ -98,7 +98,7 @@ describe("CLI acceptance lane membership", () => {
         await Bun.write(path.join(root, file), "");
       }
 
-      expect(deterministicAcceptanceFiles(root)).toEqual([NEW_HARNESS_CHECK, NEW_SPEC].sort());
+      expect(deterministicAcceptanceFiles(root)).toEqual([NEW_SPEC]);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

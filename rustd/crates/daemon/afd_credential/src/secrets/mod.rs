@@ -229,7 +229,7 @@ fn route_scrub_entry(
     declared.route_non_custom(
         name.to_owned(),
         opened.kind,
-        stored,
+        &stored,
         allow_hosted_mcp_token,
         connectors,
     );
@@ -253,7 +253,7 @@ impl Declared {
             self.secrets_map.insert(name, stored);
             return Ok(());
         }
-        self.route_non_custom(name, kind, stored, allow_hosted_mcp_token, connectors);
+        self.route_non_custom(name, kind, &stored, allow_hosted_mcp_token, connectors);
         Ok(())
     }
 
@@ -261,12 +261,12 @@ impl Declared {
         &mut self,
         name: String,
         kind: Kind,
-        stored: Value,
+        stored: &Value,
         allow_hosted_mcp_token: bool,
         connectors: &dyn Connectors,
     ) {
         if kind == Kind::Connection {
-            if let Some(connector) = connector::mintable(connectors, &stored) {
+            if let Some(connector) = connector::mintable(connectors, stored) {
                 self.mintable.push(Mintable {
                     name: name.into_boxed_str(),
                     integration: connector.name().into(),

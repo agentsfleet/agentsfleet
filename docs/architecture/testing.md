@@ -131,7 +131,7 @@ Add those tests to the override with `threads-required = "num-test-threads"` in 
 
 Rust coverage combines unit and integration tests across eight shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
 
-If a runner test seems missing from `e2e`, check the `kernel-kvm` job. The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner. Those suites need Firecracker and run under `make test-coverage-kernel-kvm`.
+If a runner test seems missing from `e2e`, check the three purpose-named KVM jobs (`kvm-runner-stream`, `kvm-runner-workflows`, and `kvm-recovery-drills`; local full run: `make test-coverage-kernel-kvm`). The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner, which need Firecracker and `/dev/kvm`. Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (`make test-coverage-kernel`).
 
 The separate `kernel` job tests the sandbox engine. Both jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
 

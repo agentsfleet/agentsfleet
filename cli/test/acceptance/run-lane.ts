@@ -16,6 +16,7 @@ const SUMMARY_TAIL_MAX_CHARACTERS = 64 * 1024;
 const PREFLIGHT_ENTRYPOINT = "test/acceptance/global-setup.ts";
 const LIVE_TEARDOWN_PRELOAD = "./test/acceptance/global-teardown.ts";
 export const LIVE_FILE_CONCURRENCY = 2;
+export const DETERMINISTIC_FILE_CONCURRENCY = 4;
 export const LIVE_HANDSHAKE_FILE = "test/acceptance/lifecycle-after-login.spec.ts";
 export const LIVE_SERIAL_FILE = "test/acceptance/tenant-provider-mutation.spec.ts";
 const SUMMARY_EVENT = "cli_acceptance_lane_summary";
@@ -23,10 +24,10 @@ const REGISTERED_RE = /Ran\s+(\d+)\s+tests?\b/;
 const PASSED_RE = /(\d+)\s+pass\b/;
 const FAILED_RE = /(\d+)\s+fail\b/;
 const SKIPPED_RE = /(\d+)\s+skip\b/;
-// Every acceptance file the deterministic lane can run: the specs and the
-// harness checks beside them. A file not on the live list runs here, so a
-// new spec cannot land in no lane at all.
-const ACCEPTANCE_FILE_GLOB = "test/acceptance/**/*.{spec,test}.ts";
+// Every acceptance spec the deterministic lane runs (`*.test.ts` harness unit
+// checks run in `test-unit-cli` via `bun test`). A `.spec.ts` not on the live
+// list runs here, so a new spec cannot land in no lane at all.
+const ACCEPTANCE_FILE_GLOB = "test/acceptance/**/*.spec.ts";
 
 export type AcceptanceLane = (typeof ACCEPTANCE_LANE)[keyof typeof ACCEPTANCE_LANE];
 
@@ -153,8 +154,8 @@ async function executeAndStream(command: ReadonlyArray<string>): Promise<Command
   return { exitCode, outputTail: `${stdoutTail}\n${stderrTail}` };
 }
 
-async function runTestFile(file: string): Promise<LaneResult> {
-  const result = await executeAndStream(acceptanceTestCommand(ACCEPTANCE_LANE.live, [file]));
+async function runTestFile(lane: AcceptanceLane, file: string): Promise<LaneResult> {
+  const result = await executeAndStream(acceptanceTestCommand(lane, [file]));
   return {
     exitCode: result.exitCode,
     counts: parseLaneCounts(result.outputTail),
@@ -174,6 +175,7 @@ export function acceptanceTestCommand(
 }
 
 async function runBoundedFiles(
+  lane: AcceptanceLane,
   files: ReadonlyArray<string>,
   concurrency: number,
 ): Promise<ReadonlyArray<LaneResult>> {
@@ -183,7 +185,7 @@ async function runBoundedFiles(
     while (nextIndex < files.length) {
       const index = nextIndex++;
       const file = files[index];
-      if (file) results[index] = await runTestFile(file);
+      if (file) results[index] = await runTestFile(lane, file);
     }
   }
   await Promise.all(
@@ -258,7 +260,7 @@ async function runLane(lane: AcceptanceLane): Promise<number> {
   let result: LaneResult;
   if (lane === ACCEPTANCE_LANE.live) {
     const plan = liveExecutionPlan();
-    const handshake = await runTestFile(plan.handshake);
+    const handshake = await runTestFile(lane, plan.handshake);
     if (handshake.exitCode !== 0 || handshake.counts === null) {
       const counts = handshake.counts ?? { registered: 0, passed: 0, failed: 1, skipped: 0 };
       writeSummary(lane, counts, Date.now() - startedAt, TERMINAL_OUTCOME.failed);
@@ -267,19 +269,20 @@ async function runLane(lane: AcceptanceLane): Promise<number> {
     result = combineLaneResults([
         handshake,
         ...await runBoundedFiles(
+          lane,
           plan.parallel,
           LIVE_FILE_CONCURRENCY,
         ),
-        await runTestFile(plan.serial),
+        await runTestFile(lane, plan.serial),
       ]);
   } else {
-    const deterministicResult = await executeAndStream(
-      acceptanceTestCommand(lane, deterministicAcceptanceFiles(process.cwd())),
+    result = combineLaneResults(
+      await runBoundedFiles(
+        lane,
+        deterministicAcceptanceFiles(process.cwd()),
+        DETERMINISTIC_FILE_CONCURRENCY,
+      ),
     );
-    result = {
-      exitCode: deterministicResult.exitCode,
-      counts: parseLaneCounts(deterministicResult.outputTail),
-    };
   }
   const counts = result.counts;
   if (counts === null) {

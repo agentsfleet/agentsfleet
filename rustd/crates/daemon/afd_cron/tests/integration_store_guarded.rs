@@ -4,8 +4,7 @@
     reason = "test target: unmet preconditions fail loudly"
 )]
 
-#[path = "support/cron_lane.rs"]
-mod support;
+use crate::support;
 
 use std::pin::Pin;
 

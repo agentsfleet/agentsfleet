@@ -83,7 +83,7 @@ export const SECRET_VALUES: ReadonlyArray<string> = [
 export const secretName = (label: string): string => `${ACCEPTANCE_RUN_PREFIX}-${label}`;
 
 export const secretPayload = (): string =>
-  JSON.stringify({ api_token: SECRET_TOKEN_VALUE, password: SECRET_PASSWORD_VALUE });
+  JSON.stringify({ username: SECRET_TOKEN_VALUE, password: SECRET_PASSWORD_VALUE });
 
 export interface SecretListEnvelope {
   readonly secrets?: ReadonlyArray<{ readonly name?: string }>;

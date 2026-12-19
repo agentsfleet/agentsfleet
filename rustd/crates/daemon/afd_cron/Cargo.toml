@@ -1,6 +1,7 @@
 [package]
 name = "afd_cron"
 description = "Fleet schedules and durable PostgreSQL timers: stored intent, Blake3-jittered recurring crons, and multi-replica timer dispatch."
+autotests = false
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -69,3 +70,21 @@ af_observability = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
+
+[[test]]
+name = "cron_suite"
+path = "tests/cron_suite.rs"
+
+# Timer dispatcher suites claim every due row in the shared database and hold
+# deployment-wide serial overrides in `nextest.toml`; keep each as its own binary.
+[[test]]
+name = "integration_timers"
+path = "tests/integration_timers/main.rs"
+
+[[test]]
+name = "integration_timer_edges"
+path = "tests/integration_timer_edges.rs"
+
+[[test]]
+name = "integration_timer_wake"
+path = "tests/integration_timer_wake.rs"

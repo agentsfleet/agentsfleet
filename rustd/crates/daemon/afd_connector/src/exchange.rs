@@ -243,18 +243,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn redeem_reports_unreachable_and_non_success_statuses() {
+    async fn redeem_reports_unreachable_and_non_success_statuses()
+    -> Result<(), Box<dyn std::error::Error>> {
         let creds = super::AppCredentials {
             client_id: "cid".to_owned(),
             client_secret: af_crypto::secret::SecretBytes::new(b"csec".to_vec()),
         };
 
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let closed_addr = closed.local_addr().expect("addr");
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let closed_addr = closed.local_addr()?;
         drop(closed);
-        let exchange = super::Exchange::new(reqwest::Client::new());
+        let client = afd_identity::direct(std::time::Duration::from_secs(5)).build()?;
+        let exchange = super::Exchange::new(client);
         let unreachable = exchange
             .redeem(
                 crate::Provider::Linear,
@@ -265,16 +265,14 @@ mod tests {
                 "nonce-1",
             )
             .await;
-        assert!(unreachable.is_err());
+        assert!(unreachable.err().is_some());
 
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
-            .await
-            .expect("bind");
-        let addr = listener.local_addr().expect("addr");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
         let app =
             axum::Router::new().fallback(async || (axum::http::StatusCode::BAD_REQUEST, "bad"));
         let server = tokio::spawn(async move {
-            let _ = axum::serve(listener, app).await;
+            let _served = axum::serve(listener, app).await;
         });
         let refused = exchange
             .redeem(
@@ -287,6 +285,7 @@ mod tests {
             )
             .await;
         server.abort();
-        assert!(refused.is_err());
+        assert!(refused.err().is_some());
+        Ok(())
     }
 }

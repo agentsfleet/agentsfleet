@@ -6,7 +6,7 @@ use af_crypto::entropy::Entropy;
 use afd_connector::mcp::{AuthKind, EnabledMcpServer, McpServerPatch, McpServers};
 use afd_vault::{Kind, SecretName};
 
-use crate::fixture::{Fixture, NOW, StubProbe, sample_server};
+use super::fixture::{Fixture, NOW, StubProbe, sample_server};
 
 #[tokio::test]
 async fn integration_mcp_probe_upstream_failure() {

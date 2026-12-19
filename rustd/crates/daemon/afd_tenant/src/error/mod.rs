@@ -225,11 +225,10 @@ mod detail_tests {
 
     #[test]
     fn detail_covers_role_unknown_and_library_page_unavailable() {
-        assert!(!role_unknown("mystery").detail().is_empty());
-        assert!(
-            !library_page_unavailable(sqlx::Error::RowNotFound)
-                .detail()
-                .is_empty()
+        assert_ne!(role_unknown("mystery").detail(), "");
+        assert_ne!(
+            library_page_unavailable(sqlx::Error::RowNotFound).detail(),
+            ""
         );
     }
 }

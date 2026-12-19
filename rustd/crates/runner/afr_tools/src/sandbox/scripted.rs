@@ -305,7 +305,8 @@ mod tests {
     use super::{ScriptedGuest, ScriptedProcess};
 
     #[tokio::test]
-    async fn scripted_guest_exercises_each_write_behaviour_and_records_writes() {
+    async fn scripted_guest_exercises_each_write_behaviour_and_records_writes()
+    -> af_guest_wire::Result<()> {
         let guest = ScriptedGuest::new([
             ScriptedProcess::echoes(),
             ScriptedProcess::ends_when_written("bye", Ending::Exited(0)),
@@ -315,22 +316,19 @@ mod tests {
         ]);
         let req = Spawn::program("sh");
 
-        let echo = guest.spawn(&req).await.expect("echo");
-        assert!(
-            guest
-                .write(echo.id, Bytes::from_static(b"hi"))
-                .await
-                .is_ok()
-        );
+        let echo = guest.spawn(&req).await?;
+        guest.write(echo.id, Bytes::from_static(b"hi")).await?;
         for _ in 0..4 {
-            let proc = guest.spawn(&req).await.expect("scripted process");
+            let proc = guest.spawn(&req).await?;
             assert!(
                 guest
                     .write(proc.id, Bytes::from_static(b"x"))
                     .await
-                    .is_err()
+                    .err()
+                    .is_some()
             );
         }
         assert_eq!(guest.written().len(), 5);
+        Ok(())
     }
 }

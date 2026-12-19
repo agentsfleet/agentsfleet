@@ -205,15 +205,14 @@ struct OkNotifier {
     calls: std::sync::atomic::AtomicUsize,
 }
 
-impl afd_fleet::run::notify::Vendor for OkNotifier {
+impl af_providers::notify::Vendor for OkNotifier {
     fn send<'a>(
         &'a self,
         _token: &'a af_crypto::secret::SecretString,
         _user_key: &'a af_crypto::secret::SecretString,
-        _notification: afd_fleet::run::notify::OutboundNotification<'a>,
+        _notification: af_providers::notify::OutboundNotification<'a>,
         _timeout: std::time::Duration,
-    ) -> futures_util::future::BoxFuture<'a, Result<(), afd_fleet::run::notify::NotifyFailure>>
-    {
+    ) -> futures_util::future::BoxFuture<'a, Result<(), af_providers::notify::NotifyFailure>> {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         Box::pin(std::future::ready(Ok(())))
     }
@@ -223,14 +222,15 @@ impl afd_fleet::run::notify::Vendor for OkNotifier {
         _token: &'a af_crypto::secret::SecretString,
         _user_key: &'a af_crypto::secret::SecretString,
         _timeout: std::time::Duration,
-    ) -> futures_util::future::BoxFuture<'a, Result<bool, afd_fleet::run::notify::NotifyFailure>>
+    ) -> futures_util::future::BoxFuture<'a, Result<bool, af_providers::notify::NotifyFailure>>
     {
         Box::pin(std::future::ready(Ok(true)))
     }
 }
 
 #[tokio::test]
-async fn integration_notify_route_delivers_and_replays_once_per_turn() {
+async fn integration_notify_route_delivers_and_replays_once_per_turn()
+-> Result<(), Box<dyn std::error::Error>> {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -248,12 +248,11 @@ async fn integration_notify_route_delivers_and_replays_once_per_turn() {
     let seeded = super::integration_subagents::seed_run(&database, &mut cleanup, now).await;
 
     let admin = mint_id();
-    let mut conn = database.acquire().await.expect("pooled conn");
+    let mut conn = database.acquire().await?;
     WorkspaceSeed::new(&admin, &seeded.tenant)
         .at(now)
         .insert(&mut *conn)
-        .await
-        .expect("admin workspace");
+        .await?;
     drop(conn);
 
     let notifier = Arc::new(OkNotifier {
@@ -263,36 +262,32 @@ async fn integration_notify_route_delivers_and_replays_once_per_turn() {
     let mut service = base.native_run_service(database.clone());
     let app_raw = serde_json::value::RawValue::from_string(
         json!({"token": "demo-app-tok", "subscription_code": "sub-live-1"}).to_string(),
-    )
-    .expect("raw");
+    )?;
     service
         .vault
         .create(
             &admin,
-            &SecretName::parse("app-pushover").expect("name"),
-            &SecretBody::parse(&app_raw, Kind::PlatformKey).expect("body"),
+            &SecretName::parse("app-pushover")?,
+            &SecretBody::parse(&app_raw, Kind::PlatformKey)?,
             now,
         )
-        .await
-        .expect("seed app-pushover");
+        .await?;
     let conn_raw = serde_json::value::RawValue::from_string(
         json!({"integration": "pushover", "user_key": "test-live-key"}).to_string(),
-    )
-    .expect("raw");
+    )?;
     service
         .vault
         .create(
             &seeded.workspace,
-            &SecretName::parse("pushover").expect("name"),
-            &SecretBody::parse(&conn_raw, Kind::Connection).expect("body"),
+            &SecretName::parse("pushover")?,
+            &SecretBody::parse(&conn_raw, Kind::Connection)?,
             now,
         )
-        .await
-        .expect("seed pushover");
+        .await?;
     service.runs = service
         .runs
         .with_web_workspace(Some(admin))
-        .with_notifier(Arc::clone(&notifier) as Arc<dyn afd_fleet::run::notify::Vendor>);
+        .with_notifier(Arc::clone(&notifier) as Arc<dyn af_providers::notify::Vendor>);
     let router = base.with_live_run_service(service).router();
 
     let path = format!("/v1/runners/me/runs/{}/notifications", seeded.run_id);
@@ -317,5 +312,6 @@ async fn integration_notify_route_delivers_and_replays_once_per_turn() {
     assert_eq!(json_body(replay).await, json!({"delivered": true}));
     assert_eq!(notifier.calls.load(Ordering::SeqCst), 1);
 
-    cleanup.finish().await.expect("cleanup");
+    cleanup.finish().await?;
+    Ok(())
 }

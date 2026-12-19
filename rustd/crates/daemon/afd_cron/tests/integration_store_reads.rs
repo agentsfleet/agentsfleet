@@ -4,8 +4,7 @@
     reason = "test target: unmet preconditions fail loudly"
 )]
 
-#[path = "support/cron_lane.rs"]
-mod support;
+use crate::support;
 
 use af_core::error_code;
 use afd_db::test_util::mint_id;

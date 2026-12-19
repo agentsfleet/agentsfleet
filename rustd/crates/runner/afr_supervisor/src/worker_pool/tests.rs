@@ -262,7 +262,7 @@ async fn workers_wait_when_zero_and_refuse_non_run_frames() -> TestResult {
             session,
         })
         .await?;
-    let _ = tx.send(assigned(1));
+    tx.send(assigned(1))?;
     tokio::time::sleep(Duration::from_millis(25)).await;
     drop(tx);
     rig.shutdown.cancel();

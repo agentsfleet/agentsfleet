@@ -63,7 +63,7 @@ async fn unplaceable_rows_fail_closed_on_open_rewrite_and_replace_with_debug_tra
         .await
         .expect("load good secret")
         .expect("good secret present");
-    assert!(!loaded.expose().is_empty());
+    assert_ne!(loaded.expose(), b"");
 
     lane.seed_projected_row(
         "unplaceable",
@@ -75,6 +75,13 @@ async fn unplaceable_rows_fail_closed_on_open_rewrite_and_replace_with_debug_tra
     )
     .await;
 
+    assert_unplaceable_reads_skipped(&lane).await;
+    assert_unplaceable_mutations_refused(&lane).await;
+
+    lane.cleanup().await;
+}
+
+async fn assert_unplaceable_reads_skipped(lane: &Lane) {
     let unplaceable_load = lane
         .vault
         .load(&lane.workspace, &named("unplaceable"))
@@ -109,8 +116,9 @@ async fn unplaceable_rows_fail_closed_on_open_rewrite_and_replace_with_debug_tra
         .expect("open_shared_on skips unplaceable rows");
     assert_eq!(shared.len(), 1);
     assert_eq!(shared.first().map(|g| g.name.as_str()), Some("good"));
-    drop(conn);
+}
 
+async fn assert_unplaceable_mutations_refused(lane: &Lane) {
     let rewrite_err = lane
         .vault
         .rewrite(&lane.workspace, &named("unplaceable"), |_| {
@@ -154,8 +162,6 @@ async fn unplaceable_rows_fail_closed_on_open_rewrite_and_replace_with_debug_tra
         .await
         .expect_err("replace must refuse unplaceable row");
     assert_eq!(replace_unplaceable.code(), error_code::VAULT_DATA_INVALID);
-
-    lane.cleanup().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -213,7 +219,7 @@ async fn delete_replacing_in_maps_model_foreign_key_to_still_referenced() {
         .await
         .expect_err("FK violation must map to StillReferenced");
     assert!(err.is_still_referenced());
-    let _ = tx.rollback().await;
+    tx.rollback().await.expect("rollback tx");
 
     lane.cleanup().await;
 }

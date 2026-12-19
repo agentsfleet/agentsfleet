@@ -55,7 +55,7 @@ async function withRuntimeChoice(body: (choice: WorkspaceModel) => Promise<void>
   if (!platform) throw new Error("No priced runtime model available for the fixture");
   const secret = `model-selection-${crypto.randomUUID()}`;
   const secrets = `/v1/workspaces/${workspace}/secrets`;
-  await client.post(secrets, {name: secret, data: {provider: platform.provider, api_key: crypto.randomUUID()}});
+  await client.post(secrets, {name: secret, kind: "provider_key", data: {provider: platform.provider, api_key: crypto.randomUUID()}});
   let id: string | undefined;
   try {
     const created = await client.post<unknown>(MODELS, {workspace_id: workspace, model_id: platform.model, secret_ref: secret});

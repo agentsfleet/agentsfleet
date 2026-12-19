@@ -167,7 +167,13 @@ export async function primeFleet(session: PrimeSession, fixture: PrimeFleet, add
  * Saves a workspace secret the fixture names, and deletes it when the file
  * ends. `secrets create` keeps a secret an interrupted run left under the name.
  */
-export async function storeSecret(session: PrimeSession, name: string, data: Readonly<Record<string, string>>): Promise<void> {
-  await session.json(["secrets", "create", name, "--data", JSON.stringify(data)]);
+export async function storeSecret(
+  session: PrimeSession,
+  name: string,
+  data: Readonly<Record<string, string>>,
+  kind?: string,
+): Promise<void> {
+  const args = ["secrets", "create", name, ...(kind ? ["--kind", kind] : []), "--data", JSON.stringify(data)];
+  await session.json(args);
   session.onClose(async () => { await session.json(["secrets", "delete", name]); });
 }

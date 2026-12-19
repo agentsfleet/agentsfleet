@@ -188,15 +188,16 @@ mod tests {
     use opentelemetry_sdk::trace::{BatchSpanProcessor, SpanProcessor as _};
 
     #[tokio::test]
-    async fn observed_span_processor_delegates_shutdown() {
+    async fn observed_span_processor_delegates_shutdown() -> Result<(), Box<dyn std::error::Error>>
+    {
         let exporter = opentelemetry_otlp::SpanExporter::builder()
             .with_http()
-            .build()
-            .unwrap_or_else(|e| panic!("exporter: {e}"));
+            .build()?;
         let observed = Observed {
             inner: BatchSpanProcessor::builder(exporter).build(),
             observers: Vec::new(),
         };
-        assert!(observed.shutdown().is_ok());
+        observed.shutdown()?;
+        Ok(())
     }
 }

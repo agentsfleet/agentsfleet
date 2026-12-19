@@ -1,5 +1,5 @@
 //! Distinct GitHub check-run, Actions run, attempt and job identities.
-use super::{NEXT_COMMIT, Readback, Remote, State};
+use super::{NEXT_COMMIT, Remote, State};
 use crate::definition_repair::{GITHUB, NEW_COMMIT};
 use crate::https::{Reply, Seen};
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ impl Remote {
             if request.path == self.repo.path(&format!("actions/runs/{scene}")) {
                 return Reply::json(
                     200,
-                    &json!({"id": scene, "run_attempt": 1, "head_sha": if scene == CORRECTED_RUN && self.readback == Readback::StaleValidation {NEW_COMMIT} else {head}}),
+                    &json!({"id": scene, "run_attempt": 1, "head_sha": head}),
                 );
             }
             let value = self.validation_job(head, scene, job, check, conclusion);
@@ -66,9 +66,6 @@ impl Remote {
         } else {
             NEW_COMMIT
         };
-        if head == NEXT_COMMIT && self.readback == Readback::ValidationForbidden {
-            return Reply::json(403, &json!({"message": "Validation read denied"}));
-        }
         let conclusion = if head == NEXT_COMMIT && state.reference.as_deref() == Some(NEXT_COMMIT) {
             "success"
         } else {

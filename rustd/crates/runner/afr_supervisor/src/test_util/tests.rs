@@ -175,8 +175,8 @@ async fn the_native_fixture_refuses_missing_and_mismatched_stream_kinds()
     af_stream::write(&mut w_bad, &frame, &stop, deadline).await?;
     drop(w_bad);
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-    let _ = conn.close(deadline).await;
-    assert!(daemon.close().await.is_err());
+    let _closed = conn.close(deadline).await;
+    assert!(daemon.close().await.err().is_some());
     Ok(())
 }
 

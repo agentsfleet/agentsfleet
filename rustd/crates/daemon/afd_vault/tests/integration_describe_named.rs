@@ -234,12 +234,12 @@ async fn should_expose_host_shape_and_find_host_holders_and_empty_describe_on() 
     assert_eq!(summary.shape(), Some(af_secrets::Shape::Token));
     assert_eq!(summary.shape_str(), Some("token"));
 
-    assert!(
+    assert_eq!(
         directory
             .find_host_holders(&lane.workspace, &[])
             .await
-            .expect("empty host query")
-            .is_empty()
+            .expect("empty host query"),
+        Vec::<(String, String)>::new()
     );
     let holders = directory
         .find_host_holders(&lane.workspace, &["api.stripe.com", "other.example.com"])

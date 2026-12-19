@@ -168,14 +168,10 @@ async fn durable_task_resume_admits_a_task_that_used_many_runs() {
     // Signed-in person edits durable-task statements (`control.rs:82,105-112`, `statements.rs:108-112`).
     let _capture = af_core::test_util::trace::Capture::install();
     let scopes = ScopeSet::from_scopes(&[Scope::FleetRead, Scope::FleetWrite]);
-    let signed_in = Fleet::live(
-        fixture.base.database.clone(),
-        &fixture.base.subject,
-        scopes.clone(),
-    )
-    .with_dashboard_holding(&fixture.base.subject, scopes)
-    .with_owned_workspace(fixture.base.workspace.clone())
-    .router();
+    let signed_in = Fleet::live(fixture.base.database.clone(), &fixture.base.subject, scopes)
+        .with_dashboard_holding(&fixture.base.subject, scopes)
+        .with_owned_workspace(fixture.base.workspace.clone())
+        .router();
     let edited = send_with_headers(
         &signed_in,
         Method::PATCH,

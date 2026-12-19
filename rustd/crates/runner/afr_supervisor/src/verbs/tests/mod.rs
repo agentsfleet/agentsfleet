@@ -280,7 +280,7 @@ async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
             .await,
         Err(Unanswered::Unreachable)
     );
-    assert!(verbs.context_load().await.is_err());
+    assert!(verbs.context_load().await.err().is_some());
 
     let (ok_plane, _calls) = plane(|_call| json(&serde_json::json!({"delivered": true})));
     let ok_verbs = FencedVerbs::new(

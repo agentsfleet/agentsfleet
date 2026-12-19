@@ -44,7 +44,7 @@ fn writable_kinds_accept_five_and_refuse_internal_kinds() {
 #[test]
 fn read_body_refuses_empty_and_check_stored_kind_refuses_internal_kinds() {
     let empty = super::read_body::<serde_json::Value>(&axum::body::Bytes::new());
-    assert!(empty.is_err());
+    assert!(empty.err().is_some());
 
     let Ok(name) = SecretName::parse("sample-secret") else {
         return;
@@ -63,7 +63,9 @@ fn read_body_refuses_empty_and_check_stored_kind_refuses_internal_kinds() {
         return;
     };
     assert!(
-        super::super::host::parse_replaces(Some("old"), &name, &provider_body, "test").is_err()
+        super::super::host::parse_replaces(Some("old"), &name, &provider_body, "test")
+            .err()
+            .is_some()
     );
 
     let Ok(raw_hostless) = serde_json::value::RawValue::from_string(r#"{"token":"tok"}"#.into())
@@ -74,6 +76,8 @@ fn read_body_refuses_empty_and_check_stored_kind_refuses_internal_kinds() {
         return;
     };
     assert!(
-        super::super::host::parse_replaces(Some("old"), &name, &hostless_body, "test").is_err()
+        super::super::host::parse_replaces(Some("old"), &name, &hostless_body, "test")
+            .err()
+            .is_some()
     );
 }

@@ -9,6 +9,33 @@ const BASE_URL = process.env.BASE_URL ?? `http://localhost:${E2E_PORT}`;
 const LINE_REPORTER = "line";
 const ON_FIRST_RETRY = "on-first-retry";
 
+// Specs with viewport-sensitive layout, navigation, responsive styling, or
+// accessibility checks run on both Desktop Chrome and Pixel 7 (`mobile-chromium`).
+// Pure JavaScript transport, analytics, and logic-only mocks run on desktop once.
+const MOBILE_DRY_SPECS: RegExp[] = [
+  /\/a11y\.spec\.ts$/,
+  /\/account-settings\.spec\.ts$/,
+  /\/appearance-toggle\.spec\.ts$/,
+  /\/auth-theme\.spec\.ts$/,
+  /\/brand-colors\.spec\.ts$/,
+  /\/chat-alignment\.spec\.ts$/,
+  /\/chat-typography\.spec\.ts$/,
+  /\/creation-dialogs\.spec\.ts$/,
+  /\/dashboard-smoke\.spec\.ts$/,
+  /\/empty-fleet-design\.spec\.ts$/,
+  /\/fleet-config-summary\.spec\.ts$/,
+  /\/fleet-navigation-labels\.spec\.ts$/,
+  /\/fleet-summary-layout\.spec\.ts$/,
+  /\/human-app-mcp\.spec\.ts$/,
+  /\/linkwarden-summary-narrow\.spec\.ts$/,
+  /\/mcp-servers-integrations\.spec\.ts$/,
+  /\/mobile-dashboard\.spec\.ts$/,
+  /\/resource-settings\.spec\.ts$/,
+  /\/smoke\.spec\.ts$/,
+  /\/turn-surfaces\.spec\.ts$/,
+  /\/usage-report\.spec\.ts$/,
+];
+
 export default defineConfig({
   testDir: "./tests/e2e",
   // Acceptance-suite specs require Clerk DEV credentials + globalSetup
@@ -18,7 +45,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : 2,
+  workers: process.env.CI ? 3 : 2,
   reporter: process.env.CI
     ? [[LINE_REPORTER], ["html", { open: "never", outputFolder: "playwright-report" }]]
     : LINE_REPORTER,
@@ -41,6 +68,7 @@ export default defineConfig({
     },
     {
       name: "mobile-chromium",
+      testMatch: MOBILE_DRY_SPECS,
       use: { ...devices["Pixel 7"] },
     },
   ],

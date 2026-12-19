@@ -48,7 +48,7 @@ async fn a_connection_lost_mid_query_is_admitted_unconfirmed() {
     let open = FailOpen::new(Failing(reset));
     let req = ask();
     assert_eq!(open.check(&req).await.ok(), Some(Funds::Unconfirmed));
-    assert!(open.balance(&req.payer).await.is_err());
+    assert!(open.balance(&req.payer).await.err().is_some());
 }
 
 #[tokio::test]

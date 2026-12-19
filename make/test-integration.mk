@@ -113,10 +113,9 @@ RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
 RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon e2e guffbolt
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
-# Plus the kernel lane's two reports (test-coverage-kernel, and
-# test-coverage-kernel-kvm for the suites that start a runner): not shards,
-# because they need root and a real kernel.
-RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel kernel-kvm
+# Plus the kernel lane's four purpose-named KVM reports: not shards, because
+# they need root and a real Linux kernel with `/dev/kvm`.
+RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel-sandbox kvm-runner-stream kvm-runner-workflows kvm-recovery-drills
 
 # The coverage shards run under libtest, one process per test binary, as they
 # always did: nextest's process per test would write one profile per test (about

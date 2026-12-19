@@ -307,7 +307,7 @@ async fn pending_open_event_and_negotiation_refuse_protocol_and_closed_states() 
     let waiter = tokio::spawn(async move { super::negotiated(&mut rx2).await });
     tx2.send_replace(None);
     drop(tx2);
-    assert!(waiter.await?.is_err());
+    assert!(waiter.await?.err().is_some());
 
     let (driver, controller) = tokio_quiche::ClientH3Driver::new(super::super::settings());
     let mut pending = super::Pending {
@@ -323,22 +323,27 @@ async fn pending_open_event_and_negotiation_refuse_protocol_and_closed_states() 
         super::Open { id, request, reply }
     };
     pending.open(make_open(1), &controller)?;
-    assert!(pending.open(make_open(2), &controller).is_err());
+    assert!(pending.open(make_open(2), &controller).err().is_some());
     let stop = CancellationToken::new();
     let bad = ClientH3Event::NewOutboundRequest {
         stream_id: 4,
         request_id: 99,
     };
-    assert!(pending.event(bad, &stop).is_err());
+    assert!(pending.event(bad, &stop).err().is_some());
     for ev in [
         H3Event::ConnectionError(H3Err::FrameError),
         H3Event::ConnectionShutdown(Some(H3ConnectionError::H3(H3Err::ClosedCriticalStream))),
         H3Event::ConnectionShutdown(None),
     ] {
-        assert!(pending.event(ClientH3Event::Core(ev), &stop).is_err());
+        assert!(
+            pending
+                .event(ClientH3Event::Core(ev), &stop)
+                .err()
+                .is_some()
+        );
     }
     drop(driver);
     pending.opening = None;
-    assert!(pending.open(make_open(3), &controller).is_err());
+    assert!(pending.open(make_open(3), &controller).err().is_some());
     Ok(())
 }

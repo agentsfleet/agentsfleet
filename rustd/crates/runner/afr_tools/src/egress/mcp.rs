@@ -143,6 +143,6 @@ mod tests {
             headers: vec![("x-api-key".to_owned(), "k".to_owned())],
         };
         let err = format_mcp_headers("mcp", "run-1", "my-mcp", "header_secret", None, &missing);
-        assert!(err.is_err());
+        assert!(err.err().is_some());
     }
 }

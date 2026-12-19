@@ -14,23 +14,30 @@ type SecretRunner = (
   },
 ) => Promise<SeedResult>;
 
-const PLATFORM_SECRET_PAYLOADS = {
-  fly: { host: "https://api.fly.io", api_token: "acceptance-placeholder" },
-  upstash: { host: "https://api.upstash.com", api_token: "acceptance-placeholder" },
-  slack: { host: "https://slack.com/api", bot_token: "acceptance-placeholder" },
-  github: { webhook_secret: "acceptance-placeholder", api_token: "acceptance-placeholder" },
-} as const;
+interface SeedEntry {
+  readonly kind?: string;
+  readonly data: Readonly<Record<string, string>>;
+}
+
+const PLATFORM_SECRET_PAYLOADS: Readonly<Record<string, SeedEntry>> = {
+  fly: { data: { host: "api.fly.io", token: "acceptance-placeholder" } },
+  upstash: { data: { host: "api.upstash.com", token: "acceptance-placeholder" } },
+  slack: { data: { host: "slack.com", token: "acceptance-placeholder" } },
+  github: { kind: "webhook_secret", data: { webhook_secret: "acceptance-placeholder" } },
+};
 
 export async function ensurePlatformSecretsSeeded(
   env: Readonly<Record<string, string>>,
   remainingTimeoutMs: () => number,
   run: SecretRunner = runFleetctl,
 ): Promise<void> {
-  for (const [name, data] of Object.entries(PLATFORM_SECRET_PAYLOADS)) {
-    const result = await run(
-      ["secrets", "create", name, "--data", JSON.stringify(data), "--json"],
-      { env, timeoutMs: remainingTimeoutMs() },
-    );
+  for (const [name, entry] of Object.entries(PLATFORM_SECRET_PAYLOADS)) {
+    const args = [
+      "secrets", "create", name,
+      ...(entry.kind ? ["--kind", entry.kind] : []),
+      "--data", JSON.stringify(entry.data), "--json",
+    ];
+    const result = await run(args, { env, timeoutMs: remainingTimeoutMs() });
     if (result.code !== 0) {
       throw new Error(`platform secret seed failed for ${name}: ${result.stderr.trim() || result.stdout.trim()}`);
     }

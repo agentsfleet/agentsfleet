@@ -258,15 +258,26 @@ async fn integration_notify_handles_corrupt_bags_missing_admin_invalid_credentia
         error_code::NOTIFY_NOT_CONNECTED
     );
 
-    // 5. Readiness check on corrupt pushover connection omits notify tool, and valid row admits it.
+    assert_readiness_and_invalid_credential(&fixtures, &scenario, &standing, &req, &conn_name)
+        .await;
+    fixtures.cleanup().await;
+}
+
+async fn assert_readiness_and_invalid_credential(
+    fixtures: &Fixtures,
+    scenario: &NotifyScenario,
+    standing: &afd_fleet::run::Standing,
+    req: &af_wire::notify::NotifyRequest<'_>,
+    conn_name: &afd_vault::SecretName,
+) {
     let mut ready_plane = fixtures.plane();
     ready_plane.runs = ready_plane
         .runs
         .with_web_workspace(Some(scenario.admin.clone()));
-    let corrupt_ready = super::ready_with_request(&fixtures, super::REQUEST_JSON).await;
+    let corrupt_ready = super::ready_with_request(fixtures, super::REQUEST_JSON).await;
     let _corrupt_default =
-        super::seed::seed_provider_resolution(&fixtures, &corrupt_ready.fleet).await;
-    let corrupt_ws = super::seed::workspace_of(&fixtures, &corrupt_ready.fleet).await;
+        super::seed::seed_provider_resolution(fixtures, &corrupt_ready.fleet).await;
+    let corrupt_ws = super::seed::workspace_of(fixtures, &corrupt_ready.fleet).await;
     fixtures
         .store_secret_kind(
             &corrupt_ws,
@@ -275,21 +286,21 @@ async fn integration_notify_handles_corrupt_bags_missing_admin_invalid_credentia
             &json!({"integration": "slack", "user_key": "test-wrong-key"}),
         )
         .await;
-    let corrupt_acq = super::assign(&fixtures, &corrupt_ready).await;
+    let corrupt_acq = super::assign(fixtures, &corrupt_ready).await;
     let corrupt_payload = ready_plane
         .assign_selected(corrupt_acq, &corrupt_ready.runner, fixtures.enrolled_at())
         .await
         .expect("assign corrupt")
         .expect("payload");
-    let corrupt_tools = corrupt_payload["policy"]["tools"]
-        .as_array()
+    let corrupt_tools = corrupt_payload
+        .pointer("/policy/tools")
+        .and_then(serde_json::Value::as_array)
         .expect("tools");
     assert!(!corrupt_tools.iter().any(|t| t == "notify"));
 
-    // 6. Valid connection + vendor InvalidCredential -> NOTIFY_UNCONFIGURED.
-    let valid_ready = super::ready_with_request(&fixtures, super::REQUEST_JSON).await;
-    let _valid_default = super::seed::seed_provider_resolution(&fixtures, &valid_ready.fleet).await;
-    let valid_ws = super::seed::workspace_of(&fixtures, &valid_ready.fleet).await;
+    let valid_ready = super::ready_with_request(fixtures, super::REQUEST_JSON).await;
+    let _valid_default = super::seed::seed_provider_resolution(fixtures, &valid_ready.fleet).await;
+    let valid_ws = super::seed::workspace_of(fixtures, &valid_ready.fleet).await;
     fixtures
         .store_secret_kind(
             &valid_ws,
@@ -298,20 +309,23 @@ async fn integration_notify_handles_corrupt_bags_missing_admin_invalid_credentia
             &json!({"integration": "pushover", "user_key": "test-valid-key"}),
         )
         .await;
-    let valid_acq = super::assign(&fixtures, &valid_ready).await;
+    let valid_acq = super::assign(fixtures, &valid_ready).await;
     let valid_payload = ready_plane
         .assign_selected(valid_acq, &valid_ready.runner, fixtures.enrolled_at())
         .await
         .expect("assign valid")
         .expect("payload");
-    let valid_tools = valid_payload["policy"]["tools"].as_array().expect("tools");
+    let valid_tools = valid_payload
+        .pointer("/policy/tools")
+        .and_then(serde_json::Value::as_array)
+        .expect("tools");
     assert!(valid_tools.iter().any(|t| t == "notify"));
 
     scenario
         .plane
         .vault
         .directory()
-        .delete(&scenario.live.workspace, &conn_name)
+        .delete(&scenario.live.workspace, conn_name)
         .await
         .expect("delete bad conn");
     fixtures
@@ -325,11 +339,10 @@ async fn integration_notify_handles_corrupt_bags_missing_admin_invalid_credentia
     assert_eq!(
         scenario
             .plane
-            .notify(&standing, &req)
+            .notify(standing, req)
             .await
             .expect_err("invalid credential")
             .code(),
         error_code::NOTIFY_UNCONFIGURED
     );
-    fixtures.cleanup().await;
 }

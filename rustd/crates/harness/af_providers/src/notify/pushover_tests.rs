@@ -69,7 +69,7 @@ async fn spawn_fake(
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let addr = listener.local_addr().expect("addr");
     let handle = tokio::spawn(async move {
-        let _ = axum::serve(listener, app).await;
+        let _served = axum::serve(listener, app).await;
     });
     let messages_url = Url::parse(&format!("http://{addr}/messages.json")).expect("url");
     let validate_url = Url::parse(&format!("http://{addr}/users/validate.json")).expect("url");
@@ -77,8 +77,16 @@ async fn spawn_fake(
 }
 
 fn client_for(messages_url: Url, validate_url: Url) -> Pushover {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "unit tests target a loopback fake Pushover server without the egress guard"
+    )]
+    let client = Client::builder()
+        .timeout(Duration::from_secs(5))
+        .build()
+        .expect("test client");
     Pushover {
-        client: Client::new(),
+        client,
         messages_url,
         validate_url,
     }
@@ -126,30 +134,30 @@ fn masked_error_detail_scrubs_fallbacks_and_caps_length() {
 }
 
 #[tokio::test]
-async fn send_handles_ok_429_4xx_5xx_empty_creds_oversized_and_unreachable() {
+async fn send_handles_ok_empty_creds_oversized_and_429() {
     let tok = secret("demo-app-tok");
     let usr = secret("demo-usr-key");
     let empty = secret("");
     let timeout = Duration::from_secs(5);
 
-    // 200 OK with title and High priority, plus oversized reply truncated by read_bounded.
     let (msg_url, val_url, seen, server) = spawn_fake(FakeReply {
         status: StatusCode::OK,
         body: vec![b'a'; MAX_REPLY_BYTES + 2048],
     })
     .await;
     let vendor = client_for(msg_url, val_url);
+    let note = |message, title, priority| OutboundNotification {
+        message,
+        title,
+        priority,
+    };
     assert_eq!(
         vendor
             .send(
                 &empty,
                 &usr,
-                OutboundNotification {
-                    message: "hi",
-                    title: None,
-                    priority: NotifyPriority::Normal,
-                },
-                timeout,
+                note("hi", None, NotifyPriority::Normal),
+                timeout
             )
             .await,
         Err(NotifyFailure::InvalidCredential)
@@ -158,22 +166,18 @@ async fn send_handles_ok_429_4xx_5xx_empty_creds_oversized_and_unreachable() {
         .send(
             &tok,
             &usr,
-            OutboundNotification {
-                message: "deploy complete",
-                title: Some("ops"),
-                priority: NotifyPriority::High,
-            },
+            note("deploy complete", Some("ops"), NotifyPriority::High),
             timeout,
         )
         .await
         .expect("200 OK succeeds");
     let sent = seen.lock().expect("seen").clone();
     assert_eq!(sent.len(), 1);
-    assert!(sent[0].contains("\"priority\":1"), "{}", sent[0]);
-    assert!(sent[0].contains("\"title\":\"ops\""), "{}", sent[0]);
+    let first = sent.first().expect("one recorded request");
+    assert!(first.contains("\"priority\":1"), "{first}");
+    assert!(first.contains("\"title\":\"ops\""), "{first}");
     server.abort();
 
-    // 429 AllowanceExhausted
     let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::TOO_MANY_REQUESTS,
         body: br#"{"status":0,"errors":["application limit reached"]}"#.to_vec(),
@@ -181,38 +185,31 @@ async fn send_handles_ok_429_4xx_5xx_empty_creds_oversized_and_unreachable() {
     .await;
     assert_eq!(
         client_for(msg_url, val_url)
-            .send(
-                &tok,
-                &usr,
-                OutboundNotification {
-                    message: "hi",
-                    title: None,
-                    priority: NotifyPriority::Low,
-                },
-                timeout,
-            )
+            .send(&tok, &usr, note("hi", None, NotifyPriority::Low), timeout)
             .await,
         Err(NotifyFailure::AllowanceExhausted)
     );
     server.abort();
+}
 
-    // 400 VendorRefused with credentials scrubbed from detail
+#[tokio::test]
+async fn send_handles_4xx_5xx_and_unreachable() {
+    let tok = secret("demo-app-tok");
+    let usr = secret("demo-usr-key");
+    let timeout = Duration::from_secs(5);
+    let note = OutboundNotification {
+        message: "hi",
+        title: None,
+        priority: NotifyPriority::Normal,
+    };
+
     let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::BAD_REQUEST,
         body: br#"{"status":0,"errors":["bad user demo-usr-key"]}"#.to_vec(),
     })
     .await;
     let err = client_for(msg_url, val_url)
-        .send(
-            &tok,
-            &usr,
-            OutboundNotification {
-                message: "hi",
-                title: None,
-                priority: NotifyPriority::Normal,
-            },
-            timeout,
-        )
+        .send(&tok, &usr, note, timeout)
         .await
         .expect_err("400 refused");
     assert_eq!(
@@ -224,7 +221,6 @@ async fn send_handles_ok_429_4xx_5xx_empty_creds_oversized_and_unreachable() {
     );
     server.abort();
 
-    // 500 -> DeadlineExceeded
     let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::INTERNAL_SERVER_ERROR,
         body: b"upstream down".to_vec(),
@@ -232,35 +228,16 @@ async fn send_handles_ok_429_4xx_5xx_empty_creds_oversized_and_unreachable() {
     .await;
     assert_eq!(
         client_for(msg_url, val_url)
-            .send(
-                &tok,
-                &usr,
-                OutboundNotification {
-                    message: "hi",
-                    title: None,
-                    priority: NotifyPriority::Normal,
-                },
-                timeout,
-            )
+            .send(&tok, &usr, note, timeout)
             .await,
         Err(NotifyFailure::DeadlineExceeded)
     );
     server.abort();
 
-    // Unreachable port -> DeadlineExceeded
     let closed = Url::parse("http://127.0.0.1:9/messages.json").expect("url");
     assert_eq!(
         client_for(closed.clone(), closed)
-            .send(
-                &tok,
-                &usr,
-                OutboundNotification {
-                    message: "hi",
-                    title: None,
-                    priority: NotifyPriority::Normal,
-                },
-                Duration::from_millis(200),
-            )
+            .send(&tok, &usr, note, Duration::from_millis(200))
             .await,
         Err(NotifyFailure::DeadlineExceeded)
     );

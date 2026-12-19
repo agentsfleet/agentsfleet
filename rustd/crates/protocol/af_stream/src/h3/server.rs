@@ -278,14 +278,16 @@ mod tests {
                 .dispatch(ServerH3Event::Core(H3Event::ConnectionError(
                     H3Err::FrameError
                 )))
-                .is_err()
+                .err()
+                .is_some()
         );
         assert!(
             session
                 .dispatch(ServerH3Event::Core(H3Event::ConnectionShutdown(Some(
                     H3ConnectionError::H3(H3Err::ClosedCriticalStream)
                 ))))
-                .is_err()
+                .err()
+                .is_some()
         );
         assert!(matches!(
             session.dispatch(ServerH3Event::Core(H3Event::ConnectionShutdown(None))),

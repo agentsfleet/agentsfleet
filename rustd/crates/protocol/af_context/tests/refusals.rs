@@ -3,7 +3,7 @@
     clippy::unwrap_used,
     reason = "fixture construction and exact refusal classification must fail loudly"
 )]
-mod support;
+use crate::support;
 
 use af_context::{Compaction, Group, HistorySource, Page, PortFuture, Window};
 use std::{cell::Cell, error::Error as _};

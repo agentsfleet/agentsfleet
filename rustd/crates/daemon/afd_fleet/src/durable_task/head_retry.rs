@@ -258,7 +258,7 @@ mod tests {
     use crate::run::test_dead;
 
     #[tokio::test]
-    async fn notify_blocked_warns_when_read_fails() {
+    async fn notify_blocked_warns_when_read_fails() -> Result<(), Box<dyn std::error::Error>> {
         let capture = af_core::test_util::trace::Capture::install();
         let plane = test_dead::plane();
         let turns = Turns::new(
@@ -271,8 +271,7 @@ mod tests {
             turns,
             DurableTaskDependencies::from(&plane),
         );
-        let id =
-            Uuid7::parse("019f0000-0000-7000-8000-000000000001").unwrap_or_else(|e| panic!("{e}"));
+        let id = Uuid7::parse("019f0000-0000-7000-8000-000000000001")?;
         let scope = DurableTaskScope {
             workspace_id: id.clone(),
             fleet_id: id.clone(),
@@ -284,5 +283,6 @@ mod tests {
                 .field("durable_task_id"),
             Some(id.as_str())
         );
+        Ok(())
     }
 }

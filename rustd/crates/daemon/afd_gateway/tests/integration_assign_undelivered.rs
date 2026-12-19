@@ -29,7 +29,7 @@ use afd_vault::{Kind, Vault};
 use jiff_sqlx::ToSqlx as _;
 use serde_json::json;
 
-fn build_gateway(database: afd_db::Db, bus: afd_bus::Handle, key: Arc<Kek>) -> Gateway {
+fn build_gateway(database: afd_db::Db, bus: afd_bus::Handle, key: &Arc<Kek>) -> Gateway {
     let vendors = afd_identity::direct(af_core::timing::STREAM_ANSWER_TIMEOUT)
         .build()
         .expect("vendor client");
@@ -38,7 +38,7 @@ fn build_gateway(database: afd_db::Db, bus: afd_bus::Handle, key: Arc<Kek>) -> G
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(
             afd_fleet::durable_task::storage::CheckpointKeys::new(
                 database.clone(),
-                Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
+                Vault::new(database.clone(), Arc::clone(key), Entropy::new()),
                 af_wire::durable_task::CheckpointCipher::default(),
             ),
         ),
@@ -48,10 +48,10 @@ fn build_gateway(database: afd_db::Db, bus: afd_bus::Handle, key: Arc<Kek>) -> G
         memories: afd_memory::Memories::new(database.clone(), Entropy::new()),
         providers: afd_credential::provider::Providers::new(
             database.clone(),
-            Arc::clone(&key),
+            Arc::clone(key),
             Entropy::new(),
         ),
-        vault: Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
+        vault: Vault::new(database.clone(), Arc::clone(key), Entropy::new()),
         broker: Arc::new(Broker::new(
             Arc::new(afd_credential::secrets::Registry::default()),
             Arc::new(Vendors::new(Platform::empty(), vendors)),
@@ -125,7 +125,7 @@ async fn seed_ready_fleet(
 
     let providers =
         afd_credential::provider::Providers::new(database.clone(), Arc::clone(key), Entropy::new());
-    let afd_credential::provider::Added::Stored(entry) = providers
+    let entry = match providers
         .add_entry(
             &tenant,
             &model_name,
@@ -137,9 +137,11 @@ async fn seed_ready_fleet(
         )
         .await
         .expect("add BYOK model entry")
-    else {
-        panic!("expected BYOK entry created");
-    };
+    {
+        afd_credential::provider::Added::Stored(entry) => Some(entry),
+        _ => None,
+    }
+    .expect("expected BYOK entry created");
 
     let mut conn = database.acquire().await.expect("seed turn connection");
     sqlx::query(
@@ -225,7 +227,7 @@ async fn integration_undelivered_assignment_releases_run_back_to_queue() {
         .await
         .expect("activate runner");
 
-    let gateway = build_gateway(database.clone(), bus, key);
+    let gateway = build_gateway(database.clone(), bus, &key);
     let mut conn1 = RunnerConnection::open(
         &gateway,
         enrolled.runner_id.clone(),
