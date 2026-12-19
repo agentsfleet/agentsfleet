@@ -25,19 +25,22 @@
 //! a test binary that runs both gets a process with every callsite on
 //! whichever installs first.
 
+mod record;
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
-use tracing::field::{Field, Visit};
-use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Level, Subscriber, subscriber};
+use tracing::{Level, subscriber};
 use tracing_subscriber::filter::Targets;
-use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
-use tracing_subscriber::registry::{LookupSpan, Registry};
+use tracing_subscriber::layer::{Layer, SubscriberExt as _};
+use tracing_subscriber::registry::Registry;
 
-/// The field every structured event names itself by (LOG-EVENT,
-/// `.orly/standards/domains/logging.md`).
+use self::record::{Recorder, Seen};
+
+/// The field every structured event names itself by.
 const EVENT_FIELD: &str = "event";
 
 /// The field a failure line carries its sentence in.
@@ -158,10 +161,9 @@ impl CapturedEvent {
 
 /// Asserts `reason` is a failure line's sentence: present, one line, uncoded.
 ///
-/// The registry code rides the line's own `error_code` field
-/// (LOG-CODE, `.orly/standards/domains/logging.md`), so a `[UZ-…]` prefix in the reason only
-/// repeats it, and a second line is a backtrace that rode along. `context`
-/// names the line in the failure message.
+/// The registry code rides the line's own `error_code` field, so a `[UZ-…]`
+/// prefix in the reason only repeats it, and a second line is a backtrace that
+/// rode along. `context` names the line in the failure message.
 ///
 /// # Panics
 ///
@@ -200,13 +202,6 @@ impl CapturedSpan {
     pub fn field(&self, name: &str) -> Option<&str> {
         self.fields.get(name).map(String::as_str)
     }
-}
-
-/// What a capture has seen: events in order, and spans by their id.
-#[derive(Debug, Default)]
-struct Seen {
-    events: Vec<CapturedEvent>,
-    spans: Vec<(u64, CapturedSpan)>,
 }
 
 /// Records every event raised, and every span opened, on this thread while it
@@ -254,7 +249,7 @@ impl Capture {
             let _already_set = subscriber::set_global_default(Registry::default());
         });
         let seen = Arc::new(Mutex::new(Seen::default()));
-        let layer = Recorder(Arc::clone(&seen));
+        let layer = Recorder::new(Arc::clone(&seen));
         let guard = subscriber::set_default(Registry::default().with(layer.with_filter(filter)));
         Self {
             seen,
@@ -300,99 +295,5 @@ impl Capture {
             (Some(one), None) => one.clone(),
             _ => panic!("expected exactly one {name} event, got {events:?}"),
         }
-    }
-}
-
-struct Recorder(Arc<Mutex<Seen>>);
-
-impl Recorder {
-    fn seen(&self) -> MutexGuard<'_, Seen> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-}
-
-impl<S> Layer<S> for Recorder
-where
-    S: Subscriber + for<'lookup> LookupSpan<'lookup>,
-{
-    fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
-        let mut fields = HashMap::new();
-        event.record(&mut Text(&mut fields));
-        let level = *event.metadata().level();
-        self.seen().events.push(CapturedEvent { level, fields });
-    }
-
-    fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
-        let mut fields = HashMap::new();
-        attrs.record(&mut Text(&mut fields));
-        let metadata = attrs.metadata();
-        let parent = ctx
-            .span(id)
-            .and_then(|span| span.parent())
-            .map(|parent| parent.name());
-        let span = CapturedSpan {
-            name: metadata.name(),
-            target: metadata.target(),
-            parent,
-            fields,
-        };
-        self.seen().spans.push((id.into_u64(), span));
-    }
-
-    fn on_record(&self, id: &Id, values: &Record<'_>, _ctx: Context<'_, S>) {
-        let key = id.into_u64();
-        let mut seen = self.seen();
-        if let Some((_, span)) = seen.spans.iter_mut().rev().find(|(open, _)| *open == key) {
-            values.record(&mut Text(&mut span.fields));
-        }
-    }
-}
-
-struct Text<'a>(&'a mut HashMap<String, String>);
-
-impl Visit for Text<'_> {
-    // Without this a string would arrive as its `Debug` form, quotes and all.
-    fn record_str(&mut self, field: &Field, value: &str) {
-        self.0.insert(field.name().to_owned(), value.to_owned());
-    }
-
-    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        self.0.insert(field.name().to_owned(), format!("{value:?}"));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::{Capture, SERIAL, serial_within};
-
-    /// A capture after a test that panicked holding one still starts: that
-    /// panic proved nothing about this test.
-    #[test]
-    fn a_capture_starts_after_a_test_panicked_holding_one() {
-        let panicked = std::thread::spawn(|| {
-            let _capture = Capture::install();
-            std::panic::resume_unwind(Box::new("a test failed holding its capture"));
-        })
-        .join();
-
-        let capture = Capture::install();
-
-        assert!(panicked.is_err(), "the holder unwound");
-        assert!(
-            capture.events().is_empty(),
-            "the next capture started clean"
-        );
-    }
-
-    /// A capture still blocked when its patience runs out fails, naming the
-    /// wait, rather than hanging every capturing test behind it.
-    #[test]
-    #[should_panic(expected = "for another test's log capture to end")]
-    fn a_capture_that_cannot_start_fails_naming_the_wait() {
-        let _held = SERIAL.lock();
-
-        drop(serial_within(Duration::ZERO));
     }
 }

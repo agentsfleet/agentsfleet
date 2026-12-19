@@ -99,12 +99,15 @@ macro_rules! error_shell {
             /// renders as `{}` would: none this workspace links reads the flag.
             #[must_use]
             pub fn told(&self) -> String {
-                std::iter::successors(std::error::Error::source(self), |cause| {
-                    std::error::Error::source(*cause)
-                })
-                .fold(format!("{self:#}"), |told, cause| {
-                    format!("{told}: {cause:#}")
-                })
+                use std::fmt::Write as _;
+
+                let mut told = format!("{self:#}");
+                let mut next = std::error::Error::source(self);
+                while let Some(cause) = next {
+                    let _written = write!(&mut told, ": {cause:#}");
+                    next = std::error::Error::source(cause);
+                }
+                told
             }
         }
 

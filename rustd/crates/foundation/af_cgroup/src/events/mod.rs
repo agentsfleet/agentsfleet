@@ -21,7 +21,13 @@ const EVENTS_MAX_BYTES: usize = 1024;
 /// was not valid UTF-8.
 pub fn event_count(events: &File, key: &str) -> io::Result<Option<u64>> {
     let mut buffer = [0; EVENTS_MAX_BYTES];
-    let read = events.read_at(&mut buffer, 0)?;
+    let read = loop {
+        match events.read_at(&mut buffer, 0) {
+            Ok(count) => break count,
+            Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+            Err(err) => return Err(err),
+        }
+    };
     if read == buffer.len() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,

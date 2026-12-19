@@ -109,3 +109,37 @@ async fn test_shutdown_resolves_again_for_a_second_signal() {
         stopping.await.expect("shutdown did not panic");
     }
 }
+
+/// An unregistrable interrupt handler falls back to terminate instead of
+/// shutting down immediately, and failing both keeps waiting rather than exiting.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn test_unregistrable_interrupt_waits_for_terminate_instead_of_exiting() {
+    let _guard = signal(SignalKind::interrupt()).expect("SIGINT registers, replacing its default");
+
+    let stopping = tokio::spawn(af_core::signal::stop_on_kinds(
+        SignalKind::interrupt(),
+        SignalKind::from_raw(SIGKILL),
+    ));
+    let observed = tokio::time::timeout(PATIENCE, async {
+        while !stopping.is_finished() {
+            interrupt_self();
+            tokio::time::sleep(RETRY).await;
+        }
+    })
+    .await;
+    assert!(
+        observed.is_ok(),
+        "terminate handler must still stop the process when interrupt fails"
+    );
+    stopping.await.expect("fallback path did not panic");
+
+    let both_failed = tokio::time::timeout(
+        Duration::from_millis(50),
+        af_core::signal::stop_on_kinds(SignalKind::from_raw(SIGKILL), SignalKind::from_raw(SIGKILL)),
+    )
+    .await;
+    assert!(
+        both_failed.is_err(),
+        "failing both handlers must not trigger immediate shutdown"
+    );
+}
