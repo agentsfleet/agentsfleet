@@ -2,9 +2,6 @@ import { checkFleetScreenshots } from "./fixtures/fleet-receipt-screenshot";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
-// Use the same font rasterization for the two Linux Chromium captures.
-test.use({launchOptions: {args: ["--font-render-hinting=full", "--disable-skia-runtime-opts"]}});
-
 const typography = ["font-size", "line-height", "font-weight", "color"];
 const palette = ["background-color", "border-top-color", "border-top-width", "border-radius"];
 const padding = ["padding-top", "padding-right", "padding-bottom", "padding-left"];
