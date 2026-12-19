@@ -17,7 +17,7 @@
 | Reconnect could advertise stale work or erase the visible partial reply after Stop. | Pause the activity display through a transport gap, including the daemon's catch-up event. Resume it with new turn evidence. Keep the already displayed partial text when the saved cancelled turn has no answer. |
 | Rapid text chunks and long histories caused layout work. | Animate one appended suffix per paragraph and retain settled row identity. Keep ordinary reply changes out of Summary's saved work input. Read each plan once per reply content and avoid copying or parsing settled replies for each chunk. |
 | A failure needed a useful next step. | Lead with the reported cause and show which operation failed or was interrupted. Offer the approved retry when the original request can be resent, and open the recorded details on demand. Link Summary to the failed turn. Align the Page receipt's header, link, and output gutter. |
-| Summary could lose the result after reload. | Read the saved processed answer or completed plan to show Result. Put permission requests, connection trouble, and failures above confirmed progress. |
+| Summary could lose the result after reload or present a waiting reply as complete. | Read the saved processed answer or completed plan to show Result. Use the verified approval inbox to show attention or Result. Use the pending count while the inbox read is unverified. |
 | The CLI approval page split the device code and described access generically. | Show the exact requested scopes with descriptions. Align the approval card and result states. Keep the loopback address in the normal OAuth submission and use plain language on the visible page. |
 | A live Sources assertion counted the preview as the full list. | Check the five-row preview, open the complete list, and assert every source before and after reload. |
 | Vercel runs the website prebuild on Bun 1.4.4, which fails with jsdom 31.1.0 through 31.3.0. | Pin website jsdom to 31.0.1, the newest release that passed on Vercel's Bun version. The design system uses jsdom 31.3.0. |
@@ -110,6 +110,16 @@ The raw stream replayed chunks after reconnect and history contained one final r
 
 The shared browser connection failed. Those live checks establish CLI and API behavior on the dev baseline. The worktree's visual and partial-reply checks used the browser fixtures.
 
-The last deployment run before this change failed the Sources count and one CLI fleet-steering case. The Sources test now expands the list before checking it. The CLI case ended with `sleeping` and needs a separate live diagnosis if it recurs.
+The deployment before these changes missed the full Sources list and the secret-approval card. Its CLI fleet-steering case also ended `sleeping`. The updated Sources test expands the list before checking it.
 
 [Baseline deployment](https://github.com/agentsfleet/agentsfleet/actions/runs/50522836756)
+
+After the merge, dev reported 0.190.0 and a ready API. A real `run_command` returned Bun 1.5.0 with exit code 0, and its reply appeared once in saved history.
+
+On the first acceptance attempt, the research test hit a redirect to `www.iana.org/domains/reserved`. The approval card reported that request details were unavailable. Both checks passed on retry.
+
+The retry reached the dashboard's page error after the API returned the settled scheduled wake.
+
+CLI steering ended `sleeping` in both attempts.
+
+[Deployed verification](https://github.com/agentsfleet/agentsfleet/actions/runs/50550773445)

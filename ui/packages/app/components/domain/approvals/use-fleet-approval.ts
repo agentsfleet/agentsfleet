@@ -6,7 +6,7 @@ import { APPROVAL_STATUS } from "@/lib/api/approvals-types";
 import { listApprovalsAction } from "@/lib/actions/fleet-approvals";
 
 export type SummaryApproval = z.infer<typeof Gate>;
-type ApprovalRead = {kind: "loading"} | {kind: "ready"; gate: SummaryApproval | null}
+type ApprovalRead = {kind: "loading"} | {kind: "ready"; gate: SummaryApproval | null; revision: number; count: number}
   | {kind: "failed"; retrying: boolean} | {kind: "inaccessible"; status: 401 | 403; retrying: boolean};
 const Gate = z.object({gate_id: z.string().min(1), workspace_id: z.string(), fleet_id: z.string(), action_id: z.string().min(1).optional(),
   fleet_name: z.string().optional(), status: z.enum([APPROVAL_STATUS.PENDING, APPROVAL_STATUS.TIMED_OUT]), gate_type: z.string().optional(), proposed_action: z.string(), tool_name: z.string(), action_name: z.string(), blast_radius: z.string(),
@@ -31,11 +31,13 @@ export function useFleetApproval(workspaceId: string, fleetId: string, revision:
       if (gate === undefined || gate && (gate.workspace_id !== workspaceId || gate.fleet_id !== fleetId)) {
         setRead({kind: "failed", retrying: false}); return;
       }
-      setRead({kind: "ready", gate});
+      setRead({kind: "ready", gate, revision, count});
     }).catch(() => {if (current) setRead({kind: "failed", retrying: false});});
     return () => {current = false;};
   }, [workspaceId, fleetId, revision, count, retryRevision]);
-  return {read, retry: () => {
+  const staleEmpty = read.kind === "ready" && !read.gate && (read.revision !== revision || read.count !== count);
+  const currentRead: ApprovalRead = staleEmpty ? {kind: "loading"} : read;
+  return {read: currentRead, retry: () => {
     setRead(previous => startRead(previous, false));
     setRetryRevision(value => value + 1);
   }};
