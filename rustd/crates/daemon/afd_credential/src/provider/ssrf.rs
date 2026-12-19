@@ -15,13 +15,29 @@ use std::net::IpAddr;
 
 use url::Host;
 
-/// Whether `host` is an address a tenant endpoint may not reach; a domain
-/// answers `false`.
+/// Reserved non-routable local/internal domain suffixes blocked at control-plane admission.
+const BLOCKED_DOMAIN_SUFFIXES: &[&str] = &[
+    ".localhost",
+    ".local",
+    ".internal",
+    ".localdomain",
+    ".home.arpa",
+];
+
+/// Whether `host` is an address or reserved non-routable local/internal domain
+/// a tenant endpoint may not reach.
 pub(super) fn is_blocked(host: &Host<&str>) -> bool {
     match host {
         Host::Ipv4(address) => af_core::net::is_blocked(IpAddr::V4(*address)),
         Host::Ipv6(address) => af_core::net::is_blocked(IpAddr::V6(*address)),
-        Host::Domain(_name) => false,
+        Host::Domain(name) => {
+            let lower = name.trim_end_matches('.').to_ascii_lowercase();
+            lower.is_empty()
+                || lower == "localhost"
+                || BLOCKED_DOMAIN_SUFFIXES
+                    .iter()
+                    .any(|suffix| lower.ends_with(suffix))
+        }
     }
 }
 
@@ -65,6 +81,16 @@ mod tests {
             "10.0.0.0.example.com",
         ] {
             assert!(!blocks(allowed), "{allowed} is a name");
+        }
+        for reserved in [
+            "localhost",
+            "api.localhost",
+            "db.local",
+            "metadata.google.internal",
+            "box.localdomain",
+            "router.home.arpa",
+        ] {
+            assert!(blocks(reserved), "{reserved} must be blocked");
         }
     }
 }

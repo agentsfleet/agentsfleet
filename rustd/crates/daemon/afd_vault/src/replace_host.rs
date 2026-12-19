@@ -40,6 +40,9 @@ impl Vault {
         host: &str,
         now: Timestamp,
     ) -> Result<ReplaceHost> {
+        if body.kind() != Kind::CustomSecret || body.host() != Some(host) {
+            return Err(crate::error::ErrorKind::KindMismatch.into());
+        }
         let mut transaction = self.begin().await?;
         let removed = self
             .directory

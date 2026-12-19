@@ -116,7 +116,8 @@ impl Team {
 
         let tenant_id = new.tenant.as_str();
         let invite_id = id.as_str();
-        tracing::info!(tenant_id, invite_id, event = "workspace_invite_created");
+        tracing::debug!(tenant_id, invite_id, event = "workspace_invite_created_ids");
+        tracing::info!(invite_id, event = "workspace_invite_created");
         Ok(Invitation {
             id,
             tenant: new.tenant.clone(),
@@ -170,7 +171,8 @@ impl Team {
         if revoked.rows_affected() > 0 {
             let tenant_id = tenant.as_str();
             let invite_id = invitation.as_str();
-            tracing::info!(tenant_id, invite_id, event = "workspace_invite_revoked");
+            tracing::debug!(tenant_id, invite_id, event = "workspace_invite_revoked_ids");
+            tracing::info!(invite_id, event = "workspace_invite_revoked");
             return Ok(());
         }
         let joined: Option<i32> = sqlx::query_scalar(sql::SELECT_JOINED_THROUGH_INVITE)
@@ -257,9 +259,16 @@ impl Team {
 
         let invite_id = invitation.as_str();
         let user_id = invitee.user.as_str();
+        let tenant_id = locked.tenant.as_str();
+        tracing::debug!(
+            tenant_id,
+            invite_id,
+            user_id,
+            event = "workspace_invite_accepted_ids"
+        );
         {
-            let (tenant_id, event) = (&locked.tenant, &"workspace_invite_accepted");
-            tracing::info!(%tenant_id, invite_id, user_id, event);
+            let event = &"workspace_invite_accepted";
+            tracing::info!(invite_id, event);
         };
         Ok(Accepted {
             tenant: locked.tenant,

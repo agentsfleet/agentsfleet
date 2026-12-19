@@ -20,19 +20,23 @@ use crate::principal::Subject;
 /// The form every credential column stores, and the only form that leaves this
 /// crate carrying anything derived from a secret. A digest is not itself
 /// secret — that is the entire point of storing it instead of the value — so
-/// unlike [`Presented`] it renders in full.
-///
-/// # Why comparison is delegated rather than made constant-time here
-///
-/// RULE CTM requires a constant-time compare for a secret compared IN PROCESS.
-/// This one is not: it goes to Postgres as a bind parameter and is matched by
-/// an indexed equality. That is safe for a different reason — the digest's
-/// input is 256 bits of cryptographic entropy, so a timing oracle on the digest
-/// buys an attacker nothing short of a preimage. The spec sentence "all hash
-/// compares timing-safe" is imprecise about which mechanism is doing the work;
-/// this note is the precise version.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+/// unlike [`Presented`] it renders in full. Equality runs in constant time via
+/// `af_crypto::constant_time::eq` so any in-process comparison cannot leak
+/// prefix timing.
+#[derive(Debug, Clone, Eq, PartialOrd, Ord)]
 pub struct Digest(Box<str>);
+
+impl PartialEq for Digest {
+    fn eq(&self, other: &Self) -> bool {
+        af_crypto::constant_time::eq(self.0.as_bytes(), other.0.as_bytes())
+    }
+}
+
+impl std::hash::Hash for Digest {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
 
 /// Bytes in a SHA-256 digest.
 const DIGEST_BYTES: usize = 32;

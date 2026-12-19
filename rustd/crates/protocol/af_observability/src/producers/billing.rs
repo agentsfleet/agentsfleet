@@ -33,7 +33,10 @@ pub fn unpriced_tokens(provider: &str, model: &str, tokens: u64) {
         if let Some(known) = semconv::provider::normalize(provider) {
             producers.billing.unpriced.add(
                 tokens,
-                &[KeyValue::new(semconv::ATTR_PROVIDER_NAME, known), model_attr],
+                &[
+                    KeyValue::new(semconv::ATTR_PROVIDER_NAME, known),
+                    model_attr,
+                ],
             );
         } else {
             producers.billing.unpriced.add(tokens, &[model_attr]);

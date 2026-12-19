@@ -138,7 +138,7 @@ impl Models {
         let id = self.entropy.uuid7(now)?;
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_CREATE))?;
-        bump(&mut transaction, CONTEXT_CREATE).await?;
+        crate::platform_key::lock_catalogue(&mut transaction, CONTEXT_CREATE).await?;
         let metadata = &input.details.metadata;
         let done = sqlx::query(sql::INSERT_PLATFORM_MODEL)
             .bind(&id)
@@ -165,6 +165,7 @@ impl Models {
             CONTEXT_CREATE,
         )
         .await?;
+        bump(&mut transaction, CONTEXT_CREATE).await?;
         transaction.commit().await.map_err(query(CONTEXT_CREATE))?;
         let event = "model_catalogue_mutated";
         let action = "created";
@@ -195,7 +196,7 @@ impl Models {
     pub async fn update(&self, id: &Uuid7, details: ModelUpdate, now: Timestamp) -> Result<bool> {
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_UPDATE))?;
-        bump(&mut transaction, CONTEXT_UPDATE).await?;
+        crate::platform_key::lock_catalogue(&mut transaction, CONTEXT_UPDATE).await?;
         let current: Option<CurrentSettings> = sqlx::query_as(sql::SELECT_PLATFORM_MODEL_INFERENCE)
             .bind(id)
             .fetch_optional(&mut *transaction)
@@ -225,6 +226,7 @@ impl Models {
             CONTEXT_UPDATE,
         )
         .await?;
+        bump(&mut transaction, CONTEXT_UPDATE).await?;
         transaction.commit().await.map_err(query(CONTEXT_UPDATE))?;
         let event = "model_catalogue_mutated";
         let action = "updated";
@@ -241,7 +243,7 @@ impl Models {
     pub async fn delete(&self, id: &Uuid7) -> Result<DeleteModel> {
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_DELETE))?;
-        bump(&mut transaction, CONTEXT_DELETE).await?;
+        crate::platform_key::lock_catalogue(&mut transaction, CONTEXT_DELETE).await?;
         let deleted = sqlx::query(sql::DELETE_PLATFORM_MODEL)
             .bind(id)
             .execute(&mut *transaction)
@@ -255,6 +257,7 @@ impl Models {
         if deleted.map_err(query(CONTEXT_DELETE))?.rows_affected() == 0 {
             return Ok(DeleteModel::NotFound);
         }
+        bump(&mut transaction, CONTEXT_DELETE).await?;
         transaction.commit().await.map_err(query(CONTEXT_DELETE))?;
         let event = "model_catalogue_mutated";
         let action = "deleted";

@@ -9,13 +9,19 @@ use crate::{Handle, Subject};
 /// Broadcasts `Subject::LaneReady` so every daemon replica with matching idle
 /// runners wakes and claims disjoint rows via `FOR UPDATE SKIP LOCKED`.
 pub async fn publish(bus: &Handle, owner: Uuid7) {
-    let payload = owner.to_string();
-    let Err(failure) = bus.publish(&Subject::LaneReady, &payload).await else {
+    let payload = owner.as_str();
+    let Err(failure) = bus.publish(&Subject::LaneReady, payload).await else {
         return;
     };
     producers::fleet::ready_wake_failed(ReadyWake::Ring);
     let logged = failure.logged();
-    let thread_id = payload.as_str();
+    let thread_id = payload;
+    tracing::debug!(
+        event = "turn_wake_ring_failed_thread",
+        error_code = logged.error_code,
+        reason = logged.reason,
+        thread_id
+    );
     {
         let (event, error_code, reason, message) = (
             &"turn_wake_ring_failed",
@@ -25,6 +31,6 @@ pub async fn publish(bus: &Handle, owner: Uuid7) {
                 "notification was lost; the bus owes its subject a gap, and the recovery pass that answers it finds the turn"
             ),
         );
-        tracing::warn!(message, event, error_code, reason, thread_id);
+        tracing::warn!(message, event, error_code, reason);
     };
 }

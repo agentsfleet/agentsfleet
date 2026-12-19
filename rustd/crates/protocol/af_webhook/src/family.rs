@@ -121,7 +121,10 @@ fn verify_base64(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
     if secret.is_empty() {
         return Verdict::Refused(Refusal::Unconfigured);
     }
-    let Some(text) = proof.signature.filter(|text| text.len() == BASE64_SHA256_LEN) else {
+    let Some(text) = proof
+        .signature
+        .filter(|text| text.len() == BASE64_SHA256_LEN)
+    else {
         return Verdict::Refused(Refusal::Signature);
     };
     let mut decoded = [0_u8; af_crypto::mac::HMAC_SHA256_TAG_LEN];

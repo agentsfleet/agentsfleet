@@ -8,7 +8,7 @@
 //! the load and the fault are `afd_vault::bag`'s, shared with every bag.
 
 use std::net::IpAddr;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, PoisonError, RwLock};
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
@@ -139,28 +139,28 @@ impl Server {
     }
 }
 
-/// The TLS parameters for the relay's host, built once and kept.
-///
-/// Building them loads and parses the system trust store, which is blocking
-/// file work on a runtime worker; per send, every invite paid it. The first
-/// host built is kept without a lock; a bag later naming another host builds
-/// per send until the daemon restarts, since a relay that moves is rare.
+/// The TLS parameters for the relay's host, cached per host so SMTP host
+/// rotation updates in place instead of reloading OS roots on every send.
 #[derive(Clone, Default)]
-pub(crate) struct TlsCache(Arc<OnceLock<(String, TlsParameters)>>);
+pub(crate) struct TlsCache(Arc<RwLock<Option<(String, TlsParameters)>>>);
 
 impl TlsCache {
-    /// The parameters for `host`, built on the first ask for it.
+    /// The parameters for `host`, built on the first ask for it or after host rotation.
     pub(crate) fn parameters(
         &self,
         host: &str,
     ) -> Result<TlsParameters, lettre::transport::smtp::Error> {
-        if let Some((built_for, parameters)) = self.0.get()
-            && built_for == host
         {
-            return Ok(parameters.clone());
+            let guard = self.0.read().unwrap_or_else(PoisonError::into_inner);
+            if let Some((built_for, parameters)) = guard.as_ref()
+                && built_for == host
+            {
+                return Ok(parameters.clone());
+            }
         }
         let parameters = TlsParameters::new(host.to_owned())?;
-        self.0.get_or_init(|| (host.to_owned(), parameters.clone()));
+        let mut guard = self.0.write().unwrap_or_else(PoisonError::into_inner);
+        *guard = Some((host.to_owned(), parameters.clone()));
         Ok(parameters)
     }
 }
@@ -168,7 +168,8 @@ impl TlsCache {
 /// lettre's parameters print nothing; the host they were built for is enough.
 impl std::fmt::Debug for TlsCache {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let host = self.0.get().map(|(host, _)| host.as_str());
+        let guard = self.0.read().unwrap_or_else(PoisonError::into_inner);
+        let host = guard.as_ref().map(|(host, _)| host.as_str());
         f.debug_tuple("TlsCache").field(&host).finish()
     }
 }

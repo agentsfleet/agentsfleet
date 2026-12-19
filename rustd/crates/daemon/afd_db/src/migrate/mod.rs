@@ -167,7 +167,7 @@ fn refusal(source: MigrateError) -> Error {
     let error_code = error_code::STARTUP_MIGRATION_CHECK.as_str();
     let kind = match source {
         MigrateError::ExecuteMigration(source, version) => {
-            tracing::error!(version, error_code, event = "migration_failed");
+            tracing::error!(version, error = %source, error_code, event = "migration_failed");
             ErrorKind::MigrationFailed { version, source }
         }
         // One of sqlx's own statements failed rather than a slot: no slot ran

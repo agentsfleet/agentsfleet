@@ -205,13 +205,20 @@ impl Db {
             return 0;
         }
 
-        let mut connections = Vec::with_capacity(usize::try_from(target).unwrap_or_default());
-        // Sequential requests for connections that are all held: the pool
-        // has to open a new one each time, because none is ever returned.
+        // Establish target connections concurrently rather than paying N sequential
+        // TLS handshakes on boot; keep the first acquire error for diagnostics.
+        let mut set = tokio::task::JoinSet::new();
         for _ in 0..target {
-            match self.pool.acquire().await {
-                Ok(connection) => connections.push(connection),
-                Err(_) => break,
+            let pool = self.pool.clone();
+            set.spawn(async move { pool.acquire().await });
+        }
+        let mut connections = Vec::with_capacity(usize::try_from(target).unwrap_or_default());
+        let mut first_error = None;
+        while let Some(joined) = set.join_next().await {
+            match joined {
+                Ok(Ok(connection)) => connections.push(connection),
+                Ok(Err(source)) if first_error.is_none() => first_error = Some(source),
+                Ok(Err(_)) | Err(_) => {}
             }
         }
         let held = u32::try_from(connections.len()).unwrap_or(target);
@@ -220,9 +227,13 @@ impl Db {
         // Hoisted: see the `tracing` note in the workspace Cargo.toml.
         let role_tag = self.role.tag();
         if held < target {
+            let error_code = af_core::error_code::INTERNAL_DB_UNAVAILABLE.as_str();
+            let reason = first_error
+                .as_ref()
+                .map_or_else(|| "pool_warm_incomplete".to_owned(), ToString::to_string);
             {
                 let (role, warmed, event) = (&role_tag, &held, &"pool_warm_incomplete");
-                tracing::warn!(role, warmed, target, event);
+                tracing::warn!(role, warmed, target, error_code, reason, event);
             };
         } else {
             {

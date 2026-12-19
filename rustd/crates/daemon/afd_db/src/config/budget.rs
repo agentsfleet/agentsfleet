@@ -80,7 +80,7 @@ pub struct PoolSettings {
     #[garde(range(min = 1, max = 86_400_000))]
     /// Deadline for the direct startup connection probe.
     pub connect_timeout_ms: u64,
-    #[garde(range(min = 1, max = 31_536_000))]
+    #[garde(range(min = 1, max = self.max_lifetime_seconds))]
     /// Unused lifetime before the pool closes a session.
     pub idle_timeout_seconds: u64,
     #[garde(range(min = 1, max = 31_536_000))]
@@ -183,10 +183,9 @@ fn read<T: FromStr<Err = ParseIntError>>(
         return Ok(value);
     }
     let scoped = format!("{base}{}", role.knob_suffix());
-    let selected = env
-        .get(&scoped)
+    let selected = af_core::env::optional(env, &scoped)
         .map(|value| (scoped, value))
-        .or_else(|| env.get(base).map(|value| (base.to_owned(), value)));
+        .or_else(|| af_core::env::optional(env, base).map(|value| (base.to_owned(), value)));
     selected.map_or(Ok(default), |(knob, raw)| {
         raw.trim().parse().map_err(|source| {
             ErrorKind::InvalidPoolNumber {

@@ -52,6 +52,7 @@ pub(crate) struct Stored {
 pub(crate) struct WorkspaceKey(SecretBytes);
 
 impl Bag for WorkspaceKey {
+    const EXPECTED_KIND: afd_vault::Kind = afd_vault::Kind::EncryptionKey;
     type Stored = Stored;
 
     fn from_stored(stored: Stored) -> std::result::Result<Self, BagFault> {

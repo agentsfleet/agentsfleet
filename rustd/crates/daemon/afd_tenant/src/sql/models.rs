@@ -17,6 +17,10 @@
 //! duplication is the price of whole statements a `PREPARE` can check, and
 //! this comment is the marker a drift-hunting reviewer greps for.
 
+/// Starts a repeatable-read read-only transaction so model rows and price rows
+/// come from the same snapshot on one connection.
+pub const BEGIN_LIBRARY_SNAPSHOT: &str = include_str!("models/begin_library_snapshot.sql");
+
 /// First page, with one extra row to prove whether another page exists.
 ///
 /// `$1` is the normalized provider filter or NULL; `$2` is

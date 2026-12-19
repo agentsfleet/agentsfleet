@@ -6,4 +6,6 @@ SELECT
     (EXISTS(SELECT 1 FROM loops.done_turns WHERE workspace_id = $1 AND opened_at IS NOT NULL AND actor LIKE $2)
      OR EXISTS(SELECT 1 FROM loops.active_turns WHERE workspace_id = $1 AND opened_at IS NOT NULL AND actor LIKE $2)) AS has_steer,
     EXISTS(SELECT 1 FROM model.tenant_models
-           WHERE tenant_id = $3 AND selected) AS tenant_model
+           WHERE tenant_id = $3 AND selected) AS tenant_model,
+    EXISTS(SELECT 1 FROM model.platform_defaults
+           WHERE active AND platform_model_id IS NOT NULL) AS platform_model

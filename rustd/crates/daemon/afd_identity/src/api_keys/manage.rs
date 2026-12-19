@@ -17,12 +17,19 @@ const CLERK_API_KEY_TYPE: &str = "api_key";
 const REVOKE_REASON: &str = "revoked_by_owner";
 
 fn log_status_unavailable(op: &'static str, status: u16) -> ApiKeyStoreError {
-    tracing::warn!(op, status, event = "clerk_api_keys_status_unavailable");
+    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+    tracing::warn!(
+        op,
+        status,
+        error_code,
+        event = "clerk_api_keys_status_unavailable"
+    );
     ApiKeyStoreError::Unavailable
 }
 
 fn log_decode_unavailable(op: &'static str) -> ApiKeyStoreError {
-    tracing::warn!(op, event = "clerk_api_keys_decode_unavailable");
+    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+    tracing::warn!(op, error_code, event = "clerk_api_keys_decode_unavailable");
     ApiKeyStoreError::Unavailable
 }
 
@@ -52,7 +59,7 @@ impl ClerkApiKeys {
             for item in dto.data {
                 all.push(to_summary(item)?);
             }
-            if page_len < PAGE_LIMIT || all.len() >= dto.total_count {
+            if page_len < PAGE_LIMIT || dto.total_count.is_some_and(|total| all.len() >= total) {
                 break;
             }
         }

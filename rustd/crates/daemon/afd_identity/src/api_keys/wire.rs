@@ -52,7 +52,7 @@ pub(super) struct ClerkApiKeyDto {
 pub(super) struct ClerkApiKeyListDto {
     pub(super) data: Vec<ClerkApiKeyDto>,
     #[serde(default)]
-    pub(super) total_count: usize,
+    pub(super) total_count: Option<usize>,
 }
 
 /// Clerk Backend API error envelope.
@@ -73,10 +73,17 @@ pub(super) fn ms_to_timestamp(ms: i64) -> Option<Timestamp> {
     Timestamp::from_millisecond(ms).ok()
 }
 
+fn decode_unavailable(op: &'static str) -> ApiKeyStoreError {
+    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+    tracing::warn!(op, error_code, event = "clerk_api_keys_decode_unavailable");
+    ApiKeyStoreError::Unavailable
+}
+
 /// Converts a Clerk `POST /api_keys/verify` 200 payload into [`VerifiedApiKey`].
 pub(super) fn decode_verified(body: &[u8]) -> Result<VerifiedApiKey, ApiKeyVerifyError> {
     let dto: ClerkApiKeyDto = af_core::json::object_from_slice(body).map_err(|_parse_err| {
-        tracing::warn!(event = "clerk_api_keys_verify_decode_failed");
+        let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+        tracing::warn!(error_code, event = "clerk_api_keys_verify_decode_failed");
         ApiKeyVerifyError::Unavailable
     })?;
     if dto.revoked {
@@ -86,7 +93,8 @@ pub(super) fn decode_verified(body: &[u8]) -> Result<VerifiedApiKey, ApiKeyVerif
         return Err(ApiKeyVerifyError::Expired);
     }
     let subject = Subject::new(&dto.subject).map_err(|_invalid_subject| {
-        tracing::warn!(event = "clerk_api_keys_verify_invalid_subject");
+        let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+        tracing::warn!(error_code, event = "clerk_api_keys_verify_invalid_subject");
         ApiKeyVerifyError::Unavailable
     })?;
     Ok(VerifiedApiKey {
@@ -107,15 +115,13 @@ pub(super) fn classify_verify_failure(status: u16, body: &[u8]) -> ApiKeyVerifyE
     }
     if let Ok(envelope) = af_core::json::object_from_slice::<ClerkErrorEnvelope>(body) {
         for entry in &envelope.errors {
-            let code = entry.code.as_str();
-            if code == "authentication_invalid" || code == "authorization_invalid" {
-                return ApiKeyVerifyError::Unavailable;
-            }
-            if code.contains("revoked") {
-                return ApiKeyVerifyError::Revoked;
-            }
-            if code.contains("expired") {
-                return ApiKeyVerifyError::Expired;
+            match entry.code.as_str() {
+                "authentication_invalid" | "authorization_invalid" => {
+                    return ApiKeyVerifyError::Unavailable;
+                }
+                "api_key_revoked" | "revoked" => return ApiKeyVerifyError::Revoked,
+                "api_key_expired" | "expired" => return ApiKeyVerifyError::Expired,
+                _ => {}
             }
         }
     }
@@ -124,18 +130,10 @@ pub(super) fn classify_verify_failure(status: u16, body: &[u8]) -> ApiKeyVerifyE
 
 /// Converts a Clerk `POST /api_keys` 200/201 payload into [`CreatedProviderApiKey`].
 pub(super) fn decode_created(body: &[u8]) -> Result<CreatedProviderApiKey, ApiKeyStoreError> {
-    let dto: ClerkApiKeyDto = af_core::json::object_from_slice(body).map_err(|_parse_err| {
-        tracing::warn!(op = "create", event = "clerk_api_keys_decode_unavailable");
-        ApiKeyStoreError::Unavailable
-    })?;
-    let secret = dto.secret.ok_or_else(|| {
-        tracing::warn!(op = "create", event = "clerk_api_keys_decode_unavailable");
-        ApiKeyStoreError::Unavailable
-    })?;
-    let created_at = ms_to_timestamp(dto.created_at).ok_or_else(|| {
-        tracing::warn!(op = "create", event = "clerk_api_keys_decode_unavailable");
-        ApiKeyStoreError::Unavailable
-    })?;
+    let dto: ClerkApiKeyDto = af_core::json::object_from_slice(body)
+        .map_err(|_parse_err| decode_unavailable("create"))?;
+    let secret = dto.secret.ok_or_else(|| decode_unavailable("create"))?;
+    let created_at = ms_to_timestamp(dto.created_at).ok_or_else(|| decode_unavailable("create"))?;
     Ok(CreatedProviderApiKey {
         id: dto.id.into_boxed_str(),
         name: dto.name.into_boxed_str(),
@@ -146,16 +144,10 @@ pub(super) fn decode_created(body: &[u8]) -> Result<CreatedProviderApiKey, ApiKe
 
 /// Converts a Clerk `ClerkApiKeyDto` into a metadata-only [`ProviderApiKey`].
 pub(super) fn to_summary(dto: ClerkApiKeyDto) -> Result<ProviderApiKey, ApiKeyStoreError> {
-    let created_at = ms_to_timestamp(dto.created_at).ok_or_else(|| {
-        tracing::warn!(op = "list", event = "clerk_api_keys_decode_unavailable");
-        ApiKeyStoreError::Unavailable
-    })?;
+    let created_at = ms_to_timestamp(dto.created_at).ok_or_else(|| decode_unavailable("list"))?;
     let revoked_at = if dto.revoked {
         let ms = dto.updated_at.unwrap_or(dto.created_at);
-        Some(ms_to_timestamp(ms).ok_or_else(|| {
-            tracing::warn!(op = "list", event = "clerk_api_keys_decode_unavailable");
-            ApiKeyStoreError::Unavailable
-        })?)
+        Some(ms_to_timestamp(ms).ok_or_else(|| decode_unavailable("list"))?)
     } else {
         None
     };
@@ -177,8 +169,16 @@ pub(super) fn is_duplicate_error(status: u16, body: &[u8]) -> bool {
         return false;
     }
     af_core::json::object_from_slice::<ClerkErrorEnvelope>(body).is_ok_and(|env| {
-        env.errors
-            .iter()
-            .any(|e| e.code.contains("exists") || e.code.contains("duplicate"))
+        env.errors.iter().any(|e| {
+            matches!(
+                e.code.as_str(),
+                "already_exists"
+                    | "duplicate_name"
+                    | "duplicate_record"
+                    | "form_identifier_exists"
+                    | "api_key_already_exists"
+                    | "api_key_duplicate_name"
+            )
+        })
     })
 }

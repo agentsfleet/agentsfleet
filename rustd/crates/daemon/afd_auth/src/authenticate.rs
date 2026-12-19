@@ -17,7 +17,7 @@ use crate::scope::{ScopeSet, parse_claim};
 use crate::verifier::{NoVerifier, TokenVerifier, VerifyError};
 
 /// Hex characters in a minted runner token body (`32` random bytes as lower-hex).
-const RUNNER_BODY_HEX_LEN: usize = 64;
+const RUNNER_BODY_HEX_LEN: usize = crate::minted::TOKEN_RANDOM_BYTES * 2;
 
 /// Whether `presented` has a valid `agt_r` runner token shape: exact length
 /// and lower-case hexadecimal body.

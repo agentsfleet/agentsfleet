@@ -64,12 +64,11 @@ pub(crate) enum ErrorKind {
     },
 
     /// A ledger row's identifier could not be minted.
-    ///
-    /// Transparent: a charge that cannot mint a row id is a charge that did not
-    /// land, which is what the caller needs rather than a second sentence about
-    /// randomness.
-    #[error(transparent)]
-    Entropy { source: af_crypto::error::Error },
+    #[error("a ledger identifier could not be minted")]
+    Entropy {
+        #[source]
+        source: af_crypto::error::Error,
+    },
 
     /// A tenant reached billing with no wallet row behind it.
     ///

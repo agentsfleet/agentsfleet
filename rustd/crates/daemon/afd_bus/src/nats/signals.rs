@@ -91,6 +91,15 @@ impl Signals {
                 self.slow.store(true, Ordering::Release);
                 self.wake.notify_one();
             }
+            Event::LameDuckMode => {
+                let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+                tracing::warn!(event = "bus_lame_duck_mode", error_code);
+            }
+            Event::ClientError(error) => {
+                let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+                let reason = error.to_string();
+                tracing::warn!(event = "bus_client_error", error_code, reason);
+            }
             _ => {}
         }
     }
@@ -182,8 +191,13 @@ fn marker() -> HeaderMap {
     headers
 }
 
-async fn mark(client: &Client, physical: String, deadline: Duration) -> Result<()> {
-    let publish = client.publish_with_headers(physical, marker(), Bytes::new());
+async fn mark(
+    client: &Client,
+    physical: String,
+    headers: HeaderMap,
+    deadline: Duration,
+) -> Result<()> {
+    let publish = client.publish_with_headers(physical, headers, Bytes::new());
     tokio::time::timeout(deadline, publish).await??;
     Ok(())
 }
@@ -191,22 +205,30 @@ async fn mark(client: &Client, physical: String, deadline: Duration) -> Result<(
 /// Send each owed marker once; what fails stays owed for the next reconnect.
 pub(super) async fn pay(client: &Client, signals: &Signals, everyone: &str) -> usize {
     let owed = signals.debt().take();
+    let headers = marker();
     let mut paid = 0;
     let mut failed = 0_usize;
     let mut last_failure = None;
+    let mut interrupted = false;
     for subject in owed.subjects {
-        match mark(client, subject.clone(), signals.deadline).await {
+        if interrupted {
+            signals.debt().failed(&subject);
+            failed += 1;
+            continue;
+        }
+        match mark(client, subject.clone(), headers.clone(), signals.deadline).await {
             Ok(()) => paid += 1,
             Err(failure) => {
                 mark_failed(&failure);
                 signals.debt().failed(&subject);
                 failed += 1;
                 last_failure = Some(failure);
+                interrupted = true;
             }
         }
     }
     if owed.everyone {
-        match mark(client, everyone.to_owned(), signals.deadline).await {
+        match mark(client, everyone.to_owned(), headers, signals.deadline).await {
             Ok(()) => paid += 1,
             Err(failure) => {
                 mark_failed(&failure);

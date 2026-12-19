@@ -100,9 +100,12 @@ pub fn format_unplaced_line(raw_name: Option<&str>, reason: &str) -> String {
 /// Whether a workspace-relative path lies at or beneath `.agentsfleet/uploads`.
 #[must_use]
 pub fn is_uploads_relative_path(relative: &str) -> bool {
-    let mut parts = std::path::Path::new(relative)
-        .components()
-        .filter(|part| !matches!(part, std::path::Component::CurDir | std::path::Component::RootDir));
+    let mut parts = std::path::Path::new(relative).components().filter(|part| {
+        !matches!(
+            part,
+            std::path::Component::CurDir | std::path::Component::RootDir
+        )
+    });
     matches!(
         (parts.next(), parts.next()),
         (

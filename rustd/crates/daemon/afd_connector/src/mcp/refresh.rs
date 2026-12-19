@@ -1,14 +1,15 @@
-//! Refresh a hosted grant in the existing vault. A row lock serializes rotating
-//! refresh tokens across replicas and prevents a disconnect from being undone.
+//! Refresh a hosted grant in the existing vault without holding a PostgreSQL
+//! connection or row lock across external OAuth HTTP I/O.
+use af_core::error_code;
 use af_core::id::Uuid7;
 use afd_db::Db;
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::{
     app::PlatformApp,
-    error::{Result, query, raise},
+    error::{Result, raise},
     provider::Provider,
     registry::Archetype,
 };
@@ -23,38 +24,19 @@ pub(crate) struct HostedRefresh {
 impl HostedRefresh {
     pub(super) async fn ensure(
         &self,
-        db: &Db,
+        _db: &Db,
         vault: &Vault,
         workspace: &Uuid7,
         provider: Provider,
         now: Timestamp,
     ) -> Result<()> {
         let name = SecretName::parse(provider.grant_key())?;
-        let current = vault
-            .load(workspace, &name)
+        let opened = vault
+            .load_with_kind(workspace, &name)
             .await?
+            .filter(|opened| opened.kind == Kind::Connection)
             .ok_or_else(raise::mcp_secret_not_found)?;
-        if !expired(&serde_json::from_slice(current.expose())?, now) {
-            return Ok(());
-        }
-        let app = PlatformApp::new(vault.clone())
-            .credentials(&self.admin, provider)
-            .await?
-            .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
-        let mut tx = sqlx::Transaction::begin(db.acquire().await?, None)
-            .await
-            .map_err(query("lock MCP grant"))?;
-        sqlx::query(include_str!("sql/lock_grant.sql"))
-            .bind(workspace)
-            .bind(name.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(query("lock MCP grant"))?;
-        let bytes = vault
-            .load_on(&mut tx, workspace, &name)
-            .await?
-            .ok_or_else(raise::mcp_secret_not_found)?;
-        let current: Value = serde_json::from_slice(bytes.expose())?;
+        let current: Value = serde_json::from_slice(opened.bytes.expose())?;
         if !expired(&current, now) {
             return Ok(());
         }
@@ -62,6 +44,36 @@ impl HostedRefresh {
             .get("refresh_token")
             .and_then(Value::as_str)
             .ok_or_else(reconnect)?;
+        let renewed = self.exchange(vault, provider, refresh, now).await?;
+        let raw = serde_json::value::to_raw_value(&renewed)?;
+        let body = SecretBody::parse(&raw, Kind::Connection)?;
+        let outcome = vault
+            .rewrite(workspace, &name, |locked_bytes| {
+                let latest: Value = serde_json::from_slice(locked_bytes.expose())?;
+                if !expired(&latest, now) {
+                    return Ok::<_, crate::Error>(None);
+                }
+                Ok(Some(body))
+            })
+            .await?;
+        match outcome {
+            Ok(afd_vault::Rewritten::Absent) => Err(raise::mcp_secret_not_found()),
+            Ok(afd_vault::Rewritten::Replaced | afd_vault::Rewritten::Kept) => Ok(()),
+            Err(err) => Err(err),
+        }
+    }
+
+    async fn exchange(
+        &self,
+        vault: &Vault,
+        provider: Provider,
+        refresh: &str,
+        now: Timestamp,
+    ) -> Result<serde_json::Map<String, Value>> {
+        let app = PlatformApp::new(vault.clone())
+            .credentials(&self.admin, provider)
+            .await?
+            .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
         let Archetype::Oauth2(flow) = provider.archetype() else {
             return Err(reconnect());
         };
@@ -85,8 +97,28 @@ impl HostedRefresh {
             ])
             .send()
             .await
-            .map_err(|_transport| raise::mcp_probe_failed("OAuth provider unavailable"))?;
+            .map_err(|failure| {
+                let code = error_code::MCP_PROBE_FAILED.as_str();
+                let reason = failure.without_url().to_string();
+                let prov = provider.id();
+                tracing::warn!(
+                    error_code = code,
+                    provider = prov,
+                    reason,
+                    event = "mcp_oauth_refresh_transport_failed"
+                );
+                raise::mcp_probe_failed("OAuth provider unavailable")
+            })?;
         if !result.status().is_success() {
+            let code = error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str();
+            let status = result.status().as_u16();
+            let prov = provider.id();
+            tracing::warn!(
+                error_code = code,
+                provider = prov,
+                status,
+                event = "mcp_oauth_refresh_rejected"
+            );
             return Err(reconnect());
         }
         let answer: Value = result.json().await.map_err(|_invalid| reconnect())?;
@@ -95,14 +127,7 @@ impl HostedRefresh {
             .handle
             .entry("refresh_token")
             .or_insert_with(|| refresh.into());
-        let raw = serde_json::value::to_raw_value(&renewed.handle)?;
-        let body = SecretBody::parse(&raw, afd_vault::Kind::Connection)?;
-        let notice = vault.replace_in(&mut tx, workspace, &name, &body).await?;
-        vault
-            .commit_activity(tx, notice)
-            .await
-            .map_err(query("commit refreshed MCP grant"))?;
-        Ok(())
+        Ok(renewed.handle)
     }
 }
 

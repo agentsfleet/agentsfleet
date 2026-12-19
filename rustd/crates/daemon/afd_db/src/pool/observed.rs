@@ -1,6 +1,5 @@
 //! Occupancy reads the pool; an acquisition guard survives retries and cancellation.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
@@ -46,18 +45,18 @@ impl Db {
     }
 }
 
-pub(super) struct Acquisition {
-    waiting: Arc<AtomicU64>,
+pub(super) struct Acquisition<'a> {
+    waiting: &'a AtomicU64,
     role: PoolRole,
     started: Instant,
     outcome: AcquireOutcome,
 }
 
-impl Acquisition {
-    pub(super) fn begin(db: &Db) -> Self {
+impl<'a> Acquisition<'a> {
+    pub(super) fn begin(db: &'a Db) -> Self {
         db.waiting.fetch_add(1, Ordering::Relaxed);
         Self {
-            waiting: Arc::clone(&db.waiting),
+            waiting: &db.waiting,
             started: Instant::now(),
             role: pool_role(db.role),
             outcome: AcquireOutcome::Cancelled,
@@ -77,7 +76,7 @@ impl Acquisition {
     }
 }
 
-impl Drop for Acquisition {
+impl Drop for Acquisition<'_> {
     fn drop(&mut self) {
         self.waiting.fetch_sub(1, Ordering::Relaxed);
         af_observability::producers::database::acquired(

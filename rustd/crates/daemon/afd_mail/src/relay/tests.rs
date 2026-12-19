@@ -196,7 +196,7 @@ fn should_build_tls_once_per_host() {
             .expect("a TLS transport builds without dialling");
         assert_eq!(
             format!("{shared:?}"),
-            format!("TlsCache(Some({REMOTE_HOST:?}))"),
+            format!("TlsCache(Some({host:?}))"),
             "{host}"
         );
     }

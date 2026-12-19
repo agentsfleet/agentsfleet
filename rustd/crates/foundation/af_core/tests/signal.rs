@@ -135,7 +135,10 @@ async fn test_unregistrable_interrupt_waits_for_terminate_instead_of_exiting() {
 
     let both_failed = tokio::time::timeout(
         Duration::from_millis(50),
-        af_core::signal::stop_on_kinds(SignalKind::from_raw(SIGKILL), SignalKind::from_raw(SIGKILL)),
+        af_core::signal::stop_on_kinds(
+            SignalKind::from_raw(SIGKILL),
+            SignalKind::from_raw(SIGKILL),
+        ),
     )
     .await;
     assert!(

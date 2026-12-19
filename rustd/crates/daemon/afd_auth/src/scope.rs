@@ -58,11 +58,24 @@ macro_rules! scopes {
             pub const ALL: [Self; SCOPE_COUNT] = [$( Self::$variant, )+];
 
             /// The claim value for this scope, matched verbatim at the identity
-            /// provider (RULE UFS).
+            /// provider.
             #[must_use]
             pub const fn wire(self) -> &'static str {
                 match self {
                     $( Self::$variant => $wire, )+
+                }
+            }
+
+            /// The scope a claim value names, or `None` when the string names none.
+            ///
+            /// Unknown strings grant nothing rather than failing the parse — a claim is
+            /// written by an operator at the identity provider, and a typo in one entry
+            /// must not blank the others.
+            #[must_use]
+            pub fn from_wire(value: &str) -> Option<Self> {
+                match value {
+                    $( $wire => Some(Self::$variant), )+
+                    _ => None,
                 }
             }
         }
@@ -156,16 +169,6 @@ impl Scope {
     #[must_use]
     const fn bit(self) -> u32 {
         1_u32 << (self as u32)
-    }
-
-    /// The scope a claim value names, or `None` when the string names none.
-    ///
-    /// Unknown strings grant nothing rather than failing the parse — a claim is
-    /// written by an operator at the identity provider, and a typo in one entry
-    /// must not blank the others.
-    #[must_use]
-    pub fn from_wire(value: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|scope| scope.wire() == value)
     }
 }
 

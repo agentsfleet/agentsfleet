@@ -67,6 +67,9 @@ impl Vault {
         workspace: &Uuid7,
         names: &[String],
     ) -> Result<Vec<Generation>> {
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
         let rows = sqlx::query_as::<_, SharedRow>(sql::SELECT_SHARED_GENERATIONS)
             .bind(workspace)
             .bind(names)

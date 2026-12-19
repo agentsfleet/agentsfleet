@@ -38,23 +38,14 @@ pub async fn log_lines<'e>(
     if settlement.lines.is_empty() {
         return Ok(Nanos::ZERO);
     }
-    let ids = settlement
-        .lines
-        .iter()
-        .map(|_line| Ok(entropy.uuid7(now)?))
-        .collect::<Result<Vec<Uuid7>>>()?;
+    let cols = LineColumns::build(&settlement.lines, entropy, now)?;
     let Attribution::Fleet {
         fleet,
         fleet_name,
         turn_id,
     } = &settlement.attribution;
-    let lines = &settlement.lines;
-    let unpriced = lines
-        .iter()
-        .map(|line| i64::try_from(line.unpriced_tokens).map_err(|_overflow| charge_overflow()))
-        .collect::<Result<Vec<i64>>>()?;
     let model_nanos: i64 = sqlx::query_scalar(INSERT_LINES)
-        .bind(ids)
+        .bind(cols.ids)
         .bind(settlement.work.id())
         .bind(&settlement.payer.tenant)
         .bind(&settlement.payer.workspace)
@@ -64,27 +55,19 @@ pub async fn log_lines<'e>(
         .bind(&settlement.provider)
         .bind(&settlement.model)
         .bind(settlement.posture.as_str())
-        .bind(column(lines, |line| i64::from(line.usage.seq)))
-        .bind(column(lines, |line| line.usage.at.to_sqlx()))
-        .bind(column(lines, |line| i64::from(line.usage.input_tokens)))
-        .bind(column(lines, |line| {
-            i64::from(line.usage.cached_input_tokens)
-        }))
-        .bind(column(lines, |line| {
-            i64::from(line.usage.cache_write_tokens)
-        }))
-        .bind(column(lines, |line| {
-            i64::from(line.usage.cache_write_5m_tokens)
-        }))
-        .bind(column(lines, |line| {
-            i64::from(line.usage.cache_write_1h_tokens)
-        }))
-        .bind(column(lines, |line| i64::from(line.usage.output_tokens)))
-        .bind(column(lines, |line| i64::from(line.usage.runtime_ms)))
-        .bind(column(lines, |line| line.price.clone()))
-        .bind(unpriced)
-        .bind(column(lines, |line| line.charged.as_i64()))
-        .bind(column(lines, |line| line.usage.kind.as_str()))
+        .bind(cols.seq)
+        .bind(cols.at)
+        .bind(cols.input_tokens)
+        .bind(cols.cached_input_tokens)
+        .bind(cols.cache_write_tokens)
+        .bind(cols.cache_write_5m_tokens)
+        .bind(cols.cache_write_1h_tokens)
+        .bind(cols.output_tokens)
+        .bind(cols.runtime_ms)
+        .bind(cols.price)
+        .bind(cols.unpriced)
+        .bind(cols.charged)
+        .bind(cols.kind)
         .bind(af_wire::usage::LineKind::Model.as_str())
         .bind(af_wire::usage::LineKind::Runtime.as_str())
         .fetch_one(executor)
@@ -93,9 +76,74 @@ pub async fn log_lines<'e>(
     Ok(Nanos::from_i64(model_nanos))
 }
 
-/// One column of `lines`, for an `unnest` bind.
-fn column<T>(lines: &[RatedLine], field: impl Fn(&RatedLine) -> T) -> Vec<T> {
-    lines.iter().map(field).collect()
+struct LineColumns<'a> {
+    ids: Vec<Uuid7>,
+    seq: Vec<i64>,
+    at: Vec<jiff_sqlx::Timestamp>,
+    input_tokens: Vec<i64>,
+    cached_input_tokens: Vec<i64>,
+    cache_write_tokens: Vec<i64>,
+    cache_write_5m_tokens: Vec<i64>,
+    cache_write_1h_tokens: Vec<i64>,
+    output_tokens: Vec<i64>,
+    runtime_ms: Vec<i64>,
+    price: Vec<Option<Uuid7>>,
+    unpriced: Vec<i64>,
+    charged: Vec<i64>,
+    kind: Vec<&'a str>,
+}
+
+impl<'a> LineColumns<'a> {
+    fn build(lines: &'a [RatedLine], entropy: &Entropy, now: Timestamp) -> Result<Self> {
+        let len = lines.len();
+        let mut cols = Self {
+            ids: Vec::with_capacity(len),
+            seq: Vec::with_capacity(len),
+            at: Vec::with_capacity(len),
+            input_tokens: Vec::with_capacity(len),
+            cached_input_tokens: Vec::with_capacity(len),
+            cache_write_tokens: Vec::with_capacity(len),
+            cache_write_5m_tokens: Vec::with_capacity(len),
+            cache_write_1h_tokens: Vec::with_capacity(len),
+            output_tokens: Vec::with_capacity(len),
+            runtime_ms: Vec::with_capacity(len),
+            price: Vec::with_capacity(len),
+            unpriced: Vec::with_capacity(len),
+            charged: Vec::with_capacity(len),
+            kind: Vec::with_capacity(len),
+        };
+        let mut total_charged = 0_i64;
+        for line in lines {
+            let nanos = line.charged.as_i64();
+            if nanos < 0 {
+                return Err(charge_overflow());
+            }
+            total_charged = total_charged
+                .checked_add(nanos)
+                .ok_or_else(charge_overflow)?;
+            let unpriced =
+                i64::try_from(line.unpriced_tokens).map_err(|_overflow| charge_overflow())?;
+            cols.ids.push(entropy.uuid7(now)?);
+            cols.seq.push(i64::from(line.usage.seq));
+            cols.at.push(line.usage.at.to_sqlx());
+            cols.input_tokens.push(i64::from(line.usage.input_tokens));
+            cols.cached_input_tokens
+                .push(i64::from(line.usage.cached_input_tokens));
+            cols.cache_write_tokens
+                .push(i64::from(line.usage.cache_write_tokens));
+            cols.cache_write_5m_tokens
+                .push(i64::from(line.usage.cache_write_5m_tokens));
+            cols.cache_write_1h_tokens
+                .push(i64::from(line.usage.cache_write_1h_tokens));
+            cols.output_tokens.push(i64::from(line.usage.output_tokens));
+            cols.runtime_ms.push(i64::from(line.usage.runtime_ms));
+            cols.price.push(line.price.clone());
+            cols.unpriced.push(unpriced);
+            cols.charged.push(nanos);
+            cols.kind.push(line.usage.kind.as_str());
+        }
+        Ok(cols)
+    }
 }
 
 #[cfg(test)]

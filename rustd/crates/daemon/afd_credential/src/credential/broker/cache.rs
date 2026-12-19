@@ -22,15 +22,16 @@ use crate::credential::outcome::{Minted, Outcome, Retry};
 const EXPIRY_SKEW: Duration = Duration::from_mins(1);
 
 /// A token this process is holding on to.
+///
+/// Rotated refresh tokens are NEVER stored in the shared cache; the single
+/// caller whose exchange produced a rotation receives it directly from the
+/// atomic compute closure.
 #[derive(Clone)]
 pub(super) struct Cached {
     /// The credential.
     pub(super) token: Zeroizing<String>,
     /// When it stops working upstream.
     pub(super) expires_at: Timestamp,
-    /// A refresh token the exchange rotated, held only until the caller that
-    /// performed that exchange has taken it — see [`Broker::mint`].
-    pub(super) rotated_refresh_token: Option<Zeroizing<String>>,
     /// How long this entry may stay cached, skew already subtracted.
     pub(super) live_for: Duration,
 }
@@ -47,20 +48,23 @@ impl std::fmt::Debug for Cached {
 }
 
 impl Cached {
-    /// The cache entry for a freshly minted credential.
-    pub(super) fn new(minted: Minted, now: Timestamp) -> Self {
+    /// The cache entry for a freshly minted credential, returning any rotated
+    /// refresh token separately so it never enters the shared cache.
+    pub(super) fn from_minted(minted: Minted, now: Timestamp) -> (Self, Option<Zeroizing<String>>) {
         // Clamped at zero by the conversion: a provider that returned a token
         // expiring inside the skew is cached for no time at all rather than for
         // a negative one. The CALLER still receives it — what it does not get
         // is a second caller a minute later.
         let live_for = Duration::try_from(now.duration_until(stale_at(minted.expires_at)))
             .unwrap_or(Duration::ZERO);
-        Self {
-            token: minted.token,
-            expires_at: minted.expires_at,
-            rotated_refresh_token: minted.rotated_refresh_token,
-            live_for,
-        }
+        (
+            Self {
+                token: minted.token,
+                expires_at: minted.expires_at,
+                live_for,
+            },
+            minted.rotated_refresh_token,
+        )
     }
 
     /// Whether this entry is still worth handing over at `now`.
@@ -71,20 +75,6 @@ impl Cached {
     /// them and the one a test can drive.
     pub(super) fn is_live(&self, now: Timestamp) -> bool {
         now < stale_at(self.expires_at)
-    }
-
-    /// This entry with the rotation dropped.
-    ///
-    /// Written back over the fresh entry as soon as the minting caller has the
-    /// replacement, so a refresh token does not sit in a process-wide cache for
-    /// the life of the access token beside it.
-    pub(super) fn without_rotation(&self) -> Self {
-        Self {
-            token: self.token.clone(),
-            expires_at: self.expires_at,
-            rotated_refresh_token: None,
-            live_for: self.live_for,
-        }
     }
 }
 
@@ -155,7 +145,7 @@ mod tests {
     /// A cached entry renders its expiry and nothing a reader could use.
     #[test]
     fn a_cached_entry_renders_without_its_token() {
-        let cached = Cached::new(
+        let (cached, rotated) = Cached::from_minted(
             Minted {
                 token: Zeroizing::new(TOKEN.to_owned()),
                 expires_at: Timestamp::constant(180, 0),
@@ -163,6 +153,7 @@ mod tests {
             },
             Timestamp::UNIX_EPOCH,
         );
+        assert_eq!(rotated.as_deref().map(String::as_str), Some(TOKEN));
         let rendered = format!("{cached:?}");
         assert!(!rendered.contains(TOKEN), "{rendered}");
         assert!(rendered.contains("expires_at"), "{rendered}");

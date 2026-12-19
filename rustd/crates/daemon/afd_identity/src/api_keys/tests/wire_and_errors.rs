@@ -127,6 +127,17 @@ fn wire_summary_and_duplicate_classifiers_handle_revoked_and_error_variants() {
         400,
         br#"{"errors":[{"code":"unrelated"}]}"#
     ));
+    assert!(!is_duplicate_error(
+        400,
+        br#"{"errors":[{"code":"subject_not_exists"}]}"#
+    ));
+    assert_eq!(
+        classify_verify_failure(
+            400,
+            br#"{"errors":[{"code":"authentication_token_expired"}]}"#
+        ),
+        ApiKeyVerifyError::Invalid
+    );
     assert!(!is_duplicate_error(400, b"bad-json"));
     assert!(!is_duplicate_error(500, b"{}"));
 }

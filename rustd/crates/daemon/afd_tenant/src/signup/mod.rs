@@ -96,43 +96,44 @@ impl Signups {
         tenant_name: &str,
         now: Timestamp,
     ) -> Result<Bootstrapped> {
-        if let Some(existing) = self.existing(account.oidc_subject).await? {
-            return self.replay(existing).await;
+        let mut connection = self.database.acquire().await?;
+        if let Some(existing) = Self::existing(&mut connection, account.oidc_subject).await? {
+            return Self::replay(&mut connection, existing).await;
         }
 
-        match self.open(account, tenant_name, now).await {
-            Ok(opened) => Ok(opened),
-            Err(raised) => {
-                // The pre-read ran outside the transaction, so a concurrent
-                // delivery may have committed since. Ask again: if the account
-                // is there now, the index did its job and this is a replay.
-                match self.existing(account.oidc_subject).await? {
-                    Some(existing) => {
-                        {
-                            let (event, message) = (
-                                &"signup_replay_after_race",
-                                format_args!("a concurrent delivery opened this account first"),
-                            );
-                            tracing::info!(message, event);
-                        };
-                        self.replay(existing).await
-                    }
-                    // Nothing committed, so the failure was real. The original
-                    // error is returned rather than a fresh one, keeping the
-                    // `source()` chain that names the statement.
-                    None => Err(raised),
-                }
+        match self
+            .open(&mut connection, account, tenant_name, now)
+            .await?
+        {
+            OpenOutcome::Opened(opened) => Ok(opened),
+            OpenOutcome::Raced => {
+                // A concurrent delivery committed the same oidc_subject after
+                // the pre-read; resolve and heal the existing account.
+                let Some(existing) = Self::existing(&mut connection, account.oidc_subject).await?
+                else {
+                    return Err(error::query(CONTEXT_EXISTING)(sqlx::Error::RowNotFound));
+                };
+                {
+                    let (event, message) = (
+                        &"signup_replay_after_race",
+                        format_args!("a concurrent delivery opened this account first"),
+                    );
+                    tracing::info!(message, event);
+                };
+                Self::replay(&mut connection, existing).await
             }
         }
     }
 
     /// The account this subject already owns, if it owns one.
-    async fn existing(&self, oidc_subject: &str) -> Result<Option<Bootstrapped>> {
-        let mut connection = self.database.acquire().await?;
+    async fn existing(
+        connection: &mut sqlx::PgConnection,
+        oidc_subject: &str,
+    ) -> Result<Option<Bootstrapped>> {
         let row: Option<ExistingRow> = sqlx::query_as(sql::SELECT_EXISTING)
             .bind(oidc_subject)
             .bind(ROLE_OWNER)
-            .fetch_optional(connection.as_mut())
+            .fetch_optional(connection)
             .await
             .map_err(error::query(CONTEXT_EXISTING))?;
 
@@ -146,12 +147,14 @@ impl Signups {
     }
 
     /// Answers an already-provisioned account, healing its wallet on the way.
-    async fn replay(&self, existing: Bootstrapped) -> Result<Bootstrapped> {
-        let mut connection = self.database.acquire().await?;
+    async fn replay(
+        connection: &mut sqlx::PgConnection,
+        existing: Bootstrapped,
+    ) -> Result<Bootstrapped> {
         let healed = sqlx::query(sql::INSERT_WALLET)
             .bind(&existing.tenant_id)
             .bind(STARTER_CREDIT_NANOS)
-            .execute(connection.as_mut())
+            .execute(connection)
             .await
             .map_err(error::query(CONTEXT_EXISTING))?;
 
@@ -178,10 +181,11 @@ impl Signups {
     /// The five inserts, in one transaction.
     async fn open(
         &self,
+        connection: &mut sqlx::PgConnection,
         account: NewAccount<'_>,
         tenant_name: &str,
         now: Timestamp,
-    ) -> Result<Bootstrapped> {
+    ) -> Result<OpenOutcome> {
         let tenant_id = self.entropy.uuid7(now)?;
         let user_id = self.entropy.uuid7(now)?;
         let membership_id = self.entropy.uuid7(now)?;
@@ -191,10 +195,7 @@ impl Signups {
         // on an explicit `commit()` and rolls back when dropped, so an early
         // return cannot leave a half-opened account behind.
         let raise = error::query(CONTEXT_OPEN);
-        let mut connection = self.database.acquire().await?;
-        let mut transaction = sqlx::Acquire::begin(&mut *connection)
-            .await
-            .map_err(&raise)?;
+        let mut transaction = sqlx::Acquire::begin(connection).await.map_err(&raise)?;
 
         sqlx::query(sql::INSERT_TENANT)
             .bind(&tenant_id)
@@ -203,14 +204,17 @@ impl Signups {
             .await
             .map_err(&raise)?;
 
-        Self::insert_owner(
+        if !Self::insert_owner(
             &mut transaction,
             &account,
             &tenant_id,
             &user_id,
             &membership_id,
         )
-        .await?;
+        .await?
+        {
+            return Ok(OpenOutcome::Raced);
+        }
 
         let workspace_name = self
             .name_a_workspace(&mut transaction, &tenant_id, &workspace_id)
@@ -233,34 +237,40 @@ impl Signups {
             );
             tracing::info!(message, event);
         };
-        Ok(Bootstrapped {
+        Ok(OpenOutcome::Opened(Bootstrapped {
             user_id,
             tenant_id,
             workspace_id,
             workspace_name,
             created: true,
-        })
+        }))
     }
 
     /// The person and their owner membership of the tenant just inserted,
     /// inside the opening transaction — the second and third of its inserts.
+    /// Returns `Ok(false)` when a concurrent signup already claimed `oidc_subject`.
     async fn insert_owner(
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         account: &NewAccount<'_>,
         tenant_id: &Uuid7,
         user_id: &Uuid7,
         membership_id: &Uuid7,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let raise = error::query(CONTEXT_OPEN);
-        sqlx::query(sql::INSERT_USER)
+        let inserted = sqlx::query(sql::INSERT_USER)
             .bind(user_id)
             .bind(tenant_id)
             .bind(account.oidc_subject)
             .bind(account.email)
             .bind(account.display_name)
             .execute(&mut **transaction)
-            .await
-            .map_err(&raise)?;
+            .await;
+        if let Err(err) = inserted {
+            if afd_db::constraint::violates_unique(&err, "uq_users_oidc_subject") {
+                return Ok(false);
+            }
+            return Err(raise(err));
+        }
 
         sqlx::query(sql::INSERT_MEMBERSHIP)
             .bind(membership_id)
@@ -270,7 +280,7 @@ impl Signups {
             .execute(&mut **transaction)
             .await
             .map_err(&raise)?;
-        Ok(())
+        Ok(true)
     }
 
     /// Inserts the workspace under one generated name.
@@ -297,6 +307,11 @@ impl Signups {
             .map_err(error::query(CONTEXT_OPEN))?;
         Ok(name)
     }
+}
+
+enum OpenOutcome {
+    Opened(Bootstrapped),
+    Raced,
 }
 
 /// The account a subject already owns, by the names the statement aliases.
