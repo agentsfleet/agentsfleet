@@ -185,49 +185,64 @@ pub async fn scrub_secrets(
     let held = vault.load_many_with_kind(workspace_id, &valid).await?;
     let mut declared = Declared::default();
     for name in names {
-        let Some(opened) = held.get(*name) else {
-            continue;
-        };
-        let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
-            Ok(stored) => stored,
-            Err(err) => {
-                let error_code = error_code::VAULT_DATA_INVALID.as_str();
-                let reason = err.to_string();
-                tracing::warn!(
-                    event = "scrub_secret_invalid_json",
-                    error_code,
-                    name,
-                    reason,
-                    "skipping non-JSON secret during scrubber assembly"
-                );
-                continue;
-            }
-        };
-        if opened.kind == Kind::CustomSecret {
-            if stored.is_object() {
-                declared.secrets_map.insert((*name).to_owned(), stored);
-            }
-            continue;
-        }
-        if let Err(err) = declared.route(
-            (*name).to_owned(),
-            opened.kind,
-            stored,
-            hosted_mcp_allowed.contains(*name),
-            connectors,
-        ) {
-            let error_code = err.code().as_str();
-            let reason = err.to_string();
-            tracing::warn!(
-                event = "scrub_secret_skipped",
-                error_code,
+        if let Some(opened) = held.get(*name) {
+            route_scrub_entry(
+                &mut declared,
                 name,
-                reason,
-                "skipping non-routable secret during scrubber assembly"
+                opened,
+                hosted_mcp_allowed.contains(*name),
+                connectors,
             );
         }
     }
     Ok(declared.secrets_map)
+}
+
+fn route_scrub_entry(
+    declared: &mut Declared,
+    name: &str,
+    opened: &afd_vault::OpenedSecret,
+    allow_hosted_mcp_token: bool,
+    connectors: &dyn Connectors,
+) {
+    let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
+        Ok(stored) => stored,
+        Err(err) => {
+            let error_code = error_code::VAULT_DATA_INVALID.as_str();
+            let reason = err.to_string();
+            tracing::warn!(
+                event = "scrub_secret_invalid_json",
+                error_code,
+                name,
+                reason,
+                "skipping non-JSON secret during scrubber assembly"
+            );
+            return;
+        }
+    };
+    if opened.kind == Kind::CustomSecret {
+        if stored.is_object() {
+            declared.secrets_map.insert(name.to_owned(), stored);
+        }
+        return;
+    }
+    if let Err(err) = declared.route(
+        name.to_owned(),
+        opened.kind,
+        stored,
+        allow_hosted_mcp_token,
+        connectors,
+    ) {
+        let error_code = err.code().as_str();
+        let reason = err.to_string();
+        tracing::warn!(
+            event = "scrub_secret_skipped",
+            error_code,
+            name,
+            reason,
+            "skipping non-routable secret during scrubber assembly"
+        );
+    }
 }
 
 impl Declared {
