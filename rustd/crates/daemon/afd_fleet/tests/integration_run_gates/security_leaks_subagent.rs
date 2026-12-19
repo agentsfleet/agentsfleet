@@ -40,14 +40,19 @@ async fn integration_non_mcp_subagent_receives_no_mcp_credentials_or_capabilitie
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers
-           (id, workspace_id, slug, display_name, endpoint_url, auth_kind, secret_name, enabled, created_at, updated_at)
-         VALUES ($1, $2, 'docs', 'Docs MCP', 'https://docs.example.test/mcp', 'bearer_secret', 'docs-mcp-secret', true, now(), now())",
+           (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
+         VALUES ($1, $2, 'docs', 'Docs MCP', 'https://docs.example.test/mcp', 'bearer_secret', 'docs-mcp-secret', true, '{}'::jsonb, 1, now(), now())",
     )
     .bind(mint_id())
     .bind(&live.workspace)
     .execute(&mut *conn)
     .await
     .expect("seed mcp server");
+    sqlx::query("UPDATE runner.runners SET worker_count = 4 WHERE id = $1")
+        .bind(&live.ready.runner)
+        .execute(&mut *conn)
+        .await
+        .expect("allow concurrent subagent run on fixture runner");
     drop(conn);
 
     let spawned = fixtures

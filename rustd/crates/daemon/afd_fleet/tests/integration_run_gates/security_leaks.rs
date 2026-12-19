@@ -72,8 +72,8 @@ async fn seed_masking_fixtures(
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "INSERT INTO connector.mcp_servers
-           (id, workspace_id, slug, display_name, endpoint_url, auth_kind, secret_name, enabled, created_at, updated_at)
-         VALUES ($1, $2, 'notion-mcp', 'Notion', 'https://mcp.notion.com/mcp', 'bearer_secret', 'notion-mcp', true, now(), now())",
+           (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at)
+         VALUES ($1, $2, 'notion-mcp', 'Notion', 'https://mcp.notion.com/mcp', 'bearer_secret', 'notion-mcp', true, '{}'::jsonb, 1, now(), now())",
     )
     .bind(mint_id())
     .bind(ws)
@@ -182,14 +182,14 @@ async fn integration_mint_refuses_non_connection_rows_under_integration_names() 
         .and_then(Value::as_u64)
         .expect("fence");
 
-    // Store a webhook_secret (NOT Kind::Connection) named "static" carrying a valid
+    // Store a platform_key (NOT Kind::Connection) named "static" carrying a valid
     // static-connector payload so Broker::resolve would mint it if admission dropped its
     // Kind::Connection guard, plus a webhook_secret named "linear".
     fixtures
         .store_secret_kind(
             &live.workspace,
             "static",
-            Kind::WebhookSecret,
+            Kind::PlatformKey,
             &json!({"integration": "static", "token": "demo-static-00000000"}),
         )
         .await;
@@ -292,7 +292,10 @@ async fn integration_add_trigger_refuses_non_webhook_secret_kinds_as_oracle_fenc
             source: Some(Cow::Borrowed("stripe")),
             events: None,
             repositories: None,
-            verifier: None,
+            verifier: Some(af_wire::trigger_verb::TriggerVerifier {
+                scheme: Cow::Borrowed("svix-v1"),
+                header: None,
+            }),
             secret_name: Some(Cow::Borrowed(non_webhook)),
             channel: None,
         };
@@ -316,7 +319,10 @@ async fn integration_add_trigger_refuses_non_webhook_secret_kinds_as_oracle_fenc
         source: Some(Cow::Borrowed("stripe")),
         events: None,
         repositories: None,
-        verifier: None,
+        verifier: Some(af_wire::trigger_verb::TriggerVerifier {
+            scheme: Cow::Borrowed("svix-v1"),
+            header: None,
+        }),
         secret_name: Some(Cow::Borrowed("real-hook")),
         channel: None,
     };

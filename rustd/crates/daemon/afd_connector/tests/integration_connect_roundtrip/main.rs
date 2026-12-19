@@ -177,7 +177,14 @@ impl Round {
         let sealed = Sealer::new()
             .seal(&kek, &Aad::new(workspace.as_str(), name), body)
             .expect("the fixture body seals");
-        insert_secret(&self.database, workspace, name, &sealed).await;
+        let kind = if workspace == &self.admin {
+            "platform_key"
+        } else if name.ends_with("-webhook-secret") {
+            "webhook_secret"
+        } else {
+            "connection"
+        };
+        insert_secret(&self.database, workspace, name, kind, &sealed).await;
     }
 
     /// The grant store the connectors write through, for verbs a round trip
@@ -237,6 +244,7 @@ async fn insert_secret(
     database: &Db,
     workspace: &Uuid7,
     name: &str,
+    meta_kind: &str,
     sealed: &af_crypto::envelope::Envelope,
 ) {
     let mut connection = database.acquire().await.expect("a pooled connection");
@@ -244,7 +252,7 @@ async fn insert_secret(
         "INSERT INTO vault.secrets \
            (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
             secret_nonce, secret_ciphertext, secret_tag, kek_version, meta_kind, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'platform_key', now(), now())",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())",
     )
     .bind(mint_id())
     .bind(workspace)
@@ -256,6 +264,7 @@ async fn insert_secret(
     .bind(sealed.payload_ciphertext())
     .bind(sealed.payload_tag().as_slice())
     .bind(sealed.kek_version())
+    .bind(meta_kind)
     .execute(&mut *connection)
     .await
     .expect("the sealed row must insert");
