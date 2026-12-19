@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
 
+import { PixelGuffy } from "./PixelGuffy";
 import { Spinner } from "./Spinner";
 
 describe("Spinner", () => {
@@ -55,4 +56,19 @@ describe("Spinner", () => {
     expect(mark?.querySelectorAll("svg")).toHaveLength(1);
     expect(queryAllByRole("status")).toHaveLength(1);
   });
+});
+
+it("keeps the conversation sprite mounted and shares its stylesheet when work settles", () => {
+  const view = render(<><PixelGuffy motion="active" /><PixelGuffy motion="still" /></>);
+  const sprite = view.container.querySelector('[data-motion="active"]');
+  expect(sprite?.getAttribute("aria-hidden")).toBe("true");
+  const sheets = () => document.querySelectorAll('style[data-href="agentsfleet-mini-guffy"]');
+  expect(sheets()).toHaveLength(1);
+  const sheet = sheets()[0];
+
+  view.rerender(<><PixelGuffy motion="still" /><PixelGuffy motion="still" /></>);
+  expect(view.container.querySelector('[data-motion="still"]')).toBe(sprite);
+  expect(sheets()).toHaveLength(1);
+  expect(sheets()[0]).toBe(sheet);
+  expect(view.queryByRole("status")).toBeNull();
 });

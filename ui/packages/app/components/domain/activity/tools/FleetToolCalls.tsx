@@ -14,12 +14,13 @@ const COMMANDS = "commands";
 const OUTCOME_ICONS: Partial<Record<CellState, typeof CheckCircleIcon>> = { [CELL_STATE.SUCCEEDED]: CheckCircleIcon, [CELL_STATE.FAILED]: WarningIcon };
 
 /** Adjacent calls share one compact disclosure; each keeps its own identity. */
-export function ToolCallList({children, activity}: {children: ReactNode; activity: ToolActivity}) {
-  const running = activity.state === CELL_STATE.RUNNING;
+export function ToolCallList({children, activity, step, paused}: {children: ReactNode; activity: ToolActivity; step?: string; paused?: boolean}) {
+  const held = paused && activity.state === CELL_STATE.RUNNING;
+  const running = !held && activity.state === CELL_STATE.RUNNING;
   const adverse = activity.state === CELL_STATE.FAILED || activity.state === CELL_STATE.INTERRUPTED;
   const outcomeIcon = OUTCOME_ICONS[activity.state];
   const Icon = outcomeIcon ?? ACTIVITY_ICONS[activity.kind];
-  const heading = toolActivityLabel(activity);
+  const heading = held ? "Last confirmed tool activity" : running && step ? step : toolActivityLabel(activity);
   const label = adverse ? heading : [heading, activity.target].filter(Boolean).join(" ");
   return <Accordion type="single" collapsible className="my-5 border-y border-border-subtle">
     <AccordionItem data-activity-group="" value={COMMANDS} className="border-0">
@@ -29,6 +30,7 @@ export function ToolCallList({children, activity}: {children: ReactNode; activit
           <span className={adverse ? CELL_COPY[activity.state].tone : undefined} data-chat-loading={running}>{heading}</span>
         </OverflowLabel>
       </AccordionTrigger>
+      {(running || held) && activity.target && <small className="fleet-live-target">{activity.target}</small>}
       <AccordionContent className="pb-0"><List variant="plain" aria-label={TOOL_CALLS_LABEL} className="flex flex-col gap-xs space-y-0 summary:gap-0">{children}</List></AccordionContent>
     </AccordionItem>
   </Accordion>;

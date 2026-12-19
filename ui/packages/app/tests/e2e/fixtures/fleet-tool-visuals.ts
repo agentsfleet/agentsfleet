@@ -57,7 +57,8 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
   await expect(rows).toHaveCount(tools.length);
   await expect(rows.locator("[data-tool-duration]")).toHaveCount(0);
   const design = await page.context().newPage();
-  await design.goto(new URL("../../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
+  const view = scenario === "catalog" ? "linkwarden-tools" : "linkwarden-restore";
+  await design.goto(new URL(`../../../../../../docs/human_app.html#${view}`, import.meta.url).href);
   for (const [index, tool] of tools.entries()) {
     const cell = rows.nth(index);
     const control = cell.getByRole("button", {expanded: false}).first();

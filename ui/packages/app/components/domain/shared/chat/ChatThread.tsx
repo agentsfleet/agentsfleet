@@ -64,8 +64,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
               <WatchSky variant="summary" />
               <Button size="sm" variant="secondary" className="absolute right-xl top-md summary:hidden" onClick={returnToChat}>Back to chat</Button>
             </div>
-            <SummaryProgress question={Boolean(question)} />
-            {summary}
+            <SummaryProgress question={Boolean(question)}>{summary}</SummaryProgress>
           </FleetWorkSidebar>}
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}

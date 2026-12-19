@@ -30,10 +30,12 @@ export function setTurns(
   const turns = next(entry.snapshot.turns);
   const facts = spokenFacts(entry, spoken);
   if (turns === entry.snapshot.turns && facts.fleet === undefined) return;
-  const latest = latestFigures(turns);
-  const replying = replyTurnId === undefined ? undefined : entry.snapshot.turns.find(turn => turn.id === replyTurnId);
+  const replyIndex = replyTurnId === undefined ? -1 : entry.snapshot.turns.findLastIndex(turn => turn.id === replyTurnId);
+  const replying = entry.snapshot.turns[replyIndex];
+  const sameRun = replying !== undefined && replying.status === turns[replyIndex]?.status;
+  const latest = sameRun ? entry.snapshot.latest : latestFigures(turns);
   // A preview link can arrive in a reply after its command records the URL.
-  const textOnly = replying && !replying.tools?.some(tool => tool.name === "run_command" && isPreviewCommand(tool.args?.cmd));
+  const textOnly = sameRun && !replying.tools?.some(tool => tool.name === "run_command" && isPreviewCommand(tool.args?.cmd));
   entry.snapshot = {
     ...entry.snapshot,
     ...facts,

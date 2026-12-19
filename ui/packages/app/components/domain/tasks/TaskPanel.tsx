@@ -3,13 +3,14 @@
 import type { DurableTaskSummary, DurableTaskPage, DurableTaskStatus } from "@/lib/api/tasks";
 import { latestServerTurn } from "@/lib/turns/run-summary";
 import { OUTCOME, TURN_STATUS, failureSentenceFor } from "@/lib/turns/turn-summary";
+import { FailureInSummary } from "../shared/summary/SummaryProgress";
 import { turnOutcome } from "../activity/messages/fleetFailureCopy";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import type { ReactNode } from "react";
 import type { DurableTaskResource } from "./use-task-read";
 import type { DurableTaskDetails } from "./use-task-details";
 import type { FleetDurableTaskProps } from "./FleetTaskProvider";
-import { useMemo, useState } from "react";
+import { use, useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
 import { ArchiveBoxIcon, CaretRightIcon, StackIcon } from "@phosphor-icons/react/ssr";
 import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
@@ -51,6 +52,7 @@ export function DurableTaskPanel({approvalsInChat = false, lists, ...props}: Fle
 
 function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?: ReactNode}) {
   const view = useFleetDurableTaskView();
+  const reportedFailure = use(FailureInSummary);
   const turns = view?.turns ?? EMPTY_TURNS;
   const resources = useMemo(() => {
     const runs = turns.map(recordedRunResources);
@@ -81,7 +83,7 @@ function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?
       <p>Permanently stopped. This fleet cannot resume.</p>
       {savedWork}
     </SummaryDisclosure></WorkSection> : <>
-    {page && latest?.status === TURN_STATUS.FLEET_ERROR && !latest.replyRecovering ? <WorkSection title="Needs attention" attention>
+    {page && latest?.status === TURN_STATUS.FLEET_ERROR && latest.id !== reportedFailure && !latest.replyRecovering ? <WorkSection title="Needs attention" attention>
       <SummaryDisclosure label={latest.failureLabel ? failureSentenceFor(latest.failureLabel) : OUTCOME.FAILED}>
         <p>{turnOutcome(latest) || OUTCOME.FAILED}</p>
         {latest.role !== "system" ? <a className="underline underline-offset-2" href={`#fleet-failure-${latest.id}`}>Review in conversation</a> : null}

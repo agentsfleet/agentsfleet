@@ -11,6 +11,7 @@ import { FleetReplyActions } from "./FleetReplyActions";
 import { useRestartAnnouncement, useSettleAnnouncement } from "./FleetReplyAnnouncements";
 import { messageOutcome } from "../messages/fleetFailureCopy";
 import { readOmittedCallCount, readQueued, readReasoningSpan, readReplyRecovering, readReplyWallMs, readRestartAttempt, readRunRestarted, readSubmittedAtMs } from "../messages/fleetMessageReaders";
+import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { STATUS_AGENT_ERROR } from "../messages/fleetMessageStatus";
 import { STATUS_RUNNING } from "./fleetReplyMessage";
 import { REPLY_ID_SUFFIX } from "../../conversation/thread/useFleetThreadEntries";
@@ -22,6 +23,7 @@ import { TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunHeading";
 import { TaskConversationCard } from "../../tasks/TaskConversationCard";
 import { TaskRunBlock } from "../../tasks/TaskRunBlock";
 import { useFleetDurableTaskDetails } from "../../tasks/FleetTaskProvider";
+import { useFleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
 import { ContextProgressStatus } from "../../usage/ContextProgressStatus";
 import { readContextProgress } from "@/lib/context-progress";
 
@@ -46,11 +48,19 @@ export function FleetReply({
   const errored = status === STATUS_AGENT_ERROR;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);
-  const answer = message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n").trim();
+  const answer = running ? "" : message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n").trim();
   const span = readReasoningSpan(message);
   const omittedCalls = readOmittedCallCount(message);
-  const queued = readQueued(message);
+  const observed = message.metadata.custom.observedStart;
+  const queued = observed === AGENTSFLEET_TURN_STATUS.QUEUED || (!observed && readQueued(message));
   const context = readContextProgress(message.metadata.custom.contextProgress);
+  const liveUpdates = useFleetLiveUpdates(message.metadata.custom.awaitingActivity === true, running);
+  const held = running && liveUpdates !== "live";
+  const lastPart = message.content.at(-1);
+  const sprite = !running || held || recovering || showQuestionInGate ? "still"
+    : context?.state === "summarizing" ? "context" : queued ? "queue"
+    : lastPart?.type === "text" ? "writing"
+    : message.content.some(part => part.type === "tool-call" && part.result === undefined) ? "active" : "still";
   const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
   useFirstVisiblePaint(turnId, readSubmittedAtMs(message), message.content.length > 0);
   const sender = senderLabel || DEFAULT_SENDER;
@@ -63,17 +73,19 @@ export function FleetReply({
   const taskState = taskResource?.kind === "ready" ? taskResource.value.context.state : customState ?? taskResource?.previous?.context.state;
   const lastConfirmed = taskResource && taskResource.kind !== "ready" && !customState && Boolean(taskResource.previous);
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
+  const stopped = status === AGENTSFLEET_TURN_STATUS.CANCELLED;
   // Spoken the way the row reads: who replied, then what they said.
-  useSettleAnnouncement(!running && !recovering, sender, answer.length > 0 ? answer : messageOutcome(message));
+  useSettleAnnouncement(!running && !recovering, sender, stopped || !answer ? messageOutcome(message) : answer);
   const body = <>
+    {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
-    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} turnId={turnId}
+    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={held} turnStatus={observed} turnId={turnId}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} contextProgress={context} />
-    {running ? <ContextProgressStatus value={context} /> : null}
+    {running && !held ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
-    {errored && !running && !recovering ? <div id={`fleet-failure-${turnId}`} tabIndex={-1} className="rounded-chip focus-visible:outline-2 focus-visible:outline-ring"><FleetReplyFailure message={message} /></div> : null}
-    {answer.length === 0 && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
+    {errored && !running && !recovering ? <FleetReplyFailure message={message} turnId={turnId} /> : null}
+    {(stopped || answer.length === 0) && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
     {recovering ? <output data-chat-loading="true" aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
     {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
     <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />
@@ -87,8 +99,7 @@ export function FleetReply({
       tone={ROW_TONE.FLEET}
       messageRole="assistant"
       failed={errored}
-      annotation={running && !recovering && !context && message.content.at(-1)?.type === "text"
-        ? <span data-chat-loading="true" className="shrink-0 text-eyebrow">Writing…</span> : null}
+      motion={sprite}
     >
       {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState} lastConfirmed={lastConfirmed}>{body}</TaskRunBlock> : body}
     </FleetMessageRow>

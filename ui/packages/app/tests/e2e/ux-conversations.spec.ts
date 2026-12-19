@@ -57,7 +57,7 @@ test("Linkwarden exposes scheduled work, both access modes, sources and the capt
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("captured work, drill and reference share one chat and one tool presentation", async ({page}) => {
+test("the restore drill and separate tool reference share one receipt presentation", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   await expect(chat.getByText("Linkwarden PR #11 · Captured activity")).toBeVisible();
@@ -70,14 +70,15 @@ test("captured work, drill and reference share one chat and one tool presentatio
   await expect(files.locator("li")).toHaveText("CAUSE.md+2");
   await expect(files.locator("button, details, pre, [data-icon*=caret]")).toHaveCount(0);
 
-  const reference = chat.locator("#tool-reference");
-  await expect(reference.locator("[data-tool]")).toHaveCount(0);
-  await reference.locator(":scope > summary").click();
+  await expect(chat.locator("#tool-reference")).toHaveCount(0);
+  const design = await page.context().newPage();
+  await design.goto(review("linkwarden-tools"));
+  const reference = design.locator("#tool-reference");
   const examples = reference.locator('details[id^="tool-case-"]');
   await expect(examples).toHaveCount(catalogToolCases.length);
   expect(await examples.evaluateAll(rows => rows.map(row => row.getAttribute("data-tool")))).toEqual(catalogToolCases.map(tool => tool.name));
   await expect(examples.locator("summary .tool-action > span:first-child")).toHaveText(catalogToolCases.map(tool => tool.label));
-  await expect(chat.locator('[data-tool^="memory_"]')).toHaveCount(0);
+  await expect(reference.locator('[data-tool^="memory_"]')).toHaveCount(0);
   await expect(reference.locator(".tool-coverage")).toContainText("memory_recall");
   const drill = chat.locator("#restore-schedule-call");
   const sample = reference.locator("#tool-case-cron_list");
@@ -91,12 +92,13 @@ test("captured work, drill and reference share one chat and one tool presentatio
   await expect(sample.locator(".compact-tool-output p")).toHaveText(["Check Linkwarden pull request #11.", "Every 30 minutes"]);
   await expect(sample.getByRole("button", {name: "Copy output"})).toBeVisible();
   await expect(sample.locator(":scope > summary .tool-action")).toHaveText(await drill.locator(":scope > summary .tool-action").innerText(), {useInnerText: true});
-  await page.mouse.move(0, 0);
+  for (const surface of [page, design]) await surface.mouse.move(0, 0);
   for (const theme of ["light", "dark"]) {
-    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    for (const surface of [page, design]) await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     expect(await sample.locator("summary").evaluate(el => getComputedStyle(el).color))
       .toBe(await drill.locator("summary").evaluate(el => getComputedStyle(el).color));
   }
+  await design.close();
   await chat.getByText("Worked for 3s · 1 tool").click();
   await chat.locator("#live-request-access > summary").click();
   const access = chat.locator("#live-request-access");
@@ -146,7 +148,7 @@ test("questions and approvals say who needs to act before expansion", async ({pa
 
 test("the model timeout can retry the original text and preserves the draft", async ({page}) => {
   await page.clock.install();
-  await page.goto(review("linkwarden-restore"));
+  await page.goto(review("linkwarden-retry"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   const timeout = chat.getByRole("alert").filter({hasText: "The model timed out."});
   const input = page.locator("#message");
@@ -187,7 +189,7 @@ test("the public search conversation keeps the page read and the other search re
   await steps.nth(1).locator("summary").click();
   await expect(steps.nth(1).getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", firstPage);
   await chat.getByRole("button", {name: "Quote response"}).click();
-  await expect(page.getByRole("textbox", {name: "Message curious-otter"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
+  await expect(page.getByRole("textbox", {name: "Message Research sources"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
   await page.reload();
   const links = page.getByRole("region", {name: "Sources", exact: true}).getByRole("link");
   await expect(links).toHaveText(["Example Domains", "IANA-managed Reserved Domains"]);

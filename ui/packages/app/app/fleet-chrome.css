@@ -54,6 +54,12 @@
   .rail-action:not(.rail-create) { height: 40px; min-height: 40px; }
 }
 .fleet-light { width: 8px; height: 8px; flex: none; background: var(--text-dim); border-radius: 50%; }
+
+.fleet-light { position: relative; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .fleet-light[data-picked]::after { content: ""; position: absolute; inset: -2px; border: 2px solid #efaec5; border-radius: 50%; pointer-events: none; animation: fleet-selection-ring .75s ease-out 2; opacity: 0; }
+}
+@keyframes fleet-selection-ring { from { opacity: .85; transform: scale(.75); } to { opacity: 0; transform: scale(1.9); } }
 .fleet-light[data-state=active] { background: var(--aurora); box-shadow: 0 0 0 4px var(--glow); }
 .fleet-summary {
   --summary-row-pad: 8px;
@@ -323,3 +329,13 @@
   .star-map path { animation: trace-stars .85s ease-out; }
   @keyframes trace-stars { from { stroke-dashoffset: 1; } }
 }
+
+.fleet-live-target { display: block; font-size: var(--fs-eyebrow); font-weight: 400; color: var(--text-dim); }
+.fleet-failure-context { margin-block: 12px; padding: 10px 12px; border-inline-start: 2px solid var(--fleet-failure); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--fleet-failure) 7%, var(--background)); }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .fleet-arriving-text .fleet-text-suffix, .fleet-arriving-text > :is(ul, ol, blockquote, pre) { animation: fleet-text-arrival 140ms ease-out; }
+}
+/* Already-recorded answers do not need an entrance animation when history mounts. */
+[data-skip-layout="true"] > [data-role="assistant"] { animation: none; }
+@keyframes fleet-text-arrival { from { opacity: .72; } }

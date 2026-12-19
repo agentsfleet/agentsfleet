@@ -51,7 +51,7 @@ function restart(entry: Entry, turnId: string, fence: string, apply: ApplyTurns)
   }).map(turn => turn.id === turnId ? {
     ...interruptOpenCalls(turn), runRestarted: true, restartAttempt: fence, reply: "", reasoning: "",
     thinking: false, reasoningStartedAtMs: undefined, reasoningEndedAtMs: undefined,
-    replyRecovering: false, contextProgress: undefined, contextProgressHidden: undefined,
+    replyRecovering: false, awaitingActivity: undefined, contextProgress: undefined, contextProgressHidden: undefined,
     durableTaskActivity: undefined,
   } : turn), {});
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { MobileNavigation } from "./MobileNavigation";
 import { FleetSelectionProvider } from "./FleetSelection";
@@ -53,6 +53,47 @@ it("lists each fleet with its delete action and reads nothing but the fleet list
   fireEvent.click(fleet);
   expect(navigate).toHaveBeenCalledOnce();
   expect(calls.map(call => call.path)).toEqual([`/live/v1/workspaces/${WORKSPACE}/fleets?limit=50`]);
+});
+
+it("pulses the focused sidebar link once per selection when motion is allowed", async () => {
+  const preference = Object.assign(new EventTarget(), {matches: true});
+  const media = vi.spyOn(window, "matchMedia").mockReturnValue(preference as MediaQueryList);
+  const navigate = vi.fn();
+  render(<FleetSelectionProvider><RecentFleetList workspace={WORKSPACE} onNavigate={navigate} /></FleetSelectionProvider>);
+  const link = await screen.findByRole("link", {name: active.name});
+  link.focus();
+  const signal = () => link.querySelector(".fleet-light");
+  const animationEnd = (name: string) => {
+    const icon = signal()!;
+    const event = createEvent.animationEnd(icon);
+    Object.defineProperty(event, "animationName", {value: name});
+    fireEvent(icon, event);
+  };
+  fireEvent.click(link, {ctrlKey: true});
+  expect(navigate).not.toHaveBeenCalled();
+  expect(signal()?.getAttribute("data-picked")).toBeNull();
+
+  fireEvent.click(link);
+  expect(media).toHaveBeenCalledWith("(prefers-reduced-motion: no-preference) and (forced-colors: none)");
+  expect(document.activeElement).toBe(link);
+  expect(signal()?.getAttribute("data-picked")).toBe("1");
+  animationEnd("another-animation");
+  expect(signal()?.getAttribute("data-picked")).toBe("1");
+
+  fireEvent.click(link);
+  expect(signal()?.getAttribute("data-picked")).toBe("2");
+  animationEnd("fleet-selection-ring");
+  expect(signal()?.getAttribute("data-picked")).toBeNull();
+  expect(document.activeElement).toBe(link);
+
+  fireEvent.click(link);
+  expect(signal()?.getAttribute("data-picked")).toBe("3");
+  preference.matches = false;
+  act(() => {preference.dispatchEvent(new Event("change"));});
+  expect(signal()?.getAttribute("data-picked")).toBeNull();
+  fireEvent.click(link);
+  expect(signal()?.getAttribute("data-picked")).toBeNull();
+  expect(navigate).toHaveBeenCalledTimes(4);
 });
 
 it("keeps idle fleets active, separates archived dates and opens a folded list without a refetch", async () => {

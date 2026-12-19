@@ -191,8 +191,10 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     ]);
     renderThread();
     expect(screen.queryByText("Details")).toBeNull();
-    expect(screen.getByText(RUNNER_REFUSAL_SENTENCE, {exact: false})).toBeTruthy();
-    expect(screen.getByRole("alert", {name: "Couldn’t complete this request"}).textContent).toContain("Couldn’t complete this request");
+    const alert = screen.getByRole("alert", {name: "Couldn’t complete this request"});
+    expect(alert.textContent).toContain(RUNNER_REFUSAL_SENTENCE);
+    expect(alert.textContent).toContain("Couldn’t complete this request");
+    expect(screen.getAllByText("deploy the review guidelines", {exact: true})).toHaveLength(1);
     expect(screen.getByRole("button", {name: "View details"})).toBeTruthy();
     expect(screen.queryByTestId("failure-guidance")).toBeNull();
   });

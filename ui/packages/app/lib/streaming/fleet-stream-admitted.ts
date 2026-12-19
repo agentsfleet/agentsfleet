@@ -21,9 +21,13 @@ export function applyTurnAdmitted(prev: FleetTurn[], frame: AdmittedFrame): Flee
   const index = prev.findIndex((turn) => turn.id === frame.turn_id);
   const existing = prev[index];
   if (existing === undefined) return [...prev, waitingRow(frame, message)];
-  if (existing.text.length > 0 || message.text.length === 0) return prev;
+  const fillsText = !existing.text.length && message.text.length > 0;
+  const waiting = !existing.observedStart && (existing.status === AGENTSFLEET_TURN_STATUS.QUEUED ||
+    (existing.status === AGENTSFLEET_TURN_STATUS.RECEIVED && existing.clientTimestamp === true &&
+      !existing.reply && !existing.reasoning && !existing.tools?.length));
+  if (!fillsText && !waiting) return prev;
   const updated = [...prev];
-  updated[index] = { ...existing, ...message };
+  updated[index] = { ...existing, ...(fillsText && message), ...(waiting && {observedStart: AGENTSFLEET_TURN_STATUS.QUEUED}) };
   return updated;
 }
 
@@ -36,10 +40,17 @@ export function receivedUpdate(existing: FleetTurn, frame: ReceivedFrame): Fleet
   const message = frameMessage(frame.message, frame.message_trimmed);
   const fillsText = existing.text.length === 0 && message.text.length > 0;
   const starts = awaitsOwnRun(existing);
-  if (!fillsText && !starts) return null;
+  // The HTTP acknowledgement can name our optimistic row before SSE opens it.
+  // A repeated frame for a historical or completed row preserves its identity.
+  const confirmsOwnRun = existing.submittedAtMs !== undefined && existing.observedStart !== AGENTSFLEET_TURN_STATUS.RECEIVED &&
+    existing.status === AGENTSFLEET_TURN_STATUS.RECEIVED;
+  const confirmsAfterGap = existing.awaitingActivity && existing.status === AGENTSFLEET_TURN_STATUS.RECEIVED;
+  if (!fillsText && !starts && !confirmsOwnRun && !confirmsAfterGap) return null;
   return {
     ...existing,
+    awaitingActivity: undefined,
     ...(fillsText ? message : {}),
+    ...((starts || confirmsOwnRun) && {observedStart: AGENTSFLEET_TURN_STATUS.RECEIVED}),
     ...(starts
       ? {
           status: AGENTSFLEET_TURN_STATUS.RECEIVED,
@@ -49,14 +60,16 @@ export function receivedUpdate(existing: FleetTurn, frame: ReceivedFrame): Fleet
   };
 }
 
-/** A waiting row a recovered "received" history row starts: the received frame
- * fell in a gap. Any other row is returned as it is. */
+/** Advance a waiting row when a recovery read or turn activity confirms its
+ * run. Any row that has already started or settled retains its identity. */
 export function startWaiting(turn: FleetTurn): FleetTurn {
-  if (!awaitsOwnRun(turn)) return turn;
+  if (!awaitsOwnRun(turn) && !(turn.status === AGENTSFLEET_TURN_STATUS.RECEIVED && turn.observedStart === AGENTSFLEET_TURN_STATUS.QUEUED)) return turn;
   return {
     ...turn,
     status: AGENTSFLEET_TURN_STATUS.RECEIVED,
     outcome: outcomeForStatus(AGENTSFLEET_TURN_STATUS.RECEIVED),
+    observedStart: AGENTSFLEET_TURN_STATUS.RECEIVED,
+    awaitingActivity: undefined,
   };
 }
 
@@ -82,6 +95,7 @@ function waitingRow(frame: AdmittedFrame, message: Pick<FleetTurn, "text" | "tex
     failureLabel: null,
     failureDetail: null,
     createdAt: createdAt === null ? new Date() : new Date(createdAt),
+    observedStart: AGENTSFLEET_TURN_STATUS.QUEUED,
     status: AGENTSFLEET_TURN_STATUS.QUEUED,
   };
 }

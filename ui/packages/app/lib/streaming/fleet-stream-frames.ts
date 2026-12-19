@@ -119,6 +119,7 @@ function applyTurnReceived(
     ...prev,
     {
       id: frame.turn_id,
+      observedStart: AGENTSFLEET_TURN_STATUS.RECEIVED,
       role: roleFor(frame.actor),
       actor: frame.actor,
       // A steer's frame carries what was typed. Any other frame carries no

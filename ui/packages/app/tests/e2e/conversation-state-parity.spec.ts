@@ -1,11 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
-import { DEPLOY_CHECK } from "./fixtures/deploy-failure-data";
+import { DEPLOY_CHECK, DEPLOY_FAILURE_CAUSE } from "./fixtures/deploy-failure-data";
 import { visualWakeup } from "./fixtures/refresh-wakeup-data";
 
 const views = [{state: "error", reference: "failure", name: "Deploy monitor"}, {state: "wake-up", reference: "scheduled", name: "Merge watch"}] as const;
 const type = ["font-family", "font-size", "line-height", "font-weight", "color"];
 const frame = ["background-color", "border-top-color", "border-top-width", "border-top-left-radius", "padding-top", "padding-right", "padding-bottom", "padding-left", "width"];
+const failureFrame = ["border-inline-start-color", "border-inline-start-width", "padding-block-start", "padding-inline-start"];
 const referenceTime = new Date("2026-11-15T12:00:00Z");
 
 test.use({timezoneId: "UTC"});
@@ -20,28 +21,34 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
     await surface.emulateMedia({reducedMotion: "reduce"});
   }
   await Promise.all([page.goto(`${chatProbe}?visual=1&state=${view.state}`), reference.goto(new URL(`../../../../../docs/human_app.html#${view.reference}`, import.meta.url).href)]);
-  const alert = page.getByRole("alert", {name: "Couldn’t complete this request"});
+  const alert = page.getByRole("alert", {name: DEPLOY_FAILURE_CAUSE});
   const strip = page.getByRole("group", {name: "Every 30 minutes"}).locator("..");
   const events = page.locator('[data-role="system"]');
-  const design = reference.locator(view.state === "error" ? ".retry-note" : ".wake-strip");
-  const actual = view.state === "error" ? alert : strip;
+  const design = reference.locator(view.state === "error" ? ".review-failure" : ".wake-strip");
+  const actual = view.state === "error" ? alert.locator("..") : strip;
   await expect(actual).toBeVisible(); await expect(design).toBeVisible();
   const chat = page.getByRole("log", {name: "Chat"});
   const input = page.getByRole("textbox", {name: /Message/i}).first();
   if (view.state === "wake-up") await expect(input).toBeFocused();
   for (const theme of ["dark", "light"]) {
     for (const surface of [page, reference]) await surface.evaluate(async theme => {document.documentElement.dataset.theme = theme; await document.fonts.ready;}, theme);
-    await match(actual, design, view.state === "error" ? ["background-color", "border-top-width"] : frame);
+    await match(actual, design, view.state === "error" ? failureFrame : frame);
     await match(page.getByRole("heading", {name: view.name, exact: true}), reference.locator(".title-group h1"), type);
     await match(chat.locator('[data-role="user"] p').first(), reference.locator(".user-bubble p"), type);
     await match(chat.locator('[data-role="assistant"] p').first(), reference.locator(".assistant-turn > p").first(), type);
     await match(input, reference.locator(".composer textarea"), ["font-family", "font-size", "line-height"]);
     if (view.state === "error") {
-      await expect(alert.getByText(/deployment connection expired before the health check/i)).toBeVisible();
-      const primary = alert.getByRole("button", {name: "Try again"});
+      const operation = "Failed: checking environment · https://deploy.example.test";
+      for (const card of [alert, design]) {
+        await expect(card.getByRole("heading", {name: DEPLOY_FAILURE_CAUSE})).toBeVisible();
+        await expect(card.getByText(operation)).toBeVisible();
+        await expect(card.getByText("Resend the original request to try again.")).toBeVisible();
+      }
+      await match(alert.getByText(operation), design.getByText(operation), ["font-size", "line-height"]);
+      const primary = alert.getByRole("button", {name: "Retry request"});
       await match(primary.locator("svg"), design.locator(".retry-action i"), ["width", "height"]);
       await expect(primary).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-      await expect(alert.getByRole("button", {name: "View details"})).toBeVisible();
+      await expect(alert.getByRole("button", {name: "Technical details"})).toBeVisible();
     } else {
       const receipts = reference.locator(".event-line");
       await match(strip, design, [...type, "margin-left", "margin-right", "margin-bottom"]);
@@ -75,11 +82,11 @@ for (const view of views) test(`${view.state} follows the reference on desktop a
     await recover.press("Enter");
     await expect(alert.locator("..")).toBeFocused();
     await expect(alert).toBeInViewport();
-    const details = alert.getByRole("button", {name: "View details"});
+    const details = alert.getByRole("button", {name: "Technical details"});
     await details.focus(); await details.press("Enter");
     await expect(alert.getByText("Reason: transport_loss")).toBeVisible();
     await details.press("Space"); await expect(details).toHaveAttribute("aria-expanded", "false");
-    await alert.getByRole("button", {name: "Try again"}).press("Enter");
+    await alert.getByRole("button", {name: "Retry request"}).press("Enter");
     await expect(chat.locator('[data-role="user"]').filter({hasText: DEPLOY_CHECK})).toHaveCount(2);
     await expect(alert).toBeVisible();
   } else {

@@ -1,0 +1,70 @@
+import {expect, test} from "@playwright/test";
+
+const prototype = (route = "linkwarden-restore") =>
+  new URL("../../../../../docs/human_app.html#" + route, import.meta.url).href;
+
+test("chat states are visible together within the fleet while its draft stays put", async ({page, context}) => {
+  await page.goto(prototype());
+  const draft = page.getByRole("textbox", {name: "Message Restore and verify"});
+  const editor = await draft.elementHandle();
+  await draft.fill("Keep this draft while I review.");
+  await page.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
+
+  const examples = [
+    ["queued", "Waiting to start"], ["running", "Run started"], ["context", "Compacting conversation context"],
+    ["active", "Re-running the title regression"], ["writing", "The title regression passed on the latest pull request head."],
+    ["question", "Question for you"], ["failure", "The test runner stopped responding"],
+    ["reconnect", "The last update was for the title regression"], ["resumed", "Waiting for the next update"],
+    ["stopped", "Run stopped."], ["settled", "The result is ready for review."],
+  ] as const;
+  for (const [state, text] of examples) {
+    const example = page.locator(`[data-embedded-case="chat-${state}"]`);
+    await expect(example).toContainText(text);
+    await expect(example).toBeVisible();
+  }
+
+  const history = page.locator('[data-embedded-case="chat-history"]');
+  await expect(history.locator(".review-history-turn")).toHaveCount(0);
+  await history.getByText("Show 400 earlier messages", {exact: true}).press("Enter");
+  await expect(history.locator(".review-history-turn")).toHaveCount(400);
+  await expect(draft).toHaveValue("Keep this draft while I review.");
+  expect(await editor!.evaluate(input => input === document.querySelector("#message"))).toBe(true);
+  await expect(page).toHaveURL(prototype());
+  expect(context.pages()).toHaveLength(1);
+});
+
+test("the recovery example shows the last known work and requires fresh evidence after reconnect", async ({page}) => {
+  await page.goto(prototype("chat-reconnect"));
+  const sample = page.getByRole("log", {name: "Sample run"});
+  const summary = page.getByRole("complementary", {name: "Fleet summary"});
+  await expect(summary.getByRole("region", {name: "Needs attention"})).toContainText("Reconnect live updates");
+  await page.locator("#review-connection-notice").getByRole("button", {name: "Reconnect"}).press("Enter");
+  await expect(sample).toContainText("Waiting for the next update");
+  await expect(sample).toContainText("Re-running the title regression");
+  await page.goto(prototype("chat-failure"));
+  await expect(summary.getByRole("region", {name: "Needs attention"})).toContainText("interrupted title check");
+});
+
+test("a sample run shows queued, tool activity, arriving text and completion in place", async ({page}) => {
+  const at = new Date("2026-12-08T11:44:00Z");
+  await page.clock.install({time: at});
+  await page.clock.pauseAt(new Date(at.valueOf() + 1000));
+  await page.goto(prototype());
+  const draft = page.getByRole("textbox", {name: "Message Restore and verify"});
+  await draft.fill("Keep this draft while I review.");
+  await page.getByRole("button", {name: "Play sample run"}).press("Enter");
+  const sample = page.getByRole("log", {name: "Sample run"});
+  await expect(sample).toContainText("Waiting to start");
+  await page.clock.runFor(1200);
+  await expect(sample).toContainText("Run started");
+  await expect(sample.getByText("Plan", {exact: true})).toHaveCount(0);
+  await page.clock.runFor(1000);
+  await expect(sample).toContainText("Re-running the title regression");
+  await expect(sample.locator("#review-turn-body")).toBeInViewport();
+  await page.clock.runFor(1800);
+  await expect(sample.locator("#review-stream-text")).toContainText("latest pull request head");
+  await page.clock.runFor(1200);
+  await expect(sample).toContainText("The result is ready for review.");
+  await expect(draft).toHaveValue("Keep this draft while I review.");
+  await expect(page.getByRole("complementary", {name: "Fleet summary"}).getByRole("region", {name: "Changes", exact: true})).toBeVisible();
+});

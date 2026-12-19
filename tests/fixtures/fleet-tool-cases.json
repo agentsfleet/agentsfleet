@@ -1,7 +1,117 @@
 {
+  "additional": [
+    {
+      "name": "task_control",
+      "fleetName": "Pause the title task",
+      "prompt": "Pause the in-progress title check while I review the evidence.",
+      "label": "Requested task control",
+      "arguments": {"durable_task_id": "019f0000-0000-7000-8000-000000000001", "action": "pause"},
+      "output": ["Pause requested for the title check."]
+    },
+    {
+      "name": "define_subagent",
+      "fleetName": "Title reviewer setup",
+      "prompt": "Define a reviewer that checks saved titles.",
+      "label": "Used define_subagent",
+      "arguments": {"name": "reviewer", "description": "Review titles", "system_prompt": "Check saved titles."},
+      "output": ["Defined the title reviewer."]
+    },
+    {
+      "name": "invoke_subagent",
+      "fleetName": "Saved title comparison",
+      "prompt": "Ask the title reviewer to compare the saved titles.",
+      "label": "Used invoke_subagent",
+      "arguments": {"type_name": "reviewer", "role": "Title reviewer", "prompt": "Compare the saved titles."},
+      "output": ["Started the title review."]
+    },
+    {
+      "name": "send_message",
+      "fleetName": "Punctuation review note",
+      "prompt": "Tell the title reviewer to include punctuation.",
+      "label": "Used send_message",
+      "arguments": {"recipient": "title-review", "message": "Include punctuation."},
+      "output": ["Delivered the punctuation note."]
+    },
+    {
+      "name": "manage_subagents",
+      "fleetName": "Active title reviewers",
+      "prompt": "List the active title reviewers.",
+      "label": "Used manage_subagents",
+      "arguments": {"action": "list"},
+      "output": ["One title reviewer is active."]
+    },
+    {
+      "name": "delegate",
+      "fleetName": "Delegated title comparison",
+      "prompt": "Ask a helper to compare the two saved titles.",
+      "label": "Delegated",
+      "arguments": {"task": "Compare titles."},
+      "output": ["The saved titles match."]
+    },
+    {
+      "name": "spawn",
+      "fleetName": "Punctuation helper",
+      "prompt": "Start a helper to check punctuation in saved titles.",
+      "label": "Started agent",
+      "arguments": {"task": "Check punctuation."},
+      "output": ["The punctuation check has started."]
+    }
+  ],
+  "configured": [
+    {
+      "name": "mcp__linear__list_issues",
+      "label": "List issues",
+      "fleetName": "Open restore issues",
+      "prompt": "List the unresolved Linkwarden issues in Linear.",
+      "arguments": {
+        "project": "linkwarden",
+        "status": "unresolved"
+      },
+      "output": [
+        "LWR-42 · Verify restored title punctuation",
+        "LWR-51 · Rerun the workspace restore test"
+      ]
+    },
+    {
+      "name": "mcp__linear__get_issue",
+      "label": "Get issue",
+      "fleetName": "Restore issue detail",
+      "prompt": "Open LWR-42 and tell me which behavior needs verification.",
+      "arguments": {
+        "id": "LWR-42"
+      },
+      "output": [
+        "LWR-42 · Verify restored title punctuation"
+      ]
+    },
+    {
+      "name": "mcp__notion__search",
+      "label": "Search",
+      "fleetName": "Release handoff search",
+      "prompt": "Find the release handoff in the connected Notion workspace.",
+      "arguments": {
+        "query": "Release handoff"
+      },
+      "output": [
+        "Release handoff"
+      ]
+    },
+    {
+      "name": "mcp__sentry__list_projects",
+      "label": "List projects",
+      "fleetName": "Sentry project inventory",
+      "prompt": "Which projects can this fleet see in the connected Sentry account?",
+      "arguments": {},
+      "output": [
+        "Engineering"
+      ]
+    }
+  ],
   "catalog": [
     {
       "name": "shell",
+      "fleetName": "Runner version check",
+      "prompt": "Which Bun version is installed on this runner?",
       "label": "Ran command",
       "arguments": {"command": "bun --version"},
       "output": ["1.5.0"],
@@ -9,12 +119,16 @@
     },
     {
       "name": "run_command",
+      "fleetName": "Title regression run",
+      "prompt": "Start the title regression test and let me know if it keeps running.",
       "label": "Started command",
       "arguments": {"cmd": "bun run test title-regression", "yield_time_ms": 1000},
       "output": ["Running the title regression…", "Process running with session ID 67"]
     },
     {
       "name": "manage_process",
+      "fleetName": "Test session follow-up",
+      "prompt": "Read the latest output from session 67. Did the title check pass?",
       "label": "Read session output",
       "arguments": {"session_id": 67, "chars": ""},
       "output": ["PASS  title regression", "1 test passed"],
@@ -22,6 +136,8 @@
     },
     {
       "name": "git",
+      "fleetName": "Working tree review",
+      "prompt": "Which files have changed in the checkout?",
       "label": "Checked changes",
       "arguments": {"args": ["status", "--short"]},
       "output": [" M CAUSE.md"],
@@ -29,12 +145,16 @@
     },
     {
       "name": "file_read",
+      "fleetName": "Cause report review",
+      "prompt": "Read the opening lines of CAUSE.md. What does the report say went wrong?",
       "label": "Read file",
       "arguments": {"path": "CAUSE.md", "offset": 1, "limit": 2},
       "output": ["# Title regression", "The saved title changes when it is read back."]
     },
     {
       "name": "file_write",
+      "fleetName": "Regression write-up",
+      "prompt": "Record the saved-title regression in CAUSE.md.",
       "label": "Wrote file",
       "arguments": {"path": "CAUSE.md", "content": "# Title regression\nThe saved title changes when it is read back.\n"},
       "output": ["A CAUSE.md", "+ # Title regression", "+ The saved title changes when it is read back."],
@@ -42,6 +162,8 @@
     },
     {
       "name": "file_edit",
+      "fleetName": "Report headline edit",
+      "prompt": "Rename the heading in CAUSE.md from Title regression to Title check.",
       "label": "Edited file",
       "arguments": {"path": "CAUSE.md", "edits": [{"old_text": "Title regression", "new_text": "Title check"}]},
       "output": ["M CAUSE.md", "− # Title regression", "+ # Title check"],
@@ -49,6 +171,8 @@
     },
     {
       "name": "apply_patch",
+      "fleetName": "Obsolete note cleanup",
+      "prompt": "Remove obsolete.md from this disposable review checkout.",
       "label": "Edited files",
       "arguments": {"patch": "*** Begin Patch\n*** Delete File: obsolete.md\n*** End Patch"},
       "output": ["D obsolete.md"],
@@ -56,264 +180,352 @@
     },
     {
       "name": "http_request",
+      "fleetName": "Pull request metadata",
+      "prompt": "Check the current status of Linkwarden pull request 11 on GitHub.",
       "label": "Made request",
       "arguments": {"method": "GET", "url": "https://api.github.com/repos/agentsfleet/linkwarden/pulls/11"},
       "output": ["Status: 200 OK", "Content-Type: application/json", "Response Body:", "{ \"number\": 11, \"state\": \"open\", \"merged\": false }"]
     },
     {
       "name": "web_search",
+      "fleetName": "Documentation sources",
+      "prompt": "Find IANA’s documentation about domains reserved for examples.",
       "label": "Searched the web",
       "arguments": {"query": "IANA example domains"},
       "output": ["IANA example domains · https://example.com/"]
     },
     {
       "name": "web_fetch",
+      "fleetName": "Example domain guidance",
+      "prompt": "Read IANA’s example domains page and tell me how the domains can be used.",
       "label": "Read page",
       "arguments": {"url": "https://www.iana.org/help/example-domains"},
       "output": ["Example domains are available for use in documentation."]
     },
     {
       "name": "browser_open",
+      "fleetName": "Documentation walkthrough",
+      "prompt": "Open IANA’s example domains page and find the reserved domains link.",
       "label": "Opened page",
       "arguments": {"url": "https://www.iana.org/help/example-domains"},
       "output": ["Example Domains", "link: IANA-managed Reserved Domains"]
     },
     {
       "name": "browser",
+      "fleetName": "Reserved domains lookup",
+      "prompt": "Follow the reserved domains link on the page we just opened.",
       "label": "Clicked",
       "arguments": {"action": "click", "target": "ref:1"},
       "output": ["IANA-managed Reserved Domains"]
     },
     {
       "name": "screenshot",
+      "fleetName": "Page capture",
+      "prompt": "Attach a screenshot of the current browser page for the reviewer.",
       "label": "Captured page",
       "arguments": {},
       "output": ["Attached a screenshot (75610 bytes, image/png)"]
     },
     {
       "name": "image",
+      "fleetName": "Title check image",
+      "prompt": "Inspect title-check.png and tell me what evidence is available.",
       "label": "Viewed image",
       "arguments": {"path": "title-check.png"},
       "output": ["No preview was saved in the transcript."]
     },
     {
       "name": "update_plan",
+      "fleetName": "Restore checklist",
+      "prompt": "Update the plan after comparing the digests. The title check is running.",
       "label": "Updated plan",
       "arguments": {"plan": [{"step": "Compare digests", "status": "completed"}, {"step": "Run the check", "status": "in_progress"}, {"step": "Review changes", "status": "pending"}]},
       "output": ["[completed] Compare digests", "[in_progress] Run the check", "[pending] Review changes"]
     },
     {
       "name": "ask_user",
+      "fleetName": "Rerun decision",
+      "prompt": "Ask me before rerunning the check on the new pull request head.",
       "label": "Asked a question",
       "arguments": {"question": "Should I re-run the check on the new head?", "options": ["Re-run the check", "Leave it for now"]},
       "output": ["Should I re-run the check on the new head?"]
     },
     {
       "name": "request_access",
+      "fleetName": "Repository write approval",
+      "prompt": "Request scoped write access to agentsfleet/linkwarden before publishing the fix.",
       "label": "Requested access",
       "arguments": {"name": "github", "scope": {"base": "dev", "access": "write", "repositories": ["agentsfleet/linkwarden"]}},
       "output": ["GitHub · agentsfleet/linkwarden · Read and write"]
     },
     {
       "name": "schedule",
+      "fleetName": "One-time pull request check",
+      "prompt": "Remind me to check Linkwarden PR 11 at the agreed time.",
       "label": "Scheduled a follow-up",
       "arguments": {"at": "2026-12-05T12:30:00+05:30", "message": "Check Linkwarden pull request #11."},
       "output": ["Dec 5, 12:30 PM IST (07:00 UTC)"]
     },
     {
       "name": "cron_add",
+      "fleetName": "Half-hourly PR watch",
+      "prompt": "Check Linkwarden PR 11 every thirty minutes in Asia/Kolkata.",
       "label": "Added schedule",
       "arguments": {"cron": "0,30 * * * *", "timezone": "Asia/Kolkata", "message": "Check Linkwarden pull request #11."},
       "output": ["Check Linkwarden pull request #11.", "Every 30 minutes"]
     },
     {
       "name": "cron_list",
+      "fleetName": "Schedule review",
+      "prompt": "Which recurring pull request checks are configured?",
       "label": "Listed schedules",
       "arguments": {},
       "output": ["Check Linkwarden pull request #11.", "Every 30 minutes"]
     },
     {
       "name": "cron_update",
+      "fleetName": "Pause the PR watch",
+      "prompt": "Pause the recurring Linkwarden check while I review the fix.",
       "label": "Paused schedule",
       "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002", "paused": true},
       "output": ["Check Linkwarden pull request #11."]
     },
     {
       "name": "cron_run",
+      "fleetName": "Run the PR watch now",
+      "prompt": "Run the scheduled Linkwarden check once now.",
       "label": "Queued schedule run",
       "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
       "output": ["Check Linkwarden pull request #11."]
     },
     {
       "name": "cron_runs",
+      "fleetName": "Schedule history",
+      "prompt": "When did the scheduled pull request check last run?",
       "label": "Listed schedule runs",
       "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
       "output": ["12:30 PM IST · Check completed"]
     },
     {
       "name": "cron_remove",
+      "fleetName": "Retire the PR watch",
+      "prompt": "Remove the test schedule now that the review is complete.",
       "label": "Removed schedule",
       "arguments": {"schedule_id": "019f0000-0000-7000-8000-000000000002"},
       "output": ["done"]
     },
     {
       "name": "trigger_add",
+      "fleetName": "Pull request event watch",
+      "prompt": "Wake this fleet when a pull request changes in agentsfleet/linkwarden.",
       "label": "Added trigger",
       "arguments": {"kind": "app_event", "repositories": ["agentsfleet/linkwarden"], "events": ["pull_request"]},
       "output": ["Wake on a pull request event from agentsfleet/linkwarden."]
     },
     {
       "name": "trigger_list",
+      "fleetName": "Event subscription review",
+      "prompt": "Which pull request events can wake this fleet?",
       "label": "Listed triggers",
       "arguments": {},
       "output": ["Pull request events · agentsfleet/linkwarden"]
     },
     {
       "name": "trigger_remove",
+      "fleetName": "Retire the event watch",
+      "prompt": "Remove the test pull request subscription.",
       "label": "Removed trigger",
       "arguments": {"trigger_id": "019f0000-0000-7000-8000-000000000003"},
       "output": ["Pull request events · agentsfleet/linkwarden"]
     },
     {
       "name": "message",
+      "fleetName": "Team status update",
+      "prompt": "Send the team a short update that the title check is running.",
       "label": "Posted progress",
       "arguments": {"text": "The title check is running."},
       "output": ["The title check is running."]
     },
     {
       "name": "notify",
+      "fleetName": "Title check notification",
+      "prompt": "Notify me when the Linkwarden title check passes.",
       "label": "Sent notification",
       "arguments": {"title": "Linkwarden check", "message": "The title check passed."},
       "output": ["The title check passed."]
     },
     {
       "name": "fleet_activity",
+      "fleetName": "Release fleet status",
+      "prompt": "What is Release watch working on?",
       "label": "Read fleet activity",
       "arguments": {},
       "output": ["Release watch · Reviewing check results"]
     },
     {
       "name": "fleet_steer",
+      "fleetName": "Release result handoff",
+      "prompt": "Ask Release watch to share the current check result.",
       "label": "Sent fleet message",
       "arguments": {"fleet_id": "019f0000-0000-7000-8000-000000000004", "text": "Share the current check result."},
       "output": ["To Release watch"]
     },
     {
       "name": "spawn_agent",
+      "fleetName": "Digest comparison",
+      "prompt": "Ask a helper to compare the restored file digests.",
       "label": "Started helper",
       "arguments": {"message": "Compare the restored file digests."},
       "output": ["{\"agent_id\":1}"]
     },
     {
       "name": "send_input",
+      "fleetName": "Include untracked files",
+      "prompt": "Tell the digest reviewer to include untracked files.",
       "label": "Sent helper input",
       "arguments": {"target": 1, "message": "Include untracked files."},
       "output": ["{\"accepted\":true}"]
     },
     {
       "name": "followup_task",
+      "fleetName": "Digest difference report",
+      "prompt": "Ask the same reviewer to summarize the differences.",
       "label": "Started helper follow-up",
       "arguments": {"target": 1, "message": "Summarize the differences."},
       "output": ["{\"accepted\":true}"]
     },
     {
       "name": "wait_agent",
+      "fleetName": "Digest reviewer hand-back",
+      "prompt": "Wait for the digest reviewer’s report and show me the outcome.",
       "label": "Read helper result",
       "arguments": {"target": 1, "timeout_ms": 1000},
       "output": ["{\"status\":\"done\",\"answer\":\"The digests match.\\nUntracked files were included.\"}"]
     },
     {
       "name": "list_agents",
+      "fleetName": "Reviewer status",
+      "prompt": "Which reviewers are still working on this comparison?",
       "label": "Listed helpers",
       "arguments": {},
       "output": ["[{\"agent_id\":1,\"status\":\"done\",\"depth\":1,\"calls\":2}]"]
     },
     {
       "name": "interrupt_agent",
+      "fleetName": "Stop the digest reviewer",
+      "prompt": "Interrupt the digest reviewer and report its last known state.",
       "label": "Interrupted helper",
       "arguments": {"target": 1},
       "output": ["{\"previous_status\":\"done\"}"]
     },
     {
       "name": "close_agent",
+      "fleetName": "Close the digest review",
+      "prompt": "Close the reviewer now that the comparison is complete.",
       "label": "Closed helper",
       "arguments": {"target": 1},
       "output": ["{\"previous_status\":\"done\"}"]
     },
     {
       "name": "task_start",
+      "fleetName": "Durable title check",
+      "prompt": "Start a background task to verify the title check on Linkwarden PR 11.",
       "label": "Started background task",
       "arguments": {"title": "Verify the Linkwarden title check", "target": {"kind": "existing_pr", "repository": "agentsfleet/linkwarden", "number": 11}, "statements": [{"id": "title-check", "question": "Does the title check pass?", "yes": "The check passes on the pull request head.", "no": "The check fails or has not finished."}]},
       "output": ["Task queued for the next available runner."]
     },
     {
       "name": "task_input",
+      "fleetName": "Background check clarification",
+      "prompt": "Tell the background task to include untracked files in the check.",
       "label": "Steered background task",
       "arguments": {"durable_task_id": "019f0000-0000-7000-8000-000000000001", "text": "Include untracked files in the check."},
       "output": ["Verify the Linkwarden title check", "The next attempt will read this input."]
     },
     {
       "name": "propose_change",
+      "fleetName": "Title fix publication",
+      "prompt": "Validate the title fix and propose the changes in the approved repository.",
       "label": "Published tested changes",
       "arguments": {"validation": ["bun", "run", "test", "title-regression"], "timeout_seconds": 180},
       "output": ["Validation passed.", "Published to the existing Linkwarden pull request #11."]
     },
     {
       "name": "ls",
+      "fleetName": "Workspace contents",
+      "prompt": "List the files at the root of the restored workspace.",
       "label": "Listed directory",
       "arguments": {"path": "."},
       "output": ["CAUSE.md", "README.md", "tests/"]
     },
     {
       "name": "find",
+      "fleetName": "Review document search",
+      "prompt": "Find the Markdown files in this checkout.",
       "label": "Found files",
       "arguments": {"pattern": "*.md", "path": "."},
       "output": ["CAUSE.md", "README.md"]
     },
     {
       "name": "grep",
+      "fleetName": "Regression note search",
+      "prompt": "Find the mentions of title regression in the Markdown notes.",
       "label": "Searched files",
       "arguments": {"pattern": "title regression", "glob": "*.md", "ignore_case": true},
       "output": ["CAUSE.md:1:# Title regression"]
     },
     {
       "name": "current_time",
+      "fleetName": "Runner time check",
+      "prompt": "What time does this runner report in UTC?",
       "label": "Read current time",
       "arguments": {},
       "output": ["2026-12-05T07:00:00Z"]
     },
     {
       "name": "sleep",
+      "fleetName": "Short polling interval",
+      "prompt": "Wait one second before the next status check.",
       "label": "Waited",
       "arguments": {"duration_ms": 1000},
       "output": ["Waited 1 second."]
     },
     {
       "name": "tool_search",
+      "fleetName": "Review guide discovery",
+      "prompt": "Find a connected tool that can look up a review guide.",
       "label": "Found tool",
       "arguments": {"query": "look up a review guide"},
       "output": ["mcp__docs__lookup · Find a guide by title"]
     },
     {
       "name": "list_mcp_resources",
+      "fleetName": "Docs resource inventory",
+      "prompt": "Which resources does the connected docs server offer?",
       "label": "Listed resources",
       "arguments": {"server": "docs"},
       "output": ["docs://review/guide · Review guide"]
     },
     {
       "name": "list_mcp_resource_templates",
+      "fleetName": "Docs template inventory",
+      "prompt": "Which resource templates does the docs server expose?",
       "label": "Listed resource templates",
       "arguments": {"server": "docs"},
       "output": ["docs://review/{slug}"]
     },
     {
       "name": "read_mcp_resource",
+      "fleetName": "Review guide reading",
+      "prompt": "Read the review guide from the docs server.",
       "label": "Read resource",
       "arguments": {"server": "docs", "uri": "docs://review/guide"},
       "output": ["Review the recorded check result and changed files."]
     },
     {
       "name": "mcp__docs__lookup",
+      "fleetName": "Guide lookup by title",
+      "prompt": "Look up the Review guide by title on the docs server.",
       "label": "Used mcp__docs__lookup",
       "arguments": {"title": "Review guide"},
       "output": ["Review guide · docs://review/guide"]
@@ -322,6 +534,9 @@
   "restore": [
     {
       "name": "request_access",
+      "caseId": "restore-access",
+      "fleetName": "Restore write permission",
+      "prompt": "Review the write access recorded for Linkwarden PR 11.",
       "label": "Requested access",
       "arguments": {"name": "github", "scope": {"base": "dev", "access": "write", "repositories": ["agentsfleet/linkwarden"]}},
       "output": ["github is already approved for this fleet, and this run holds it."],
@@ -329,6 +544,9 @@
     },
     {
       "name": "shell",
+      "caseId": "restore-network",
+      "fleetName": "Restore connectivity check",
+      "prompt": "Show the registry connectivity and Bun version recorded during recovery.",
       "label": "Ran command",
       "arguments": {"command": "timeout 20 curl -s -o /dev/null -w \"%{http_code}\\n\" https://registry.npmjs.org/vitest;\necho rc=$?; cd /tmp && timeout 20 bun --version"},
       "output": ["000", "rc=6", "1.5.0"],
@@ -337,6 +555,9 @@
     },
     {
       "name": "shell",
+      "caseId": "restore-failure",
+      "fleetName": "Failed title regression",
+      "prompt": "Why did the restored title regression fail?",
       "label": "Failed: running command",
       "arguments": {"command": "pnpm test -- title-regression"},
       "output": ["FAIL  title regression", "Expected the saved title to round-trip unchanged.", "1 test failed"],
@@ -345,6 +566,9 @@
     },
     {
       "name": "shell",
+      "caseId": "restore-interrupt",
+      "fleetName": "Interrupted diff check",
+      "prompt": "What part of the diff check was saved before it stopped?",
       "label": "Interrupted: running command",
       "arguments": {"command": "git diff --stat"},
       "output": ["Checking workspace changes…"],
@@ -352,6 +576,10 @@
     },
     {
       "name": "run_command",
+      "caseId": "restore-session",
+      "expectedState": "settled",
+      "fleetName": "Restored test session",
+      "prompt": "Start checking the saved title on the restored workspace.",
       "label": "Started command",
       "arguments": {"cmd": "pnpm test -- title-regression", "yield_time_ms": 1000},
       "output": ["Running the title regression…", "Process running with session ID 67"],
@@ -359,6 +587,9 @@
     },
     {
       "name": "manage_process",
+      "caseId": "restore-result",
+      "fleetName": "Restored test result",
+      "prompt": "Read the final title check output from session 67.",
       "label": "Read session output",
       "arguments": {"session_id": 67, "chars": ""},
       "output": ["PASS  title regression", "1 test passed"],
@@ -367,6 +598,9 @@
     },
     {
       "name": "file_write",
+      "caseId": "restore-change",
+      "fleetName": "Restored file change",
+      "prompt": "Which file changes were recorded for CAUSE.md?",
       "label": "Wrote file",
       "arguments": {},
       "output": ["CAUSE.md  +2"],
@@ -375,6 +609,9 @@
     },
     {
       "name": "cron_list",
+      "caseId": "restore-schedule",
+      "fleetName": "Restored schedules",
+      "prompt": "Which pull request checks remained scheduled after recovery?",
       "label": "Listed schedules",
       "arguments": {},
       "output": ["Pull request check · Every 30 minutes"],
@@ -382,6 +619,9 @@
     },
     {
       "name": "trigger_list",
+      "caseId": "restore-trigger",
+      "fleetName": "Restored subscriptions",
+      "prompt": "Which pull request events still wake the restored fleet?",
       "label": "Listed triggers",
       "arguments": {},
       "output": ["Wake on a check completing on Linkwarden PR #11."],
@@ -389,11 +629,20 @@
     },
     {
       "name": "propose_change",
+      "caseId": "restore-publish",
+      "fleetName": "Restore publication failure",
+      "prompt": "What happened when the restored task tried to publish its changes?",
       "label": "Failed: validating and publishing changes",
       "arguments": {},
       "output": ["The pull request head changed during validation."],
       "status": "failed"
     }
+  ],
+  "preferences": [
+    {"name":"memory_store","fleetName":"Save the staging region","prompt":"Remember that staging deploys to eu-west in this workspace.","reply":"I’ll remember eu-west as the staging region."},
+    {"name":"memory_recall","fleetName":"Staging region lookup","prompt":"Which region do we use for staging?","reply":"Staging deploys to eu-west."},
+    {"name":"memory_list","fleetName":"Review deployment preferences","prompt":"Which deployment preferences have I shared?","reply":"You’ve said that staging deploys to eu-west."},
+    {"name":"memory_forget","fleetName":"Forget the old region","prompt":"Forget the old staging region.","reply":"I’ve removed the old staging region from your preferences."}
   ],
   "privateNames": ["memory_store", "memory_recall", "memory_list", "memory_forget"]
 }
