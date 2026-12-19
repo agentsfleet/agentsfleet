@@ -39,7 +39,7 @@ export function TerminalBlock({
 
   return (
     <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span data-command-outcome="" className={cn(
-        failed && "fleet-failure", state === "interrupted" && "text-warning")}>
+        failed && "text-fleet-failure", state === "interrupted" && "text-warning")}>
         {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
       </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command output</span>

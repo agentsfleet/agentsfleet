@@ -8,7 +8,7 @@ const AREA = "my-lg min-w-0 text-conversation leading-conversation";
 const PROGRESS_DISCLOSURE = "flex w-full min-h-11 cursor-pointer list-none items-center gap-md text-activity-caption hover:text-muted-foreground focus-visible:text-muted-foreground summary:min-h-9 pointer-coarse:min-h-11";
 const HEADER = "flex items-center justify-between gap-md";
 const SUBAGENT_TONE = {
-  running: "text-info", done: "text-success", failed: "fleet-failure", interrupted: "text-warning", closed: "text-muted-foreground",
+  running: "text-info", done: "text-success", failed: "text-fleet-failure", interrupted: "text-warning", closed: "text-muted-foreground",
 };
 
 export function FleetRunProgress({progress, indices, running, turnId}: {turnId?: string; progress: ReturnType<typeof readRunProgress>; indices?: readonly number[]; running: boolean}) {

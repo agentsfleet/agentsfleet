@@ -62,7 +62,7 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     }
     await control.click();
     if (tool.name === "task_start" && scenario === "catalog") {
-      await expect(control).toContainText(String(tool.arguments.title));
+      await expect(cell.locator("[data-command-heading]")).toContainText(String(tool.arguments.title));
       await expect(cell.getByText("Task queued for the next available runner.", {exact: true})).toBeVisible();
     }
     if (tool.name === "file_edit") await expect(cell.locator("[data-diff=added]")).toContainText("Title check");

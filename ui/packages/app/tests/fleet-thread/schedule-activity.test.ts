@@ -80,5 +80,7 @@ it("names a durable task stop and discloses the recorded report separately", () 
   expect(headline("blocked", null, "Missing tag")).toBe("Check the release · Blocked. Missing tag");
   expect(headline("paused", null, "human_control")).toBe("Check the release · Paused");
   expect(headline("cancelled", null, "fleet_control")).toBe("Check the release · Canceled");
+  const longSummary = "Review the result. ".repeat(24) + "✅";
+  expect(headline("done", longSummary, null)).toContain(longSummary);
   expect(headline("question", "Which tag?", null)).toBe("Check the release · Needs a reply. Which tag?");
 });

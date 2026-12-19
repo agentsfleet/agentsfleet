@@ -140,7 +140,7 @@ describe("FleetActivityRow", () => {
     expect(time.title).not.toBe("");
     expect(accessibleTime.textContent).toContain(time.title);
     expect(outcome.querySelector("svg")?.getAttribute("class")).toMatch(
-      /fleet-failure/,
+      /text-fleet-failure/,
     );
   });
 
@@ -218,7 +218,7 @@ describe("FleetGroupRow", () => {
     const count = screen.getByTestId("group-count");
     const outcome = screen.getByText("Failed a startup safety check");
     expect(count.className).toMatch(/text-destructive/);
-    expect(outcome.className).toMatch(/fleet-failure/);
+    expect(outcome.className).toMatch(/text-fleet-failure/);
   });
 });
 

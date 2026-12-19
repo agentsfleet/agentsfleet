@@ -52,6 +52,7 @@
   --text-dim: #a3abb7;
   --activity-agent: #c4b4e7;
   --activity-caption: #858b95;
+  --fleet-failure: #ee9eaf;
   --chat-loading-base: var(--text-dim);
   --chat-loading-sweep: var(--text);
   --pulse: #c1f0d6;
@@ -105,6 +106,7 @@
   --text-dim: #5e6876;
   --activity-agent: #6a4e8b;
   --activity-caption: #66707b;
+  --fleet-failure: #99334e;
   --chat-loading-base: var(--text-dim);
   --chat-loading-sweep: var(--text);
   --brand-ray: #06695e;

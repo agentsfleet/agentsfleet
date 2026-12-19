@@ -764,6 +764,9 @@ button.completion-question:hover { text-decoration: underline; }
 .workspace:has(.compact-summary) .wake-strip { margin-inline: 0; }
 .inline-chat-detail { margin-block: var(--s3); }
 .inline-chat-detail .tool-output { margin-top: 0; }
+.tool-example-row > .trace-detail > .inline-chat-detail { margin-block-end: 0; }
+.tool-example-row[open] { padding-block-end: var(--s2); }
+.tool-example-row[open] > .trace-detail { margin-block-end: 0; }
 .inline-chat-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .inline-chat-detail .text-button { color: var(--accent); }
 .inline-chat-count { margin-inline-end: var(--s2); color: var(--muted); }

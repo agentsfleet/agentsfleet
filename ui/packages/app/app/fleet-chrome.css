@@ -1,6 +1,5 @@
 /* Night Watch accents shared by navigation and the fleet Summary. */
 :root {
-  --fleet-failure: #ee9eaf;
   --aurora: #8aeacf;
   --action-ink: #092c2b;
   --sky-tint: #24567d36;
@@ -8,7 +7,6 @@
   --horizon-line: #9ac5ff26;
 }
 [data-theme="light"] {
-  --fleet-failure: #99334e;
   --aurora: #006b63;
   --action-ink: white;
   --sky-tint: #92c8ed36;
@@ -16,8 +14,6 @@
   --horizon-line: #2f547324;
 }
 
-/* Keep failure feedback distinct from destructive controls and diff counts. */
-.fleet-failure { color: var(--fleet-failure); }
 .rail-action {
   border: 0;
   border-radius: 12px;

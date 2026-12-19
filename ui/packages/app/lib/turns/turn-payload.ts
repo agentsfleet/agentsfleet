@@ -34,8 +34,7 @@ export function taskReportHeadline(actor: string, json: string | null | undefine
   // Control codes stay in Report details.
   const reason = text(payload, "reason");
   const detail = text(payload, "summary") || (reason === "human_control" || reason === "fleet_control" ? "" : reason);
-  const summary = detail.length > 180 ? detail.slice(0, 179).trimEnd() + "…" : detail;
-  return title + (state ? ` · ${state}` : "") + (summary ? `. ${summary}` : "");
+  return title + (state ? ` · ${state}` : "") + (detail ? `. ${detail}` : "");
 }
 
 const PAYLOAD_MESSAGE_KEY = "message";

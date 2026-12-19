@@ -28,7 +28,7 @@ const RECEIVED: FleetTurnStatus = "received";
 const PROCESSED: FleetTurnStatus = "processed";
 const CALL_ID = "f1:0";
 const SUCCESS = "text-success";
-const FAILURE = "fleet-failure";
+const FAILURE = "text-fleet-failure";
 
 function renderThread() {
   const view = renderToolThread();

@@ -25,7 +25,7 @@ export function ChatFailure({title, description, details, onRetry, disabled}: {
   return <Alert variant="destructive" aria-labelledby={titleId} className="mt-md mb-5 block border-0 bg-transparent p-0 text-label text-muted-foreground">
     <span id={titleId} className="sr-only">{title}</span>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-lg gap-y-sm sm:flex sm:items-center">
-      <WarningCircleIcon className="size-3.5 shrink-0 self-baseline fleet-failure sm:self-center" aria-hidden="true" />
+      <WarningCircleIcon className="size-3.5 shrink-0 self-baseline text-fleet-failure sm:self-center" aria-hidden="true" />
       <span className="min-w-0 wrap-anywhere">{description}</span>
       {onRetry ? <Button variant="link" size="sm" className="col-start-2 min-h-8 w-fit shrink-0 px-sm text-primary pointer-coarse:min-h-11"
         disabled={disabled || retrying} onClick={() => {void retry(onRetry);}}>
@@ -38,6 +38,6 @@ export function ChatFailure({title, description, details, onRetry, disabled}: {
           <AccordionContent className="break-words pt-sm text-label text-muted-foreground">{details}</AccordionContent>
         </AccordionItem>
       </Accordion> : null}
-    {retryError ? <p className="text-label fleet-failure">Couldn’t retry this request. Try again.</p> : null}
+    {retryError ? <p className="text-label text-fleet-failure">Couldn’t retry this request. Try again.</p> : null}
   </Alert>;
 }
