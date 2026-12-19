@@ -15,6 +15,11 @@ use af_wire::durable_task::{
 };
 use afr_tools::verbs::DecisionEvaluation;
 
+type Dispatched = (
+    DecisionEvaluation,
+    Option<(std::time::Duration, jiff::Timestamp)>,
+);
+
 impl FencedVerbs<'_> {
     pub(super) async fn evaluate(
         &self,
@@ -111,10 +116,7 @@ impl FencedVerbs<'_> {
         call_id: String,
         dispatch: DecisionDispatch<'static>,
         run_physical: &mut F,
-    ) -> Result<(
-        DecisionEvaluation,
-        Option<(std::time::Duration, jiff::Timestamp)>,
-    )>
+    ) -> Result<Dispatched>
     where
         F: FnMut(
             DecisionDispatch<'static>,
@@ -167,24 +169,35 @@ impl FencedVerbs<'_> {
             af_wire::activity::ActivityFrame::DurableTaskDecisionCompleted(progress),
         )
         .await;
-        let retry = retry.filter(|_| result.state == DecisionCallState::Unknown);
-        Ok((
-            DecisionEvaluation {
-                call_id,
-                state: result.state,
-                recorded: recorded
-                    .filter(|_| result.state == DecisionCallState::Known)
-                    .map(|result_body| {
-                        Box::new(DecisionRecorded {
-                            request,
-                            result: result_body,
-                            disposition: result.disposition,
-                        })
-                    }),
-            },
-            retry,
-        ))
+        Ok(finish_dispatch(call_id, request, recorded, &result, retry))
     }
+}
+
+fn finish_dispatch(
+    call_id: String,
+    request: af_wire::decision::DecisionRequest,
+    recorded: Option<af_wire::decision::DecisionResult>,
+    result: &af_wire::durable_task::DecisionReceiptResult,
+    retry: Option<(std::time::Duration, jiff::Timestamp)>,
+) -> Dispatched {
+    let retry = retry.filter(|_| result.state == DecisionCallState::Unknown);
+    let recorded = recorded
+        .filter(|_| result.state == DecisionCallState::Known)
+        .map(|result_body| {
+            Box::new(DecisionRecorded {
+                request,
+                result: result_body,
+                disposition: result.disposition,
+            })
+        });
+    (
+        DecisionEvaluation {
+            call_id,
+            state: result.state,
+            recorded,
+        },
+        retry,
+    )
 }
 
 fn progress_of(
