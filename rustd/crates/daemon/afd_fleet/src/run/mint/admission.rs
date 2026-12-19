@@ -87,12 +87,15 @@ impl RunService {
     /// nobody connected, and the second is a stored credential this daemon
     /// cannot read at all.
     async fn handle(&self, scope: &MintScope, integration: &str) -> Result<Value> {
-        let held = self
+        let opened = self
             .vault
-            .find(&scope.workspace_id, integration)
+            .find_with_kind(&scope.workspace_id, integration)
             .await?
             .ok_or_else(integration_not_connected)?;
-        serde_json::from_slice(held.expose()).map_err(|_shape| vault_data_invalid())
+        if opened.kind != afd_vault::Kind::Connection {
+            return Err(integration_not_connected());
+        }
+        serde_json::from_slice(opened.bytes.expose()).map_err(|_shape| vault_data_invalid())
     }
 
     /// Whether this workspace may spend what its stored handle names.

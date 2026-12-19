@@ -124,6 +124,8 @@ pub struct ConnectorCallback {
     pub installation_id: Option<String>,
     /// Provider data-center location supplied by multi-region providers such as Zoho.
     pub location: Option<String>,
+    /// Set to `"1"` or `"true"` when a subscription provider signals an unsubscribe return.
+    pub pushover_unsubscribed: Option<String>,
 }
 
 /// The fence a run-addressed read or delete carries, having no body.

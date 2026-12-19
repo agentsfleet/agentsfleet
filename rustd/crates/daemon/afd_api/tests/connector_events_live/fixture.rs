@@ -19,7 +19,7 @@ use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use super::harness;
 
@@ -135,7 +135,8 @@ impl Fixture {
             .create(
                 &self.admin,
                 &SecretName::parse(key).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture bag is a storable body"),
+                &SecretBody::parse(&raw, Kind::PlatformKey)
+                    .expect("the fixture bag is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;

@@ -172,13 +172,19 @@ impl Fixture {
         meta_has_key: Option<bool>,
     ) {
         self.seed_at(workspace, name, plaintext).await;
+        let meta_kind = match meta_provider {
+            Some("openai-compatible") => "custom_endpoint",
+            Some(_) => "provider_key",
+            None => "custom_secret",
+        };
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
-            "UPDATE vault.secrets SET meta_provider = $3, meta_has_key = $4 \
+            "UPDATE vault.secrets SET meta_kind = $3, meta_provider = $4, meta_has_key = $5 \
              WHERE workspace_id = $1 AND key_name = $2",
         )
         .bind(workspace)
         .bind(name)
+        .bind(meta_kind)
         .bind(meta_provider)
         .bind(meta_has_key)
         .execute(&mut *connection)
@@ -249,12 +255,17 @@ impl Fixture {
     }
 
     async fn insert_at(&self, workspace: &Uuid7, name: &str, envelope: &Envelope) {
+        let meta_kind = if name.starts_with("app-") || name.starts_with("decision-") {
+            "platform_key"
+        } else {
+            "connection"
+        };
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query(
             "INSERT INTO vault.secrets \
                (id, workspace_id, key_name, kek_version, dek_ciphertext, dek_nonce, dek_tag, \
-                secret_nonce, secret_ciphertext, secret_tag, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), now())",
+                secret_nonce, secret_ciphertext, secret_tag, meta_kind, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, now(), now())",
         )
         .bind(mint_id())
         .bind(workspace)
@@ -266,6 +277,7 @@ impl Fixture {
         .bind(envelope.payload_nonce().as_slice())
         .bind(envelope.payload_ciphertext())
         .bind(envelope.payload_tag().as_slice())
+        .bind(meta_kind)
         .execute(&mut *connection)
         .await
         .expect("the sealed handle seeds");

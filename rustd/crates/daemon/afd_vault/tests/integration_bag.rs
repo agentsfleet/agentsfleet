@@ -13,8 +13,8 @@
 
 use af_core::error_code;
 use af_crypto::secret::SecretString;
-use afd_vault::StoredEnvelope;
 use afd_vault::bag::{Bag, BagFault, filled, secret};
+use afd_vault::{Kind, StoredEnvelope};
 use serde::Deserialize;
 use sqlx::Acquire as _;
 
@@ -49,7 +49,7 @@ const COMPLETE: &str = r#"{"host":"relay.example.test","token":"t-1"}"#;
 #[tokio::test]
 async fn a_stored_bag_reads_as_its_typed_value() {
     let lane = Lane::create().await;
-    lane.store("probe", COMPLETE).await;
+    lane.store("probe", Kind::PlatformKey, COMPLETE).await;
 
     let probe = lane
         .vault
@@ -65,7 +65,7 @@ async fn a_stored_bag_reads_as_its_typed_value() {
 #[tokio::test]
 async fn no_workspace_no_row_and_a_refused_name_are_all_absent() {
     let lane = Lane::create().await;
-    lane.store("probe", COMPLETE).await;
+    lane.store("probe", Kind::PlatformKey, COMPLETE).await;
     let other = lane.another_workspace().await;
 
     for (case, workspace, key) in [
@@ -86,8 +86,12 @@ async fn no_workspace_no_row_and_a_refused_name_are_all_absent() {
 #[tokio::test]
 async fn a_row_its_schema_refuses_is_a_fault_naming_the_field_and_not_an_error() {
     let lane = Lane::create().await;
-    lane.store("probe", r#"{"host":"relay.example.test"}"#)
-        .await;
+    lane.store(
+        "probe",
+        Kind::PlatformKey,
+        r#"{"host":"relay.example.test"}"#,
+    )
+    .await;
 
     let read = lane
         .vault
@@ -102,7 +106,7 @@ async fn a_row_its_schema_refuses_is_a_fault_naming_the_field_and_not_an_error()
 #[tokio::test]
 async fn a_replaced_bag_is_read_on_the_next_call_with_no_restart() {
     let lane = Lane::create().await;
-    lane.store("probe", COMPLETE).await;
+    lane.store("probe", Kind::PlatformKey, COMPLETE).await;
     let before = lane
         .vault
         .bag::<Probe>(Some(&lane.workspace), "probe")
@@ -115,7 +119,10 @@ async fn a_replaced_bag_is_read_on_the_next_call_with_no_restart() {
         .replace(
             &lane.workspace,
             &named("probe"),
-            &body(r#"{"host":"relay.example.test","token":"t-2"}"#),
+            &body(
+                Kind::PlatformKey,
+                r#"{"host":"relay.example.test","token":"t-2"}"#,
+            ),
         )
         .await
         .expect("the bag is replaced");
@@ -142,7 +149,7 @@ async fn bag_on_reads_inside_the_callers_transaction() {
             &mut transaction,
             &lane.workspace,
             &named("inflight"),
-            &body(COMPLETE),
+            &body(Kind::PlatformKey, COMPLETE),
             MINTED_AT,
         )
         .await
@@ -180,7 +187,7 @@ async fn bag_on_reads_inside_the_callers_transaction() {
 #[tokio::test]
 async fn find_treats_a_refused_name_as_no_row() {
     let lane = Lane::create().await;
-    lane.store("probe", COMPLETE).await;
+    lane.store("probe", Kind::PlatformKey, COMPLETE).await;
 
     let found = lane
         .vault
@@ -205,7 +212,7 @@ async fn find_treats_a_refused_name_as_no_row() {
 #[tokio::test]
 async fn open_stored_opens_only_under_the_name_the_row_was_sealed_under() {
     let lane = Lane::create().await;
-    lane.store("probe", COMPLETE).await;
+    lane.store("probe", Kind::PlatformKey, COMPLETE).await;
     let mut connection = lane.pool.acquire().await.expect("a connection");
     let envelope = sqlx::query_as::<_, StoredEnvelope>(
         "SELECT dek_ciphertext, dek_nonce, dek_tag, secret_nonce, secret_ciphertext, \

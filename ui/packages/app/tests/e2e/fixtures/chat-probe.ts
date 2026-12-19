@@ -1,4 +1,5 @@
 import { createReadStream } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { execFile } from "node:child_process";
 import http from "node:http";
 import path from "node:path";
@@ -30,9 +31,12 @@ const GAME_ASSETS = new Map([
 export const test = base.extend<object, {chatProbe: string}>({
   chatProbe: [async ({browserName}, provideProbe) => {
     const appRoot = path.resolve(import.meta.dirname, "../../..");
-    const built = await promisify(execFile)("bun", ["tests/e2e/fixtures/chat-browser-build.ts"],
-      {cwd: appRoot, maxBuffer: 4_000_000, timeout: 20_000});
-    const ctx: ProbeCtx = {appRoot, built: built.stdout, css: await applicationCss(appRoot), created: new Map()};
+    const prebuilt = process.env.AF_DRY_CHAT_PROBE_FILE;
+    const built = prebuilt
+      ? await readFile(prebuilt, "utf8")
+      : (await promisify(execFile)("bun", ["tests/e2e/fixtures/chat-browser-build.ts"],
+          {cwd: appRoot, maxBuffer: 4_000_000, timeout: 20_000})).stdout;
+    const ctx: ProbeCtx = {appRoot, built, css: await applicationCss(appRoot), created: new Map()};
     const server = http.createServer((request, response) => {
       void handleRequest(ctx, request, response).catch(error => {
         response.writeHead(500);

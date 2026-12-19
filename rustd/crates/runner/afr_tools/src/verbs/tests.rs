@@ -227,4 +227,31 @@ async fn the_fleet_and_context_verbs_a_seam_leaves_out_refuse_without_a_code() {
         checkpoint: serde_json::json!({}),
     };
     assert_eq!(CLOSED.context_save(save).await.err(), refused);
+    assert_eq!(
+        CLOSED
+            .notify(1, "hi", None, af_wire::notify::NotifyPriority::Normal)
+            .await
+            .err(),
+        Some(Unanswered::Unreachable)
+    );
+    assert_eq!(
+        DefaultNotify
+            .notify(1, "hi", None, af_wire::notify::NotifyPriority::Low)
+            .await
+            .err(),
+        refused
+    );
+}
+
+#[derive(Debug)]
+struct DefaultNotify;
+
+#[async_trait::async_trait]
+impl super::RunVerbs for DefaultNotify {
+    async fn schedules(&self, _call: ScheduleCall<'_>) -> Result<String, Unanswered> {
+        Err(Unanswered::Unreachable)
+    }
+    async fn message(&self, _call_number: u64, _text: &str) -> Result<bool, Unanswered> {
+        Err(Unanswered::Unreachable)
+    }
 }

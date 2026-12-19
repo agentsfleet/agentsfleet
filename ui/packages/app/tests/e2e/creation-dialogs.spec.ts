@@ -45,15 +45,15 @@ for (const theme of ["dark", "light"]) {
 
     const secret = await open("?resourcePages=1&resource=secrets&parity=1", "Add secret");
     await secret.getByLabel("Name", {exact: true}).fill("release");
-    const value = secret.getByLabel("Value", {exact: true});
+    const value = secret.getByLabel("Token", {exact: true});
     await expect(value).toHaveAttribute("type", "password");
     await value.fill("example-only");
     await expect.poll(() => primaryColors(secret)).toEqual(colors);
     await page.screenshot({path: info.outputPath(`secret-${theme}.png`), animations: "disabled", scale: "css"});
-    await secret.getByRole("button", {name: "Use named fields"}).click();
-    await expect(secret.getByLabel("Field 1 value")).toHaveValue("example-only");
-    await secret.getByRole("button", {name: "Add field"}).click();
-    await expect(secret.getByLabel("Field 2 value")).toHaveAttribute("type", "password");
+    await secret.getByText("Custom headers", {exact: true}).click();
+    await expect(secret.getByLabel("Header 1 value")).toHaveAttribute("type", "password");
+    await secret.getByRole("button", {name: "Add header"}).click();
+    await expect(secret.getByLabel("Header 2 value")).toHaveAttribute("type", "password");
     expect(await secret.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     await secret.getByRole("button", {name: "Cancel"}).click();
     await expect(page.getByRole("button", {name: "Add secret"})).toBeFocused();

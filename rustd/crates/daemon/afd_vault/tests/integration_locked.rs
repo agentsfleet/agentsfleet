@@ -18,7 +18,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
-use afd_vault::{Generation, Rewritten, SecretBody, Vault};
+use afd_vault::{Generation, Kind, Rewritten, SecretBody, Vault};
 use serde_json::Value;
 use sqlx::PgConnection;
 use tokio::sync::Barrier;
@@ -39,7 +39,7 @@ fn owner_of(plaintext: &SecretBytes) -> String {
 
 /// A handle body naming `owner`.
 fn owner_body(owner: &str) -> SecretBody {
-    body(&format!(r#"{{"owner":"{owner}"}}"#))
+    body(Kind::Connection, &format!(r#"{{"owner":"{owner}"}}"#))
 }
 
 /// The owner the row stored under `name` names now.
@@ -67,8 +67,10 @@ async fn open_shared(
 #[tokio::test]
 async fn open_shared_on_returns_each_held_name_with_a_generation_that_moves_when_it_does() {
     let lane = Lane::create().await;
-    lane.store("a", r#"{"owner":"first"}"#).await;
-    lane.store("b", r#"{"owner":"second"}"#).await;
+    lane.store("a", Kind::Connection, r#"{"owner":"first"}"#)
+        .await;
+    lane.store("b", Kind::Connection, r#"{"owner":"second"}"#)
+        .await;
     let names = ["a".to_owned(), "b".to_owned(), "missing".to_owned()];
     let mut connection = lane.pool.acquire().await.expect("a connection");
 
@@ -110,7 +112,20 @@ async fn open_shared_on_returns_each_held_name_with_a_generation_that_moves_when
 #[tokio::test]
 async fn rewrite_replaces_keeps_and_reports_what_it_found() {
     let lane = Lane::create().await;
-    lane.store("handle", r#"{"owner":"old"}"#).await;
+    lane.store("handle", Kind::Connection, r#"{"owner":"old"}"#)
+        .await;
+
+    let mismatch = lane
+        .vault
+        .rewrite(&lane.workspace, &named("handle"), |_| {
+            Ok::<_, Infallible>(Some(body(
+                Kind::ProviderKey,
+                r#"{"owner":"new","provider":"anthropic","api_key":"k"}"#,
+            )))
+        })
+        .await
+        .expect_err("rewrite refuses changing stored kind");
+    assert!(mismatch.is_kind_mismatch());
 
     let replaced = lane
         .vault
@@ -121,7 +136,8 @@ async fn rewrite_replaces_keeps_and_reports_what_it_found() {
                 "the edit sees the stored plaintext"
             );
             Ok::<_, Infallible>(Some(body(
-                r#"{"owner":"new","provider":"anthropic","api_key":"k"}"#,
+                Kind::Connection,
+                r#"{"owner":"new","api_key":"k"}"#,
             )))
         })
         .await
@@ -131,8 +147,7 @@ async fn rewrite_replaces_keeps_and_reports_what_it_found() {
     assert_eq!(replaced, Rewritten::Replaced);
     assert_eq!(stored_owner(&lane, "handle").await, "new");
     let projection = lane.meta_columns("handle").await.expect("the row is there");
-    assert_eq!(projection.kind.as_deref(), Some("provider_key"));
-    assert_eq!(projection.provider.as_deref(), Some("anthropic"));
+    assert_eq!(projection.kind.as_deref(), Some("connection"));
     assert_eq!(projection.has_key, Some(true));
 
     let kept = lane
@@ -155,7 +170,8 @@ async fn rewrite_replaces_keeps_and_reports_what_it_found() {
 #[tokio::test]
 async fn rewrite_never_resurrects_a_row_and_returns_the_edits_own_refusal() {
     let lane = Lane::create().await;
-    lane.store("handle", r#"{"owner":"old"}"#).await;
+    lane.store("handle", Kind::Connection, r#"{"owner":"old"}"#)
+        .await;
 
     let absent = lane
         .vault
@@ -237,7 +253,8 @@ async fn race(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_hundred_concurrent_compare_and_swaps_have_exactly_one_winner() {
     let lane = Lane::create().await;
-    lane.store("race", r#"{"owner":"nobody"}"#).await;
+    lane.store("race", Kind::Connection, r#"{"owner":"nobody"}"#)
+        .await;
     let barrier = Arc::new(Barrier::new(RACERS));
     let flight = Arc::new(Flight::default());
 

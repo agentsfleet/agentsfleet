@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::sync::{Arc, atomic::Ordering};
 pub(in crate::run_loop) mod archive;
 pub(in crate::run_loop) mod fixture;
-mod model;
+pub(crate) mod model;
 pub(in crate::run_loop) mod server;
 use archive::Refusal;
 pub(in crate::run_loop) const ID: &str = "019f0000-0000-7000-8000-000000000001";

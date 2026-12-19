@@ -28,9 +28,15 @@ af_core.workspace = true
 af_wire.workspace = true
 # Every secret value masked in one pass over a frame, an output or a reply.
 aho-corasick.workspace = true
+# Basic-auth sign-in pairs are encoded once here so both sending and masking see the same bytes.
+base64.workspace = true
+# Header names and values in sign-in shapes are validated at save time.
+http.workspace = true
 # A call's arguments are JSON, and the scrub masks inside them.
 serde_json.workspace = true
 thiserror.workspace = true
+# Canonical host parsing shared by save-time validation and egress host binding.
+url.workspace = true
 # A held token's bytes are overwritten when it drops.
 zeroize.workspace = true
 

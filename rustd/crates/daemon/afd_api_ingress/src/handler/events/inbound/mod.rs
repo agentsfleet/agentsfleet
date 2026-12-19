@@ -92,11 +92,8 @@ async fn dispatch_batch<D: IngressPlane>(
             ItemOutcome::Dropped(reason) => {
                 dropped_items = dropped_items.saturating_add(1);
                 if reason != REASON_SELF_LOOP {
-                    tracing::debug!(
-                        provider = provider_id,
-                        reason,
-                        event = "connector_batch_item_dropped"
-                    );
+                    let (provider, event) = (provider_id, &"connector_batch_item_dropped");
+                    tracing::debug!(provider, reason, event);
                 }
                 last_drop = Some(reason);
             }
@@ -104,13 +101,12 @@ async fn dispatch_batch<D: IngressPlane>(
     }
     if let Some(accepted) = first_accepted {
         if dropped_items > 0 {
-            let last_reason = last_drop.unwrap_or(REASON_UNREADABLE);
-            tracing::info!(
-                provider = provider_id,
-                dropped_items,
-                last_reason,
-                event = "connector_batch_partial_drop"
+            let (provider, last_reason, event) = (
+                provider_id,
+                last_drop.unwrap_or(REASON_UNREADABLE),
+                &"connector_batch_partial_drop",
             );
+            tracing::info!(provider, dropped_items, last_reason, event);
         }
         return Ok((StatusCode::OK, Json(EventsAnswer::Accepted(accepted))).into_response());
     }

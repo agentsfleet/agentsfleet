@@ -123,3 +123,39 @@ pub(crate) const SELECT_SHARED_GENERATIONS: &str = include_str!("select_shared_g
 ///
 /// `$1` workspace · `$2` name.
 pub(crate) const LOCK_SECRET_ENVELOPE: &str = include_str!("lock_secret_envelope.sql");
+
+/// Locks a row and reads its stored `meta_kind` for a kind-preserving replace.
+///
+/// `$1` workspace · `$2` name.
+pub(crate) const LOCK_SECRET_KIND: &str = include_str!("lock_secret_kind.sql");
+
+/// Atomically deletes a `custom_secret` row holding a given host before inserting
+/// its replacement in the same transaction.
+///
+/// `$1` workspace · `$2` replaced name · `$3` expected kind · `$4` expected canonical host.
+pub(crate) const DELETE_SECRET_IF_HELD: &str = include_str!("delete_secret_if_held.sql");
+
+/// Finds the secret holding a canonical host in one workspace; no ciphertext projected.
+///
+/// `$1` workspace · `$2` canonical host.
+pub(crate) const SELECT_HOST_HOLDER: &str = include_str!("select_host_holder.sql");
+
+/// Finds any secrets holding any of a connector's hosts in one workspace; no ciphertext projected.
+///
+/// `$1` workspace · `$2` canonical hosts array.
+pub(crate) const SELECT_HOST_HOLDERS: &str = include_str!("select_host_holders.sql");
+
+/// Repoints MCP servers in `workspace` referencing a replaced secret to its replacement.
+///
+/// `$1` workspace · `$2` replaced name · `$3` replacement name.
+pub(crate) const REPOINT_MCP_SECRET: &str = include_str!("repoint_mcp_secret.sql");
+
+/// Clears any pre-existing grant for the replacement name on fleets that revoked the replaced name.
+///
+/// `$1` workspace · `$2` replaced name · `$3` replacement name · `$4` grant type · `$5` revoked status.
+pub(crate) const CLEAR_SUPERSEDED_GRANTS: &str = include_str!("clear_superseded_grants.sql");
+
+/// Carries over revoked secret grants from a replaced name to its replacement.
+///
+/// `$1` workspace · `$2` replaced name · `$3` replacement name · `$4` grant type · `$5` revoked status.
+pub(crate) const CARRY_REVOKED_GRANTS: &str = include_str!("carry_revoked_grants.sql");

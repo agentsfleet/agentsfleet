@@ -125,12 +125,13 @@ async fn announce(
         tasks
             .publish_changed(scope, task, snapshot.resource_version)
             .await;
-        tracing::info!(
-            event = "dt_transition",
-            durable_task_id = task.as_str(),
-            run_id = run.run_id.as_str(),
-            reason = "admitted"
+        let (event, durable_task_id, run_id, reason) = (
+            &"dt_transition",
+            task.as_str(),
+            run.run_id.as_str(),
+            &"admitted",
         );
+        tracing::info!(event, durable_task_id, run_id, reason);
     }
     Ok(())
 }

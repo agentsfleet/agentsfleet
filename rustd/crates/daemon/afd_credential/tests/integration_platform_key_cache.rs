@@ -21,18 +21,18 @@ use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use afd_credential::provider::cache::Observed;
 use afd_credential::provider::{Added, KeyRef, PLATFORM_MODEL_REF, Providers};
-use afd_credential::secrets::rotate_refresh_token;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::statements::{self, Ran, Window};
 use afd_db::test_util::{DefaultSeed, ModelSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use jiff::Timestamp;
 use serde_json::value::RawValue;
 
 const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
-/// The platform default's provider, which is also its vault row's name.
+/// The platform default's provider, whose vault row is `model-anthropic`.
 const PROVIDER: &str = "anthropic";
+const MODEL_KEY_NAME: &str = "model-anthropic";
 const MODEL: &str = "claude-cache-fixture";
 const CAP: i32 = 200_000;
 /// The base URL the seeded model's saved settings carry: the one endpoint a
@@ -92,12 +92,13 @@ impl Lane {
 
     /// Writes the provider's key: a create the first time, a replace after.
     async fn key(&self, api_key: &str, replace: bool) {
-        let name = SecretName::parse(PROVIDER).expect("the provider names a secret");
+        let name = SecretName::parse(MODEL_KEY_NAME).expect("the provider names a secret");
         let raw = RawValue::from_string(format!(
             r#"{{"provider":"{PROVIDER}","api_key":"{api_key}","refresh_token":"{REFRESH_OLD}"}}"#
         ))
         .expect("the fixture body is JSON");
-        let body = SecretBody::parse(&raw).expect("the fixture body is a non-empty object");
+        let body = SecretBody::parse(&raw, Kind::ProviderKey)
+            .expect("the fixture body is a valid provider key");
         if replace {
             self.vault
                 .replace(&self.workspace, &name, &body)
@@ -142,7 +143,7 @@ impl Lane {
             "UPDATE vault.secrets SET updated_at = now() WHERE workspace_id = $1 AND key_name = $2",
         )
         .bind(&self.workspace)
-        .bind(PROVIDER)
+        .bind(MODEL_KEY_NAME)
         .execute(&mut *self.api.acquire().await.expect("an API connection"))
         .await
         .expect("the stored credential is touched");
@@ -154,24 +155,29 @@ impl Lane {
             "UPDATE vault.secrets SET meta_base_url = $3 WHERE workspace_id = $1 AND key_name = $2",
         )
         .bind(&self.workspace)
-        .bind(PROVIDER)
+        .bind(MODEL_KEY_NAME)
         .bind(url)
         .execute(&mut *self.api.acquire().await.expect("an API connection"))
         .await
         .expect("the stored credential is pinned");
     }
 
-    /// Re-seals the stored envelope under a rotated refresh token.
+    /// Re-seals the stored envelope in place under its locked kind.
     async fn reseal(&self) {
-        rotate_refresh_token(
-            &self.vault,
-            &self.workspace,
-            PROVIDER,
-            REFRESH_OLD,
-            REFRESH_NEW,
-        )
-        .await
-        .expect("the matching handle rotates");
+        let name = SecretName::parse(MODEL_KEY_NAME).expect("valid key name");
+        let raw = RawValue::from_string(format!(
+            r#"{{"provider":"{PROVIDER}","api_key":"sk-key-a","refresh_token":"{REFRESH_NEW}"}}"#
+        ))
+        .expect("fixture JSON");
+        let replacement = SecretBody::parse(&raw, Kind::ProviderKey).expect("valid provider key");
+        let _ = self
+            .vault
+            .rewrite(&self.workspace, &name, |_| {
+                Ok::<_, std::convert::Infallible>(Some(replacement))
+            })
+            .await
+            .expect("rewrite answers")
+            .expect("infallible");
     }
 
     /// Closes the default's price window `span` from the database's clock.

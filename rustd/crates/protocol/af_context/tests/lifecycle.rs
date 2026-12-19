@@ -5,7 +5,7 @@
     clippy::indexing_slicing,
     reason = "fixture failures must fail these boundary proofs loudly"
 )]
-mod support;
+use crate::support;
 
 use af_context::{Plan, Window, execute, prepare};
 use support::{Estimator, Model, Source, Store, identity};

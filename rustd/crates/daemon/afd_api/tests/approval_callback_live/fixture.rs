@@ -22,17 +22,13 @@ use afd_db::config::DbRole;
 use afd_db::test_util::{
     FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed, WorkspaceSeed, mint_id,
 };
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use super::PLATFORM_SECRET;
 use super::harness;
 
 /// The vault key the approval signing secret is stored under.
-///
-/// `afd_api_ingress`'s `APPROVAL_IDENTITY` is `pub(crate)` and an integration
-/// test is a separate crate, so this reads the public spelling of the same
-/// contract — the one the route itself resolves through.
-const APPROVAL_KEY: &str = afd_http::services::APPROVAL_IDENTITY;
+const APPROVAL_KEY: &str = afd_vault::platform::APPROVAL_SIGNING;
 
 /// The field a stored webhook credential carries its secret in.
 ///
@@ -215,6 +211,7 @@ impl Fixture {
                     name: ASKED_FOR,
                     kind: GrantKind::Secret,
                     scope: None,
+                    hosts: &[],
                     turn,
                     call: None,
                     connection_consent: false,
@@ -269,7 +266,8 @@ impl Fixture {
             .create(
                 &self.admin,
                 &SecretName::parse(APPROVAL_KEY).expect("the vault key is a storable name"),
-                &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                &SecretBody::parse(&raw, Kind::PlatformKey)
+                    .expect("the fixture credential is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await

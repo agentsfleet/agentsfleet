@@ -314,7 +314,7 @@ impl CheckpointKeys {
             SecretObject::parse(document.as_bytes()).map_err(af_core::json::Unreadable::from)?;
         Ok((
             SecretName::parse(CHECKPOINT_KEY_NAME)?,
-            SecretBody::from_object(&object)?,
+            SecretBody::from_object(&object, afd_vault::Kind::EncryptionKey)?,
         ))
     }
 }

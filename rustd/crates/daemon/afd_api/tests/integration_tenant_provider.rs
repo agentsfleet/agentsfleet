@@ -36,7 +36,7 @@ use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -270,15 +270,17 @@ impl Fixture {
     /// `meta_*` columns — which is why a credential the guard will refuse can
     /// be stored at all.
     async fn seal_credentials(&self) {
-        for (name, body) in [
+        for (name, kind, body) in [
             (
                 SMUGGLED_ENDPOINT,
+                Kind::ProviderKey,
                 format!(
                     r#"{{"provider":"{NAMED_PROVIDER}","api_key":"{API_KEY}","base_url":"{ENDPOINT}"}}"#
                 ),
             ),
             (
                 ABSENT_ENDPOINT,
+                Kind::CustomEndpoint,
                 format!(r#"{{"provider":"{COMPATIBLE_PROVIDER}","api_key":"{API_KEY}"}}"#),
             ),
         ] {
@@ -288,7 +290,8 @@ impl Fixture {
                 .create(
                     &self.workspace,
                     &SecretName::parse(name).expect("the vault key is a storable name"),
-                    &SecretBody::parse(&raw).expect("the fixture credential is a storable body"),
+                    &SecretBody::parse(&raw, kind)
+                        .expect("the fixture credential is a storable body"),
                     afd_db::test_util::SEEDED_AT,
                 )
                 .await

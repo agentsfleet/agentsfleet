@@ -289,14 +289,16 @@ fn a_backed_tool_is_offered_without_a_handler_unless_one_is_hosted() {
     );
 }
 
-/// A run notifies through `notify`; the vendor's name is no tool a policy
+/// A run notifies through `notify`; vendor-specific names are not tools a policy
 /// may name.
 #[test]
-fn notify_is_published_and_pushover_is_not() {
+fn notify_is_published_and_vendor_names_are_not() {
     assert_eq!(published("notify"), Some(&NOTIFY));
-    assert_eq!(published("pushover"), None);
-    let refused = Catalog::new(Vec::new()).select(&["pushover"]).unwrap_err();
-    assert_eq!(refused.unhosted_tool(), Some("pushover"));
+    assert_eq!(published("pager_alert"), None);
+    let refused = Catalog::new(Vec::new())
+        .select(&["pager_alert"])
+        .unwrap_err();
+    assert_eq!(refused.unhosted_tool(), Some("pager_alert"));
 }
 
 /// Every backed entry is published, runs beside the loop or in the sandbox,

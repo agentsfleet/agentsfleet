@@ -119,9 +119,9 @@ If the model calls a tool outside the policy, the call fails and the run continu
 
 | Tool | Runs in | Notes |
 |---|---|---|
-| `http_request` | Supervisor, through the run's egress guard | Credentials go only in `Authorization` |
+| `http_request` | Supervisor, through the run's egress guard | Sign-ins attach automatically by destination host (`token`, `basic`, or custom `headers`); cross-origin redirects never gain a sign-in |
 | `web_fetch` | Supervisor or daemon | Hosts named in the run policy are read locally. A public fleet sends other HTTPS pages to Parallel Extract. |
-| `notify` | Supervisor | Needs an approved `pushover` secret whose `host` is `api.pushover.net` |
+| `notify` | Daemon, through a fenced run verb (`POST /v1/runners/me/runs/{run_id}/notifications`) | Offered only when the workspace holds a `pushover` connection and the system workspace holds `app-pushover`; neither key reaches the runner or model; claimed once per turn under `run::effect`; not gated by `http_egress` |
 | `web_search` | Daemon, through a fenced run verb | Every model uses the same function tool. A public fleet searches through Parallel Fast first, with Exa as fallback. |
 | `memory_store`, `memory_recall`, `memory_list`, `memory_forget` | Supervisor | Only an explicit `core` category is pinned into later prompts |
 | `request_access` | Supervisor, through a fenced run verb | A new request pauses the asking turn. An existing pending request or an already approved grant lets the turn continue. |
@@ -380,7 +380,7 @@ Static secrets go only to their own `host`. The daemon reads its search and extr
 
 For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress` and `package_domains`.
 
-By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A change of origin strips every supplied header, including credentials.
+By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A cross-origin redirect strips supplied headers and disables sign-in attachment for the remaining chain. An untrusted host therefore cannot redirect a fleet onto a signed-in host to attach credentials.
 
 ### Model calls
 
@@ -398,7 +398,9 @@ The run carries model keys and references to approved fleet secrets. The supervi
 
 To [fetch a repository](../../rustd/crates/runner/afr_supervisor/src/workspace_clone/mod.rs), the supervisor sends a one-hour token for that repository in an in-memory header. The clone configuration contains only the plain URL. The supervisor sends the [checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs) from a temporary host directory through `import`, keeping the token outside the sandbox.
 
-The supervisor resolves `${secrets.github.token}` through `POST /v1/runners/me/credentials/mint`. The daemon checks the fleet's current grants. The network guard puts the token only in `Authorization` and masks it in responses.
+The supervisor mints a connected app's bearer token on first call to an `allowed_hosts` entry via `POST /v1/runners/me/credentials/mint`. It attaches static `custom_secret` sign-ins by canonical host (`{token}`, `{username, password}`, or `{headers}`). The daemon checks the fleet's current grants.
+
+The network guard refuses caller headers colliding with a sign-in (`credential_header_conflict`). It masks minted tokens, stored secret fields, custom header values, and derived Basic auth strings in responses.
 
 Revoking a grant blocks the next run and the next token request from using that grant. A live run keeps any token it already received.
 

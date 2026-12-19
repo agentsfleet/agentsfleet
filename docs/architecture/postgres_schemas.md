@@ -215,7 +215,7 @@ These tables hold tenant, workspace, fleet and attempt ids with no foreign key.
 
 | Table | Purpose |
 |---|---|
-| `vault.secrets` | One encrypted secret per workspace and key name |
+| `vault.secrets` | One encrypted secret per workspace and key name, with explicit `meta_kind` and optional unique-per-workspace `meta_host` (`custom_secret`) |
 | `memory.entries` | Facts a fleet remembers across turns |
 | `memory.ingest_jobs` | Settled turns awaiting fact extraction, with one job per fleet and turn |
 

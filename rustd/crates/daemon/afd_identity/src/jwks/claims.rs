@@ -184,3 +184,20 @@ impl Claims {
         matches!(&self.aud, Some(serde_json::Value::Array(many)) if many.len() > 1)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Claims;
+
+    #[test]
+    fn null_metadata_workspace_ceiling_reads_as_absent() -> Result<(), Box<dyn std::error::Error>> {
+        let claims: Claims = serde_json::from_value(serde_json::json!({
+            "sub": "user_1",
+            "exp": 9_999_999_999_u64,
+            "metadata": { "workspace_id": null }
+        }))?;
+        assert_eq!(claims.ceiling(), Ok(None));
+        assert_eq!(claims.identifier("missing"), None);
+        Ok(())
+    }
+}

@@ -8,7 +8,7 @@ use std::sync::{
 };
 
 #[derive(Debug, Clone, Default)]
-pub(super) struct Model(pub(super) Arc<AtomicUsize>);
+pub(crate) struct Model(pub(crate) Arc<AtomicUsize>);
 impl Connect for Model {
     fn admit(&self, _: &af_wire::policy::ExecutionPolicy<'_>) -> af_providers::Result<()> {
         Ok(())

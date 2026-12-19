@@ -33,9 +33,8 @@ const FIELD_API_KEY: &str = "api_key";
 
 /// A tenant's own provider credential, as the vault row holds it.
 ///
-/// Unknown fields are ignored: this is a general-purpose vault row and a tenant
-/// may address other fields of it as `${secrets.<name>.<field>}` at the tool
-/// bridge. Refusing them would make one shared credential unusable for both.
+/// Stored under explicit `provider_key` or `custom_endpoint` kind and never
+/// delivered into a fleet run's sign-ins.
 #[derive(Debug, Deserialize)]
 pub(super) struct Credential {
     /// Which provider this credential is for. Always required.

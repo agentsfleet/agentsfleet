@@ -105,12 +105,13 @@ async fn attach_durable_task(
         workspace_id: acquired.workspace_id.clone(),
     };
     let context = read::on(connection, &scope, &task).await?.context;
-    tracing::info!(
-        event = "dt_execution_issued",
-        durable_task_id = task.as_str(),
-        run_id = run.as_str(),
-        generation = context.generation
+    let (event, durable_task_id, run_id, generation) = (
+        &"dt_execution_issued",
+        task.as_str(),
+        run.as_str(),
+        context.generation,
     );
+    tracing::info!(event, durable_task_id, run_id, generation);
     Ok(Some((Some(context), deadline.to_jiff())))
 }
 

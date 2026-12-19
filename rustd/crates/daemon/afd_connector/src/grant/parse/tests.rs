@@ -311,7 +311,8 @@ fn an_initial_access_token_larger_than_the_vault_limit_is_not_stored() {
     )
     .expect("a complete exchange");
     let raw = serde_json::value::to_raw_value(&grant.handle).expect("handle object");
-    afd_vault::SecretBody::parse(&raw).expect("the refresh grant fits the vault");
+    afd_vault::SecretBody::parse(&raw, afd_vault::Kind::Connection)
+        .expect("the refresh grant fits the vault");
     assert!(!grant.handle.contains_key(ACCESS_TOKEN));
     assert_eq!(grant.handle[REFRESH_TOKEN], json!(REFRESH_TOKEN_VALUE));
 }

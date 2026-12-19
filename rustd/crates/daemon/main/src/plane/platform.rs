@@ -1,6 +1,6 @@
 //! The stores that open this deployment's own platform credentials in the
-//! admin workspace: the connect flow, which also seals a tenant's handle, and
-//! the invite mailer, which reads the `smtp-relay` bag.
+//! system workspace: the connect flow, which also seals a tenant's handle, and
+//! the invite mailer, which reads the `mail-smtp` bag.
 
 use std::sync::Arc;
 
@@ -17,8 +17,8 @@ use afd_vault::Vault as SecretVault;
 /// is not the middle of a struct literal.
 ///
 /// The SAME key every other sealing store takes, twice over and deliberately:
-/// the platform half opens this deployment's own `<provider>-app` bags in the
-/// admin workspace, and the grant half seals a tenant's handle in theirs. Two
+/// the platform half opens this deployment's own `app-<provider>` bags in the
+/// system workspace, and the grant half seals a tenant's handle in theirs. Two
 /// `Vault` values over one table, for the reason the ingress beside them is
 /// two — a reader of the deployment's credentials and a writer of a
 /// workspace's are different surfaces, and one value serving both would let a

@@ -7,7 +7,7 @@ use afd_credential::secrets::connector::Registry;
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTasks, Github};
 use afd_fleet::test_util::github::Server;
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::{json, value::RawValue};
 use std::sync::Arc;
 
@@ -64,8 +64,8 @@ async fn platform(
         .vault
         .create(
             &fixture.case.scope.workspace_id,
-            &SecretName::parse("github-app").expect("App bag name"),
-            &SecretBody::parse(&raw).expect("App secret object"),
+            &SecretName::parse("app-github").expect("App bag name"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("App secret object"),
             clock::now(),
         )
         .await
@@ -94,7 +94,7 @@ async fn install(fixture: &Decisions<'_>, installation: u32) {
         .create(
             &case.scope.workspace_id,
             &SecretName::parse("github").expect("name"),
-            &SecretBody::parse(&raw).expect("body"),
+            &SecretBody::parse(&raw, Kind::Connection).expect("body"),
             clock::now(),
         )
         .await

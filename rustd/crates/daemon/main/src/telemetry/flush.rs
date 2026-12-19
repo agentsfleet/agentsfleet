@@ -32,10 +32,15 @@ pub async fn flush_within(exports: Exports, budget: Duration) {
             event = "telemetry_flush_abandoned",
             "a telemetry flush did not run to completion"
         ),
-        Err(_elapsed) => tracing::warn!(
-            budget_ms = budget.as_millis(),
-            event = "telemetry_flush_timed_out",
-            "a telemetry flush outran its budget — some telemetry was not delivered"
-        ),
+        Err(_elapsed) => {
+            let (budget_ms, event, message) = (
+                budget.as_millis(),
+                &"telemetry_flush_timed_out",
+                format_args!(
+                    "a telemetry flush outran its budget — some telemetry was not delivered"
+                ),
+            );
+            tracing::warn!(message, budget_ms, event);
+        }
     }
 }

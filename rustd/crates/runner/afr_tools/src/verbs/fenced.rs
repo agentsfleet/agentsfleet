@@ -70,6 +70,28 @@ impl<'b, 'run> Fenced<'b, 'run> {
     async fn schedules(self, call: ScheduleCall<'_>) -> Result<String, Refusal> {
         self.run.verbs.schedules(call).await.map_err(refusal)
     }
+
+    /// Sends a push notification through the daemon, masking `message` and
+    /// `title` before they leave the runner.
+    pub(crate) async fn send_notification(
+        self,
+        call: &CallRef,
+        message: &str,
+        title: Option<&str>,
+        priority: af_wire::notify::NotifyPriority,
+    ) -> Result<bool, Refusal> {
+        let call_number = self.number(call)?;
+        let message = self.masked(message).await;
+        let title = match title {
+            Some(text) => Some(self.masked(text).await),
+            None => None,
+        };
+        self.run
+            .verbs
+            .notify(call_number, &message, title.as_deref(), priority)
+            .await
+            .map_err(refusal)
+    }
 }
 
 /// What `agentsfleetd` did not do, as the model reads it.

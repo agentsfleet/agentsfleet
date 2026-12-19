@@ -7,8 +7,8 @@
 //!
 //! # Platform credentials are vault ROWS, not environment knobs
 //!
-//! Each connector's platform credential is one row in the admin workspace —
-//! `github-app`, `zoho-app`, and so on — so adding a connector adds a row an
+//! Each connector's platform credential is one row in the system workspace —
+//! `app-github`, `app-zoho`, and so on — so adding a connector adds a row an
 //! operator writes through the product, never a deployment variable, a schema
 //! change, or an edit here. The one knob is WHICH workspace holds them.
 //!
@@ -120,5 +120,7 @@ pub fn with_exchanger(exchanger: Arc<dyn afd_credential::credential::Exchanger>)
 /// place would honour environment proxies and carry no deadline — the two
 /// things this client exists to refuse.
 pub(crate) fn vendor_exchange_client() -> reqwest::Result<reqwest::Client> {
-    afd_identity::direct(EXCHANGE_TIMEOUT).build()
+    afd_identity::direct(EXCHANGE_TIMEOUT)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
 }

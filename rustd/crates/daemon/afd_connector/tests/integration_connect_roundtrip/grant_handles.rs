@@ -55,6 +55,40 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         .await
         .expect("MCP grant_handle reads");
     assert!(mcp_handle.is_some());
+
+    let pushover = Grant {
+        external_person_id: None,
+        handle: json_map(json!({"integration": "pushover", "user_key": "uKey001"})),
+        install: None,
+    };
+    grants
+        .land(&round.workspace, Provider::Pushover, &pushover, NOW)
+        .await
+        .expect("pushover grant lands");
+    assert!(
+        grants
+            .connection(&round.workspace, Provider::Pushover)
+            .await
+            .expect("pushover connection reads")
+            .is_some()
+    );
+    let zoho = Grant {
+        external_person_id: None,
+        handle: json_map(
+            json!({"integration": "zoho", "bot_token": "z-bot", "bot_user_id": "u-z"}),
+        ),
+        install: None,
+    };
+    grants
+        .land(&round.workspace, Provider::Zoho, &zoho, NOW)
+        .await
+        .expect("zoho grant lands");
+    let bot = grants
+        .bot_identity(&round.workspace, Provider::Zoho)
+        .await
+        .expect("bot_identity reads")
+        .expect("zoho bot identity present");
+    assert_eq!(bot.user_id.as_deref(), Some("u-z"));
     round.cleanup().await;
 }
 
@@ -92,6 +126,48 @@ async fn grant_handle_rejects_malformed_and_mismatched_brokered_shapes() {
     assert!(
         grants
             .bot_identity(&round.workspace, Provider::Zoho)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    // A non-connection vault row under a connector key name is ignored by both
+    // `landed_handle_with_install` and `bot_identity`.
+    let slack_body = afd_vault::SecretBody::parse(
+        &serde_json::value::RawValue::from_string(r#"{"token":"tok"}"#.to_owned()).expect("raw"),
+        afd_vault::Kind::CustomSecret,
+    )
+    .expect("body");
+    round
+        .vault
+        .create(
+            &round.workspace,
+            &SecretName::parse("slack").expect("name"),
+            &slack_body,
+            NOW,
+        )
+        .await
+        .expect("seed non-connection slack row");
+    let mut conn = round.database.acquire().await.expect("conn");
+    afd_db::test_util::InstallSeed::new(
+        "slack",
+        &format!("T-NONCONN-{}", round.workspace),
+        &round.workspace,
+    )
+    .metadata_json(r#"{"bot_user_id":"U1"}"#)
+    .insert(&mut *conn)
+    .await
+    .expect("install seeds");
+    drop(conn);
+    assert!(
+        grants
+            .bot_identity(&round.workspace, Provider::Slack)
+            .await
+            .expect("ok")
+            .is_none()
+    );
+    assert!(
+        grants
+            .grant_handle(&round.workspace, Provider::Slack)
             .await
             .expect("ok")
             .is_none()

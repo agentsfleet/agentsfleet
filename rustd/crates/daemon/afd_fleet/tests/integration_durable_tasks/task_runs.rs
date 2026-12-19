@@ -215,6 +215,7 @@ async fn a_plain_message_makes_no_decision_call() {
 // over live Postgres, a secret grant approved between the start and the run.
 #[tokio::test]
 async fn a_task_continues_after_a_grant_is_approved() {
+    let _capture = af_core::test_util::trace::Capture::install();
     exercise(async |case| {
         let task = started(case).await;
         case.held

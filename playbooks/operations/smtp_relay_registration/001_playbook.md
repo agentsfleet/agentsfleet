@@ -9,7 +9,7 @@ executable: false
 
 ## What this does
 
-Stores the Simple Mail Transfer Protocol (SMTP) relay as the `smtp-relay` bag, so `agentsfleetd` sends one email per invite.
+Stores the Simple Mail Transfer Protocol (SMTP) relay as the `mail-smtp` bag (`kind: platform_key`), so `agentsfleetd` sends one email per invite.
 Resend is the relay today; any relay with username and password login works by changing the bag.
 Without the bag, each invite records `email_status: "unconfigured"` and the owner copies the link by hand.
 
@@ -33,7 +33,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
    - `username`: `resend`
    - `password`: the API key
    - `from_address`: an address on the verified domain, such as `hello@agentsfleet.net`
-6. The agent syncs `smtp-relay` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag).
+6. The agent syncs `mail-smtp` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag).
    The daemon reads the bag on each send, so a new password applies to the next invite without a restart.
 
 ## Verify it works

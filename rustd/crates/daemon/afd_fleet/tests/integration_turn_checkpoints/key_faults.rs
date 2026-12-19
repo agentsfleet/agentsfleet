@@ -22,7 +22,7 @@ use af_wire::{
 };
 use afd_db::config::DbRole;
 use afd_fleet::run::turn_checkpoint::TurnCheckpoints;
-use afd_vault::{CHECKPOINT_KEY_NAME, SecretBody, SecretName, Vault};
+use afd_vault::{CHECKPOINT_KEY_NAME, Kind, SecretBody, SecretName, Vault};
 use serde_json::value::RawValue;
 
 /// The file every key-fault generation holds.
@@ -40,7 +40,7 @@ async fn write_key(case: &Case, body: &str) -> Checked {
         .replace(
             &case.acquired.workspace_id,
             &SecretName::parse(CHECKPOINT_KEY_NAME)?,
-            &SecretBody::parse(&raw)?,
+            &SecretBody::parse(&raw, Kind::EncryptionKey)?,
         )
         .await?;
     Ok(())
@@ -148,7 +148,7 @@ async fn a_first_save_that_loses_the_creation_race_to_a_damaged_row_is_refused()
             &mut sibling,
             &workspace,
             &SecretName::parse(CHECKPOINT_KEY_NAME)?,
-            &SecretBody::parse(&damaged)?,
+            &SecretBody::parse(&damaged, Kind::EncryptionKey)?,
             af_core::clock::now(),
         )
         .await?;
@@ -279,7 +279,7 @@ async fn a_root_is_read_only_under_the_key_that_sealed_it() -> Checked {
                 .replace(
                     &workspace,
                     &SecretName::parse(CHECKPOINT_KEY_NAME)?,
-                    &SecretBody::parse(&raw)?,
+                    &SecretBody::parse(&raw, Kind::EncryptionKey)?,
                 )
                 .await?;
             }

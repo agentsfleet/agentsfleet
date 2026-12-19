@@ -132,7 +132,7 @@ loops.threads.head_checkpoint_id ──┐        ┌── fleet.tasks.checkpoi
                        runner.checkpoints (thread_id NOT NULL -> loops.threads.id)
                          │ pages · pins · object_refs
                          ▼
-                       runner.checkpoint_objects        vault.secrets (checkpoint_key, one per workspace)
+                       runner.checkpoint_objects        vault.secrets (encryption-checkpoint, one per workspace)
                          │ delete trigger
                          ▼
                        runner.checkpoint_purges
@@ -267,7 +267,7 @@ Before starting a task on a pull request, the daemon tests whether the bucket re
 If the bucket accepts the write, the daemon blocks the task.
 
 The first save creates a [checkpoint key](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/keys.rs) from 32 bytes supplied by `af_crypto::entropy`.
-The daemon stores it in the workspace's `vault.secrets` row named `checkpoint_key`.
+The daemon stores it in the workspace's `vault.secrets` row named `encryption-checkpoint` (`kind: encryption_key`).
 If two first saves race, one creates the row and the other reads it.
 
 The tenant can see the row in the secret list.
@@ -302,7 +302,7 @@ Conversation file uploads (`fleet.uploads`) share the same `[checkpoint.storage]
 The daemon writes each file over Transport Layer Security (TLS) with `If-None-Match: *` using Cloudflare R2 Server-Side Encryption (SSE-S3) at rest.
 The runner verifies each file's plaintext SHA-256 digest and exact byte length after download.
 
-Uploads use no per-workspace vault key, so rotating `checkpoint_key` leaves every uploaded file readable.
+Uploads use no per-workspace vault key, so rotating `encryption-checkpoint` leaves every uploaded file readable.
 Guest workspace walks and checkpoint scans exclude `.agentsfleet/uploads/`, so uploaded files never enter quiesce tar streams or checkpoint storage budgets.
 
 ### Rotating a workspace's key

@@ -113,3 +113,24 @@ fn memory_bytes() -> u64 {
 fn bytes(count: impl Into<u64>, size: impl Into<u64>) -> u64 {
     count.into().saturating_mul(size.into())
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::sync::atomic::Ordering;
+
+    use super::HostReader;
+
+    #[tokio::test]
+    async fn overlapping_read_returns_empty_and_logs_once() {
+        let capture = af_core::test_util::trace::Capture::install();
+        let mut reader = HostReader::default();
+        reader.reading.store(true, Ordering::Release);
+        let facts = reader.facts(Path::new("/")).await;
+        assert!(facts.cpu_count.is_none());
+        assert_eq!(
+            capture.only("runner_host_fact_unread").field("fact"),
+            Some("host_facts")
+        );
+    }
+}

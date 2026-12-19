@@ -12,6 +12,7 @@
 //! other.
 
 use af_core::id::Uuid7;
+use af_secrets::FIELD_HOST;
 use af_wire::access_verb::AccessRequest;
 use afd_approval::{GrantKind, Requested, Wanted};
 use jiff::Timestamp;
@@ -29,10 +30,10 @@ mod asked;
 /// `$1` workspace, `$2` provider.
 pub(crate) const PROVIDER_CONNECTED: &str = include_str!("provider_connected.sql");
 
-/// The field of a static secret naming the one host it is sent to.
-const FIELD_HOST: &str = "host";
+/// Why a secret without a host cannot be asked for as an HTTP sign-in.
+pub(crate) const DETAIL_HOST_MISSING: &str = "this secret has no host and cannot sign in to HTTP requests; save it again with its host using `agentsfleet secrets update NAME --host <host> --data ...`";
 
-/// Why a secret could not be asked for.
+/// Why a secret's host field was rejected.
 const DETAIL_HOST_UNREAD: &str = "the secret's host field names no host a request could reach";
 
 /// What an access request did, and the channel the grant reaches a run
@@ -53,9 +54,10 @@ pub struct AccessAsked {
 struct Asked {
     kind: GrantKind,
     scope: Option<String>,
-    /// Whether the workspace's own connection may answer the card: an
-    /// integration the workspace connected.
+    /// Whether the workspace's own connection may answer the card.
     connected: bool,
+    /// Canonical destination hosts this secret or connected app signs in to.
+    hosts: Vec<String>,
 }
 
 impl RunService {
@@ -82,6 +84,7 @@ impl RunService {
         let (name, asked, fleet_origin) = self.resolve_access_target(&standing, request).await?;
         let connection_consent =
             asked.connected && self.runs.approvals().is_some() && !fleet_origin;
+        let host_refs: Vec<&str> = asked.hosts.iter().map(String::as_str).collect();
         let requested = self
             .grants
             .request(
@@ -94,6 +97,7 @@ impl RunService {
                     turn: &standing.turn_id,
                     call: request.call_number.map(|number| (&standing.run_id, number)),
                     connection_consent,
+                    hosts: &host_refs,
                 },
                 now,
             )
@@ -221,19 +225,16 @@ impl RunService {
     }
 }
 
-/// Refuses a static secret whose `host` names no host a request could reach.
-/// A secret with no `host` is sent nowhere on a restricted fleet, which is not
-/// a reason to refuse asking for it.
-fn readable_host(stored: &Value) -> Result<()> {
-    stored.get(FIELD_HOST).map_or_else(
-        || Ok(()),
-        |host| {
-            host.as_str()
-                .and_then(af_egress::canonical_host)
-                .map(drop)
-                .ok_or_else(|| rejected(DETAIL_HOST_UNREAD))
-        },
-    )
+/// Requires a static `custom_secret` to carry a reachable canonical `host`
+/// before a fleet may ask for access to it. Host-less secrets can only serve
+/// MCP servers and cannot sign in to HTTP requests.
+fn readable_host(stored: &Value) -> Result<String> {
+    let Some(raw) = stored.get(FIELD_HOST) else {
+        return Err(rejected(DETAIL_HOST_MISSING));
+    };
+    raw.as_str()
+        .and_then(af_egress::canonical_host)
+        .ok_or_else(|| rejected(DETAIL_HOST_UNREAD))
 }
 
 /// Whether `workspace` connected `provider`, on the caller's connection.

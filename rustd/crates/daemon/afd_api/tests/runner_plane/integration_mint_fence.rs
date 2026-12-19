@@ -123,9 +123,9 @@ async fn seed_mint_fence_scope(
         .expect("seal handle");
     sqlx::query(
         "INSERT INTO vault.secrets \
-         (id, workspace_id, key_name, dek_ciphertext, dek_nonce, dek_tag, \
+         (id, workspace_id, key_name, meta_kind, dek_ciphertext, dek_nonce, dek_tag, \
           secret_nonce, secret_ciphertext, secret_tag, kek_version, created_at, updated_at) \
-         VALUES ($1, $2, 'github', $3, $4, $5, $6, $7, $8, $9, now(), now())",
+         VALUES ($1, $2, 'github', 'connection', $3, $4, $5, $6, $7, $8, $9, now(), now())",
     )
     .bind(mint_id())
     .bind(&workspace)

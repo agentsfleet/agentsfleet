@@ -58,7 +58,7 @@ impl Entry {
 pub const HTTP_REQUEST: Entry = Entry::new("http_request", Runtime::Supervisor);
 /// A credential-free `GET` of a page's text.
 pub const WEB_FETCH: Entry = Entry::new("web_fetch", Runtime::Supervisor);
-/// A push notification to the person the fleet works for, through Pushover.
+/// A push notification to the person the fleet works for, through the daemon.
 pub const NOTIFY: Entry = Entry::new("notify", Runtime::Supervisor);
 /// A web search through the daemon under the fleet’s network policy.
 pub const WEB_SEARCH: Entry = Entry::new("web_search", Runtime::Supervisor);

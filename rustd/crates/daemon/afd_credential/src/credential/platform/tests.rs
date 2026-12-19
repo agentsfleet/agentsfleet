@@ -110,11 +110,11 @@ fn an_unusable_row_logs_its_bag_its_fault_and_the_field_at_fault() {
     let capture = af_core::test_util::trace::Capture::install();
 
     assert!(
-        usable_row::<GithubRow>(Err(BagFault::Missing("private_key_pem")), "github-app").is_none()
+        usable_row::<GithubRow>(Err(BagFault::Missing("private_key_pem")), "app-github").is_none()
     );
 
     let logged = capture.only("platform_credential_incomplete");
-    assert_eq!(logged.field("bag"), Some("github-app"));
+    assert_eq!(logged.field("bag"), Some("app-github"));
     assert_eq!(logged.field("fault"), Some("missing"));
     assert_eq!(logged.field("field"), Some("private_key_pem"));
     assert!(
@@ -128,7 +128,7 @@ fn an_unusable_row_logs_its_bag_its_fault_and_the_field_at_fault() {
 fn a_row_that_is_not_a_document_logs_no_field() {
     let capture = af_core::test_util::trace::Capture::install();
 
-    assert!(usable_row::<OauthRow>(Err(BagFault::Malformed), "zoho-app").is_none());
+    assert!(usable_row::<OauthRow>(Err(BagFault::Malformed), "app-zoho").is_none());
 
     let logged = capture.only("platform_credential_incomplete");
     assert_eq!(logged.field("fault"), Some("malformed"));
@@ -151,7 +151,7 @@ async fn an_unreadable_platform_credential_reason_carries_no_code_prefix() {
         .expect("a fixture identifier");
 
     assert!(
-        super::read::<GithubRow>(&vault, &workspace, "github_app")
+        super::read::<GithubRow>(&vault, &workspace, "app-github")
             .await
             .is_none()
     );
@@ -163,5 +163,5 @@ async fn an_unreadable_platform_credential_reason_carries_no_code_prefix() {
             .field("error_code")
             .is_some_and(|code| code.starts_with("UZ-"))
     );
-    assert_eq!(logged.field("key"), Some("github_app"));
+    assert_eq!(logged.field("key"), Some("app-github"));
 }

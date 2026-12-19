@@ -33,7 +33,10 @@ async fn a_fallback_that_lost_its_key_or_started_cooling_is_skipped() {
                     .plane
                     .vault
                     .directory()
-                    .delete(&s.admin, &SecretName::parse("exa").expect("vendor name"))
+                    .delete(
+                        &s.admin,
+                        &SecretName::parse("search-exa").expect("vendor bag name"),
+                    )
                     .await
                     .expect("remove the platform key before fallback");
                 assert_eq!(removed, Deleted::Removed);

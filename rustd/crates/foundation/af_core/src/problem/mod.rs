@@ -119,6 +119,7 @@ mod invite;
 mod lifecycle;
 mod mcp;
 mod request;
+mod startup;
 mod web;
 
 /// The families, in `REGISTRY` order — which is the order [`ENTRIES`] takes.
@@ -127,9 +128,10 @@ mod web;
 /// describing it live in comparable files. The order is load-bearing: it is
 /// what lets [`ENTRIES`] be flattened from the parts rather than written out
 /// a second time that could disagree with them.
-const FAMILIES: [&[Problem]; 9] = [
+const FAMILIES: [&[Problem]; 10] = [
     durable_task::DURABLE_TASK,
     request::REQUEST,
+    startup::STARTUP,
     auth::AUTH,
     fleet::FLEET,
     integration::INTEGRATION,
@@ -148,7 +150,8 @@ const TOTAL: usize = FAMILIES[0].len()
     + FAMILIES[5].len()
     + FAMILIES[6].len()
     + FAMILIES[7].len()
-    + FAMILIES[8].len();
+    + FAMILIES[8].len()
+    + FAMILIES[9].len();
 
 /// One entry per code this workspace declares, in `REGISTRY` order.
 ///

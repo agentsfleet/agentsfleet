@@ -24,13 +24,18 @@ use std::sync::Arc;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use afd_connector::{Finishing, Landed, Provider, Rejected, callback, github};
+use af_crypto::secret::SecretString;
+use afd_connector::{
+    Archetype, Finishing, Landed, Provider, Rejected, callback, github, subscription,
+};
 use afd_tenant::workspace::crossing;
+use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
 use axum::response::Response;
 use http::Method;
+use serde::Deserialize;
 
-use super::landing::connected;
+use super::landing::{connected, disconnected};
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{Acting, PersonIdentity};
 use crate::handler::{BrokenEscape, Refusal, decoded_parameter};
@@ -44,11 +49,8 @@ const EVENT_OWNERSHIP: &str = "connector_callback_ownership_failed";
 
 /// Query parameters a provider hands back, named once each (RULE UFS).
 const PARAM_CODE: &str = "code";
-/// See [`PARAM_CODE`].
 const PARAM_STATE: &str = "state";
-/// See [`PARAM_CODE`].
 const PARAM_LOCATION: &str = "location";
-/// See [`PARAM_CODE`].
 const PARAM_INSTALLATION_ID: &str = "installation_id";
 
 /// The refusal a callback carrying no state earns.
@@ -59,6 +61,12 @@ const DETAIL_MISSING_STATE: &str = "Missing state";
 
 /// The refusal a completion carrying no authorization code earns.
 const DETAIL_MISSING_CODE: &str = "Missing code";
+
+/// The refusal a subscription completion carrying no user key earns.
+const DETAIL_MISSING_USER_KEY: &str = "Missing pushover_user_key";
+
+/// The refusal a malformed JSON callback body earns.
+const DETAIL_BAD_BODY: &str = "Invalid callback payload";
 
 /// The refusal a query this daemon cannot decode earns.
 const DETAIL_BAD_QUERY: &str = "Bad query string";
@@ -113,11 +121,17 @@ const REASON_SLOT_SPENT: &str = "state_slot_spent";
         afd_http::openapi::query::ConnectorState,
         afd_http::openapi::query::ConnectorCallback,
     ),
+    request_body(
+        content = Option<afd_api_wire::connector::ConnectorCallbackBody>,
+        content_type = "application/json",
+        description = "Optional JSON body used by subscription connectors to carry the user key out of URL query strings.",
+    ),
     responses(
         (status = 200, description = "The grant landed and no dashboard page could be named to send the person to", body = afd_api_wire::connector::Connected<'_>),
         (status = 302, description = afd_http::openapi::FOUND),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
+        (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         (status = 502, description = afd_http::openapi::BAD_GATEWAY),
         afd_http::openapi::GuardedFailures,
     ),
@@ -129,9 +143,10 @@ pub(crate) async fn complete<D: TenantPlane>(
     method: Method,
     Path(provider_segment): Path<String>,
     RawQuery(query): RawQuery,
+    body: Bytes,
 ) -> Result<Response, Refusal> {
     let provider = provider_of(&provider_segment)?;
-    let params = parse_callback_params(query.as_deref().unwrap_or_default())?;
+    let params = parse_callback_params(provider, query.as_deref().unwrap_or_default(), &body)?;
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
@@ -145,6 +160,25 @@ pub(crate) async fn complete<D: TenantPlane>(
         &params.state,
     )
     .await?;
+    finish_callback(
+        services.as_ref(),
+        admin,
+        &workspace,
+        provider,
+        &spent,
+        &params,
+    )
+    .await
+}
+
+async fn finish_callback<D: TenantPlane>(
+    services: &D,
+    admin: &Uuid7,
+    workspace: &Uuid7,
+    provider: Provider,
+    spent: &afd_connector::Spent,
+    params: &CallbackParams,
+) -> Result<Response, Refusal> {
     let redirect_uri = callback::relay_uri(services.dashboard(), provider);
     let landed = services
         .connectors()
@@ -152,10 +186,12 @@ pub(crate) async fn complete<D: TenantPlane>(
             Finishing {
                 admin,
                 provider,
-                spent: &spent,
+                spent,
                 code: &params.code,
                 location: params.location.as_deref(),
                 installation_id: params.installation_id.as_deref(),
+                user_key: params.user_key.as_ref(),
+                unsubscribed: params.unsubscribed,
                 redirect_uri: &redirect_uri,
                 api_base_url: services.deployment(),
             },
@@ -163,11 +199,20 @@ pub(crate) async fn complete<D: TenantPlane>(
         )
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
-
     match landed {
-        Landed::Connected => Ok(connected(services.as_ref(), &workspace)),
+        Landed::Connected => Ok(connected(services, workspace)),
+        Landed::Disconnected => Ok(disconnected(services, workspace)),
         Landed::NotConfigured => Err(unconfigured()),
     }
+}
+
+#[derive(Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallbackBody {
+    #[serde(default)]
+    pushover_user_key: Option<SecretString>,
+    #[serde(default)]
+    pushover_unsubscribed: Option<bool>,
 }
 
 struct CallbackParams {
@@ -175,17 +220,23 @@ struct CallbackParams {
     code: String,
     location: Option<String>,
     installation_id: Option<String>,
+    user_key: Option<SecretString>,
+    unsubscribed: bool,
 }
 
-fn parse_callback_params(query: &str) -> Result<CallbackParams, Refusal> {
+fn parse_callback_params(
+    provider: Provider,
+    query: &str,
+    body: &[u8],
+) -> Result<CallbackParams, Refusal> {
     let state = optional(query, PARAM_STATE)?
         .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_STATE))?;
+    if matches!(provider.archetype(), Archetype::Subscription(_)) {
+        return parse_subscription_params(state, query, body);
+    }
     let code = optional(query, PARAM_CODE)?
         .ok_or_else(|| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_MISSING_CODE))?;
     let location = optional(query, PARAM_LOCATION)?;
-    // Shape-checked here and PROBED in the finish: a claimed id is what
-    // GitHub's install return carries, and it is taken only once the person's
-    // token has been shown to open it.
     let installation_id = optional(query, PARAM_INSTALLATION_ID)?;
     if installation_id
         .as_deref()
@@ -201,6 +252,41 @@ fn parse_callback_params(query: &str) -> Result<CallbackParams, Refusal> {
         code,
         location,
         installation_id,
+        user_key: None,
+        unsubscribed: false,
+    })
+}
+
+fn parse_subscription_params(
+    state: String,
+    query: &str,
+    body: &[u8],
+) -> Result<CallbackParams, Refusal> {
+    let parsed_body: CallbackBody = if body.is_empty() {
+        CallbackBody::default()
+    } else {
+        serde_json::from_slice(body)
+            .map_err(|_bad| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_BAD_BODY))?
+    };
+    let unsubscribed = parsed_body.pushover_unsubscribed.unwrap_or(false)
+        || matches!(
+            optional(query, subscription::PARAM_UNSUBSCRIBED)?.as_deref(),
+            Some("1" | "true")
+        );
+    let user_key = subscription::usable_user_key(parsed_body.pushover_user_key.as_ref());
+    if !unsubscribed && user_key.is_none() {
+        return Err(Refusal::coded(
+            error_code::INVALID_REQUEST,
+            DETAIL_MISSING_USER_KEY,
+        ));
+    }
+    Ok(CallbackParams {
+        state,
+        code: String::new(),
+        location: None,
+        installation_id: None,
+        user_key,
+        unsubscribed,
     })
 }
 
@@ -245,14 +331,7 @@ async fn verify_and_spend_callback<D: TenantPlane>(
     Ok((workspace, spent))
 }
 
-/// One optional query parameter, decoded.
-///
-/// Every value here is the provider's, not this daemon's: an authorization code
-/// is opaque and may carry any byte a vendor chose, so it decodes rather than
-/// being read raw — see [`crate::handler::decoded_parameter`].
-///
-/// # Errors
-/// `UZ-REQ-001` for a broken percent-escape.
+/// One optional query parameter, percent-decoded (`UZ-REQ-001` on broken escapes).
 fn optional(query: &str, name: &str) -> Result<Option<String>, Refusal> {
     decoded_parameter(query, name)
         .map(|value| value.map(std::borrow::Cow::into_owned))
@@ -261,14 +340,9 @@ fn optional(query: &str, name: &str) -> Result<Option<String>, Refusal> {
 
 /// The refusal a state that did not survive its checks earns.
 ///
-/// The REASON goes to the operator and the code to the caller. That split is
-/// the point: the word names which check failed, which is what an operator
-/// debugging a connect needs, and telling the caller would hand an attacker a
-/// probe for how far a forged state got.
+/// The reason goes to the operator and the code to the caller so an attacker
+/// cannot probe how far a forged state got.
 fn state_refused(provider: Provider, reason: &'static str) -> Refusal {
-    // Hoisted for the reason every other call-bearing log field in this crate
-    // is: the `log` bridge duplicates the expression and llvm-cov scores the
-    // dead copy.
     let provider_field = provider.id();
     tracing::debug!(provider = provider_field, reason, event = EVENT_REFUSED);
     Refusal::coded(error_code::CONNECTOR_STATE_INVALID, DETAIL_STATE_INVALID)

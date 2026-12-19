@@ -68,7 +68,7 @@ Without a GitHub connection, `trigger_add` refuses the request.
 
 A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed event to `POST /v1/ingress/github`.
 
-1. The daemon checks the body against `github-app.webhook_secret` before reading any field.
+1. The daemon checks the body against `app-github.webhook_secret` before reading any field.
 2. It maps `installation.id` to the workspace through `connector.installs`.
 3. It builds a [`PullRequestDigest`](../../rustd/crates/daemon/afd_api_wire/src/ingress/mod.rs). This summary includes the repository, PR number, action and commit.
 4. It finds the active fleets whose `app_event` row names the repository and admits the event. `live-connectors` matches.

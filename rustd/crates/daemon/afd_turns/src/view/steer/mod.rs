@@ -238,13 +238,13 @@ impl Steer {
         match self.turns.run_facts(fleet, turn, person).await {
             Ok(facts) => facts,
             Err(unread) => {
-                let error_code = unread.code().as_str();
-                tracing::warn!(
-                    fleet_id = %fleet,
-                    turn_id = %turn,
-                    error_code,
-                    event = "steer_run_facts_unread",
+                let (fleet_id, turn_id, error_code, event) = (
+                    fleet.as_str(),
+                    turn.as_str(),
+                    unread.code().as_str(),
+                    &"steer_run_facts_unread",
                 );
+                tracing::warn!(fleet_id, turn_id, error_code, event);
                 RunFacts {
                     live_run: None,
                     earlier_waiting: true,

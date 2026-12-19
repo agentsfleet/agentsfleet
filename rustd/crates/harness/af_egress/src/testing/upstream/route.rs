@@ -165,3 +165,30 @@ pub struct Seen {
     /// Its body, read lossily as UTF-8.
     pub body: String,
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use reqwest::Method;
+
+    use super::{Reply, Route};
+
+    #[test]
+    fn route_debug_names_both_reply_sources() {
+        let sequence = Route::new(
+            "api.example",
+            Method::GET,
+            "/a",
+            vec![Reply::text(200, "ok")],
+        );
+        let stateful = Route::stateful(
+            "api.example",
+            Method::POST,
+            "/b",
+            Arc::new(|_| Reply::text(200, "ok")),
+        );
+        assert!(format!("{sequence:?}").contains("Sequence"));
+        assert!(format!("{stateful:?}").contains("Stateful"));
+    }
+}

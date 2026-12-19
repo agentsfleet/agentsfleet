@@ -5,7 +5,7 @@ use crate::e2e::Scenario;
 use af_core::id::Uuid7;
 use af_crypto::{entropy::Entropy, secret::Kek};
 use afd_db::test_util::{ModelSeed, mint_id};
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::json;
 use std::sync::Arc;
 
@@ -37,7 +37,7 @@ pub(super) async fn model(
         .create(
             workspace,
             &SecretName::parse("recovery-check")?,
-            &SecretBody::parse(&key)?,
+            &SecretBody::parse(&key, Kind::CustomEndpoint)?,
             af_core::clock::now(),
         )
         .await?;

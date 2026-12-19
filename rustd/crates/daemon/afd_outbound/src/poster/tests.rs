@@ -65,7 +65,7 @@ async fn test_every_shipped_provider_reaches_its_own_poster() {
 
     for provider in Provider::ALL {
         let verdict = dispatch(&posters, &job(provider.id()), Attempt::First).await;
-        if provider.mcp_resource().is_some() {
+        if provider.mcp_resource().is_some() || *provider == Provider::Pushover {
             assert_eq!(verdict, Verdict::Permanent, "{}", provider.id());
         } else {
             assert_eq!(verdict, Verdict::Delivered, "{}", provider.id());

@@ -79,7 +79,7 @@ const PROBE_REFUSED: &str = r#"{"message":"Not Found"}"#;
 /// to processing it and refusing the caller.
 const VENDOR_DECLINED: &str = r#"{"message":"Request forbidden by administrative rules."}"#;
 
-/// The vendor's `github-app` bag this deployment connects with.
+/// The vendor's `app-github` bag this deployment connects with.
 const APP_BAG: &str =
     r#"{"client_id":"fixture-github-client","client_secret":"fixture-github-secret"}"#;
 

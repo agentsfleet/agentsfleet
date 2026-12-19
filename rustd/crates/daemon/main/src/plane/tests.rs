@@ -102,6 +102,17 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
     assert!(same(RunnerPlane::runners(&plane), &plane.runners));
     assert!(same(OperatorPlane::runners(&plane), &plane.runners));
     assert!(same(RunnerPlane::runs(&plane), &plane.runs));
+    assert!(Arc::ptr_eq(&plane.biller(), &plane.runs.biller));
+    let _capture = af_core::test_util::trace::Capture::install();
+    let stop = tokio_util::sync::CancellationToken::new();
+    let closed = tokio_util::sync::CancellationToken::new();
+    let drain = crate::serve::Drain::new().with_runner_streams(
+        plane.runner_streams().clone(),
+        stop.clone(),
+        closed,
+    );
+    let settled = drain.settle(std::time::Duration::from_millis(5)).await;
+    assert!(!settled.completed && stop.is_cancelled());
     assert_eq!(
         TenantPlane::cli_oauth_config(&plane),
         plane.login.cli_oauth.as_ref()
@@ -184,6 +195,7 @@ async fn production_plane_maps_every_activity_and_admin_service_to_its_owned_sto
         OperatorPlane::checkpoint_keys(&plane),
         plane.runs.turn_checkpoints.keys()
     ));
+    assert_eq!(OperatorPlane::platform_admin_workspace(&plane), None);
     assert_eq!(TenantPlane::deployment(&plane), DEPLOYMENT);
     assert!(Shared::now(&plane) > jiff::Timestamp::UNIX_EPOCH);
 }

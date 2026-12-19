@@ -114,6 +114,19 @@ test-group = 'cluster'
 [profile.kvm]
 default-filter = 'test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)'
 
+# Purpose-split halves of `profile.kvm` so Continuous Integration (CI) runs them
+# concurrently on separate KVM hosts with mathematical exhaustiveness (`A` and `U \ A`):
+#   kvm-stream     carrier outage recovery (H2/H3), schedules, durable-task failover, context compaction
+#   kvm-workflows  definitions, redirects, host approval, repairs, reviews, subagents, telemetry
+[profile.kvm-stream]
+default-filter = 'test(/integration_(runner_stream::recovery|runner_schedule_tool|rust_runner_durable_tasks|rust_runner_fleet_context)/)'
+
+[profile.kvm-workflows]
+default-filter = '''
+test(/integration_(rust_runner|runner_schedule_tool|runner_stream::recovery)/)
+& not test(/integration_(runner_stream::recovery|runner_schedule_tool|rust_runner_durable_tasks|rust_runner_fleet_context)/)
+'''
+
 [profile.drills]
 default-filter = 'test(/recovery_process::/)'
 

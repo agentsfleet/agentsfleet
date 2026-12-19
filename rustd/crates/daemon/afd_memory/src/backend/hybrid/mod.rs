@@ -32,8 +32,6 @@ pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_LLM_MODEL: &str = "gpt-5.4-nano";
 /// Default 1536-dimension embedding model matching `memory.entries.embedding`.
 pub const DEFAULT_EMBED_MODEL: &str = "text-embedding-3-small";
-/// Platform administrator workspace vault bag name holding `api_key`.
-pub const VAULT_BAG_NAME: &str = "memory-openai";
 
 const EXISTING_FACT_WINDOW: usize = 30;
 const RELATED_FACT_WINDOW: usize = 15;

@@ -229,3 +229,37 @@ async fn http3_refuses_a_proxied_origin_before_dialing_it() -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn direct_dial_override_and_preloaded_connect_bytes_are_handled()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let direct_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let direct_addr = direct_listener.local_addr()?;
+    let mut direct = Endpoint::parse("https://daemon.internal:4443")?;
+    direct.dial = Some(direct_addr);
+    let _sock = super::socket(&direct).await?;
+    drop(direct_listener);
+
+    let proxy_listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let proxy_url = format!("http://{}", proxy_listener.local_addr()?);
+    let env = MapEnv::from_pairs([("HTTPS_PROXY", proxy_url.as_str())]);
+    let proxied = Endpoint::parse("https://daemon.internal:4443")?.with_environment_route(&env)?;
+    let srv = tokio::spawn(async move {
+        let (mut stream, _) = proxy_listener.accept().await?;
+        let mut buf = [0u8; 256];
+        let _ = stream.read(&mut buf).await?;
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\n\r\nUNEXPECTED")
+            .await?;
+        Ok::<_, std::io::Error>(())
+    });
+    let err = super::socket(&proxied)
+        .await
+        .err()
+        .ok_or("expected protocol error")?;
+    assert_eq!(err.reason(), Reason::Protocol);
+    srv.await??;
+    Ok(())
+}

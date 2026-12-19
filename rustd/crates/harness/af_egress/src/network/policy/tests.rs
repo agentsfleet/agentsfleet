@@ -14,7 +14,8 @@ use reqwest::header::HeaderMap;
 
 use crate::fixture::policy;
 use crate::network::Network;
-use crate::policy::{Draft, EgressPolicy, Placement};
+use crate::policy::{Draft, EgressPolicy};
+use crate::sign_in::SignInChoice;
 use crate::testing::FakeResolver;
 use crate::transport::{Outbound, Transport as _};
 
@@ -28,7 +29,7 @@ async fn should_refuse_mixed_dns_after_the_public_http_policy_check() {
             url: "https://mixed.example.invalid:9/log".into(),
             headers: Vec::new(),
             body: None,
-            placement: Placement::Nowhere,
+            sign_in: SignInChoice::Never,
         })
         .expect("public scope allows the unlisted hostname before resolution");
     let resolver = FakeResolver::answering(&[(

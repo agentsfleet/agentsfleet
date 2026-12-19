@@ -193,20 +193,15 @@ impl Exchange {
             .inspect_err(|_source| {
                 // The provider and nothing else: the form held the client
                 // secret, and `reqwest`'s own error renders the URL it dialled.
-                tracing::warn!(
-                    provider = provider.id(),
-                    event = "connector_exchange_unreachable",
-                );
+                let (provider, event) = (provider.id(), &"connector_exchange_unreachable");
+                tracing::warn!(provider, event);
             })?;
 
         let status = answer.status();
         if !status.is_success() {
             let refused = status.as_u16();
-            tracing::warn!(
-                provider = provider.id(),
-                status = refused,
-                event = "connector_exchange_refused",
-            );
+            let (provider, status, event) = (provider.id(), refused, &"connector_exchange_refused");
+            tracing::warn!(provider, status, event);
             return Err(error::exchange_refused(refused));
         }
 
@@ -240,5 +235,58 @@ mod tests {
 
         assert!(!rendered.contains("xoxb"));
         assert_eq!(rendered, "Exchanged(<redacted provider grant>)");
+    }
+
+    #[tokio::test]
+    async fn redeem_reports_unreachable_and_non_success_statuses()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let creds = super::AppCredentials {
+            client_id: "cid".to_owned(),
+            client_secret: af_crypto::secret::SecretBytes::new(b"csec".to_vec()),
+        };
+
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let closed_addr = closed.local_addr()?;
+        drop(closed);
+        let client = afd_identity::direct(std::time::Duration::from_secs(5)).build()?;
+        let exchange = super::Exchange::new(client);
+        let unreachable = exchange
+            .redeem(
+                crate::Provider::Linear,
+                &format!("http://{closed_addr}/token"),
+                &creds,
+                "code-1",
+                "https://app.example.test/cb",
+                "nonce-1",
+            )
+            .await;
+        assert!(unreachable.err().is_some());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let app =
+            axum::Router::new().fallback(async || (axum::http::StatusCode::BAD_REQUEST, "bad"));
+        let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let _served = axum::serve(listener, app)
+                .with_graceful_shutdown(async move {
+                    let _stopped = stop_rx.await;
+                })
+                .await;
+        });
+        let refused = exchange
+            .redeem(
+                crate::Provider::Linear,
+                &format!("http://{addr}/token"),
+                &creds,
+                "code-1",
+                "https://app.example.test/cb",
+                "nonce-1",
+            )
+            .await;
+        let _sent = stop_tx.send(());
+        let _joined = server.await;
+        assert!(refused.err().is_some());
+        Ok(())
     }
 }

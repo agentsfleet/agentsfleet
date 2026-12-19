@@ -186,11 +186,18 @@ impl RunnerConnection {
     pub async fn close(mut self) {
         self.shutdown().await;
     }
-
     /// Cancel and join writers while retaining the caller's connection allocation.
     pub async fn shutdown(&mut self) {
         self.services.handle.stop.cancel();
         self.workers.shutdown().await;
+    }
+    /// Drop the stream writers and run one assignment pass directly, provoking undelivered release.
+    /// # Errors
+    /// Propagates the undelivered enqueue failure after releasing the run.
+    pub async fn assign_without_writers(&mut self) -> Result<()> {
+        self.workers.shutdown().await;
+        Box::pin(self.services.assign(AssignMode::Ordinary)).await?;
+        Ok(())
     }
 }
 
@@ -228,36 +235,13 @@ pub fn depart_with_runs(
     for run in runs {
         cache.insert(run, now)?;
     }
-    let (commands, _) = mpsc::channel(1);
-    let (passes, _) = mpsc::channel(1);
-    let handle = ConnectionHandle {
+    let handle = make_handle(
         runner,
         connection_id,
-        heartbeat_expires_at: parking_lot::Mutex::new(None),
-        stop: CancellationToken::new(),
-        drain: CancellationToken::new(),
-        liveness: Liveness::default(),
-        superseded: CancellationToken::new(),
-        assignments: Notify::new(),
-        passes,
-        recovery_scan: parking_lot::Mutex::default(),
-        rechecks: Notify::new(),
-        commands,
-        cache: Arc::clone(&cache),
-        fold_waits: parking_lot::Mutex::default(),
-        fold_wake: Notify::new(),
-        snapshot: parking_lot::Mutex::new(SchedulingState {
-            ready: false,
-            degraded: false,
-            credits: 0,
-            assignments_sent: 0,
-            assignments_seen: 0,
-            ready_revision: None,
-            parked: Vec::new(),
-            last_assignment: Instant::now(),
-            recovery_pending: None,
-        }),
-    };
+        0,
+        CancellationToken::new(),
+        Arc::clone(&cache),
+    );
     if superseded {
         handle.supersede();
     }
@@ -317,11 +301,27 @@ fn handle(
     stop: CancellationToken,
     cache: Arc<RunCache>,
 ) -> Arc<ConnectionHandle> {
+    Arc::new(make_handle(
+        authority.runner().clone(),
+        authority.connection().clone(),
+        credits,
+        stop,
+        cache,
+    ))
+}
+
+fn make_handle(
+    runner: Uuid7,
+    connection_id: Uuid7,
+    credits: usize,
+    stop: CancellationToken,
+    cache: Arc<RunCache>,
+) -> ConnectionHandle {
     let (commands, _) = mpsc::channel(1);
     let (passes, _) = mpsc::channel(1);
-    Arc::new(ConnectionHandle {
-        runner: authority.runner().clone(),
-        connection_id: authority.connection().clone(),
+    ConnectionHandle {
+        runner,
+        connection_id,
         heartbeat_expires_at: parking_lot::Mutex::new(None),
         stop,
         drain: CancellationToken::new(),
@@ -346,5 +346,5 @@ fn handle(
             last_assignment: Instant::now(),
             recovery_pending: None,
         }),
-    })
+    }
 }

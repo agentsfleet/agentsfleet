@@ -65,12 +65,10 @@ fn row(entry: &RegistryRow) -> ModelEntryRow<'_> {
         secret_ref: &entry.entry.secret_ref,
         workspace_id: entry.entry.workspace_id.as_ref().map(Uuid7::as_str),
         provider: entry.credential.as_ref().and_then(Descriptor::provider),
-        kind: entry
-            .credential
-            .as_ref()
-            .map_or(afd_vault::Kind::CustomSecret.as_str(), |held| {
-                held.kind().as_str()
-            }),
+        kind: entry.credential.as_ref().map_or(
+            afd_vault::Kind::CustomSecret.as_str(),
+            Descriptor::wire_kind,
+        ),
         base_url: entry.credential.as_ref().and_then(Descriptor::base_url),
         has_key: entry.credential.as_ref().is_some_and(|held| held.has_key),
         display_name: rate.map(|rate| rate.metadata.display_name.as_str()),

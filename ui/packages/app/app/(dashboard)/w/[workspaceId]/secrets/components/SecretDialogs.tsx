@@ -2,6 +2,8 @@
 
 import { ConfirmDialog } from "@agentsfleet/design-system";
 import EditSecretDialogDynamic from "@/components/domain/shared/dialogs/EditSecretDialogDynamic";
+import type { Secret } from "@/lib/api/secrets";
+import { SECRET_KIND } from "@/lib/api/secrets-types";
 import {
   DELETE_CONNECTION_CONFIRM,
   DELETE_SECRET_CONFIRM,
@@ -20,7 +22,7 @@ export function SecretDialogs({
   onConfirmDelete,
 }: {
   workspaceId: string;
-  editTarget: string | null;
+  editTarget: Secret | null;
   target: string | null;
   connection: string | undefined;
   error: string | null;
@@ -28,11 +30,15 @@ export function SecretDialogs({
   onDeleteClose: () => void;
   onConfirmDelete: (name: string) => Promise<void>;
 }) {
+  const initialHost = editTarget?.kind === SECRET_KIND.custom_secret ? editTarget.host : undefined;
+  const initialShape = editTarget?.kind === SECRET_KIND.custom_secret ? editTarget.shape : undefined;
   return (
     <>
       <EditSecretDialogDynamic
         workspaceId={workspaceId}
-        name={editTarget ?? ""}
+        name={editTarget?.name ?? ""}
+        initialHost={initialHost}
+        initialShape={initialShape}
         open={editTarget !== null}
         onOpenChange={onEditClose}
       />

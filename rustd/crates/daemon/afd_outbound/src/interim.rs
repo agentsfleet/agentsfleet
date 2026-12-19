@@ -167,3 +167,25 @@ impl Deliver for Line<'_> {
         self.slack.redeliver_part(job, Some(&self.part))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use af_core::id::Uuid7;
+
+    use super::{Deliver as _, NoInterim, Outgoing, Verdict};
+
+    #[tokio::test]
+    async fn non_slack_interim_delivery_answers_permanent() {
+        let id =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011").unwrap_or_else(|_| unreachable!());
+        let job = Outgoing {
+            provider: "github".to_owned(),
+            destination: "dest".to_owned(),
+            workspace_id: id.clone(),
+            fleet_id: id.clone(),
+            turn_id: id,
+            answer: "hi".to_owned(),
+        };
+        assert_eq!(NoInterim.deliver(&job).await, Verdict::Permanent);
+    }
+}

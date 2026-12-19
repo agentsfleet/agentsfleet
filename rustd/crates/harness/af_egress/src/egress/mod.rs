@@ -10,6 +10,7 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 use crate::error::{Result, raise};
 use crate::mint::Mint;
 use crate::policy::{Draft, EgressPolicy};
+use crate::sign_in::HostSignIn;
 use crate::transport::Outbound;
 use crate::vault::Vault;
 
@@ -18,6 +19,7 @@ use crate::vault::Vault;
 pub struct Egress<'run> {
     run_id: &'run str,
     policy: &'run ExecutionPolicy<'run>,
+    static_scrub: Option<Scrub>,
     vendor_scrub: Option<Scrub>,
     vault: Vault<'run>,
 }
@@ -32,23 +34,36 @@ impl<'run> Egress<'run> {
         mint: &'run dyn Mint,
         clock: &'run dyn Clock,
     ) -> Self {
+        let static_scrub = match Scrub::new(policy) {
+            Ok(scrub) => Some(scrub),
+            Err(err) => {
+                let reason = err.to_string();
+                let (error_code, event) = (
+                    af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                    &"egress_static_scrub_build_failed",
+                );
+                tracing::error!(error_code, run_id, reason, event);
+                None
+            }
+        };
         Self {
             run_id,
             policy,
+            static_scrub,
             vendor_scrub: None,
             vault: Vault::new(run_id, mint, clock),
         }
     }
 
-    /// `draft`, allowed and with its credentials in place, ready for a
+    /// `draft`, allowed and with its host sign-in attached, ready for a
     /// transport.
     ///
     /// # Errors
-    /// The policy refuses the request, a placeholder names a secret the fleet
-    /// lacks, or the daemon would not mint the credential it names.
+    /// The policy refuses the request, a caller header collides with the host's
+    /// sign-in, or the daemon would not mint the connected app's bearer token.
     pub async fn prepare(&mut self, draft: Draft) -> Result<Outbound> {
         let allowed = EgressPolicy::new(self.policy).allow(draft)?;
-        let headers = self.headers(allowed.headers).await?;
+        let headers = self.headers(allowed.headers, allowed.sign_in).await?;
         Ok(Outbound {
             method: allowed.method,
             url: allowed.url,
@@ -64,10 +79,21 @@ impl<'run> Egress<'run> {
         self.run_id
     }
 
-    /// `text` with every token this run minted masked.
+    /// `text` with every static secret (including derived sign-in values) and
+    /// every token this run minted masked.
     #[must_use]
     pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
-        self.vault.mask(text)
+        let after_minted = self.vault.mask(text);
+        let Some(scrub) = &self.static_scrub else {
+            return Cow::Owned(fallback_mask(self.policy, after_minted.as_ref()));
+        };
+        match after_minted {
+            Cow::Borrowed(original) => scrub.text(original),
+            Cow::Owned(clean) => match scrub.text(&clean) {
+                Cow::Borrowed(_) => Cow::Owned(clean),
+                Cow::Owned(both) => Cow::Owned(both),
+            },
+        }
     }
 
     /// A handle for synchronous activity observers to mask freshly minted credentials.
@@ -115,29 +141,60 @@ impl<'run> Egress<'run> {
         })
     }
 
-    /// The written headers as HTTP carries them, `Authorization` filled in
-    /// and marked sensitive so no `Debug` of the map prints it.
-    async fn headers(&mut self, written: Vec<(String, String)>) -> Result<HeaderMap> {
-        let mut headers = HeaderMap::with_capacity(written.len());
+    /// The written headers plus any chosen host sign-in headers, with every
+    /// sign-in header marked sensitive so no `Debug` of the map prints it.
+    async fn headers(
+        &mut self,
+        written: Vec<(String, String)>,
+        chosen: Option<HostSignIn<'_>>,
+    ) -> Result<HeaderMap> {
+        let mut headers = HeaderMap::with_capacity(written.len() + usize::from(chosen.is_some()));
         for (name, value) in written {
             let header = HeaderName::from_bytes(name.as_bytes())
                 .map_err(|_invalid| raise::invalid_header(&name))?;
-            let sensitive = header == AUTHORIZATION;
-            let mut sent = if sensitive {
-                let filled = self
-                    .vault
-                    .fill(EgressPolicy::new(self.policy), &value)
-                    .await?;
-                HeaderValue::from_str(filled.expose())
-            } else {
-                HeaderValue::from_str(&value)
+            let mut sent =
+                HeaderValue::from_str(&value).map_err(|_invalid| raise::invalid_header(&name))?;
+            if header == AUTHORIZATION {
+                sent.set_sensitive(true);
             }
-            .map_err(|_invalid| raise::invalid_header(&name))?;
-            sent.set_sensitive(sensitive);
             headers.append(header, sent);
+        }
+        if let Some(sign_in) = chosen {
+            for (name, value) in self.vault.sign_in_headers(&sign_in).await? {
+                let header = HeaderName::from_bytes(name.as_bytes())
+                    .map_err(|_invalid| raise::invalid_header(&name))?;
+                let mut sent = HeaderValue::from_str(value.expose())
+                    .map_err(|_invalid| raise::invalid_header(&name))?;
+                sent.set_sensitive(true);
+                headers.append(header, sent);
+            }
         }
         Ok(headers)
     }
+}
+
+/// Infallible linear fallback masker used only if `AhoCorasick` construction
+/// fails, so `Egress::mask` never fails open for static credentials.
+pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
+    let mut pairs: Vec<(String, af_secrets::SecretValue<'_>)> = Vec::new();
+    if !policy.api_key.is_empty() {
+        pairs.push((
+            "«secret:llm.api_key»".to_owned(),
+            af_secrets::SecretValue::Borrowed(policy.api_key.as_ref()),
+        ));
+    }
+    for (name, value) in StaticSecrets::new(policy.secrets_map.as_ref()).values() {
+        if !value.as_str().is_empty() {
+            let safe_name = name.replace('\0', "\u{fffd}");
+            pairs.push((format!("«secret:{safe_name}»"), value));
+        }
+    }
+    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.as_str().len()));
+    let mut masked = text.to_owned();
+    for (replacement, secret) in pairs {
+        masked = masked.replace(secret.as_str(), &replacement);
+    }
+    masked.replace('\0', "\u{fffd}")
 }
 
 #[cfg(test)]

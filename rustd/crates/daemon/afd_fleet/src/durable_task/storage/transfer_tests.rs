@@ -131,3 +131,61 @@ async fn delete_batch_enforces_s3_key_ceiling_short_response_and_per_object_erro
 
     server.await.expect("mock server");
 }
+
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn read_bounded_rejects_oversized_missing_error_and_size_mismatch_replies() {
+    use object_store::aws::AmazonS3Builder;
+    use object_store::path::Path;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpListener;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("addr");
+    let server = tokio::spawn(async move {
+        let replies = [
+            "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello",
+            "HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nabcdef",
+            "HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\nshort",
+        ];
+        for resp in replies {
+            let (mut stream, _) = listener.accept().await.expect("accept");
+            let mut buf = [0_u8; 4096];
+            let _read = stream.read(&mut buf).await.expect("read");
+            let _written = stream.write_all(resp.as_bytes()).await;
+        }
+    });
+
+    let backend = AmazonS3Builder::new()
+        .with_bucket_name("test-bucket")
+        .with_endpoint(format!("http://{addr}"))
+        .with_region("auto")
+        .with_access_key_id("ak")
+        .with_secret_access_key("sk")
+        .with_allow_http(true)
+        .with_virtual_hosted_style_request(false)
+        .build()
+        .expect("s3 client");
+    let path = Path::from("workspaces/w/objects/o");
+
+    let _oversized = super::read_bounded(&backend, &path, af_chunk_store::MAX_OBJECT_BYTES + 1)
+        .await
+        .expect_err("over ceiling must refuse");
+    assert_eq!(
+        super::read_bounded(&backend, &path, 5)
+            .await
+            .expect("404 ok"),
+        None
+    );
+    let _forbidden = super::read_bounded(&backend, &path, 5)
+        .await
+        .expect_err("403 must refuse");
+    let _mismatch = super::read_bounded(&backend, &path, 10)
+        .await
+        .expect_err("meta size mismatch must refuse");
+    let _extra = super::read_bounded(&backend, &path, 4).await;
+    let _short = super::read_bounded(&backend, &path, 10).await;
+    server.await.expect("server");
+}

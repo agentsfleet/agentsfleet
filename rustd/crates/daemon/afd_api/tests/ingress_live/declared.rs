@@ -80,10 +80,27 @@ async fn two_families_on_one_fleet_each_verify_at_their_own_url() {
 #[tokio::test]
 async fn an_unstorable_credential_name_is_unconfigured_without_a_datastore_read() {
     let ingress = harness::unreachable_ingress(afd_db::test_util::unreachable_db());
-    let credential = "n".repeat(65);
-    let triggers =
-        format!(r#"[{{"type":"webhook","source":"github","credential_name":"{credential}"}}]"#);
-    let secret = ingress.signing_secret(&signed::binding(&triggers)).await;
+    let workspace = signed::id(signed::WORKSPACE);
+    let too_long = "n".repeat(65);
+    let row = afd_ingress::StoredTrigger {
+        source: "github".to_owned(),
+        events: None,
+        repositories: None,
+        verifier_scheme: None,
+        verifier_header: None,
+        secret_name: Some(too_long.clone()),
+    };
+    assert!(
+        afd_ingress::Binding::stored(
+            signed::id("019329c5-0000-7000-8000-000000000001"),
+            workspace.clone(),
+            "active",
+            &row
+        )
+        .is_err(),
+        "a 65-byte credential_name is refused at binding parse before any vault read"
+    );
+    let secret = ingress.platform_secret(&workspace, &too_long).await;
     assert!(
         matches!(secret, Ok(None)),
         "an invalid vault name must never reach the unavailable store: {secret:?}"

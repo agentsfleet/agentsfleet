@@ -297,3 +297,52 @@ async fn every_subagent_verb_carries_its_method_path_and_fence() {
     assert_eq!(msg["recipient_lane_id"], TIMER);
     assert_eq!(msg["message"], "focus on auth");
 }
+
+#[tokio::test(start_paused = true)]
+async fn notify_verb_sends_fence_retries_503_and_bridges_run_verbs() {
+    use af_wire::notify::NotifyPriority;
+    use afr_tools::RunVerbs as _;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let attempts = AtomicUsize::new(0);
+    let (plane, mut calls) = plane(move |call| {
+        assert_eq!(call.verb, Verb::Notify);
+        if attempts.fetch_add(1, Ordering::SeqCst) == 0 {
+            crate::test_support::Answer::Fail(crate::error::unavailable(call.verb, 503))
+        } else {
+            json(&serde_json::json!({"delivered": true}))
+        }
+    });
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let reply = plane
+        .notify(
+            &run,
+            FENCING,
+            3,
+            "deploy done",
+            Some("ops"),
+            NotifyPriority::High,
+        )
+        .await
+        .unwrap();
+    assert!(reply.delivered);
+    let sent = drain(&mut calls);
+    assert_eq!(sent.len(), 2, "one 503 blip, one retry");
+    let first: serde_json::Value = serde_json::from_slice(sent[0].body.as_ref().unwrap()).unwrap();
+    let second: serde_json::Value = serde_json::from_slice(sent[1].body.as_ref().unwrap()).unwrap();
+    assert_eq!(first["item_id"], second["item_id"]);
+    assert_eq!(first["fencing_token"], FENCING);
+    assert_eq!(first["title"], "ops");
+    assert_eq!(first["priority"], "high");
+
+    let stop = tokio_util::sync::CancellationToken::new();
+    let halt = crate::halt::Halt::new(stop.clone());
+    let decisions = crate::verbs::PendingDecisions::default();
+    let verbs = crate::verbs::FencedVerbs::new(&plane, &run, FENCING, &halt, &stop, &decisions);
+    assert!(
+        verbs
+            .notify(4, "second alert", None, NotifyPriority::Normal)
+            .await
+            .unwrap()
+    );
+}

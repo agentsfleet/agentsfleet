@@ -1,3 +1,3 @@
 export function SecretsDescription() {
-  return <>Saved values stay hidden. A fleet uses one only after it asks and a person approves it once.</>;
+  return <>Saved values stay hidden. Saving a sign-in authenticates every fleet in this workspace to its host.</>;
 }

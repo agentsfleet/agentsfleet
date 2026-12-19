@@ -7,7 +7,7 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use afd_db::test_util::{InstallSeed, TenantSeed, WorkspaceSeed};
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
 
 use crate::e2e::GOOD_KEK;
@@ -88,12 +88,23 @@ pub(super) async fn seed_install(
     .expect("the routing row must insert");
 }
 
-/// Seals `body` into the workspace's vault under `name`, as the tenant plane's
-/// secret write does.
+/// Seals `body` into the workspace's vault under `name` as a `CustomSecret`.
 pub(crate) async fn seal(
     booted: &agentsfleetd::serve::Booted,
     workspace: &Uuid7,
     name: &str,
+    body: &str,
+    now: Timestamp,
+) {
+    seal_kind(booted, workspace, name, Kind::CustomSecret, body, now).await;
+}
+
+/// Seals `body` into the workspace's vault under `name` with an explicit `kind`.
+pub(crate) async fn seal_kind(
+    booted: &agentsfleetd::serve::Booted,
+    workspace: &Uuid7,
+    name: &str,
+    kind: Kind,
     body: &str,
     now: Timestamp,
 ) {
@@ -103,7 +114,7 @@ pub(crate) async fn seal(
         .create(
             workspace,
             &SecretName::parse(name).expect("a valid secret name"),
-            &SecretBody::parse(&raw).expect("a secret body is a JSON object"),
+            &SecretBody::parse(&raw, kind).expect("a secret body is a JSON object"),
             now,
         )
         .await

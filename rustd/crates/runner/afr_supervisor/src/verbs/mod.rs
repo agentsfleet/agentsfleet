@@ -172,6 +172,27 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
             .map_err(|failure| unanswered(&failure))
     }
 
+    async fn notify(
+        &self,
+        call_number: u64,
+        message: &str,
+        title: Option<&str>,
+        priority: af_wire::notify::NotifyPriority,
+    ) -> Result<bool, Unanswered> {
+        self.plane
+            .notify(
+                self.run_id,
+                self.fencing_token,
+                call_number,
+                message,
+                title,
+                priority,
+            )
+            .await
+            .map(|reply| reply.delivered)
+            .map_err(|failure| web_unanswered(&failure))
+    }
+
     async fn durable_task_inputs(
         &self,
         mut query: af_wire::durable_task::DurableTaskInputsQuery,

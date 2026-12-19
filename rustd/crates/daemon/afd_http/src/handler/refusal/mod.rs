@@ -151,6 +151,19 @@ impl Refusal {
         ))
     }
 
+    /// [`Refusal::conflict`] with a sentence built at run time.
+    #[must_use]
+    pub fn conflict_sentence(
+        code: error_code::ErrorCode,
+        detail: String,
+        current_state: &str,
+    ) -> Self {
+        Self(Box::new(
+            ProblemResponse::conflict(code, detail, RequestId::current(), current_state)
+                .into_response(),
+        ))
+    }
+
     /// The refusal an instance already carrying its ceiling of streams answers.
     ///
     /// A 503 where the request shed is a 429, and a different registry code,

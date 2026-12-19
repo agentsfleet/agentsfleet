@@ -50,7 +50,7 @@ describe("createSecret", () => {
     const { createSecret } = await import("./secrets");
     const res = await createSecret(
       "ws_1",
-      { name: "fly", data: { host: "api.machines.dev", api_token: "FLY_T" } },
+      { name: "fly", kind: "custom_secret", data: { host: "api.machines.dev", token: "FLY_T" } },
       "tok",
     );
     expect(res.name).toBe("fly");
@@ -58,7 +58,8 @@ describe("createSecret", () => {
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body as string)).toEqual({
       name: "fly",
-      data: { host: "api.machines.dev", api_token: "FLY_T" },
+      kind: "custom_secret",
+      data: { host: "api.machines.dev", token: "FLY_T" },
     });
   });
 
@@ -69,7 +70,7 @@ describe("createSecret", () => {
       json: async () => ({ detail: "data must be a non-empty JSON object", error_code: "UZ-VAULT-001" }),
     });
     const { createSecret } = await import("./secrets");
-    const err = await createSecret("ws_1", { name: "x", data: {} }, "tok").catch(
+    const err = await createSecret("ws_1", { name: "x", kind: "custom_secret", data: {} }, "tok").catch(
       (e) => e,
     ) as ApiError;
     expect(err).toBeInstanceOf(ApiError);

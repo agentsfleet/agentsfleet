@@ -1,9 +1,9 @@
 //! Native encrypted checkpoint custody, with no remote transfer made.
 
-use super::{Db, Entropy, Owner, RawValue, SecretBody, SecretName, clock, json};
+use super::{Db, Entropy, Kind, Owner, RawValue, SecretBody, SecretName, clock, json};
 
 /// The vault entry the checkpoint store reads its bucket credential from.
-const STORAGE_SECRET: &str = "checkpoint-http-test";
+const STORAGE_SECRET: &str = "storage-checkpoint-http-test";
 
 pub(super) async fn build(
     database: &Db,
@@ -26,7 +26,7 @@ pub(super) async fn build(
         .create(
             &owner.workspace,
             &SecretName::parse(STORAGE_SECRET).expect("storage bag"),
-            &SecretBody::parse(&credential).expect("storage credential body"),
+            &SecretBody::parse(&credential, Kind::PlatformKey).expect("storage credential body"),
             clock::now(),
         )
         .await

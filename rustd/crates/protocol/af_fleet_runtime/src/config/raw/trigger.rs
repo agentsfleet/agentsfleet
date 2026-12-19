@@ -1,6 +1,6 @@
 //! What may wake a fleet, and how a signed delivery proves itself.
 
-use af_validate::charset;
+use af_validate::{charset, slug};
 use garde::Validate;
 use serde::{Deserialize, Deserializer};
 
@@ -10,7 +10,6 @@ use super::{
     MENTION_CHANNELS,
 };
 use crate::error::Result;
-use crate::name::is_slug_char;
 
 /// One way a fleet can start a run. `type` selects the kind.
 //
@@ -26,7 +25,7 @@ pub(crate) enum Trigger {
         /// last segment of the URL the fleet's deliveries are sent to.
         #[garde(inner(
             length(chars, min = 1, max = MAX_REFERENCE_LEN),
-            custom(charset(is_slug_char)),
+            custom(slug),
             custom(is_not_reserved_source)
         ))]
         source: Option<String>,
@@ -46,7 +45,7 @@ pub(crate) enum Trigger {
         repositories: Option<Vec<String>>,
         /// A secret name to use instead of the provider's default, so two fleets
         /// on one provider can hold different secrets.
-        #[garde(inner(length(chars, min = 1, max = MAX_CREDENTIAL_LEN)))]
+        #[garde(inner(length(bytes, min = 1, max = MAX_CREDENTIAL_LEN), custom(slug)))]
         credential_name: Option<String>,
         /// How the delivery proves it came from the provider.
         #[garde(dive)]

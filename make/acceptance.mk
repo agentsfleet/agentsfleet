@@ -30,7 +30,7 @@ acceptance-execution:  ## The research-chat journey alone (chat, web, image, bro
 	@cd ui/packages/app && bun run test:e2e:acceptance:execution
 	@echo "✓ [app] research-chat journey passed"
 
-acceptance-cli:  ## CLI auth acceptance — agentsfleet login + token lifecycle vs live API. Mirrors CI acceptance-cli.
-	@echo "→ [agentsfleet] Running CLI acceptance e2e (login + token lifecycle)..."
-	@cd cli && bun run test:acceptance:deterministic:run && bun run test:acceptance:live:run
+acceptance-cli:  ## CLI live acceptance — agentsfleet login + token lifecycle + journeys vs live API (deterministic specs run in test-unit-cli)
+	@echo "→ [agentsfleet] Running CLI live acceptance e2e (login + token lifecycle)..."
+	@cd cli && bun run test:acceptance:live:run
 	@echo "✓ [agentsfleet] CLI acceptance e2e passed"

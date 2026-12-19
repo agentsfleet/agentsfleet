@@ -12,6 +12,7 @@
 
 pub mod error;
 pub mod json;
+pub mod sign_in;
 
 mod scrub;
 mod secret;
@@ -20,4 +21,5 @@ mod statics;
 pub use self::error::{Error, Result};
 pub use self::scrub::{Carry, Clean, Scrub};
 pub use self::secret::Secret;
-pub use self::statics::{FIELD_HOST, FIELD_TOKEN, StaticSecrets};
+pub use self::sign_in::{Shape, SignIn, canonical_host};
+pub use self::statics::{FIELD_HOST, FIELD_TOKEN, SecretValue, StaticSecrets};

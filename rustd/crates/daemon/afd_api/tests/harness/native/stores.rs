@@ -21,7 +21,7 @@ impl Fleet {
         self
     }
 
-    fn native_run_service(&self, database: Db) -> RunService {
+    pub(crate) fn native_run_service(&self, database: Db) -> RunService {
         let bus = self.runner_commands.clone();
         let biller = Arc::new(afd_billing::ledger::LedgerBiller::new(database.clone()));
         let key = Arc::new(Kek::from_bytes(FIXTURE_KEK));

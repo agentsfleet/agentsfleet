@@ -224,12 +224,14 @@ pub(crate) fn assert_token_stayed_on_the_wire(seen: &[Seen], asked: &[Asked]) {
     }
 }
 
-/// The sorted offer for a fixture with image input and no decision profile.
+/// The sorted offer for a fixture with image input, no decision profile, and no
+/// Pushover connection (`notify` is offered only when Pushover is connected).
 /// The caller supplies whether its fleet, assignment and toolbox admit a browser.
 pub(crate) fn offered_catalog(browser: bool) -> Vec<&'static str> {
     let mut offered: Vec<&'static str> = (afr_tools::catalog::PUBLISHED.into_iter())
         .filter(|entry| !afr_tools::catalog::is_task_tool(entry.name()))
         .filter(|entry| browser || !afr_tools::catalog::is_browser_tool(entry.name()))
+        .filter(|entry| entry.name() != afr_tools::catalog::NOTIFY.name())
         .map(afr_tools::Entry::name)
         .chain(guffbolt::tools::subagents::SUBAGENT_TOOLS)
         .collect();

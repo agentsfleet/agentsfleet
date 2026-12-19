@@ -10,7 +10,7 @@ use af_wire::durable_task::{
 use afd_billing::{biller::FailOpen, ledger::LedgerBiller};
 use afd_db::test_util::unreachable_db;
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::{Value, json, value::RawValue};
 
 use super::{
@@ -68,8 +68,8 @@ async fn rotate_key(fixture: &Decisions<'_>) {
         .vault
         .replace(
             &fixture.case.scope.workspace_id,
-            &SecretName::parse("typesafe").expect("fixed provider bag"),
-            &SecretBody::parse(&raw).expect("valid key object"),
+            &SecretName::parse("decision-typesafe").expect("fixed provider bag"),
+            &SecretBody::parse(&raw, Kind::PlatformKey).expect("valid key object"),
         )
         .await
         .expect("admin rotates before first issuance");

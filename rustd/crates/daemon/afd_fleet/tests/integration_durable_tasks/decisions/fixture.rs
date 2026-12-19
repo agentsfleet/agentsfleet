@@ -19,7 +19,7 @@ use afd_fleet::durable_task::{
     DurableTaskDependencies, DurableTaskLifecycle as _, DurableTasks, PreparedDurableTask,
     PreparedPlan,
 };
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::{Value, json, value::RawValue};
 use sqlx::types::Json;
 
@@ -81,8 +81,8 @@ impl<'a> Decisions<'a> {
         vault
             .create(
                 &case.scope.workspace_id,
-                &SecretName::parse("typesafe").expect("fixed provider bag"),
-                &SecretBody::parse(&raw).expect("valid secret object"),
+                &SecretName::parse("decision-typesafe").expect("fixed provider bag"),
+                &SecretBody::parse(&raw, Kind::PlatformKey).expect("valid secret object"),
                 clock::now(),
             )
             .await

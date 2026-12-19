@@ -113,6 +113,42 @@ fn arity_and_required_trigger_fields_fail_closed() {
     assert!(
         super::ChannelId::parse_direct_message("D01234567").is_ok_and(|id| id.is_direct_message())
     );
+    assert!(
+        serde_json::from_str::<raw::Verifier>(r#"{"scheme":"slack-v0","header":"X-Sig"}"#)
+            .err()
+            .is_some()
+    );
+    for mention in [
+        raw::Trigger::Mention {
+            source: None,
+            channels: Some(vec!["C01234567".to_owned()]),
+        },
+        raw::Trigger::Mention {
+            source: Some("slack".to_owned()),
+            channels: None,
+        },
+    ] {
+        assert!(matches!(
+            parse_set(vec![mention]),
+            Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidTriggerSet { .. })
+        ));
+    }
+    assert_eq!(WebhookVerifier::SvixV1.header(), None);
+    assert!(
+        parse_set(vec![webhook("github", Some(raw::Verifier::SvixV1))])
+            .err()
+            .is_some()
+    );
+    let mention = || raw::Trigger::Mention {
+        source: Some("slack".to_owned()),
+        channels: Some(vec!["C01234567".to_owned()]),
+    };
+    assert!(parse_set(vec![mention(), mention()]).err().is_some());
+    assert!(
+        parse_set(vec![cron("tick"), webhook("github", None)])
+            .ok()
+            .is_some()
+    );
 }
 
 fn cron(message: &str) -> raw::Trigger {
@@ -128,7 +164,7 @@ fn webhook(source: &str, verifier: Option<raw::Verifier>) -> raw::Trigger {
         source: Some(source.to_owned()),
         events: Some(vec!["push".to_owned()]),
         repositories: Some(vec!["agentsfleet/agentsfleet".to_owned()]),
-        credential_name: Some("github_app".to_owned()),
+        credential_name: Some("github-webhook".to_owned()),
         verifier,
     }
 }

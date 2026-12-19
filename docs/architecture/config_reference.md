@@ -315,7 +315,7 @@ PostgreSQL (`loops.timers`) and `TimerDispatcher` run all scheduled wakes withou
 | `client_id` | `OIDC_CLIENT_ID` | The public CLI OAuth 2.0 application changes |
 | `jwks_url` | `OIDC_JWKS_URL` | Signing keys move |
 | `api` | `CLERK_API_BASE` | The identity provider management API address changes |
-| `platform_admin_workspace_id` | `PLATFORM_ADMIN_WORKSPACE_ID` | The platform admin workspace changes |
+| `platform_admin_workspace_id` | `PLATFORM_ADMIN_WORKSPACE_ID` | Dedicated fleetless system workspace holding platform keys and platform model defaults (`UZ-STARTUP-006` refuses boot if it holds a fleet or a default sources elsewhere) |
 
 #### `[telemetry]`
 
@@ -367,7 +367,7 @@ Without this section, the daemon saves no task checkpoints.
 |---|---|---|
 | `endpoint` | none | Use an `https://` origin with a hostname, such as your `r2.cloudflarestorage.com` account address or `https://t3.storage.dev`. |
 | `bucket` | none | You turn on checkpoint storage |
-| `credential_name` | none | The vault row holding the bucket's access key pair changes |
+| `credential_name` | none | Vault `platform_key` row in the system workspace holding the bucket's access key pair; must follow `storage-<slug>` (for example `storage-r2`) |
 
 Keep IP addresses, credentials, paths, queries and fragments out of the endpoint.
 

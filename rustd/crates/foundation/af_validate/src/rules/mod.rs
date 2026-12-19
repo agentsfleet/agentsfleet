@@ -22,6 +22,8 @@ pub const OUTSIDE_CHARSET: &str = "must use only the characters this field allow
 pub const RELATIVE_SEGMENT: &str = "must not be a relative path step";
 /// What [`exactly`] reports.
 pub const NOT_EXACTLY: &str = "must be the one value this field allows";
+/// What [`slug`] reports.
+pub const NOT_SLUG: &str = "must use only lower-case letters, digits or `-`";
 /// What [`https_origin`] reports.
 pub const NOT_HTTPS_ORIGIN: &str =
     "must be an https:// origin naming a host, with no credentials, path, query or fragment";
@@ -66,6 +68,20 @@ pub fn ascii_digits<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
         value.bytes().all(|byte| byte.is_ascii_digit()),
         NOT_ASCII_DIGITS,
     )
+}
+
+/// Whether `character` may appear in a slug (fleet name or secret name).
+#[must_use]
+pub const fn is_slug_char(character: char) -> bool {
+    character.is_ascii_lowercase() || character.is_ascii_digit() || character == '-'
+}
+
+/// Admits only lower-case ASCII letters, ASCII digits and `-`.
+///
+/// # Errors
+/// [`NOT_SLUG`] when any character falls outside `[a-z0-9-]`.
+pub fn slug<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
+    refuse_unless(value.chars().all(is_slug_char), NOT_SLUG)
 }
 
 /// A rule admitting only characters `allowed` accepts.

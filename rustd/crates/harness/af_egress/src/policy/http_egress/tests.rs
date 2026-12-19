@@ -72,7 +72,7 @@ fn should_refuse_http_and_private_ip_under_allow_all() {
         ),
         (
             draft("GET", "https://user:pass@downloads.example.net/", &[], None),
-            Refusal::PlacementNotAllowed,
+            Refusal::InvalidUrl,
         ),
         (
             draft("GET", "https://127.0.0.1/", &[], None),
@@ -97,24 +97,14 @@ fn should_refuse_http_and_private_ip_under_allow_all() {
 }
 
 #[test]
-fn should_restrict_static_credentials_with_public_http_egress() {
+fn should_not_attach_static_credentials_to_foreign_hosts_with_public_http_egress()
+-> crate::Result<()> {
     let mut policy = policy();
     policy.network_policy.http_egress = HttpEgress::Public;
     let egress_policy = EgressPolicy::new(&policy);
-    let refused = egress_policy
-        .allow(draft(
-            "GET",
-            UNLISTED,
-            &[("Authorization", "Bearer ${secrets.grafana.token}")],
-            None,
-        ))
-        .err();
-    assert_eq!(
-        refused.as_ref().and_then(crate::Error::refusal),
-        Some(Refusal::CredentialHostNotAllowed),
-        "{:?}",
-        refused.as_ref().map(shown)
-    );
+    let allowed = egress_policy.allow(draft("GET", UNLISTED, &[], None))?;
+    assert!(allowed.sign_in.is_none());
+    Ok(())
 }
 
 /// A public fleet may write to any public host: no method is held back for a
@@ -138,29 +128,36 @@ fn should_allow_a_credential_free_post_to_an_unlisted_host_with_public_http_egre
 }
 
 #[test]
-fn the_dns_root_label_preserves_host_approval_and_static_credentials() -> crate::Result<()> {
+fn the_dns_root_label_preserves_host_approval_and_sign_in_matching() -> crate::Result<()> {
     let policy = policy();
     let guard = EgressPolicy::new(&policy);
-    let github = [("Authorization", "Bearer ${secrets.github.token}")];
-    let grafana = [("Authorization", "Bearer ${secrets.grafana.token}")];
     for host in ["api.github.com", "API.GITHUB.COM."] {
         let url = format!("https://{host}/repos/acme/widgets/pulls");
-        let allowed = guard.allow(draft("GET", &url, &github, None))?;
+        let allowed = guard.allow(draft("GET", &url, &[], None))?;
         assert_eq!(allowed.url.host_str(), Some("api.github.com"));
-        let denied = guard.allow(draft("GET", &url, &grafana, None)).err();
         assert_eq!(
-            denied.as_ref().and_then(crate::Error::refusal),
-            Some(Refusal::CredentialHostNotAllowed)
+            allowed
+                .sign_in
+                .as_ref()
+                .map(crate::sign_in::HostSignIn::name),
+            Some("github")
         );
     }
     for host in ["demo-grafana.internal", "demo-grafana.internal."] {
         let allowed = guard.allow(draft(
             "GET",
             &format!("https://{host}/dashboard"),
-            &grafana,
+            &[],
             None,
         ))?;
         assert_eq!(allowed.url.host_str(), Some("demo-grafana.internal"));
+        assert_eq!(
+            allowed
+                .sign_in
+                .as_ref()
+                .map(crate::sign_in::HostSignIn::name),
+            Some("grafana")
+        );
     }
     Ok(())
 }

@@ -293,9 +293,6 @@ impl Outbound for HangingOutbound {
     fn mask(&self, text: String) -> std::pin::Pin<Box<dyn Future<Output = String> + Send + '_>> {
         Box::pin(async move { text })
     }
-    fn secret<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> OutboundFuture<'a, String> {
-        Box::pin(std::future::pending())
-    }
     fn connect<'a>(&'a self, _: &'a str, _: &'a str) -> OutboundFuture<'a, Admitted> {
         Box::pin(std::future::pending())
     }

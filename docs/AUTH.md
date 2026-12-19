@@ -410,11 +410,18 @@ An invited member is
 trusted with the workspace's secrets (Indy, Oct 01, 2026). To keep a secret
 from a person, keep that person out of the account.
 
-**The platform admin account invites like any other.** A member of the account
-that holds the platform admin workspace reaches that workspace, and through
-its fleets the platform bags in its vault: `smtp-relay`, the `<provider>-app`
-secrets and the platform model key. Accepted as is (Indy, Oct 01, 2026); invite
-into the operator's account only people trusted with the deployment.
+**The system workspace is fleetless and gated.** The workspace named by
+`PLATFORM_ADMIN_WORKSPACE_ID` refuses fleet creation (`403 UZ-AGT-029`). Every
+secret write in that workspace requires `platform-key:admin`.
+
+Boot fails (`UZ-STARTUP-006`) if that workspace contains a fleet or if a
+platform default sources elsewhere. A fleet run receives `custom_secret` rows
+only, plus the narrow hosted-MCP `access_token` exception.
+
+Platform bags (`mail-smtp`, `app-<provider>`, `decision-<api>`, `search-<vendor>`,
+`storage-*`, `analytics-posthog`, `approval-signing`, `memory-openai`, `model-<provider>`)
+can never enter a fleet run. Invite into the operator's account only people
+trusted with the deployment.
 
 **One statement decides.** `AUTHORIZE_WORKSPACE`
 (`rustd/crates/daemon/afd_tenant/src/sql/workspace.rs`) joins the workspace, the
@@ -533,7 +540,7 @@ cannot add markup or a header. Names are not shortened or filtered (Indy,
 Oct 01, 2026).
 
 The email goes through the Simple Mail Transfer Protocol (SMTP) relay named by
-the `smtp-relay` platform bag. That bag lives in the admin workspace's vault,
+the `mail-smtp` platform bag (`kind: platform_key`). That bag lives in the system workspace's vault,
 with `host`, `port`, `username`, `password` and `from_address`. The daemon reads
 it on every send, so a rotated password needs no restart.
 
@@ -552,7 +559,7 @@ Each invite records the outcome of its latest send as `email_status`:
 |---|---|---|
 | `sent` | The relay accepted the email | Nothing |
 | `failed` | The relay refused it, did not answer, or the send never finished | Send again, or copy the link |
-| `unconfigured` | This deployment has no `smtp-relay` bag | Copy the link; an operator runs the playbook |
+| `unconfigured` | This deployment has no `mail-smtp` bag | Copy the link; an operator runs the playbook |
 
 Send-again is a new attempt with its own `Resend-Idempotency-Key`. A retry
 inside one attempt reuses that key, so the relay delivers the email once.
@@ -1226,7 +1233,7 @@ Every named credential / token / identifier in the auth surface, with sensitivit
 | `CLERK_SECRET_KEY` | secret (catastrophic) | until rotated | Vercel runtime env · Fly runtime env · `~/Projects/agentsfleet/.env` (gitignored, operator laptop only) · CI runners (loaded from 1Password per job) · 1Password vaults | client bundle (a rename to `NEXT_PUBLIC_*` would be a P0 incident) · logs · error bodies |
 | Fleet-trigger webhook secrets (per-provider HMAC keys) | secret | until rotated | vault items (`<source>` in workspace vault, field `webhook_secret`) · the signature check in `agentsfleetd` (`afd_api_ingress`) | logs · error bodies · diagnostic bundles · operator screenshots |
 | Connector per-install handle (`<provider>` in the **workspace** vault, M106/M108) — Slack: `{bot_token (xoxb-…)}`; hosted MCP (`notion-mcp`, `sentry-mcp`): `{access_token, refresh_token?, connected_at_ms, expires_at_ms?}`; GitHub: `{integration, installation_id, connected_at_ms}`; refresh connectors (Zoho/Jira/Linear): `{integration, refresh_token, connected_at_ms, …}`. Public account IDs live in `connector.installs.external_account_id`, display and routing fields live in `connector.installs.metadata` (or `connector.mcp_servers` for hosted MCP), and fallback `label`/`api_domain`/`webhook_id` stay on the brokered handle only when Linear or Zoho org discovery returns `None`. (Datadog/Grafana/Fly are not connectors and write no per-install handle — their vendor keys are plain workspace secrets instead, governed by the standard workspace-vault write/read boundary above, not this connector-specific row.) | secret | until reconnected / revoked | workspace vault · agentsfleetd process memory (`afd_connector`'s `bot_token` for the outbound poster, `afd_vault`'s `Vault::load` for every handle read, the installation-token + oauth2-refresh broker mints) · outbound HTTPS `Authorization: Bearer` to the provider | logs · error bodies · client bundles · telemetry · the connector status + catalog reads (return only `{status}` or `{configured, connected, label}`, with an optional public label and no key material) |
-| Platform connector-app secret bag (admin-workspace `<provider>-app`, e.g. `slack-app` → `{client_id, client_secret, signing_secret}` and `github-app` → `{app_id, app_slug, private_key_pem, webhook_secret, client_id, client_secret}`) | secret except public identifiers (`app_id`, `app_slug`, `client_id`); catastrophic secrets are shared across every tenant | until rotated | admin-workspace vault (the workspace `PLATFORM_ADMIN_WORKSPACE_ID` names) · agentsfleetd process memory (connector exchange, token mint, inbound App-signature verify) | logs · error bodies · client bundles · any per-tenant surface · metrics labels |
+| Platform connector-app secret bag (system-workspace `app-<provider>`, e.g. `app-slack` → `{client_id, client_secret, signing_secret}` and `app-github` → `{app_id, app_slug, private_key_pem, webhook_secret, client_id, client_secret}`) | secret except public identifiers (`app_id`, `app_slug`, `client_id`); catastrophic secrets are shared across every tenant | until rotated | system-workspace vault (the workspace `PLATFORM_ADMIN_WORKSPACE_ID` names) · agentsfleetd process memory (connector exchange, token mint, inbound App-signature verify) | logs · error bodies · client bundles · any per-tenant surface · metrics labels |
 | Connector OAuth `state` (signed, single-use, M106) | sensitive ephemeral capability | one callback round-trip (consumed on use) | the provider authorize URL · the callback query string it returns on | server-side persistence · reuse after consume · auth logs |
 | Language Model (LLM) provider `api_key` (platform OR self-managed, M80_009) | secret | per-run ephemeral (resolved at run, held as `SecretString` and wiped on drop) | vault items (`model.platform_defaults` pointer / tenant `secret_ref`) · `agentsfleetd` process memory (`Providers::resolve_reference`) · inline on the run `ExecutionPolicy.api_key` over TLS to a *placed* trusted-fleet runner · the runner supervisor's in-process provider client (`rustd/crates/harness/af_providers/src/connect/mod.rs`, driven by the agent loop in `rustd/crates/runner/afr_agent`) + outbound HTTPS to the provider in its authorization header | logs · activity/progress frames · the `loops.runs` row · `secrets_map` · telemetry · error bodies · `doctor --json` · any user-facing surface |
 | `clerk-{dev,prod}` publishable key (`pk_test_…`/`pk_live_…`) | non-credential identifier | until Clerk instance is rotated | client bundle (intentionally shipped via `NEXT_PUBLIC_…`) | (none — this is the "non-secret" one) |
@@ -1406,15 +1413,24 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 - **Zoho Desk, Jira, Linear** (M108) are OAuth-2.0 code exchanges that issue a **refresh token**. The callback trades the `code` for `{access_token, refresh_token, expires_in}` and vaults a refresh handle. Jira's hook additionally resolves the Atlassian **cloud id** via the accessible-resources probe (bounded); Zoho captures its data-center label.
 
   The broker later mints fresh access tokens from the refresh handle (see *Broker refresh-mint* below). The runner never sees the refresh token.
-- **Datadog, Grafana, Fly are not connectors**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace secret, not a connector.
+- **Pushover** is a **subscription** connector (`Archetype::Subscription`). The deployment holds one platform bag `app-pushover` (`{token, subscription_code}`, kind `platform_key`) in the system workspace. Clicking **Connect** redirects the browser to `https://pushover.net/subscribe/<subscription_code>` with our signed single-use state.
 
-  There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a plain workspace secret with `agentsfleet secrets create <name>`.
+  On return, the dashboard strips `pushover_user_key` from the query and sends it in a POST body to `POST /v1/connectors/pushover/callback`. The daemon verifies and spends the state, then validates the key at `https://api.pushover.net/1/users/validate.json`. It seals `{integration: "pushover", user_key, connected_at_ms}` (`connection`) under `pushover` in the workspace vault.
 
-  The fleet's reviewed setup names it under `credentials`, so a tool call references it as `${secrets.<name>.<field>}` like any other tool secret. It never touches the connect/callback surface.
+  An unsubscribe return (`pushover_unsubscribed=1`) takes precedence and disconnects the workspace. The daemon sends notifications via `POST /v1/runners/me/runs/{run_id}/notifications`. Neither the application token nor the user key ever reaches a runner or model.
+- **Datadog, Grafana, Fly are not connectors**. A registry shape for operator-pasted vendor keys was considered for these three and dropped (M108_002; no such archetype ships). A static vendor key is a workspace `custom_secret`, not a connector.
+
+  There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
+
+  Every `custom_secret` uses one of those three sign-in shapes plus an optional canonical `host`. Each workspace allows at most one sign-in per host. On a plain `http_request` to that host, the runner's egress guard attaches the sign-in headers automatically.
+
+  The model never sees, names, writes, or places a credential. A host-less `custom_secret` works only for an enabled remote HTTPS MCP server that references it.
+
+  Saving a secret signs in every workspace fleet unless revoked for that fleet. Revocation takes effect from the fleet's next run, while a live run keeps what it was issued. It never touches the connect/callback surface.
 
 The rows themselves:
 
-- **Per-install handle** `<provider>` in the **workspace** vault: Slack keeps only `{bot_token}`, and hosted MCP (`notion-mcp`, `sentry-mcp`) keeps only token fields. GitHub stores `{integration, installation_id, connected_at_ms}`. Refresh providers store `{integration, refresh_token, connected_at_ms}` plus broker refresh or webhook signing fields.
+- **Per-install handle** `<provider>` in the **workspace** vault: Slack keeps `{bot_token}`, and hosted MCP (`notion-mcp`, `sentry-mcp`) keeps only token fields. Pushover keeps `{integration, user_key, connected_at_ms}` and never enters a runner. GitHub stores `{integration, installation_id, connected_at_ms}`, while refresh providers store `{integration, refresh_token, connected_at_ms}` plus refresh or webhook fields.
 
   Public account IDs (`cloud_id`, `org_id`) live in `connector.installs.external_account_id`. Display and routing fields (`team_name`, `bot_user_id`, `scopes`, `label`, `site_url`, `api_domain`, `webhook_id`) live in `connector.installs.metadata`. When Linear or Zoho org discovery returns `None`, fallback display fields stay on the brokered handle.
 
@@ -1438,13 +1454,15 @@ The request answers 409 `UZ-VAULT-004`, leaving the connection unchanged.
 
 Disconnect changes only `agentsfleet`. It does not revoke provider authorization, uninstall a GitHub App, or change repository access. The dashboard can therefore show **Not connected → Connect** and rerun provider authorization after internal state loss.
 
-### Platform app secrets (`<provider>-app`, admin workspace)
+### Platform app secrets (`app-<provider>`, system workspace)
 
-The provider app is **one per connector, shared across every tenant**. Its secrets live in the **admin-workspace** vault under `<provider>-app` (`rustd/crates/daemon/afd_credential/src/credential/platform/mod.rs`, `APP_KEY_STEM = "-app"`), in the workspace the `PLATFORM_ADMIN_WORKSPACE_ID` knob names (`rustd/crates/daemon/main/src/preflight/knobs.rs`).
+The provider app is **one per connector, shared across every tenant**. Its secrets live in the **system-workspace** vault under `app-<provider>` (`afd_vault::platform::app_key`), in the workspace the `PLATFORM_ADMIN_WORKSPACE_ID` knob names (`rustd/crates/daemon/main/src/preflight/knobs.rs`).
 
-The bag is per-provider. `slack-app` holds `{client_id, client_secret, signing_secret}`. `github-app` holds `{app_id, private_key_pem, app_slug, webhook_secret, client_id, client_secret}`: the private key signs outbound App identity, the webhook secret verifies inbound deliveries, and the client credentials exchange the one-time user-authorization code. The Open Authorization 2.0 (OAuth 2.0) refresh connectors `zoho-app`, `jira-app` and `linear-app` hold `{client_id, client_secret}`.
+The bag is per-provider. `app-slack` holds `{client_id, client_secret, signing_secret}`. `app-github` holds `{app_id, private_key_pem, app_slug, webhook_secret, client_id, client_secret}`.
 
-Datadog, Grafana and Fly are not connectors and have no `<provider>-app` bag. Catastrophic fields never touch a per-tenant surface.
+The GitHub private key signs outbound App identity, the webhook secret verifies deliveries, and the client credentials exchange user-authorization codes. The Open Authorization 2.0 (OAuth 2.0) refresh connectors `app-zoho`, `app-jira` and `app-linear` hold `{client_id, client_secret}` (plus `signing_secret` for Linear). `app-pushover` holds `{token, subscription_code}` (`platform_key`).
+
+Datadog, Grafana and Fly are not connectors and have no `app-<provider>` bag. Catastrophic fields never touch a per-tenant surface.
 
 ### Integration-grant gate on every mint (restores M102_001 Invariant 3)
 
@@ -1492,11 +1510,11 @@ The exchange is **deadline-armed** (`afd_credential`'s broker exchange, a per-ca
 
 GitHub posts App-level events here after the platform operator activates the one webhook on the shared App. The route template is `/v1/ingress/{provider}` with `Guard::PayloadSigned`, and only `github` is served (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/app_route.rs`). This is not the manual fleet-trigger route.
 
-The trust anchor is the platform `github-app.webhook_secret`. The App private key has no role in inbound verification.
+The trust anchor is the platform `app-github.webhook_secret`. The App private key has no role in inbound verification.
 
 Order is load-bearing:
 
-1. Refuse any provider but `github` (404 `UZ-CONN-004`), and hold the body to the size cap. Require the `x-github-event` header (400 `UZ-WH-002`). Then read the admin workspace's `github-app` webhook secret (missing → 401 `UZ-WH-020`).
+1. Refuse any provider but `github` (404 `UZ-CONN-004`), and hold the body to the size cap. Require the `x-github-event` header (400 `UZ-WH-002`). Then read the system workspace's `app-github` webhook secret (missing → 401 `UZ-WH-020`).
 2. Verify `x-hub-signature-256` over the untouched request body in constant time. A missing or bad signature returns the typed webhook refusal before any payload field or routing table is read.
 3. Return `{"status":"pong"}` for a signed GitHub `ping`. Otherwise read the body once through the route's own `serde` types (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/github/payload/mod.rs`) and take `installation.id` and `repository.full_name`. A delivery missing either is acknowledged as `unsupported_event`.
 
@@ -1522,7 +1540,7 @@ Slack posts channel mentions here. This is **not** the fleet-trigger webhook pat
 The route verifies **in the handler** (`verified_connector_events`, `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/verify_platform.rs`), because the signing secret is the *platform-app* secret, not a per-fleet workspace credential. Order of operations:
 
 1. Resolve `{provider}` to a connector with an event ingress (else 404 `UZ-CONN-004`) and hold the body to the size cap.
-2. **Read `signing_secret`** from the admin workspace's `slack-app` entry on every request (`rustd/crates/daemon/afd_connector/src/app.rs`), so a rotated secret needs no restart. No admin workspace, no `slack-app` bag, or no `signing_secret` → 401 `UZ-WH-020`. The read precedes the verify because you cannot verify without the secret.
+2. **Read `signing_secret`** from the system workspace's `app-slack` entry on every request (`rustd/crates/daemon/afd_connector/src/app.rs`), so a rotated secret needs no restart. No system workspace, no `app-slack` bag, or no `signing_secret` → 401 `UZ-WH-020`. The read precedes the verify because you cannot verify without the secret.
 3. **Verify**: a missing `x-slack-signature` → 401 `UZ-WH-010`. A missing or stale `x-slack-request-timestamp` (5-min drift) → 401 `UZ-WH-011`. Then a constant-time `v0=` HMAC over `v0:{ts}:{body}` (mismatch → 401 `UZ-WH-010`).
 4. Resolve `team_id → workspace_id` via `connector.installs`. An **unknown team is acknowledged with 200 and dropped**, and the body says so (`{"ignored":"team_not_mapped"}`). Slack therefore never enters a retry loop against an uninstalled workspace.
 
@@ -1533,7 +1551,7 @@ Keep the credential owner and routing key straight:
 | | Manual fleet trigger | GitHub App events | Connector events (`/v1/connectors/{provider}/events`) |
 | --- | --- | --- | --- |
 | Route | `/v1/webhooks/{fleet_id}/{source}` (`…/{fleet_id}/github` for GitHub; every declared recipe uses its source URL) | `/v1/ingress/github` | `/v1/connectors/{provider}/events` (`POST` delivery; `GET` liveness validation probe for Zoho Desk only) |
-| Secret / Key | workspace `<source>.webhook_secret` | admin `github-app.webhook_secret` | Slack & Linear: admin `<provider>-app.signing_secret` (`HMAC`); Jira OAuth 2.0: admin `jira-app.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
+| Secret / Key | workspace `<source>.webhook_secret` | system `app-github.webhook_secret` | Slack & Linear: system `app-<provider>.signing_secret` (`HMAC`); Jira OAuth 2.0: system `app-jira.client_secret` (`Authorization: Bearer <HS256 JWT>`, optional manual `jira-webhook-secret` HMAC fallback); Zoho Desk: regional `https://desk.zoho.<tld>/.well-known/jwks.json` (`X-ZDesk-JWT` `RS256` + `iss`/`aud`/ms `exp`) |
 | Scope | one workspace/fleet URL | one platform App, every tenant | Slack/Linear/Jira: platform App across tenants; Zoho Desk: per-workspace `connector.installs` (`org_id`, `webhook_id`, `api_domain`) |
 | Routing | fleet identifier in URL | installation → workspace → repository/event/grant fleets | account/team → workspace → channel-resident or `app_event`-subscribed fleets |
 

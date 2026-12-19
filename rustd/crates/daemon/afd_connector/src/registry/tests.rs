@@ -72,3 +72,21 @@ fn only_slack_among_the_oauth_connectors_holds_a_long_lived_token() {
         );
     }
 }
+
+/// Every subscription connector declares HTTPS endpoints for subscribing and validating.
+#[test]
+fn every_subscription_connector_declares_https_endpoints() {
+    for provider in Provider::ALL.iter().copied() {
+        if let Archetype::Subscription(flow) = provider.archetype() {
+            assert!(
+                flow.subscription_base_url.starts_with("https://"),
+                "`{provider}` subscribe base"
+            );
+            assert!(
+                flow.validate_url.starts_with("https://"),
+                "`{provider}` validate URL"
+            );
+            assert!(provider.event_ingress().is_none());
+        }
+    }
+}

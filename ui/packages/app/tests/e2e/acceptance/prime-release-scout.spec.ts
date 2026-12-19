@@ -107,7 +107,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
   test.beforeAll(async () => {
     test.setTimeout(STEP_TIMEOUT_MS);
     workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
-    await clientFor(PRIME_PERSON).post(`/v1/workspaces/${workspaceId}/secrets`, {name: webhook.secret_name, data: {webhook_secret: webhookSecret}});
+    await clientFor(PRIME_PERSON).post(`/v1/workspaces/${workspaceId}/secrets`, {name: webhook.secret_name, kind: "webhook_secret", data: {webhook_secret: webhookSecret}});
     fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture));
     directed = await observed(JOURNEY_LEG.install, () =>
       createPrimeFleet(PRIME_PERSON, workspaceId, peer, `${peer.first_message} Today's word is ${peerWord}.`));

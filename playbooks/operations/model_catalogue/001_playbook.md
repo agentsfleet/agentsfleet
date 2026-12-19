@@ -89,7 +89,7 @@ The selected provider shows status `Default`. A fleet's chat needs a model with 
 
 A durable task's goal check calls TypeSafe, a decision-only model the snapshot above does not carry.
 Catalogue applies keep this row: an apply deletes only rows with no decision revision.
-Sync the `typesafe` bag first, and skip this section when `models list` already shows the row.
+Sync the `decision-typesafe` bag first, and skip this section when `models list` already shows the row.
 
 1. In development, create the decision model from its definition in `deploy/local/bootstrap-decision.ts`, which carries an acceptance-only price:
 

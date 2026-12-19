@@ -16,7 +16,7 @@ async fn http_request_get_follows_redirects_and_reads_status_type_and_body() {
     let output = dispatch(
         &tools,
         "http_request",
-        json!({"url": "https://api.test/v1", "headers": {"X-B": "2", "Authorization": "Bearer ${secrets.api.token}"}}),
+        json!({"url": "https://api.test/v1", "headers": {"X-B": "2"}}),
     )
     .await;
 
@@ -32,19 +32,13 @@ async fn http_request_get_follows_redirects_and_reads_status_type_and_body() {
             Request {
                 method: "GET".to_owned(),
                 url: "https://api.test/v1".to_owned(),
-                headers: vec![
-                    (
-                        "Authorization".to_owned(),
-                        "Bearer ${secrets.api.token}".to_owned()
-                    ),
-                    ("X-B".to_owned(), "2".to_owned()),
-                ],
+                headers: vec![("X-B".to_owned(), "2".to_owned())],
                 body: None,
-                placement: Placement::Authorization,
+                sign_in: SignInChoice::Automatic,
                 redirects: Redirects::Follow,
             }
         )],
-        "the placeholder reaches the hook unplaced, in the Authorization header"
+        "http_request drafts a plain request with Automatic sign-in"
     );
 }
 

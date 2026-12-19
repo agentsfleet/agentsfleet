@@ -37,7 +37,8 @@ fn should_not_leak_the_rotated_runner_token_through_debug() {
 
 #[test]
 fn should_not_leak_a_secret_body_through_debug_and_still_read_it_verbatim() {
-    let body = format!(r#"{{"name":"openai","data":{{"api_key":"{SECRET}"}}}}"#);
+    let body =
+        format!(r#"{{"name":"openai","kind":"provider_key","data":{{"api_key":"{SECRET}"}}}}"#);
     let stored: StoreSecretRequest<'_> = serde_json::from_str(&body).unwrap();
     let rendered = format!("{stored:?}");
     assert!(!rendered.contains(SECRET), "secret body leaked: {rendered}");

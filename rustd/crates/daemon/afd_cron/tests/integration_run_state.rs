@@ -5,8 +5,7 @@
     reason = "integration test fails loudly on unmet setup preconditions"
 )]
 
-#[path = "support/cron_lane.rs"]
-mod support;
+use crate::support;
 
 use afd_api_wire::schedule::RunState;
 use afd_cron::{Change, DesiredStatus, NewSchedule, Source};

@@ -23,7 +23,7 @@ use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::definition_install::seal;
+use crate::definition_install::seal_kind;
 use crate::schedules::{Assigned, itemized};
 
 /// The vault entry a fixture webhook is signed with.
@@ -68,12 +68,13 @@ fn app_event(held: &Assigned) -> Value {
 
 /// Seals the signing secret in the held fleet's workspace.
 async fn store_signing_secret(held: &Assigned) {
-    let body = json!({"secret": "whsec_fixture"}).to_string();
+    let body = json!({"webhook_secret": "whsec_fixture"}).to_string();
     let scene = &held.scene;
-    seal(
+    seal_kind(
         &scene.booted,
         &scene.workspace,
         SIGNING_SECRET,
+        afd_vault::Kind::WebhookSecret,
         &body,
         af_core::clock::now(),
     )

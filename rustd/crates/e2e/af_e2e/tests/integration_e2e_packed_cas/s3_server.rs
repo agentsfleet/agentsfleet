@@ -28,7 +28,7 @@ use tokio_rustls::TlsAcceptor;
 /// Tigris global HTTPS S3 host accepted by `CheckpointStorageConfig`.
 pub(super) const HOST: &str = "t3.storage.dev";
 pub(super) const BUCKET: &str = "checkpoint-test";
-pub(super) const CREDENTIAL_NAME: &str = "e2e-packed-cas-s3";
+pub(super) const CREDENTIAL_NAME: &str = "storage-e2e-packed-cas-s3";
 pub(super) const ACCESS_KEY: &str = "e2e-packed-cas-access-key";
 pub(super) const SECRET_KEY: &str = "e2e-packed-cas-secret-key";
 

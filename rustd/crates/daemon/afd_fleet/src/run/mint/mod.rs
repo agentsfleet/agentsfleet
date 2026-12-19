@@ -152,29 +152,8 @@ impl RunService {
             )
             .await?
             .ok_or_else(run_not_found)?;
-        // A run mints explicit fleet grants AND non-revoked workspace-connected
-        // non-GitHub integrations (GitHub always requires a repository binding).
-        if purpose == Purpose::Runner
-            && !scope
-                .integrations
-                .iter()
-                .any(|name| name.as_str() == request.integration)
-        {
-            let workspace_default = request.integration
-                != crate::policy::approved::CREDENTIAL_GITHUB
-                && !scope.revoked.contains(request.integration.as_ref())
-                && self
-                    .broker
-                    .connectors()
-                    .resolve(&request.integration)
-                    .is_some();
-            if workspace_default {
-                scope
-                    .integrations
-                    .push(request.integration.as_ref().to_owned());
-            } else {
-                return Err(crate::error::grant_required());
-            }
+        if purpose == Purpose::Runner {
+            self.admit_workspace_default(&mut scope, &request.integration)?;
         }
         if purpose == Purpose::DurableTaskPublish
             && !scope
@@ -184,6 +163,45 @@ impl RunService {
         {
             return Err(crate::durable_task::DurableTaskRefusal::InvalidTarget.into());
         }
+        self.narrow_mint_binding(&mut scope, &request.integration, purpose, repository)?;
+        self.mint_scoped(&scope, &request.integration, now).await
+    }
+
+    /// A run mints explicit fleet grants AND non-revoked workspace-connected
+    /// unscoped integrations (`Scope::None`); `handle()` enforces `Kind::Connection`.
+    fn admit_workspace_default(
+        &self,
+        scope: &mut crate::run::scope::MintScope,
+        integration: &str,
+    ) -> Result<()> {
+        if scope
+            .integrations
+            .iter()
+            .any(|name| name.as_str() == integration)
+        {
+            return Ok(());
+        }
+        let workspace_default = !scope.revoked.contains(integration)
+            && self
+                .broker
+                .connectors()
+                .resolve(integration)
+                .is_some_and(|connector| connector.scope() == afd_credential::secrets::Scope::None);
+        if workspace_default {
+            scope.integrations.push(integration.to_owned());
+            Ok(())
+        } else {
+            Err(crate::error::grant_required())
+        }
+    }
+
+    fn narrow_mint_binding(
+        &self,
+        scope: &mut crate::run::scope::MintScope,
+        integration: &str,
+        purpose: Purpose,
+        repository: Option<&str>,
+    ) -> Result<()> {
         if purpose == Purpose::DurableTaskRead {
             scope.binding = Some(
                 scope
@@ -195,15 +213,22 @@ impl RunService {
                     })
                     .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,
             );
-        } else if request.integration == "github" && purpose == Purpose::Runner && scope.tasked {
+        } else if purpose == Purpose::Runner
+            && scope.tasked
+            && self
+                .broker
+                .connectors()
+                .resolve(integration)
+                .is_some_and(|connector| {
+                    connector.scope() == afd_credential::secrets::Scope::Repositories
+                })
+        {
             scope.binding = scope
                 .binding
                 .as_ref()
                 .map(af_fleet_runtime::config::RepositoryBinding::read_only);
-        } else {
-            // Every other purpose mints over the binding exactly as stored.
         }
-        self.mint_scoped(&scope, &request.integration, now).await
+        Ok(())
     }
 }
 

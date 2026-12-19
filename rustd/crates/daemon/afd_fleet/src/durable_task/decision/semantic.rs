@@ -37,14 +37,13 @@ pub(super) async fn disposition(
         Ok(true) => DecisionRecordDisposition::Current,
         Ok(false) => DecisionRecordDisposition::Stale,
         Err(fault) => {
-            let (decision_call_id, error_code) = (call.id.as_str(), fault.code());
-            {
-                let (event, reason) = (
-                    &"dt_decision_context_unavailable",
-                    &"semantic_lookup_failed",
-                );
-                tracing::warn!(event, decision_call_id, %error_code, reason);
-            };
+            let (decision_call_id, error_code, event, reason) = (
+                call.id.as_str(),
+                fault.code().as_str(),
+                &"dt_decision_context_unavailable",
+                &"semantic_lookup_failed",
+            );
+            tracing::warn!(event, decision_call_id, error_code, reason);
             DecisionRecordDisposition::Unusable
         }
     }
@@ -138,3 +137,7 @@ async fn execution(connection: &mut PgConnection, call: &Call) -> Result<Option<
             "read the assessed task generation and evidence cursors",
         ))
 }
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "semantic_tests.rs"]
+mod tests;

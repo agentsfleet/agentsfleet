@@ -36,7 +36,8 @@ mod text;
 pub use self::checkpoint_links::checkpoint_links;
 pub use self::limit::{Ceiling, Limit, LimitBreak};
 pub use self::rules::{
-    ascii_digits, charset, exactly, finite, https_origin, not_relative, nul_free,
+    ascii_digits, charset, exactly, finite, https_origin, is_slug_char, not_relative, nul_free,
+    slug,
 };
 pub use self::sentences::{PathTable, Sentences};
 pub use self::serialized::{serialized_len, serialized_within};

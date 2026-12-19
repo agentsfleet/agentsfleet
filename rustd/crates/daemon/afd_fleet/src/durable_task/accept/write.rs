@@ -55,17 +55,13 @@ impl Writer<'_> {
                         binding.applies_here = false;
                         insert::item(connection, self.current, self.plan, item, binding, ordinal)
                             .await?;
-                        let (workspace_id, fleet_id, durable_task_id) = (
+                        let (event, workspace_id, fleet_id, durable_task_id) = (
+                            &"durable_task_deduped_existing_target",
                             self.current.workspace_id.as_str(),
                             self.current.fleet_id.as_str(),
                             existing_id.as_str(),
                         );
-                        tracing::info!(
-                            event = "durable_task_deduped_existing_target",
-                            workspace_id,
-                            fleet_id,
-                            durable_task_id
-                        );
+                        tracing::info!(event, workspace_id, fleet_id, durable_task_id);
                         false
                     } else {
                         insert::item(connection, self.current, self.plan, item, binding, ordinal)
@@ -156,16 +152,12 @@ impl Writer<'_> {
     fn log_event_start(&self) {
         let producer = self.source.producer.as_str();
         if super::source::is_event_source(producer) {
-            let (workspace_id, fleet_id) = (
+            let (event, workspace_id, fleet_id) = (
+                &"durable_task_started_by_event",
                 self.current.workspace_id.as_str(),
                 self.current.fleet_id.as_str(),
             );
-            tracing::info!(
-                event = "durable_task_started_by_event",
-                workspace_id,
-                fleet_id,
-                producer
-            );
+            tracing::info!(event, workspace_id, fleet_id, producer);
         }
     }
 }

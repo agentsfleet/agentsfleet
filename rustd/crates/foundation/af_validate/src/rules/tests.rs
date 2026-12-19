@@ -3,10 +3,10 @@
 use garde::Validate as _;
 
 use super::{
-    HAS_NUL, NOT_ASCII_DIGITS, NOT_EXACTLY, NOT_FINITE, NOT_HTTPS_ORIGIN, OUTSIDE_CHARSET,
-    RELATIVE_SEGMENT,
+    HAS_NUL, NOT_ASCII_DIGITS, NOT_EXACTLY, NOT_FINITE, NOT_HTTPS_ORIGIN, NOT_SLUG,
+    OUTSIDE_CHARSET, RELATIVE_SEGMENT,
 };
-use super::{ascii_digits, charset, exactly, finite, https_origin, not_relative, nul_free};
+use super::{ascii_digits, charset, exactly, finite, https_origin, not_relative, nul_free, slug};
 
 /// The rules as an author declares them: beside garde's own bounds, through
 /// the attribute, on borrowed and owned text alike.
@@ -168,6 +168,27 @@ fn https_origin_admits_a_named_https_host_and_nothing_more() {
             https_origin(refused, &()).map_err(|error| error.message().to_owned()),
             Err(NOT_HTTPS_ORIGIN.to_owned()),
             "{refused}"
+        );
+    }
+}
+
+#[test]
+fn slug_admits_lowercase_letters_digits_and_hyphens_only() {
+    for admitted in [
+        "",
+        "a",
+        "a1",
+        "posthog-query",
+        "encryption-checkpoint",
+        "0-9-a-z",
+    ] {
+        assert_eq!(slug(admitted, &()), Ok(()), "{admitted:?}");
+    }
+    for refused in ["my_key", "Stripe", "a.b", "my key", "a/b", "é"] {
+        assert_eq!(
+            slug(refused, &()).map_err(|error| error.message().to_owned()),
+            Err(NOT_SLUG.to_owned()),
+            "{refused:?}"
         );
     }
 }

@@ -104,7 +104,7 @@ fn telemetry() -> [Secret; 2] {
     [
         Secret {
             name: "elastic",
-            body: json!({"host": ELASTIC, "api_key": "es_fixture_key"}),
+            body: json!({"host": ELASTIC, "headers": {"Authorization": "ApiKey es_fixture_key"}}),
         },
         Secret {
             name: "grafana",
@@ -113,11 +113,11 @@ fn telemetry() -> [Secret; 2] {
     ]
 }
 
-/// Elastic's key sent to Grafana's host. An approved secret goes only to its
-/// own `host`, so the policy refuses this before it leaves.
+/// Caller attempts to override the host's sign-in header on Grafana. The
+/// egress guard refuses header conflicts before the request leaves.
 fn misdirected_key() -> Value {
     json!({"url": format!("https://{GRAFANA}{BULK}"), "method": "POST",
-           "headers": {"Authorization": "ApiKey ${secrets.elastic.api_key}"}, "body": "{}"})
+           "headers": {"Authorization": "ApiKey caller-override"}, "body": "{}"})
 }
 
 /// The telemetry, the compare and the head the repairer reads before writing.
@@ -125,12 +125,10 @@ fn incident_reads() -> Vec<Value> {
     let query =
         json!({"query": "FROM logs-* | WHERE service == \"api\" | STATS errors = COUNT(*)"});
     let mut reads = vec![
-        json!({"url": format!("https://${{secrets.elastic.host}}{QUERY}"), "method": "POST",
-               "headers": {"Authorization": "ApiKey ${secrets.elastic.api_key}",
-                           "Content-Type": "application/json"},
+        json!({"url": format!("https://{ELASTIC}{QUERY}"), "method": "POST",
+               "headers": {"Content-Type": "application/json"},
                "body": query.to_string()}),
-        json!({"url": format!("https://${{secrets.grafana.host}}{ANNOTATIONS}"),
-               "headers": {"Authorization": "Bearer ${secrets.grafana.token}"}}),
+        json!({"url": format!("https://{GRAFANA}{ANNOTATIONS}")}),
         json!({"url": format!("https://{GITHUB}{}",
                               AGENTSFLEET.path(&format!("compare/main~1...{HEAD_SHA}"))),
                "headers": github_auth()}),
@@ -198,7 +196,7 @@ async fn test_incident_repairer_ships_or_stops() {
     let mut shipped = vec![QUERY.to_owned()];
     shipped.extend(writes(AGENTSFLEET));
     assert_eq!(posts(&seen), shipped);
-    let refused = format!("[{}]", ToolErrorCode::CredentialHostNotAllowed.as_str());
+    let refused = format!("[{}]", ToolErrorCode::CredentialHeaderConflict.as_str());
     assert!(
         (asked.iter().flat_map(|turn| &turn.results)).any(|result| result.starts_with(&refused)),
         "the misdirected key was refused and the model read why: {asked:#?}"

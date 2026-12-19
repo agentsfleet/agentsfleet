@@ -27,7 +27,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_vault::Kind;
+use afd_vault::{Kind, WIRE_KIND_UNPLACEABLE};
 
 use crate::support::{Lane, StoredProjection, body, named};
 
@@ -45,9 +45,10 @@ const ENDPOINT: &str = r#"{"provider":"openai-compatible","base_url":"https://gw
 async fn the_projection_columns_describe_the_bytes_sealed_beside_them() {
     let lane = Lane::create().await;
 
-    for (name, stored, expected) in [
+    for (name, kind, stored, expected) in [
         (
             "anthropic-prod",
+            Kind::ProviderKey,
             PROVIDER_KEY,
             StoredProjection {
                 kind: Some("provider_key".to_owned()),
@@ -58,6 +59,7 @@ async fn the_projection_columns_describe_the_bytes_sealed_beside_them() {
         ),
         (
             "gateway",
+            Kind::CustomEndpoint,
             ENDPOINT,
             StoredProjection {
                 kind: Some("custom_endpoint".to_owned()),
@@ -69,7 +71,8 @@ async fn the_projection_columns_describe_the_bytes_sealed_beside_them() {
         ),
         (
             "stripe",
-            r#"{"host":"db.internal","api_token":"t"}"#,
+            Kind::CustomSecret,
+            r#"{"host":"db.internal","token":"t"}"#,
             StoredProjection {
                 kind: Some("custom_secret".to_owned()),
                 provider: None,
@@ -78,7 +81,7 @@ async fn the_projection_columns_describe_the_bytes_sealed_beside_them() {
             },
         ),
     ] {
-        lane.store(name, stored).await;
+        lane.store(name, kind, stored).await;
 
         // The plaintext really is what the caller sent, byte for byte.
         assert_eq!(lane.opened(name).await, stored, "{name}");
@@ -100,7 +103,8 @@ async fn a_password_inside_a_base_url_is_sealed_but_never_promoted_to_a_column()
     // column holds nothing — while the sealed body keeps the URL intact,
     // because that is what the runner has to dial.
     let lane = Lane::create().await;
-    lane.store("gateway", ENDPOINT_WITH_USERINFO).await;
+    lane.store("gateway", Kind::CustomEndpoint, ENDPOINT_WITH_USERINFO)
+        .await;
 
     assert_eq!(lane.opened("gateway").await, ENDPOINT_WITH_USERINFO);
 
@@ -131,18 +135,21 @@ async fn a_replace_rewrites_both_halves_or_neither() {
     // ciphertext and left a `meta_*` column describing the previous body would
     // still return 200, and the list would then lie about a live credential.
     let lane = Lane::create().await;
-    lane.store("anthropic-prod", PROVIDER_KEY).await;
+    lane.store("gateway", Kind::CustomEndpoint, ENDPOINT_WITH_USERINFO)
+        .await;
 
     lane.vault
-        .replace(&lane.workspace, &named("anthropic-prod"), &body(ENDPOINT))
+        .replace(
+            &lane.workspace,
+            &named("gateway"),
+            &body(Kind::CustomEndpoint, ENDPOINT),
+        )
         .await
         .expect("a held name replaces");
 
-    assert_eq!(lane.opened("anthropic-prod").await, ENDPOINT);
+    assert_eq!(lane.opened("gateway").await, ENDPOINT);
     assert_eq!(
-        lane.meta_columns("anthropic-prod")
-            .await
-            .expect("the row exists"),
+        lane.meta_columns("gateway").await.expect("the row exists"),
         StoredProjection {
             kind: Some("custom_endpoint".to_owned()),
             provider: Some("openai-compatible".to_owned()),
@@ -161,12 +168,12 @@ async fn a_row_another_daemon_projected_lists_identically_from_here() {
     // for each body, supplied verbatim; the assertion is that this reader
     // agrees with them.
     let lane = Lane::create().await;
-    lane.store("seed", PROVIDER_KEY).await;
+    lane.store("seed", Kind::ProviderKey, PROVIDER_KEY).await;
 
     lane.seed_projected_row(
         "written-elsewhere",
         "seed",
-        Some("custom_endpoint"),
+        "custom_endpoint",
         Some("openai-compatible"),
         Some("https://elsewhere.example.com/v1"),
         Some(true),
@@ -183,7 +190,7 @@ async fn a_row_another_daemon_projected_lists_identically_from_here() {
         .find(|row| row.name == "written-elsewhere")
         .expect("the seeded row lists");
 
-    assert_eq!(foreign.kind(), Kind::CustomEndpoint);
+    assert_eq!(foreign.kind(), Some(Kind::CustomEndpoint));
     assert_eq!(foreign.provider(), Some("openai-compatible"));
     assert_eq!(foreign.base_url(), Some("https://elsewhere.example.com/v1"));
 
@@ -197,11 +204,11 @@ async fn a_kind_this_build_does_not_know_sheds_its_descriptors_with_it() {
     // client narrows on, where that kind carries no such field — and a label
     // this build cannot place is one it should not be presenting.
     let lane = Lane::create().await;
-    lane.store("seed", PROVIDER_KEY).await;
+    lane.store("seed", Kind::ProviderKey, PROVIDER_KEY).await;
     lane.seed_projected_row(
         "from-the-future",
         "seed",
-        Some("managed_identity"),
+        "managed_identity",
         Some("azure"),
         None,
         Some(true),
@@ -218,7 +225,8 @@ async fn a_kind_this_build_does_not_know_sheds_its_descriptors_with_it() {
         .find(|row| row.name == "from-the-future")
         .expect("the row still lists");
 
-    assert_eq!(future.kind(), Kind::CustomSecret);
+    assert_eq!(future.kind(), None);
+    assert_eq!(future.wire_kind(), WIRE_KIND_UNPLACEABLE);
     assert_eq!(future.provider(), None);
 
     lane.cleanup().await;

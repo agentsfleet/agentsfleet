@@ -184,6 +184,10 @@ impl TenantPlane for ServingPlane {
         self.platform_admin_workspace.as_ref()
     }
 
+    fn storage_credential_name(&self) -> &str {
+        &self.storage_credential_name
+    }
+
     /// Where a PERSON goes, which is a different deployment fact from
     /// [`TenantPlane::deployment`] and never the same string.
     fn dashboard(&self) -> &afd_connector::Dashboard {
@@ -281,6 +285,10 @@ impl afd_api_operator::OperatorPlane for ServingPlane {
 
     fn checkpoint_keys(&self) -> &afd_fleet::durable_task::storage::CheckpointKeys {
         self.runs.turn_checkpoints.keys()
+    }
+
+    fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
+        self.platform_admin_workspace.as_ref()
     }
 }
 

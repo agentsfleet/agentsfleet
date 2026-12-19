@@ -104,15 +104,6 @@ pub(crate) enum ErrorKind {
         reason: &'static str,
     },
 
-    /// A credential reference is not a storable vault key.
-    #[error("`{name}` is not a credential reference: {reason}")]
-    InvalidCredentialRef {
-        /// What was authored.
-        name: Box<str>,
-        /// Which rule it broke.
-        reason: &'static str,
-    },
-
     /// The trigger set is over its cap, holds a duplicate, or names a channel
     /// or source its kind cannot use.
     ///
@@ -202,7 +193,6 @@ impl Error {
         match self.kind() {
             ErrorKind::MissingRequiredField { field } => Some(*field),
             ErrorKind::InvalidName { .. } => Some("name"),
-            ErrorKind::InvalidCredentialRef { .. } => Some("credentials"),
             ErrorKind::InvalidTriggerSet { .. }
             | ErrorKind::UnverifiableWebhookSource { .. }
             | ErrorKind::InvalidSignatureConfig { .. } => Some("triggers"),

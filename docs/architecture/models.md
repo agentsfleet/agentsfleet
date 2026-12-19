@@ -113,7 +113,9 @@ The daemon looks up the exact `(workspace_id, key_name)` pair in `vault.secrets`
 
 `GET /v1/workspaces/{ws}/secrets` reads the public `meta_*` columns without decrypting the secrets. The list type omits `api_key`, so code that tries to set that field cannot compile.
 
-Check `kind` to identify the credential. The API returns `custom_endpoint` for `openai-compatible` and `provider_key` for other providers. A secret without a provider has kind `custom_secret`.
+Check `kind` to identify the credential. Writers state `kind` at creation: `custom_endpoint` for `openai-compatible`, `provider_key` for model providers, and `custom_secret` for host sign-ins. Other kinds are `platform_key`, `webhook_secret`, `connection`, and `encryption_key`.
+
+Platform model defaults in the system workspace follow `model-<provider>` and resolve by `(source_workspace_id, meta_provider)`.
 
 ### Routing from saved settings
 

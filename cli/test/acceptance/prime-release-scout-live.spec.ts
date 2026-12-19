@@ -57,7 +57,12 @@ if (!isLive) {
     const triggers = async () => Schema.decodeUnknownSync(TriggerPageSchema)(await session.json([...TRIGGERS, "list", fleetId])).items;
 
     beforeAll(async () => {
-      await storeSecret(session, webhookSecret, { webhook_secret: crypto.randomBytes(24).toString("hex") });
+      await storeSecret(
+        session,
+        webhookSecret,
+        { webhook_secret: crypto.randomBytes(24).toString("hex") },
+        "webhook_secret",
+      );
       const worker = await primeFleet(session, peer, `Today's word is ${peerWord}.`);
       peerId = worker.fleet_id;
       const created = await primeFleet(session, fixture);

@@ -35,7 +35,7 @@ async fn a_reconnect_of_the_same_installation_refreshes_rather_than_refuses() {
         "one row, still this workspace's"
     );
     assert_eq!(
-        fixture.secret_names().await,
+        fixture.stored_secret_names().await,
         vec![PROVIDER.grant_key().to_owned()],
         "one handle, under the provider's key"
     );
@@ -85,7 +85,7 @@ async fn a_second_installation_replaces_the_first_rather_than_joining_it() {
         "the second installation is the one this workspace routes"
     );
     assert_eq!(
-        fixture.secret_names().await,
+        fixture.stored_secret_names().await,
         vec![PROVIDER.grant_key().to_owned()],
         "one handle, and the routing table agrees with what it can spend"
     );

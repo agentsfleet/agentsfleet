@@ -5,7 +5,7 @@
     reason = "test preconditions fail loudly"
 )]
 
-use super::{install_with, seal};
+use super::install_with;
 use crate::e2e::{Scenario, unique_ids};
 use af_core::id::Uuid7;
 use af_webhook::{Scheme, test_util::signature};
@@ -144,19 +144,21 @@ async fn seed(scene: &Scenario, admin: &Uuid7, team: &str) {
         .await
         .expect("the Slack routing row seeds");
     drop(connection);
-    seal(
+    super::seal_kind(
         &scene.booted,
         admin,
         &Provider::Slack.app_key(),
+        afd_vault::Kind::PlatformKey,
         &json!({"client_id": "fixture", "signing_secret": str::from_utf8(SECRET).expect("text")})
             .to_string(),
         scene.seeded_at,
     )
     .await;
-    seal(
+    super::seal_kind(
         &scene.booted,
         &scene.workspace,
         Provider::Slack.grant_key(),
+        afd_vault::Kind::Connection,
         &json!({"bot_token": "xoxb-fixture"}).to_string(),
         scene.seeded_at,
     )

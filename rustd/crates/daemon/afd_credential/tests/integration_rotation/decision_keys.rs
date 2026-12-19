@@ -8,7 +8,7 @@ use af_wire::decision::DecisionApi;
 use afd_credential::provider::Providers;
 use afd_db::{config::DbRole, test_util::TestDatabase};
 use afd_vault::bag::BagFault;
-use afd_vault::{Deleted, SecretBody, SecretName, Vault};
+use afd_vault::{Deleted, Kind, SecretBody, SecretName, Vault};
 use serde_json::{Value, json, value::RawValue};
 
 use super::{Fixture, NOW};
@@ -31,7 +31,7 @@ fn writer(fixture: &Fixture) -> Vault {
 
 fn body(value: &Value) -> SecretBody {
     let raw = RawValue::from_string(value.to_string()).expect("synthetic secret JSON");
-    SecretBody::parse(&raw).expect("bounded secret object")
+    SecretBody::parse(&raw, Kind::PlatformKey).expect("bounded platform key object")
 }
 
 async fn assert_key(reader: &Providers, fixture: &Fixture, api: DecisionApi, expected: &str) {
@@ -59,12 +59,12 @@ async fn decision_keys_follow_admin_rotation_and_never_fall_back_to_tenant_keys(
     let admin = Fixture::create().await;
     let tenant = Fixture::create().await;
     tenant
-        .seed("typesafe", br#"{"api_key":"tenant-only-value"}"#)
+        .seed("decision-typesafe", br#"{"api_key":"tenant-only-value"}"#)
         .await;
     let reader = reader(&admin);
     assert_missing(&reader, &admin, DecisionApi::Typesafe).await;
     let writer = writer(&admin);
-    let name = SecretName::parse("typesafe").expect("fixed bag name");
+    let name = SecretName::parse("decision-typesafe").expect("fixed bag name");
     writer
         .create(
             &admin.workspace,
@@ -109,10 +109,10 @@ async fn decision_apis_resolve_distinct_fixed_bags_and_refuse_unusable_bodies() 
     let reader = reader(&admin);
     let writer = writer(&admin);
     for (api, bag) in [
-        (DecisionApi::Typesafe, "typesafe"),
-        (DecisionApi::Openai, "openai"),
-        (DecisionApi::Perplexity, "perplexity"),
-        (DecisionApi::Cloudflare, "cloudflare"),
+        (DecisionApi::Typesafe, "decision-typesafe"),
+        (DecisionApi::Openai, "decision-openai"),
+        (DecisionApi::Perplexity, "decision-perplexity"),
+        (DecisionApi::Cloudflare, "decision-cloudflare"),
     ] {
         let name = SecretName::parse(bag).expect("fixed bag name");
         writer
@@ -126,7 +126,7 @@ async fn decision_apis_resolve_distinct_fixed_bags_and_refuse_unusable_bodies() 
             .expect("independent admin key");
         assert_key(&reader, &admin, api, bag).await;
     }
-    let name = SecretName::parse("typesafe").expect("fixed bag name");
+    let name = SecretName::parse("decision-typesafe").expect("fixed bag name");
     for invalid in [
         json!({"api_key":42}),
         json!({"api_key":{"private":"must-not-appear"}}),
@@ -151,7 +151,7 @@ async fn decision_apis_resolve_distinct_fixed_bags_and_refuse_unusable_bodies() 
         .await
         .expect("empty secret field");
     assert_missing(&reader, &admin, DecisionApi::Typesafe).await;
-    assert_key(&reader, &admin, DecisionApi::Openai, "openai").await;
+    assert_key(&reader, &admin, DecisionApi::Openai, "decision-openai").await;
     admin.cleanup().await;
 }
 
@@ -159,10 +159,10 @@ async fn decision_apis_resolve_distinct_fixed_bags_and_refuse_unusable_bodies() 
 async fn unreadable_envelopes_and_closed_storage_preserve_failures_without_another_key() {
     let admin = Fixture::create().await;
     admin
-        .seed("typesafe", br#"{"api_key":"never-return-this"}"#)
+        .seed("decision-typesafe", br#"{"api_key":"never-return-this"}"#)
         .await;
     sqlx::query("UPDATE vault.secrets SET secret_ciphertext=set_byte(secret_ciphertext,0,get_byte(secret_ciphertext,0)#1) WHERE workspace_id=$1 AND key_name=$2")
-        .bind(&admin.workspace).bind("typesafe").execute(&mut *admin.database.acquire().await.expect("corruption fixture connection")).await.expect("simulate damaged envelope");
+        .bind(&admin.workspace).bind("decision-typesafe").execute(&mut *admin.database.acquire().await.expect("corruption fixture connection")).await.expect("simulate damaged envelope");
     let refused = reader(&admin)
         .resolve_decision_key(&admin.workspace, DecisionApi::Typesafe)
         .await

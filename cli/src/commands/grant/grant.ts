@@ -95,7 +95,7 @@ const FIELD_FLEET_ID = "fleet_id" as const;
 
 /** What a revoked grant means for the fleet, said once. */
 const deletedNotice = (grantId: string): string =>
-  `Grant ${grantId} revoked. Future runs lose the access provided by this grant.`;
+  `Grant ${grantId} revoked. This takes effect from the fleet's next run; a run in progress keeps what it was issued.`;
 
 export const grantDeleteEffectFromArgs = Effect.fn("grant.delete")(function* (
   fleetIdFlag: string | undefined,

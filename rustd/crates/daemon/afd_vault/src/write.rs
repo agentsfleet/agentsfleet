@@ -1,47 +1,69 @@
-//! The two writes: claiming a name, and replacing a body.
-//!
-//! Both seal through the same [`Vault::seal`] and differ only in the statement
-//! and in what zero affected rows MEANS — a name already taken on one, a name
-//! never held on the other. That difference is the whole reason they are two
-//! verbs rather than one with a flag.
-//!
-//! # No read precedes either write
-//!
-//! Not for speed. `PATCH {api_key}` used to load the stored body, merge one
-//! hard-coded field, and re-store through an upsert — two autocommit statements
-//! with nothing held between them, so a delete committing in the gap left the
-//! upsert with no row to conflict against and it re-INSERTED the credential
-//! that had just been removed. A single statement has no such gap. Replacement
-//! is total for the same reason it is safe: a stored secret is never readable,
-//! so a partial write is one the caller cannot reason about.
+//! The vault write verbs: claiming a name, replacing a body under its locked
+//! kind, and locking a row's kind inside a transaction.
 
 use af_core::id::Uuid7;
 use af_crypto::aad::Aad;
 use af_crypto::envelope::Envelope;
+use afd_db::constraint::violates_unique;
 use jiff::Timestamp;
-
 use sqlx::Transaction;
 
 use crate::error::{ErrorKind, Result, query};
-use crate::projection::Projection;
+use crate::projection::{Kind, Projection};
 use crate::secret::{SecretBody, SecretName};
 use crate::{Vault, sql};
 
-/// The context a failed create reports under.
 const CONTEXT_CREATE: &str = "claim a secret name";
-
-/// The context a failed replace reports under.
 const CONTEXT_REPLACE: &str = "replace a secret body";
+const CONTEXT_LOCK_KIND: &str = "lock secret kind for replace";
+
+/// The partial unique index enforcing at most one sign-in secret per host per workspace.
+pub(crate) const UQ_SECRETS_HOST: &str = "uq_secrets_workspace_id_meta_host";
+
+#[derive(sqlx::FromRow)]
+struct MetaKindRow {
+    meta_kind: String,
+}
 
 impl Vault {
+    /// Begins a transaction on this vault's database pool.
+    ///
+    /// # Errors
+    /// Reports datastore unavailability or transaction start failures.
+    pub async fn begin(&self) -> Result<Transaction<'static, sqlx::Postgres>> {
+        let connection = self.directory.database.acquire().await?;
+        Transaction::begin(connection, None)
+            .await
+            .map_err(query(CONTEXT_CREATE))
+    }
+
+    /// Locks the row at `(workspace, name)` with `FOR UPDATE` and returns:
+    /// - `Ok(None)` if no row exists;
+    /// - `Ok(Some(None))` if the row's `meta_kind` is unrecognized (`Unplaceable`);
+    /// - `Ok(Some(Some(kind)))` if the row exists with a known [`Kind`].
+    ///
+    /// # Errors
+    /// Reports a datastore query failure.
+    pub async fn lock_kind_in(
+        &self,
+        transaction: &mut Transaction<'_, sqlx::Postgres>,
+        workspace: &Uuid7,
+        name: &SecretName,
+    ) -> Result<Option<Option<Kind>>> {
+        let row: Option<MetaKindRow> = sqlx::query_as(sql::LOCK_SECRET_KIND)
+            .bind(workspace)
+            .bind(name.as_str())
+            .fetch_optional(&mut **transaction)
+            .await
+            .map_err(query(CONTEXT_LOCK_KIND))?;
+        Ok(row.map(|row| Kind::parse(&row.meta_kind)))
+    }
+
     /// Stores `body` under a name this workspace does not yet hold.
     ///
     /// # Errors
-    /// Refuses a name the workspace already holds — nothing is written, and the
-    /// decision is Postgres's, so two concurrent creates on one name resolve to
-    /// one success and one refusal rather than to a silent overwrite. Reports a
-    /// datastore that would not answer, an envelope that would not seal, and a
-    /// host short of the entropy an identifier is minted from.
+    /// Refuses a taken name (`NameTaken`), a host already held by another
+    /// `custom_secret` (`HostTaken`), datastore errors, or sealing errors.
     pub async fn create(
         &self,
         workspace: &Uuid7,
@@ -49,9 +71,7 @@ impl Vault {
         body: &SecretBody,
         now: Timestamp,
     ) -> Result<()> {
-        let mut transaction = Transaction::begin(self.directory.database.acquire().await?, None)
-            .await
-            .map_err(query(CONTEXT_CREATE))?;
+        let mut transaction = self.begin().await?;
         let fleets = self
             .create_in(&mut transaction, workspace, name, body, now)
             .await?;
@@ -61,19 +81,10 @@ impl Vault {
         Ok(())
     }
 
-    /// [`Self::create`], inside a transaction the CALLER owns.
-    ///
-    /// The seam exists because a connect writes two rows that must agree — the
-    /// sealed grant and the routing row naming the account it belongs to — and
-    /// they live in different crates over the same Postgres. Committed
-    /// separately, a failure between them leaves routing describing one
-    /// installation while the vault holds another's credential, which reads as
-    /// connected and is not. See `afd_connector::grant`.
-    /// Returns the receipt announcement for [`Self::commit_activity`].
+    /// [`Self::create`], inside a caller-owned transaction.
     ///
     /// # Errors
-    /// As [`Self::create`]. The transaction is the caller's to commit; dropping
-    /// it rolls back, which is the property this seam is for.
+    /// As [`Self::create`].
     pub async fn create_in(
         &self,
         transaction: &mut Transaction<'_, sqlx::Postgres>,
@@ -101,12 +112,18 @@ impl Vault {
             .bind(projection.provider.as_deref())
             .bind(projection.base_url.as_deref())
             .bind(projection.has_key)
+            .bind(projection.host.as_deref())
+            .bind(projection.shape.map(af_secrets::Shape::as_str))
             .execute(&mut **transaction)
             .await
-            .map_err(query(CONTEXT_CREATE))?;
+            .map_err(|err| {
+                if violates_unique(&err, UQ_SECRETS_HOST) {
+                    ErrorKind::HostTaken.into()
+                } else {
+                    query(CONTEXT_CREATE)(err)
+                }
+            })?;
 
-        // Zero rows is the `ON CONFLICT DO NOTHING` arm: somebody holds the
-        // name and no ciphertext was written.
         if written.rows_affected() == 0 {
             return Err(ErrorKind::NameTaken.into());
         }
@@ -114,37 +131,88 @@ impl Vault {
             afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
                 .await
                 .map_err(query(CONTEXT_CREATE))?;
-        let workspace_id = workspace.as_str();
-        let secret_name = name.as_str();
-        let secret_kind = projection.kind.as_str();
-        {
-            let (workspace, name, kind, event) =
-                (&workspace_id, &secret_name, &secret_kind, &"secret_created");
-            tracing::debug!(workspace, name, kind, event);
-        };
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            projection.kind.as_str(),
+            "secret_created",
+        );
+        tracing::debug!(workspace, name, kind, event);
         Ok(fleets)
     }
 
-    /// Replaces the whole body of a secret this workspace already holds.
-    ///
-    /// A field absent from `body` is absent from the stored secret afterwards.
-    /// That is the point of the verb, and it is why no caller needs to read a
-    /// secret back in order to change it.
+    /// Replaces the whole body of a secret this workspace already holds,
+    /// locking the row first and passing its stored [`Kind`] to `prepare` so
+    /// the caller can validate permissions and parse the body against the
+    /// authoritative kind inside one transaction.
     ///
     /// # Errors
-    /// Refuses a name this workspace does not hold — the statement is an
-    /// UPDATE, so it creates nothing and a replace racing a delete cannot
-    /// resurrect the row. Reports a datastore that would not answer and an
-    /// envelope that would not seal.
+    /// Reports `NotFound`, `Unplaceable`, `KindMismatch`, `HostTaken`, or
+    /// datastore/sealing errors. Caller validation failures return as `Ok(Err(e))`.
+    pub async fn replace_locked<E>(
+        &self,
+        workspace: &Uuid7,
+        name: &SecretName,
+        prepare: impl FnOnce(Kind) -> core::result::Result<SecretBody, E>,
+    ) -> Result<core::result::Result<(), E>> {
+        let mut transaction = self.begin().await?;
+        let locked = self.lock_kind_in(&mut transaction, workspace, name).await?;
+        let stored_kind = match locked {
+            None => return Err(ErrorKind::NotFound.into()),
+            Some(None) => return Err(ErrorKind::Unplaceable.into()),
+            Some(Some(kind)) => kind,
+        };
+        let body = match prepare(stored_kind) {
+            Ok(body) => body,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        if body.kind() != stored_kind {
+            return Err(ErrorKind::KindMismatch.into());
+        }
+        let envelope = self.seal(workspace, name, &body)?;
+        let projection = body.projection();
+        let rows = update_row(
+            &mut transaction,
+            workspace,
+            name,
+            &envelope,
+            projection,
+            CONTEXT_REPLACE,
+        )
+        .await?;
+        if rows != 1 {
+            return Err(ErrorKind::KindMismatch.into());
+        }
+        let fleets =
+            afd_turns::view::activity::record_access_on(&mut transaction, workspace, name.as_str())
+                .await
+                .map_err(query(CONTEXT_REPLACE))?;
+        self.commit_activity(transaction, fleets)
+            .await
+            .map_err(query(CONTEXT_REPLACE))?;
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            projection.kind.as_str(),
+            "secret_replaced",
+        );
+        tracing::debug!(workspace, name, kind, event);
+        Ok(Ok(()))
+    }
+
+    /// Replaces the whole body of a secret this workspace already holds,
+    /// requiring the row's stored `meta_kind` to match `body.kind()`.
+    ///
+    /// # Errors
+    /// Refuses missing rows (`NotFound`), mismatched kind (`KindMismatch`),
+    /// host conflicts (`HostTaken`), datastore errors, or sealing errors.
     pub async fn replace(
         &self,
         workspace: &Uuid7,
         name: &SecretName,
         body: &SecretBody,
     ) -> Result<()> {
-        let mut transaction = Transaction::begin(self.directory.database.acquire().await?, None)
-            .await
-            .map_err(query(CONTEXT_REPLACE))?;
+        let mut transaction = self.begin().await?;
         let fleets = self
             .replace_in(&mut transaction, workspace, name, body)
             .await?;
@@ -154,13 +222,10 @@ impl Vault {
         Ok(())
     }
 
-    /// [`Self::replace`], inside a transaction the CALLER owns.
+    /// [`Self::replace`], inside a caller-owned transaction.
     ///
-    /// Same seam and same reason as [`Self::create_in`]: a reconnect replaces
-    /// the stored grant AND moves the routing row, and the two have to land or
-    /// fail together. A replace that committed alone would leave the newer
-    /// credential under the older routing.
-    /// Returns the receipt announcement for [`Self::commit_activity`].
+    /// Locks the row to distinguish "not found" from "kind differs", then
+    /// updates with `WHERE ... AND meta_kind = $10` requiring one row affected.
     ///
     /// # Errors
     /// As [`Self::replace`].
@@ -171,6 +236,16 @@ impl Vault {
         name: &SecretName,
         body: &SecretBody,
     ) -> Result<afd_turns::view::activity::Announcement> {
+        let locked = self.lock_kind_in(transaction, workspace, name).await?;
+        match locked {
+            None => return Err(ErrorKind::NotFound.into()),
+            Some(None) => return Err(ErrorKind::Unplaceable.into()),
+            Some(Some(existing)) if existing != body.kind() => {
+                return Err(ErrorKind::KindMismatch.into());
+            }
+            Some(Some(_matching)) => {}
+        }
+
         let envelope = self.seal(workspace, name, body)?;
         let projection = body.projection();
 
@@ -184,35 +259,24 @@ impl Vault {
         )
         .await?;
 
-        // Zero rows means this workspace holds no such name. Nothing was
-        // written and nothing was created.
-        if rows == 0 {
-            return Err(ErrorKind::NotFound.into());
+        if rows != 1 {
+            return Err(ErrorKind::KindMismatch.into());
         }
         let fleets =
             afd_turns::view::activity::record_access_on(transaction, workspace, name.as_str())
                 .await
                 .map_err(query(CONTEXT_REPLACE))?;
-        let workspace_id = workspace.as_str();
-        let secret_name = name.as_str();
-        let secret_kind = projection.kind.as_str();
-        {
-            let (workspace, name, kind, event) = (
-                &workspace_id,
-                &secret_name,
-                &secret_kind,
-                &"secret_replaced",
-            );
-            tracing::debug!(workspace, name, kind, event);
-        };
+        let (workspace, name, kind, event) = (
+            workspace.as_str(),
+            name.as_str(),
+            projection.kind.as_str(),
+            "secret_replaced",
+        );
+        tracing::debug!(workspace, name, kind, event);
         Ok(fleets)
     }
 
     /// Seals `body` for the row at `(workspace, name)`.
-    ///
-    /// The associated data binds both, so a row lifted into another workspace
-    /// or renamed fails its authentication tag instead of decrypting — the
-    /// ciphertext columns are not portable on their own.
     pub(crate) fn seal(
         &self,
         workspace: &Uuid7,
@@ -228,11 +292,7 @@ impl Vault {
 }
 
 /// Writes `envelope` and the `projection` that describes it over the row at
-/// `(workspace, name)` on the caller's transaction, and answers how many rows
-/// that touched.
-///
-/// The one statement a replace and a rewrite share, so a ciphertext and its
-/// projection always land together.
+/// `(workspace, name)` when `meta_kind` matches, returning affected row count.
 pub(crate) async fn update_row(
     transaction: &mut Transaction<'_, sqlx::Postgres>,
     workspace: &Uuid7,
@@ -255,8 +315,16 @@ pub(crate) async fn update_row(
         .bind(projection.provider.as_deref())
         .bind(projection.base_url.as_deref())
         .bind(projection.has_key)
+        .bind(projection.host.as_deref())
+        .bind(projection.shape.map(af_secrets::Shape::as_str))
         .execute(&mut **transaction)
         .await
-        .map_err(query(context))?;
+        .map_err(|err| {
+            if violates_unique(&err, UQ_SECRETS_HOST) {
+                ErrorKind::HostTaken.into()
+            } else {
+                query(context)(err)
+            }
+        })?;
     Ok(written.rows_affected())
 }

@@ -44,9 +44,6 @@ pub const HEADER_APPROVAL_SIGNATURE: &str = "x-signature";
 /// The header an approval callback carries its signed instant in.
 pub const HEADER_APPROVAL_TIMESTAMP: &str = "x-signature-timestamp";
 
-/// The vault key the approval signing secret is stored under.
-pub(crate) const APPROVAL_IDENTITY: &str = "approval-signing";
-
 /// Proves a delivery against a secret this DEPLOYMENT holds.
 ///
 /// The five steps [`super::verify::verified`] takes, minus the fleet lookup:
@@ -287,7 +284,7 @@ pub(crate) async fn verified_approval<D: IngressPlane>(
     proven(
         services,
         Scheme::SlackV0,
-        APPROVAL_IDENTITY,
+        afd_vault::platform::APPROVAL_SIGNING,
         HEADER_APPROVAL_SIGNATURE,
         Some(HEADER_APPROVAL_TIMESTAMP),
         headers,

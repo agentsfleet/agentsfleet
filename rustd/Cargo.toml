@@ -120,7 +120,7 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.170.0"
+version = "0.180.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
@@ -297,7 +297,7 @@ afd_identity = { path = "crates/daemon/afd_identity" }
 # behind every history page the dashboard asks for.
 afd_ingress = { path = "crates/daemon/afd_ingress" }
 # Product email: the invite rendered from templates kept in this repository and
-# sent over SMTP through the relay the `smtp-relay` platform bag names. Its own
+# sent over SMTP through the relay the `mail-smtp` platform bag names. Its own
 # crate so the transport, its TLS posture and the templates have one owner, and
 # the tenant store never links a mail client.
 afd_mail = { path = "crates/daemon/afd_mail" }
@@ -639,8 +639,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["form", "r
 # Keep checkout features narrow: `worktree-mutation` also pulls `status`,
 # `dirwalk` and removal support that this checkout does not call.
 gix = { version = "0.90.0", default-features = false, features = ["sha1"] }
-# The credential placeholder grammar, `${secrets.NAME.FIELD}`, matched and
-# substituted in one pass by the egress guard (Indy, Oct 03: "Use regex").
+# Escaping redirect privacy patterns and text-search matching.
 regex = { version = "1.13.2", default-features = false, features = ["std", "perf", "unicode-case", "unicode-perl"] }
 # The glob `find` and `grep` match a path against: ripgrep's matcher, not a
 # hand-written glob-to-regex translation.
@@ -1083,7 +1082,7 @@ quick-xml = { version = "=0.41.0", features = ["serialize"] }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.170.0"
+version = "0.180.0"
 default-features = false
 
 [workspace.lints.rust]

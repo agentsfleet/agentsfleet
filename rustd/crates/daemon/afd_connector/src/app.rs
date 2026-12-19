@@ -50,6 +50,21 @@ const FIELD_CLIENT_SECRET: &str = "client_secret";
 /// rotate half of an app.
 const FIELD_SIGNING_SECRET: &str = "signing_secret";
 
+/// The bag's field holding a subscription provider's application token.
+const FIELD_TOKEN: &str = "token";
+
+/// The bag's field holding a subscription provider's subscription code.
+const FIELD_SUBSCRIPTION_CODE: &str = "subscription_code";
+
+/// The platform app credentials one subscription connector spends.
+#[derive(Debug)]
+pub struct SubscriptionCredentials {
+    /// Application token sent to the vendor's notification and validation APIs.
+    pub token: SecretString,
+    /// Subscription code appended to the vendor's subscribe URL.
+    pub subscription_code: String,
+}
+
 /// This deployment's own connector app credentials.
 ///
 /// Holds the KEY-bearing half of the vault: an app secret has to be opened to
@@ -102,20 +117,37 @@ impl PlatformApp {
         Ok(unusable(read, &key).map(|found| found.0))
     }
 
+    /// The subscription app credentials this deployment connects `provider` with.
+    ///
+    /// Returns `Ok(None)` when absent or missing either `token` or
+    /// `subscription_code`.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer and an envelope that would not
+    /// open.
+    pub async fn subscription_credentials(
+        &self,
+        admin: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<SubscriptionCredentials>> {
+        let key = provider.app_key();
+        let read = self.vault.bag::<SubscriptionApp>(Some(admin), &key).await?;
+        Ok(unusable(read, &key).map(|found| found.0))
+    }
+
     /// Which providers this deployment has configured an app for.
     ///
-    /// One listing, no decryption: [`Provider::app_key`] derives the name, and
-    /// membership answers the catalogue's `configured` column without opening a
-    /// single envelope. The answer is about presence, and paying to decrypt
-    /// five client secrets to render five booleans would put plaintext in the
-    /// process for a page that displays none.
+    /// For OAuth and `AppInstall` providers, presence of `app-<provider>` answers
+    /// `configured` without decrypting. For subscription providers (Pushover),
+    /// both `token` and `subscription_code` must be present and non-empty so an
+    /// incomplete bag reports `configured: false`.
     ///
     /// A deployment with no admin workspace holds no apps, which is why the
     /// caller passes an `Option` and gets an empty set rather than a refusal:
     /// every provider then reads as not configured, which is exactly true.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer.
+    /// Reports a datastore that would not answer or an unreadable subscription envelope.
     pub async fn provisioned(&self, admin: Option<&Uuid7>) -> Result<BTreeSet<Provider>> {
         let Some(admin) = admin else {
             return Ok(BTreeSet::new());
@@ -129,11 +161,24 @@ impl PlatformApp {
             .map(|secret| secret.name)
             .collect();
 
-        Ok(Provider::ALL
-            .iter()
-            .copied()
-            .filter(|provider| stored.contains(&provider.app_key()))
-            .collect())
+        let mut ready = BTreeSet::new();
+        for provider in Provider::ALL.iter().copied() {
+            if !stored.contains(&provider.app_key()) {
+                continue;
+            }
+            if matches!(
+                provider.archetype(),
+                crate::registry::Archetype::Subscription(_)
+            ) && self
+                .subscription_credentials(admin, provider)
+                .await?
+                .is_none()
+            {
+                continue;
+            }
+            ready.insert(provider);
+        }
+        Ok(ready)
     }
 }
 
@@ -187,95 +232,37 @@ impl Bag for SigningSecret {
     }
 }
 
+/// A subscription connector's platform app bag (`app-pushover`).
+#[derive(Deserialize)]
+struct StoredSubscription {
+    token: Option<SecretString>,
+    subscription_code: Option<String>,
+}
+
+/// The validated subscription pair an `app-pushover` bag holds.
+struct SubscriptionApp(SubscriptionCredentials);
+
+impl Bag for SubscriptionApp {
+    type Stored = StoredSubscription;
+
+    fn from_stored(stored: StoredSubscription) -> core::result::Result<Self, BagFault> {
+        let token = secret(stored.token, FIELD_TOKEN)?;
+        let subscription_code = filled(stored.subscription_code, FIELD_SUBSCRIPTION_CODE)?;
+        if !crate::subscription::is_valid_code(&subscription_code) {
+            return Err(BagFault::Unparsed(FIELD_SUBSCRIPTION_CODE));
+        }
+        Ok(Self(SubscriptionCredentials {
+            token,
+            subscription_code,
+        }))
+    }
+}
+
 /// A secret field as the zeroing bytes the exchange and the signature wall take.
 fn bytes(value: &SecretString) -> SecretBytes {
     SecretBytes::new(value.expose().as_bytes().to_vec())
 }
 
 #[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
-    )]
-
-    use af_crypto::secret::SecretBytes;
-    use afd_vault::bag::{BagFault, parse};
-
-    use super::{ConnectorApp, SigningSecret};
-
-    fn stored(json: &str) -> SecretBytes {
-        SecretBytes::new(json.as_bytes().to_vec())
-    }
-
-    /// Every shape that names no usable value reads as absent.
-    ///
-    /// Each of these reaching the caller as "not configured" is what makes the
-    /// refusal `UZ-CONN-001` rather than an exchange attempted with an empty
-    /// client secret.
-    #[test]
-    fn no_unusable_shape_yields_a_field() {
-        let unusable = [
-            ("{}", BagFault::Missing("client_id")),
-            (r#"{"other":"x"}"#, BagFault::Missing("client_id")),
-            (r#"{"client_id":42}"#, BagFault::Malformed),
-            (r#"{"client_id":null}"#, BagFault::Missing("client_id")),
-            (r#"{"client_id":""}"#, BagFault::Missing("client_id")),
-            (r#"{"client_id":{"nested":"x"}}"#, BagFault::Malformed),
-            (r#"{"client_id":"cid"}"#, BagFault::Missing("client_secret")),
-            (r#"["cid","csec"]"#, BagFault::Malformed),
-        ];
-        for (body, fault) in unusable {
-            assert_eq!(
-                parse::<ConnectorApp>(&stored(body)).err(),
-                Some(fault),
-                "`{body}` names no usable app"
-            );
-        }
-    }
-
-    /// The three fields are read out of one document, each on its own.
-    ///
-    /// The property that makes this one module: a bag carrying all three is
-    /// read once per reader, and no field bleeds into another's value.
-    #[test]
-    fn the_three_fields_of_one_bag_are_read_apart() {
-        let body = stored(r#"{"client_id":"cid","client_secret":"csec","signing_secret":"ssec"}"#);
-
-        let app = parse::<ConnectorApp>(&body)
-            .expect("a complete app parses")
-            .0;
-        assert_eq!(app.client_id, "cid");
-        assert_eq!(app.client_secret.expose(), b"csec");
-        let signing = parse::<SigningSecret>(&body).expect("the signing secret parses");
-        assert_eq!(signing.0.expose(), b"ssec");
-    }
-
-    /// A malformed field of one half does not fail the other half's read.
-    #[test]
-    fn a_malformed_oauth_field_does_not_break_the_signing_read() {
-        let body = stored(r#"{"client_id":42,"signing_secret":"ssec"}"#);
-
-        assert_eq!(
-            parse::<ConnectorApp>(&body).err(),
-            Some(BagFault::Malformed)
-        );
-        let signing = parse::<SigningSecret>(&body).expect("the signing half is well formed");
-        assert_eq!(signing.0.expose(), b"ssec");
-    }
-
-    /// A bag with the OAuth pair and no signing secret is still an OAuth app.
-    ///
-    /// Four of the five connectors sign nothing back to this deployment, so a
-    /// reader that required all three would refuse every one of them.
-    #[test]
-    fn a_bag_without_a_signing_secret_still_carries_its_oauth_pair() {
-        let body = stored(r#"{"client_id":"cid","client_secret":"csec"}"#);
-
-        assert_eq!(parse::<ConnectorApp>(&body).err(), None);
-        assert_eq!(
-            parse::<SigningSecret>(&body).err(),
-            Some(BagFault::Missing("signing_secret"))
-        );
-    }
-}
+#[path = "app_tests.rs"]
+mod tests;

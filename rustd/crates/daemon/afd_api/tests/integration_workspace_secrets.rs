@@ -57,13 +57,16 @@ async fn stored_checkpoint_key(database: &Db, workspace: &Uuid7) -> Option<Vec<u
 /// One tenant write to the checkpoint key's name, and what it must answer.
 async fn refused_as_reserved(router: &axum::Router, method: Method, uri: &str, token: &str) {
     let body = if method == Method::POST {
-        r#"{"name":"checkpoint_key","data":{"key":"tenant-chosen"}}"#
+        format!(
+            r#"{{"name":"{}","kind":"custom_secret","data":{{"token":"tenant-chosen"}}}}"#,
+            afd_vault::CHECKPOINT_KEY_NAME
+        )
     } else if method == Method::PUT {
-        r#"{"data":{"key":"tenant-chosen"}}"#
+        r#"{"data":{"token":"tenant-chosen"}}"#.to_owned()
     } else {
-        ""
+        String::new()
     };
-    let refused = send(router, method.clone(), uri, Some(token), body).await;
+    let refused = send(router, method.clone(), uri, Some(token), &body).await;
     assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{method}");
     let problem = json_body(refused).await;
     assert_eq!(
@@ -140,7 +143,7 @@ async fn create_and_list_secret(router: &axum::Router, token: &str, collection: 
         Method::POST,
         collection,
         Some(token),
-        r#"{"name":"anthropic-live","data":{"provider":"anthropic","api_key":"sk-live"}}"#,
+        r#"{"name":"anthropic-live","kind":"provider_key","data":{"provider":"anthropic","api_key":"sk-live"}}"#,
     )
     .await;
     assert_eq!(created.status(), StatusCode::CREATED);
@@ -149,7 +152,7 @@ async fn create_and_list_secret(router: &axum::Router, token: &str, collection: 
         Method::POST,
         collection,
         Some(token),
-        r#"{"name":"anthropic-live","data":{"api_key":"sk-other"}}"#,
+        r#"{"name":"anthropic-live","kind":"provider_key","data":{"provider":"anthropic","api_key":"sk-other"}}"#,
     )
     .await;
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);

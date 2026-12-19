@@ -4,7 +4,7 @@
     clippy::panic,
     reason = "fixture failures fail the proof"
 )]
-mod support;
+use crate::support;
 
 use af_context::{
     Compaction, Group, Plan, PortFuture, Summarizer, Summary, TokenEstimator, Window,

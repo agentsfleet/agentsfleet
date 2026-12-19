@@ -37,7 +37,7 @@ use af_crypto::secret::SecretBytes;
 
 use super::Refusal;
 pub(crate) use super::provider_of;
-use crate::services::{APPROVAL_IDENTITY, TenantPlane, WebhookDelivery as _};
+use crate::services::{TenantPlane, WebhookDelivery as _};
 
 /// The scoped event a failed connector read is logged under.
 pub(crate) const EVENT_READ: &str = "connector_read_failed";
@@ -57,7 +57,7 @@ pub(crate) const DETAIL_NOT_CONFIGURED: &str = "Connector is not configured";
 /// What this deployment signs connector install states with.
 ///
 /// The SAME secret the approval callback is verified against, the platform
-/// secret [`APPROVAL_IDENTITY`] names, serving both surfaces. One secret because
+/// secret `afd_vault::platform::APPROVAL_SIGNING` names, serving both surfaces. One secret because
 /// there is one deployment-level HMAC key, and a second name for it would be a
 /// second thing for an operator to rotate.
 ///
@@ -72,7 +72,7 @@ pub(crate) async fn state_secret<D: TenantPlane>(
 ) -> Result<SecretBytes, Refusal> {
     services
         .ingress()
-        .platform_secret(admin, APPROVAL_IDENTITY)
+        .platform_secret(admin, afd_vault::platform::APPROVAL_SIGNING)
         .await
         .map_err(Refusal::at(EVENT_SECRET))?
         .ok_or_else(unconfigured)

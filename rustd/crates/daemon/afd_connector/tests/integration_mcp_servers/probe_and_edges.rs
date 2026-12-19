@@ -4,20 +4,24 @@ use std::sync::Arc;
 use af_core::error_code;
 use af_crypto::entropy::Entropy;
 use afd_connector::mcp::{AuthKind, EnabledMcpServer, McpServerPatch, McpServers};
-use afd_vault::SecretName;
+use afd_vault::{Kind, SecretName};
 
-use crate::fixture::{Fixture, NOW, StubProbe, sample_server};
+use super::fixture::{Fixture, NOW, StubProbe, sample_server};
 
 #[tokio::test]
 async fn integration_mcp_probe_upstream_failure() {
     let fx = Fixture::setup().await;
-    fx.seed_secret("sentry_tok", r#"{"token":"sntry_live_token"}"#)
-        .await;
+    fx.seed_secret(
+        "sentry-tok",
+        Kind::CustomSecret,
+        r#"{"token":"sntry_live_token"}"#,
+    )
+    .await;
     let created = fx
         .servers
         .create(
             &fx.workspace,
-            sample_server("sentry", Some("sentry_tok")),
+            sample_server("sentry", Some("sentry-tok")),
             NOW,
         )
         .await
@@ -45,13 +49,17 @@ async fn integration_mcp_probe_upstream_failure() {
 #[tokio::test]
 async fn a_stale_probe_cannot_overwrite_the_updated_server() {
     let fx = Fixture::setup().await;
-    fx.seed_secret("service_tok", r#"{"access_token":"sntry_live_token"}"#)
-        .await;
+    fx.seed_secret(
+        "service-tok",
+        Kind::CustomSecret,
+        r#"{"token":"sntry_live_token"}"#,
+    )
+    .await;
     let original = fx
         .servers
         .create(
             &fx.workspace,
-            sample_server("tracker", Some("service_tok")),
+            sample_server("tracker", Some("service-tok")),
             NOW,
         )
         .await
@@ -95,8 +103,13 @@ async fn a_stale_probe_cannot_overwrite_the_updated_server() {
 #[tokio::test]
 async fn a_server_with_an_incomplete_or_removed_credential_cannot_probe() {
     let fx = Fixture::setup().await;
-    let key = "service_tok";
-    fx.seed_secret(key, r#"{"host":"mcp.sentry.dev"}"#).await;
+    let key = "service-tok";
+    fx.seed_secret(
+        key,
+        Kind::CustomSecret,
+        r#"{"host":"mcp.sentry.dev","headers":{"X-Other":"v"}}"#,
+    )
+    .await;
     let server = fx
         .servers
         .create(&fx.workspace, sample_server("tracker", Some(key)), NOW)
@@ -194,8 +207,28 @@ async fn integration_mcp_anon_probe_and_jira_forget_cleanup() {
     assert_eq!(invalid.code(), error_code::MCP_SECRET_NOT_FOUND);
 
     let grants = afd_connector::Grants::new(fx.vault.clone(), fx.database.clone(), Entropy::new());
-    fx.seed_secret("jira-webhook-secret", r#"{"secret":"whsec"}"#)
-        .await;
+    fx.seed_secret(
+        "jira-webhook-secret",
+        Kind::WebhookSecret,
+        r#"{"webhook_secret":"whsec"}"#,
+    )
+    .await;
+    fx.seed_secret(
+        "other-host-secret",
+        Kind::CustomSecret,
+        r#"{"host":"other.example.test","token":"tok"}"#,
+    )
+    .await;
+    let wrong_host = fx
+        .servers
+        .create(
+            &fx.workspace,
+            sample_server("wrong-host", Some("other-host-secret")),
+            NOW,
+        )
+        .await
+        .expect_err("host-bound custom secret must match MCP endpoint host");
+    assert_eq!(wrong_host.code(), error_code::INVALID_REQUEST);
     let _ = grants
         .forget(&fx.workspace, afd_connector::Provider::Jira)
         .await

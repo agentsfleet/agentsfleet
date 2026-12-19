@@ -22,6 +22,8 @@ interface SecretRow {
   readonly kind?: string | null;
   readonly provider?: string;
   readonly base_url?: string;
+  readonly host?: string;
+  readonly shape?: string;
   readonly available_to?: ReadonlyArray<{ readonly id: string; readonly name: string }>;
 }
 
@@ -31,6 +33,7 @@ interface SecretsListResponse {
 
 const FIELD_NAME = "name" as const;
 const FIELD_KIND = "kind" as const;
+const FIELD_HOST = "host" as const;
 const SECRETS_LISTED = "Workspace secrets" as const;
 const EMPTY_VAULT =
   "No secrets stored. Create one with: agentsfleet secrets create <name> --data=@- (pipe JSON on stdin)" as const;
@@ -52,8 +55,8 @@ export const secretListEffect: Effect.Effect<
 
   if (output.format !== OUTPUT_FORMAT.text) {
     yield* output.success(SECRETS_LISTED, {
-      secrets: res.secrets?.map(({name, created_at, kind, provider, base_url, available_to}) => ({
-        name, created_at, kind, provider, base_url,
+      secrets: res.secrets?.map(({name, created_at, kind, provider, base_url, host, shape, available_to}) => ({
+        name, created_at, kind, provider, base_url, host, shape,
         available_to: available_to?.map(({id, name}) => ({id, name})),
       })),
     });
@@ -67,11 +70,15 @@ export const secretListEffect: Effect.Effect<
   yield* output.printEntityTable(
     {
       name: { key: FIELD_NAME, label: "NAME" },
-      domain: [{ key: FIELD_KIND, label: "KIND" }],
+      domain: [
+        { key: FIELD_KIND, label: "KIND" },
+        { key: FIELD_HOST, label: "HOST" },
+      ],
     },
     secrets.map((row) => ({
       name: row.name ?? "",
       kind: row.kind ?? EMPTY_CELL,
+      host: row.host ?? EMPTY_CELL,
       [AGE_KEY]: row.created_at,
     })),
   );

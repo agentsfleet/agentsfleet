@@ -62,7 +62,7 @@ async fn successful_connection_test_returns_the_catalog_and_persists_probe_statu
     let fixture = Fixture::create().await;
     fixture.seed().await;
     fixture
-        .seal_secret("docs-key", r#"{"access_token":"docs-fixture"}"#)
+        .seal_secret("docs-key", r#"{"token":"docs-fixture"}"#)
         .await;
     let router = Fleet::live(
         fixture.database.clone(),

@@ -34,7 +34,7 @@ pub(crate) const SECRET_ACCESS_KEY: &str = "AGENTSFLEET_R2_CI_SECRET_ACCESS_KEY"
 pub(crate) const KNOBS: [&str; 4] = [ACCOUNT_ID, BUCKET, ACCESS_KEY_ID, SECRET_ACCESS_KEY];
 
 /// The platform vault row the storage location names.
-const CREDENTIAL: &str = "recovery-drill-r2";
+const CREDENTIAL: &str = "storage-recovery-drill-r2";
 
 /// The bucket's location and access pair, and the platform workspace whose
 /// vault holds the pair. Not `Debug`, so no value can reach a test's output.
@@ -95,10 +95,11 @@ impl Custody {
             .insert(&mut *connection)
             .await?;
         drop(connection);
-        crate::definition_install::seal(
+        crate::definition_install::seal_kind(
             &scene.booted,
             &self.admin,
             CREDENTIAL,
+            afd_vault::Kind::PlatformKey,
             self.pair.expose(),
             scene.seeded_at,
         )

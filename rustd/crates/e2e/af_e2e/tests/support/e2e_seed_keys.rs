@@ -168,6 +168,7 @@ async fn seal_named(booted: &Booted, workspace: &Uuid7, name: &str, kind: Option
         )
         .expect("the walk credential seals");
     let projected = kind.map(|_kind| PROVIDER);
+    let stored_kind = kind.unwrap_or("custom_secret");
 
     let mut connection = booted
         .database
@@ -194,7 +195,7 @@ async fn seal_named(booted: &Booted, workspace: &Uuid7, name: &str, kind: Option
     .bind(envelope.payload_ciphertext())
     .bind(envelope.payload_tag().as_slice())
     .bind(af_core::clock::now().to_sqlx())
-    .bind(kind)
+    .bind(stored_kind)
     .bind(projected)
     .bind(kind.map(|_kind| true))
     .execute(&mut *connection)

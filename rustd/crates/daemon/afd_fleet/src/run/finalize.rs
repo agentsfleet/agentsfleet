@@ -82,13 +82,13 @@ impl Runs {
             .map_err(crate::error::query(CONTEXT_TERMINAL))?;
 
         let Some(row) = closed else {
-            let fleet = fleet_id.as_str();
-            tracing::warn!(
-                fleet_id = %fleet,
-                agentsfleet_turn_id = %turn_id,
-                event = "terminal_write_skipped_nonreceived",
-                "the event was already terminal; the settled result stands"
+            let (fleet_id, agentsfleet_turn_id, event, message) = (
+                fleet_id.as_str(),
+                turn_id.as_str(),
+                &"terminal_write_skipped_nonreceived",
+                format_args!("the event was already terminal; the settled result stands"),
             );
+            tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
             return Ok(None);
         };
         Ok(Some(Closed::read(&row)?))
@@ -133,13 +133,12 @@ impl Runs {
             .map_err(crate::error::query(CONTEXT_TERMINAL))?;
         let skipped = turn_ids.len().saturating_sub(rows.len());
         if skipped > 0 {
-            let fleet = fleet_id.as_str();
-            tracing::warn!(
-                fleet_id = fleet,
-                skipped,
-                event = "terminal_write_skipped_nonreceived",
-                "folded events were already terminal; their settled results stand"
+            let (fleet_id, event, message) = (
+                fleet_id.as_str(),
+                &"terminal_write_skipped_nonreceived",
+                format_args!("folded events were already terminal; their settled results stand"),
             );
+            tracing::warn!(message, fleet_id, skipped, event);
         }
         rows.iter().map(|row| Ok(Closed::read(row)?)).collect()
     }

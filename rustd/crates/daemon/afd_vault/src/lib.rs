@@ -71,13 +71,19 @@ pub mod bag;
 pub mod error;
 mod load;
 mod locked;
+pub mod platform;
 
 mod classified;
+#[cfg(test)]
+mod classified_tests;
 mod delete;
 mod describe;
 mod projection;
 mod read;
+mod replace_host;
 mod secret;
+#[cfg(test)]
+mod secret_tests;
 mod sql;
 mod write;
 
@@ -88,13 +94,15 @@ use af_crypto::envelope::Sealer;
 use af_crypto::secret::Kek;
 use afd_db::Db;
 
-pub use self::classified::Classified;
+pub use self::classified::{Classified, WIRE_KIND_UNPLACEABLE};
 pub use self::delete::Deleted;
 pub use self::describe::Descriptor;
 pub use self::error::{Error, Result};
+pub use self::load::OpenedSecret;
 pub use self::locked::{Generation, Rewritten};
-pub use self::projection::Kind;
+pub use self::projection::{Kind, OPENAI_COMPATIBLE_PROVIDER};
 pub use self::read::SecretSummary;
+pub use self::replace_host::ReplaceHost;
 pub use self::secret::{MAX_DATA_BYTES, SecretBody, SecretName};
 
 /// The name of a workspace's checkpoint key.
@@ -102,7 +110,7 @@ pub use self::secret::{MAX_DATA_BYTES, SecretBody, SecretName};
 /// One row per workspace, in the workspace's own vault. The daemon alone
 /// writes it. The secret list shows it, and the tenant's secret routes refuse
 /// to create, replace or delete it.
-pub const CHECKPOINT_KEY_NAME: &str = "checkpoint_key";
+pub const CHECKPOINT_KEY_NAME: &str = "encryption-checkpoint";
 
 /// The key-less half of the vault: what a workspace holds, and removing one.
 ///

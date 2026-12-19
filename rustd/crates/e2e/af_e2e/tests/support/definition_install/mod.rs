@@ -35,8 +35,8 @@ use jiff::Timestamp;
 use serde_json::Value;
 
 use self::fleet::{enrol, install};
-pub(crate) use self::seed::seal;
 use self::seed::{fresh_installation, github_handle, seed_install, seed_workspace};
+pub(crate) use self::seed::{seal, seal_kind};
 use crate::e2e::{
     DATABASE_LANE_KNOB, EPHEMERAL, SCENARIOS, Scenario, daemon_environment, lane, unique_ids,
 };
@@ -215,10 +215,11 @@ async fn boot_minting(
 /// declares.
 async fn seal_credentials(booted: &Booted, workspace: &Uuid7, secrets: &[Secret], now: Timestamp) {
     let installation = fresh_installation();
-    seal(
+    seal_kind(
         booted,
         workspace,
         "github",
+        afd_vault::Kind::Connection,
         &github_handle(&installation),
         now,
     )

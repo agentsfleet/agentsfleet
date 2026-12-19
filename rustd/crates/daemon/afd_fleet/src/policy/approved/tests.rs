@@ -1,8 +1,13 @@
 //! What a fleet's approved grants admit, read without a datastore.
 
-use afd_api_wire::grant::grant_type;
+use std::collections::BTreeSet;
 
-use super::{Approved, ApprovedGrant, CREDENTIAL_GITHUB};
+use afd_api_wire::grant::grant_type;
+use afd_credential::secrets::Registry;
+
+use super::{Approved, ApprovedGrant};
+
+const REPO_CONNECTOR: &str = "github";
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 
@@ -38,7 +43,7 @@ fn a_grant_is_held_by_its_exact_name_and_kind() {
 fn the_approved_github_scope_builds_the_binding() -> Outcome {
     let approved: Approved = [
         grant("sentry", grant_type::SECRET, None),
-        grant(CREDENTIAL_GITHUB, grant_type::INTEGRATION, Some(READ_SCOPE)),
+        grant(REPO_CONNECTOR, grant_type::INTEGRATION, Some(READ_SCOPE)),
     ]
     .into_iter()
     .collect();
@@ -64,12 +69,8 @@ fn a_scope_on_another_name_binds_nothing() -> Outcome {
 #[test]
 fn an_unreadable_stored_scope_fails_the_run_until_asked_again() -> Outcome {
     for stored in ["", "{}", r#"{"repositories":["acme/widgets"]}"#, "not json"] {
-        let approved: Approved = std::iter::once(grant(
-            CREDENTIAL_GITHUB,
-            grant_type::INTEGRATION,
-            Some(stored),
-        ))
-        .collect();
+        let approved: Approved =
+            std::iter::once(grant(REPO_CONNECTOR, grant_type::INTEGRATION, Some(stored))).collect();
         let Err(refused) = approved.repository_binding() else {
             return Err(format!("{stored:?} must not bind a repository").into());
         };
@@ -80,4 +81,20 @@ fn an_unreadable_stored_scope_fails_the_run_until_asked_again() -> Outcome {
         );
     }
     Ok(())
+}
+
+#[test]
+fn should_auto_approve_unscoped_connected_apps_only() {
+    let declared = afd_credential::secrets::Declared::with_parts(
+        [(
+            "stripe",
+            serde_json::json!({"host": "api.stripe.com", "token": "t"}),
+        )],
+        [("github", "github"), ("linear", "linear")],
+    );
+    let approved =
+        Approved::none().with_workspace_defaults(&BTreeSet::new(), &declared, &Registry::SHIPPED);
+    assert!(approved.holds("linear", grant_type::INTEGRATION));
+    assert!(approved.holds("stripe", grant_type::SECRET));
+    assert!(!approved.holds("github", grant_type::INTEGRATION));
 }

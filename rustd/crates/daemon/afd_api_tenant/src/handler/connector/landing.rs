@@ -8,7 +8,7 @@
 //! So this answers `200` with `{"status":"connected"}` instead.
 
 use af_core::id::Uuid7;
-use afd_api_wire::connector::{Connected, STATUS_CONNECTED};
+use afd_api_wire::connector::{Connected, STATUS_CONNECTED, STATUS_NOT_CONNECTED};
 use afd_connector::callback;
 use axum::Json;
 use axum::response::{IntoResponse as _, Response};
@@ -22,6 +22,22 @@ use crate::services::TenantPlane;
 /// when no such page can be named.
 pub(super) fn connected<D: TenantPlane>(services: &D, workspace: &Uuid7) -> Response {
     found(&callback::connected_url(services.dashboard(), workspace)).unwrap_or_else(sealed)
+}
+
+/// Where a person lands once an unsubscribe callback has disconnected the provider.
+pub(super) fn disconnected<D: TenantPlane>(services: &D, workspace: &Uuid7) -> Response {
+    found(&callback::connected_url(services.dashboard(), workspace)).unwrap_or_else(unsubscribed)
+}
+
+/// The unsubscribe landed and there is nowhere to send the person.
+fn unsubscribed() -> Response {
+    (
+        StatusCode::OK,
+        Json(Connected {
+            status: STATUS_NOT_CONNECTED.into(),
+        }),
+    )
+        .into_response()
 }
 
 /// A redirect to `destination`, when it can be written as a header.
@@ -51,7 +67,7 @@ mod tests {
     use axum::response::Response;
     use http::{HeaderValue, StatusCode, header};
 
-    use super::{found, sealed};
+    use super::{found, sealed, unsubscribed};
 
     /// A destination the header alphabet cannot carry is `None`, not a
     /// redirect to a truncated or mangled location.
@@ -94,5 +110,26 @@ mod tests {
             .await
             .ok();
         assert_eq!(bytes.as_deref(), Some(&br#"{"status":"connected"}"#[..]));
+    }
+
+    #[tokio::test]
+    async fn test_an_unsubscribed_fallback_answers_not_connected_json() {
+        let response = unsubscribed();
+
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::CONTENT_TYPE)
+                .map(HeaderValue::as_bytes),
+            Some(&b"application/json"[..])
+        );
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .ok();
+        assert_eq!(
+            bytes.as_deref(),
+            Some(&br#"{"status":"not_connected"}"#[..])
+        );
     }
 }

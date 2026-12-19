@@ -245,3 +245,7 @@ where
     output.send(OutboundFrame::Headers(response, None)).await?;
     super::upload(body, output).await
 }
+
+#[cfg(test)]
+#[path = "server_tests.rs"]
+mod tests;

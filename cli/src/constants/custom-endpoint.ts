@@ -28,6 +28,18 @@ export const SECRET_FIELD_PROVIDER = "provider" as const;
 export const SECRET_FIELD_API_KEY = "api_key" as const;
 export const SECRET_FIELD_BASE_URL = "base_url" as const;
 export const SECRET_FIELD_MODEL = "model" as const;
+export const SECRET_FIELD_HOST = "host" as const;
+
+export const SECRET_KIND_CUSTOM = "custom_secret" as const;
+export const SECRET_KIND_PROVIDER_KEY = "provider_key" as const;
+export const SECRET_KIND_CUSTOM_ENDPOINT = "custom_endpoint" as const;
+export const SECRET_WRITABLE_KINDS = [
+  SECRET_KIND_CUSTOM,
+  SECRET_KIND_PROVIDER_KEY,
+  SECRET_KIND_CUSTOM_ENDPOINT,
+  "webhook_secret",
+  "platform_key",
+] as const;
 
 // The only scheme a custom endpoint may use — checked client-side so a typo'd
 // `http://` URL never reaches the network (the server-side guard re-checks and

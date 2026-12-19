@@ -1,14 +1,14 @@
 [
   {
     "name": "http_request",
-    "description": "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a complete body. Use web_fetch when you need readable page text. Truncated bodies are omitted with an incomplete-source notice. Put a credential placeholder such as ${secrets.NAME.FIELD} in the Authorization header. Supplied headers are removed permanently after an origin change. Temporary URLs stay private. A GET without a body follows up to 20 redirects, admitting every target under the same policy.\nExample arguments\n{\"url\":\"https://api.example.com/v1/status\",\"method\":\"GET\"}",
+    "description": "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a complete body. Use web_fetch when you need readable page text. Truncated bodies are omitted with an incomplete-source notice. Requests to signed-in hosts are authenticated automatically; do not write credentials in headers or URLs. Supplied headers are removed permanently after an origin change. Temporary URLs stay private. A GET without a body follows up to 20 redirects, admitting every target under the same policy.\nExample arguments\n{\"url\":\"https://api.example.com/v1/status\",\"method\":\"GET\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "url": {
           "type": "string",
-          "description": "An https URL on a host the network policy lists. Its whole\nhost may be written `${secrets.NAME.host}`."
+          "description": "An https URL on an allowed host."
         },
         "method": {
           "type": [
@@ -25,14 +25,14 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Request headers. `Authorization` may carry `${secrets.NAME.FIELD}`\nplaceholders, put in place when the request is sent; no other header\nmay carry one."
+          "description": "Request headers. Do not write credentials here for signed-in hosts: the\nguard attaches them automatically."
         },
         "body": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The body, sent as written; it may carry no placeholder."
+          "description": "The body, sent as written."
         }
       },
       "required": [
@@ -679,7 +679,7 @@
   },
   {
     "name": "request_access",
-    "description": "Call this tool only when the person's newest message asks for work that needs access to a secret or integration you do not hold. Do not call it for a question, a greeting, a web host, or an approval; answer those in plain text. Ask for one name in the workspace, such as a vault secret or `github` with its scope. Connected integrations approve automatically and resume this run with access; secrets pause for a person to approve once on a card.",
+    "description": "Call this tool only when the person's newest message asks for work that needs access to a secret or connected app not already listed under `Signed in to:`. Do not call it for a question, a greeting, an already signed-in host, or an approval; answer those in plain text. Ask for one name in the workspace, such as a revoked secret or `github` with its scope. Saved secrets and connected apps approve automatically on a person's turn; turns started by another fleet or previously revoked grants pause for a person to approve on a card.",
     "parameters": {
       "type": "object",
       "additionalProperties": false,

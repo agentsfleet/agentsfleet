@@ -337,13 +337,13 @@ pub(crate) async fn publish_cancels(runs: &Runs, targets: &[CancelTarget]) {
             run_id: target.run_id.clone(),
         };
         if let Err(err) = cmd.publish(&bus, &target.runner_id).await {
-            let reason = err.to_string();
-            tracing::warn!(
-                event = "subagent_cancel_publish_failed",
-                runner_id = target.runner_id.as_str(),
-                run_id = target.run_id.as_str(),
-                reason
+            let (event, runner_id, run_id, reason) = (
+                &"subagent_cancel_publish_failed",
+                target.runner_id.as_str(),
+                target.run_id.as_str(),
+                err.to_string(),
             );
+            tracing::warn!(event, runner_id, run_id, reason);
         }
     }
 }

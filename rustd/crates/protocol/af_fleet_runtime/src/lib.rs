@@ -35,4 +35,4 @@ pub mod name;
 mod optional;
 
 pub use self::error::{Error, Result};
-pub use self::name::{CredentialName, FleetName};
+pub use self::name::FleetName;

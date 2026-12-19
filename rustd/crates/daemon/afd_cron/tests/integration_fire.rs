@@ -25,8 +25,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-#[path = "support/cron_lane.rs"]
-mod support;
+use crate::support;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

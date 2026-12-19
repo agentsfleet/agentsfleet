@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use reqwest::Url;
 
-use crate::{Draft, Inbound, Placement, Result};
+use crate::{Draft, Inbound, Result, SignInChoice};
 
 mod privacy;
 mod target;
@@ -55,6 +55,7 @@ pub const fn follows(status: u16) -> bool {
 pub struct Chain {
     current: Url,
     headers: Vec<(String, String)>,
+    sign_in: SignInChoice,
     seen: BTreeSet<String>,
     privacy: privacy::Privacy,
     hops: u8,
@@ -116,13 +117,19 @@ impl Chain {
     }
 
     /// Begin after the first request's policy check, retaining only modeled
-    /// headers, following at most `limits.max_redirects` before giving up and
-    /// masking within `limits.mask_matcher_bytes`.
+    /// headers and `sign_in`, following at most `limits.max_redirects` before
+    /// giving up and masking within `limits.mask_matcher_bytes`.
     #[must_use]
-    pub fn new(current: &Url, headers: Vec<(String, String)>, limits: crate::Limits) -> Self {
+    pub fn new(
+        current: &Url,
+        headers: Vec<(String, String)>,
+        sign_in: SignInChoice,
+        limits: crate::Limits,
+    ) -> Self {
         Self {
             current: current.clone(),
             headers,
+            sign_in,
             seen: BTreeSet::from([identity(current)]),
             privacy: privacy::Privacy::new(limits.mask_matcher_bytes),
             hops: 0,
@@ -171,6 +178,7 @@ impl Chain {
         }
         if self.current.origin() != target.resolved.origin() {
             self.headers.clear();
+            self.sign_in = SignInChoice::Never;
             self.stripped = true;
         }
         self.current = target.resolved;
@@ -181,7 +189,7 @@ impl Chain {
             url: self.current.to_string(),
             headers: self.headers.clone(),
             body: None,
-            placement: Placement::Authorization,
+            sign_in: self.sign_in,
         })
     }
 }

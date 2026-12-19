@@ -22,7 +22,7 @@ An integration uses that credential to do work, such as reading a repository or 
 |---|---|
 | Which providers accept events? | `afd_connector` lists `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. See [hosted MCP sign-in](#hosted-mcp-sign-in) for Notion and Sentry. |
 | How does a workspace connect one? | A workspace administrator selects **Connect** once. The callback saves a credential reference in the workspace vault. |
-| Where do the platform's app secrets live? | In the `agentsfleet-admin` workspace vault, one `<provider>-app` entry per provider |
+| Where do the platform's app secrets live? | In the system workspace vault (`PLATFORM_ADMIN_WORKSPACE_ID`), one `app-<provider>` entry (`kind = platform_key`) per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
 | Which URL receives connector events? | `POST /v1/connectors/{provider}/events` for `slack`, `linear`, `jira`, or `zoho` ([Slack mentions](slack_mentions.md)). `GET /v1/connectors/zoho/events` answers Zoho Desk URL validation probes with `200 OK`. GitHub uses `POST /v1/ingress/github`. |
 | What does a fleet need to call a provider? | An [approved grant](user_flow.md#access). A fleet can receive events without a grant. |
@@ -36,8 +36,8 @@ The registry lists providers in one Rust enum so a new provider can reuse existi
 Each handler selects a sign-in flow by provider type, called an archetype.
 The compiler flags any missing match arm when you add a provider.
 
-For a static key such as a Grafana or Fly token, create a workspace secret with `agentsfleet secrets create`.
-Use `${secrets.<name>.<field>}` to reference it.
+For a static key such as a Grafana or Fly token, create a workspace `custom_secret` with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
+The egress guard attaches its headers automatically when a fleet sends a plain `http_request` to that host.
 Static keys need no browser sign-in or platform app secret.
 
 ### Remote HTTPS MCP servers
@@ -60,7 +60,7 @@ Enabling a server does not bypass **Restrict** or **Packages** egress rules.
 When you enable at least one server, the following steps apply.
 
 1. `afd_fleet::policy` adds enabled servers to `ExecutionPolicy.mcp_servers` and offers `tool_search`. The daemon opens no approval card for individual fleets.
-2. At run startup, `afr_tools` connects from the supervisor through `guffbolt::tools::mcp::Server::http` and `Egressed::connect`. The runner reads vault fields such as `token` or `access_token` to set the bearer or custom header.
+2. At run startup, `afr_tools` connects from the supervisor through `guffbolt::tools::mcp::Server::http` and `Egressed::connect`. The runner parses the referenced secret through `af_secrets::SignIn` (never guessing field names) and enforces connect-time host binding when the secret carries a `host`.
 3. `guffbolt::Tools::hold` keeps discovered tools (`mcp__<slug>__<tool>`) out of the initial prompt. When the model calls `tool_search`, it gets matching tool definitions on its next step.
 4. If a server is unreachable, the runner logs `mcp_server_connect_failed` and continues the run. The runner masks declared static secrets and run tokens in each tool result before the model sees it.
 
@@ -77,6 +77,7 @@ Each provider has an ID and display name. The same ID appears in the route, the 
 |---|---|---|---|---|
 | `Oauth2` | The user gives consent. The daemon exchanges a code for a token. | `slack`, `zoho`, `jira`, `linear` and [hosted MCP providers](#hosted-mcp-sign-in) | `/v1/connectors/{provider}/events` (`Mention` for Slack and `AppEvent` for Linear, Jira and Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
 | `AppInstall` | The user's authorization proves access to an App installation. | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` checks for duplicate comments on pull requests and issues. |
+| `Subscription` | The user subscribes at the vendor and returns a user key, relayed in a POST JSON body and validated before storage. | `pushover` | None | Daemon sends notifications via `POST /v1/runners/me/runs/{run_id}/notifications` under `run::effect`. |
 
 Each outbound comment includes `<!-- agentsfleet:turn:<turn_id> -->`.
 The worker checks that marker before retrying a comment.
@@ -94,7 +95,7 @@ If a renewal fails, the 1-hour claim lease lets a replica retry on the next swee
 
 `Provider::parse(segment)` reads the provider ID from the route.
 An unknown ID returns 404 `UZ-CONN-004`.
-If the provider exists but the admin vault lacks its `<provider>-app` entry, the daemon returns 503 `UZ-CONN-001`.
+If the provider exists but the system workspace lacks a valid `app-<provider>` entry, the daemon returns 503 `UZ-CONN-001`.
 
 Unit tests check that each ID maps back to its provider and each display name is unique.
 Every OAuth provider must request at least one scope.
@@ -127,8 +128,8 @@ If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VA
 
 1. **Signed state.** The daemon signs `state` with the approval signing secret, checks it in constant time and accepts it once. Forged, expired, reused or mismatched values return 400 `UZ-CONN-002`.
 2. **GitHub installation proof.** The callback exchanges the code for a user token and checks which installations it can reach. If it reaches zero or several, the daemon returns 403 `UZ-CONN-008`.
-3. **Platform app secrets.** Each `<provider>-app` entry stays in the admin workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
-4. **Provider verification.** The daemon checks GitHub (`github-app.webhook_secret`), Slack (`slack-app.signing_secret`), Linear (`linear-app.signing_secret`), Jira JSON Web Tokens (JWTs) (`jira-app.client_secret`), and Zoho regional JWKS. Incoming routes never accept a workspace or user API token instead of provider verification.
+3. **Platform app secrets.** Each `app-<provider>` (`platform_key`) entry stays in the system workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
+4. **Provider verification.** The daemon checks GitHub (`app-github.webhook_secret`), Slack (`app-slack.signing_secret`), Linear (`app-linear.signing_secret`), Jira JSON Web Tokens (JWTs) (`app-jira.client_secret`), and Zoho regional JWKS. Incoming routes never accept a workspace or user API token instead of provider verification.
 5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
 6. **The grant.** A fleet needs an [approved grant](user_flow.md#access) to call a provider.
 
@@ -147,7 +148,7 @@ browser install callback               machine event ingress
 signed single-use state                GitHub App signature
 ```
 
-The `github-app` bag in the admin vault holds the App's identity.
+The `app-github` bag in the system workspace vault holds the App's identity.
 
 | Field | Role |
 |---|---|
@@ -208,7 +209,7 @@ See [which messages can join a live run](data_flow.md#reports-and-folded-message
 | Integration grant | Whether that fleet may call GitHub at all |
 | Queued turn (`loops.active_turns`) | One queued turn per matching fleet per delivery |
 
-When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
+When a fleet calls a connected GitHub host (such as `api.github.com`), the runner's egress guard matches the host. It asks the daemon to mint a token on first use.
 The daemon checks the fleet's approved grant and requests an [installation token](runner_execution.md#credentials) limited to the approved repositories.
 
 A read grant requests `contents` read access.
@@ -248,9 +249,9 @@ Set Slack deadlines for posting, reading threads and checking earlier answers un
 ### Adding a provider
 
 1. Add one `Provider` variant to `catalogue!`, with its id and display name.
-2. Add its arm to `Provider::archetype()`, as `Archetype::Oauth2(..)` or `Archetype::AppInstall(..)`, and to `state_binding()` and `event_ingress()`.
-3. Add its arm to `complete::read`, which parses the provider's answer into a saved handle.
-4. Create the `<provider>-app` bag in the admin vault.
+2. Add its arm to `Provider::archetype()`, as `Archetype::Oauth2(..)`, `Archetype::AppInstall(..)`, or `Archetype::Subscription(..)`, and to `state_binding()` and `event_ingress()`.
+3. Add its completion handling in `complete` (`read` or subscription validation) to produce the saved handle.
+4. Create the `app-<provider>` bag in the system workspace vault.
 5. Test how the provider parses and saves credentials. Existing route tests cover the shared sign-in flow.
 
 The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.

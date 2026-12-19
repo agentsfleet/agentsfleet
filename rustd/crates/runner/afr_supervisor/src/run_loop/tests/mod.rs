@@ -55,4 +55,4 @@ mod lost;
 mod renewal;
 mod usage;
 
-pub(in crate::run_loop) mod recovery;
+pub(crate) mod recovery;

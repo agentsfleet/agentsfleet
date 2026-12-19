@@ -19,19 +19,10 @@
 //!
 //! # The runner keeps no clock and no channel credential
 //!
-//! A schedule lives in `agentsfleetd` and fires via PostgreSQL timers; a line is
-//! posted by `agentsfleetd`, which holds the Slack token. The tools here only
-//! say what to do. [`RunVerbs`] is the seam the supervisor implements over
-//! its control plane, carrying the run's id and fencing token itself, so a
-//! tool never holds the token and a fake answers every call in a suite.
-//!
-//! # A refusal reaches the model with its code
-//!
-//! [`Unanswered`] keeps the registry code `agentsfleetd` refused with, and
-//! [`answered`] turns it into the tool error the model reads: the codes a
-//! model acts on differently — a full schedule cap, a person's schedule, a
-//! schedule that will not run now, no thread, a spent message budget — each
-//! have their own, and the rest read as a refusal naming its code.
+//! Schedules, threads, and notifications live in `agentsfleetd`; [`RunVerbs`]
+//! carries the run's id and fencing token so tools hold neither.
+//! [`Unanswered`] keeps the daemon's registry code and [`answered`] turns it
+//! into the tool error the model reads.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -157,9 +148,7 @@ pub(crate) fn answered_with<T>(
 }
 
 /// The `agentsfleetd` verbs one run's tools send through.
-///
-/// Implemented by the supervisor over its control plane, which adds the
-/// run's id and fencing token to every call.
+/// Implemented by the supervisor over its control plane.
 #[async_trait::async_trait]
 pub trait RunVerbs: Send + Sync + fmt::Debug {
     /// One tool deadline, shared by an extract and its optional local read.
@@ -168,9 +157,6 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
     }
 
     /// Send a search once under this run's fence.
-    ///
-    /// # Errors
-    /// A policy refusal, a vendor failure, or an unknown delivery outcome.
     async fn web_search(
         &self,
         _call_number: u64,
@@ -180,9 +166,6 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
     }
 
     /// Send an extract once under this run's fence.
-    ///
-    /// # Errors
-    /// A reader or policy refusal. Only explicit permission allows a local fallback.
     async fn web_extract(
         &self,
         _call_number: u64,
@@ -194,9 +177,19 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
     /// Sends one schedules call and answers the reply body of a success.
     async fn schedules(&self, call: ScheduleCall<'_>) -> Result<String, Unanswered>;
 
-    /// Posts one line to the event's thread for the run's call
-    /// `call_number`, and answers whether it landed.
+    /// Posts one line to the event's thread for the run's call `call_number`.
     async fn message(&self, call_number: u64, text: &str) -> Result<bool, Unanswered>;
+
+    /// Sends one push notification for `call_number` through the daemon.
+    async fn notify(
+        &self,
+        _call_number: u64,
+        _message: &str,
+        _title: Option<&str>,
+        _priority: af_wire::notify::NotifyPriority,
+    ) -> Result<bool, Unanswered> {
+        Err(Unanswered::Refused(None))
+    }
 
     /// Reads the workspace's fleets, or one fleet's events, and answers the
     /// reply body as it came.
@@ -334,6 +327,16 @@ impl RunVerbs for Closed {
     }
 
     async fn message(&self, _call_number: u64, _text: &str) -> Result<bool, Unanswered> {
+        Err(Unanswered::Unreachable)
+    }
+
+    async fn notify(
+        &self,
+        _call_number: u64,
+        _message: &str,
+        _title: Option<&str>,
+        _priority: af_wire::notify::NotifyPriority,
+    ) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
 }

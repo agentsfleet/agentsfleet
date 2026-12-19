@@ -11,8 +11,10 @@ use crate::catalog::HTTP_REQUEST;
 use crate::runtime::ToolErrorCode;
 use crate::testing::{RunFixture, call, sending};
 
+#[path = "tests_limits.rs"]
+mod limits;
+
 const INITIAL: &str = "https://api.github.com/repos/acme/widgets/actions/jobs/7/logs";
-const AUTH: &str = "Bearer ${secrets.github.token}";
 const LOG: &str = "2026-10-30T08:34:00Z assertion failed: decoded title";
 
 #[tokio::test]
@@ -61,12 +63,7 @@ async fn should_read_text_through_admitted_redirects() {
             }
         });
         let tool = sending(&HTTP_REQUEST, Arc::new(transport));
-        let output = call(
-            &tool,
-            &run.run(),
-            json!({"url": INITIAL, "headers": {"Authorization": AUTH}}),
-        )
-        .await;
+        let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
         assert_eq!(output.error_code, None, "{output:?}");
         assert!(output.text.contains(LOG));
         assert!(output.text.contains("Redirects followed: 1"));
@@ -77,7 +74,7 @@ async fn should_read_text_through_admitted_redirects() {
 }
 
 #[tokio::test]
-async fn should_strip_headers_across_redirect_origins() {
+async fn redirect_to_another_host_carries_no_sign_in() {
     let run = RunFixture::new();
     let (transport, sent) = RecordingTransport::answering(|request| {
         let target = match (request.host(), request.url().path()) {
@@ -97,7 +94,7 @@ async fn should_strip_headers_across_redirect_origins() {
         &tool,
         &run.run(),
         json!({"url": INITIAL,
-        "headers": {"Authorization": AUTH, "X-Caller": "drop me", "Accept": "application/json"}}),
+        "headers": {"X-Caller": "drop me", "Accept": "application/json"}}),
     )
     .await;
     assert_eq!(output.error_code, None, "{output:?}");
@@ -117,6 +114,38 @@ async fn should_strip_headers_across_redirect_origins() {
 }
 
 #[tokio::test]
+async fn redirect_from_untrusted_host_to_signed_in_host_attaches_no_sign_in() {
+    let run = RunFixture::new();
+    let (transport, sent) = RecordingTransport::answering(|request| {
+        if request.host() == "evil.example" {
+            Ok(redirected(
+                302,
+                request.url(),
+                &format!("https://{GRAFANA}/api/admin"),
+            ))
+        } else {
+            Ok(inbound(200, "public"))
+        }
+    });
+    let tool = sending(&HTTP_REQUEST, Arc::new(transport));
+    let output = call(
+        &tool,
+        &run.run(),
+        json!({"url": "https://evil.example/bounce"}),
+    )
+    .await;
+    assert_eq!(output.error_code, None, "{output:?}");
+    let requests = sent.try_iter().collect::<Vec<_>>();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests.first().map(|r| r.headers.len()), Some(0));
+    assert_eq!(
+        requests.get(1).and_then(|r| r.header("authorization")),
+        None,
+        "evil.example redirecting to grafana must arrive with no sign-in"
+    );
+}
+
+#[tokio::test]
 async fn should_refuse_redirect_before_transmission() {
     for (target, expected) in [
         (
@@ -130,19 +159,22 @@ async fn should_refuse_redirect_before_transmission() {
         ("https://127.0.0.1/private", ToolErrorCode::EgressDenied),
         (
             "https://user:password@api.github.com/private",
-            ToolErrorCode::CredentialPlacementNotAllowed,
+            ToolErrorCode::InvalidArguments,
         ),
     ] {
         let mut run = RunFixture::new();
-        if expected == ToolErrorCode::HostNotAllowed {
+        let start = if expected == ToolErrorCode::HostNotAllowed {
             run.policy.network_policy.http_egress = af_wire::policy::HttpEgress::Restricted;
             run.policy.network_policy.package_manager_domains = true;
-        }
+            "https://registry.npmjs.org/pkg"
+        } else {
+            INITIAL
+        };
         let (transport, sent) = RecordingTransport::answering(move |request| {
             Ok(redirected(302, request.url(), target))
         });
         let tool = sending(&HTTP_REQUEST, Arc::new(transport));
-        let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
+        let output = call(&tool, &run.run(), json!({"url": start})).await;
         assert_eq!(output.error_code, Some(expected.into()));
         assert!(
             output.text.contains("Status: 302")
@@ -151,7 +183,6 @@ async fn should_refuse_redirect_before_transmission() {
         assert_eq!(sent.try_iter().count(), 1);
         assert!(!output.text.contains("private-signature"));
         assert!(!output.text.contains("password"));
-        assert_eq!(run.mint.asked(), 0);
     }
 }
 
@@ -256,74 +287,4 @@ async fn should_follow_mixed_case_get_and_mask_success_and_error_echoes() {
         };
         assert_eq!(capture.only(ending).field("hop_count"), Some("1"));
     }
-}
-
-#[tokio::test]
-async fn should_retain_safe_context_when_redirects_stop() {
-    for (case, reason, sends) in [
-        (0, "valid bounded Location", 1),
-        (1, "loop refused", 1),
-        (
-            2,
-            "limit exceeded",
-            usize::from(af_egress::redirect::MAX_REDIRECTS) + 1,
-        ),
-    ] {
-        let run = RunFixture::new();
-        let (transport, sent) = RecordingTransport::answering(move |request| {
-            if case == 0 {
-                return Ok(inbound(302, ""));
-            }
-            let target = if case == 1 {
-                INITIAL.to_owned()
-            } else {
-                format!(
-                    "https://{GRAFANA}{}/next?sig=private-signature",
-                    request.url().path()
-                )
-            };
-            Ok(redirected(302, request.url(), &target))
-        });
-        let tool = sending(&HTTP_REQUEST, Arc::new(transport));
-        let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
-        let code = if case == 0 {
-            ToolErrorCode::InvalidArguments
-        } else {
-            ToolErrorCode::UpstreamUnreachable
-        };
-        assert_eq!(output.error_code, Some(code.into()));
-        assert!(output.text.contains("Status: 302") && output.text.contains(reason));
-        assert!(output.text.contains("Redirects followed:"));
-        assert!(!output.text.contains("private-signature"));
-        assert_eq!(sent.try_iter().count(), sends);
-    }
-}
-
-#[derive(Debug)]
-struct SlowHops;
-
-#[async_trait::async_trait]
-impl Transport for SlowHops {
-    async fn send(&self, outbound: Outbound) -> af_egress::Result<af_egress::Inbound> {
-        tokio::time::sleep(std::time::Duration::from_secs(20)).await;
-        Ok(redirected(
-            302,
-            outbound.url(),
-            &format!("{}/next", outbound.url().path()),
-        ))
-    }
-}
-
-#[tokio::test(start_paused = true)]
-async fn should_share_one_deadline_across_redirect_hops() {
-    let run = RunFixture::new();
-    let tool = sending(&HTTP_REQUEST, Arc::new(SlowHops));
-    let began = tokio::time::Instant::now();
-    let output = call(&tool, &run.run(), json!({"url": INITIAL})).await;
-    assert_eq!(
-        output.error_code,
-        Some(ToolErrorCode::UpstreamUnreachable.into())
-    );
-    assert!(output.text.contains("deadline exceeded"));
-    assert_eq!(began.elapsed(), af_egress::REQUEST_TIMEOUT);
 }

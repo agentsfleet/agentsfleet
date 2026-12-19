@@ -10,7 +10,7 @@ use afd_fleet::durable_task::{
     DurableTasks,
     storage::{CheckpointStorageConfig, R2CheckpointStore},
 };
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use serde_json::value::RawValue;
 
 pub(super) const ACCESS_KEY: &str = "synthetic-checkpoint-key";
@@ -54,7 +54,7 @@ pub(crate) async fn configured_at(
         .create(
             &case.scope.workspace_id,
             &SecretName::parse("checkpoint-test").expect("name"),
-            &SecretBody::parse(&secret).expect("credentials"),
+            &SecretBody::parse(&secret, Kind::PlatformKey).expect("credentials"),
             clock::now(),
         )
         .await

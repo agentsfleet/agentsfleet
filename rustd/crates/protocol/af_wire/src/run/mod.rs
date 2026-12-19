@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub use owner::Owner;
 pub use payload::{
     ANSWER_FAILED, ANSWER_FAILED_END, ANSWER_NONE, EarlierCall, McpCapability, RunPayload,
-    RunUpload, TaskLabel, Turn, WorkspaceCapabilities,
+    RunUpload, SignInSummary, TaskLabel, Turn, WorkspaceCapabilities,
 };
 pub use turn_checkpoint::{
     CheckpointOperationId, FoldRef, TURN_CHECKPOINT_FORMAT, TURN_CHECKPOINT_PAGE_BYTES, TaskSource,

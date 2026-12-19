@@ -14,7 +14,7 @@ describe("Create model with a new provider key", () => {
     expect(create.hasAttribute("disabled")).toBe(false);
     await user.click(create);
     await waitFor(() => expect(createModelEntryActionMock).toHaveBeenCalledTimes(1));
-    expect(createSecretActionMock).toHaveBeenCalledWith("ws_1", {name: "anthropic", data: {provider: "anthropic", api_key: CREDENTIAL.key}});
+    expect(createSecretActionMock).toHaveBeenCalledWith("ws_1", {name: "anthropic", kind: "provider_key", data: {provider: "anthropic", api_key: CREDENTIAL.key}});
     expect(setProviderSelfManagedActionMock).not.toHaveBeenCalled();
   });
 

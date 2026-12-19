@@ -118,7 +118,7 @@ if (!isLive) {
       });
 
       it("update replaces the whole body in one call — the name never lapses", async () => {
-        const replacement = JSON.stringify({ api_token: SECRET_REPLACED_VALUE });
+        const replacement = JSON.stringify({ token: SECRET_REPLACED_VALUE });
         const result = await run([
           CMD_SECRET, SUB_UPDATE, roundTripName, FLAG_DATA, replacement, FLAG_JSON,
         ]);

@@ -96,8 +96,11 @@ impl Worker {
                     }
                 }
                 Err(_panic) => {
-                    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-                    tracing::error!(event = "worker_panicked", worker, error_code);
+                    let (event, error_code) = (
+                        &"worker_panicked",
+                        error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                    );
+                    tracing::error!(event, worker, error_code);
                 }
             }
         }
@@ -154,7 +157,11 @@ async fn finish_pool(
     crate::shutdown::workers(&lessee.halt, workers).await;
     drop(turns);
     if let Err(error) = coordinator.await {
-        let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-        tracing::error!(event = "fleet_turn_coordinator_failed", error_code, error = %error);
+        let (event, error_code, error) = (
+            &"fleet_turn_coordinator_failed",
+            error_code::INTERNAL_OPERATION_FAILED.as_str(),
+            error.to_string(),
+        );
+        tracing::error!(event, error_code, error);
     }
 }

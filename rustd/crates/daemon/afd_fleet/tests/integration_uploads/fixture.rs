@@ -17,7 +17,7 @@ use afd_fleet::durable_task::{
 use afd_fleet::run::Runs;
 use afd_fleet::upload::{StoreUploadInput, UploadConflictKind, Uploads};
 use afd_turns::Turns;
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use serde_json::value::RawValue;
 
 use crate::integration_durable_tasks::decisions::checkpoint_server::{HOST, Server};
@@ -169,7 +169,7 @@ async fn build_storage(
         .create(
             workspace_id,
             &SecretName::parse("upload-test-r2").expect("name"),
-            &SecretBody::parse(&bag).expect("body"),
+            &SecretBody::parse(&bag, Kind::PlatformKey).expect("body"),
             af_core::clock::now(),
         )
         .await

@@ -64,10 +64,11 @@ const NO_TOKEN: &str = "vendor-contract-probe-not-a-token";
 const ADMINISTRATIVE_REFUSAL: u16 = 403;
 
 /// Where this provider's grant is redeemed, whichever archetype it runs.
-const fn token_endpoint(provider: Provider) -> &'static str {
+const fn token_endpoint(provider: Provider) -> Option<&'static str> {
     match provider.archetype() {
-        Archetype::Oauth2(flow) => flow.token_endpoint,
-        Archetype::AppInstall(flow) => flow.token_endpoint,
+        Archetype::Oauth2(flow) => Some(flow.token_endpoint),
+        Archetype::AppInstall(flow) => Some(flow.token_endpoint),
+        Archetype::Subscription(_) => None,
     }
 }
 
@@ -98,7 +99,9 @@ async fn every_provider_answers_the_exchange_in_the_format_the_daemon_parses() {
     let mut graded = 0_usize;
 
     for &provider in Provider::ALL {
-        let endpoint = token_endpoint(provider);
+        let Some(endpoint) = token_endpoint(provider) else {
+            continue;
+        };
         let answer = match exchange.probe_request(endpoint, &form).send().await {
             Ok(answer) => answer,
             Err(source) => {

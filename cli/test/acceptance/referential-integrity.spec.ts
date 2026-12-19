@@ -59,6 +59,8 @@ const CMD_LIST = "list" as const;
 const SUB_CREATE = "create" as const;
 const SUB_DELETE = "delete" as const;
 const FLAG_DATA = "--data" as const;
+const FLAG_KIND = "--kind" as const;
+const KIND_PROVIDER_KEY = "provider_key" as const;
 const FLAG_SECRET = "--secret" as const;
 const FLAG_MODEL = "--model" as const;
 const FLAG_JSON = "--json" as const;
@@ -80,7 +82,10 @@ const SCENARIO_TIMEOUT_MS = 150_000;
 const refName = (label: string): string => `${ACCEPTANCE_RUN_PREFIX}-${label}`;
 
 const secretPayload = (): string =>
-  JSON.stringify({ api_token: `${SECRET_PAYLOAD_PREFIX}${crypto.randomBytes(12).toString("hex")}` });
+  JSON.stringify({
+    provider: "anthropic",
+    api_key: `${SECRET_PAYLOAD_PREFIX}${crypto.randomBytes(12).toString("hex")}`,
+  });
 
 function parseJson<T>(stdout: string, label: string): T {
   const trimmed = stdout.trim();
@@ -159,7 +164,9 @@ if (!isLive) {
 
       it("create secret → provider references it → delete is refused OR cascades", async () => {
         // 1. Store the secret.
-        const added = await run([CMD_SECRET, SUB_CREATE, secretName, FLAG_DATA, secretPayload(), FLAG_JSON]);
+        const added = await run([
+          CMD_SECRET, SUB_CREATE, secretName, FLAG_KIND, KIND_PROVIDER_KEY, FLAG_DATA, secretPayload(), FLAG_JSON,
+        ]);
         assert.equal(added.code, 0, `secrets create exited ${added.code}: ${added.stderr}`);
         assert.equal(
           parseJson<Record<string, unknown>>(added.stdout, "secret-create")[KEY_STATUS],

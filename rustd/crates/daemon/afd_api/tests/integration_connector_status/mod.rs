@@ -31,7 +31,7 @@ use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{InstallSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName};
+use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -224,10 +224,15 @@ impl Fixture {
     /// could not open, which answers `not_connected` — passing the negative
     /// cases for the wrong reason and failing the positive one with no clue.
     async fn seal_handle(&self, provider: Provider, body: &str) {
-        self.seal_secret(provider.grant_key(), body).await;
+        self.seal_kind(provider.grant_key(), Kind::Connection, body)
+            .await;
     }
 
     async fn seal_secret(&self, key: &str, body: &str) {
+        self.seal_kind(key, Kind::CustomSecret, body).await;
+    }
+
+    async fn seal_kind(&self, key: &str, kind: Kind, body: &str) {
         let name = SecretName::parse(key).expect("a storable secret name");
         let raw = serde_json::value::RawValue::from_string(body.to_owned())
             .expect("the fixture handle is an object");
@@ -236,7 +241,7 @@ impl Fixture {
             .create(
                 &self.workspace,
                 &name,
-                &SecretBody::parse(&raw).expect("the fixture handle is a storable body"),
+                &SecretBody::parse(&raw, kind).expect("the fixture handle is a storable body"),
                 afd_db::test_util::SEEDED_AT,
             )
             .await;

@@ -40,8 +40,8 @@ pub(crate) use self::trigger::{Trigger, Verifier};
 const MAX_EVENT_LEN: usize = 64;
 /// Longest one repository name may be.
 const MAX_REPOSITORY_LEN: usize = 255;
-/// Longest one credential reference may be.
-const MAX_CREDENTIAL_LEN: usize = 128;
+/// Longest one credential reference may be (matches the vault secret name bound).
+const MAX_CREDENTIAL_LEN: usize = 64;
 /// Longest a base branch may be.
 const MAX_BASE_BRANCH_LEN: usize = 255;
 /// Longest a trigger source or other authored reference may be.

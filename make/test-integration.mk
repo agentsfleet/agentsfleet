@@ -54,11 +54,12 @@ _integration-plain: $(TEST_STATE_DEP) _migrate-test-db
 # reports Rust without a status, so it carries no copy (codecov.yml).
 # A ratchet toward 100%: raise it when a run beats it, lower it only on Indy's
 # word, recorded here. The judge compares exact decimals, so a fraction is
-# enforced, not rounded. 98 since Nov 22, 2026: "if you can't meet 99 make it
-# 98 we can always improve". No per-file floor, as on main since Nov 06, 2026
-# ("Use aggregate gates only"); M253_004 switched one on and Indy removed it on
-# Nov 23, 2026: "Can you move or remove the individual file coverage".
-RUSTD_COVERAGE_FLOOR ?= 98
+# enforced, not rounded. 99 since Dec 19, 2026: "Can we move our coverage to
+# 99% in rust and patch coverage" -> "if so i command you to do that". No
+# per-file floor, as on main since Nov 06, 2026 ("Use aggregate gates only");
+# M253_004 switched one on and Indy removed it on Nov 23, 2026: "Can you move
+# or remove the individual file coverage".
+RUSTD_COVERAGE_FLOOR ?= 99
 # The patch, the Rust lines a branch adds, holds a floor of its own above the
 # merged one (Indy, Dec 16, 2026: "Ensure the Rust patch coverage is > 99% can
 # we move the notch for Rust % coverage above 99%" -> confirmed "Yes").
@@ -112,10 +113,9 @@ RUSTD_COVER_E2E_DIRS := crates/e2e/*
 RUSTD_COVER_GUFFBOLT_DIRS := guffbolt guffbolt-ai
 RUSTD_SHARDS := foundation harness runner daemon-api daemon-fleet daemon e2e guffbolt
 RUSTD_SHARD ?= $(RUSTD_SHARDS)
-# Plus the kernel lane's two reports (test-coverage-kernel, and
-# test-coverage-kernel-kvm for the suites that start a runner): not shards,
-# because they need root and a real kernel.
-RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel kernel-kvm
+# Plus the kernel lane's four purpose-named KVM reports: not shards, because
+# they need root and a real Linux kernel with `/dev/kvm`.
+RUSTD_COVERAGE_REPORTS := $(RUSTD_SHARDS) kernel-sandbox kvm-runner-stream kvm-runner-workflows kvm-recovery-drills
 
 # The coverage shards run under libtest, one process per test binary, as they
 # always did: nextest's process per test would write one profile per test (about

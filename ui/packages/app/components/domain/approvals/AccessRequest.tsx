@@ -3,8 +3,14 @@
 import type { SummaryApproval } from "./use-fleet-approval";
 import { useEffect, useRef } from "react";
 import { DescriptionDetails, DescriptionList, DescriptionTerm } from "@agentsfleet/design-system";
-import { GITHUB_GRANT, GRANT_STATUS, githubScope } from "@/lib/api/fleet-detail";
+import { GRANT_STATUS, githubScope } from "@/lib/api/fleet-detail";
 import { useFleetLists } from "../fleet/FleetListsProvider";
+
+function evidenceHosts(evidence: Record<string, unknown> | undefined): string[] {
+  const raw = evidence?.hosts;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((item): item is string => typeof item === "string" && item.length > 0);
+}
 
 /** Details for a pending secret or integration access request. */
 export function AccessRequest({gate}: {gate: SummaryApproval}) {
@@ -23,9 +29,14 @@ export function AccessRequest({gate}: {gate: SummaryApproval}) {
     reload();
   }, [gate.gate_id, missing, reload]);
   if (!name) return null;
-  const scope = name === GITHUB_GRANT && (grant?.kind === "integration" || grant?.kind === undefined) ? githubScope(grant?.requested_scope) : null;
+  const hosts = evidenceHosts(gate.evidence);
+  const scope = (grant?.kind === "integration" || grant?.kind === undefined) ? githubScope(grant?.requested_scope) : null;
   return <DescriptionList layout="stacked" className="space-y-md text-label leading-label" aria-label="Requested access">
     <div><DescriptionTerm className="text-eyebrow leading-eyebrow">Access</DescriptionTerm><DescriptionDetails className="wrap-anywhere font-medium">{name}</DescriptionDetails></div>
+    {hosts.length > 0 ? <div>
+      <DescriptionTerm className="text-eyebrow leading-eyebrow">Signs in to</DescriptionTerm>
+      <DescriptionDetails className="wrap-anywhere font-mono">{hosts.join(", ")}</DescriptionDetails>
+    </div> : null}
     {scope ? <>
       <div><DescriptionTerm className="text-eyebrow leading-eyebrow">Repositories</DescriptionTerm>
         <DescriptionDetails className="wrap-anywhere">{scope.repositories.join(", ")}</DescriptionDetails></div>

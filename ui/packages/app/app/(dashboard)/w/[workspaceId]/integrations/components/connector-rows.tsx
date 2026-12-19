@@ -30,7 +30,9 @@ const CONNECTION_HINTS: Record<string, string> = {
   jira: "Two-way sync active: Jira issues and comments wake subscribed fleets and post replies back to the issue.",
   linear: "Two-way sync active: Linear issues and comments wake subscribed fleets and post replies back to the issue.",
   zoho: "Two-way sync active: Zoho Desk tickets wake subscribed fleets and post replies back to the ticket.",
+  pushover: "Push notifications to your phone",
 };
+const ALWAYS_SHOWN_HINTS: ReadonlySet<string> = new Set(["pushover"]);
 
 export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowProps) {
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +52,7 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowP
         <p className="mt-xs text-label text-muted-foreground" aria-live="polite">{isConnected ? `${CONNECTED_LABEL}${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}</p>
       </div>
       <div className="col-span-full">
-        {isConnected && Object.hasOwn(CONNECTION_HINTS, entry.id) ? (
+        {(isConnected || ALWAYS_SHOWN_HINTS.has(entry.id)) && Object.hasOwn(CONNECTION_HINTS, entry.id) ? (
           <p className="text-label text-muted-foreground">{CONNECTION_HINTS[entry.id]}</p>
         ) : null}
       </div>

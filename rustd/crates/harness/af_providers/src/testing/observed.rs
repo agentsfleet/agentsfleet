@@ -133,3 +133,21 @@ impl<F: Future> Future for Scoped<F> {
         this.inner.as_mut().poll(cx)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Observed, Tally};
+    use crate::observe::Observer as _;
+    use crate::observe::labels::{Provider, RetryReason};
+
+    #[test]
+    fn tally_observer_captures_retry_events() {
+        let (observer, rx) = Tally::new();
+        let provider = Provider::of("anthropic");
+        observer.retry(provider, RetryReason::RateLimited);
+        assert!(matches!(
+            rx.try_recv(),
+            Ok(Observed::Retry(p, RetryReason::RateLimited)) if p == provider
+        ));
+    }
+}

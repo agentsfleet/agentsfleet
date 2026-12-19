@@ -6,7 +6,7 @@ use af_core::id::Uuid7;
 use af_core::money::NANOS_PER_USD;
 use af_crypto::{entropy::Entropy, secret::Kek};
 use afd_db::test_util::{ModelSeed, TenantSeed, UserSeed, WorkspaceSeed};
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use std::sync::Arc;
 
 /// The model routes through the Responses API, as an `openai` model does.
@@ -82,7 +82,7 @@ pub(super) async fn credential(f: &Fixture) {
         r#"{"provider":"openai","api_key":"fixture-fleet-key"}"#.to_owned(),
     )
     .expect("credential fixture JSON");
-    let body = SecretBody::parse(&raw).expect("credential fixture shape");
+    let body = SecretBody::parse(&raw, Kind::ProviderKey).expect("credential fixture shape");
     Vault::new(f.db.clone(), Arc::new(kek), Entropy::new())
         .create(
             &f.workspace,

@@ -48,6 +48,10 @@ pub(crate) enum ErrorKind {
         reason: url::ParseError,
     },
 
+    /// The URL carries credentials in its userinfo.
+    #[error("credentials are not allowed in the URL")]
+    UserinfoNotAllowed,
+
     /// A header's name or value is not one HTTP can carry.
     #[error("header {name} cannot be sent")]
     InvalidHeader {
@@ -82,17 +86,20 @@ pub(crate) enum ErrorKind {
         host: String,
     },
 
-    /// A placeholder, or a header, stands where none may.
+    /// The model set a header that this host's sign-in already sets.
     #[error(
-        "a secret placeholder may stand only as the Authorization header's value or as \
-         the URL's whole host, and {what} may not be set"
+        "cannot set {header} on {host}: sign-in {sign_in} already authenticates requests to {host}; remove {header} and send the request without credentials"
     )]
-    PlacementNotAllowed {
-        /// What stood where it may not.
-        what: String,
+    SignInConflict {
+        /// The request header name that collided.
+        header: String,
+        /// The canonical destination host.
+        host: String,
+        /// The sign-in's name.
+        sign_in: String,
     },
 
-    /// A credential named by a placeholder may not be sent to this host.
+    /// A credential may not be sent to this host.
     #[error("credential {name} is not sent to {host}")]
     CredentialHostNotAllowed {
         /// The credential's name.
@@ -101,11 +108,9 @@ pub(crate) enum ErrorKind {
         host: String,
     },
 
-    /// A placeholder names a secret this fleet does not have. The sentence
-    /// tells the model the set is closed, because a model that reads only
-    /// "no secret" guesses other spellings of the name, one turn each.
+    /// A requested secret is not available to this fleet.
     #[error(
-        "this fleet has no secret {name}.{field}; the secrets a run may name are fixed before \
+        "this fleet has no secret {name}.{field}; the secrets a run may use are fixed before \
          it starts, so no other spelling will be found: do not retry with another secret name"
     )]
     SecretNotFound {
@@ -115,9 +120,7 @@ pub(crate) enum ErrorKind {
         field: String,
     },
 
-    /// A placeholder names a field a secret this fleet has does not carry. The
-    /// sentence names the fields it does carry, because the other refusal says
-    /// no spelling will be found, and here one of them would be.
+    /// A secret lacks a requested field.
     #[error("this fleet's secret {name} has no field {field}; its fields are {fields}")]
     SecretFieldNotFound {
         /// The credential's name.
@@ -198,19 +201,28 @@ impl Error {
         self.kind().to_string()
     }
 
+    /// Credential `name` may not be sent to `host`.
+    #[must_use]
+    pub fn credential_host_not_allowed(name: &str, host: &str) -> Self {
+        Self::from(ErrorKind::CredentialHostNotAllowed {
+            name: name.to_owned(),
+            host: host.to_owned(),
+        })
+    }
+
     /// The refusal a tool tells the model this was; none for a client that
     /// could not be built, which no request ever meets.
     #[must_use]
     pub const fn refusal(&self) -> Option<Refusal> {
         let refusal = match self.kind() {
             ErrorKind::Client { .. } => return None,
-            ErrorKind::InvalidUrl { .. } => Refusal::InvalidUrl,
+            ErrorKind::InvalidUrl { .. } | ErrorKind::UserinfoNotAllowed => Refusal::InvalidUrl,
             ErrorKind::InvalidHeader { .. } => Refusal::InvalidHeader,
             ErrorKind::HttpsRequired => Refusal::HttpsRequired,
             ErrorKind::MethodNotAllowed { .. } => Refusal::MethodNotAllowed,
             ErrorKind::HostNotAllowed { .. } => Refusal::HostNotAllowed,
             ErrorKind::EgressDenied { .. } => Refusal::EgressDenied,
-            ErrorKind::PlacementNotAllowed { .. } => Refusal::PlacementNotAllowed,
+            ErrorKind::SignInConflict { .. } => Refusal::SignInConflict,
             ErrorKind::CredentialHostNotAllowed { .. } => Refusal::CredentialHostNotAllowed,
             ErrorKind::SecretNotFound { .. } | ErrorKind::SecretFieldNotFound { .. } => {
                 Refusal::SecretNotFound
@@ -228,12 +240,13 @@ impl Error {
     pub const fn code(&self) -> ErrorCode {
         match self.kind() {
             ErrorKind::InvalidUrl { .. }
+            | ErrorKind::UserinfoNotAllowed
             | ErrorKind::InvalidHeader { .. }
             | ErrorKind::HttpsRequired
             | ErrorKind::MethodNotAllowed { .. }
             | ErrorKind::HostNotAllowed { .. }
             | ErrorKind::EgressDenied { .. }
-            | ErrorKind::PlacementNotAllowed { .. }
+            | ErrorKind::SignInConflict { .. }
             | ErrorKind::CredentialHostNotAllowed { .. } => error_code::INVALID_REQUEST,
             ErrorKind::SecretNotFound { .. } | ErrorKind::SecretFieldNotFound { .. } => {
                 error_code::SECRET_NOT_FOUND

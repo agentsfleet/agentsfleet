@@ -15,6 +15,8 @@ mod integration_schedule_plane_edges;
 mod connector_callback_route;
 mod integration_connector_callback;
 mod integration_connector_github;
+#[path = "integration_connector_pushover.rs"]
+mod integration_connector_pushover;
 #[path = "integration_connector_refresh.rs"]
 mod integration_connector_refresh;
 mod integration_connector_status;
@@ -66,6 +68,7 @@ mod integration_invite_email;
 mod integration_invite_email_mailpit;
 #[path = "integration_invite_email_send.rs"]
 mod integration_invite_email_send;
+mod integration_system_workspace;
 #[path = "integration_team_routes.rs"]
 mod integration_team_routes;
 #[path = "integration_team_routes_scope.rs"]
