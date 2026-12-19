@@ -7,6 +7,8 @@ import { mergeFacts } from "./fleet-stream-facts";
 import { foldRow, optimisticRow, reconcileRows } from "./fleet-stream-optimistic";
 import { patchSnapshot, setTurns } from "./fleet-stream-snapshot";
 import { ChatConnection } from "./chat-connection";
+import { cancelBackfill } from "./fleet-stream-backfill";
+import { cancelPendingReconnect } from "./fleet-stream-reconnect";
 import { mergeBackfill, parseLiveFrame } from "./fleet-stream-frames";
 import {
   disposeReplyStreams,
@@ -73,7 +75,7 @@ private connect(entry: LiveEntry, fleetId: string): void {
     directPath: directStreamFleetTurnsPath(entry.workspaceId, fleetId),
     events: [...ROUTED_FRAME_KINDS, FRAME_KIND.ACCESS_REVOKED],
     onOpen: (recovered) => { if (recovered) recoverGap(entry, fleetId); },
-    onInterrupted: () => markReplyGap(entry),
+    onInterrupted: () => {cancelPendingReconnect(entry.backfillRetry); markReplyGap(entry);},
     onHeartbeat: () => readStalledReplies(entry, fleetId, entry.apply, entry.isCurrent, connection.silenceTimeoutMs()),
     onStatus: (connectionStatus) => {
       if (entry.snapshot.connectionStatus !== connectionStatus) patchSnapshot(entry, {connectionStatus});
@@ -81,8 +83,9 @@ private connect(entry: LiveEntry, fleetId: string): void {
     onFrame: (name, data) => {
       if (name === FRAME_KIND.ACCESS_REVOKED) {
         connection.close(); entry.eventSource = null;
+        cancelBackfill(entry);
         disposeReplyStreams(entry);
-        patchSnapshot(entry, {connectionStatus: CONNECTION_STATUS.REVOKED});
+        patchSnapshot(entry, {connectionStatus: CONNECTION_STATUS.REVOKED, historyRecovery: null});
         return false;
       }
       const frame = parseLiveFrame(data);
@@ -102,10 +105,15 @@ private connect(entry: LiveEntry, fleetId: string): void {
 retryConnection(fleetId: string): void {
   const entry = this.#entries.get(fleetId);
   if (!entry || entry.snapshot.connectionStatus === CONNECTION_STATUS.REVOKED) return;
+  if (entry.snapshot.connectionStatus === CONNECTION_STATUS.LIVE && entry.snapshot.historyRecovery === "failed") {
+    recoverGap(entry, fleetId);
+    return;
+  }
   entry.eventSource?.retry();
 }
 
 private teardown(entry: Entry, fleetId: string): void {
+  cancelBackfill(entry);
   disposeReplyStreams(entry);
   if (entry.idleTimer) clearTimeout(entry.idleTimer);
   entry.eventSource?.close(); entry.eventSource = null;

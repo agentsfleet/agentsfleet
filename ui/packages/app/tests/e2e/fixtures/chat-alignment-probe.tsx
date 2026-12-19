@@ -184,10 +184,11 @@ export function LoadingReplyFixture({state}: {state: string}) {
 /** Render the production shell; only identity and API data are supplied by fixtures. */
 function ChatFixtureShell({children}: {children: ReactNode}) {
   const [step, setStep] = useState(new URLSearchParams(location.search).has("opening") ? 0 : 2);
+  const exhausted = new URLSearchParams(location.search).has("exhausted");
   const path = new URLSearchParams(location.search).has("secrets") ? "secrets" : `fleets/${FLEET_ID}`;
   return <PathnameContext value={`/w/${WORKSPACE}/${path}`}><SearchParamsContext value={new URLSearchParams()}>
     {step < 2 && <button className="fixed top-0 right-0 z-50" onClick={() => setStep(step + 1)}>Advance opening</button>}
-    <TooltipProvider><ShellFrame billing={{balance_nanos: "5000000000", is_exhausted: false, exhausted_at: null, updated_at: "2026-01-01T00:00:00Z"}} workspaces={[{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}]}>
+    <TooltipProvider><ShellFrame billing={{balance_nanos: exhausted ? "0" : "5000000000", is_exhausted: exhausted, exhausted_at: exhausted ? SAMPLE_AT.toISOString() : null, updated_at: "2026-01-01T00:00:00Z"}} workspaces={[{id: WORKSPACE, name: "Release workspace", created_at: "2026-01-01T00:00:00Z", ...OWN_ACCOUNT}]}>
       <SenderLabelProvider senderLabel="ci-repairer"><SenderNamesProvider names={senderNamesFrom("fixture-owner", [])}>
         {step === 0 ? <FleetRouteLoading /> : <div data-fleet-workspace className="flex h-full min-h-0 flex-col">
           <FleetHeader workspaceId={WORKSPACE} fleet={FleetDetailSchema.parse({...FLEET_DETAIL, name: "ci-repairer", status: "active"})} />

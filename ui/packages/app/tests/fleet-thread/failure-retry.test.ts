@@ -1,9 +1,10 @@
 import { clientUser, ev, mockStream, renderThread, postSteerMock, SUBJECT, WS, ZID, FLEET_NAME } from "./harness";
 import {FleetThread} from "@/components/domain/conversation/thread/FleetThread";
 import {createElement} from "react";
-import { ACCEPTED, OPERATION_ID } from "./steer-helpers";
+import { ACCEPTED, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
+import {getPendingSends} from "@/lib/streaming/pending-sends";
 import { expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { MS_PER_SECOND } from "@/lib/utils";
 
@@ -27,6 +28,43 @@ it("retries the original request through the normal delivery queue without losin
   expect(screen.getByText("I started checking.")).toBeTruthy();
 });
 
+it.each([
+  {draft: REQUEST, failedRetry: false},
+  {draft: "Deploy staging", failedRetry: false},
+  {draft: REQUEST, failedRetry: true},
+  {draft: "Deploy staging", failedRetry: true},
+])("keeps the restored operation independent of a transcript retry for %j", async ({draft, failedRetry}) => {
+  postSteerMock.mockResolvedValueOnce(UNAVAILABLE)
+    .mockResolvedValueOnce(failedRetry ? UNAVAILABLE : ACCEPTED("historical"))
+    .mockResolvedValueOnce(ACCEPTED("restored"));
+  failed();
+  await send(draft);
+  expect(composerInput().value).toBe(draft);
+  const history = within(screen.getByRole("log", {name: "Chat"}));
+  await act(async () => {fireEvent.click(history.getByRole("button", {name: RETRY}));});
+  expect(postSteerMock.mock.calls[1]?.[2]).toBe(REQUEST);
+  expect(operationIdOf(1)).toEqual(OPERATION_ID);
+  expect(operationIdOf(1)).not.toBe(operationIdOf(0));
+  expect(composerInput().value).toBe(draft);
+  await send(draft);
+  expect(operationIdOf(2)).toBe(operationIdOf(0));
+  const pending = getPendingSends({subject: SUBJECT, workspaceId: WS, fleetId: ZID});
+  expect(pending.map(entry => entry.operationId)).toEqual(failedRetry ? [operationIdOf(1)] : []);
+});
+
+it("lets a pending composer send restore its identity when a transcript retry starts before the refusal", async () => {
+  const held = heldRefusal();
+  postSteerMock.mockResolvedValueOnce(ACCEPTED("historical")).mockResolvedValueOnce(ACCEPTED("restored"));
+  failed();
+  await send("Deploy staging");
+  await act(async () => {fireEvent.click(screen.getByRole("button", {name: RETRY}));});
+  await act(async () => {held.refuse();});
+  expect(composerInput().value).toBe("Deploy staging");
+  expect(postSteerMock.mock.calls[1]?.[2]).toBe(REQUEST);
+  await send("Deploy staging");
+  expect(operationIdOf(2)).toBe(operationIdOf(0));
+});
+
 it.each([null, "{", "{}", "null", '{"message":42}', '{"message":"  "}'])("offers no retry for unusable request metadata: %s", request => {
   failed(ACTOR, request);
   expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
@@ -37,6 +75,19 @@ it.each([null, "{", "{}", "null", '{"message":42}', '{"message":"  "}'])("offers
 it("does not replay another user's request", () => {
   failed("steer:another-user");
   expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
+});
+
+it.each([
+  {message: REQUEST, uploads: [{id: "one", name: "invoice.pdf", media_type: "application/pdf", size_bytes: 20}], ids: []},
+  {message: REQUEST, uploads: [], ids: ["one"]},
+  {message: "", uploads: [], ids: ["one"]},
+])("asks for the original files instead of replaying only the caption for %j", ({message, uploads, ids}) => {
+  mockStream([ev({actor: ACTOR, role: "user", text: message, uploads, status: "fleet_error", outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message, uploads: ids})}})]);
+  renderThread();
+  expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
+  expect(screen.getByText(/attach the original files again/i)).toBeTruthy();
+  expect(postSteerMock).not.toHaveBeenCalled();
 });
 
 it("does not retry while the thread is already running", () => {

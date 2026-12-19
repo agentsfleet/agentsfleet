@@ -29,7 +29,7 @@ export function DurableTaskActivityTimeline({value, running}: {value: unknown; r
     </List>
     </OutputPanel>
     {history.items.length > PREVIEW_COUNT ? <div className="flex items-center gap-md">
-      {!expanded && <span className="text-eyebrow text-text-dim">{history.items.length - PREVIEW_COUNT} more {history.items.length - PREVIEW_COUNT === 1 ? "entry" : "entries"}</span>}
+      {!expanded && <span className="shrink-0 text-eyebrow text-text-dim">{history.items.length - PREVIEW_COUNT} more {history.items.length - PREVIEW_COUNT === 1 ? "entry" : "entries"}</span>}
       <InlineOutputToggle expanded={expanded} onToggle={() => setExpanded(value => !value)} />
     </div> : null}
   </section>;

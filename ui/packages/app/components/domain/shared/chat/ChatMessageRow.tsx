@@ -57,8 +57,8 @@ function MessageContent({sender, children}: {sender: string; children: ReactNode
 function SenderLine({sender, timestamp, annotation}: MessageIdentity) {
   return (
     <div className="flex w-full min-w-0 items-center gap-md" data-testid="chat-message-header">
-      <span aria-hidden="true" data-testid="fleet-message-sender" className="inline-flex min-w-0 items-center gap-md text-eyebrow leading-eyebrow text-muted-foreground">
-        <i data-slot="guffy-avatar" className="size-8 shrink-0 bg-[url(/guffy.webp)] bg-size-[125%] bg-position-[12.5%_center] bg-no-repeat" /><span className="truncate font-semibold">{sender}</span>
+      <span aria-hidden="true" data-testid="fleet-message-sender" className="inline-flex min-w-0 items-center gap-md text-body leading-body text-(--aurora)">
+        <i data-slot="guffy-avatar" className="size-7 shrink-0 bg-[url(/guffy.webp)] bg-size-[112%] bg-position-[20%_center] bg-no-repeat" /><span className="truncate font-bold">{sender}</span>
       </span>
       <MessageTime>{timestamp}</MessageTime>
       {annotation}

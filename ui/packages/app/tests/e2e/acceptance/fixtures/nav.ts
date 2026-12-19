@@ -67,7 +67,7 @@ export async function fleetNavigation(page: Page): Promise<Locator> {
   }
   const expand = primary.getByRole("button", {name: "Expand navigation", exact: true});
   if (await expand.isVisible()) await expand.click();
-  await expect(primary.getByText("Your Fleets", {exact: true})).toBeVisible();
+  await expect(primary.locator("summary").filter({hasText: /Your Fleets|Archived/})).toBeVisible();
   return primary;
 }
 

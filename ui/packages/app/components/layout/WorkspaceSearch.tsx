@@ -1,10 +1,11 @@
 "use client";
 
 import type { RecentCollection } from "@/lib/api/recent-collection";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Button, Dialog, DialogContent, DialogTitle, DialogTrigger, Input } from "@agentsfleet/design-system";
 import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
+import { AGENTSFLEET_STATUS } from "@/lib/api/fleets-types";
 import { fleetsPath } from "@/lib/api/fleet-paths";
 import { useRecentPage } from "@/lib/api/use-recent-page";
 import { FleetListSchema, type NativeFleetSummary } from "@/lib/api/fleet-detail";
@@ -13,9 +14,10 @@ import { serviceDestinations } from "@/app/(dashboard)/w/[workspaceId]/integrati
 import { SearchIcon } from "./RailIcons";
 import { AppsIcon } from "./AppsIcon";
 import { ACCOUNT_NAV } from "./account-menu-data";
-import { PRIMARY_NAV, resolveHref } from "./sidebar-navigation-data";
+import { PRIMARY_NAV, WORKSPACE_NAV, resolveHref } from "./sidebar-navigation-data";
+import { ArchivedDate, PickFleet } from "./FleetSelection";
 
-const PAGES = [...PRIMARY_NAV, ...ACCOUNT_NAV];
+const PAGES = [...PRIMARY_NAV, ...WORKSPACE_NAV, ...ACCOUNT_NAV];
 const ROW = "flex min-h-11 items-center gap-lg rounded-sm px-lg text-label hover:bg-muted focus-visible:bg-muted focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-foreground";
 
 export function WorkspaceSearch({workspace, collapsed}: {workspace: string; collapsed: boolean}) {
@@ -87,11 +89,15 @@ function Matches({collection, workspace, query, close, hasPages}: {
   collection: RecentCollection<NativeFleetSummary>; workspace: string; query: string; close: () => void; hasPages: boolean;
 }) {
   const page = useSyncExternalStore(collection.subscribe, collection.getSnapshot, collection.getSnapshot);
-  const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query));
+  const pick = useContext(PickFleet);
+  const matches = page.items.filter(item => ("@" + item.name).toLowerCase().includes(query) || (item.status === AGENTSFLEET_STATUS.ARCHIVED && query === "archived"));
   return <>
-    {matches.map(item => <Link key={item.id} className={ROW} href={workspacePath(workspace, "fleets/" + item.id)} prefetch={false} onClick={close}>
+    {matches.map(item => <Link key={item.id} className={ROW} href={workspacePath(workspace, "fleets/" + item.id)} prefetch={false} onClick={() => {pick?.(item); close();}}>
       <ChatCircleTextIcon className="shrink-0 text-pulse" size={18} aria-hidden="true" />
-      <span className="truncate">{item.name}</span>
+      <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-center sm:gap-md">
+        <span className="truncate sm:flex-1">{item.name}</span>
+        {item.status === AGENTSFLEET_STATUS.ARCHIVED && <ArchivedDate fleet={item} search />}
+      </span>
     </Link>)}
     {page.error ? <p role="alert">Couldn’t load fleets. Reopen search to retry.</p> :
       page.loading ? <output>Loading fleets…</output> :

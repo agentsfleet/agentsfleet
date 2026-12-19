@@ -2,10 +2,57 @@ import { detail, DURABLE_TASK_IDS, summary } from "@/tests/helpers/task-reads";
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
-test("task replies keep their labels inline and expose the question card", async ({ page, chatProbe, isMobile }) => {
+test("blocked tasks keep both controls and the confirmed pull request in reach", async ({page, chatProbe, isMobile}) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
+  const blocked = {...summary(DURABLE_TASK_IDS[0], "blocked"), title: "Fix the title check on PR #11"};
+  const tasks = [blocked, summary(DURABLE_TASK_IDS[1])];
+  const target = {kind: "existing_pr" as const, repository: "agentsfleet/linkwarden", number: 11, branch: "repair",
+    head: "a".repeat(40), tree: "b".repeat(40), url: "https://github.com/agentsfleet/linkwarden/pull/11"};
+  await page.route("**/durable_tasks**", route => {
+    const pathname = new URL(route.request().url()).pathname;
+    const task = tasks.find(item => pathname.endsWith(item.id));
+    const saved = task && detail(task);
+    if (saved && task === blocked) saved.context.target = target;
+    return route.fulfill({json: saved ?? {items: tasks, next_cursor: null}, headers: {etag: `"${"a".repeat(64)}"`}});
+  });
+  await page.goto(chatProbe + "?taskProgress=1");
+  const card = page.getByTestId("task-run-block").first();
+  await expect(card.getByTestId("task-run-state")).toHaveText("Blocked");
+  await card.locator("summary").filter({hasText: "Goal and checks"}).press("Enter");
+  const link = card.getByRole("link", {name: "agentsfleet/linkwarden #11"});
+  await expect(link).toHaveAttribute("href", target.url);
+  for (const width of isMobile ? [393, 320] : [1440]) {
+    await page.setViewportSize({width, height: 844});
+    for (const item of [link, card.getByRole("button", {name: "Resume"}), card.getByRole("button", {name: "Cancel"})]) {
+      await expect(item).toBeVisible();
+      expect(await item.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.left >= 0 && rect.right <= window.innerWidth && node.scrollWidth <= node.clientWidth;
+      })).toBe(true);
+    }
+  }
+});
+
+test("task activity leaves the remaining count on one line beside Show all", async ({page, chatProbe, isMobile}) => {
+  await page.setViewportSize({width: isMobile ? 393 : 1440, height: 844});
+  await page.goto(chatProbe + "?alignment=1&toolCases=linkwarden");
+  const activity = page.getByRole("region", {name: "Task activity", exact: true});
+  const count = activity.getByText("1 more entry", {exact: true});
+  await expect(count).toBeVisible();
+  expect(await count.evaluate(node => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set([...range.getClientRects()].map(rect => rect.top)).size;
+  })).toBe(1);
+  await activity.getByRole("button", {name: "Show all"}).press("Enter");
+  await expect(count).toBeHidden();
+});
+
+test("task replies stack mobile status labels and expose the question card", async ({ page, chatProbe, isMobile }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.setViewportSize({ width: isMobile ? 390 : 1280, height: 844 });
-  const tasks = [{...summary(DURABLE_TASK_IDS[0], "running"), title: "lint-fixer"}, {...summary(DURABLE_TASK_IDS[1], "waiting"), title: "test-fixer"}];
+  await page.setViewportSize({ width: isMobile ? 393 : 1440, height: 844 });
+  const repair = "Fix the title check on PR #11";
+  const tasks = [{...summary(DURABLE_TASK_IDS[0], "running"), title: "lint-fixer"}, {...summary(DURABLE_TASK_IDS[1], "waiting"), title: repair}];
   await page.route("**/durable_tasks**", route => {
     const id = new URL(route.request().url()).pathname.split("/").at(-1);
     const task = tasks.find(task => task.id === id);
@@ -28,6 +75,16 @@ test("task replies keep their labels inline and expose the question card", async
   await expect(first).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(first.getByTestId("task-run-title")).toHaveText("lint-fixer");
   await expect(first.getByTestId("task-run-state")).toHaveText("In progress");
+  const title = await first.getByTestId("task-run-title").boundingBox();
+  const state = await first.getByTestId("task-run-state").boundingBox();
+  if (!title || !state) throw new Error("Missing task title or status");
+  if (isMobile) {
+    expect(state.y).toBeGreaterThanOrEqual(title.y + title.height);
+    expect(state.x).toBeCloseTo(title.x, 0);
+  } else {
+    expect(state.x).toBeGreaterThan(title.x);
+    expect(state.y + state.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+  }
   await expect(first.getByText(/Fixed 9 of 14 lint errors; next src\/api/)).toBeVisible();
 
   const heading = first.getByRole("button", {name: "lint-fixer In progress"});
@@ -55,7 +112,9 @@ test("task replies keep their labels inline and expose the question card", async
   await expect(first.getByRole("button", {name: "lint-fixer Paused"})).toBeFocused();
 
   const second = blocks.nth(1);
-  await expect(second.getByTestId("task-run-title")).toHaveText("test-fixer");
+  const repairTitle = second.getByTestId("task-run-title");
+  await expect(repairTitle).toHaveText(repair);
+  expect(await repairTitle.evaluate(node => node.clientHeight <= Number.parseFloat(getComputedStyle(node).lineHeight))).toBe(true);
   await expect(second.getByTestId("task-run-state")).toHaveText("Waiting");
   await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
 

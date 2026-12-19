@@ -42,14 +42,25 @@ test.beforeEach(async ({page, isMobile}) => {
   await page.emulateMedia({reducedMotion: "reduce"});
 });
 
-test("conversation turns and composer edges match the reference", async ({page, chatProbe}, info) => {
+test("conversation turns and composer edges match the reference", async ({page, chatProbe, isMobile}, info) => {
   const ref = await page.context().newPage();
   await ref.setViewportSize(page.viewportSize()!);
   await pair(page, ref, "?visual=1&state=wake-up", "scheduled", chatProbe);
   const portrait = page.locator('[data-slot="guffy-avatar"]').first();
-  await expect(portrait).toHaveCSS("width", "32px");
+  await expect(portrait).toHaveCSS("width", "28px");
   await compare(portrait, ref.locator(".assistant-turn .guffy-portrait").first(),
     ["width", "height", "background-size", "background-position"]);
+  if (!isMobile) {
+    for (const avatar of [portrait, ref.locator(".assistant-turn .guffy-portrait").first()]) {
+      const surface = avatar.page();
+      await surface.emulateMedia({reducedMotion: "no-preference"});
+      await avatar.hover();
+      await expect(avatar).toHaveCSS("animation-name", "guffy-nod");
+      await expect(avatar).toHaveCSS("animation-iteration-count", "1");
+      await surface.emulateMedia({reducedMotion: "reduce"});
+      await expect(avatar).toHaveCSS("animation-name", "none");
+    }
+  }
   const actual = ["[data-conversation-date]", "[data-role=user] .bg-muted", "[data-role=user] time", "[data-testid=chat-message-header]", "[data-role=assistant] p", ".fleet-composer-surface"];
   const reference = [".day-marker", ".user-bubble", ".user-turn .message-meta", ".assistant-turn .message-meta", ".assistant-turn > p", ".composer"];
   for (const mode of ["dark", "light"]) {

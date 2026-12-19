@@ -18,11 +18,11 @@ export function SaveNoticeElement({refusal, resumed}: SaveNotice) {
         <AccordionTrigger className="min-h-11 w-fit gap-md px-0 py-xs font-normal text-muted-foreground hover:no-underline summary:min-h-9">
           {SAVING_AGAIN}
         </AccordionTrigger>
-        <AccordionContent><p className="wrap-anywhere text-muted-foreground">{warning}</p></AccordionContent>
+        <AccordionContent><p className="wrap-anywhere text-warning">{warning}</p></AccordionContent>
       </AccordionItem>
     </Accordion> : <output className="flex items-start gap-md">
       <WarningCircleIcon size={16} className="mt-xs shrink-0 text-warning" aria-hidden="true" />
-      <span className="min-w-0 wrap-anywhere">{warning}</span>
+      <span className="min-w-0 wrap-anywhere text-warning">{warning}</span>
     </output>}
   </div>;
 }

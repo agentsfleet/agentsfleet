@@ -4,7 +4,7 @@ import type { TurnUpload } from "@/lib/api/message-files";
 import { useCallback, useEffect, useRef, useLayoutEffect, useSyncExternalStore } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import type { TurnRow } from "@/lib/api/turns";
-import { CONNECTION_STATUS, type ConnectionStatus } from "@/lib/streaming/fleet-stream-registry";
+import { CONNECTION_STATUS, type ConnectionStatus, type FleetStreamSnapshot } from "@/lib/streaming/fleet-stream-registry";
 import { useFleetStreams } from "./FleetStreamProvider";
 import {
   AGENTSFLEET_TURN_STATUS,
@@ -33,6 +33,8 @@ export type UseFleetTurnStreamResult = {
   turns: FleetTurn[];
   workTurns: readonly FleetTurn[];
   connectionStatus: ConnectionStatus;
+  recoveredCursor: string | null;
+  historyRecovery: FleetStreamSnapshot["historyRecovery"];
   appendOptimistic: (text: string, actor: string, sentAs?: string, uploads?: readonly TurnUpload[]) => string;
   reconcileOptimistic: (tempId: string, realTurnId: string, replayed: boolean, foldedInto?: string | null) => boolean;
   discardOptimistic: (tempId: string) => void;
@@ -113,6 +115,8 @@ export function useFleetTurnStream(
     turns: snapshot.turns,
     workTurns: snapshot.workTurns,
     connectionStatus: snapshot.connectionStatus,
+    recoveredCursor: snapshot.recoveredCursor,
+    historyRecovery: snapshot.historyRecovery,
 
     appendOptimistic,
     reconcileOptimistic,

@@ -16,7 +16,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(wrap.locator("br")).toHaveCount(1);
   await expect(log.getByRole("listitem").filter({hasText: "Save the result."}).locator("br")).toHaveCount(1);
   await expect(log.getByRole("listitem").filter({hasText: "Save its output."}).locator("br")).toHaveCount(1);
-  const group = log.getByRole("button", {name: /^Tool activity: Work failed/});
+  const group = log.getByRole("button", {name: "Tool activity: 1 of 2 commands failed", exact: true});
   const composer = page.getByRole("form", {name: "Chat composer"});
   await expect(group).toBeVisible();
   await group.click();
@@ -213,18 +213,23 @@ test("reconnect leaves a fifty-message transcript and twelve loaded fleets in pl
   expect(reads).toHaveLength(before);
 });
 
-test("selected Secrets stays unfilled and is identified as the current page", async ({page, chatProbe}, info) => {
-  const phone = info.project.name === "mobile-chromium";
+test("Secrets is current inside the avatar menu and reachable by keyboard", async ({page, chatProbe}, info) => {
   await page.goto(`${chatProbe}?alignment=1&secrets=1`);
-  if (phone) await page.getByRole("button", {name: "Open navigation", exact: true}).click();
-  const nav = page.getByRole("navigation", {name: phone ? "Expanded navigation" : "Primary"});
-  const secrets = nav.getByRole("link", {name: "Secrets", exact: true});
+  const nav = page.getByRole("navigation", {name: "Primary"});
+  await expect(nav.getByRole("link", {name: "Secrets"})).toHaveCount(0);
+  await nav.getByTestId("workspace-switcher").press("Enter");
+  const menu = page.getByRole("menu");
+  const secrets = menu.getByRole("menuitem", {name: "Secrets", exact: true});
   const create = nav.getByRole("link", {name: "New fleet", exact: true});
   await expect(secrets).toHaveAttribute("aria-current", "page");
   await expect(create).not.toHaveAttribute("aria-current");
   await expect(create).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(secrets).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await nav.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
+  await expect(menu.getByRole("menuitem", {name: /^Switch workspace:/})).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(menu.getByRole("menuitem", {name: "Apps & tools"})).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(secrets).toBeFocused();
+  await menu.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
 });
 
 test("the fleet disclosure retains loaded pages when collapsed and reopened", async ({page, chatProbe}, info) => {
@@ -257,10 +262,10 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
   await expect(disclosure.locator("svg")).toHaveCount(1);
   await expect(fleet.locator("svg")).toHaveCount(0);
   await expect(fleet.locator("span").first()).toHaveCSS("font-weight", mobile ? "600" : "650");
-  const [disclosureEdge, fleetEdge, secretsEdge, fleetBox, rail] = await Promise.all([
+  const [disclosureEdge, fleetEdge, createEdge, fleetBox, rail] = await Promise.all([
     requireBox(disclosure.locator("span").first()), requireBox(fleet.locator("span").first()),
-    requireBox(nav.getByRole("link", {name: "Secrets", exact: true}).locator("svg")), requireBox(fleet), requireBox(nav)]);
-  expect(secretsEdge.x).toBe(disclosureEdge.x);
+    requireBox(nav.getByRole("link", {name: "New fleet", exact: true}).locator("svg")), requireBox(fleet), requireBox(nav)]);
+  expect(createEdge.x).toBe(disclosureEdge.x);
   expect(fleetEdge.x).toBe(disclosureEdge.x + (mobile ? 0 : 4));
   expect(fleetBox.x + fleetBox.width).toBeLessThan(rail.x + rail.width);
   await disclosure.focus();
@@ -325,3 +330,45 @@ async function requireBox(target: {boundingBox(): Promise<{x: number; width: num
   if (!box) throw new Error("Expected visible rail bounds.");
   return box;
 }
+
+test("the Usage shortcut shares the account row and reveals the balance", async ({page, chatProbe, isMobile}) => {
+  await page.goto(`${chatProbe}?alignment=1`);
+  const rail = page.getByRole("navigation", {name: "Primary"});
+  const usage = rail.getByRole("link", {name: "Usage · Credits $5.00"});
+  if (isMobile) {
+    await expect(usage).toBeHidden();
+    await rail.getByTestId("workspace-switcher").click();
+    await expect(page.getByRole("menuitem", {name: /^Usage/})).toHaveAttribute("href", "/settings/billing");
+    return;
+  }
+  await expect(usage).toHaveAttribute("href", "/settings/billing");
+  const avatar = await rail.getByTestId("workspace-switcher").boundingBox();
+  const ring = await usage.boundingBox();
+  if (!avatar || !ring) throw new Error("Missing account controls");
+  expect(Math.abs(avatar.y + avatar.height / 2 - ring.y - ring.height / 2)).toBeLessThan(1);
+  expect(avatar.x + avatar.width).toBeLessThanOrEqual(ring.x);
+  await usage.hover();
+  await expect(page.getByRole("tooltip")).toContainText("$5.00");
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await expect(usage.locator("svg")).toHaveCSS("transform", "none");
+});
+
+test("exhausted credits use the same warning ring in the dashboard and reference", async ({page, chatProbe, isMobile}, info) => {
+  test.skip(isMobile, "The compact rail exposes Usage in the avatar menu.");
+  const mock = new URL("../../../../../docs/human_app.html?credits=exhausted#usage", import.meta.url);
+  for (const [source, url] of [["app", `${chatProbe}?alignment=1&exhausted=1`], ["mock", mock.href]] as const) {
+    await page.goto(url);
+    const ring = page.getByRole(source === "app" ? "link" : "button", {name: /Usage.*Credit balance exhausted/});
+    await expect(ring.locator("svg path")).toBeVisible();
+    const avatar = page.locator(source === "app" ? '[data-testid="workspace-switcher"] [data-account-avatar]' : "#account-toggle .avatar");
+    const size = await avatar.boundingBox();
+    const badge = await ring.locator("svg").boundingBox();
+    if (!size || !badge) throw new Error("Missing avatar or Usage circle");
+    expect([badge.width, badge.height, badge.y]).toEqual([size.width, size.height, size.y]);
+    for (const [mode, tone] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
+      await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, mode);
+      await expect(ring).toHaveCSS("color", tone);
+      await ring.screenshot({path: info.outputPath(`exhausted-${mode}-${source}.png`), animations: "disabled"});
+    }
+  }
+});

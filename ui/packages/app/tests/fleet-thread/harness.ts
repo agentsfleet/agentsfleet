@@ -152,7 +152,7 @@ export function mockStream(
   opts?: Omit<StreamMockOverrides, "turns">,
 ) {
   useFleetTurnStreamMock.mockReturnValue({
-    turns,
+    turns, workTurns: turns,
     connectionStatus: opts?.connectionStatus ?? CONNECTION_STATUS.LIVE,
     isRunning: opts?.isRunning ?? false,
     appendOptimistic:

@@ -1,7 +1,7 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
-import { MessageNotSentError, type AppendMessage } from "@assistant-ui/react";
+import { useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { MessageNotSentError, ThreadPrimitive, useAuiState, type AppendMessage } from "@assistant-ui/react";
 import { Alert, Button } from "@agentsfleet/design-system";
 import { APPROVAL_DECISION } from "@/lib/api/approvals-types";
 import { fleetMessageText } from "@/lib/chat-message-text";
@@ -11,8 +11,12 @@ import type { SummaryApproval } from "./use-fleet-approval";
 type SendAnswer = (message: AppendMessage) => Promise<void>;
 export type BindFleetQuestion = (answer: SendAnswer | null) => void;
 
-export function FleetQuestion({gate, bind, onStart, onResolved}: {
-  gate: SummaryApproval; bind?: BindFleetQuestion; onStart: () => void; onResolved: () => void;
+// The gate supplies free text. Offer editable starts without guessing the answer.
+const PREFERENCE = "My preference is ";
+const DETAILS = "Could you explain the options and trade-offs?";
+
+export function FleetQuestion({gate, bind, inline, onStart, onResolved}: {
+  gate: SummaryApproval; bind?: BindFleetQuestion; inline: boolean; onStart: () => void; onResolved: () => void;
 }) {
   const decision = useApprovalDecision(gate, onResolved);
   const [inputError, setInputError] = useState("");
@@ -45,7 +49,25 @@ export function FleetQuestion({gate, bind, onStart, onResolved}: {
       {decision.checking ? "Checking status…" : decision.pending ? "Sending answer…" : bind ? "Reply in chat." : "Open the conversation to reply."}
     </output>
     {inputError || decision.error ? <Alert variant="destructive">{inputError || decision.error}</Alert> : null}
+    {inline && bind && !decision.pending && !decision.locked && <DraftStarters />}
     {decision.locked ? <Button type="button" size="sm" variant="ghost" disabled={decision.pending}
       onClick={() => void decision.checkStatus()}>Check status</Button> : null}
   </div>;
+}
+
+function DraftStarters() {
+  const replaceable = useAuiState(({composer}) => composer.isEmpty || composer.text === PREFERENCE || composer.text === DETAILS);
+  if (!replaceable) return null;
+  return <fieldset aria-label="Add to your reply" className="grid min-w-0 gap-md pt-md summary:flex summary:flex-wrap">
+    <ThreadPrimitive.Suggestion prompt={PREFERENCE} send={false} asChild>
+      <Button variant="outline" size="sm" onClick={focusDraft}>My preference…</Button>
+    </ThreadPrimitive.Suggestion>
+    <ThreadPrimitive.Suggestion prompt={DETAILS} send={false} asChild>
+      <Button variant="outline" size="sm" onClick={focusDraft}>Ask for details</Button>
+    </ThreadPrimitive.Suggestion>
+  </fieldset>;
+}
+
+function focusDraft(event: MouseEvent<HTMLButtonElement>) {
+  event.currentTarget.closest("[data-aui-thread-root]")?.querySelector<HTMLTextAreaElement>('[data-aui-composer-type="thread"] textarea')?.focus();
 }

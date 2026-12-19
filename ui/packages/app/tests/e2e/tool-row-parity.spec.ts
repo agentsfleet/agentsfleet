@@ -1,4 +1,6 @@
-import {expect, type Locator} from "@playwright/test";
+import type { ThreadPage } from "@/lib/api/turns";
+import type { Locator, Page } from "@playwright/test";
+import { expect } from "@playwright/test";
 import {test} from "./fixtures/chat-probe";
 
 async function rowMetrics(row: Locator) {
@@ -21,19 +23,37 @@ async function rowMetrics(row: Locator) {
   });
 }
 
-test("work outcomes and command rows follow the Linkwarden conversation design", async ({page, chatProbe}, info) => {
+async function replayMixedGroup(page: Page) {
+  await page.route(/\/messages(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    const body: ThreadPage = await response.json();
+    const turn = body.items[0];
+    if (!turn) throw new Error("Missing saved turn");
+    // The captured group has two other tools and one failed shell command among nine.
+    const names = ["task_start", "shell", "http_request", ...Array<string>(8).fill("shell")];
+    turn.tool_calls = {calls: names.map((name, index) => ({
+      name, call_id: `1:${index}`, arguments: {}, duration_ms: 264,
+      status: index === 3 ? "failed" : name === "shell" ? "succeeded" : "interrupted",
+    }))};
+    await route.fulfill({response, json: body});
+  });
+}
+
+test("work outcomes and command rows follow the Linkwarden conversation design", async ({page, chatProbe, isMobile}, info) => {
   const reference = await page.context().newPage();
+  for (const surface of [page, reference]) await surface.setViewportSize({width: isMobile ? 393 : 1440, height: 920});
   await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
   const groups = reference.locator("#fleet-capture + article .work-group");
-  const failed = groups.filter({has: reference.locator("summary").filter({hasText: /^Work failed$/})});
+  const failed = groups.filter({has: reference.locator("summary").filter({hasText: /^Command failed · 2 tools, 9 commands$/})});
   const done = groups.filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})});
   const shell = reference.locator("#tool-case-shell");
   await shell.locator("xpath=ancestor::details[1]/summary").click();
   for (const [query, design, label] of [
     ["?research=1", done.locator(":scope > summary"), "work-done"],
-    ["?alignment=1&geometry=1", failed.locator(":scope > summary"), "work-failed"],
+    ["?research=1", failed.locator(":scope > summary"), "work-failed"],
     ["?alignment=1&toolCases=catalog", shell.locator(":scope > summary"), "shell"],
   ] as const) {
+    if (label === "work-failed") await replayMixedGroup(page);
     await page.goto(chatProbe + query);
     const group = page.getByRole("button",{name:/^Tool activity:/});
     if (label === "shell") await group.click();
@@ -47,10 +67,16 @@ test("work outcomes and command rows follow the Linkwarden conversation design",
       }
       const expected = await rowMetrics(design);
       await expect.poll(() => rowMetrics(actual)).toEqual(expected);
-      if (theme === "dark") {
-        await actual.screenshot({path:info.outputPath(label+"-app.png"),animations:"disabled",scale:"css"});
-        await design.screenshot({path:info.outputPath(label+"-design.png"),animations:"disabled",scale:"css"});
+      if (label === "work-failed") {
+        await expect(actual).toHaveText("Command failed · 2 tools, 9 commands");
+        const pink = theme === "dark" ? "rgb(255, 182, 187)" : "rgb(149, 60, 73)";
+        await expect(actual.locator("[data-chat-loading]")).toHaveCSS("color", pink);
+        await expect(design.locator(".overflow-label")).toHaveCSS("color", pink);
+        expect(expected.glyphColor).toBe(pink);
       }
+      const prefix = theme === "dark" ? label : label + "-light";
+      await actual.screenshot({path:info.outputPath(prefix+"-app.png"),animations:"disabled",scale:"css"});
+      await design.screenshot({path:info.outputPath(prefix+"-design.png"),animations:"disabled",scale:"css"});
     }
   }
   await reference.close();
@@ -78,10 +104,25 @@ test("commands stack until there is room for a side-by-side Summary", async ({pa
   }
 });
 
-test("Work failed keeps the command gutter and hover color when the pointer moves", async ({page, chatProbe, isMobile}) => {
+test("a blocked task and the failed request share the theme's warning tone", async ({page, chatProbe}) => {
+  await page.goto(chatProbe + "?visual=1&state=error");
+  const summary = page.getByRole("complementary", {name: "Summary", includeHidden: true});
+  const attention = summary.locator('section[aria-label="Needs attention"]');
+  const reason = page.getByRole("alert", {name: "Couldn’t complete this request"}).getByText(/deployment connection expired before the health check/i);
+  for (const [theme, pink] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await expect(reason).toHaveCSS("color", pink);
+    await expect(attention.locator("h2")).toHaveCSS("color", pink);
+    await expect(attention.locator(".overflow-label")).toHaveCSS("color", pink);
+    await expect(attention.locator(".summary-leading")).toHaveCSS("color", pink);
+    await expect(summary.getByText("Blocked", {exact: true})).toHaveCSS("color", pink);
+  }
+});
+
+test("An unsuccessful group keeps the command gutter and hover color when the pointer moves", async ({page, chatProbe, isMobile}) => {
   test.skip(isMobile, "Hover requires a mouse");
   await page.goto(chatProbe + "?alignment=1&geometry=1");
-  await page.getByRole("button", {name: /^Tool activity: Work failed/}).click();
+  await page.getByRole("button", {name: "Tool activity: 1 of 2 commands failed", exact: true}).click();
   const command = page.locator('li[data-tool="shell"] button').first();
   await page.mouse.move(0, 0);
   await expect(command).toHaveCSS("color", "rgb(133, 139, 149)");

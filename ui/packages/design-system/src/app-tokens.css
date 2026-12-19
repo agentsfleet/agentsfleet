@@ -52,7 +52,7 @@
   --text-dim: #a3abb7;
   --activity-agent: #c4b4e7;
   --activity-caption: #858b95;
-  --fleet-failure: #ee9eaf;
+  --fleet-failure: #ffb6bb;
   --chat-loading-base: var(--text-dim);
   --chat-loading-sweep: var(--text);
   --pulse: #c1f0d6;
@@ -60,8 +60,9 @@
   --pulse-glow: rgb(193 240 214 / 15%);
   --on-pulse: #153d29;
   --success: #b6e4c8;
-  --warn: #f3cb87;
-  --error: #ffb3b6;
+  --provider-amber: #f3cb87;
+  --warn: var(--fleet-failure);
+  --error: var(--fleet-failure);
   --error-surface: #302126;
   /* Keep the static logo aligned with the README lockups, independent of action colors. */
   --brand-tile: #151716;
@@ -106,7 +107,7 @@
   --text-dim: #5e6876;
   --activity-agent: #6a4e8b;
   --activity-caption: #66707b;
-  --fleet-failure: #99334e;
+  --fleet-failure: #953c49;
   --chat-loading-base: var(--text-dim);
   --chat-loading-sweep: var(--text);
   --brand-ray: #06695e;
@@ -116,8 +117,9 @@
   --pulse-glow: rgb(36 89 61 / 15%);
   --on-pulse: #fff;
   --success: #286644;
-  --warn: #765017;
-  --error: #a42938;
+  --provider-amber: #765017;
+  --warn: var(--fleet-failure);
+  --error: var(--fleet-failure);
   --error-surface: #fff0f1;
   --overlay: #0009;
   --elevation-dialog: 0 20px 80px #0006;

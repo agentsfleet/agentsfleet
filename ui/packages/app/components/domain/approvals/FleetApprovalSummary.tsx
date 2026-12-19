@@ -28,7 +28,7 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const question = gate?.gate_type === APPROVAL_GATE_TYPE.QUESTION;
   const retrying = "retrying" in read && read.retrying;
   const failureLabel = needsApproval ? "Request details unavailable." : "Couldn’t check approval status.";
-  const prompt = gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion}
+  const prompt = gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion} inline={inline}
     onStart={() => setSelected({gate, decided: false})} onResolved={() => {next(); onResolved?.(fleetId);}} /> : null;
   if (inline && prompt) return <section id="fleet-approvals" className="ph-no-capture ph-no-record" aria-label="Question for you">
     <h2 className="my-sm flex items-center gap-md text-conversation font-semibold text-warning">

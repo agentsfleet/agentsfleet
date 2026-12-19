@@ -60,6 +60,26 @@ describe("fleet-stream-registry — optimistic mutations", () => {
     a();
   });
 
+  it("keeps one saved reply and local upload timing when a folded receipt arrives last", () => {
+    const release = subscribe(WS, Z_A, NO_SEED, () => {});
+    const uploads = [{id: "local:0", name: "memo.pdf", size_bytes: 4, media_type: "application/pdf"}];
+    const id = appendOptimistic(Z_A, "memo", "steer:operator", undefined, uploads);
+    const submittedAtMs = getSnapshot(Z_A).turns[0]?.submittedAtMs;
+    reconcileServerRows(Z_A, [row({turn_id: "evt_folded", status: "processed", response_text: "saved"})]);
+    reconcileOptimistic(Z_A, id, "evt_folded", false, "evt_run");
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: "evt_folded", status: "processed", reply: "saved", uploads, submittedAtMs}]);
+    release();
+  });
+
+  it("marks only the matching pending server turn folded if backfill beat the receipt", () => {
+    const release = subscribe(WS, Z_A, NO_SEED, () => {});
+    const id = appendOptimistic(Z_A, "memo", "steer:operator");
+    reconcileServerRows(Z_A, [row({turn_id: "evt_folded", status: "received"})]);
+    reconcileOptimistic(Z_A, id, "evt_folded", false, "evt_run");
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: "evt_folded", status: "folded", outcome: "Added to the current run"}]);
+    release();
+  });
+
   it("foldRow leaves every other row alone", () => {
     const temp = optimisticRow("temp", "mine", "steer:k@e2e.com");
     const other = optimisticRow("other", "theirs", "steer:k@e2e.com");

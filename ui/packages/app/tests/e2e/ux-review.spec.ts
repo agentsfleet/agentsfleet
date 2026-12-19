@@ -52,7 +52,9 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await expect(restore).toBeVisible();
   await expect(restore.locator(".overflow-label > span")).toHaveText("Restore and verify");
   await expect(nav.getByRole("button", {name: /Edit Restore and verify/})).toHaveCount(0);
-  await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
+  const usage = nav.getByRole("button", {name: /Usage.*Credits.*\$5\.00/});
+  await expect(usage).toBeVisible();
+  expect((await usage.boundingBox())?.y).toBe((await page.locator("#account-toggle").boundingBox())?.y);
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);
   await expect(page.getByRole("button", {name: "Model proposal"})).toHaveCount(0);
   const firstTabs = ["App loading", "Sign in", "Sign up", "New fleet", "Conversation"];
@@ -67,6 +69,8 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   expect(geometry.edges).toHaveLength(1);
   expect(geometry.edges[0]).toBeLessThan(geometry.right);
   expect(geometry.footerBottom).toBeLessThan(geometry.bottom);
+  await usage.click();
+  await expect(page.locator("#page-title")).toHaveText("Usage");
 });
 
 test("Conversation opens the single Linkwarden review fleet", async ({page}) => {
@@ -135,7 +139,7 @@ test("the Goal and checks header is centered between its dividers", async ({ pag
   expect(await label.evaluate(node => {
     const text = node.getBoundingClientRect();
     const topDivider = node.closest("details")!.getBoundingClientRect().top;
-    const bottomDivider = node.closest(".task-journey")!.getBoundingClientRect().bottom;
+    const bottomDivider = node.closest(".task-journey")!.querySelector("#restore-recovery")!.getBoundingClientRect().top;
     return Math.abs((text.top - topDivider) - (bottomDivider - text.bottom));
   })).toBeLessThanOrEqual(1);
   await summary.press("Enter");
@@ -186,7 +190,8 @@ test("the task disclosure keeps keyboard focus when the fleet needs a decision",
   await expect(wait).toHaveCSS("animation-name", "none");
   await page.emulateMedia({reducedMotion: "no-preference"});
   await page.clock.fastForward(6501);
-  await expect(task).toContainText("Waiting for you");
+  await expect(task).toContainText("Blocked");
+  await expect(page.locator("#restore-task-details .blocked-hint")).toContainText("Check the conversation");
   await expect(task.locator('[data-chat-loading="true"]')).toHaveCount(0);
   await expect(task).toBeFocused();
 });
@@ -194,7 +199,7 @@ test("the task disclosure keeps keyboard focus when the fleet needs a decision",
 test("the Linkwarden conversation keeps each grouped command and the full recovery log inline", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
-  const commands = chat.getByRole("group", {name: "Work failed · 3 commands"});
+  const commands = chat.getByRole("group", {name: "1 of 3 commands failed"});
   await commands.locator(":scope > summary").click();
   await expect(commands.getByRole("listitem")).toHaveCount(3);
 
@@ -294,6 +299,7 @@ test("Linkwarden shows its sections immediately and opens task details in the co
   await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();
   const task = chat.getByRole("region", {name: "Task details", exact: true});
   await task.getByRole("button", {name: "Reload details"}).click();
-  await expect(task.getByRole("link", {name: "Linkwarden pull request #11"})).toBeVisible();
+  await expect(task.locator("#restore-goal > summary")).toBeFocused();
+  await expect(task.getByRole("link", {name: "agentsfleet/linkwarden #11"})).toBeVisible();
   expect(await summary.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
 });

@@ -26,7 +26,7 @@ export function ChatFailure({title, description, details, onRetry, disabled}: {
     <span id={titleId} className="sr-only">{title}</span>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-lg gap-y-sm sm:flex sm:items-center">
       <WarningCircleIcon className="size-3.5 shrink-0 self-baseline text-fleet-failure sm:self-center" aria-hidden="true" />
-      <span className="min-w-0 wrap-anywhere">{description}</span>
+      <span className="min-w-0 wrap-anywhere text-fleet-failure">{description}</span>
       {onRetry ? <Button variant="link" size="sm" className="col-start-2 min-h-8 w-fit shrink-0 px-sm text-primary pointer-coarse:min-h-11"
         disabled={disabled || retrying} onClick={() => {void retry(onRetry);}}>
         <ClockClockwiseIcon size={16} aria-hidden="true" />{retrying ? "Trying again…" : "Try again"}

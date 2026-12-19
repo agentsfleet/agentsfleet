@@ -20,6 +20,10 @@ const TRAILING_CARET = <CaretDownIcon size={16} className="shrink-0 text-muted-f
 
 export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onChanged, resource, retry, readOnly}: Props & {resource: DurableTaskResource<NativeDurableTaskDetail>; retry: () => void}) {
   const detail = confirmed(resource);
+  const target = detail?.context.target;
+  const pullRequest = target?.kind === "existing_pr" && <Button asChild variant="link" size="sm" wrap className="h-auto p-0 text-left underline">
+    <a href={target.url} target="_blank" rel="noopener noreferrer">{target.repository} #{target.number}</a>
+  </Button>;
   const view = useFleetDurableTaskView();
   const turns = view?.turns;
   const archived = view?.readOnly === true;
@@ -27,6 +31,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
     && trackingChecks(task, resource);
   const latest = useMemo(() => turns ? latestDurableTaskActivity(workActivity(turns, task.id)).at(-1) : undefined, [turns, task.id]);
   const evidence = detail && <div className="space-y-sm">
+      {!inline && pullRequest}
       <DurableTaskRepositoryProgress detail={detail} tracking={tracking} />
       <dl className="task-facts space-y-xs text-eyebrow text-muted-foreground">
         <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs}</dd></div>
@@ -36,7 +41,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
   return <div className={`task-details wrap-anywhere text-description leading-normal ${inline ? "text-muted-foreground [&>details>summary]:min-h-10 pointer-coarse:[&>details>summary]:min-h-11" : "space-y-lg"}`} aria-label={`${task.title} details`}>
     {resource.kind === "loading" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-muted-foreground">Loading task details…</output> : null}
     {resource.kind === "failed" ? <div className="space-y-xs text-muted-foreground">
-      <output className="block">{detail ? "Couldn’t refresh task details. Last confirmed details are shown." : "Couldn’t load task details."}</output>
+      <output className="block text-error">{detail ? "Couldn’t refresh task details. Last confirmed details are shown." : "Couldn’t load task details."}</output>
       <Button variant="ghost" size="compact" onClick={retry}>Reload details</Button>
     </div> : null}
     <DurableTaskNextStep task={task} resource={resource} archived={archived} tracking={tracking} />
@@ -44,6 +49,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
       <details className="min-w-0">
         <SummaryTrigger icon={CheckCircleIcon} trailing={TRAILING_CARET}>Goal and checks</SummaryTrigger>
         <div className={inline ? "space-y-lg ps-2xl pt-sm pb-lg text-foreground" : "space-y-md pt-sm"}>
+          {inline && pullRequest}
           {detail.context.objective.trim() && detail.context.objective.trim() !== task.title.trim() && <div>
             <h3 className="text-label font-semibold text-text-dim">Goal</h3>
             <p className="whitespace-pre-wrap break-words">{detail.context.objective}</p>

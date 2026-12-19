@@ -70,7 +70,7 @@ export function ChatThread({children, footer, label, testId, question, centered 
         </div>
         {/* The composer overlays the log. A library ViewportFooter would count the rows beneath it as read. */}
         <div data-testid="fleet-chat-footer" data-conversation-footer={centered ? undefined : ""} className={cn("z-10 flex max-h-[calc(100%_-_3rem_-_var(--sp-sm))] shrink-0 flex-col bg-background summary:px-chat-inset",
-          centered ? "relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, COMPOSER_INSET, "sticky bottom-0 pb-5 pt-lg"),
+          centered ? "new-fleet-footer relative mb-2xl px-5 pt-3xl sm:mb-auto sm:-translate-y-xl" : cn(CHAT_INSET, COMPOSER_INSET, "sticky bottom-0 pb-5 pt-lg"),
           columns && "summary:col-start-1 summary:row-start-2 summary:max-h-[calc(100dvh_-_9rem)]",
           archived && "static px-lg py-0 summary:px-0")}>
           <div className={cn("@container/composer relative mx-auto flex w-full max-w-chat flex-col", archived && "max-w-none")}>

@@ -13,18 +13,35 @@ const row = {
 
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
-it("merges the earlier replies and receipts, then stops on a repeated cursor", async () => {
-  const fetchPage = vi.fn(async (_url: string) => Response.json({items: [row], next_cursor: CURSOR}));
+it.each([true, false])("retains the last good cursor for retry after a cycle (immediate=%s)", async immediate => {
+  const fetchPage = vi.fn();
+  if (!immediate) fetchPage.mockResolvedValueOnce(Response.json({items: [], next_cursor: "page-two"}));
+  fetchPage.mockResolvedValueOnce(Response.json({items: [row], next_cursor: CURSOR}))
+    .mockResolvedValueOnce(Response.json({items: [row], next_cursor: null}));
   const merge = vi.fn();
   vi.stubGlobal("fetch", fetchPage);
-  const {result} = renderHook(() => useFleetHistory(WORKSPACE, FLEET, CURSOR, merge, true));
+  const initialProps: {cursor: string | null} = {cursor: null};
+  const {result, rerender} = renderHook(({cursor}) => useFleetHistory(WORKSPACE, FLEET, cursor, merge, true), {initialProps});
+  expect(result.current.hasEarlier).toBe(false);
+  rerender({cursor: CURSOR});
   expect(result.current.hasEarlier).toBe(true);
+  if (!immediate) {
+    await act(() => result.current.load());
+    rerender({cursor: "another-cursor"});
+  }
   await act(() => result.current.load());
   expect(fetchPage.mock.calls[0]?.[0]).toBe(`/live/v1/workspaces/${WORKSPACE}/fleets/${FLEET}/messages?starting_after=before%2Bturn`);
+  expect(result.current.hasEarlier).toBe(true);
+  expect(result.current.failed).toBe(true);
+  expect(merge).not.toHaveBeenCalledWith([expect.objectContaining(row)]);
+  await act(() => result.current.load());
+  expect(fetchPage.mock.calls.at(-1)?.[0]).toBe(fetchPage.mock.calls.at(-2)?.[0]);
+  expect(fetchPage.mock.calls.at(-1)?.[0]).toContain(immediate ? "before%2Bturn" : "page-two");
   expect(merge).toHaveBeenCalledWith([expect.objectContaining(row)]);
+  expect(result.current.failed).toBe(false);
   expect(result.current.hasEarlier).toBe(false);
   await act(() => result.current.load());
-  expect(fetchPage).toHaveBeenCalledTimes(1);
+  expect(fetchPage).toHaveBeenCalledTimes(immediate ? 2 : 3);
 });
 
 it("ignores a page from another fleet and can retry the same cursor", async () => {

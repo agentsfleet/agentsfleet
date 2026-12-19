@@ -1,6 +1,6 @@
 "use client";
 
-import { fleetMessageText as extractMessageText } from "@/lib/chat-message-text";
+import { fleetMessageText as extractMessageText, RETRIED_REQUEST } from "@/lib/chat-message-text";
 export { fleetMessageText as extractMessageText } from "@/lib/chat-message-text";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -49,7 +49,7 @@ type DeliveryCtx = {
 
 /** A failed send's text and id, the ledger it belongs to, and what the
  * composer has done with it since: shown it, and emptied it after. */
-type Restored = { operationId: string; text: string; ledger: PendingSendWriters; shown: boolean; cleared: boolean };
+type Restored = { operationId: string; text: string; ledger: PendingSendWriters; spent: boolean; shown: boolean; cleared: boolean };
 type HeldFiles = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonly File[]> };
 const NO_FILES: HeldFiles["sends"] = new Map();
 
@@ -64,87 +64,87 @@ export type MessageDelivery = {
   noteRestored: (operationId: string, text: string) => void;
   /** The composer's draft changed: whether a failed send's text came back. */
   noteDraft: (text: string) => void;
-  canResendFiles: (operationId: string, draft?: readonly File[]) => boolean;
+  heldFilesFor: (operationId: string) => readonly File[] | undefined;
   dismiss: (operationId: string) => void;
 };
 
 export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
-  const deliver = useSerializedDelivery(ctx);
-  const { writers } = ctx;
-  // Only the operation and its attachment marker outlive this conversation in
-  // local storage. Keep the bytes in memory while this composer owns them.
-  const [heldFiles, setHeldFiles] = useState<HeldFiles>();
-  const fileSends = heldFiles?.owner === writers ? heldFiles.sends : NO_FILES;
-  const holdFiles = useCallback((id: string, files?: readonly File[]) => {
-    setHeldFiles(previous => {
-      const held = previous?.owner === writers ? previous.sends : NO_FILES;
-      if (!files && !held.has(id)) return previous;
-      const sends = new Map(held);
-      if (files) sends.set(id, files); else sends.delete(id);
+  const { writers, workspaceId } = ctx;
+  const {deliver, heldFilesFor, releaseFiles} = useFileDelivery(ctx);
+  const { take, forget, remember, noteDraft } = useRestoredDraft(writers);
+  const dismiss = useCallback((id: string) => {
+    forget(id);
+    releaseFiles(id);
+    releaseRoute(workspaceId, id);
+    writers.dismiss(id);
+  }, [forget, releaseFiles, workspaceId, writers]);
+  const sends = useRef(0);
+
+  const onNew = useCallback(async (msg: AppendMessage) => {
+    // Transcript retries never submitted the draft. They get a fresh operation
+    // and cannot displace even an in-flight composer send's recovery.
+    const send = msg.metadata.custom[RETRIED_REQUEST] ? undefined : ++sends.current;
+    const text = extractMessageText(msg);
+    const files = messageFiles(msg);
+    if (!text && !files.length) return;
+    // Empty captions and duplicate filenames are common. Only the actual returned draft can retire its conflict.
+    const back = send === undefined ? null : take();
+    const restored = back?.text === text && back.ledger === writers && sameFiles(heldFilesFor(back.operationId) ?? [], files) ? back : null;
+    const operationId = restored && !restored.spent ? restored.operationId : mintOrNull();
+    if (operationId === null) throw new MessageNotSentError();
+    if (restored?.spent) dismiss(restored.operationId);
+    if (await deliver(operationId, text, files)) return;
+    // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
+    if (sends.current === send) remember(operationId, text);
+    throw new MessageNotSentError();
+  }, [deliver, writers, take, remember, heldFilesFor, dismiss]);
+
+  const resend = useCallback((operationId: string) => {
+    const entry = writers.find(operationId);
+    if (entry === undefined) return;
+    const files = heldFilesFor(operationId);
+    if (entry.hasFiles && files === undefined) return;
+    const spent = entry.state === PENDING_SEND_STATE.CONFLICT;
+    const sendAs = spent ? mintOrNull() : operationId;
+    if (sendAs === null) return;
+    if (spent) dismiss(operationId);
+    else forget(operationId);
+    void deliver(sendAs, entry.text, files);
+  }, [deliver, writers, forget, heldFilesFor, dismiss]);
+
+  return useMemo(
+    () => ({ onNew, resend, noteRestored: remember, noteDraft, heldFilesFor, dismiss }),
+    [onNew, resend, remember, noteDraft, heldFilesFor, dismiss],
+  );
+}
+
+// Keep bytes local to the owner. Both composer and notice retries transfer their
+// handles to the new operation until an acknowledgement or explicit dismissal.
+function useFileDelivery(ctx: DeliveryCtx) {
+  const send = useSerializedDelivery(ctx);
+  const {writers} = ctx;
+  const [held, setHeld] = useState<HeldFiles>();
+  const fileSends = held?.owner === writers ? held.sends : NO_FILES;
+  const heldFilesFor = useCallback((id: string) => fileSends.get(id), [fileSends]);
+  const releaseFiles = useCallback((id: string) => {
+    setHeld(previous => {
+      if (previous?.owner !== writers || !previous.sends.has(id)) return previous;
+      const sends = new Map(previous.sends);
+      sends.delete(id);
       return {owner: writers, sends};
     });
   }, [writers]);
-  const canResendFiles = useCallback((id: string, draft?: readonly File[]) => {
-    const files = fileSends.get(id);
-    return !!files && (!draft || sameFiles(files, draft));
-  }, [fileSends]);
-  const dismiss = useCallback((id: string) => {
-    holdFiles(id);
-    writers.dismiss(id);
-  }, [holdFiles, writers]);
-  const { take, forget, remember, noteDraft } = useRestoredDraft(writers);
-  // Every submit the composer made, counted the way assistant-ui counts them:
-  // it returns a failed send's draft only when no newer send started since.
-  const sends = useRef(0);
-
-  const onNew = useCallback(
-    async (msg: AppendMessage) => {
-      const send = ++sends.current;
-      const text = extractMessageText(msg);
-      const files = messageFiles(msg);
-      if (!text && !files.length) return;
-      const back = take();
-      const operationId = back?.text === text && back.ledger === writers && sameFiles(fileSends.get(back.operationId) ?? [], files) ? back.operationId : mintOrNull();
-      if (operationId === null) throw new MessageNotSentError();
-      dismissConflictsOf(writers, text);
-      if (files.length) holdFiles(operationId, files);
-      if (await deliver(operationId, text, files)) {
-        if (files.length) holdFiles(operationId);
-        return;
-      }
-      // A draft assistant-ui did not return is not this send's to reuse: the
-      // same words typed later are a new message.
-      if (sends.current === send) remember(operationId, text);
-      throw new MessageNotSentError();
-    },
-    [deliver, writers, take, remember, holdFiles, fileSends],
-  );
-
-  const resend = useCallback(
-    (operationId: string) => {
-      const entry = writers.find(operationId);
-      if (entry === undefined) return;
-      const files = fileSends.get(operationId);
-      if (entry.hasFiles && files === undefined) return;
-      // Resent from the notice: the composer's copy is no longer a recovery.
-      forget(operationId);
-      // A conflict's id is spent: it is dismissed, and the text goes out as new.
-      const spent = entry.state === PENDING_SEND_STATE.CONFLICT;
-      const sendAs = spent ? mintOrNull() : operationId;
-      if (sendAs === null) return;
-      if (spent) dismiss(operationId);
-      if (files?.length) holdFiles(sendAs, files);
-      void deliver(sendAs, entry.text, files).then(accepted => {
-        if (accepted && files?.length) holdFiles(sendAs);
-      });
-    },
-    [deliver, writers, forget, fileSends, holdFiles, dismiss],
-  );
-
-  return useMemo(
-    () => ({ onNew, resend, noteRestored: remember, noteDraft, canResendFiles, dismiss }),
-    [onNew, resend, remember, noteDraft, canResendFiles, dismiss],
-  );
+  const deliver = useCallback(async (id: string, text: string, files?: readonly File[]) => {
+    if (!files?.length) return send(id, text);
+    setHeld(previous => {
+      const sends = new Map(previous?.owner === writers ? previous.sends : NO_FILES);
+      return {owner: writers, sends: sends.set(id, files)};
+    });
+    const accepted = await send(id, text, files);
+    if (accepted) releaseFiles(id);
+    return accepted;
+  }, [writers, send, releaseFiles]);
+  return {deliver, heldFilesFor, releaseFiles};
 }
 
 /** Opens a fleet's chat in this workspace: the `openFleet` a thread hands its delivery. */
@@ -182,11 +182,9 @@ function useRestoredDraft(writers: PendingSendWriters) {
     if (restored.current?.operationId === operationId) restored.current = null;
   }, []);
 
-  // A conflict's id already names another message, so its draft is never
-  // remembered under it.
   const remember = useCallback((operationId: string, text: string) => {
     const spent = writers.find(operationId)?.state === PENDING_SEND_STATE.CONFLICT;
-    restored.current = spent ? null : { operationId, text, ledger: writers, shown: false, cleared: false };
+    restored.current = { operationId, text, spent, ledger: writers, shown: false, cleared: false };
   }, [writers]);
 
   // An edit ends the recovery: the words the operator puts in the composer
@@ -213,8 +211,7 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
     (operationId: string, text: string, files?: readonly File[]): Promise<boolean> => {
-      // The ledger entry is written first: a document that dies between here
-      // and the acknowledgement leaves a record the next one can resend.
+      // A document lost before acknowledgement leaves a recoverable send.
       writers.begin({ operationId, text, submittedAtMs: Date.now(), ...(files?.length ? {hasFiles: true} : {}) });
       sendMarks.mark(SEND_MARK.SEND, operationId);
       const tempId = files?.length
@@ -222,8 +219,7 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
           id: `${operationId}:${index}`, name: file.name, size_bytes: file.size, media_type: file.type,
         })))
         : appendOptimistic(text, OPTIMISTIC_ACTOR, sentAs);
-      // The clock starts at Send, not at the send's turn in the queue: a send
-      // behind a hung one ends when its own time is up, not a full clock later.
+      // Queue time counts toward the original submission's deadline.
       const deadline = startDeadline();
       let dispatched = false;
       let over = false;
@@ -234,18 +230,13 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
         else writers.fail(operationId, outcome, detail);
         return false;
       };
-      // Out of time before its turn, it never left this tab and the daemon
-      // cannot hold it: it ends not sent, once, and its text comes back, as a
-      // refusal's does.
+      // An expired queued send never reached the daemon.
       const unsent = (): boolean => (over ? false : ended(PENDING_SEND_STATE.REFUSED));
       const send = async (): Promise<boolean> => {
         if (deadline.passed()) return unsent();
         dispatched = true;
         try {
-          const route = await within(
-            deadline,
-            routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal, Boolean(files?.length)),
-          );
+          const route = await within(deadline, routeOf(text, { workspaceId, fleetId, fleetName }, operationId, deadline.signal, Boolean(files?.length)));
           if (route === null) return ended(PENDING_SEND_STATE.UNKNOWN);
           if (!route.ok) return ended(route.outcome);
           const result = await within(deadline, files?.length
@@ -323,15 +314,6 @@ function startDeadline(): Deadline {
 // ran out. Whatever the transport does with the abort, the send ends with it.
 function within<T>(deadline: Deadline, answer: Promise<T>): Promise<T | null> {
   return Promise.race([answer.catch(() => null), deadline.expired]);
-}
-
-// A conflict's text sent from the composer is that conflict's "Send as new":
-// its entry goes, as the notice's own button dismisses it, so the button
-// cannot send the same words a second time.
-function dismissConflictsOf(writers: PendingSendWriters, text: string): void {
-  for (const entry of writers.list()) {
-    if (entry.state === PENDING_SEND_STATE.CONFLICT && entry.text === text) writers.dismiss(entry.operationId);
-  }
 }
 
 // A fresh operation id, or null on a platform with no generator: the send is

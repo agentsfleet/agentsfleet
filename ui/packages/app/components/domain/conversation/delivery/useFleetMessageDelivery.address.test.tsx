@@ -6,6 +6,7 @@ import { TooltipProvider } from "@agentsfleet/design-system";
 
 import { PENDING_SEND_STATE, useFleetPendingSends } from "./useFleetPendingSends";
 import { SEND_TIMEOUT_MS, useMessageDelivery, useOpenFleet } from "./useFleetMessageDelivery";
+import {releaseRoute, routeOf} from "./useFleetMessageRoute";
 import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import { SteerComposer } from "../composer/SteerComposer";
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
@@ -247,6 +248,22 @@ describe("an addressed chat message", () => {
     unmount();
     received(BOB);
     expect(router.push).toHaveBeenCalledExactlyOnceWith(`/w/${WORKSPACE}/fleets/${BOB}`);
+  });
+
+  it("drops a resolved address when the operator dismisses its unconfirmed send", async () => {
+    network.mockImplementation(async url => url.startsWith(LIST_ROUTE)
+      ? listOf(summary(BOB, BOB_NAME)) : Response.json({}, {status: 503}));
+    const {hook} = chat();
+    await refused(hook, "@agentbob retry");
+    const [entry] = hook.result.current.ledger.writers.list();
+    if (!entry) throw new Error("Expected the unconfirmed send");
+    act(() => hook.result.current.delivery.dismiss(entry.operationId));
+    daemon(() => listOf());
+    const here = {workspaceId: WORKSPACE, fleetId: HERE, fleetName: HERE_NAME};
+    const route = await routeOf(entry.text, here, entry.operationId, new AbortController().signal, false);
+    releaseRoute(WORKSPACE, entry.operationId);
+    expect(route).toEqual({ok: false, outcome: PENDING_SEND_STATE.TARGET_MISSING});
+    expect(lookups()).toEqual([BOB_LOOKUP, BOB_LOOKUP]);
   });
 
   it.each([

@@ -42,7 +42,8 @@ async function goTo(page: Page, touch: boolean) {
   const dialog = page.getByRole("dialog", {name: "Go to"});
   const field = dialog.getByRole("searchbox");
   await expect(field).toBeFocused();
-  const row = dialog.getByText("Restore and verify", {exact: true}).locator("..");
+  const result = {name: "Restore and verify", exact: true};
+  const row = dialog.getByRole("link", result).or(dialog.getByRole("button", result));
   await row.waitFor();
   await page.mouse.move(0, 0);
   const focused = await metrics(field);

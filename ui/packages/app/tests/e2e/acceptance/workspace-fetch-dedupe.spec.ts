@@ -7,7 +7,7 @@ import {
 import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY } from "./fixtures/constants";
 import { ensureSecondWorkspace, getDefaultWorkspaceId } from "./fixtures/seed";
-import { expectSelectedWorkspace, expectWorkspaceEntry, openWorkspaceMenu, workspaceHref, workspaceUrlPattern } from "./fixtures/nav";
+import { openSettingsDestination, expectSelectedWorkspace, expectWorkspaceEntry, openWorkspaceMenu, workspaceHref, workspaceUrlPattern } from "./fixtures/nav";
 
 const AUDIT_URL = "/acceptance-audit/workspace-fetches";
 const NOT_FOUND_STATUS = 404;
@@ -53,7 +53,7 @@ test.describe("workspace fetch dedupe", () => {
     await expectWorkspaceFetchesWithinLimit(page, "fleets render");
 
     await resetAudit(page);
-    await page.getByRole("navigation", {name: "Primary", exact: true}).getByRole("link", {name: "Secrets", exact: true}).click();
+    await openSettingsDestination(page, "Secrets");
     await expect(page).toHaveURL(workspaceUrlPattern("secrets"));
     await expect(page.getByRole("heading", { name: "Secrets", exact: true })).toBeVisible();
     await expectWorkspaceFetchesWithinLimit(page, "secrets navigation");

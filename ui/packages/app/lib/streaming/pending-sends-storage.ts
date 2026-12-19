@@ -123,10 +123,6 @@ export function readStored(store: Storage | null, key: string): PendingSend[] | 
   return readLedger(store, key)?.entries ?? null;
 }
 
-export function parseEntries(raw: string | null): PendingSend[] {
-  return parseLedger(raw).entries;
-}
-
 // A malformed entry is dropped on its own; a value that is not a list, or not
 // JSON at all, reads as an empty ledger. A foreign entry is kept as it was
 // stored, not as the schema would rebuild it.

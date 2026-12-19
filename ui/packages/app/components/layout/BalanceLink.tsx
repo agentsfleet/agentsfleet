@@ -1,11 +1,10 @@
 import Link from "next/link";
-import { cn } from "@agentsfleet/design-system";
+import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@agentsfleet/design-system";
 import { formatBalance } from "@/lib/money";
 import { NANOS_PER_USD } from "@/lib/types";
 
 export const BALANCE_HREF = "/settings/billing";
-export const BALANCE_LABEL = "Credits";
-export const BALANCE_ARIA_LABEL = "Credit balance";
+export const BALANCE_LABEL = "Usage · Credits";
 export const BALANCE_EXHAUSTED_ARIA_LABEL = "Credit balance exhausted";
 
 const CENTS_PER_USD = 100n;
@@ -27,27 +26,29 @@ export function BalanceLink({
   isExhausted: boolean;
 }) {
   const balance = formatHeaderBalance(balanceNanos);
-  return (
-    <Link
-      href={BALANCE_HREF}
-      aria-label={`${BALANCE_LABEL} ${balance}: ${isExhausted ? BALANCE_EXHAUSTED_ARIA_LABEL : BALANCE_ARIA_LABEL}`}
-      data-exhausted={isExhausted ? "true" : undefined}
-      className={cn(
-        "flex min-h-9 w-full items-center justify-between gap-sm rounded-sm bg-[var(--sky-tint)] px-md font-medium no-underline hover:bg-muted",
-        "transition-colors duration-snap ease-snap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-      )}
-    >
-      <span className="font-sans text-label text-muted-foreground">
-        {BALANCE_LABEL}
-      </span>
-      <span
+  const label = `${BALANCE_LABEL} ${balance}${isExhausted ? " · " + BALANCE_EXHAUSTED_ARIA_LABEL : ""}`;
+  // Billing has no allowance denominator. The ring is a shortcut, never a percentage.
+  return <Tooltip>
+    <TooltipTrigger asChild>
+      <Link
+        href={BALANCE_HREF}
+        aria-label={label}
+        data-exhausted={isExhausted ? "true" : undefined}
         className={cn(
-          "text-label font-semibold tabular-nums",
-          isExhausted ? "text-destructive" : "text-[var(--aurora)]",
+          "group hidden size-10 shrink-0 items-center justify-center rounded-full hover:bg-muted md:flex [@media(pointer:coarse)]:size-11",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          isExhausted ? "text-destructive" : "text-(--aurora)",
         )}
       >
-        {balance}
-      </span>
-    </Link>
-  );
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"
+          className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-12 motion-safe:group-focus-visible:rotate-12">
+          <circle cx="16" cy="16" r="15" fill="none" stroke="currentColor" strokeWidth="2" opacity=".75" />
+          {isExhausted
+            ? <path d="M14.5 8h3v10h-3zm0 13h3v3h-3z" />
+            : <rect height="10" width="10" rx="2" x="11" y="11" transform="rotate(45 16 16)" />}
+        </svg>
+      </Link>
+    </TooltipTrigger>
+    <TooltipContent side="top">{label}</TooltipContent>
+  </Tooltip>;
 }

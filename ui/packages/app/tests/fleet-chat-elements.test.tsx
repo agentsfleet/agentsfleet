@@ -118,7 +118,7 @@ describe("registered fleet chat elements", () => {
 function mockMalformedGroup(members: unknown, text = "Invalid grouped activity") {
   const turn = ev({id: "bad-group", role: "system", actor: "webhook:github", text});
   useFleetTurnStreamMock.mockReturnValue({
-    turns: [turn], connectionStatus: CONNECTION_STATUS.LIVE, isRunning: false,
+    turns: [turn], workTurns: [turn], connectionStatus: CONNECTION_STATUS.LIVE, isRunning: false,
     appendOptimistic: vi.fn(), reconcileOptimistic: vi.fn(), discardOptimistic: vi.fn(), retryConnection: vi.fn(),
     convertTurn: (record: FleetTurn) => ({
       ...convertTurn(record), metadata: {custom: {[GROUP_META.MEMBERS]: members}},
