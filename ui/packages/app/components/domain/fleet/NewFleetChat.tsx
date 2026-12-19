@@ -48,7 +48,7 @@ export function NewFleetChat({workspace}: {workspace: string}) {
     <div data-fleet-workspace hidden={creation.creating} className="flex min-h-0 flex-1 flex-col">
     <ChatThread label="New fleet" centered footer={<>
       {creation.error && !creation.pending.length ? <Alert variant="destructive" className="mb-md">{creation.error}</Alert> : null}
-      <SteerComposer creating modelLabel={choice.label} pending={creation.pending} onResend={creation.resend} canResendFiles={creation.canResendFiles}
+      <SteerComposer creating modelLabel={choice.label} pending={creation.pending} onResend={creation.resend} heldFilesFor={creation.heldFilesFor}
         onDismiss={creation.dismiss} onRestored={ignore} onDraft={ignore} sendError={creation.error} />
       <div className="mt-5 flex w-full flex-wrap justify-start gap-lg summary:justify-center">
         {STARTERS.map(({title, prompt}, index) => <ThreadPrimitive.Suggestion key={title} prompt={prompt} send={false} asChild>

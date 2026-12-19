@@ -6,8 +6,8 @@ export default function SignUpPage() {
   return (
     <AccountPanel
       arrival="first"
-      title="Meet Guffy."
-      description="Your fleet coordinator helps your agents work together."
+      title="Start with a goal."
+      description="Your agents work together to get it done."
     >
       <AuthSignUp fallback={<AuthFormLoading kind="sign-up" />} />
     </AccountPanel>

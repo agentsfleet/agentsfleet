@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useRef, type ReactNode } from "react";
 import type { ThreadMessageLike } from "@assistant-ui/react";
 import {
@@ -121,6 +122,15 @@ describe("FleetThreadViewport scroll", () => {
       fireEvent.click(view.getByRole("button", {name: "Jump to latest"}));
       browser.layout(frame.log);
       expect(frame.viewport.scrollTop).toBe(600);
+    });
+
+    it("provides keyboard access to earlier messages even when the log is too short to scroll", async () => {
+      const load = vi.fn(async () => {});
+      const view = render(<View messages={SETTLED_TURN} turnsCount={1} loadHistory={load} />);
+      const button = view.getByRole("button", {name: "Load earlier messages"});
+      button.focus();
+      await userEvent.keyboard("{Enter}");
+      expect(load).toHaveBeenCalledTimes(1);
     });
 
     it("offers retry when reading a page of history fails", async () => {

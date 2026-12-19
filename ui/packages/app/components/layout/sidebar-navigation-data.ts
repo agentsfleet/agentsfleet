@@ -18,8 +18,11 @@ export const NAV_ICON_SIZE = 16;
 
 export const PRIMARY_NAV: NavEntry[] = [
   { label: "New fleet", path: "fleets/new", icon: NewFleetIcon, workspaceScoped: true },
-  { label: "Secrets", path: "secrets", icon: VaultKeyIcon, workspaceScoped: true },
+];
+
+export const WORKSPACE_NAV: NavEntry[] = [
   { label: "Apps & tools", path: "integrations", icon: AppsIcon, workspaceScoped: true },
+  { label: "Secrets", path: "secrets", icon: VaultKeyIcon, workspaceScoped: true },
 ];
 
 export function resolveHref(entry: NavEntry, workspaceId: string | null): string {

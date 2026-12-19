@@ -13,7 +13,7 @@ export function WatchSky({variant}: {variant: "account" | "fleet" | "summary"}) 
         <div key={replay} className="flight-art">
           <img src={guffy.src} alt={guffy.alt} width={340} height={340} />
         </div>
-        <button type="button" aria-label="Replay Guffy’s flight" onClick={() => setReplay(replay + 1)} />
+        {variant === "fleet" && <button type="button" aria-label="Replay Guffy’s flight" onClick={() => setReplay(replay + 1)} />}
       </div>}
   </div>;
 }

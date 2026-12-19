@@ -315,3 +315,10 @@ describe("keptRows", () => {
     expect(numbers()).toEqual([]);
   });
 });
+
+it("shows the hidden line count without offering an unavailable command history", () => {
+  render(<ToolCallContent kind="command" name={TOOL_NAME.SHELL} args={{command: "git status"}}
+    argsText="" outcome={SAVED} state={TOOL_CALL_STATUS.SUCCEEDED} settled turnId={TURN_ID} />);
+  expect(screen.getByText("+222 lines")).toBeTruthy();
+  expect(screen.queryByRole("button", {name: "Show all"})).toBeNull();
+});

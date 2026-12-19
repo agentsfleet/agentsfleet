@@ -66,12 +66,12 @@ const noop = () => {};
 
 type Handlers = { onResend?: (id: string) => void; onDismiss?: (id: string) => void; onRestored?: (id: string, text: string) => void; turnStop?: TurnStop };
 
-function view(pending: PendingSend[], handlers: Handlers & {canResendFiles?: (id: string) => boolean} = {}) {
+function view(pending: PendingSend[], handlers: Handlers & {heldFilesFor?: (id: string) => readonly File[] | undefined} = {}) {
   return (
     <SteerComposer
       pending={pending}
       onResend={handlers.onResend ?? noop}
-      canResendFiles={handlers.canResendFiles}
+      heldFilesFor={handlers.heldFilesFor}
       onDismiss={handlers.onDismiss ?? noop}
       onRestored={handlers.onRestored ?? noop}
       onDraft={noop}
@@ -98,12 +98,23 @@ afterEach(() => {
 describe("SteerComposer", () => {
   it("shows an image refusal without restoring or resending the text alone after a reload", () => {
     const image = entry({operationId: "image", hasFiles: true, errorDetail: "Model Text-only cannot receive images"});
-    render(view([image], {canResendFiles: () => false}));
+    render(view([image], {heldFilesFor: () => undefined}));
     expect(screen.getByText("Model Text-only cannot receive images")).toBeTruthy();
-    expect(screen.getByText("The attachment is unavailable in this tab.")).toBeTruthy();
+    expect(screen.getByText(/Files are unavailable in this tab. Attach the original files again/)).toBeTruthy();
     expect(screen.queryByRole("button", {name: RESEND})).toBeNull();
     expect(composer.setText).not.toHaveBeenCalled();
   });
+  it("names each file-only retry and keeps the scrollable notices keyboard accessible", () => {
+    const pending = ["alpha", "beta"].map(operationId => entry({operationId, hasFiles: true, text: ""}));
+    render(view(pending, {heldFilesFor: id => [new File([], `${id}.pdf`)]}));
+    const list = screen.getByRole("list", {name: "Unsent messages"});
+    list.focus();
+    expect(document.activeElement).toBe(list);
+    const retries = screen.getAllByRole("button", {name: RESEND});
+    expect(retries.map(button => document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent))
+      .toEqual(["alpha.pdf", "beta.pdf"]);
+  });
+
   it("renders an enabled composer that submits on Enter", () => {
     render(view([]));
     const textarea = screen.getByRole("textbox") as HTMLTextAreaElement;
@@ -207,6 +218,11 @@ describe("SteerComposer", () => {
     expect(screen.getByRole("button", {name: RESEND})).toBeTruthy();
     expect(screen.queryByText(SEND_FAILED)).toBeNull();
     expect(screen.queryByText(SEND_UNCONFIRMED)).toBeNull();
+  });
+
+  it("names the current fleet for an unaddressed refusal", () => {
+    render(view([entry({operationId: "unaddressed", text: "Try the build", state: PENDING_SEND_STATE.TARGET_INACTIVE})]));
+    expect(screen.getByText(/^This fleet is not active/)).toBeTruthy();
   });
 
   it("does not call a recipient missing when its lookup or send was unconfirmed", () => {

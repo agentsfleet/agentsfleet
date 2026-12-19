@@ -2,7 +2,7 @@ import { afterEach, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentsfleet/design-system";
-import { ShellControls, SidebarExpandControl } from "@/components/layout/ShellControls";
+import { ShellControls } from "@/components/layout/ShellControls";
 import { shellSidebarState, useShellSidebar } from "@/components/layout/shell-sidebar-state";
 
 afterEach(() => { cleanup(); shellSidebarState.reset(); });
@@ -11,7 +11,6 @@ function NavigationControls() {
   const {collapsed} = useShellSidebar();
   return <TooltipProvider>
     <ShellControls workspaceId="workspace" collapsed={collapsed} />
-    <SidebarExpandControl collapsed={collapsed} />
     <label>Unsent message<input defaultValue="Keep my draft" /></label>
   </TooltipProvider>;
 }
@@ -34,7 +33,7 @@ it("expands and collapses navigation without replacing the draft", async () => {
 });
 
 it("links home without a workspace and keeps the collapsed mark in its brand color", () => {
-  render(<ShellControls workspaceId={null} collapsed />);
+  render(<TooltipProvider><ShellControls workspaceId={null} collapsed /></TooltipProvider>);
   const home = screen.getByRole("link", {name: "agentsfleet home"});
   expect(home.getAttribute("href")).toBe("/");
   const mark = home.querySelector('[data-brand-mark="signal"]');

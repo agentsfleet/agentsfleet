@@ -37,6 +37,7 @@ it.each(["access", "changed", "limited", "invalid", "unconfirmed"] as const)("re
   expect(change.mock.calls[0]?.[3]).toBe("cancelled");
   await act(async () => {});
   expect(screen.getByRole("status").textContent).toBeTruthy();
+  expect(screen.getByRole("status").classList.contains("text-error")).toBe(true);
   expect(screen.getByRole("button", {name: "Resume"})).toHaveProperty("disabled", true);
   fireEvent.click(screen.getByRole("button", {name: "Refresh progress"}));
   expect(p.onChanged).toHaveBeenCalledTimes(1);

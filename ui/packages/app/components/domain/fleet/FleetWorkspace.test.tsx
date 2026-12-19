@@ -1,15 +1,25 @@
+import type { TurnRow } from "@/lib/api/turns";
 import { BASE, WEBHOOK, GITHUB, SENTRY, PIN, identity, router, calls, detail, serve, lists, page, section, rowLabel } from "@/tests/helpers/fleet-lists-fixture";
 import { StrictMode } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { FLEET_DETAIL, FLEET_ID, GRANT_ID, TRIGGER_ID, MODEL, SCHEDULE, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { FleetListSections } from "./FleetListSections";
-import { FleetListsProvider, useFleetLists, useReloadListsAfter } from "./FleetListsProvider";
+import { rowToTurn } from "@/lib/streaming/fleet-stream-row";
+import { row } from "@/tests/helpers/fleet-stream-fixtures";
+import { useFleetHistory } from "../conversation/thread/useFleetHistory";
+import { useFleetListRefresh } from "../conversation/thread/use-fleet-list-refresh";
+import { FleetListsProvider, useFleetLists } from "./FleetListsProvider";
 import { FleetWorkspace } from "./FleetWorkspace";
 import { FleetNetworkSection } from "../network/FleetNetworkSection";
 import { FleetModelSelect } from "../models/FleetModelSelect";
+
+function useSettledTurns(count: number) {
+  const initial = Array.from({length: count}, (_, index) => row({turn_id: String(index)}));
+  useFleetListRefresh(initial.map(rowToTurn), initial, vi.fn());
+}
 
 describe("the lists' owner", () => {
   it("cancels a revoke and schedule delete when their viewer unmounts", async () => {
@@ -40,7 +50,7 @@ describe("the lists' owner", () => {
     serve("DELETE", `${BASE}/integration-grants/${GRANT_ID}`, async () => {await writes.promise; return response(null, 204);});
     serve("GET", `${BASE}/schedules`, async () => {await reads.promise; return response({schedules: [SCHEDULE]});});
     serve("GET", `${BASE}/integration-grants`, async () => {await reads.promise; return response({items: [GITHUB, SENTRY]});});
-    function Content({settled}: {settled: number}) {useReloadListsAfter(settled); return <FleetListSections />;}
+    function Content({settled}: {settled: number}) {useSettledTurns(settled); return <FleetListSections />;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Content settled={settled} />
     </FleetListsProvider></TooltipProvider>;
@@ -82,7 +92,7 @@ describe("the lists' owner", () => {
 
   it("reads the lists again only when another turn settles", async () => {
     lists({schedules: [], triggers: [], grants: []});
-    function Turns({settled}: {settled: number}) {useReloadListsAfter(settled); return null;}
+    function Turns({settled}: {settled: number}) {useSettledTurns(settled); return null;}
     const tree = (settled: number) => <TooltipProvider><FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>
       <Turns settled={settled} /><FleetListSections />
     </FleetListsProvider></TooltipProvider>;
@@ -101,6 +111,39 @@ describe("the lists' owner", () => {
     expect(await screen.findByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
     render(<Turns settled={1} />).rerender(<Turns settled={5} />);
     expect(calls).toHaveLength(5);
+  });
+
+  it("skips list reads for hydration and earlier pages but refreshes for live and recovered completions", async () => {
+    lists();
+    const saved = (id: string, status = "processed") => row({workspace_id: WORKSPACE, fleet_id: FLEET_ID, turn_id: id, status});
+    const initial = [saved("last"), saved("active", "received")];
+    const rows = new Map<string, TurnRow>();
+    const merge = (items: TurnRow[]) => {for (const item of items) rows.set(item.turn_id, item);};
+    const snapshot = () => [...rows.values()].map(rowToTurn);
+    const first = `${BASE}/messages?starting_after=first`;
+    const second = `${BASE}/messages?starting_after=second`;
+    serve("GET", first, () => response({items: [saved("old"), saved("last")], next_cursor: "second"}));
+    serve("GET", second, () => response({items: [saved("older")], next_cursor: null}));
+    const {result, rerender} = renderHook((turns: ReturnType<typeof snapshot>) => {
+      const mergeHistory = useFleetListRefresh(turns, initial, merge);
+      return useFleetHistory(WORKSPACE, FLEET_ID, "first", mergeHistory, true);
+    }, {initialProps: snapshot(), wrapper: ({children}) =>
+      <FleetListsProvider workspace={WORKSPACE} fleet={FLEET_ID} initial={detail}>{children}</FleetListsProvider>});
+    merge(initial);
+    rerender(snapshot());
+    await act(() => result.current.load());
+    rerender(snapshot());
+    await act(() => result.current.load());
+    rerender(snapshot());
+    expect(rows.size).toBe(4);
+    expect(calls.map(call => call.path)).toEqual([`${BASE}/memories?limit=100`, first, second]);
+    merge([saved("active")]);
+    await act(async () => rerender(snapshot()));
+    expect(calls).toHaveLength(7);
+    merge([saved("missed")]);
+    await act(async () => rerender(snapshot()));
+    rerender(snapshot());
+    expect(calls).toHaveLength(11);
   });
 
   it("discards the previous viewer's fleet detail and late reads on an identity change", async () => {

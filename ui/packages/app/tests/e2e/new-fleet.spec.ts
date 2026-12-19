@@ -23,6 +23,7 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
   await expect(composer.getByRole("combobox", {name: "Fleet model"})).toHaveText("Choose model");
   const input = composer.getByRole("textbox", {name: "What would you like your fleet to do?"});
   await input.fill(MESSAGE);
+  await expect(composer).toHaveCSS("box-shadow", /0px 0px 0px 4px/);
   await input.press("Enter");
 
   await expect(page).toHaveURL(new RegExp(`/w/${WORKSPACE}/fleets/${NEW_FLEET.id}\\?newFleet=1$`));
@@ -32,6 +33,9 @@ test("a first message opens the fleet's chat", async ({page, chatProbe, isMobile
   await expect(chat.getByText(MESSAGE, {exact: true})).toBeVisible();
   await expect(chat.getByText(NEW_FLEET.answer, {exact: true})).toBeVisible();
   await expect(page.getByRole("heading", {name: NEW_FLEET.name, exact: true})).toBeVisible();
+  const draft = page.getByRole("form", {name: "Chat composer", exact: true}).getByRole("textbox");
+  await expect(draft).toHaveCSS("min-height", isMobile ? "48px" : "44px");
+  await expect(page.locator('[data-conversation-footer] [data-composer-part="hint"]')).toBeVisible({visible: !isMobile});
 
   if (isMobile) {
     await page.setViewportSize({width: 320, height: 840});

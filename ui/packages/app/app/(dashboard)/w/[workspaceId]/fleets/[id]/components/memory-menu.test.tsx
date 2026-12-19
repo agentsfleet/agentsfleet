@@ -168,6 +168,8 @@ it.each(["resolve", "reject"])("ignores a previous memories request after closin
   const loading = (await screen.findByText("Loading saved memories")).closest('[role="status"]');
   expect(loading?.getAttribute("aria-busy")).toBe("true");
   expect(loading?.querySelector("svg")).toBeTruthy();
+  // The loading text mounts before the menu hands pointer interaction to the dialog.
+  await waitFor(() => expect(getComputedStyle(screen.getByRole("dialog")).pointerEvents).toBe("auto"));
   await user.click(screen.getByRole("button", {name: "Close"}));
   const trigger = screen.getByRole("button", {name: "Fleet actions"});
   await waitFor(() => expect(document.activeElement).toBe(trigger));

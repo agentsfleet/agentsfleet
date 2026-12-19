@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import AuthLayout from "@/app/(auth)/layout";
 import SignInPage from "@/app/(auth)/sign-in/[[...sign-in]]/page";
@@ -13,7 +13,7 @@ afterEach(cleanup);
 
 it.each([
   { Page: SignInPage, action: "Sign in", greeting: "Welcome back.", caption: "See what your agents did while you were away." },
-  { Page: SignUpPage, action: "Sign up", greeting: "Meet Guffy.", caption: "Your fleet coordinator helps your agents work together." },
+  { Page: SignUpPage, action: "Sign up", greeting: "Start with a goal.", caption: "Your agents work together to get it done." },
 ])("keeps Guffy, the greeting and $action inside the private account surface", ({ Page, action, greeting, caption }) => {
   render(<AuthLayout><Page /></AuthLayout>);
 
@@ -25,7 +25,6 @@ it.each([
   expect(account.contains(screen.getByText(caption))).toBe(true);
   const portrait = screen.getByRole("img", { name: /Guffy/ });
   expect(portrait.getAttribute("src")).toBe("/guffy.webp");
-  fireEvent.click(screen.getByRole("button", {name:"Replay Guffy’s flight"}));
-  expect(screen.getByRole("img", {name:/Guffy/})).not.toBe(portrait);
+  expect(screen.queryByRole("button", {name: /replay/i})).toBeNull();
   expect(screen.getByRole("button", {name:action})).toBeTruthy();
 });

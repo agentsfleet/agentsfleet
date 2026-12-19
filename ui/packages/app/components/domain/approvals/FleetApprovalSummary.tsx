@@ -2,6 +2,7 @@
 
 import type { SummaryApproval } from "./use-fleet-approval";
 import { useEffect, useState } from "react";
+import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
 import { Button } from "@agentsfleet/design-system";
 import { ApprovalActions } from "./ApprovalActions";
 import { useFleetApproval } from "./use-fleet-approval";
@@ -27,11 +28,17 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const question = gate?.gate_type === APPROVAL_GATE_TYPE.QUESTION;
   const retrying = "retrying" in read && read.retrying;
   const failureLabel = needsApproval ? "Request details unavailable." : "Couldn’t check approval status.";
+  const prompt = gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion} inline={inline}
+    onStart={() => setSelected({gate, decided: false})} onResolved={() => {next(); onResolved?.(fleetId);}} /> : null;
+  if (inline && prompt) return <section id="fleet-approvals" className="ph-no-capture ph-no-record" aria-label="Question for you">
+    <h2 className="my-sm flex items-center gap-md text-conversation font-semibold text-warning">
+      <ChatCircleTextIcon aria-hidden="true" size={16} />Question for you
+    </h2>
+    {prompt}
+  </section>;
   return <WorkSection id="fleet-approvals" className="ph-no-capture ph-no-record" title={question ? "Question for you" : needsApproval ? "Needs your approval" : gate ? "Approval decision" : "Approvals"}
     count={!question && needsApproval && count > 0 ? count : undefined} attention={!question && needsApproval}>
-    {gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion}
-      onStart={() => setSelected({gate, decided: false})} onResolved={() => {next(); onResolved?.(fleetId);}} /> :
-    gate ? <ApprovalActions key={gate.gate_id} gate={gate} inline={inline} onStart={() => setSelected({gate, decided: false})} onNext={next}
+    {prompt ?? (gate ? <ApprovalActions key={gate.gate_id} gate={gate} inline={inline} onStart={() => setSelected({gate, decided: false})} onNext={next}
       onResolved={fleet => {setSelected({gate, decided: true}); onResolved?.(fleet);}} /> : read.kind === "loading" ?
       <output className="text-eyebrow text-muted-foreground" data-chat-loading="true">Reading request…</output> :
       <SummaryDisclosure label={retrying ? "Checking approval status…" : failureLabel}>
@@ -40,6 +47,6 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
         <Button variant="ghost" size="sm" onClick={retrying ? undefined : retry} aria-disabled={retrying} aria-busy={retrying}>
           <span data-chat-loading={retrying}>{retrying ? "Checking…" : "Try again"}</span>
         </Button>}
-      </SummaryDisclosure>}
+      </SummaryDisclosure>)}
   </WorkSection>;
 }

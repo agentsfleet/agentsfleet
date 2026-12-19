@@ -1,4 +1,4 @@
-import { ev, mockStream, renderThread as renderToolThread, threadElement } from "./fleet-thread/harness";
+import { ev, mockStream, threadElement } from "./fleet-thread/harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
@@ -7,38 +7,19 @@ import { SHOW_ALL_LABEL, SHOW_LESS_LABEL } from "@/components/domain/shared/chat
 import { TOOL_CALLS_LABEL } from "@/components/domain/activity/tools/FleetToolCalls";
 import { EMPTY_OUTPUT, OUTPUT_UNAVAILABLE } from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
-import type { LiveFrame, SavedToolCall } from "@/lib/api/turns";
-import { FRAME_KIND } from "@/lib/api/turns-types";
-import { applyLiveFrame } from "@/lib/streaming/fleet-stream-frames";
-import { rowToTurn, type FleetTurn, type FleetTurnStatus, type FleetToolCall } from "@/lib/streaming/fleet-stream-row";
-import { HEADERS } from "./fleet-tool-calls.fixtures";
+import type { FleetTurnStatus, FleetToolCall } from "@/lib/streaming/fleet-stream-row";
+import { HEADERS, NOW, PROCESSED, RECEIVED, call, running, renderThread, savedAndLiveTurns } from "./fleet-tool-calls.fixtures";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
-import { row } from "@/tests/helpers/fleet-stream-fixtures";
 
 // Each call renders as a cell: a status bullet, a verb and its target,
 // dim figures, and what came back under a rail. Rendered through the thread,
 // so the parts the cells read are the ones the converter builds.
 
-const NOW = 10_000;
-const RUNNING_FOR_MS = 2_000;
 const TICK_MS = 1_000;
-const DONE_MS = 700;
-const { SUCCEEDED, FAILED, INTERRUPTED } = TOOL_CALL_STATUS;
-const RECEIVED: FleetTurnStatus = "received";
-const PROCESSED: FleetTurnStatus = "processed";
+const { FAILED, INTERRUPTED } = TOOL_CALL_STATUS;
 const CALL_ID = "f1:0";
 const SUCCESS = "text-success";
-const DESTRUCTIVE = "text-destructive";
-
-function renderThread() {
-  const view = renderToolThread();
-  for (const group of screen.queryAllByRole("button", {name: /^Tool activity:/})) fireEvent.click(group);
-  for (const heading of document.querySelectorAll("[data-command-heading]")) {
-    const button = heading.closest("button");
-    if (button) fireEvent.click(button);
-  }
-  return view;
-}
+const FAILURE = "text-fleet-failure";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -48,14 +29,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-function call(over: Partial<FleetToolCall> & { name: string }): FleetToolCall {
-  return { startedAtMs: NOW - RUNNING_FOR_MS, ms: DONE_MS, done: true, status: SUCCEEDED, ...over };
-}
-
-function running(over: Partial<FleetToolCall> & { name: string }): FleetToolCall {
-  return { startedAtMs: NOW - RUNNING_FOR_MS, ms: null, done: false, ...over };
-}
 
 function renderCalls(tools: FleetToolCall[], status: FleetTurnStatus = PROCESSED, extra: Parameters<typeof ev>[0] | object = {}) {
   mockStream([ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status, tools, ...extra })]);
@@ -127,18 +100,19 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.FILE_WRITE, status: undefined }), running({ name: TOOL_NAME.FILE_WRITE }),
     ], RECEIVED);
     const [ok, bad, cut, unsaid, live] = cells();
-    expect(bulletOf(ok!).getAttribute("class")).toContain("text-inherit");
-    expect(bulletOf(bad!).getAttribute("class")).toContain(DESTRUCTIVE);
+    if (!ok || !bad || !cut || !unsaid || !live) throw new Error("Missing tool rows");
+    expect(bulletOf(ok).getAttribute("class")).toContain("text-inherit");
+    expect(bulletOf(bad).getAttribute("class")).toContain(FAILURE);
     // A failure says so in words, never by colour alone.
-    expect(headerOf(bad!)).toContain("Failed: making request GET https://x/ Failed");
-    expect(bulletOf(cut!).getAttribute("class")).toContain("text-warning");
-    expect(headerOf(cut!)).toContain("Interrupted");
+    expect(headerOf(bad)).toContain("Failed: making request GET https://x/ Failed");
+    expect(bulletOf(cut).getAttribute("class")).toContain("text-warning");
+    expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
-    expect(bulletOf(unsaid!).getAttribute("class")).not.toContain(SUCCESS);
-    expect(bulletOf(unsaid!).getAttribute("class")).toContain("text-text-dim");
-    expect(bulletOf(live!).getAttribute("data-tool-shimmer")).toBeNull();
-    expect(bulletOf(live!).getAttribute("class")).toContain("text-info");
-    expect(bulletOf(ok!).getAttribute("data-tool-shimmer")).toBeNull();
+    expect(bulletOf(unsaid).getAttribute("class")).not.toContain(SUCCESS);
+    expect(bulletOf(unsaid).getAttribute("class")).toContain("text-text-dim");
+    expect(bulletOf(live).getAttribute("data-tool-shimmer")).toBeNull();
+    expect(bulletOf(live).getAttribute("class")).toContain("text-info");
+    expect(bulletOf(ok).getAttribute("data-tool-shimmer")).toBeNull();
   });
 
   it("test_tool_cell_previews_three_rows", () => {
@@ -199,14 +173,15 @@ describe("FleetThread — tool cells", () => {
       call({ name: TOOL_NAME.SHELL, args: { command: "ls" }, exitCode: 0, outputHead: "a.md", outputLineCount: 1 }),
     ]);
     const [ran, shell] = cells();
-    expect(headerOf(ran!)).toMatch(/^Failed: running command Failed$/);
+    if (!ran || !shell) throw new Error("Missing tool rows");
+    expect(headerOf(ran)).toMatch(/^Failed: running command Failed$/);
     // The exit code says how it failed; "(failed)" would repeat it.
-    expect(headerOf(ran!)).not.toContain("(failed)");
-    expect(within(ran!).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(DESTRUCTIVE);
-    expect(ran!.textContent).toContain("echo two");
-    expect(within(ran!).getByText("boom")).toBeTruthy();
-    expect(headerOf(shell!)).toMatch(/^Ran command Success$/);
-    expect(headerOf(shell!)).not.toContain("exit");
+    expect(headerOf(ran)).not.toContain("(failed)");
+    expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(FAILURE);
+    expect(ran.textContent).toContain("echo two");
+    expect(within(ran).getByText("boom")).toBeTruthy();
+    expect(headerOf(shell)).toMatch(/^Ran command Success$/);
+    expect(headerOf(shell)).not.toContain("exit");
   });
 
   it("test_edit_cell_renders_its_recorded_changes", () => {
@@ -243,6 +218,7 @@ describe("FleetThread — tool cells", () => {
       fireEvent.click(screen.getByRole("button", {name: SHOW_ALL_LABEL}));
       const copy = await screen.findByRole("button", {name: "Copy output"});
       expect(screen.queryByRole("button", {name: "Copy output preview"})).toBeNull();
+      expect(screen.getByRole("region", {name: "Full tool output"}).querySelector("[data-terminal-panel]")).toBeNull();
       fireEvent.click(copy);
       await waitFor(() => expect(writeText).toHaveBeenNthCalledWith(2, output));
     } finally {
@@ -293,27 +269,7 @@ describe("FleetThread — tool cells", () => {
   });
 
   it("test_reload_shows_saved_tool_rows", () => {
-    // One turn's calls, as the runner saved them at settle.
-    const saved: SavedToolCall[] = [
-      { call_id: "f1:0", name: TOOL_NAME.FILE_READ, arguments: { path: "/workspace/a.md" }, status: SUCCEEDED, output_head: "# A", output_line_count: 1, duration_ms: DONE_MS },
-      { call_id: "f1:1", name: TOOL_NAME.HTTP_REQUEST, arguments: { method: "POST", url: "https://x" }, status: FAILED, output_head: "denied", output_line_count: 1, duration_ms: DONE_MS },
-      { call_id: "f1:2", name: TOOL_NAME.FILE_EDIT, arguments: { path: "d.yaml", edits: [{ old_text: "a\nb", new_text: "a\nc" }] }, status: SUCCEEDED, duration_ms: DONE_MS },
-    ];
-    const settled = { turn_id: "evt_reload", actor: "steer:user_abc", status: PROCESSED, response_text: "Done." };
-    // Live: the same calls frame by frame through the reducer, then the turn settles.
-    let live: FleetTurn[] = [{ ...rowToTurn(row({ ...settled, status: RECEIVED })), role: "user" }];
-    for (const savedCall of saved) {
-      const { call_id, name, arguments: args, duration_ms, ...outcome } = savedCall;
-      const frames: LiveFrame[] = [
-        { kind: FRAME_KIND.TOOL_CALL_STARTED, turn_id: settled.turn_id, name, call_id, args_redacted: args },
-        { kind: FRAME_KIND.TOOL_CALL_COMPLETED, turn_id: settled.turn_id, name, call_id, ms: duration_ms, ...outcome },
-      ];
-      for (const frame of frames) live = applyLiveFrame(live, frame, NOW);
-    }
-    live = live.map((turn) => ({ ...turn, status: PROCESSED }));
-    // Reloaded: the saved row the server reads, mapped the way the page maps it.
-    const reloaded: FleetTurn = { ...rowToTurn(row({ ...settled, tool_calls: { calls: saved } })), role: "user" };
-
+    const {live, reloaded} = savedAndLiveTurns();
     const toolRegion = () => [...document.querySelectorAll("li[data-tool]")].map((cell) => cell.textContent);
     mockStream(live);
     renderThread();

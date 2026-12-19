@@ -1,5 +1,6 @@
 "use client";
 
+import { ToolDisclosure } from "./ToolDisclosure";
 import { useState } from "react";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { useFleetScope, type FleetScope } from "@/components/domain/conversation/stream/FleetScope";
@@ -28,7 +29,6 @@ function SearchResults({output}: {output: string}) {
 }
 
 const code = "max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-label";
-const summary = "min-h-9 cursor-pointer content-center p-sm pointer-coarse:min-h-11";
 
 function FullResult({scope, turnId, callId}: {scope: FleetScope; turnId: string; callId: string}) {
   const read = useToolCallRead(scope, turnId, callId);
@@ -43,13 +43,13 @@ function Result({outcome, turnId, settled}: {outcome: ToolResult; turnId?: strin
   const callId = outcome.callId;
   const canRead = scope && turnId && callId && settled;
   const clipped = outcome.outputTail !== undefined || (outcome.outputLineCount ?? 0) > (outcome.outputHead ?? "").split("\n").length;
-  return <details><summary className={summary}>Result</summary>
+  return <ToolDisclosure label="Result">
     {outcome.outputHead && <pre className={code}>{resultText(outcome.outputHead)}</pre>}
     {clipped && <p>Showing a preview of the recorded output.</p>}
     {outcome.outputTail && <pre className={code}>{resultText(outcome.outputTail)}</pre>}
     {canRead && <InlineOutputToggle expanded={expanded} onToggle={() => setExpanded(value => !value)} />}
     {canRead && expanded && <FullResult scope={scope} turnId={turnId} callId={callId} />}
-  </details>;
+  </ToolDisclosure>;
 }
 
 export function McpActivity({name, args, outcome, turnId, settled}: {name: string; args?: ToolArgs; outcome?: ToolResult; turnId?: string; settled?: boolean}) {
@@ -57,7 +57,7 @@ export function McpActivity({name, args, outcome, turnId, settled}: {name: strin
     <SearchResults output={outcome?.outputHead ?? ""} /></>;
   return <div className="space-y-sm">
     <p className="font-medium">{name.replace(toolName, "$1 · $2").replaceAll("_", " ")}</p>
-    {args && <details><summary className={summary}>Arguments</summary><pre className={code}>{safeJson(args)}</pre></details>}
+    {args && <ToolDisclosure label="Arguments"><pre className={code}>{safeJson(args)}</pre></ToolDisclosure>}
     {outcome && <Result outcome={outcome} turnId={turnId} settled={settled} />}
   </div>;
 }

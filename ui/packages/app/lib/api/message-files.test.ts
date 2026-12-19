@@ -20,6 +20,7 @@ describe("file attachments", () => {
       expect(messageFiles({...draft, attachments: [{...firstAttachment, file: undefined}, ...attachments]})).toEqual([first, second]);
       expect(sameFiles([first, second], [first, second])).toBe(true);
       expect(sameFiles([first], [])).toBe(false);
+      expect(sameFiles([undefined], [first])).toBe(false);
       expect(sameFiles([first, second], [second, first])).toBe(false);
       const body = buildMultipartRequest({message: ""}, [first, second]);
       expect([...body.keys()]).toEqual(["request", "file", "file"]);
@@ -53,4 +54,12 @@ describe("file attachments", () => {
   it("formats byte sizes on both sides of binary unit boundaries", () => {
     expect([0, 1023, 1024, 1536, MAX_UPLOAD_BYTES].map(formatUploadSize)).toEqual(["0 B", "1023 B", "1 KiB", "1.5 KiB", "20 MiB"]);
   });
+});
+
+it("keeps all six file parts, including a file exactly at the per-file limit", () => {
+  const files = Array.from({length: 6}, (_, index) =>
+    new File([index === 0 ? new Uint8Array(MAX_UPLOAD_BYTES) : "text"], `source-${index}.txt`));
+  const body = buildMultipartRequest({message: "Review"}, files);
+  const parts = body.getAll("file").filter(part => part instanceof File);
+  expect(parts.map(part => [part.name, part.size])).toEqual(files.map(file => [file.name, file.size]));
 });

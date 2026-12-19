@@ -56,9 +56,13 @@ for (const width of [390, 320]) {
     await expectWorkspaceEntry(page, workspaceId);
     const rail = page.getByRole("navigation", {name: "Primary", exact: true});
     await expect(rail).toBeVisible();
-    for (const name of ["New fleet", "Secrets", "Apps & tools"]) {
-      await expect(rail.getByRole("link", {name, exact: true})).toBeVisible();
+    await expect(rail.getByRole("link", {name: "New fleet", exact: true})).toBeVisible();
+    await rail.getByTestId("workspace-switcher").click();
+    for (const name of ["Secrets", "Apps & tools"]) {
+      await expect(page.getByRole("menuitem", {name, exact: true})).toBeVisible();
     }
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
     await expect(rail.getByRole("link", {name: "Plugins", exact: true})).toHaveCount(0);
     // On a phone the fleet list lives behind Open navigation, never in the rail.
     await expect(rail.locator("summary").filter({hasText: "Your Fleets"})).toHaveCount(0);

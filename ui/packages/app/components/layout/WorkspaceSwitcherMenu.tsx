@@ -53,8 +53,8 @@ export default function WorkspaceSwitcherMenu({ open, collapsed = false, workspa
           <WorkspaceSwitcherTrigger ref={switcherTriggerRef} collapsed={collapsed} activeLabel={menu.activeLabel} busy={menu.pending}
             aria-label="Workspace and account menu" data-testid="workspace-switcher" disabled={menu.pending} />
         </DropdownMenuTrigger>
-        <DropdownMenuContent portalContainer={portalContainer} align="end" side="right" sideOffset={8}
-          className="w-61 max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto p-sm"
+        <DropdownMenuContent portalContainer={portalContainer} align="start" side="top" sideOffset={8} collisionPadding={8}
+          className="origin-bottom-left motion-safe:data-[state=open]:slide-in-from-bottom-1 motion-safe:data-[state=open]:zoom-in-100 motion-safe:[animation-duration:var(--motion-duration-snap)] motion-safe:ease-out motion-reduce:animate-none! w-61 max-w-[var(--radix-dropdown-menu-content-available-width)] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto p-sm"
           onFocusCapture={(event) => {
             // Lazy mounting misses Radix's original opening keypress.
             if (!open || event.target !== event.currentTarget || entryFocusedRef.current) return;
@@ -62,7 +62,7 @@ export default function WorkspaceSwitcherMenu({ open, collapsed = false, workspa
             firstItemRef.current?.focus();
           }}>
           <DropdownMenuSub>
-            <DropdownMenuSubTrigger ref={firstItemRef} aria-label={`Switch workspace: ${menu.activeLabel}`} className="mb-md min-h-16 gap-lg px-xl py-lg">
+            <DropdownMenuSubTrigger ref={firstItemRef} aria-label={`Switch workspace: ${menu.activeLabel}`} className="min-h-16 gap-lg px-xl py-lg">
               <AccountIdentity workspace={menu.activeLabel} />
             </DropdownMenuSubTrigger>
             <DropdownMenuSubContent portalContainer={portalContainer} aria-label="Switch workspace"

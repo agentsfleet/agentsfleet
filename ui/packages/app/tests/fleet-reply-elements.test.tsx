@@ -64,7 +64,7 @@ it.each([["failed", "text-error"], ["interrupted", "text-warning"]])("shows the 
   const {container} = render(<Reply content={[{type: "data", name: ACTIVITY_TRACE_PART,
     data: [{kind: "agent", label: "UI reviewer " + outcome, detail: "Worker stopped", outcome}]}]} />);
   expect(container.querySelector("summary svg")?.classList.contains(color)).toBe(true);
-  expect(screen.getByText("UI reviewer " + outcome)).toBeTruthy();
+  expect(screen.getByText("UI reviewer " + outcome).classList.contains(color)).toBe(true);
 });
 
 it("keeps an image label readable without fetching its body automatically", () => {

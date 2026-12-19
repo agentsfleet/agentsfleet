@@ -34,7 +34,7 @@ export function recoverGap(entry: LiveEntry, fleetId: string): void {
   setTurns(entry, hideContextProgress);
   void backfillEntry(entry, fleetId, {
     stillCurrent: entry.isCurrent,
-    onComplete: () => recoverRunningReplies(entry, fleetId, entry.apply, entry.isCurrent),
+    onComplete: (current, signal) => recoverRunningReplies(entry, fleetId, entry.apply, current, signal),
     onPage: (rows) => {
       // A held turn the page settles lands its live frames first. The durable
       // row then settles it with the saved reply and trace.

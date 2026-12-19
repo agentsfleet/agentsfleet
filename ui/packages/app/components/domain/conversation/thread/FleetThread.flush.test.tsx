@@ -25,6 +25,7 @@ const AGAIN_ID = "evt_flush_again";
 
 // Stable across flushes, as the registry's callbacks are.
 const STABLE = {
+  workTurns: [],
   durableTasksSeq: 0,
   connectionStatus: CONNECTION_STATUS.LIVE,
   isRunning: false,
@@ -87,10 +88,16 @@ it("uses the chat composer for the question and restores its draft after a refus
     render(<FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel={SENDER}
       initial={[]} viewer={shell.user} senderNames={[]} approvals={{count: 1, href: "#fleet-approvals"}} />);
     const input = await screen.findByRole("textbox", {name: "Reply to the fleet’s question…"});
-    expect(screen.getByRole("region", {name: "Question for you"}).textContent).toContain(gate.proposed_action);
+    const question = screen.getByRole("region", {name: "Question for you"});
+    expect(question.textContent).toContain(gate.proposed_action);
+    const starters = within(question).getByRole("group", {name: "Add to your reply"});
+    expect(within(starters).getAllByRole("button")).toHaveLength(2);
     expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
-    fireEvent.click(screen.getByRole("button", {name:"Ask for details"}));
+    const ask = within(starters).getByRole("button", {name:"Ask for details"});
+    ask.focus();
+    fireEvent.click(ask);
     await waitFor(() => expect(input).toHaveProperty("value", "Could you explain the options and trade-offs?"));
+    expect(document.activeElement).toBe(input);
     expect(shell.answerApproval).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", {name:"My preference…"}));
     await waitFor(() => expect(input).toHaveProperty("value", "My preference is "));

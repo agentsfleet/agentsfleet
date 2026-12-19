@@ -79,9 +79,22 @@
 .fleet-summary [data-has-tasks] .summary-leading,
 .fleet-summary .summary-row > svg:first-child:not(:last-child):not(.summary-leading),
 .fleet-summary .summary-row > span:first-child > svg { color: var(--aurora); }
+.fleet-summary [data-warning=true] > .summary-row > :is(.summary-leading, .overflow-label) { color: var(--warn); }
 .fleet-summary .work-section a[target="_blank"] > .overflow-label {
   text-decoration: underline;
   text-underline-offset: 4px;
+}
+.fleet-summary .web-sources > li { margin-block-end: 0; }
+/* A tap follows the link, so touch readers need its complete title before activation. */
+@media (hover: none), (pointer: coarse), (prefers-reduced-motion: reduce) {
+  .fleet-summary .web-sources .overflow-label { overflow: clip; }
+  .fleet-summary .web-sources .overflow-label > span {
+    width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    transform: none;
+    transition: none;
+  }
 }
 .fleet-summary [data-task-heading][data-state=closed] > svg:last-child { rotate: -90deg; }
 .fleet-summary [data-task-heading][data-state=open] > svg:last-child { rotate: 0deg; }
@@ -172,6 +185,15 @@
   .fleet-summary-banner .watch-sky[data-variant="summary"] .moon { left: 43%; top: 34%; width: 13px; }
 }
 .fleet-summary[hidden] { display: none; }
+[data-conversation-footer] { --chat-input-height: 2.75rem; }
+@media (max-width: 42.5rem) {
+  [data-conversation-footer] { --chat-input-height: 3rem; }
+  [data-conversation-footer] [data-composer-part="hint"] { display: none; }
+}
+.new-fleet-footer .fleet-composer-surface:focus-within {
+  border-color: var(--text-muted);
+  box-shadow: 0 0 0 4px var(--glow), var(--elevation-floating);
+}
 .chat-summary-controls { display: flex; justify-content: flex-end; padding-inline: var(--sp-lg); }
 .chat-summary-controls button { gap: var(--sp-md); color: var(--aurora); font-weight: 650; }
 @media (max-width: 42.5rem) {
@@ -286,3 +308,18 @@
 .upload-draft button:hover { color: var(--text); background: var(--sky-tint); }
 .upload-draft button svg { width: 14px; height: 14px; }
 @media (pointer: coarse) { .upload-draft button { width: 44px; height: 44px; } }
+
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  [data-slot="guffy-avatar"]:hover { animation: guffy-nod .36s ease-out; }
+}
+@keyframes guffy-nod {
+  45% { transform: translateY(-1px) rotate(-5deg); }
+}
+
+@media (max-width: 1050px) {
+  .star-map { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .star-map path { animation: trace-stars .85s ease-out; }
+  @keyframes trace-stars { from { stroke-dashoffset: 1; } }
+}

@@ -1,7 +1,46 @@
+import type { ThreadPage } from "@/lib/api/turns";
 import type { Locator } from "@playwright/test";
 import { expect } from "@playwright/test";
 import { DURABLE_TASK_IDS, detail, summary } from "@/tests/helpers/task-reads";
 import { test } from "./fixtures/chat-probe";
+
+test("Summary exposes long source names and readable subagent controls", async ({page, chatProbe, isMobile}) => {
+  const title = "Web platform documentation for " + "long-source-name-".repeat(5) + "appendix";
+  await page.setViewportSize({width: isMobile ? 393 : 1440, height: 900});
+  await page.route(/\/messages(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    const body: ThreadPage = await response.json();
+    const calls = body.items[0]?.tool_calls?.calls;
+    const source = calls?.[0]?.sources?.[0];
+    if (!source || !calls) throw new Error("Research fixture is missing its saved sources");
+    source.title = title;
+    calls.push({call_id: "1:3", name: "spawn_agent", arguments: {message: "Review. ".repeat(32)},
+      output_head: JSON.stringify({agent_id: 7}), duration_ms: 40, status: "succeeded"});
+    await route.fulfill({response, json: body});
+  });
+  await page.goto(chatProbe + "?research=1");
+  const summary = page.getByRole("complementary", {name: "Summary"});
+  const link = summary.getByRole("link", {name: title});
+  const label = link.locator(".overflow-label");
+  for (const reducedMotion of ["reduce", "no-preference"] as const) {
+    await page.emulateMedia({reducedMotion});
+    if (reducedMotion === "reduce" || isMobile) {
+      await expect(label).toBeVisible();
+      await expect.poll(() => label.evaluate(node => node.scrollWidth <= node.clientWidth && node.clientHeight > 20)).toBe(true);
+    }
+  }
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await link.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(link).toBeFocused();
+  const helpers = summary.getByRole("region", {name: "Subagents", exact: true});
+  await helpers.locator("summary").press("Enter");
+  const expand = helpers.getByRole("button", {name: "Read full assignment"});
+  for (const theme of ["dark", "light"]) {
+    await page.evaluate(name => { document.documentElement.dataset.theme = name; }, theme);
+    await expect(expand).toHaveCSS("color", theme === "dark" ? "rgb(163, 171, 183)" : "rgb(94, 104, 118)");
+  }
+});
 
 test("Summary icon and panel share the chat grid while the transcript scrolls", async ({page, chatProbe}) => {
   await page.goto(chatProbe + "?visual=1&state=activity");
@@ -275,74 +314,3 @@ test("a landscape phone shows a message above the changed files and reconnect co
   await expect(page.getByRole("button", {name: "Reconnecting…"})).toBeInViewport();
   await expect(page.getByRole("button", {name: "Send", exact: true})).toBeInViewport();
 });
-
-test("Linkwarden sidebar icons, Summary spacing and accent colors match the approved restore view", async ({page, chatProbe, isMobile}) => {
-  test.skip(isMobile, "Compare the expanded navigation beside the Summary.");
-  const reference = await page.context().newPage();
-  await page.clock.setFixedTime(new Date("2026-12-08T12:00:00Z"));
-  await reference.setViewportSize({width: 1440, height: 1190});
-  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
-  const rail = reference.locator(".rail");
-  const height = await rail.evaluate(node => node.clientHeight);
-  await page.setViewportSize({width: 1440, height: height + 8});
-  await page.goto(chatProbe + "?alignment=1&geometry=1&toolCases=restore");
-  const nav = page.getByRole("navigation", {name: "Primary"});
-  const panel = page.getByRole("complementary", {name: "Summary"});
-  await expect(panel.getByRole("button", {name: "Edit wake-up"})).toBeVisible();
-  await expect(panel.getByRole("button", {name: "Show plan"})).toContainText("2 of 3 steps");
-  await Promise.all([page, reference].map(surface => surface.evaluate(() => document.fonts.ready)));
-  for (const label of ["New fleet", "Search fleets and pages", "Secrets", "Apps & tools", "Collapse navigation"]) {
-    const selector = `[aria-label="${label}"]`;
-    expect(await railAppearance(nav.locator(selector)), label).toEqual(await railAppearance(rail.locator(selector)));
-  }
-  for (const theme of ["dark", "light"]) {
-    for (const surface of [page, reference]) await surface.evaluate(value => document.documentElement.dataset.theme = value, theme);
-    const design = reference.locator("#fleet-summary");
-    for (const label of ["Durable tasks", "Changes", "Subagents", "Background processes", "Wakes on", "Can access"]) {
-      const region = (scope: Locator) => scope.getByRole("region", {name: label, exact: true});
-      await expect.poll(() => sectionAppearance(region(panel)), {message: label}).toEqual(await sectionAppearance(region(design)));
-    }
-  }
-  await reference.close();
-});
-
-function railAppearance(row: Locator) {
-  return row.evaluate(element => {
-    const nav = element.closest("nav");
-    const icon = element.querySelector("svg");
-    const labelNode = element.querySelector("span") ?? element.lastChild;
-    if (!nav || !icon || !labelNode) throw new Error("Missing rail row geometry nodes");
-    const origin = nav.getBoundingClientRect();
-    const box = element.getBoundingClientRect();
-    const glyph = icon.getBoundingClientRect();
-    const text = document.createRange();
-    text.selectNodeContents(labelNode);
-    return {top: box.top - origin.top, height: box.height, width: box.width, left: box.left,
-      icon: [glyph.x, glyph.y - box.y, glyph.width, glyph.height, getComputedStyle(icon).color],
-      paths: [...icon.querySelectorAll("path")].map(path => path.getAttribute("d")), label: text.getBoundingClientRect().x};
-  });
-}
-
-function sectionAppearance(section: Locator) {
-  return section.evaluate(node => {
-    const style = getComputedStyle(node);
-    const title = node.querySelector("h2");
-    const icon = node.querySelector("svg");
-    const last = node.lastElementChild;
-    if (!title || !icon || !last) throw new Error("Missing summary section nodes");
-    const box = node.getBoundingClientRect();
-    const glyph = icon.getBoundingClientRect();
-    const task = node.querySelector(".task-title, button[title] .overflow-label");
-    const count = title.querySelector("span");
-    const type = (element: Element) => {
-      const css = getComputedStyle(element);
-      return [css.fontFamily.split(",")[0]?.replaceAll('"', "").replace("Manrope Variable", "Manrope"),
-        css.fontSize, css.fontWeight, css.lineHeight, css.color, css.letterSpacing];
-    };
-    return {task: task && type(task),
-      badge: count && [getComputedStyle(count).borderRadius, getComputedStyle(count).fontVariantNumeric, type(count)],
-      inset: title.getBoundingClientRect().top - box.top, gap: box.bottom - last.getBoundingClientRect().bottom,
-      divider: style.borderTopWidth === "0px" ? null : style.borderTopColor, heading: type(title),
-      icon: [glyph.x - box.x, glyph.y - box.y, glyph.width, glyph.height, getComputedStyle(icon).color]};
-  });
-}
