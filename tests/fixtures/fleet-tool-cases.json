@@ -4,7 +4,7 @@
       "name": "shell",
       "label": "Ran command",
       "arguments": {"command": "bun --version"},
-      "output": ["1.4.5"],
+      "output": ["1.5.0"],
       "exitCode": 0
     },
     {
@@ -331,7 +331,7 @@
       "name": "shell",
       "label": "Ran command",
       "arguments": {"command": "timeout 20 curl -s -o /dev/null -w \"%{http_code}\\n\" https://registry.npmjs.org/vitest;\necho rc=$?; cd /tmp && timeout 20 bun --version"},
-      "output": ["000", "rc=6", "1.4.5"],
+      "output": ["000", "rc=6", "1.5.0"],
       "status": "succeeded",
       "exitCode": 0
     },

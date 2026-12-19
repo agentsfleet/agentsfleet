@@ -12,7 +12,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Build
 
-- Use the root package-manager pin with Bun 1.4.x or higher. Preserve Bun lock format 2 so Vercel selects its Bun 1.4 installation path.
+- Use the root package-manager pin with Bun 1.5.0 or higher. Preserve Bun lock format 2 so Vercel uses the matching Bun runtime.
 - Handle Tailwind's declared plugin-or-processor result in the browser CSS fixture. Keep Next.js dependency pins intact and retain type checking for browser tests.
 
 ## Chat ownership
