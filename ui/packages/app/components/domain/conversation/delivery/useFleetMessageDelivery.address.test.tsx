@@ -97,7 +97,7 @@ function RefusalComposer() {
   const {ledger, delivery} = useChat(HERE, HERE_NAME, open, stream);
   const runtime = useExternalStoreRuntime({messages: NO_MESSAGES, convertMessage: (row: ThreadMessageLike) => row, onNew: delivery.onNew});
   return <AssistantRuntimeProvider runtime={runtime}><TooltipProvider>
-    <SteerComposer pending={ledger.pending} onResend={delivery.resend} onDismiss={ledger.writers.dismiss}
+    <SteerComposer pending={ledger.pending} onResend={delivery.resend} onDismiss={delivery.dismiss}
       onRestored={delivery.noteRestored} onDraft={delivery.noteDraft} />
   </TooltipProvider></AssistantRuntimeProvider>;
 }
@@ -264,6 +264,10 @@ describe("an addressed chat message", () => {
     releaseRoute(WORKSPACE, entry.operationId);
     expect(route).toEqual({ok: false, outcome: PENDING_SEND_STATE.TARGET_MISSING});
     expect(lookups()).toEqual([BOB_LOOKUP, BOB_LOOKUP]);
+    // Only the mounted, unchanged draft can reuse that pin.
+    await act(async () => hook.result.current.delivery.onNew(message(entry.text)));
+    expect(posts()[1]).toEqual(posts()[0]);
+    expect(lookups()).toHaveLength(2);
   });
 
   it.each([

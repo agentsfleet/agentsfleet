@@ -19,12 +19,13 @@ import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { clipMarked, mayBeClipped, stringArg } from "./presentation/tool-call-text";
 
-export function ToolCallDetails({name, kind, args, argsText, outcome, state, card, fullOutput, toggleOutput}: {
+type ToolDetailsProps = {
   card: ToolCopy; kind: ActivityKind; name: string; args: ToolArgs | undefined; argsText: string | undefined; outcome: ToolResult | undefined;
   state: CellState; fullOutput: ReactNode; toggleOutput: (() => void) | undefined;
-}) {
+};
+
+function receiptBody({name, kind, args, outcome, state, card, fullOutput, toggleOutput}: ToolDetailsProps) {
   const status = CELL_COPY[state];
-  const {Icon, weight} = receiptIcon(name, kind);
   const http = name === TOOL_NAME.HTTP_REQUEST ? httpReceipt(outcome) : undefined;
   const schedule = scheduleReceipt(name, outcome);
   const session = name === TOOL_NAME.MANAGE_PROCESS ? sessionReceipt(outcome) : undefined;
@@ -68,6 +69,13 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     {!showOutcome && exit !== undefined ? <span>exit {exit}</span> : null}
     {http ? <span>{http.status}</span> : null}
   </span> : null;
+  return {web, plan, taskText, compact, body, copy, footer};
+}
+
+export function ToolCallDetails(props: ToolDetailsProps) {
+  const {name, kind, args, argsText, state, card, fullOutput} = props;
+  const {web, plan, taskText, compact, body, copy, footer} = receiptBody(props);
+  const {Icon, weight} = receiptIcon(name, kind);
   if (compact) {
     const onlyServer = resourceList(name) && args && Object.keys(args).length === 1
       && typeof args.server === "string" && !!args.server && !mayBeClipped(args.server) && !args.server.includes("\n");

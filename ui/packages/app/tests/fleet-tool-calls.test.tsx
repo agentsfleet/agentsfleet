@@ -1,4 +1,4 @@
-import { ev, mockStream, renderThread as renderToolThread, threadElement } from "./fleet-thread/harness";
+import { ev, mockStream, threadElement } from "./fleet-thread/harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
@@ -7,38 +7,19 @@ import { SHOW_ALL_LABEL, SHOW_LESS_LABEL } from "@/components/domain/shared/chat
 import { TOOL_CALLS_LABEL } from "@/components/domain/activity/tools/FleetToolCalls";
 import { EMPTY_OUTPUT, OUTPUT_UNAVAILABLE } from "@/components/domain/activity/tools/copy/tool-call-copy";
 import { TOOL_NAME } from "@/components/domain/activity/tools/presentation/tool-call-shape";
-import type { LiveFrame, SavedToolCall } from "@/lib/api/turns";
-import { FRAME_KIND } from "@/lib/api/turns-types";
-import { applyLiveFrame } from "@/lib/streaming/fleet-stream-frames";
-import { rowToTurn, type FleetTurn, type FleetTurnStatus, type FleetToolCall } from "@/lib/streaming/fleet-stream-row";
-import { HEADERS } from "./fleet-tool-calls.fixtures";
+import type { FleetTurnStatus, FleetToolCall } from "@/lib/streaming/fleet-stream-row";
+import { HEADERS, NOW, PROCESSED, RECEIVED, call, running, renderThread, savedAndLiveTurns } from "./fleet-tool-calls.fixtures";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
-import { row } from "@/tests/helpers/fleet-stream-fixtures";
 
 // Each call renders as a cell: a status bullet, a verb and its target,
 // dim figures, and what came back under a rail. Rendered through the thread,
 // so the parts the cells read are the ones the converter builds.
 
-const NOW = 10_000;
-const RUNNING_FOR_MS = 2_000;
 const TICK_MS = 1_000;
-const DONE_MS = 700;
-const { SUCCEEDED, FAILED, INTERRUPTED } = TOOL_CALL_STATUS;
-const RECEIVED: FleetTurnStatus = "received";
-const PROCESSED: FleetTurnStatus = "processed";
+const { FAILED, INTERRUPTED } = TOOL_CALL_STATUS;
 const CALL_ID = "f1:0";
 const SUCCESS = "text-success";
 const FAILURE = "text-fleet-failure";
-
-function renderThread() {
-  const view = renderToolThread();
-  for (const group of screen.queryAllByRole("button", {name: /^Tool activity:/})) fireEvent.click(group);
-  for (const heading of document.querySelectorAll("[data-command-heading]")) {
-    const button = heading.closest("button");
-    if (button) fireEvent.click(button);
-  }
-  return view;
-}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -48,14 +29,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
 });
-
-function call(over: Partial<FleetToolCall> & { name: string }): FleetToolCall {
-  return { startedAtMs: NOW - RUNNING_FOR_MS, ms: DONE_MS, done: true, status: SUCCEEDED, ...over };
-}
-
-function running(over: Partial<FleetToolCall> & { name: string }): FleetToolCall {
-  return { startedAtMs: NOW - RUNNING_FOR_MS, ms: null, done: false, ...over };
-}
 
 function renderCalls(tools: FleetToolCall[], status: FleetTurnStatus = PROCESSED, extra: Parameters<typeof ev>[0] | object = {}) {
   mockStream([ev({ id: "evt_tools", role: "user", actor: "operator", text: "Go", status, tools, ...extra })]);
@@ -294,27 +267,7 @@ describe("FleetThread — tool cells", () => {
   });
 
   it("test_reload_shows_saved_tool_rows", () => {
-    // One turn's calls, as the runner saved them at settle.
-    const saved: SavedToolCall[] = [
-      { call_id: "f1:0", name: TOOL_NAME.FILE_READ, arguments: { path: "/workspace/a.md" }, status: SUCCEEDED, output_head: "# A", output_line_count: 1, duration_ms: DONE_MS },
-      { call_id: "f1:1", name: TOOL_NAME.HTTP_REQUEST, arguments: { method: "POST", url: "https://x" }, status: FAILED, output_head: "denied", output_line_count: 1, duration_ms: DONE_MS },
-      { call_id: "f1:2", name: TOOL_NAME.FILE_EDIT, arguments: { path: "d.yaml", edits: [{ old_text: "a\nb", new_text: "a\nc" }] }, status: SUCCEEDED, duration_ms: DONE_MS },
-    ];
-    const settled = { turn_id: "evt_reload", actor: "steer:user_abc", status: PROCESSED, response_text: "Done." };
-    // Live: the same calls frame by frame through the reducer, then the turn settles.
-    let live: FleetTurn[] = [{ ...rowToTurn(row({ ...settled, status: RECEIVED })), role: "user" }];
-    for (const savedCall of saved) {
-      const { call_id, name, arguments: args, duration_ms, ...outcome } = savedCall;
-      const frames: LiveFrame[] = [
-        { kind: FRAME_KIND.TOOL_CALL_STARTED, turn_id: settled.turn_id, name, call_id, args_redacted: args },
-        { kind: FRAME_KIND.TOOL_CALL_COMPLETED, turn_id: settled.turn_id, name, call_id, ms: duration_ms, ...outcome },
-      ];
-      for (const frame of frames) live = applyLiveFrame(live, frame, NOW);
-    }
-    live = live.map((turn) => ({ ...turn, status: PROCESSED }));
-    // Reloaded: the saved row the server reads, mapped the way the page maps it.
-    const reloaded: FleetTurn = { ...rowToTurn(row({ ...settled, tool_calls: { calls: saved } })), role: "user" };
-
+    const {live, reloaded} = savedAndLiveTurns();
     const toolRegion = () => [...document.querySelectorAll("li[data-tool]")].map((cell) => cell.textContent);
     mockStream(live);
     renderThread();

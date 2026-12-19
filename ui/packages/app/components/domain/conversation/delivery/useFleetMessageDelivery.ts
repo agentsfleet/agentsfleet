@@ -49,7 +49,7 @@ type DeliveryCtx = {
 
 /** A failed send's text and id, the ledger it belongs to, and what the
  * composer has done with it since: shown it, and emptied it after. */
-type Restored = { operationId: string; text: string; ledger: PendingSendWriters; spent: boolean; shown: boolean; cleared: boolean };
+type Restored = { operationId: string; text: string; ledger: PendingSendWriters; spent: boolean; shown: boolean; cleared: boolean; restoreRoute?: () => void };
 type HeldFiles = { owner: PendingSendWriters; sends: ReadonlyMap<string, readonly File[]> };
 const NO_FILES: HeldFiles["sends"] = new Map();
 
@@ -71,13 +71,12 @@ export type MessageDelivery = {
 export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
   const { writers, workspaceId } = ctx;
   const {deliver, heldFilesFor, releaseFiles} = useFileDelivery(ctx);
-  const { take, forget, remember, noteDraft } = useRestoredDraft(writers);
+  const { take, forget, remember, noteDraft, dismissDraft } = useRestoredDraft(writers);
   const dismiss = useCallback((id: string) => {
-    forget(id);
+    dismissDraft(id, releaseRoute(workspaceId, id));
     releaseFiles(id);
-    releaseRoute(workspaceId, id);
     writers.dismiss(id);
-  }, [forget, releaseFiles, workspaceId, writers]);
+  }, [dismissDraft, releaseFiles, workspaceId, writers]);
   const sends = useRef(0);
 
   const onNew = useCallback(async (msg: AppendMessage) => {
@@ -92,6 +91,7 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
     const restored = back?.text === text && back.ledger === writers && sameFiles(heldFilesFor(back.operationId) ?? [], files) ? back : null;
     const operationId = restored && !restored.spent ? restored.operationId : mintOrNull();
     if (operationId === null) throw new MessageNotSentError();
+    restored?.restoreRoute?.();
     if (restored?.spent) dismiss(restored.operationId);
     if (await deliver(operationId, text, files)) return;
     // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
@@ -199,7 +199,17 @@ function useRestoredDraft(writers: PendingSendWriters) {
     else restored.current = null;
   }, []);
 
-  return { take, forget, remember, noteDraft };
+  // Dismissing the notice leaves the draft in the editor. A 503 can follow a
+  // committed POST, so Enter on that unchanged text must retry the same send.
+  const dismissDraft = useCallback((id: string, restoreRoute: Restored["restoreRoute"]) => {
+    const back = restored.current;
+    if (back?.operationId !== id) return;
+    const entry = writers.find(id);
+    if (entry?.state === PENDING_SEND_STATE.UNKNOWN && !entry.hasFiles) back.restoreRoute = restoreRoute;
+    else restored.current = null;
+  }, [writers]);
+
+  return { take, forget, remember, noteDraft, dismissDraft };
 }
 
 // One send: recorded, painted, then POSTed behind the fleet's previous send.

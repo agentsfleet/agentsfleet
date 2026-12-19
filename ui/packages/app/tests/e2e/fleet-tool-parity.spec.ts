@@ -5,16 +5,27 @@ import { test } from "./fixtures/chat-probe";
 const catalog = catalogToolCases.map(tool => tool.name).sort();
 const designUrl = new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href;
 
-// Measure a whole state in one browser call. No per-row scrolling or timer sleeps.
+// Batch by state. All geometry and content reads happen after the theme transition.
 async function measure(rows: Locator, theme: string) {
-  return rows.evaluateAll(async (elements, mode) => {
+  await rows.page().evaluate(async mode => {
     document.documentElement.dataset.theme = mode;
     await document.fonts.ready;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     await Promise.allSettled(document.getAnimations()
       .filter(animation => Number(animation.effect?.getComputedTiming().endTime) < 1500)
       .map(animation => animation.finished));
+  }, theme);
+  const [geometry, details] = await Promise.all([measureGeometry(rows), measureContent(rows)]);
+  const byName = new Map(details.map(item => [item.name, item]));
+  return geometry.map(row => {
+    const content = byName.get(row.name);
+    if (!content) throw new Error("Missing content for " + row.name);
+    return {...row, ...content};
+  });
+}
 
+function measureGeometry(rows: Locator) {
+  return rows.evaluateAll(elements => {
     function glyph(svg: SVGSVGElement | undefined, button: DOMRect, right: boolean) {
       const matrix = svg?.getScreenCTM();
       if (!svg || !matrix) throw new Error("Missing tool icon or chevron");
@@ -34,6 +45,26 @@ async function measure(rows: Locator, theme: string) {
       };
     }
 
+    return elements.map(row => {
+      const name = row.getAttribute("data-tool") ?? row.id.replace("tool-case-", "");
+      const toggle = row.querySelector(":scope > summary") ?? row.querySelector("button");
+      if (!toggle) throw new Error("Missing disclosure for " + name);
+      const button = toggle.getBoundingClientRect();
+      const icons = Array.from(toggle.querySelectorAll("svg")).filter(svg => svg.getClientRects().length);
+      const {width, height} = row.getBoundingClientRect();
+      return {
+        name, width, height,
+        overflow: row.scrollWidth > row.clientWidth + 1,
+        expanded: row instanceof HTMLDetailsElement ? row.open : toggle.getAttribute("aria-expanded") === "true",
+        icon: glyph(icons[0], button, false), chevron: glyph(icons.at(-1), button, true),
+        panels: row.querySelectorAll("[data-dashboard-panel],.chat-log").length,
+      };
+    }).sort((a,b) => a.name.localeCompare(b.name));
+  });
+}
+
+function measureContent(rows: Locator) {
+  return rows.evaluateAll(elements => {
     function content(row: Element) {
       const words = [];
       const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
@@ -76,27 +107,19 @@ async function measure(rows: Locator, theme: string) {
       const name = row.getAttribute("data-tool") ?? row.id.replace("tool-case-", "");
       const toggle = row.querySelector(":scope > summary") ?? row.querySelector("button");
       if (!toggle) throw new Error("Missing disclosure for " + name);
-      const button = toggle.getBoundingClientRect();
-      const icons = Array.from(toggle.querySelectorAll("svg")).filter(svg => svg.getClientRects().length);
-      const {width, height} = row.getBoundingClientRect();
-      return {
-        name, width, height,
-        overflow: row.scrollWidth > row.clientWidth + 1,
-        expanded: row instanceof HTMLDetailsElement ? row.open : toggle.getAttribute("aria-expanded") === "true",
-        icon: glyph(icons[0], button, false), chevron: glyph(icons.at(-1), button, true),
-        text: content(row), disclosures: disclosures(row, toggle), panels: row.querySelectorAll("[data-dashboard-panel],.chat-log").length,
-      };
-    }).sort((a,b) => a.name.localeCompare(b.name));
-  }, theme);
+      return {name, text: content(row), disclosures: disclosures(row, toggle)};
+    });
+  });
 }
 
 for (const density of [1, 2]) {
   test.describe(`Fleet at ${density}×`, () => {
     test.use({deviceScaleFactor: density, reducedMotion: "reduce"});
     test("the complete tool catalog matches human_app in both themes and disclosure states", async ({page, chatProbe, isMobile}) => {
-      await page.setViewportSize({width: isMobile ? 393 : 1440, height: 1100});
+      const viewport = {width: isMobile ? 393 : 1440, height: 1100};
+      await page.setViewportSize(viewport);
       const reference = await page.context().newPage();
-      await reference.setViewportSize(page.viewportSize()!);
+      await reference.setViewportSize(viewport);
       await Promise.all([reference.goto(designUrl), page.goto(chatProbe + "?alignment=1&toolCases=catalog")]);
       const chat = page.getByRole("log", {name: "Chat"});
       await chat.getByRole("button", {name: /^Tool activity:/}).click();
@@ -121,24 +144,31 @@ for (const density of [1, 2]) {
         }
         for (const theme of ["dark", "light"]) {
           const [rendered, samples] = await Promise.all([measure(actual, theme), measure(design, theme)]);
-          for (const batch of [rendered, samples]) expect(batch.map(row => row.name).sort()).toEqual(catalog);
-          for (const [index, sample] of samples.entries()) {
-            const {width, height, ...expected} = sample;
-            const {width: w, height: h, ...observed} = rendered[index]!;
-            const label = [sample.name, theme, expanded ? "open" : "closed"].join(" ");
-            const shape = {opacity: "1", filter: "none", clipped: false, center: 0, edge: 0};
-            expect.soft(observed, label).toMatchObject({
-              expanded, overflow: false,
-              icon: {...shape, width: 18, height: 18, angle: 0},
-              chevron: {...shape, width: 12, height: 12, angle: expanded ? 180 : 0},
-            });
-            expect.soft(observed, label).toEqual(expected);
-            // The two columns can round fractional line heights to adjacent CSS pixels.
-            expect.soft(Math.max(Math.abs(width - w), Math.abs(height - h)), label).toBeLessThanOrEqual(1);
-          }
+          compareRows(rendered, samples, theme, expanded);
         }
       }
       await reference.close();
     });
   });
+}
+
+type Measurements = Awaited<ReturnType<typeof measure>>;
+function compareRows(rendered: Measurements, samples: Measurements, theme: string, expanded: boolean) {
+  for (const batch of [rendered, samples]) expect(batch.map(row => row.name).sort()).toEqual(catalog);
+  for (const [index, sample] of samples.entries()) {
+    const {width, height, ...expected} = sample;
+    const match = rendered[index];
+    if (!match) throw new Error("Missing tool row " + sample.name);
+    const {width: w, height: h, ...observed} = match;
+    const label = [sample.name, theme, expanded ? "open" : "closed"].join(" ");
+    const shape = {opacity: "1", filter: "none", clipped: false, center: 0, edge: 0};
+    expect.soft(observed, label).toMatchObject({
+      expanded, overflow: false,
+      icon: {...shape, width: 18, height: 18, angle: 0},
+      chevron: {...shape, width: 12, height: 12, angle: expanded ? 180 : 0},
+    });
+    expect.soft(observed, label).toEqual(expected);
+    // The two columns can round fractional line heights to adjacent CSS pixels.
+    expect.soft(Math.max(Math.abs(width - w), Math.abs(height - h)), label).toBeLessThanOrEqual(1);
+  }
 }

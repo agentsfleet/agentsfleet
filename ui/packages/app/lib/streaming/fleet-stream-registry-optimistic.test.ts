@@ -71,12 +71,12 @@ describe("fleet-stream-registry — optimistic mutations", () => {
     release();
   });
 
-  it("marks only the matching pending server turn folded if backfill beat the receipt", () => {
+  it("keeps a received server turn running if backfill beat the receipt", () => {
     const release = subscribe(WS, Z_A, NO_SEED, () => {});
     const id = appendOptimistic(Z_A, "memo", "steer:operator");
-    reconcileServerRows(Z_A, [row({turn_id: "evt_folded", status: "received"})]);
+    reconcileServerRows(Z_A, [row({turn_id: "evt_folded", status: "received", response_text: null})]);
     reconcileOptimistic(Z_A, id, "evt_folded", false, "evt_run");
-    expect(getSnapshot(Z_A).turns).toMatchObject([{id: "evt_folded", status: "folded", outcome: "Added to the current run"}]);
+    expect(getSnapshot(Z_A).turns).toMatchObject([{id: "evt_folded", status: "received"}]);
     release();
   });
 
@@ -86,6 +86,8 @@ describe("fleet-stream-registry — optimistic mutations", () => {
     const folded = foldRow([temp, other], "temp", "real");
     expect(folded[0]?.status).toBe(AGENTSFLEET_TURN_STATUS.FOLDED);
     expect(folded[1]).toBe(other);
+    const queued = {...temp, id: "real", status: AGENTSFLEET_TURN_STATUS.QUEUED};
+    expect(foldRow([temp, queued], "temp", "real")).toMatchObject([{status: "folded", outcome: "Added to the current run"}]);
   });
 
   // The thread reports a run only for a row this tab sent (`reportsOwnRun`),

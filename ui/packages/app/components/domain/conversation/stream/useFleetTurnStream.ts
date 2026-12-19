@@ -44,22 +44,7 @@ export type UseFleetTurnStreamResult = {
   convertTurn: (turn: FleetTurn) => ThreadMessageLike;
 };
 
-/**
- * React boundary over the module-level fleet-stream registry. Multiple
- * mounts of this hook for the same `fleetId` share one EventSource — and
- * the connection survives a /dashboard ↔ /fleets/[id] round-trip up to
- * the registry's idle release window.
- *
- * `initial` seeds the first subscriber's turn list from server-rendered
- * data; the browser holds no token. Live updates arrive over the
- * cookie-authenticated Server-Sent Events route handler. Later snapshots
- * merge authoritative terminal rows without replacing newer live frames.
- */
-export function useFleetTurnStream(
-  workspaceId: string,
-  fleetId: string,
-  initial: TurnRow[],
-): UseFleetTurnStreamResult {
+function useFleetSnapshot(workspaceId: string, fleetId: string, initial: TurnRow[]) {
   // Hold the latest `initial` without making it a `subscribe` dependency:
   // a fresh array identity each render must not resubscribe. Updating the
   // ref every render (rather than capturing first-render only) keeps the
@@ -81,6 +66,26 @@ export function useFleetTurnStream(
     streams.reconcileServerRows(fleetId, initial);
   }, [streams, fleetId, initial]);
 
+  return {streams, snapshot};
+}
+
+/**
+ * React boundary over the module-level fleet-stream registry. Multiple
+ * mounts of this hook for the same `fleetId` share one EventSource — and
+ * the connection survives a /dashboard ↔ /fleets/[id] round-trip up to
+ * the registry's idle release window.
+ *
+ * `initial` seeds the first subscriber's turn list from server-rendered
+ * data; the browser holds no token. Live updates arrive over the
+ * cookie-authenticated Server-Sent Events route handler. Later snapshots
+ * merge authoritative terminal rows without replacing newer live frames.
+ */
+export function useFleetTurnStream(
+  workspaceId: string,
+  fleetId: string,
+  initial: TurnRow[],
+): UseFleetTurnStreamResult {
+  const {streams, snapshot} = useFleetSnapshot(workspaceId, fleetId, initial);
   const appendOptimistic = useCallback(
     (text: string, actor: string, sentAs?: string, uploads?: readonly TurnUpload[]) =>
       streams.appendOptimistic(fleetId, text, actor, sentAs, uploads),

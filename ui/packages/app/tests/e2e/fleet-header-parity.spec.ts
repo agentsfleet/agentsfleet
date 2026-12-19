@@ -13,7 +13,12 @@ async function measure(page: Page, theme: string) {
       .map(animation => animation.finished));
 
     // Both surfaces use the same sidebar. Exclude the mock's review toolbar above it.
-    const origin = document.querySelector(".fleet-chat-heading, .topbar")!.getBoundingClientRect();
+    function required(selector: string) {
+      const node = document.querySelector(selector);
+      if (!node) throw new Error("Missing header element " + selector);
+      return node;
+    }
+    const origin = required(".fleet-chat-heading, .topbar").getBoundingClientRect();
     function box(element: Element) {
       const {x, y, width, height} = element.getBoundingClientRect();
       return {x, center: y + height / 2 - origin.top, width, height, color: getComputedStyle(element).color};
@@ -27,11 +32,11 @@ async function measure(page: Page, theme: string) {
           return [path.getAttribute("d"), style.fill, style.stroke, style.strokeWidth];
         })};
     }
-    const title = document.querySelector("[data-app-header-title], #page-title")!;
+    const title = required("[data-app-header-title], #page-title");
     const {fontSize, fontWeight, lineHeight} = getComputedStyle(title);
     const name = box(title);
     const stack = glyph("[data-app-header-icon], .fleet-mark svg");
-    const menu = document.querySelector('[aria-label="Fleet actions"]')!;
+    const menu = required('[aria-label="Fleet actions"]');
     const wordmark = document.querySelector('[aria-label="agentsfleet home"] span');
     return {
       stack, name, text: title.textContent, fontSize, fontWeight, lineHeight,

@@ -1,5 +1,5 @@
 import { detail, DURABLE_TASK_IDS, summary } from "@/tests/helpers/task-reads";
-import { expect } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
 test("blocked tasks keep both controls and the confirmed pull request in reach", async ({page, chatProbe, isMobile}) => {
@@ -70,6 +70,22 @@ test("task replies stack mobile status labels and expose the question card", asy
   await expect(blocks).toHaveCount(2);
 
   const first = blocks.nth(0);
+  await verifyTaskControls(page, first, isMobile);
+
+  const second = blocks.nth(1);
+  const repairTitle = second.getByTestId("task-run-title");
+  await expect(repairTitle).toHaveText(repair);
+  expect(await repairTitle.evaluate(node => node.clientHeight <= Number.parseFloat(getComputedStyle(node).lineHeight))).toBe(true);
+  await expect(second.getByTestId("task-run-state")).toHaveText("Waiting");
+  await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
+
+  await expect(page.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?", {exact: true})).toHaveCount(1);
+  await expect(
+    page.getByRole("region", {name: "Question for you"}).getByText("Should lint-fixer upgrade eslint to v9 or pin v8?"),
+  ).toBeVisible();
+});
+
+async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean) {
   await expect(first).toHaveCSS("border-top-width", "0px");
   await expect(first).toHaveCSS("border-left-width", "0px");
   await expect(first).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -110,16 +126,4 @@ test("task replies stack mobile status labels and expose the question card", asy
   await pause.press("Enter");
   await expect(first.getByRole("button", {name: "Resume"})).toBeVisible();
   await expect(first.getByRole("button", {name: "lint-fixer Paused"})).toBeFocused();
-
-  const second = blocks.nth(1);
-  const repairTitle = second.getByTestId("task-run-title");
-  await expect(repairTitle).toHaveText(repair);
-  expect(await repairTitle.evaluate(node => node.clientHeight <= Number.parseFloat(getComputedStyle(node).lineHeight))).toBe(true);
-  await expect(second.getByTestId("task-run-state")).toHaveText("Waiting");
-  await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
-
-  await expect(page.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?", {exact: true})).toHaveCount(1);
-  await expect(
-    page.getByRole("region", {name: "Question for you"}).getByText("Should lint-fixer upgrade eslint to v9 or pin v8?"),
-  ).toBeVisible();
-});
+}

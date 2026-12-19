@@ -1,6 +1,6 @@
 import type { TurnUpload } from "@/lib/api/message-files";
 import { outcomeForStatus } from "@/lib/turns/turn-summary";
-import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, TERMINAL_STATUSES, type FleetTurn } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, FOLDED_OUTCOME, type FleetTurn } from "./fleet-stream-row";
 
 // The optimistic-row reducers: what the operator's own message looks like
 // before the server names it, and how it is folded onto the server's row when
@@ -76,10 +76,11 @@ export function reconcileRows(
 /** A send the live run took: named by the server, settled with no reply of its
  * own, and labelled so the operator reads where it went. */
 export function foldRow(prev: FleetTurn[], tempId: string, realTurnId: string): FleetTurn[] {
-  // The history reader can settle this send before its receipt arrives.
-  const {turns} = reconcileRows(prev, tempId, realTurnId);
+  // A recovered turn may already be running independently or finished.
+  // Only a still-queued server row can take the earlier receipt's label.
+  const {turns, loaded} = reconcileRows(prev, tempId, realTurnId);
   return turns.map((turn) =>
-    turn.id === realTurnId && !TERMINAL_STATUSES.has(turn.status)
+    turn.id === realTurnId && (!loaded || turn.status === AGENTSFLEET_TURN_STATUS.QUEUED)
       ? { ...turn, status: AGENTSFLEET_TURN_STATUS.FOLDED, outcome: FOLDED_OUTCOME }
       : turn,
   );
