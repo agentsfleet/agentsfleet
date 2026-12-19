@@ -71,12 +71,22 @@ pub async fn delete_locked(
 ) -> Result<()> {
     sqlx::query(sql::LOCK_FLEET_THREADS)
         .bind(fleet)
+        .bind(workspace)
         .execute(&mut *connection)
         .await
         .map_err(error::query(CONTEXT_THREADS))?;
+    delete_after_thread_lock(connection, workspace, fleet).await
+}
+
+pub(crate) async fn delete_after_thread_lock(
+    connection: &mut sqlx::PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+) -> Result<()> {
     sqlx::query(sql::DELETE_ACTIVE_RUNS)
         .bind(fleet)
         .bind(RUN_STATUS_ACTIVE)
+        .bind(workspace)
         .execute(&mut *connection)
         .await
         .map_err(error::query(CONTEXT_RUNS))?;

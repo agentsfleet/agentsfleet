@@ -222,6 +222,9 @@ pub const INSERT_HISTORY: &str = include_str!("insert_history.sql");
 /// A requested drain, finished once no live run remains.
 pub const FINISH_DRAIN: &str = include_str!("finish_drain.sql");
 
-/// Fleets with chat threads currently parked on a silent runner (`M266_001` §4).
+/// Fleets with chat threads currently parked on a silent runner.
 pub const SELECT_PARKED_FLEETS_FOR_RUNNER: &str =
     include_str!("select_parked_fleets_for_runner.sql");
+
+/// Catalogue profile and provider selected for a runner's decision calls.
+pub const SELECT_DECISION_PROFILE: &str = include_str!("select_decision_profile.sql");

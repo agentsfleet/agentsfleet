@@ -76,8 +76,9 @@ impl ConnectionServices {
         Ok(AssignOutcome::Issued)
     }
 
-    /// Charges the frame, records the run as this runner's, and hands the
-    /// frame to the writer. A refusal here means no byte of it left.
+    /// Charges the frame, reserves a writer slot, records the run as this
+    /// runner's, and hands the frame to the writer infallibly. A refusal here
+    /// means no byte left and no local credit or counter moved.
     async fn hand_over(
         &self,
         encoder: Encoder,
@@ -85,12 +86,14 @@ impl ConnectionServices {
         deadline: Instant,
     ) -> Result<oneshot::Receiver<()>> {
         let frame = encoder.finish(&self.handle.stop, deadline).await?;
+        let permit = self
+            .output
+            .reserve(StreamKind::Work, &self.handle.stop, deadline)
+            .await?;
         self.cache
             .insert(assigned, self.gateway.inner.dependencies.wall_clock.now())?;
         self.handle.snapshot.lock().issued()?;
-        self.output
-            .enqueue(StreamKind::Work, frame, &self.handle.stop, deadline)
-            .await
+        Ok(StreamWriters::send_reserved(permit, frame))
     }
 
     /// Credits are advisory; the issue transaction still proves physical capacity.

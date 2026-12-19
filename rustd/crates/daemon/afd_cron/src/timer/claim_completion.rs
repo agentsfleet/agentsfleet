@@ -6,6 +6,7 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use afd_db::Db;
 use jiff_sqlx::ToSqlx as _;
+use sqlx::PgConnection;
 
 use super::claim::{ClaimCompletion, PendingClaim};
 use super::sql as queries;
@@ -22,37 +23,43 @@ const CONTEXT_CANCEL_RACE: &str = "mark timer cancelled race";
 /// Persists final `fired_at` or next recurring `fire_at` once handler delivery
 /// succeeds, guarded by the claimed `(claimed_fire_at, prior_count)` state.
 pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Result<()> {
+    let mut conn = database.acquire().await?;
+    complete_claim_on(&mut conn, pending).await
+}
+
+/// Persists completion on an already-acquired connection or transaction.
+pub(super) async fn complete_claim_on(
+    conn: &mut PgConnection,
+    pending: &PendingClaim,
+) -> Result<()> {
     let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
     match pending.completion {
         ClaimCompletion::StampFired { claimed_fire_at } => {
-            let mut conn = database.acquire().await?;
             sqlx::query(queries::STAMP_FIRED)
                 .bind(&pending.timer.id)
                 .bind(next_count)
                 .bind(claimed_fire_at.to_sqlx())
                 .bind(pending.prior_count)
-                .execute(&mut *conn)
+                .execute(conn)
                 .await
                 .map_err(query(CONTEXT_COMPLETE))?;
-            Ok(())
         }
         ClaimCompletion::Reschedule {
             claimed_fire_at,
             next_at,
         } => {
-            let mut conn = database.acquire().await?;
             sqlx::query(queries::RESCHEDULE_CLAIMED)
                 .bind(&pending.timer.id)
                 .bind(next_at.to_sqlx())
                 .bind(next_count)
                 .bind(claimed_fire_at.to_sqlx())
                 .bind(pending.prior_count)
-                .execute(&mut *conn)
+                .execute(conn)
                 .await
                 .map_err(query(CONTEXT_COMPLETE))?;
-            Ok(())
         }
     }
+    Ok(())
 }
 
 /// Re-arms a claimed system timer at `next_at` (preserving any earlier concurrent

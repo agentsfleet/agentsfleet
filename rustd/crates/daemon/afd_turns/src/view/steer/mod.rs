@@ -199,12 +199,13 @@ impl Steer {
         };
         if admitted.replayed {
             // The insert met a row already under this key: a retry, or a send
-            // with the same id that won the race to the insert. Its event is
-            // this caller's answer only if the row holds this caller's payload.
-            let run = self.run_facts(fleet, &admitted.stored.id).await;
-            let placed = disposition::of(&run, actor, admitted.stored.id.as_str());
-            return answer_repeat(&turn, admitted.stored)
-                .map(|turn_id| Steered::repeat(turn_id, placed));
+            // with the same id that won the race to the insert. Validate before
+            // spending a follow-up query on run_facts.
+            let stored_id = admitted.stored.id.clone();
+            let turn_id = answer_repeat(&turn, admitted.stored)?;
+            let run = self.run_facts(fleet, &stored_id).await;
+            let placed = disposition::of(&run, actor, stored_id.as_str());
+            return Ok(Steered::repeat(turn_id, placed));
         }
 
         // Hoisted rather than spelled inside the macro: the log bridge
@@ -238,13 +239,12 @@ impl Steer {
         match self.turns.run_facts(fleet, turn, person).await {
             Ok(facts) => facts,
             Err(unread) => {
-                let (fleet_id, turn_id, error_code, event) = (
-                    fleet.as_str(),
+                let (turn_id, error_code, event) = (
                     turn.as_str(),
                     unread.code().as_str(),
                     &"steer_run_facts_unread",
                 );
-                tracing::warn!(fleet_id, turn_id, error_code, event);
+                tracing::warn!(turn_id, error_code, event);
                 RunFacts {
                     live_run: None,
                     earlier_waiting: true,
@@ -288,7 +288,7 @@ impl Steer {
             return Ok(None);
         };
         self.turns
-            .find_repeated(turn.producer, key)
+            .find_repeated_in_workspace(turn.workspace, turn.producer, key)
             .await?
             .map(|repeated| answer_repeat(turn, repeated))
             .transpose()
@@ -329,11 +329,10 @@ fn answer_repeat(turn: &IncomingTurn<'_>, repeated: Repeated) -> Result<String> 
     // refusal itself logs at debug like every other caller fault. The cause is
     // a fixed word, so the warn never carries the message or the key.
     let code = error_code::AGENTSFLEET_OPERATION_CONFLICT.as_str();
-    let fleet_id = turn.fleet;
     let turn_id = repeated.id.as_str();
     {
         let (error_code, event) = (&code, &"steer_operation_conflict");
-        tracing::warn!(error_code, %fleet_id, %turn_id, cause, event);
+        tracing::warn!(error_code, %turn_id, cause, event);
     };
     Err(operation_conflict())
 }

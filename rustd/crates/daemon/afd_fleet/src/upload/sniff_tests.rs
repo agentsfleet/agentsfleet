@@ -37,11 +37,16 @@ fn a_declared_picture_that_is_not_one_is_stored_as_plain_bytes() {
         detect_media_type(b"a,b\n1,2\n", Some("TEXT/CSV; charset=utf-8")),
         "text/csv"
     );
-    // Invalid declared text subtype falls back to text/plain.
-    assert_eq!(
-        detect_media_type(b"hello", Some("text/bad/sub")),
-        TEXT_PLAIN
-    );
+    // Active/executable text types fall back to text/plain to prevent stored XSS.
+    for active in [
+        "text/html",
+        "text/javascript",
+        "text/xml",
+        "text/svg+xml",
+        "text/bad/sub",
+    ] {
+        assert_eq!(detect_media_type(b"<script>alert(1)</script>", Some(active)), TEXT_PLAIN);
+    }
     // Empty file is valid UTF-8 -> text/plain.
     assert_eq!(detect_media_type(b"", None), TEXT_PLAIN);
 }

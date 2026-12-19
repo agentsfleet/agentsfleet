@@ -32,11 +32,10 @@ where
     /// claim back, so the interrupted delivery is not counted as failed.
     pub(super) async fn fail(&self, job: &Claimed, attempts: Option<i64>) {
         let provider = job.outgoing.provider.as_str();
-        let fleet_id = job.outgoing.fleet_id.as_str();
         if self.token.is_cancelled() {
             {
                 let event = &EVENT_REQUEUED_AT_SHUTDOWN;
-                tracing::info!(provider, fleet_id, attempts, event);
+                tracing::info!(provider, attempts, event);
             };
             self.release(job).await;
             return;
@@ -44,7 +43,7 @@ where
         let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
         {
             let event = &EVENT_DELIVERY_EXHAUSTED;
-            tracing::warn!(error_code, provider, fleet_id, attempts, event);
+            tracing::warn!(error_code, provider, attempts, event);
         };
         crate::abandon::delivery(&self.database, job, AbandonReason::AttemptsExhausted).await;
     }
@@ -61,11 +60,10 @@ where
     /// A holder's write matched nothing: its claim had lapsed.
     pub(super) fn lapsed(job: &Claimed, write: &'static str) {
         let provider = job.outgoing.provider.as_str();
-        let fleet_id = job.outgoing.fleet_id.as_str();
         let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
         {
             let event = &EVENT_CLAIM_LAPSED;
-            tracing::warn!(error_code, provider, fleet_id, write, event);
+            tracing::warn!(error_code, provider, write, event);
         };
     }
 }

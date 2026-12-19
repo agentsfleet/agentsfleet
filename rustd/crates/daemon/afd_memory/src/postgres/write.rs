@@ -115,6 +115,7 @@ impl PgStore {
             let forgotten = sqlx::query(sql::DELETE_ENTRY_BY_KEY)
                 .bind(owner.fleet)
                 .bind(key)
+                .bind(owner.workspace)
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(|source| failure.raise(source))?;

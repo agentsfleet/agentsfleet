@@ -107,7 +107,7 @@ impl Ingress {
 
     /// Admits one verified delivery with an optional outbound reply target
     /// (`reply_provider`, `reply_address`) so settled answers post back to the
-    /// originating thread, PR, issue, or ticket (`M269_002` §1).
+    /// originating thread, PR, issue, or ticket.
     ///
     /// # Errors
     /// Reports a database that would not record the acceptance.
@@ -147,9 +147,8 @@ impl Ingress {
         let replayed = admitted.replayed;
         let source = binding.source();
         {
-            let (fleet_id, workspace_id, event) =
-                (&fleet, &workspace, &"webhook_delivery_appended");
-            tracing::info!(%fleet_id, %workspace_id, source, %turn_id, replayed, event);
+            let event = &"webhook_delivery_appended";
+            tracing::info!(source, %turn_id, replayed, event);
         };
         Ok(admitted)
     }

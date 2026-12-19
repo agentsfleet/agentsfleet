@@ -233,11 +233,13 @@ async fn assert_event_pages(fixtures: &Fixtures, runner: &Uuid7, window: (Timest
     let unfiltered = RunnerHistoryFilter::default();
     let first = fixtures
         .runners()
+        .platform()
         .runner_history(runner, &unfiltered, None, limit)
         .await
         .expect("the first event page loads");
     let second = fixtures
         .runners()
+        .platform()
         .runner_history(runner, &unfiltered, first.next_cursor(), limit)
         .await
         .expect("the second event page loads");
@@ -277,6 +279,7 @@ async fn assert_event_pages(fixtures: &Fixtures, runner: &Uuid7, window: (Timest
     .expect("the inclusive window is ordered");
     let page = fixtures
         .runners()
+        .platform()
         .runner_history(runner, &filtered, None, DEFAULT_LIMIT)
         .await
         .expect("the filtered page loads");

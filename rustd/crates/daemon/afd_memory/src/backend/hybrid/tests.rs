@@ -201,7 +201,11 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
     .await
     .expect("empty mutations short-circuit");
     assert!(matches!(
-        super::store::db_err(sqlx::Error::RowNotFound),
+        super::store::db_err(sqlx::Error::PoolTimedOut),
         BackendError::Unavailable(_)
+    ));
+    assert!(matches!(
+        super::store::db_err(sqlx::Error::RowNotFound),
+        BackendError::BadResponse(_)
     ));
 }

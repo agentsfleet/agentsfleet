@@ -33,8 +33,25 @@ where
             let stop = self.run_job(&job).await;
             self.done(&job);
             if stop {
+                self.retire_and_release(&destination, &mut jobs).await;
                 return;
             }
+        }
+    }
+
+    /// Removes the lane and releases every remaining queued job on shutdown.
+    async fn retire_and_release(
+        self: &Arc<Self>,
+        destination: &Destination,
+        jobs: &mut mpsc::Receiver<Job>,
+    ) {
+        if let Entry::Occupied(entry) = self.lanes.entry(destination.clone()) {
+            entry.remove();
+        }
+        jobs.close();
+        while let Ok(rem) = jobs.try_recv() {
+            self.release(&rem).await;
+            self.done(&rem);
         }
     }
 

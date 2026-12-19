@@ -249,7 +249,7 @@ fn should_offer_tool_search_and_fail_mcp_hosts_when_allow_all_is_off() -> Outcom
 }
 
 #[test]
-fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome {
+fn granted_connected_workspace_apps_work_without_approval_card() -> Outcome {
     let declared = Declared::with_parts(
         [],
         [("github", "github"), ("linear", "linear"), ("jira", "jira")],
@@ -268,7 +268,7 @@ fn integration_connected_workspace_apps_work_without_approval_card() -> Outcome 
 }
 
 #[test]
-fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
+fn granted_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
     let declared = Declared::with_parts(
         [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
         [("linear", "linear"), ("jira", "jira")],
@@ -311,7 +311,7 @@ fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
 }
 
 #[test]
-fn integration_static_secret_works_without_approval_card() -> Outcome {
+fn granted_static_secret_works_without_approval_card() -> Outcome {
     let declared = Declared::with_parts(
         [(
             "squirrel-stash",

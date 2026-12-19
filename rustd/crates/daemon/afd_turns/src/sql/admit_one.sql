@@ -72,11 +72,11 @@ already_sent AS MATERIALIZED (
     CROSS JOIN LATERAL (
         SELECT a.id, a.payload_digest AS digest, a.fleet_id AS fleet, a.created_at
         FROM loops.active_turns a
-        WHERE $5::text IS NOT NULL AND a.producer = $4 AND a.producer_key = $5
+        WHERE $5::text IS NOT NULL AND a.workspace_id = $3 AND a.producer = $4 AND a.producer_key = $5
         UNION ALL
         SELECT m.id, m.payload_digest AS digest, m.fleet_id AS fleet, m.created_at
         FROM loops.done_turns m
-        WHERE $5::text IS NOT NULL AND m.producer = $4 AND m.producer_key = $5
+        WHERE $5::text IS NOT NULL AND m.workspace_id = $3 AND m.producer = $4 AND m.producer_key = $5
         LIMIT 1
     ) prev
 ),

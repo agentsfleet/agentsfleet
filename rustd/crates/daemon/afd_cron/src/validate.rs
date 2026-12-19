@@ -45,6 +45,8 @@ pub enum Invalid {
     Message,
     /// The message is longer than [`MAX_MESSAGE_LEN`].
     MessageTooLong,
+    /// `max_iterations` is zero or negative.
+    MaxIterations,
 }
 
 /// The sentence an expression this daemon will not register earns.
@@ -65,6 +67,9 @@ pub const DETAIL_INVALID_MESSAGE: &str = "The message must not be empty.";
 pub const DETAIL_MESSAGE_TOO_LONG: &str =
     concatcp!("The message must be at most ", MAX_MESSAGE_LEN, " bytes.");
 
+/// The sentence a non-positive `max_iterations` earns.
+pub const DETAIL_MAX_ITERATIONS: &str = "max_iterations must be at least 1.";
+
 impl Invalid {
     /// The sentence a caller is told: one per repair, so a person and a fleet
     /// fixing a schedule read the same words from either surface.
@@ -75,6 +80,7 @@ impl Invalid {
             Self::Timezone => DETAIL_INVALID_TIMEZONE,
             Self::Message => DETAIL_INVALID_MESSAGE,
             Self::MessageTooLong => DETAIL_MESSAGE_TOO_LONG,
+            Self::MaxIterations => DETAIL_MAX_ITERATIONS,
         }
     }
 }
@@ -187,5 +193,16 @@ pub fn message(fields: &Valid<Fields<'_>>) -> Result<(), Invalid> {
     match fields.message {
         Some(value) if value.chars().all(char::is_whitespace) => Err(Invalid::Message),
         _absent_or_worded => Ok(()),
+    }
+}
+
+/// Whether `max_iterations`, when supplied, is strictly positive.
+///
+/// # Errors
+/// [`Invalid::MaxIterations`] when `Some(value)` has `value < 1`.
+pub const fn max_iterations(value: Option<i32>) -> Result<(), Invalid> {
+    match value {
+        Some(n) if n < 1 => Err(Invalid::MaxIterations),
+        _ => Ok(()),
     }
 }

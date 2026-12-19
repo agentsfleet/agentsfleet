@@ -526,7 +526,11 @@ async fn test_a_history_past_the_frame_drops_its_oldest_turns() {
         "only the oldest go"
     );
     let logged = capture.only(EVENT_HISTORY_CUT);
-    assert_eq!(logged.field("fleet_id"), Some(FLEET));
+    assert_eq!(logged.field("fleet_id"), None);
+    assert_eq!(
+        logged.field("error_code"),
+        Some(af_core::error_code::INTERNAL_OPERATION_FAILED.as_str())
+    );
     assert_eq!(metrics.sum(CUTS, &[("reason", "frame")]), before + 1);
 }
 

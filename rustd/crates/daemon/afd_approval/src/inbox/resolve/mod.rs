@@ -66,16 +66,11 @@ impl Continues {
     /// A denied question continues nothing: the person declined to answer,
     /// and the run that asked stays where it stopped.
     pub(super) fn of(status: &str, gate_type: &str) -> Option<Self> {
-        if status == status::ANSWERED {
-            Some(Self::Answer)
-        } else if gate_type != KIND_INTEGRATION_GRANT {
-            None
-        } else if status == status::APPROVED {
-            Some(Self::Access { approved: true })
-        } else if status == status::DENIED {
-            Some(Self::Access { approved: false })
-        } else {
-            None
+        match (status, gate_type) {
+            (status::ANSWERED, _) => Some(Self::Answer),
+            (status::APPROVED, KIND_INTEGRATION_GRANT) => Some(Self::Access { approved: true }),
+            (status::DENIED, KIND_INTEGRATION_GRANT) => Some(Self::Access { approved: false }),
+            _ => None,
         }
     }
 

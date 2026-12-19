@@ -81,9 +81,9 @@ impl CancelledTimers {
             (true, true) => "any,sender",
             (false, false) => return,
         };
-        let thread_id = thread_id.as_str();
+        let _ = thread_id;
         let event = "timer_early_cancelled";
-        tracing::info!(thread_id, cancel_condition, cancelled_count, event);
+        tracing::info!(cancel_condition, cancelled_count, event);
     }
 }
 
@@ -214,8 +214,8 @@ impl Turns {
             // know a sender saw both shapes.
             let code = error_code::INTERNAL_OPERATION_FAILED.as_str();
             {
-                let (error_code, fleet_id, event) = (&code, &turn.fleet, &"turn_payload_drifted");
-                tracing::warn!(error_code, producer, %fleet_id, turn_id, event);
+                let (error_code, event) = (&code, &"turn_payload_drifted");
+                tracing::warn!(error_code, producer, turn_id, event);
             };
         }
         self.wake(&ledger.stored.fleet).await;
@@ -284,8 +284,5 @@ fn count_refusal(refused: &Error, turn: &IncomingTurn<'_>) {
     metrics::admitted(outcome);
     let Logged { error_code, reason } = refused.logged();
     let producer = turn.producer.as_str();
-    {
-        let fleet_id = &turn.fleet;
-        tracing::warn!(error_code, producer, %fleet_id, reason, event);
-    };
+    tracing::warn!(error_code, producer, reason, event);
 }

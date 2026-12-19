@@ -180,10 +180,19 @@ impl ConnectionServices {
         // Hoisted: see the `tracing` note in the workspace Cargo.toml.
         let (run_id, turn_id) = (unsent.run_id.as_str(), unsent.turn_id.as_str());
         let runner_id = self.handle.runner.as_str();
+        let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
         let fencing_token = unsent.fencing_token;
         {
             let event = &EVENT_RELEASED;
-            tracing::warn!(event, released, fencing_token, run_id, turn_id, runner_id);
+            tracing::warn!(
+                event,
+                error_code,
+                released,
+                fencing_token,
+                run_id,
+                turn_id,
+                runner_id
+            );
         };
         Ok(())
     }

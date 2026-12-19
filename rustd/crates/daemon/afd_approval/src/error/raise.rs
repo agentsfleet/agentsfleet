@@ -23,19 +23,6 @@ pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
     move |source| ErrorKind::Query { context, source }.into()
 }
 
-/// Reports a column this build cannot read.
-///
-/// Held for the readers that name a column rather than a statement; the page
-/// and detail reads go through [`query`] because a `try_get` failure already
-/// names the column and the type it refused.
-#[cfg_attr(
-    not(any(test, feature = "test-util")),
-    expect(dead_code, reason = "the reads name their statement, not their column")
-)]
-pub(crate) fn row_malformed(column: &'static str) -> impl Fn(sqlx::Error) -> Error {
-    move |source| ErrorKind::RowMalformed { column, source }.into()
-}
-
 /// One [`Error`] of every kind, labelled, for a suite that grades the surface.
 ///
 /// The seam every sibling crate carries: the accessors on an error type are
@@ -72,10 +59,6 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             ErrorKind::Datastore { source: datastore }.into(),
         ),
         ("query", query("resolve decision")(sqlx::Error::RowNotFound)),
-        (
-            "row malformed",
-            row_malformed("status")(sqlx::Error::ColumnNotFound("status".into())),
-        ),
         ("entropy", ErrorKind::Entropy { source: entropy }.into()),
         ("turn write", ErrorKind::TurnWrite { source: turn }.into()),
         ("timer", ErrorKind::Timer { source: timer }.into()),

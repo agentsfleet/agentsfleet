@@ -75,6 +75,9 @@ impl Fleets {
             .iter()
             .filter_map(|fleet| Uuid7::parse(fleet).ok())
             .collect();
+        if fleets.is_empty() {
+            return Ok(BTreeMap::new());
+        }
         let mut connection = self.database.acquire().await?;
         sqlx::query_as::<_, CounterRow>(sql::SELECT_FLEET_COUNTERS_FOR_SET)
             .bind(workspace)

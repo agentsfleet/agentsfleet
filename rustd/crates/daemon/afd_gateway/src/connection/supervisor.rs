@@ -30,6 +30,7 @@ pub(super) struct ConnectionSupervisor {
     pub(super) slots: RequestSlots,
     pub(super) assign_running: bool,
     pub(super) command_running: bool,
+    pub(super) fold_running: bool,
     requests: Arc<RequestTracker>,
     span: tracing::Span,
 }
@@ -45,6 +46,7 @@ impl ConnectionSupervisor {
             slots: RequestSlots::default(),
             assign_running: false,
             command_running: false,
+            fold_running: false,
             requests: Arc::new(RequestTracker::default()),
             span,
         }
@@ -159,6 +161,7 @@ impl ConnectionSupervisor {
         if lanes.is_empty() {
             return;
         }
+        self.fold_running = true;
         let services = Arc::clone(&self.services);
         self.jobs.spawn(
             async move {
@@ -169,7 +172,7 @@ impl ConnectionSupervisor {
                         })
                         .await?;
                 }
-                Ok(OperationCompletion::Request)
+                Ok(OperationCompletion::Fold)
             }
             .instrument(self.span.clone()),
         );
@@ -180,6 +183,12 @@ impl ConnectionSupervisor {
             OperationCompletion::Request => {}
             OperationCompletion::Assign => self.assign_running = false,
             OperationCompletion::Command => self.command_running = false,
+            OperationCompletion::Fold => {
+                self.fold_running = false;
+                if !self.services.handle.fold_waits.lock().is_empty() {
+                    self.services.handle.fold_wake.notify_one();
+                }
+            }
         }
     }
 

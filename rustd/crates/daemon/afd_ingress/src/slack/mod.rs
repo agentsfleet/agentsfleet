@@ -29,8 +29,11 @@ pub use self::route::{Notice, Route, route};
 /// The channel type used by mention routing and notice ownership.
 pub(crate) use af_fleet_runtime::config::ChannelId;
 
-/// Statement name, for the context a query failure carries.
+/// Statement names, for the context a query failure carries.
 const CONTEXT_MENTION_SUBSCRIBERS: &str = "resolve mention subscribers";
+const CONTEXT_WORKSPACE_ACTIVE_FLEETS: &str = "resolve active workspace fleets";
+const CONTEXT_FLEET_WORKSPACE: &str = "resolve fleet workspace";
+const CONTEXT_SLACK_PERSON_ALLOWED: &str = "check slack person link";
 
 /// The statuses a subscriber can be read in.
 ///
@@ -99,7 +102,7 @@ impl Ingress {
     }
 
     /// Active fleets in `workspace`, ordered by id, used for Slack direct
-    /// messages and unconfigured-channel hints (`M269_002` §3).
+    /// messages and unconfigured-channel hints.
     ///
     /// # Errors
     /// Reports a datastore failure or unreadable stored status/scope.
@@ -113,7 +116,7 @@ impl Ingress {
             .bind(afd_api_wire::grant::grant_type::INTEGRATION)
             .fetch_all(connection.as_mut())
             .await
-            .map_err(error::query("resolve active workspace fleets"))?;
+            .map_err(error::query(CONTEXT_WORKSPACE_ACTIVE_FLEETS))?;
         drop(connection);
 
         rows.iter()
@@ -138,11 +141,11 @@ impl Ingress {
             .bind(fleet)
             .fetch_optional(connection.as_mut())
             .await
-            .map_err(error::query("resolve fleet workspace"))
+            .map_err(error::query(CONTEXT_FLEET_WORKSPACE))
     }
 
     /// Checks whether Slack user `(team_id, user_id)` is linked to a current
-    /// member of `workspace` in `connector.person_links` (`M269_002` §3).
+    /// member of `workspace` in `connector.person_links`.
     ///
     /// # Errors
     /// Reports a datastore failure.
@@ -162,7 +165,7 @@ impl Ingress {
             .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
             .fetch_one(connection.as_mut())
             .await
-            .map_err(error::query("check slack person link"))
+            .map_err(error::query(CONTEXT_SLACK_PERSON_ALLOWED))
     }
 }
 

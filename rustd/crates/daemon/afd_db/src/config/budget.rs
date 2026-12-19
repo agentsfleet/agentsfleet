@@ -183,9 +183,10 @@ fn read<T: FromStr<Err = ParseIntError>>(
         return Ok(value);
     }
     let scoped = format!("{base}{}", role.knob_suffix());
-    let selected = af_core::env::optional(env, &scoped)
+    let selected = env
+        .get(&scoped)
         .map(|value| (scoped, value))
-        .or_else(|| af_core::env::optional(env, base).map(|value| (base.to_owned(), value)));
+        .or_else(|| env.get(base).map(|value| (base.to_owned(), value)));
     selected.map_or(Ok(default), |(knob, raw)| {
         raw.trim().parse().map_err(|source| {
             ErrorKind::InvalidPoolNumber {

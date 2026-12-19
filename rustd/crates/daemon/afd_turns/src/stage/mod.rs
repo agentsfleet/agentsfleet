@@ -185,9 +185,18 @@ impl Turns {
         if inserted.is_some() && answer.is_none() {
             self.ceiling.admitted();
             crate::admit::CancelledTimers::from_counts(cancelled_any, cancelled_sender)
-                .log(turn.fleet);
+                .log(lane_id.unwrap_or(turn.fleet));
         }
-        let resolved_id = resolved.unwrap_or_else(|| row_id.clone());
+        let resolved_id = match resolved {
+            Some(id) => id,
+            None => match key {
+                Some(k) => self
+                    .find_repeated_in_workspace_on(connection, turn.workspace, turn.producer, k)
+                    .await?
+                    .map_or_else(|| row_id.clone(), |row| row.id),
+                None => row_id.clone(),
+            },
+        };
         Ok((inserted, resolved_id))
     }
 }

@@ -231,7 +231,8 @@ impl CheckpointKeys {
             Err(sealed) if sealed.code() == error_code::INTERNAL_OPERATION_FAILED => "unopenable",
             Err(failure) => return Err(failure.into()),
         };
-        tracing::warn!(event = EVENT_UNUSABLE, workspace_id = %workspace, fault);
+        let error_code = error_code::DURABLE_TASK_STORAGE_UNAVAILABLE.as_str();
+        tracing::warn!(event = EVENT_UNUSABLE, error_code, fault);
         Ok(Held::Unusable)
     }
 
@@ -292,8 +293,9 @@ impl CheckpointKeys {
     }
 
     /// Logs a generation that the workspace's present key did not seal.
-    pub(crate) fn mismatched(workspace: &Uuid7) {
-        tracing::warn!(event = EVENT_UNUSABLE, workspace_id = %workspace, fault = "replaced");
+    pub(crate) fn mismatched(_workspace: &Uuid7) {
+        let error_code = error_code::DURABLE_TASK_STORAGE_UNAVAILABLE.as_str();
+        tracing::warn!(event = EVENT_UNUSABLE, error_code, fault = "replaced");
     }
 
     async fn read(
@@ -311,8 +313,7 @@ impl CheckpointKeys {
         self.entropy.fill(material.as_mut_slice())?;
         let digits = Zeroizing::new(hex::encode(material.as_slice()));
         let document = Zeroizing::new(format!("{{\"{FIELD}\":\"{}\"}}", digits.as_str()));
-        let object =
-            SecretObject::parse(document.as_bytes()).map_err(af_core::json::Unreadable::from)?;
+        let object = SecretObject::parse(document.as_bytes())?;
         Ok((
             SecretName::parse(CHECKPOINT_KEY_NAME)?,
             SecretBody::from_object(&object, afd_vault::Kind::EncryptionKey)?,
@@ -321,7 +322,8 @@ impl CheckpointKeys {
 }
 
 /// A key row a save cannot use: it is never overwritten, and the save is refused.
-fn unusable(workspace: &Uuid7, fault: &'static str) -> crate::Error {
-    tracing::warn!(event = EVENT_UNUSABLE, workspace_id = %workspace, fault);
+fn unusable(_workspace: &Uuid7, fault: &'static str) -> crate::Error {
+    let error_code = error_code::DURABLE_TASK_STORAGE_UNAVAILABLE.as_str();
+    tracing::warn!(event = EVENT_UNUSABLE, error_code, fault);
     DurableTaskRefusal::StorageUnavailable.into()
 }

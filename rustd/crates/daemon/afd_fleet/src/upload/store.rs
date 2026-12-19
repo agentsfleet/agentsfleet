@@ -161,7 +161,8 @@ impl Uploads {
                 tx.commit()
                     .await
                     .map_err(query("commit upload reservation"))?;
-                let size = u64::try_from(size_bytes).unwrap_or(0);
+                let size = u64::try_from(input.bytes.len())
+                    .map_err(|_overflow| Self::refused(UploadRefusal::TooLarge, None))?;
                 let stored = StoredUpload {
                     id,
                     name: input.name.clone(),
@@ -175,7 +176,8 @@ impl Uploads {
                 let existing = resolve_replay(&mut tx, input, &scope, &digest).await;
                 if let Err(rollback_err) = tx.rollback().await {
                     let event = "upload_replay_rollback_failed";
-                    tracing::warn!(event, reason = %rollback_err);
+                    let error_code = af_core::error_code::INTERNAL_DB_QUERY.as_str();
+                    tracing::warn!(event, error_code, reason = %rollback_err);
                 }
                 existing
             }
@@ -215,23 +217,13 @@ impl Uploads {
             return Err(Self::refused(reason, None));
         }
         let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-        let (event, workspace_id, fleet_id, upload_id, media_type, size_bytes) = (
+        let (event, upload_id, media_type, size_bytes) = (
             EVENT_STORED,
-            workspace_id.as_str(),
-            fleet_id.as_str(),
             upload.id.as_str(),
             upload.media_type.as_str(),
             upload.size_bytes,
         );
-        tracing::info!(
-            event,
-            workspace_id,
-            fleet_id,
-            upload_id,
-            media_type,
-            size_bytes,
-            duration_ms
-        ); // log-id-allowed: operator upload audit event (no file name or bytes)
+        tracing::info!(event, upload_id, media_type, size_bytes, duration_ms);
         Ok(upload)
     }
 

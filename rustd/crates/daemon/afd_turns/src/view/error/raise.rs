@@ -22,7 +22,16 @@ af_core::error_lifts!(Error, ErrorKind:
 /// ADDING the operation name — a fact the driver's error cannot carry and the
 /// call site alone knows (`RUST_ERROR_STANDARD` rule 3).
 pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
-    move |source| ErrorKind::Query { context, source }.into()
+    move |source| {
+        if crate::error::is_transient_sql_outage(&source) {
+            ErrorKind::TurnWrite {
+                source: crate::error::query(context)(source),
+            }
+            .into()
+        } else {
+            ErrorKind::Query { context, source }.into()
+        }
+    }
 }
 
 /// Reports a column this build cannot read, naming the column.

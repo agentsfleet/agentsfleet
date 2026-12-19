@@ -30,17 +30,18 @@ const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 ///   owns the runner), but keeps the earliest-lapse reaper active both locally and in
 ///   PostgreSQL in case the restarted runner sent `running = []`.
 /// - **Normal departure:** runs earliest-lapse reaping and the offline silence visit;
-///   when `record_silence` marks the runner offline, publishes `Subject::ThreadWake`
+///   when `record_silence` marks the runner offline, publishes `Subject::LaneReady`
 ///   for every parked fleet and triggers `wake.recheck()` immediately.
 pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
     let dependencies = &gateway.inner.dependencies;
+    let now = dependencies.wall_clock.now();
     let conn_heartbeat_expiry = *handle.heartbeat_expires_at.lock();
-    let first_expiry = match (
-        cache.first_lapse(dependencies.wall_clock.now()),
-        conn_heartbeat_expiry,
-    ) {
-        (Some(run_expiry), Some(conn_expiry)) => Some(run_expiry.min(conn_expiry)),
-        (run_expiry, conn_expiry) => run_expiry.or(conn_expiry),
+    let first_expiry = match (cache.first_lapse(now), conn_heartbeat_expiry) {
+        (Some(run_expiry), Some(conn_expiry)) if conn_expiry > now => {
+            Some(run_expiry.min(conn_expiry))
+        }
+        (Some(run_expiry), _) => Some(run_expiry),
+        (None, conn_expiry) => conn_expiry,
     };
     let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
     if handle.drain.is_cancelled() {

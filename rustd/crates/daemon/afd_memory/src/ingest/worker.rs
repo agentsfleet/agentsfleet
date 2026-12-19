@@ -31,6 +31,8 @@ const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
 const CLAIM_HOLD: Duration = Duration::from_secs(60);
 const BASE_BACKOFF_SECS: u64 = 2;
 
+const _: () = assert!(DEFAULT_INGEST_TIMEOUT.as_secs() * 3 < CLAIM_HOLD.as_secs());
+
 #[derive(Debug, sqlx::FromRow)]
 struct ClaimedJob {
     id: Uuid7,
@@ -80,6 +82,7 @@ impl IngestWorker {
     /// Runs the zero-idle-poll claim loop with an optional boot-opened
     /// [`afd_bus::Subject::MemoryIngestWake`] subscription until `token` is cancelled.
     pub async fn run_with_wake(self, mut wake_bus: Option<Subscription>, token: CancellationToken) {
+        let mut wake_lost = false;
         while !token.is_cancelled() {
             let now = af_core::clock::now();
             let next_due = match self.process_once(now).await {
@@ -92,12 +95,18 @@ impl IngestWorker {
                 },
                 Err(err) => Some(retry_after_db_error("memory_ingest_worker_failed", &err)),
             };
+            let sleep_until = if wake_lost {
+                let cap = tokio::time::Instant::now() + DB_ERROR_RETRY;
+                Some(next_due.map_or(cap, |due| due.min(cap)))
+            } else {
+                next_due
+            };
             tokio::select! {
                 biased;
                 () = token.cancelled() => break,
                 () = self.wake.notified() => {}
-                () = pinged(&mut wake_bus) => {}
-                () = afd_bus::sleep_until_some(next_due) => {}
+                () = pinged(&mut wake_bus, &mut wake_lost) => {}
+                () = afd_bus::sleep_until_some(sleep_until) => {}
             }
         }
     }
@@ -243,8 +252,16 @@ impl IngestWorker {
         claimed_at: jiff_sqlx::Timestamp,
         now: Timestamp,
     ) -> Result<()> {
-        self.update_job(sql::COMPLETE, job_id, claimed_at, None, None, now)
-            .await
+        let next_attempt_at = None;
+        self.update_job(
+            sql::COMPLETE,
+            job_id,
+            claimed_at,
+            None,
+            next_attempt_at,
+            now,
+        )
+        .await
     }
 
     async fn mark_retry(
@@ -323,16 +340,14 @@ impl IngestWorker {
     }
 }
 
-/// Logs a datastore failure and returns the fixed retry deadline.
 fn retry_after_db_error(event: &'static str, err: &crate::Error) -> tokio::time::Instant {
-    let error_code = err.code().as_str();
-    let reason = err.to_string();
+    let af_core::error_code::Logged { error_code, reason } =
+        af_core::error_code::Coded::logged(err);
     tracing::warn!(error_code, reason, event);
     tokio::time::Instant::now() + DB_ERROR_RETRY
 }
 
-/// Returns on the next bus wake or gap, or stays pending once the subscription closes.
-async fn pinged(wake: &mut Option<Subscription>) {
+async fn pinged(wake: &mut Option<Subscription>, wake_lost: &mut bool) {
     let Some(subscription) = wake.as_mut() else {
         return std::future::pending().await;
     };
@@ -342,6 +357,7 @@ async fn pinged(wake: &mut Option<Subscription>) {
         let event = "memory_ingest_wake_closed";
         tracing::warn!(error_code, reason, event);
         *wake = None;
+        *wake_lost = true;
     }
 }
 

@@ -31,18 +31,19 @@ impl Runners {
             Decision::Allowed(row) => row,
             Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
         };
+        row.assignment.decode()?;
+        let Some(heartbeat_expires_at) = self
+            .extend_connection_heartbeat(&mut connection, authority)
+            .await?
+        else {
+            return Ok(Decision::Refused(Refusal::Superseded));
+        };
         let mut recorded = match self
             .record_beat(&mut connection, authority.runner(), beat, parked, now, row)
             .await?
         {
             Decision::Allowed(recorded) => recorded,
             Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
-        };
-        let Some(heartbeat_expires_at) = self
-            .extend_connection_heartbeat(&mut connection, authority)
-            .await?
-        else {
-            return Ok(Decision::Refused(Refusal::Superseded));
         };
         let cancel_attempts = self
             .cancelled_attempts(&mut connection, authority.runner(), active_attempts)

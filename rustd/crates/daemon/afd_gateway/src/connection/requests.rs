@@ -14,15 +14,22 @@ pub(super) struct RequestSlots {
     progress: Arc<Semaphore>,
 }
 
+const REPORTS_SLOTS: usize = 8;
+const PROGRESS_SLOTS: usize = 16;
+const CONTROL_SLOTS: usize =
+    PENDING_MAX - af_wire::protocol::RUNS_MAX - REPORTS_SLOTS - PROGRESS_SLOTS;
+const _: () = assert!(
+    PENDING_MAX > af_wire::protocol::RUNS_MAX + REPORTS_SLOTS + PROGRESS_SLOTS,
+    "PENDING_MAX must leave at least one control slot after work, reports, and progress"
+);
+
 impl Default for RequestSlots {
     fn default() -> Self {
         Self {
-            control: Arc::new(Semaphore::new(
-                PENDING_MAX - af_wire::protocol::RUNS_MAX - 24,
-            )),
-            reports: Arc::new(Semaphore::new(8)),
+            control: Arc::new(Semaphore::new(CONTROL_SLOTS)),
+            reports: Arc::new(Semaphore::new(REPORTS_SLOTS)),
             work: Arc::new(Semaphore::new(af_wire::protocol::RUNS_MAX)),
-            progress: Arc::new(Semaphore::new(16)),
+            progress: Arc::new(Semaphore::new(PROGRESS_SLOTS)),
         }
     }
 }

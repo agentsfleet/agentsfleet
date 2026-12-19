@@ -131,11 +131,18 @@ pub(crate) fn tenant_managed() -> Error {
 /// `afd_turns::error::one_of_each_kind` states for its own preconditions.
 #[cfg(feature = "test-util")]
 #[must_use]
+pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
+    let mut samples = core_samples();
+    samples.extend(io_and_source_samples());
+    samples
+}
+
+#[cfg(feature = "test-util")]
 #[expect(
     clippy::expect_used,
     reason = "a sample builder whose own preconditions fail should stop the suite"
 )]
-pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
+fn core_samples() -> Vec<(&'static str, Error)> {
     vec![
         ("query", query("enrol a runner")(sqlx::Error::RowNotFound)),
         (
@@ -161,12 +168,32 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             assignment_malformed("network_policy"),
         ),
         ("rejected", rejected(super::DETAIL_HOST_ID_BOUNDS)),
+    ]
+}
+
+#[cfg(feature = "test-util")]
+#[expect(
+    clippy::expect_used,
+    reason = "a sample builder whose own preconditions fail should stop the suite"
+)]
+fn io_and_source_samples() -> Vec<(&'static str, Error)> {
+    let bad_id = af_core::id::Uuid7::parse("malformed").expect_err("invalid fixture");
+    let bad_row_id = af_core::id::Uuid7::parse("malformed").expect_err("invalid fixture");
+    let bad_json =
+        serde_json::from_str::<serde_json::Value>("{").expect_err("truncated JSON fails");
+    let (entropy, control) = af_crypto::entropy::Entropy::new_mocked();
+    control.fail_next();
+    let bad_entropy = entropy
+        .uuid_randomness()
+        .expect_err("mocked entropy fails when instructed");
+    vec![
+        ("decision model identifier", decision_model_id(bad_id)),
+        ("row malformed", row_malformed("runner.runners", "id")(bad_row_id)),
         (
-            "decision model identifier",
-            decision_model_id(af_core::id::Uuid7::parse("malformed").expect_err("invalid fixture")),
+            "stored json",
+            stored_json("runner.runners", "labels")(bad_json),
         ),
-        // The one sample answering "The runner operation could not be
-        // completed": an internal failure, never the caller's input.
+        ("entropy", Error::from(bad_entropy)),
         (
             "identifier",
             Error::from(af_core::id::Uuid7::parse("malformed").expect_err("invalid fixture")),
@@ -175,10 +202,6 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             "datastore",
             afd_db::error::missing_url(afd_db::DbRole::Default).into(),
         ),
-        // The ledger this crate asks for a sweep's cursor. Its code, its
-        // sentence and its outage class are all read OFF the source rather
-        // than restated here, so a sample is the only way that delegation is
-        // ever executed.
         (
             "turns",
             afd_turns::error::one_of_each_kind()

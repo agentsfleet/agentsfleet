@@ -302,7 +302,7 @@ fn report(outcome: &Requested, fleet: &Uuid7, wanted: &Wanted<'_>) {
                 &EVENT_REQUESTED,
                 format_args!("a grant was requested and a person now owes an answer"),
             );
-            tracing::info!(message, event, fleet_id, kind);
+            tracing::info!(message, event, kind);
         }
         Requested::Pending { .. } => {
             let (event, message) = (

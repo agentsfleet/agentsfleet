@@ -51,6 +51,13 @@ impl RunnerRunHistory {
         limit: u32,
     ) -> Result<RunnerRunsResponse<'static>> {
         let mut connection = self.database.acquire().await?;
+        let mut tx = sqlx::Connection::begin(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_TOTAL))?;
+        sqlx::query(sql::BEGIN_SNAPSHOT)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_TOTAL))?;
         // The fleet filter is a fleet's name, or its id when it reads as one.
         let fleet_id = fleet.and_then(|text| Uuid7::parse(text).ok());
         let fleet_id = fleet_id.as_ref();
@@ -59,7 +66,7 @@ impl RunnerRunHistory {
             .bind(workspace)
             .bind(fleet)
             .bind(fleet_id)
-            .fetch_optional(&mut *connection)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(query(CONTEXT_TOTAL))?
             .ok_or_else(runner_not_found)?;
@@ -72,7 +79,7 @@ impl RunnerRunHistory {
                     .bind(workspace)
                     .bind(fleet)
                     .bind(fleet_id)
-                    .fetch_optional(&mut *connection)
+                    .fetch_optional(&mut *tx)
                     .await
                     .map_err(query(CONTEXT_CURSOR))?
                     .ok_or_else(cursor_invalid)?,
@@ -91,9 +98,10 @@ impl RunnerRunHistory {
             .bind(boundary.map(|(created_at, _)| created_at))
             .bind(boundary.map(|(_, id)| id))
             .bind(fleet_id)
-            .fetch_all(&mut *connection)
+            .fetch_all(&mut *tx)
             .await
             .map_err(query(CONTEXT_PAGE))?;
+        tx.commit().await.map_err(query(CONTEXT_PAGE))?;
         let page = usize::try_from(limit).unwrap_or(usize::MAX);
         let more = rows.len() > page;
         rows.truncate(page);

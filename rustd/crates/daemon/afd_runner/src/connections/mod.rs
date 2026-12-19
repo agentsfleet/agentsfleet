@@ -17,6 +17,7 @@ const CONTEXT_REAP_EXPIRED: &str = "reap expired host connections";
 const CONTEXT_REAP_SUPERSEDED: &str = "reap superseded host connections";
 const CONTEXT_NEXT_EXPIRY: &str = "read next host connection expiry";
 const MS_PER_SEC: i64 = 1_000;
+const REAP_BATCH_LIMIT: i64 = 64;
 
 const REAP_EXPIRED: &str = include_str!("reap_expired.sql");
 const REAP_SUPERSEDED: &str = include_str!("reap_superseded.sql");
@@ -65,6 +66,7 @@ impl Runners {
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
             .bind(af_core::lane::status::IDLE)
+            .bind(REAP_BATCH_LIMIT)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP_EXPIRED))?;

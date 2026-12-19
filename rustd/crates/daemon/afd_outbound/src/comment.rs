@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 
 use crate::delivery::Outgoing;
 use crate::marker::{
-    DEFAULT_CHECK_DEADLINE, DEFAULT_POST_DEADLINE, append_turn_marker, classify_http_status,
-    elapsed_ms, log_delivered, log_failed,
+    DEFAULT_CHECK_DEADLINE, DEFAULT_POST_DEADLINE, MAX_POST_BODY_BYTES, append_turn_marker,
+    classify_http_status, elapsed_ms, log_delivered, log_failed, read_bounded_text,
 };
 use crate::poster::{Deliver, Verdict};
 use crate::token::{OutboundAuth, TokenLookup, TokenSource};
@@ -182,6 +182,14 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
             {
                 PageScan::Found => return Ok(true),
                 PageScan::Absent => return Ok(false),
+                PageScan::Next(next) if next <= offset => {
+                    return Err(log_failed(
+                        provider,
+                        job,
+                        "check_history_non_advancing",
+                        Verdict::Retryable,
+                    ));
+                }
                 PageScan::Next(next) => offset = next,
                 PageScan::Failed(reason, verdict) => {
                     return Err(log_failed(provider, job, reason, verdict));
@@ -217,7 +225,9 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         if verdict != Verdict::Delivered {
             return log_failed(provider, job, "post_http_rejected", verdict);
         }
-        let body = response.text().await.unwrap_or_default();
+        let Ok(body) = read_bounded_text(response, MAX_POST_BODY_BYTES).await else {
+            return log_failed(provider, job, "post_body_unreadable", Verdict::Retryable);
+        };
         if let Some((reason, body_verdict)) = P::check_post_body(&body) {
             return log_failed(provider, job, reason, body_verdict);
         }

@@ -28,6 +28,7 @@ impl Schedules {
             .bind(replaced.exact_timing)
             .bind(replaced.max_iterations)
             .bind(replaced.daemon)
+            .bind(request.fleet)
             .execute(&mut *tx)
             .await
             .map_err(error::query(CONTEXT))?;

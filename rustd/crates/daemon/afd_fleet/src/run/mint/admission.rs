@@ -179,14 +179,7 @@ impl RunService {
                         &EVENT_REFRESH_ROTATED,
                         format_args!("a rotated refresh token could not be written back"),
                     );
-                    tracing::warn!(
-                        message,
-                        event,
-                        workspace_id,
-                        integration,
-                        error_code,
-                        reason
-                    );
+                    tracing::warn!(message, event, integration, error_code, reason);
                 };
             }
         }
@@ -199,15 +192,14 @@ impl RunService {
 /// workspace no longer holds, so the runner learns nothing from it; this line
 /// gives an operator the workspace and the integration to look at, never a
 /// byte of the handle.
-fn refused(scope: &MintScope, integration: &str, refusal: crate::Error) -> crate::Error {
-    let workspace_id = scope.workspace_id.as_str();
+fn refused(_scope: &MintScope, integration: &str, refusal: crate::Error) -> crate::Error {
     let error_code = refusal.code().as_str();
     {
         let (event, message) = (
             &EVENT_HANDLE_REFUSED,
             format_args!("a stored handle names a connection its workspace does not hold"),
         );
-        tracing::warn!(message, event, error_code, workspace_id, integration);
+        tracing::warn!(message, event, error_code, integration);
     };
     refusal
 }

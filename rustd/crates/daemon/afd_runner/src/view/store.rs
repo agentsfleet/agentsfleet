@@ -10,13 +10,12 @@ use super::{
 use crate::error::{Result, query, runner_not_found};
 use crate::scope::RunnerScope;
 use crate::sql;
-use crate::store::Runners;
 
 const CONTEXT_RUNNER_LIST: &str = "runner list page";
 const CONTEXT_RUNNER_DETAIL: &str = "runner detail";
 const CONTEXT_EVENT_LIST: &str = "runner event page";
 
-impl Runners {
+impl RunnerScope<'_> {
     /// Lists one runner's append-only history newest first in one autocommit
     /// statement (owner existence, filtered total, and page share one MVCC
     /// snapshot).
@@ -30,12 +29,20 @@ impl Runners {
         cursor: Option<&KeysetCursor>,
         limit: u32,
     ) -> Result<RunnerHistoryPage> {
-        let mut connection = self.pool().acquire().await?;
+        let mut connection = self.runners.pool().acquire().await?;
         let event_types = filter.event_type_names();
-        let page_rows = history::statement(runner, filter, event_types, cursor, limit)
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_EVENT_LIST))?;
+        let page_rows = history::statement(
+            runner,
+            filter,
+            event_types,
+            cursor,
+            limit,
+            self.owner.tenant(),
+            self.owner.platform(),
+        )
+        .fetch_all(&mut *connection)
+        .await
+        .map_err(query(CONTEXT_EVENT_LIST))?;
         let Some(first) = page_rows.first() else {
             return Err(runner_not_found());
         };
@@ -55,9 +62,7 @@ impl Runners {
             total,
         })
     }
-}
 
-impl RunnerScope<'_> {
     /// Lists runners newest first, deriving liveness at the database's clock.
     /// The total and the page read one statement's MVCC snapshot, so a runner
     /// registered concurrently is in both or in neither.

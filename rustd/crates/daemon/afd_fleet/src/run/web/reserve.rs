@@ -49,7 +49,7 @@ impl Claim<'_> {
     ) -> Result<LiveRun> {
         tokio::time::timeout_at(deadline, self.commit(runs, dispatch))
             .await
-            .map_err(reservation)?
+            .map_err(super::failure::deadline)?
     }
 
     async fn commit(
@@ -85,6 +85,7 @@ impl Claim<'_> {
             .await
             .map_err(reservation)?;
         if !still_live {
+            let _rolled_back = tx.rollback().await;
             return Err(stale_fence());
         }
         tx.commit().await.map_err(reservation)?;

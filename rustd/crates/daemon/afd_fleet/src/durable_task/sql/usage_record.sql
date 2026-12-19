@@ -34,8 +34,8 @@ WITH locked AS MATERIALIZED (
     RETURNING l.id
 ), totals AS MATERIALIZED (
     SELECT k.task_id AS id,
-           k.used_model_nanos + $2 AS model_nanos,
-           k.used_running_nanos + m.running_nanos AS running_nanos
+           LEAST(k.used_model_nanos::numeric + $2::numeric, 9223372036854775807::numeric)::bigint AS model_nanos,
+           LEAST(k.used_running_nanos::numeric + m.running_nanos::numeric, 9223372036854775807::numeric)::bigint AS running_nanos
     FROM locked k
     JOIN measured m ON m.task_id = k.task_id
     WHERE (SELECT count(*) FROM cursor) >= 0

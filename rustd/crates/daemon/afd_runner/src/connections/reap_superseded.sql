@@ -1,6 +1,6 @@
 -- Bulk-reaps active runs owned by superseded host connections after a clean restart.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
--- $5 runtime line kind · $6 max runtime ms · $7 superseded connection ids
+-- $5 runtime line kind · $6 max runtime ms · $7 superseded connection ids · $8 ready status
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
 ), closed_conns AS (
@@ -8,7 +8,7 @@ WITH instant AS MATERIALIZED (
     SET closed_at = COALESCE(c.closed_at, (SELECT checked_at FROM instant)),
         updated_at = (SELECT checked_at FROM instant)
     WHERE c.id = ANY($7::uuid[])
-    RETURNING c.id, c.runner_id, LEAST(c.heartbeat_expires_at, (SELECT checked_at FROM instant)) AS bound_at
+    RETURNING c.id, c.runner_id, LEAST(c.heartbeat_expires_at, c.closed_at) AS bound_at
 ), locked_lanes AS MATERIALIZED (
     SELECT s.id
     FROM loops.threads s
@@ -20,7 +20,7 @@ WITH instant AS MATERIALIZED (
            WHERE l.thread_id = s.id AND l.status = $1
        )
     ORDER BY s.id ASC
-    FOR NO KEY UPDATE OF s SKIP LOCKED
+    FOR NO KEY UPDATE OF s
 ), due_runs AS MATERIALIZED (
     SELECT l.id, l.thread_id, l.runner_id, l.active_connection_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
            l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
@@ -29,7 +29,8 @@ WITH instant AS MATERIALIZED (
     JOIN closed_conns c ON c.id = l.active_connection_id
     JOIN locked_lanes ll ON ll.id = l.thread_id
     WHERE l.status = $1
-    FOR NO KEY UPDATE OF l SKIP LOCKED
+    ORDER BY l.id ASC
+    FOR NO KEY UPDATE OF l
 ), reaped_runs AS (
     UPDATE loops.runs l
     SET status = $2,
@@ -59,7 +60,7 @@ WITH instant AS MATERIALIZED (
            m.tenant_id, m.workspace_id, m.fleet_id, f.name, m.turn_id,
            m.provider, m.model, m.posture, m.metered_until,
            0, 0, 0, 0, 0, 0, m.d_ms, NULL, 0,
-           (m.d_ms * $4::bigint + $3::bigint - 1) / $3::bigint,
+           trunc((m.d_ms::numeric * $4::numeric + $3::numeric - 1) / $3::numeric)::bigint,
            (m.last_metered_at = m.created_at),
            (SELECT checked_at FROM instant)
     FROM measured m

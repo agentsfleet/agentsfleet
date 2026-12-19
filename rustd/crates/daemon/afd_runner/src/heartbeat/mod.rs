@@ -140,6 +140,7 @@ impl Runners {
         verdict::persist(
             connection,
             runner,
+            authority,
             incoming,
             stored.as_ref(),
             &row.stored,
@@ -148,7 +149,7 @@ impl Runners {
         .await;
         // After the capability write, so a malformed verdict cannot cost the
         // beat its reconciliation.
-        let reported = persist_selftest(connection, runner, beat.selftest.as_ref()).await;
+        let reported = persist_selftest(connection, runner, authority, beat.selftest.as_ref()).await;
         let valid = authority.is_some() && cordon::healthy(beat, incoming, verdict);
         let liveness = self
             .bump_liveness(
@@ -166,20 +167,9 @@ impl Runners {
         if liveness.is_some_and(|result| !result.accepted) {
             return Ok(Decision::Refused(Refusal::Superseded));
         }
-        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
-            && parked.is_none_or(|list| parked::fleets(list).is_empty());
-        let release_parked = if skip_parks {
-            Vec::new()
-        } else {
-            parked::reconcile(
-                connection,
-                runner,
-                parked,
-                beat.closing,
-                self.heartbeat_interval(),
-            )
-            .await
-        };
+        let release_parked = self
+            .reconcile_parks(connection, runner, parked, beat.closing, liveness)
+            .await;
         // The gauge's only input. Liveness is a Postgres row a collection
         // callback cannot read — it is a network round trip, and the SDK
         // collects on a thread that must not make one — so the beat that
@@ -197,6 +187,30 @@ impl Runners {
         }))
     }
 
+    async fn reconcile_parks(
+        &self,
+        connection: &mut PgConnection,
+        runner: &Uuid7,
+        parked: Option<&Valid<ParkedFleets<'_>>>,
+        closing: bool,
+        liveness: Option<cordon::Liveness>,
+    ) -> Vec<String> {
+        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
+            && parked.is_none_or(|list| parked::fleets(list).is_empty());
+        if skip_parks {
+            Vec::new()
+        } else {
+            parked::reconcile(
+                connection,
+                runner,
+                parked,
+                closing,
+                self.heartbeat_interval(),
+            )
+            .await
+        }
+    }
+
     /// Draws the identifier a transition event is written under.
     fn event_id(&self, now: Timestamp) -> Result<Uuid7> {
         Ok(self.entropy().uuid7(now)?)
@@ -210,6 +224,7 @@ impl Runners {
 async fn persist_selftest(
     connection: &mut PgConnection,
     runner: &Uuid7,
+    authority: Option<&crate::capacity::authority::Authority>,
     reported: Option<&SelftestReport<'_>>,
 ) -> bool {
     let Some(report) = reported else {
@@ -225,7 +240,10 @@ async fn persist_selftest(
         .bind(runner)
         .bind(checks_json)
         .bind(report.sandbox_tier.as_ref())
-        .bind(report.network_policy.as_ref());
+        .bind(report.network_policy.as_ref())
+        .bind(authority.map(|owner| owner.digest().as_str()))
+        .bind(authority.map(crate::capacity::authority::Authority::connection))
+        .bind(sql::RUNNER_STATUS_ACTIVE);
     best_effort(write, connection, EVENT_SELFTEST_WRITE, runner).await
 }
 

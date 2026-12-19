@@ -9,3 +9,4 @@ UPDATE fleet.schedules
        resource_version = resource_version + 1,
        updated_at       = now()
  WHERE id = $1
+   AND fleet_id = $9

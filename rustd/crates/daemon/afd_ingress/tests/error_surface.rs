@@ -46,7 +46,12 @@ use afd_ingress::error::one_of_each_kind;
 /// crate's own pool being gone and earns the same answer. It replaced
 /// `queue unreachable` when the append stopped being this crate's to make.
 /// `delivery unreachable` is the same incident for a notice's ledger.
-const OUTAGES: &[&str] = &["datastore", "turn unreachable", "delivery unreachable"];
+const OUTAGES: &[&str] = &[
+    "datastore",
+    "vault unreachable",
+    "turn unreachable",
+    "delivery unreachable",
+];
 
 /// Everything every error surface owes, graded once by
 /// `af_core::test_util::error_surface`: registered codes, `[CODE] message`
@@ -57,13 +62,13 @@ fn the_error_surface_holds() {
     let samples = one_of_each_kind();
     assert_eq!(
         samples.len(),
-        13,
+        14,
         "a kind was added or dropped without its sample"
     );
     grade(
         &samples,
         Expect {
-            with_source: 11,
+            with_source: 12,
             distinct_codes: 3,
         },
     );

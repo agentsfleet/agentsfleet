@@ -194,7 +194,11 @@ fn reject_unreadable_cert_files(knob: &'static str, url: &Url) -> Result<()> {
 fn probe_readable_file(path: &str) -> std::io::Result<()> {
     use std::io::Read as _;
     let mut file = std::fs::File::open(path)?;
-    if !file.metadata()?.is_file() {
+    let metadata = file.metadata()?;
+    if metadata.is_dir() {
+        return Err(std::io::Error::from(std::io::ErrorKind::IsADirectory));
+    }
+    if !metadata.is_file() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
             "path is not a regular file",

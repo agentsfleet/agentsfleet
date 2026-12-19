@@ -1,4 +1,8 @@
-WITH matched AS MATERIALIZED (
+WITH total AS (
+    SELECT count(*) AS total
+    FROM runner.runners r
+    WHERE ($6::boolean OR r.tenant_id = $5::uuid)
+), page AS (
     SELECT r.id, r.host_id, r.sandbox_tier, r.status,
            r.cordon->>'reason' AS cordon_reason,
            (r.cordon->>'cordoned_at')::timestamptz AS cordoned_at,
@@ -12,13 +16,8 @@ WITH matched AS MATERIALIZED (
            (r.host_specs->>'free_disk_bytes')::bigint AS host_free_disk_bytes
     FROM runner.runners r
     WHERE ($6::boolean OR r.tenant_id = $5::uuid)
-), total AS (
-    SELECT count(*) AS total FROM matched
-), page AS (
-    SELECT m.*
-    FROM matched m
-    WHERE (m.created_at, m.id) < ($2::timestamptz, $3)
-    ORDER BY m.created_at DESC, m.id DESC
+      AND (r.created_at, r.id) < ($2::timestamptz, $3)
+    ORDER BY r.created_at DESC, r.id DESC
     LIMIT $4::bigint
 )
 SELECT t.total,
@@ -26,8 +25,12 @@ SELECT t.total,
        p.labels, p.last_seen_at, p.created_at, statement_timestamp() AS checked_at,
        CASE WHEN p.id IS NULL THEN NULL ELSE EXISTS (
          SELECT 1 FROM loops.runs l
+         LEFT JOIN runner.connections c ON c.id = l.active_connection_id
          WHERE l.runner_id = p.id AND l.status = $1::text
-           AND l.run_expires_at > statement_timestamp()
+           AND (
+             (l.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
+             OR (l.active_connection_id IS NULL AND l.run_expires_at > statement_timestamp())
+           )
        ) END AS live_run,
        p.network_policy, p.registry_allowlist, p.worker_count,
        p.capability_report, p.degraded_reason, p.durable_tasks_enabled,

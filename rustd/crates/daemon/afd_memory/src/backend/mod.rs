@@ -125,14 +125,11 @@ impl ScrubbedTurn {
     }
 
     pub(crate) fn from_persisted_json(raw: &str) -> Result<Self, BackendError> {
-        let parsed: PersistedTurn = serde_json::from_str(raw)
-            .map_err(|err| BackendError::BadResponse(format!("corrupt ingest payload: {err}")))?;
+        let parsed: PersistedTurn =
+            serde_json::from_str(raw).map_err(|err| BackendError::Decode(Arc::new(err)))?;
         let turn_id = Uuid7::parse(&parsed.turn_id)
             .map_err(|err| BackendError::BadResponse(format!("corrupt ingest turn_id: {err}")))?;
-        // Pass through an empty scrub so NUL bytes are still guaranteed absent
-        // and the `Clean<String>` invariant stays sealed inside `af_secrets`.
-        let empty = Scrub::of(std::iter::empty::<(String, &str)>())
-            .map_err(|err| BackendError::BadResponse(format!("scrub init failed: {err}")))?;
+        let empty = empty_scrub()?;
         Ok(Self {
             turn_id,
             user_message: empty.clean(parsed.user_message),
@@ -140,6 +137,16 @@ impl ScrubbedTurn {
             shared: parsed.shared,
         })
     }
+}
+
+fn empty_scrub() -> Result<&'static Scrub, BackendError> {
+    static EMPTY: std::sync::OnceLock<Scrub> = std::sync::OnceLock::new();
+    if let Some(scrub) = EMPTY.get() {
+        return Ok(scrub);
+    }
+    let built = Scrub::of(std::iter::empty::<(String, &str)>())
+        .map_err(|err| BackendError::BadResponse(format!("scrub init failed: {err}")))?;
+    Ok(EMPTY.get_or_init(|| built))
 }
 
 /// Failure modes returned by a [`MemoryBackend`].
@@ -326,13 +333,21 @@ pub trait MemoryBackend: Send + Sync + fmt::Debug {
 
 /// Logs degraded external backend operations without ever emitting credentials or payloads.
 pub fn log_degraded(operation: &'static str, error: &BackendError) {
-    let (error_code, http_status, provider_code, event) = (
+    let (error_code, backend_error, http_status, provider_code, event) = (
+        af_core::error_code::MEM_UNAVAILABLE.as_str(),
         error.code(),
         error.http_status(),
         error.provider_code(),
         EVENT_BACKEND_DEGRADED,
     );
-    tracing::warn!(operation, error_code, http_status, provider_code, event);
+    tracing::warn!(
+        operation,
+        error_code,
+        backend_error,
+        http_status,
+        provider_code,
+        event
+    );
 }
 
 #[cfg(test)]

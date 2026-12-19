@@ -50,6 +50,7 @@ WITH instant AS MATERIALIZED (
   WHERE l.ready_at IS NOT NULL
     AND l.active_run_id IS NULL
     AND l.active_connection_id IS NULL
+    AND l.status <> $25
     AND l.run_expires_at < i.checked_at
     AND f.status = $2
     AND (h.platform_owned OR h.tenant_id = f.tenant_id)
@@ -83,7 +84,7 @@ WITH instant AS MATERIALIZED (
          WHERE ch.head_checkpoint_id IS NOT NULL))
   ORDER BY (l.thread_type <> $22) ASC,
            (l.thread_type = $22 AND l.id = ANY($20)) DESC,
-           (l.id = $21) DESC NULLS LAST,
+           (l.id = $21 OR l.fleet_id = $21) DESC NULLS LAST,
            (l.last_runner_id = $1) DESC NULLS LAST,
            l.ready_at ASC,
            l.id ASC

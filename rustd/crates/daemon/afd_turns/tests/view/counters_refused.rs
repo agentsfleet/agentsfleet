@@ -82,7 +82,7 @@ async fn an_unread_counter_reason_carries_no_code_prefix() {
     assert_eq!(counters, None);
     let logged = capture.only("fleet_counters_unread");
     assert!(logged.field("error_code").is_some(), "{logged:?}");
-    assert_eq!(logged.field("fleet_id"), Some(FLEET_ID));
+    assert_eq!(logged.field("fleet_id"), None, "{logged:?}");
     logged.assert_uncoded_reason();
 }
 

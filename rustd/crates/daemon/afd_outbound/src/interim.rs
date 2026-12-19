@@ -131,12 +131,11 @@ impl Interjector {
             deliver_with_retry(&posters, &job, &CancellationToken::new(), Attempt::Repeat).await;
         let delivered = verdict == Verdict::Delivered;
         // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-        let fleet_id = job.fleet_id.as_str();
         let agentsfleet_turn_id = job.turn_id.as_str();
         let bytes = job.answer.len();
         {
             let event = &EVENT_POSTED;
-            tracing::info!(fleet_id, agentsfleet_turn_id, part, delivered, bytes, event);
+            tracing::info!(agentsfleet_turn_id, part, delivered, bytes, event);
         };
         delivered
     }

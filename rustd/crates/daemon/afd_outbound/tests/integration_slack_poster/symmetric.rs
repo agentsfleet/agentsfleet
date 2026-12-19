@@ -333,7 +333,7 @@ async fn integration_symmetric_connectors_receive_events_and_reply_in_origin_thr
     assert_eq!(delivered_logs.len(), 3);
     for event in &delivered_logs {
         assert!(event.field("provider").is_some());
-        assert!(event.field("workspace_id").is_some());
+        assert!(event.field("workspace_id").is_none());
         assert!(event.field("attempt").is_some());
         assert!(event.field("duration_ms").is_some());
         assert!(event.field("answer").is_none(), "never log message body");

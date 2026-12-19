@@ -80,7 +80,9 @@ impl PriceBooks {
             .await
         {
             Ok(pricing) => pricing,
-            Err(_fault) => Arc::new(Pricing::load(database, posture, provider, model, label).await),
+            Err(fault) => Arc::new(Pricing::unpriced_after_fault(
+                posture, provider, model, label, &fault,
+            )),
         }
     }
 

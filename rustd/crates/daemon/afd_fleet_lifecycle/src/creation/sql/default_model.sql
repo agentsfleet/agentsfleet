@@ -1,5 +1,5 @@
 -- The workspace owner's runtime default: its selected tenant model, or no row for the
--- platform default when it selected none (`M265_002` F11).
+-- platform default when it selected none.
 --
 -- $1 tenant
 SELECT m.id

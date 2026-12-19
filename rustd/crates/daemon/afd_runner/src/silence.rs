@@ -24,7 +24,7 @@ use crate::{sql, store::Runners};
 const CONTEXT_LAST_SEEN: &str = "runner last beat read";
 const CONTEXT_OFFLINE: &str = "liveness offline visit";
 
-/// Structured outcome of a runner silence visit (`M266_001` §4).
+/// Structured outcome of a runner silence visit.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SilenceOutcome {
     /// Whether this visit found the runner still silent at `observed` and recorded it offline.
@@ -103,37 +103,11 @@ impl Runners {
             .map_err(query(CONTEXT_OFFLINE))?;
         if cordoned {
             let metadata = json!({ sql::meta::REASON: crate::cordon::REASON });
-            self.history(
-                &mut transaction,
-                runner,
-                crate::cordon::CORDONED,
-                metadata,
-                now,
-            )
-            .await?;
+            self.history(&mut transaction, runner, crate::cordon::CORDONED, metadata, now)
+                .await?;
         }
-        let drained: Option<Uuid7> = sqlx::query_scalar(sql::runner::FINISH_DRAIN)
-            .bind(runner)
-            .bind(RUNNER_STATUS_DRAINING)
-            .bind(RUNNER_STATUS_DRAINED)
-            .bind(sql::RUN_STATUS_ACTIVE)
-            .fetch_optional(&mut *transaction)
-            .await
-            .map_err(query(CONTEXT_OFFLINE))?;
-        if drained.is_some() {
-            let metadata = json!({
-                sql::meta::FROM_STATUS: RUNNER_STATUS_DRAINING,
-                sql::meta::TO_STATUS: RUNNER_STATUS_DRAINED,
-            });
-            self.history(
-                &mut transaction,
-                runner,
-                sql::event_type::RUNNER_DRAINED,
-                metadata,
-                now,
-            )
+        self.finish_drain_if_idle(&mut transaction, runner, now)
             .await?;
-        }
         let parked_fleets: Vec<Uuid7> =
             sqlx::query_scalar(sql::runner::SELECT_PARKED_FLEETS_FOR_RUNNER)
                 .bind(runner)
@@ -142,23 +116,44 @@ impl Runners {
                 .map_err(query(CONTEXT_OFFLINE))?;
         transaction.commit().await.map_err(query(CONTEXT_OFFLINE))?;
         if cordoned {
-            af_observability::producers::fleet::runner::cordon_changed(
-                af_observability::metrics::label::fleet::CordonChange::Cordoned,
-            );
-            // Hoisted out of the macro: `tracing`'s `log` feature compiles an
-            // event's fields twice.
-            let (event, runner_id, reason) = (
-                crate::cordon::CORDONED,
-                runner.as_str(),
-                crate::cordon::REASON,
-            );
-            tracing::info!(event, runner_id, reason);
+            announce_cordon(runner);
         }
         Ok(SilenceOutcome {
             recorded_offline: true,
             cordoned,
             parked_fleets,
         })
+    }
+
+    async fn finish_drain_if_idle(
+        &self,
+        connection: &mut PgConnection,
+        runner: &Uuid7,
+        now: Timestamp,
+    ) -> Result<()> {
+        let drained: Option<Uuid7> = sqlx::query_scalar(sql::runner::FINISH_DRAIN)
+            .bind(runner)
+            .bind(RUNNER_STATUS_DRAINING)
+            .bind(RUNNER_STATUS_DRAINED)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_OFFLINE))?;
+        if drained.is_some() {
+            let metadata = json!({
+                sql::meta::FROM_STATUS: RUNNER_STATUS_DRAINING,
+                sql::meta::TO_STATUS: RUNNER_STATUS_DRAINED,
+            });
+            self.history(
+                connection,
+                runner,
+                sql::event_type::RUNNER_DRAINED,
+                metadata,
+                now,
+            )
+            .await?;
+        }
+        Ok(())
     }
 
     async fn history(
@@ -179,4 +174,18 @@ impl Runners {
             .map_err(query(CONTEXT_OFFLINE))?;
         Ok(())
     }
+}
+
+fn announce_cordon(runner: &Uuid7) {
+    af_observability::producers::fleet::runner::cordon_changed(
+        af_observability::metrics::label::fleet::CordonChange::Cordoned,
+    );
+    // Hoisted out of the macro: `tracing`'s `log` feature compiles an
+    // event's fields twice.
+    let (event, runner_id, reason) = (
+        crate::cordon::CORDONED,
+        runner.as_str(),
+        crate::cordon::REASON,
+    );
+    tracing::info!(event, runner_id, reason);
 }

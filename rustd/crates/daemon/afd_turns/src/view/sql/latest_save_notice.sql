@@ -5,6 +5,7 @@
 SELECT request_json ->> 'kind' = $3 AS refused
   FROM loops.done_turns
  WHERE fleet_id = $1
+   AND opened_at IS NOT NULL
    AND kind = $2
    AND request_json ->> 'kind' IN ($3, $4)
    AND request_json ->> 'scope' = $5

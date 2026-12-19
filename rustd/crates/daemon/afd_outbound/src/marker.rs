@@ -1,5 +1,5 @@
-//! Shared turn-marker formatting, HTTP status classification, and structured
-//! delivery logging across all five outbound posters (`M269_002` §2).
+//! Shared turn-marker formatting, HTTP status classification, bounded body
+//! reads, and structured delivery logging across all five outbound posters.
 
 use std::time::Duration;
 
@@ -13,6 +13,12 @@ pub const DEFAULT_POST_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Default per-call deadline for `redeliver()` duplicate checks.
 pub const DEFAULT_CHECK_DEADLINE: Duration = Duration::from_secs(3);
+
+/// Maximum response body size buffered for a comment post reply (1 MiB).
+pub(crate) const MAX_POST_BODY_BYTES: usize = 1024 * 1024;
+
+/// Maximum response body size buffered for a comment-list check page (4 MiB).
+pub(crate) const MAX_CHECK_PAGE_BYTES: usize = 4 * 1024 * 1024;
 
 /// Shared structured log event emitted when any of the 5 posters delivers an answer.
 pub const EVENT_OUTBOUND_DELIVERED: &str = "connector_outbound_delivered";
@@ -49,6 +55,34 @@ pub const fn classify_http_status(status: u16) -> Verdict {
     }
 }
 
+/// Streams a response body up to `max_bytes`, failing retryably on transport errors or oversize bodies.
+pub(crate) async fn read_bounded_bytes(
+    mut response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<Vec<u8>, Verdict> {
+    let mut out = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_body| Verdict::Retryable)?
+    {
+        if out.len().saturating_add(chunk.len()) > max_bytes {
+            return Err(Verdict::Retryable);
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+/// Streams a UTF-8 response body up to `max_bytes`.
+pub(crate) async fn read_bounded_text(
+    response: reqwest::Response,
+    max_bytes: usize,
+) -> Result<String, Verdict> {
+    let bytes = read_bounded_bytes(response, max_bytes).await?;
+    String::from_utf8(bytes).map_err(|_utf8| Verdict::Retryable)
+}
+
 /// Some list endpoints acknowledge an empty collection with HTTP 204.
 pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,
@@ -69,36 +103,34 @@ pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
     if response.status() == http::StatusCode::NO_CONTENT {
         return Ok(None);
     }
-    let body = response.bytes().await.map_err(|_body| Verdict::Retryable)?;
+    let body = read_bounded_bytes(response, MAX_CHECK_PAGE_BYTES).await?;
     serde_json::from_slice(&body)
         .map(Some)
         .map_err(|_shape| Verdict::Retryable)
 }
 
-/// Emits the shared `connector_outbound_delivered` log line with zero body or
-/// token bytes.
+/// Emits the shared `connector_outbound_delivered` log line with zero body,
+/// token, or raw tenant identifier bytes.
 pub fn log_delivered(
     provider: &str,
-    workspace_id: &Uuid7,
+    _workspace_id: &Uuid7,
     attempt: &'static str,
     duration_ms: u64,
 ) {
-    let workspace_id = workspace_id.as_str();
     let event = EVENT_OUTBOUND_DELIVERED;
-    tracing::info!(provider, workspace_id, attempt, duration_ms, event);
+    tracing::info!(provider, attempt, duration_ms, event);
 }
 
-/// Emits a structured failure log without leaking message text or tokens.
+/// Emits a structured failure log without leaking message text, tokens, or raw tenant IDs.
 pub fn log_failed(
     provider: &str,
-    job: &Outgoing,
+    _job: &Outgoing,
     reason: &'static str,
     verdict: Verdict,
 ) -> Verdict {
-    let workspace_id = job.workspace_id.as_str();
-    let fleet_id = job.fleet_id.as_str();
+    let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
     let event = "connector_outbound_failed";
-    tracing::warn!(provider, workspace_id, fleet_id, reason, ?verdict, event);
+    tracing::warn!(error_code, provider, reason, ?verdict, event);
     verdict
 }
 

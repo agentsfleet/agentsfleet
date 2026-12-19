@@ -55,49 +55,68 @@ impl ConnectionServices {
             .await;
         match result {
             Ok(beat) => {
-                self.handle.snapshot.lock().parked = listed;
-                let heartbeat_expires_at = beat.heartbeat_expires_at.unwrap_or_else(|| {
-                    af_core::clock::after(
-                        self.gateway.inner.dependencies.wall_clock.now(),
-                        af_core::timing::HOST_HEARTBEAT_TTL,
-                    )
-                });
-                *self.handle.heartbeat_expires_at.lock() = Some(heartbeat_expires_at);
-                self.cache.extend_all(heartbeat_expires_at);
-                self.apply_policy(&beat);
-                let cancel_attempts = beat
-                    .cancel_attempts
-                    .iter()
-                    .map(|id| Cow::Borrowed(id.as_str()))
-                    .collect();
-                self.send(&Message::HeartbeatAck {
-                    request_id,
-                    answer: Answer::Ok {
-                        response: HeartbeatAckResponse {
-                            heartbeat_expires_at,
-                            cancel_attempts,
-                            policy: Self::policy(&beat)?,
-                        },
-                    },
-                })
-                .await?;
+                self.finish_heartbeat(request_id, listed, &beat).await?;
             }
             Err(error) => {
-                let terminal = !error.retryable();
-                let code = error.code().as_str();
-                self.send(&Message::HeartbeatAck {
-                    request_id,
-                    answer: answer(Err(error)),
-                })
-                .await?;
-                if terminal {
-                    self.send(&Message::GoAway {
-                        error_code: Some(code.into()),
-                    })
-                    .await?;
-                    self.handle.stop.cancel();
-                }
+                self.refuse_heartbeat(request_id, error).await?;
             }
+        }
+        Ok(())
+    }
+
+    async fn finish_heartbeat(
+        &self,
+        request_id: NonZeroU64,
+        listed: Vec<Uuid7>,
+        beat: &afd_runner::heartbeat::Beat,
+    ) -> Result<()> {
+        self.handle.snapshot.lock().parked = listed;
+        let heartbeat_expires_at = beat.heartbeat_expires_at.unwrap_or_else(|| {
+            af_core::clock::after(
+                self.gateway.inner.dependencies.wall_clock.now(),
+                af_core::timing::HOST_HEARTBEAT_TTL,
+            )
+        });
+        *self.handle.heartbeat_expires_at.lock() = Some(heartbeat_expires_at);
+        // Mark cancelled attempts BEFORE extending remaining cached expiries so
+        // missed NATS cancels never keep cancelled runs live in `RunCache`.
+        for id in &beat.cancel_attempts {
+            self.cache.cancel(id);
+        }
+        self.cache.extend_all(heartbeat_expires_at);
+        self.apply_policy(beat);
+        let cancel_attempts = beat
+            .cancel_attempts
+            .iter()
+            .map(|id| Cow::Borrowed(id.as_str()))
+            .collect();
+        self.send(&Message::HeartbeatAck {
+            request_id,
+            answer: Answer::Ok {
+                response: HeartbeatAckResponse {
+                    heartbeat_expires_at,
+                    cancel_attempts,
+                    policy: Self::policy(beat)?,
+                },
+            },
+        })
+        .await
+    }
+
+    async fn refuse_heartbeat(&self, request_id: NonZeroU64, error: crate::Error) -> Result<()> {
+        let terminal = !error.retryable();
+        let code = error.code().as_str();
+        self.send(&Message::HeartbeatAck {
+            request_id,
+            answer: answer(Err(error)),
+        })
+        .await?;
+        if terminal {
+            self.send(&Message::GoAway {
+                error_code: Some(code.into()),
+            })
+            .await?;
+            self.handle.stop.cancel();
         }
         Ok(())
     }

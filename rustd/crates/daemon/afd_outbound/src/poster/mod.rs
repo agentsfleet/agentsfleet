@@ -129,7 +129,7 @@ impl<P: Clone> Posters<P, P, P, P, P> {
 /// Routes one job to the poster for its provider.
 ///
 /// Exhaustive over [`Provider`] so every shipped connector has a typed poster
-/// with zero placeholder arms (`M269_002` §2). Returns [`Verdict::Permanent`]
+/// with zero placeholder arms. Returns [`Verdict::Permanent`]
 /// only when `job.provider` names no shipped connector.
 pub async fn dispatch<S, G, L, J, Z>(
     posters: &Posters<S, G, L, J, Z>,
@@ -268,10 +268,9 @@ fn unroutable(job: &Outgoing, reason: &'static str) -> Verdict {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
     let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
     let provider = job.provider.as_str();
-    let fleet_id = job.fleet_id.as_str();
     {
         let event = &"outbound_unknown_provider";
-        tracing::warn!(error_code, provider, fleet_id, reason, event);
+        tracing::warn!(error_code, provider, reason, event);
     };
     Verdict::Permanent
 }

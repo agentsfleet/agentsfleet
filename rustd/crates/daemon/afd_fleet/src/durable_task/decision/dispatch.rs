@@ -49,6 +49,7 @@ impl Issuance<'_> {
     /// Runs the issue statement until it answers: a lost usage number runs it again,
     /// which ends because each loss means another call of the run committed.
     pub(super) async fn commit(&self) -> Result<ReservedDecision> {
+        const MAX_USAGE_RACE_RETRIES: u32 = 8;
         let mut attempt = 0_u32;
         loop {
             match self.once().await {
@@ -71,6 +72,11 @@ impl Issuance<'_> {
                     let (run_id, event) =
                         (self.run.run_id.as_str(), "dt_decision_sequence_retried");
                     tracing::debug!(event, run_id, attempt);
+                    if attempt >= MAX_USAGE_RACE_RETRIES {
+                        return Err(DurableTaskRefusal::DecisionUnavailable.into());
+                    }
+                    let delay_ms = 10_u64.saturating_mul(1_u64 << attempt.min(4));
+                    tokio::time::sleep(std::time::Duration::from_millis(delay_ms)).await;
                 }
                 Err(Raced::Assessment) => {
                     let ready = self.ready;

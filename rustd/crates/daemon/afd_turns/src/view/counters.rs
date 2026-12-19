@@ -86,7 +86,7 @@ pub async fn fleet_counters_on(
 /// The fleet's counters for a frame about to be published, or `None` with the
 /// failure logged — never zeros.
 pub async fn fleet_counters_best_effort(database: &Db, fleet_id: &Uuid7) -> Option<FleetCounters> {
-    unread_logged(fleet_counters(database, fleet_id).await, fleet_id)
+    unread_logged(fleet_counters(database, fleet_id).await)
 }
 
 /// [`fleet_counters_best_effort`] on the connection a publisher's own write
@@ -95,17 +95,17 @@ pub async fn fleet_counters_best_effort_on(
     connection: &mut PgConnection,
     fleet_id: &Uuid7,
 ) -> Option<FleetCounters> {
-    unread_logged(fleet_counters_on(connection, fleet_id).await, fleet_id)
+    unread_logged(fleet_counters_on(connection, fleet_id).await)
 }
 
 /// The figures, or `None` with the refusal logged under its registry code.
-fn unread_logged(read: Result<FleetCounters>, fleet_id: &Uuid7) -> Option<FleetCounters> {
+fn unread_logged(read: Result<FleetCounters>) -> Option<FleetCounters> {
     match read {
         Ok(counters) => Some(counters),
         Err(error) => {
             let Logged { error_code, reason } = error.logged();
             let event = EVENT_COUNTERS_UNREAD;
-            tracing::warn!(error_code, fleet_id = %fleet_id, reason, event);
+            tracing::warn!(error_code, reason, event);
             None
         }
     }

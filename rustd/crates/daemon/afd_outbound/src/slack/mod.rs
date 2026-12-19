@@ -59,7 +59,7 @@ use crate::poster::{Deliver, Verdict};
 mod escape;
 mod verdict;
 
-use self::verdict::{classify, destination, failed, verdict_of};
+use self::verdict::{classify, destination, failed};
 
 /// The method one answer is posted through.
 const METHOD_POST_MESSAGE: &str = "/chat.postMessage";
@@ -118,6 +118,8 @@ const REASON_BOT_USER_UNRECORDED: &str = "bot_user_unrecorded";
 struct Accepted {
     #[serde(default)]
     ok: bool,
+    #[serde(default)]
+    error: Option<String>,
 }
 
 /// The body one answer is posted as.
@@ -220,15 +222,14 @@ impl SlackPoster {
     /// The POST itself, with no pool connection held — see the module note.
     async fn post(&self, job: &Outgoing, inputs: &Inputs) -> Verdict {
         let text = escape::literal(&job.answer);
-        // Strings and the marker's strings cannot fail to serialize; an empty
-        // body on that unreachable arm is refused by Slack, never a delivery.
-        let body = serde_json::to_vec(&Message {
+        let Ok(body) = serde_json::to_vec(&Message {
             channel: &inputs.destination.channel_id,
             thread_ts: inputs.destination.thread_ts.as_deref(),
             text: &text,
             metadata: inputs.marker.metadata(),
-        })
-        .unwrap_or_default();
+        }) else {
+            return failed(job, "slack_post_encode_failed", Verdict::Permanent);
+        };
 
         let started = std::time::Instant::now();
         let response = self
@@ -247,9 +248,13 @@ impl SlackPoster {
             return failed(job, "slack_post_transport_failed", Verdict::Retryable);
         };
         let status = response.status().as_u16();
-        let payload = response.text().await.unwrap_or_default();
+        let Ok(payload) =
+            crate::marker::read_bounded_text(response, crate::marker::MAX_POST_BODY_BYTES).await
+        else {
+            return failed(job, "slack_post_body_unreadable", Verdict::Retryable);
+        };
         let verdict = classify(status, &payload)
-            .unwrap_or_else(|reason| failed(job, reason, verdict_of(status)));
+            .unwrap_or_else(|(reason, verdict)| failed(job, reason, verdict));
         if verdict == Verdict::Delivered {
             crate::marker::log_delivered(
                 "slack",
@@ -294,12 +299,9 @@ impl SlackPoster {
             .map_err(afd_connector::slack::Unavailable::as_str),
             None => Err(REASON_BOT_USER_UNRECORDED),
         };
-        // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-        let workspace_id = job.workspace_id.as_str();
-        let fleet_id = job.fleet_id.as_str();
         match held {
             Ok(true) => {
-                tracing::info!(workspace_id, fleet_id, event = EVENT_ALREADY_IN_THREAD);
+                tracing::info!(event = EVENT_ALREADY_IN_THREAD);
                 Verdict::Delivered
             }
             Ok(false) => self.post(job, &inputs).await,
@@ -309,7 +311,7 @@ impl SlackPoster {
                 let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
                 {
                     let event = &EVENT_THREAD_CHECK_FAILED;
-                    tracing::warn!(error_code, workspace_id, fleet_id, reason, event);
+                    tracing::warn!(error_code, reason, event);
                 };
                 self.post(job, &inputs).await
             }

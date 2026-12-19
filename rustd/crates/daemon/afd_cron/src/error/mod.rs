@@ -70,13 +70,25 @@ impl Error {
     /// Whether retrying the operation could succeed.
     #[must_use]
     pub const fn is_retryable(&self) -> bool {
-        matches!(self.kind(), ErrorKind::Datastore { .. })
+        self.is_datastore_unavailable()
     }
 
     /// Whether the datastore could not be reached.
     #[must_use]
     pub const fn is_datastore_unavailable(&self) -> bool {
-        matches!(self.kind(), ErrorKind::Datastore { .. })
+        match self.kind() {
+            ErrorKind::Datastore { .. } => true,
+            ErrorKind::TurnWrite { source } => source.is_datastore_unavailable(),
+            ErrorKind::Patch
+            | ErrorKind::Precondition
+            | ErrorKind::Stale { .. }
+            | ErrorKind::Json { .. }
+            | ErrorKind::Invalid { .. }
+            | ErrorKind::Refused { .. }
+            | ErrorKind::Query { .. }
+            | ErrorKind::Identifier { .. }
+            | ErrorKind::RowUnreadable { .. } => false,
+        }
     }
 
     /// The registry code this failure answers with.

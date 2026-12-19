@@ -5,6 +5,7 @@ use afd_connector::{Grants, Provider, webhook_reg};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::is_safe_segment;
 use crate::comment::{CommentPoster, CommentProtocol, PageScan};
 use crate::marker::contains_turn_marker;
 use crate::poster::Verdict;
@@ -42,11 +43,15 @@ impl JiraProtocol {
         dest: &JiraDestination,
         auth: &OutboundAuth,
     ) -> Result<String, &'static str> {
-        let cloud_id = dest
-            .cloud_id
-            .as_deref()
-            .or(auth.cloud_id.as_deref())
-            .ok_or("jira_cloud_id_missing")?;
+        let cloud_id = match (auth.cloud_id.as_deref(), dest.cloud_id.as_deref()) {
+            (Some(bound), Some(given)) if bound != given => return Err("jira_cloud_id_mismatch"),
+            (Some(bound), _) => bound,
+            (None, Some(given)) => given,
+            (None, None) => return Err("jira_cloud_id_missing"),
+        };
+        if !is_safe_cloud_id(cloud_id) {
+            return Err("jira_cloud_id_invalid");
+        }
         Ok(format!(
             "{}/ex/jira/{cloud_id}/rest/api/3/issue/{}/comment",
             self.api_base, dest.issue_key
@@ -59,7 +64,8 @@ impl CommentProtocol for JiraProtocol {
     type Destination = JiraDestination;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
-        !dest.issue_key.trim().is_empty()
+        is_valid_jira_issue_key(&dest.issue_key)
+            && dest.cloud_id.as_deref().is_none_or(is_safe_cloud_id)
     }
 
     fn build_check_page(
@@ -70,7 +76,7 @@ impl CommentProtocol for JiraProtocol {
         offset: usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
         let url = format!(
-            "{}?maxResults={JIRA_PAGE_SIZE}&startAt={offset}",
+            "{}?orderBy=-created&maxResults={JIRA_PAGE_SIZE}&startAt={offset}",
             self.comment_url(dest, auth)?
         );
         Ok(http
@@ -92,11 +98,13 @@ impl CommentProtocol for JiraProtocol {
         {
             return PageScan::Found;
         }
-        let total = root
+        let Some(total) = root
             .get("total")
             .and_then(Value::as_u64)
             .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0);
+        else {
+            return PageScan::Failed("jira_check_unreadable", Verdict::Retryable);
+        };
         let next = offset.saturating_add(comments.len());
         if comments.is_empty() || next >= total {
             PageScan::Absent
@@ -122,7 +130,7 @@ impl CommentProtocol for JiraProtocol {
                 }]
             }
         }))
-        .unwrap_or_default();
+        .map_err(|_err| "payload_encode_failed")?;
         Ok(http
             .post(self.comment_url(dest, auth)?)
             .bearer_auth(auth.token.expose())
@@ -179,28 +187,35 @@ pub struct ZohoDestination {
 }
 
 impl ZohoProtocol {
-    fn comments_url(&self, auth: &OutboundAuth, ticket_id: &str) -> String {
-        let base = self
-            .api_base_override
-            .as_deref()
-            .or(auth.api_base.as_deref())
-            .unwrap_or(ZOHO_API_BASE)
-            .trim_end_matches('/');
-        format!("{base}/api/v1/tickets/{ticket_id}/comments")
+    fn comments_url(&self, auth: &OutboundAuth, ticket_id: &str) -> Result<String, &'static str> {
+        let base = if let Some(override_base) = self.api_base_override.as_deref() {
+            override_base.trim_end_matches('/')
+        } else if let Some(raw) = auth.api_base.as_deref() {
+            let trimmed = raw.trim().trim_end_matches('/');
+            let canonical = afd_connector::zoho::resolve_desk_base(Some(trimmed), None);
+            if !canonical.eq_ignore_ascii_case(trimmed) {
+                return Err("zoho_api_base_untrusted");
+            }
+            canonical
+        } else {
+            ZOHO_API_BASE.trim_end_matches('/')
+        };
+        Ok(format!("{base}/api/v1/tickets/{ticket_id}/comments"))
     }
 
     fn with_headers(
         req: reqwest::RequestBuilder,
         dest: &ZohoDestination,
         auth: &OutboundAuth,
-    ) -> reqwest::RequestBuilder {
+    ) -> Result<reqwest::RequestBuilder, &'static str> {
         let req = req.header(
             http::header::AUTHORIZATION,
             format!("Zoho-oauthtoken {}", auth.token.expose()),
         );
         match dest.org_id.as_deref().or(auth.org_id.as_deref()) {
-            Some(org) => req.header("orgId", org),
-            None => req,
+            Some(org) if is_safe_org_id(org) => Ok(req.header("orgId", org)),
+            Some(_) => Err("zoho_org_id_invalid"),
+            None => Ok(req),
         }
     }
 }
@@ -210,7 +225,7 @@ impl CommentProtocol for ZohoProtocol {
     type Destination = ZohoDestination;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
-        !dest.ticket_id.trim().is_empty()
+        is_safe_segment(&dest.ticket_id) && dest.org_id.as_deref().is_none_or(is_safe_org_id)
     }
 
     fn build_check_page(
@@ -220,13 +235,16 @@ impl CommentProtocol for ZohoProtocol {
         auth: &OutboundAuth,
         _offset: usize,
     ) -> Result<reqwest::RequestBuilder, &'static str> {
-        let url = format!("{}?limit=25", self.comments_url(auth, &dest.ticket_id));
-        Ok(Self::with_headers(
+        let url = format!(
+            "{}?sortBy=-commentedTime&limit=25",
+            self.comments_url(auth, &dest.ticket_id)?
+        );
+        Self::with_headers(
             http.get(url)
                 .header(http::header::ACCEPT, "application/json"),
             dest,
             auth,
-        ))
+        )
     }
 
     fn scan_check_page(&self, body: Option<&Value>, turn_id: &Uuid7, _offset: usize) -> PageScan {
@@ -259,15 +277,40 @@ impl CommentProtocol for ZohoProtocol {
             "content": marked_body,
             "isPublic": false,
         }))
-        .unwrap_or_default();
-        Ok(Self::with_headers(
-            http.post(self.comments_url(auth, &dest.ticket_id))
+        .map_err(|_err| "payload_encode_failed")?;
+        Self::with_headers(
+            http.post(self.comments_url(auth, &dest.ticket_id)?)
                 .header(http::header::CONTENT_TYPE, "application/json")
                 .body(payload),
             dest,
             auth,
-        ))
+        )
     }
+}
+
+fn is_valid_jira_issue_key(key: &str) -> bool {
+    let Some((project, number)) = key.split_once('-') else {
+        return false;
+    };
+    let mut project_bytes = project.bytes();
+    project_bytes.next().is_some_and(|first| first.is_ascii_alphabetic())
+        && project_bytes.all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !number.is_empty()
+        && number.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn is_safe_cloud_id(cloud_id: &str) -> bool {
+    !cloud_id.is_empty()
+        && cloud_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn is_safe_org_id(org_id: &str) -> bool {
+    !org_id.is_empty()
+        && org_id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
 }
 
 impl<T: TokenSource> ZohoPoster<T> {

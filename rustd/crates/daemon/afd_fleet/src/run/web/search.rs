@@ -48,15 +48,20 @@ impl RunService {
             return Ok(answer);
         }
         let (candidates, mut wait) = self.web_candidates().await?;
+        let candidate_count = candidates.len();
         let mut attempts = Vec::new();
-        for (index, &name) in candidates.iter().enumerate() {
+        for (index, (name, initial_key)) in candidates.into_iter().enumerate() {
             if let Some(delay) = self.runs.web.wait(name).await {
                 wait = Some(wait.map_or(delay, |previous| previous.min(delay)));
                 continue;
             }
-            // Resolve at dispatch: neither an in-flight first vendor nor a stale
-            // eligibility read may let a removed platform key order another call.
-            let Some(key) = self.web_key(name).await? else {
+            // Use the freshly loaded key for the first vendor; re-verify before fallback
+            // so a removed platform key cannot order a second call after a slow first call.
+            let key = if index == 0 {
+                initial_key
+            } else if let Some(refreshed) = self.web_key(name).await? {
+                refreshed
+            } else {
                 continue;
             };
             let clients = self.runs.web.clients().await?;
@@ -64,7 +69,7 @@ impl RunService {
                 .authorize(&self.runs, Some((name, SEARCH)), deadline)
                 .await?
                 .fleet_id;
-            let vendors_left = u32::try_from(candidates.len() - index).unwrap_or(1);
+            let vendors_left = u32::try_from(candidate_count - index).unwrap_or(1);
             let budget = remaining(deadline)? / vendors_left;
             let start = Instant::now();
             let result =
@@ -96,17 +101,22 @@ impl RunService {
 
     /// The remaining eligible vendor count determines how much of the shared
     /// deadline the first physical call may spend.
-    async fn web_candidates(&self) -> Result<(Vec<VendorName>, Option<Duration>)> {
+    async fn web_candidates(
+        &self,
+    ) -> Result<(
+        Vec<(VendorName, af_crypto::secret::SecretString)>,
+        Option<Duration>,
+    )> {
         let mut eligible = Vec::new();
         let mut wait = None;
         for name in [VendorName::Parallel, VendorName::Exa] {
-            if self.web_key(name).await?.is_none() {
+            let Some(key) = self.web_key(name).await? else {
                 continue;
-            }
+            };
             if let Some(delay) = self.runs.web.wait(name).await {
                 wait = Some(wait.map_or(delay, |previous: Duration| previous.min(delay)));
             } else {
-                eligible.push(name);
+                eligible.push((name, key));
             }
         }
         Ok((eligible, wait))

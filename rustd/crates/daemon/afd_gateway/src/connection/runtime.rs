@@ -24,7 +24,7 @@ impl ConnectionOpening {
 
 impl ConfirmedConnection {
     /// Registration and the admission permit live until every supervised task has joined.
-    async fn run(mut self) -> Result<()> {
+    async fn run(self) -> Result<()> {
         let (commands_tx, commands_rx) = mpsc::channel(PENDING_MAX);
         let (passes_tx, passes_rx) = mpsc::channel(1);
         let handle = Arc::new(self.handle(commands_tx, passes_tx));
@@ -38,6 +38,22 @@ impl ConfirmedConnection {
                 &self.gateway.inner.dependencies.database,
             )
             .await?;
+        let gateway = self.gateway.clone();
+        let cache = Arc::clone(&self.cache);
+        let result = self
+            .run_registered(&handle, commands_rx, passes_rx)
+            .await;
+        handle.stop.cancel();
+        super::departure::depart(&gateway, &handle, &cache);
+        result
+    }
+
+    async fn run_registered(
+        mut self,
+        handle: &Arc<ConnectionHandle>,
+        commands_rx: mpsc::Receiver<afd_bus::Command>,
+        passes_rx: mpsc::Receiver<super::PassRequest>,
+    ) -> Result<()> {
         if let Err(error) = commands::announce(&self.gateway, &handle.runner).await {
             // Ownership already committed; heartbeat and grant checks still fence the previous process.
             crate::Gateway::observe(&error, crate::Operation::Recheck);
@@ -51,7 +67,7 @@ impl ConfirmedConnection {
         let mut streams = ConnectionStreams::attach(self.io, self.attachments, setup).await?;
         let services = Arc::new(ConnectionServices::connected(
             self.gateway.clone(),
-            Arc::clone(&handle),
+            Arc::clone(handle),
             self.authority,
             self.cache,
             streams.writers,
@@ -72,7 +88,6 @@ impl ConfirmedConnection {
         handle.stop.cancel();
         supervisor.jobs.shutdown().await;
         streams.workers.shutdown().await;
-        super::departure::depart(&self.gateway, &handle, &supervisor.services.cache);
         drop(self.permit);
         result
     }

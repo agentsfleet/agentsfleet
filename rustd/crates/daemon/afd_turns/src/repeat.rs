@@ -45,10 +45,51 @@ impl Turns {
     /// would not run.
     pub async fn find_repeated(&self, producer: Producer, key: &str) -> Result<Option<Repeated>> {
         let mut connection = self.database.acquire().await?;
+        self.find_repeated_on(&mut connection, None, producer, key)
+            .await
+    }
+
+    /// The turn `producer` recorded under `key` inside `workspace`, or `None`
+    /// when no matching row exists in that workspace.
+    ///
+    /// # Errors
+    /// Reports a pool that would not give a connection, or a statement that
+    /// would not run.
+    pub async fn find_repeated_in_workspace(
+        &self,
+        workspace: &Uuid7,
+        producer: Producer,
+        key: &str,
+    ) -> Result<Option<Repeated>> {
+        let mut connection = self.database.acquire().await?;
+        self.find_repeated_on(&mut connection, Some(workspace), producer, key)
+            .await
+    }
+
+    pub(crate) async fn find_repeated_in_workspace_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        workspace: &Uuid7,
+        producer: Producer,
+        key: &str,
+    ) -> Result<Option<Repeated>> {
+        self.find_repeated_on(connection, Some(workspace), producer, key)
+            .await
+    }
+
+    async fn find_repeated_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        workspace: Option<&Uuid7>,
+        producer: Producer,
+        key: &str,
+    ) -> Result<Option<Repeated>> {
+        let _ = self;
         sqlx::query_as::<_, Repeated>(sql::SELECT_REPEATED)
             .bind(producer.as_str())
             .bind(key)
-            .fetch_optional(&mut *connection)
+            .bind(workspace)
+            .fetch_optional(connection)
             .await
             .map_err(query(CONTEXT_FIND_REPEATED))
     }

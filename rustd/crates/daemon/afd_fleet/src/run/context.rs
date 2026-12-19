@@ -53,6 +53,8 @@ struct RunThread {
     status: String,
     /// Whether the run serves a durable task.
     durable_task: bool,
+    /// Whether the fleet is active, the thread fence matches, and the run/connection has not expired.
+    live: bool,
 }
 
 impl RunService {
@@ -75,13 +77,15 @@ impl RunService {
         let held: Option<RunThread> = sqlx::query_as(sql::context::SELECT_RUN_THREAD)
             .bind(run)
             .bind(runner)
+            .bind(sql::FLEET_STATUS_ACTIVE)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read a run's thread"))?;
         let Some(held) = held else {
             return Err(run_not_found());
         };
-        if held.status != sql::RUN_STATUS_ACTIVE
+        if !held.live
+            || held.status != sql::RUN_STATUS_ACTIVE
             || i64::try_from(request.fencing_token).ok() != Some(held.fencing_token)
         {
             return Err(stale_fence());
@@ -119,12 +123,13 @@ impl RunService {
         let held: Option<RunThread> = sqlx::query_as(sql::context::SELECT_RUN_THREAD)
             .bind(&save.run_id)
             .bind(runner)
+            .bind(sql::FLEET_STATUS_ACTIVE)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query("read a run's thread"))?;
-        // A run this runner never held, one its fleet's deletion removed, or a
-        // durable task's run holds no fleet chat context, so its save is refused.
-        let Some(held) = held.filter(|run| !run.durable_task) else {
+        // A run this runner never held, one that is no longer live, one its fleet's
+        // deletion removed, or a durable task's run holds no fleet chat context.
+        let Some(held) = held.filter(|run| run.live && !run.durable_task) else {
             return Err(stale_fence());
         };
         let holder = Holder {

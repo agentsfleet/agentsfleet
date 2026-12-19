@@ -156,13 +156,12 @@ impl Fire {
         let turn_id = admitted.stored.id.as_str();
         let replayed = admitted.replayed;
         let schedule_id = schedule.as_str();
-        let workspace_id = target.workspace.as_str();
         if !replayed {
             afd_turns::view::activity::announce(&self.turns.streams(), fleet).await;
         }
         {
-            let (fleet_id, event) = (&fleet, &"schedule_fire_appended");
-            tracing::info!(%fleet_id, %workspace_id, %schedule_id, %turn_id, replayed, event);
+            let event = &"schedule_fire_appended";
+            tracing::info!(%schedule_id, %turn_id, replayed, event);
         };
 
         Ok(Fired {

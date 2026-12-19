@@ -40,6 +40,8 @@ pub struct Creations {
     pub(crate) tuning: FleetTuning,
     /// The deployment's list page (`[api]`): what a model list serves.
     pub(crate) list_page: af_validate::Ceiling,
+    /// Platform system workspace, fenced against tenant fleet creation (`UZ-AGT-029`).
+    pub(crate) system_workspace: Option<Uuid7>,
 }
 
 impl Creations {
@@ -55,7 +57,22 @@ impl Creations {
             turns,
             tuning: FleetTuning::default(),
             list_page: af_core::paging::CEILING,
+            system_workspace: None,
         }
+    }
+
+    /// Fences the platform system workspace against tenant fleet creation.
+    #[must_use]
+    pub fn with_system_workspace(mut self, workspace: Option<Uuid7>) -> Self {
+        self.system_workspace = workspace;
+        self
+    }
+
+    pub(crate) fn refuse_system_workspace(&self, workspace: &Uuid7) -> Result<()> {
+        if self.system_workspace.as_ref() == Some(workspace) {
+            return Err(ErrorKind::SystemWorkspace.into());
+        }
+        Ok(())
     }
 
     /// Serves model lists under the deployment's list page.
@@ -114,12 +131,21 @@ pub(crate) async fn exists(
 }
 
 /// Marks `fleet`'s live runs cancelled on the caller's transaction, answering
-/// each `(runner, run)` to tell after the commit.
-async fn cancel_runs(connection: &mut PgConnection, fleet: &Uuid7) -> Result<Vec<(Uuid7, Uuid7)>> {
-    sqlx::query_as(sql::CANCEL_RUNS)
+/// each `(runner, run)` whose runner still exists to tell after the commit.
+async fn cancel_runs(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+) -> Result<Vec<(Uuid7, Uuid7)>> {
+    let rows: Vec<(Option<Uuid7>, Uuid7)> = sqlx::query_as(sql::CANCEL_RUNS)
         .bind(fleet)
         .bind(afd_state::sql::RUN_STATUS_ACTIVE)
+        .bind(workspace)
         .fetch_all(connection)
         .await
-        .map_err(query(CONTEXT))
+        .map_err(query(CONTEXT))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(runner, run)| runner.map(|runner| (runner, run)))
+        .collect())
 }

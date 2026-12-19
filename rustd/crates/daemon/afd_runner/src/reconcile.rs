@@ -24,10 +24,14 @@
 //! runner row verbatim, and an operator greps for them. Change their bytes
 //! only on purpose.
 
-use af_wire::runner::CapabilityReport;
+use af_wire::runner::{CapabilityReport, Kvm};
 
 /// The host has never reported what it can enforce.
 pub const REASON_NO_CAPABILITY_REPORT: &str = "no capability report";
+/// The host lacks permission to open `/dev/kvm`.
+pub const REASON_KVM_DENIED: &str = "kvm device permission denied";
+/// The host has no `/dev/kvm` device.
+pub const REASON_KVM_ABSENT: &str = "kvm device absent";
 
 /// Whether a runner may take work, and why not when it may not.
 ///
@@ -76,10 +80,13 @@ impl Verdict {
 /// A host that has never reported has proved nothing, so it is degraded.
 #[must_use]
 pub const fn reconcile(achievable: Option<&CapabilityReport<'_>>) -> Verdict {
-    if achievable.is_some() {
-        Verdict::Healthy
-    } else {
-        Verdict::degraded(REASON_NO_CAPABILITY_REPORT)
+    match achievable {
+        None => Verdict::degraded(REASON_NO_CAPABILITY_REPORT),
+        Some(report) => match report.kvm {
+            Kvm::Usable => Verdict::Healthy,
+            Kvm::Denied => Verdict::degraded(REASON_KVM_DENIED),
+            Kvm::Absent => Verdict::degraded(REASON_KVM_ABSENT),
+        },
     }
 }
 

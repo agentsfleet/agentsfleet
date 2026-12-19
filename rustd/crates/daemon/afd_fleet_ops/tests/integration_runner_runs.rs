@@ -1,5 +1,4 @@
 //! Runner run-history proofs against the migrated Postgres schema.
-#![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
     reason = "integration preconditions should fail the test loudly"
