@@ -38,6 +38,12 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     await plan.locator("summary").click();
     await expect(plan.getByRole("listitem")).toHaveCount(3);
     await expect(plan.getByText("1/3 complete")).toBeVisible();
+    const listInset = await plan.getByRole("listitem").first().evaluate(step => {
+      const panel = step.closest("details");
+      if (!panel) throw new Error("Missing plan disclosure");
+      return step.getBoundingClientRect().left - panel.getBoundingClientRect().left;
+    });
+    expect(listInset).toBeCloseTo(36, 0);
     await captureFleetReceipt(plan, info, `${scenario}-plan`);
     const agents = column.getByRole("region", {name: "Subagents"});
     await agents.getByText("Read hand-back").click();

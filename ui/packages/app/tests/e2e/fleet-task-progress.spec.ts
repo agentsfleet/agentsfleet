@@ -37,7 +37,12 @@ test("task replies keep their labels inline and expose the question card", async
   await page.getByRole("region", {name: "Durable tasks"}).getByRole("button", {name: "lint-fixer In progress"}).click();
   await expect(heading).toBeFocused();
   await expect(heading).toHaveAttribute("aria-expanded", "true");
-  await first.getByText("Goal and checks").click();
+  const goal = first.locator("summary").filter({hasText: "Goal and checks"});
+  await goal.click();
+  const headingBox = await first.getByRole("heading", {name: "Goal", exact: true}).boundingBox();
+  const triggerBox = await goal.boundingBox();
+  if (!headingBox || !triggerBox) throw new Error("Missing goal heading or disclosure");
+  expect(headingBox.x - triggerBox.x).toBeCloseTo(24, 0);
   const edit = first.getByRole("button", {name: /^Edit completion check 1/});
   await edit.click();
   await page.keyboard.press("Escape");

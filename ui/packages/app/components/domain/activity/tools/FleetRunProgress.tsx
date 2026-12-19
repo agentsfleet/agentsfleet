@@ -26,7 +26,7 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
         </span>
         <CaretDownIcon size={16} aria-hidden="true" className="group-open:rotate-180" />
       </summary>
-      <div className="ps-2xl pb-lg [&_ol]:my-0"><PlanChecklist explanation={plan.explanation} steps={plan.steps} running={running} /></div></details>
+      <div className="ps-2xl pb-lg [&_ol]:my-0 [&_ol]:px-lg"><PlanChecklist explanation={plan.explanation} steps={plan.steps} running={running} /></div></details>
     </section> : null}
     {agents.length > 0 && (!indices || indices.includes(progress.agentsIndex)) ? <section aria-label="Subagents" className={AREA}>
       <ul className="divide-y divide-border-subtle">
@@ -40,7 +40,7 @@ export function FleetRunProgress({progress, indices, running, turnId}: {turnId?:
           {assignment ? <SubagentText text={assignment} field="assignment" turnId={turnId} callId={assignmentCallId} /> : null}
           {report ? <details className="group/report">
             <summary className={`${PROGRESS_DISCLOSURE} summary:min-h-8`}><span className="flex-1">{state === "failed" ? "Failure details" : "Read hand-back"}</span><CaretDownIcon size={16} className="group-open/report:rotate-180" aria-hidden="true" /></summary>
-            <div className="border-l border-border pl-md"><SubagentText text={report} field="report" turnId={turnId} callId={reportCallId} /></div>
+            <div className="my-sm border-s border-border ps-md"><SubagentText text={report} field="report" turnId={turnId} callId={reportCallId} /></div>
           </details> : null}
         </li>)}
       </ul>

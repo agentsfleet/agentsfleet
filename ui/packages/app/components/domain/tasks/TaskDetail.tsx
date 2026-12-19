@@ -43,7 +43,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
     {detail ? <>
       <details className="min-w-0">
         <SummaryTrigger icon={CheckCircleIcon} trailing={TRAILING_CARET}>Goal and checks</SummaryTrigger>
-        <div className="space-y-md pt-sm">
+        <div className={inline ? "space-y-lg ps-2xl pt-sm pb-lg text-foreground" : "space-y-md pt-sm"}>
           {detail.context.objective.trim() && detail.context.objective.trim() !== task.title.trim() && <div>
             <h3 className="text-label font-semibold text-text-dim">Goal</h3>
             <p className="whitespace-pre-wrap break-words">{detail.context.objective}</p>

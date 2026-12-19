@@ -1072,7 +1072,7 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .resource-detail:has(details) { gap: var(--s1); }
 .conversation .resource-detail .chat-disclosure { padding: var(--s2); font: 500 13px/20px Manrope, sans-serif; color: var(--secondary); }
 @media (max-width: 639px), (pointer: coarse) { .conversation .resource-detail .chat-disclosure { min-height: 44px; } }
-.resource-detail code { justify-self: start; border-radius: 10px; background: var(--soft-line); padding-inline: var(--s1); font: 400 13px/20px 'Commit Mono', monospace; overflow-wrap: anywhere; }
+.resource-detail code { justify-self: start; border-radius: 10px; background: var(--raised); padding-inline: var(--s1); font: 400 13px/20px 'Commit Mono', monospace; overflow-wrap: anywhere; }
 .resource-detail pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .receipt .receipt-body > .log-meta:first-child { font-variant-numeric: tabular-nums; }
 .tool-example-row[data-state="Failed"] .receipt footer i { color: inherit; }
@@ -1855,9 +1855,12 @@ i svg[fill="none"] { fill: none; }
 #restore-final-plan > summary > span::after { background: var(--aurora); }
 #restore-journey .assistant-turn:has(.helper-row) > .message-meta { display: none; }
 #restore-journey .helper-row { margin: 0; padding: 2px 14px; border-left: 2px solid var(--orchid); }
-#restore-journey .helper-heading > :is(i,strong) { color: var(--orchid); }
+.helper-row .helper-heading > :is(i,strong) { color: var(--orchid); }
 #restore-journey .helper-row p { margin-block: 4px; }
-#restore-journey .helper-row .chat-disclosure { min-height: 32px; color: var(--secondary); font-size: 13px; }
+.conversation .helper-row .chat-disclosure { min-height: 32px; color: var(--secondary); font-size: 13px; }
+@media (max-width: 680px), (pointer: coarse) {
+  .conversation .helper-row .chat-disclosure { min-height: 44px; }
+}
 #restore-journey .journey-question { background: color-mix(in srgb,var(--warning) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--warning) 42%,transparent); padding: 16px; border-radius: 16px; }
 #restore-journey .journey-question p { margin: 4px 0; }
 #restore-journey .journey-question i { color: var(--warning); }
