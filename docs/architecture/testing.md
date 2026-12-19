@@ -131,9 +131,9 @@ Add those tests to the override with `threads-required = "num-test-threads"` in 
 
 Rust coverage combines unit and integration tests across eight shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
 
-If a runner test seems missing from `e2e`, check the three purpose-named KVM jobs (`kvm-runner-stream`, `kvm-runner-workflows`, and `kvm-recovery-drills`; local full run: `make test-coverage-kernel-kvm`). The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner, which need Firecracker and `/dev/kvm`. Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (`make test-coverage-kernel`). The reproducible toolbox rebuild and systemd startup check run in `kernel-toolbox-and-startup` (`make test-coverage-kernel-toolbox`).
+If a runner test seems missing from `e2e`, check the three purpose-named KVM jobs (`kvm-runner-stream`, `kvm-runner-workflows`, and `kvm-recovery-drills`; local full run: `make test-coverage-kernel-kvm`). The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner, which need Firecracker and `/dev/kvm`.
 
-All five kernel jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
+Linux guest crates and sandbox conformance run in `kernel-sandbox-conformance` (`make test-coverage-kernel`). The reproducible toolbox rebuild and systemd startup check run in `kernel-toolbox-and-startup` (`make test-coverage-kernel-toolbox`). All five kernel jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
 
 CI runs the eight shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
 

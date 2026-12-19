@@ -172,7 +172,7 @@ jobs:
         # a diagnostic that fails exactly when it is needed.
         run: docker compose logs --tail 200 postgres ant bee elk
 
-  # Prepares the shared kernel-lane assets once before the four KVM jobs fan out:
+  # Prepares the shared kernel-lane assets once before the five KVM jobs fan out:
   # the toolbox EROFS image, the pinned Linux kernel + Firecracker set, and the
   # static `agentsfleet-guest` binary. Previously both `kernel` and `kernel-kvm`
   # rebuilt all three concurrently on every miss and collided saving the same
