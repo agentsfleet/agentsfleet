@@ -37,7 +37,7 @@ test("the chief's conversation shows the requested check, the specialist's repor
   await expect(page.getByText(/answer with fleet_steer/)).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(value => document.documentElement.setAttribute("data-theme", value), theme);
-    for (const [seconds, action, tool, panel] of [[3, "Sent fleet message", "fleet_steer", "Message or activity"], [2, "Read fleet activity", "fleet_activity", "Fleet activity"]] as const) {
+    for (const [seconds, action, tool, output] of [[3, "Sent fleet message", "fleet_steer", "Request accepted"], [2, "Read fleet activity", "fleet_activity", "Check completed"]] as const) {
       const group = page.getByRole("button", {name: `Tool activity: Worked for ${seconds}s · 1 tool`});
       await expect(group).toHaveAttribute("aria-expanded", "false");
       const work = group.locator("xpath=ancestor::*[@data-activity-group][1]/parent::*");
@@ -47,9 +47,14 @@ test("the chief's conversation shows the requested check, the specialist's repor
       await group.click();
       const step = page.getByRole("button", {name: `${action} Success`});
       await step.click();
-      await expect(work.getByTitle(tool,{exact:true})).toContainText(panel);
+      await expect(work.locator(`li[data-tool="${tool}"]`)).toContainText(output);
       const details = page.getByRole("region", {name: `${action} Success`});
-      await expect(details.getByRole("heading", {name: "Output", exact: true})).toBeVisible();
+      await expect(details.getByText(output, {exact: true})).toBeVisible();
+      await expect(details.getByRole("button", {name: "Copy output", exact: true})).toBeVisible();
+      await expect(details.getByRole("heading", {name: "Output", exact: true})).toHaveCount(0);
+      await details.getByRole("button", {name: "Recorded input"}).click();
+      await expect(details).toContainText("fleet_id");
+      if (tool === "fleet_steer") await expect(details).toContainText(STEER_TEXT);
       await step.click();
       await group.click();
     }
