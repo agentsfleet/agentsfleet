@@ -13,7 +13,7 @@ Yes, when both commits hold the same files. A release is keyed by the source tre
 
 ## What it is
 
-A pull request builds the release files once: the amd64 and arm64 daemons, runner and guest agent. That same build produces the daemon runtime images, the toolbox and the guest boot files.
+A pull request builds the release files once: the amd64 daemon, runner and guest agent. That same build produces the daemon runtime image, the toolbox and the guest boot files.
 
 After merge, development deploys those files and runs every gate.
 When you tag a release, the release workflow ships the files development passed, unchanged.
@@ -34,7 +34,7 @@ flowchart LR
 | Fact | Value | Where |
 |---|---|---|
 | Build entry points | `make release-native-linux`, `make release-image` | `make/release.mk`, `scripts/build-release.sh` |
-| Release files | Linux daemon for amd64 and arm64, amd64 runner and guest agent, runtime images, toolbox and guest set | `.github/workflows/build-release.yml` |
+| Release files | Linux amd64 daemon, runner and guest agent, runtime image, toolbox and guest set | `.github/workflows/build-release.yml` |
 | Toolbox size limit | [The cap](./runner_execution.md#toolbox), checked on cache hits too | `.github/actions/build-toolbox/action.yml` |
 | Retention | 90 days; intermediate uploads 3 days | `build-release.yml`, `deploy-dev-build.yml`, `deploy-dev.yml` |
 
@@ -61,7 +61,7 @@ Shipping the same files lets you trace a production failure back to the exact bu
 All native builds use the pinned musl builder with the `dist` profile.
 The build packs `agentsfleet-guest` inside `guest.cpio`. It ships only inside that image.
 
-The build saves a runtime image for each Linux architecture. Development pushes them and records the multi-platform digest in `images.json`.
+The build saves the `linux/amd64` runtime image. Development pushes it and records the digest in `images.json`.
 Production tags that same digest; the step fails if the tag resolves to any other.
 
 The composite actions `build-toolbox`, `toolbox-tools`, `scan-toolbox` and `sign-toolbox` under `.github/actions/` build, scan and sign the toolbox.
