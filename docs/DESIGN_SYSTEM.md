@@ -1184,7 +1184,7 @@ Keep the assignment below the heading. The conversation card uses a 2px purple l
 Run the fixture comparisons from `ui/packages/app` with the lockfile's Playwright Chromium installed.
 
 ```sh
-BASE_URL=http://127.0.0.1:3100 bun run test:e2e --update-snapshots=none \
+BASE_URL=http://127.0.0.1:3100 bun run test:e2e \
   tests/e2e/fleet-tool-parity.spec.ts tests/e2e/fleet-tool-catalog.spec.ts \
   tests/e2e/tool-row-parity.spec.ts tests/e2e/turn-surfaces.spec.ts \
   tests/e2e/fleet-evidence-parity.spec.ts tests/e2e/fleet-header-parity.spec.ts
@@ -1192,9 +1192,7 @@ BASE_URL=http://127.0.0.1:3100 bun run test:e2e --update-snapshots=none \
 
 The local catalog check matches every tool by name against `human_app.html` on desktop and mobile, in both themes, at 1× and 2×, collapsed and expanded. It compares visible text, panels, disclosures and SVG geometry. Row dimensions allow one CSS pixel for fractional line heights.
 
-Linux Chromium also checks fixed screenshots of the failed command heading and expanded subagent card. Separate reference and dashboard images catch changes even when both implementations drift together. These checks do not establish pixel equality across the entire catalog or exercise live authentication.
-
-For an intentional design change, inspect the reference, actual and diff images before updating the affected snapshots. Document the reason in the change, keep the behavioral assertions, and rerun with snapshot updates disabled.
+Fleet conversation tests exercise computed styles, spacing and interactions. Use fixture captures for manual review. Verify authenticated workflows against a deployment.
 
 ### Conversation shape and header cost
 

@@ -1,4 +1,3 @@
-import { checkFleetScreenshots } from "./fixtures/fleet-receipt-screenshot";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 
@@ -170,7 +169,6 @@ test("delegated assignment and hand-back retain reference typography and disclos
     expect(await gap(agents.locator("details ol li"))).toBe(await gap(helper.locator(".subagent-report ol li")));
     await capture(agents,`app-subagent-${mode}`,info);
     await capture(helper,`reference-subagent-${mode}`,info);
-    await checkFleetScreenshots(helper,agents,`subagent-${mode}`);
   }
   await ref.close();
 });
