@@ -261,7 +261,11 @@ impl Run<'_> {
                 tokio::select! {
                     biased;
                     fate = &mut settle => break fate,
-                    _class = &mut renewal, if live.renewing => live.renewing = false,
+                    _class = &mut renewal, if live.renewing => {
+                        live.renewing = false;
+                        // Self-fence any still-live sandbox overlay/final capture immediately.
+                        self.interrupt.cancel();
+                    }
                     () = &mut pumping, if live.pumping => live.pumping = false,
                 }
             }

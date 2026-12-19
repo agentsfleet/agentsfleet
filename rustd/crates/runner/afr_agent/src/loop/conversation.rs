@@ -15,11 +15,8 @@ use super::{EVENT_CHECKPOINT_FAILED, Harness};
 use crate::router::Lent;
 
 impl Harness<'_, '_> {
-    /// Gives a person's answer to the question the run asked as the asking
-    /// call's result. A run restored with no question waiting reads the
-    /// answer as the person's next message instead.
     pub(super) fn answered(&mut self, answer: &str) {
-        let answer = self.shared.scrub.text(answer).into_owned();
+        let answer = self.shared.mask(answer).into_owned();
         if self
             .driver
             .resume(&mut self.transcript, answer.clone())
@@ -29,10 +26,6 @@ impl Harness<'_, '_> {
         }
     }
 
-    /// The messages a person sent the fleet since the root's last
-    /// assignment, assigned to this run, each marked with its turn; a stopped
-    /// loop is assigned none, and neither is an ask the run's assignment
-    /// already answered.
     async fn assign_folded(&mut self, final_check: bool) -> Vec<Input> {
         if !final_check && std::mem::take(&mut self.assignment_answered) {
             return Vec::new();
@@ -49,9 +42,23 @@ impl Harness<'_, '_> {
                 }
             } => assigned,
         };
-        // An inbox that replays a message must not join it twice.
-        assigned.retain(|folded| folded.sequence > self.folded_through);
-        if let Some(last) = assigned.iter().max_by_key(|folded| folded.sequence) {
+        assigned.sort_by(|left, right| {
+            (left.sequence, &left.turn_id).cmp(&(right.sequence, &right.turn_id))
+        });
+        let mut last_seq = self.folded_through;
+        let mut seen_turns: std::collections::BTreeSet<String> = self
+            .folded_inputs
+            .iter()
+            .map(|seen| seen.turn_id.0.clone())
+            .collect();
+        assigned.retain(|folded| {
+            if folded.sequence <= last_seq || !seen_turns.insert(folded.turn_id.clone()) {
+                return false;
+            }
+            last_seq = folded.sequence;
+            true
+        });
+        if let Some(last) = assigned.last() {
             self.folded_through = last.sequence;
             *shared.run.task_source.lock().await = Some(af_wire::run::TaskSource {
                 turn_id: last.turn_id.clone(),
@@ -77,19 +84,14 @@ impl Harness<'_, '_> {
         } else {
             Vec::new()
         };
-        let scrub = self.shared.scrub;
         sent.into_iter()
             .map(|Input { text, mark }| Input {
-                text: scrub.clean(text).into_inner(),
+                text: self.shared.mask_owned(text),
                 mark,
             })
             .collect()
     }
 
-    /// The last folded message a completed model call read, once the loop
-    /// answered: every message taken was read by the call that answered,
-    /// because an answer is final only when no input arrived while it was
-    /// written.
     pub(super) const fn folded_through(&self) -> Option<i64> {
         if self.folded_through > 0 {
             Some(self.folded_through)
@@ -98,11 +100,21 @@ impl Harness<'_, '_> {
         }
     }
 
-    /// Writes the memory stored so far back, when any is; a stopped run
-    /// does not wait for it. A push that fails is logged and the run goes on:
-    /// the push before the report carries every entry again.
     pub(super) async fn checkpoint(&self) {
-        let pending = self.shared.run.memory.pending().await;
+        let pending: Vec<_> = self
+            .shared
+            .run
+            .memory
+            .pending()
+            .await
+            .into_iter()
+            .map(|mut delta| {
+                delta.key = self.shared.mask_owned(delta.key.into_owned()).into();
+                delta.content = self.shared.mask_owned(delta.content.into_owned()).into();
+                delta.category = self.shared.mask_owned(delta.category.into_owned()).into();
+                delta
+            })
+            .collect();
         if pending.is_empty() {
             return;
         }
@@ -121,7 +133,7 @@ impl Harness<'_, '_> {
     pub(super) fn emit_started_processes(&self) {
         let (lane_id, role, workspace_mode) = self.lane_identity();
         for started in self.shared.run.sessions.drain_started() {
-            let command = self.shared.scrub.clean(started.command_line).into_inner();
+            let command = self.shared.mask_owned(started.command_line);
             self.shared
                 .events
                 .emit(ActivityFrame::ProcessStarted(ProcessStarted {
@@ -187,10 +199,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
         &mut self.transcript
     }
 
-    /// The messages a person sent the root, each marked with its turn and
-    /// scrubbed like anything the model wrote. A child's input is its task
-    /// and what its parent sent it, which `guffbolt` hands it itself, so a
-    /// child takes none of the root's.
+    /// The messages a person sent the root, each marked with its turn and scrubbed.
     async fn take_input(&mut self) -> Vec<Input> {
         let mut inputs = self.take_folded(false).await;
         if self.depth == 0 {
@@ -198,7 +207,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
             for event in self.shared.run.sessions.drain_events() {
                 self.emit_process_event(&event);
                 let text = guffbolt::format_process_event(&event);
-                inputs.push(Input::from(self.shared.scrub.clean(text).into_inner()));
+                inputs.push(Input::from(self.shared.mask_owned(text)));
             }
         }
         inputs
@@ -208,10 +217,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
         self.take_folded(true).await
     }
 
-    /// The window `context` fits for the next call: the last compaction's
-    /// notes, the groups that still fit, and the message the loop answers,
-    /// which is never compacted. A fit the stop cut short ends the loop
-    /// stopped; any other failure fails the run as a turn lost mid-way.
+    /// The window `context` fits for the next call; stop ends the loop cleanly.
     async fn window(&mut self) -> Fitted<af_providers::Error> {
         match self.preflight().await {
             Ok(window) => Fitted::Ready(window),
@@ -224,8 +230,6 @@ impl guffbolt::Conversation for Harness<'_, '_> {
         self.shared.provider
     }
 
-    /// The loop itself, which logs, counts and traces each turn and keeps
-    /// each call in the run's ledger.
     fn observer(&self) -> &Self {
         self
     }
@@ -298,12 +302,9 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     /// What the model said and called, as the transcript keeps it: scrubbed,
     /// so no secret value is ever sent to the model, whoever wrote it.
     fn scrub(&self, text: &mut String, calls: &mut [Call]) {
-        let scrub = self.shared.scrub;
-        *text = scrub.clean(std::mem::take(text)).into_inner();
+        *text = self.shared.mask_owned(std::mem::take(text));
         for call in calls {
-            call.arguments = scrub
-                .clean_json(std::mem::take(&mut call.arguments))
-                .into_inner();
+            call.arguments = self.shared.mask_json(std::mem::take(&mut call.arguments));
         }
     }
 
@@ -340,7 +341,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
                 self.emit_process_event(&event);
                 let text = guffbolt::format_process_event(&event);
                 Some(guffbolt::RuntimeEvent::Process(
-                    self.shared.scrub.clean(text).into_inner(),
+                    self.shared.mask_owned(text),
                 ))
             }
         }

@@ -44,6 +44,18 @@ impl MintedMask {
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
+
+    /// Masks `text` against every credential minted so far in this run.
+    #[must_use]
+    pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
+        let Some(scrub) = self.snapshot() else {
+            return Cow::Borrowed(text);
+        };
+        match scrub.text(text) {
+            Cow::Borrowed(_) => Cow::Borrowed(text),
+            Cow::Owned(masked) => Cow::Owned(masked),
+        }
+    }
 }
 
 /// One run's credentials.

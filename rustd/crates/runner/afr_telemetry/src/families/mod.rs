@@ -143,22 +143,38 @@ impl Observer for Families {
 
     fn model_tokens(&self, model: &str, provider: Provider, usage: af_wire::usage::ObservedTokens) {
         use af_observability::semconv::{ATTR_PROVIDER_NAME, ATTR_REQUEST_MODEL, ATTR_TOKEN_TYPE};
-        let mut base = vec![KeyValue::new(ATTR_REQUEST_MODEL, model.to_owned())];
-        if let Some(name) = af_observability::semconv::provider::normalize(provider.as_str()) {
-            base.push(KeyValue::new(ATTR_PROVIDER_NAME, name));
-        }
+        let normalized = af_observability::semconv::provider::normalize(provider.as_str());
         for (kind, count) in [("input", usage.input), ("output", usage.output)] {
             if let Some(count) = count {
-                let mut labels = base.clone();
-                labels.push(KeyValue::new(ATTR_TOKEN_TYPE, kind));
-                self.model_tokens.add(count, &labels);
+                let all = [
+                    KeyValue::new(ATTR_REQUEST_MODEL, model.to_owned()),
+                    KeyValue::new(ATTR_TOKEN_TYPE, kind),
+                    KeyValue::new(ATTR_PROVIDER_NAME, normalized.unwrap_or_default()),
+                ];
+                let slice = if normalized.is_some() {
+                    all.as_slice()
+                } else {
+                    all.get(..2).unwrap_or(&all)
+                };
+                self.model_tokens.add(count, slice);
             }
         }
-        if let Some(count) = usage.cache_read {
-            self.model_cache_read.add(count, &base);
-        }
-        if let Some(count) = usage.cache_write {
-            self.model_cache_write.add(count, &base);
+        if usage.cache_read.is_some() || usage.cache_write.is_some() {
+            let all = [
+                KeyValue::new(ATTR_REQUEST_MODEL, model.to_owned()),
+                KeyValue::new(ATTR_PROVIDER_NAME, normalized.unwrap_or_default()),
+            ];
+            let slice = if normalized.is_some() {
+                all.as_slice()
+            } else {
+                all.get(..1).unwrap_or(&all)
+            };
+            if let Some(count) = usage.cache_read {
+                self.model_cache_read.add(count, slice);
+            }
+            if let Some(count) = usage.cache_write {
+                self.model_cache_write.add(count, slice);
+            }
         }
     }
 
@@ -171,16 +187,20 @@ impl Observer for Families {
         first_text: Option<Duration>,
     ) {
         use af_observability::semconv::{ATTR_PROVIDER_NAME, ATTR_REQUEST_MODEL};
-        let mut labels = vec![
+        let normalized = af_observability::semconv::provider::normalize(provider.as_str());
+        let all = [
             KeyValue::new(ATTR_REQUEST_MODEL, model.to_owned()),
             KeyValue::new(LABEL_OUTCOME, outcome.as_str()),
+            KeyValue::new(ATTR_PROVIDER_NAME, normalized.unwrap_or_default()),
         ];
-        if let Some(name) = af_observability::semconv::provider::normalize(provider.as_str()) {
-            labels.push(KeyValue::new(ATTR_PROVIDER_NAME, name));
-        }
-        self.model_calls.record(elapsed.as_secs_f64(), &labels);
+        let slice = if normalized.is_some() {
+            all.as_slice()
+        } else {
+            all.get(..2).unwrap_or(&all)
+        };
+        self.model_calls.record(elapsed.as_secs_f64(), slice);
         if let Some(first) = first_text {
-            self.model_first.record(first.as_secs_f64(), &labels);
+            self.model_first.record(first.as_secs_f64(), slice);
         }
     }
 

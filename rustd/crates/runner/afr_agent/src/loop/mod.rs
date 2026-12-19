@@ -119,7 +119,11 @@ impl AgentEngine for Loop {
         }
         // A fresh fleet chat opens on the thread's saved summary and saves the
         // next one as its compactions cover earlier turns.
-        let mut saved = summary::saved_summary(&run, &prompt.fixed).await?;
+        let mut saved = tokio::select! {
+            biased;
+            () = run.stop.cancelled() => None,
+            saved = summary::saved_summary(&run, &prompt.fixed) => saved?,
+        };
         let opening = construction::opening(
             &scrub,
             saved.as_mut(),
@@ -151,7 +155,15 @@ impl AgentEngine for Loop {
             _ => task_source::initial_task_source(run.run),
         };
         let backends = Backends::new(&tools_run, run.agent, self.catalog.transport());
-        let backed = backends.tools_with_mcp(&names).await?;
+        let backed = if tools_run.mcp_servers.is_empty() {
+            backends.tools(&names)?
+        } else {
+            tokio::select! {
+                biased;
+                () = run.stop.cancelled() => backends.tools(&names)?,
+                backed = backends.tools_with_mcp(&names) => backed?,
+            }
+        };
         let shared = Shared::new(
             &run,
             (&selection, backed),
@@ -264,81 +276,56 @@ mod task_source;
 mod uploads;
 
 #[cfg(test)]
-pub(crate) mod tests;
-
-#[cfg(test)]
-mod durable_task_tests;
-
-#[cfg(test)]
-mod image_tests;
-
+mod answer_tests;
 #[cfg(test)]
 mod budget_tests;
-
 #[cfg(test)]
-mod history_tests;
-
+mod checkout_tests;
 #[cfg(test)]
-mod task_source_tests;
-
+mod compaction_tests;
 #[cfg(test)]
-mod guidance_tests;
-
+mod conversation_edges_tests;
 #[cfg(test)]
-mod provider_failure_tests;
-
-#[cfg(test)]
-mod turn_tests;
-
-#[cfg(test)]
-mod secret_tests;
-
+mod durable_task_tests;
 #[cfg(test)]
 mod end_tests;
-
+#[cfg(test)]
+mod finished_tests;
+#[cfg(test)]
+mod fold_tests;
+#[cfg(test)]
+mod guidance_tests;
+#[cfg(test)]
+mod history_tests;
+#[cfg(test)]
+mod image_tests;
+#[cfg(test)]
+mod mcp_tests;
 #[cfg(test)]
 mod memory_round_trip_tests;
 #[cfg(test)]
 mod memory_tests;
-
 #[cfg(test)]
-mod session_tests;
-
-#[cfg(test)]
-mod conversation_edges_tests;
-
-#[cfg(test)]
-mod checkout_tests;
-
-#[cfg(test)]
-mod compaction_tests;
-
-#[cfg(test)]
-mod fold_tests;
-
-#[cfg(test)]
-mod quiet_tests;
-
-#[cfg(test)]
-mod saved_tests;
-
-#[cfg(test)]
-mod recovery_boundary_tests;
-
+mod provider_failure_tests;
 #[cfg(test)]
 mod publication_wait_tests;
-
+#[cfg(test)]
+mod quiet_tests;
+#[cfg(test)]
+mod recovery_boundary_tests;
 #[cfg(test)]
 mod save_policy_tests;
-
 #[cfg(test)]
-mod finished_tests;
-
+mod saved_tests;
 #[cfg(test)]
-mod answer_tests;
-
+mod secret_tests;
 #[cfg(test)]
-mod mcp_tests;
-
+mod session_tests;
+#[cfg(test)]
+mod task_source_tests;
+#[cfg(test)]
+pub(crate) mod tests;
+#[cfg(test)]
+mod turn_tests;
 #[cfg(test)]
 mod uploads_tests;

@@ -12,56 +12,25 @@ use super::durable_task::{COMPLETED, GOAL_BLOCKED, GOAL_UNCERTAIN, WAITING};
 
 impl Harness<'_, '_> {
     pub(super) async fn incorporate_durable_task_inputs(&mut self) -> crate::Result<()> {
-        let Some(prepared) = self.task.as_mut() else {
+        if self.task.is_none() {
             return Ok(());
-        };
+        }
+        if self.stop.is_cancelled() {
+            return Err(crate::decision::unavailable());
+        }
         let verbs = self.shared.run.verbs;
-        let mut inputs = read_inputs(
-            verbs,
-            self.shared.fencing_token,
-            self.incorporated_input_sequence,
-        )
-        .await?;
+        let mut inputs = tokio::select! {
+            biased;
+            () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
+            res = read_inputs(
+                verbs,
+                self.shared.fencing_token,
+                self.incorporated_input_sequence,
+            ) => res?,
+        };
         loop {
             for input in &inputs.accepted_inputs {
-                if input.sequence != self.incorporated_input_sequence.saturating_add(1) {
-                    return Err(crate::decision::unavailable());
-                }
-                let answers_question = self.driver.waiting().is_some();
-                if !answers_question {
-                    let text = serde_json::json!({ "accepted_durable_task_input": input });
-                    self.transcript.push(guffbolt::Message::user(
-                        self.shared.scrub.clean(text.to_string()).into_inner(),
-                    ));
-                }
-                if !input.applied {
-                    record_input(
-                        verbs,
-                        self.shared.fencing_token,
-                        input,
-                        DurableTaskInputMode::ApplyHere,
-                        None,
-                    )
-                    .await?;
-                }
-                if answers_question {
-                    let answer = self.shared.scrub.text(&input.accepted_text).into_owned();
-                    let _answered = self.driver.resume(&mut self.transcript, answer);
-                }
-                self.incorporated_input_sequence = input.sequence;
-                if input.response_text.is_none() {
-                    record_input(
-                        verbs,
-                        self.shared.fencing_token,
-                        input,
-                        DurableTaskInputMode::Answered,
-                        Some(
-                            "Your input has been incorporated into the task's ongoing work. \
-                             Its final status will follow the native completion and recovery checks.",
-                        ),
-                    )
-                    .await?;
-                }
+                self.incorporate_one_input(verbs, input).await?;
             }
             let complete = inputs
                 .current_durable_task
@@ -73,13 +42,19 @@ impl Harness<'_, '_> {
             if inputs.accepted_inputs.is_empty() {
                 return Err(crate::decision::unavailable());
             }
-            inputs = read_inputs(
-                verbs,
-                self.shared.fencing_token,
-                self.incorporated_input_sequence,
-            )
-            .await?;
+            inputs = tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
+                res = read_inputs(
+                    verbs,
+                    self.shared.fencing_token,
+                    self.incorporated_input_sequence,
+                ) => res?,
+            };
         }
+        let Some(prepared) = self.task.as_mut() else {
+            return Ok(());
+        };
         let fresh = inputs.current_durable_task.as_ref();
         let moved_away = changed_head(prepared.inputs.current_durable_task.as_ref(), fresh)
             .is_some()
@@ -102,6 +77,59 @@ impl Harness<'_, '_> {
             }
             task.covered_input_sequence = self.incorporated_input_sequence;
             task.confirmed_effect_watermark = self.confirmed_effect_watermark;
+        }
+        Ok(())
+    }
+
+    async fn incorporate_one_input(
+        &mut self,
+        verbs: &dyn afr_tools::RunVerbs,
+        input: &DurableTaskAcceptedInput,
+    ) -> crate::Result<()> {
+        if self.stop.is_cancelled()
+            || input.sequence != self.incorporated_input_sequence.saturating_add(1)
+        {
+            return Err(crate::decision::unavailable());
+        }
+        let answers_question = self.driver.waiting().is_some();
+        if !input.applied {
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
+                res = record_input(
+                    verbs,
+                    self.shared.fencing_token,
+                    input,
+                    DurableTaskInputMode::ApplyHere,
+                    None,
+                ) => res?,
+            }
+        }
+        if answers_question {
+            let answer = self.shared.mask(&input.accepted_text).into_owned();
+            let _answered = self.driver.resume(&mut self.transcript, answer);
+        } else {
+            let text = serde_json::json!({ "accepted_durable_task_input": input });
+            self.transcript.push(guffbolt::Message::user(
+                self.shared.mask_owned(text.to_string()),
+            ));
+        }
+        self.incorporated_input_sequence = input.sequence;
+        if input.response_text.is_none() {
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
+                res = record_input(
+                    verbs,
+                    self.shared.fencing_token,
+                    input,
+                    DurableTaskInputMode::Answered,
+                    Some(
+                        "Your input has been incorporated into the task's ongoing work. \
+                         Its final status will follow the native completion and recovery checks.",
+                    ),
+                ) => res?,
+            }
         }
         Ok(())
     }

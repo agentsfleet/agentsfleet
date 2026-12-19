@@ -194,13 +194,14 @@ impl SubagentBackend for Fenced<'_, '_> {
     ) -> SubagentFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
+            let name = self.masked(request.name).await;
             let description = self.masked(request.description).await;
             let system_prompt = self.masked(request.system_prompt).await;
             self.run
                 .verbs
                 .subagents(SubagentCall::Define {
                     call_number,
-                    name: request.name,
+                    name: &name,
                     description: &description,
                     system_prompt: &system_prompt,
                     write_tools: request.write_tools,
@@ -219,13 +220,14 @@ impl SubagentBackend for Fenced<'_, '_> {
     ) -> SubagentFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
+            let role = self.masked(request.role).await;
             let prompt = self.masked(request.prompt).await;
             self.run
                 .verbs
                 .subagents(SubagentCall::Invoke {
                     call_number,
                     type_name: request.type_name,
-                    role: request.role,
+                    role: &role,
                     prompt: &prompt,
                     model: request.model,
                     workspace: wire_workspace(request.workspace),
@@ -292,8 +294,16 @@ impl SubagentBackend for Fenced<'_, '_> {
                     .subagents(SubagentCall::Kill { child_id })
                     .await
                     .map_err(refusal)?;
-                if let Ok(resp) = serde_json::from_str::<SubagentKillResponse>(&body) {
-                    cancelled_ids.extend(resp.cancelled_ids);
+                match serde_json::from_str::<SubagentKillResponse>(&body) {
+                    Ok(resp) => cancelled_ids.extend(resp.cancelled_ids),
+                    Err(err) => {
+                        let (error_code, reason, event) = (
+                            af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                            err.to_string(),
+                            "subagent_kill_response_unreadable",
+                        );
+                        tracing::warn!(event, error_code, reason);
+                    }
                 }
             }
             let summary = SubagentKillResponse {

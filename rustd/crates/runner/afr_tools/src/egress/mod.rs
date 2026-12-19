@@ -6,7 +6,6 @@
 //! and the refusal's code and log line are the guard's, so they live here once,
 //! and an MCP connection is admitted by the same policy.
 
-use std::borrow::Cow;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -277,17 +276,20 @@ async fn mask_response(run: &Run<'_>, inbound: &mut Inbound) {
     if let Some(content_type) = inbound.content_type.take() {
         inbound.content_type = Some(masked(run, content_type).await);
     }
+    if let Some(location) = inbound.location.take() {
+        inbound.location = Some(masked(run, location).await);
+    }
 }
 
 /// `text` with every declared and minted secret masked; `text` itself when none
-/// is in it.
+/// is in it. Uses the lock-free `TextMask` so concurrent credential mints never
+/// stall response or payload masking.
+#[expect(
+    clippy::unused_async,
+    reason = "preserves existing async helper signature across egress and verb callers"
+)]
 pub(crate) async fn masked(run: &Run<'_>, text: String) -> String {
-    let mask = run.egress.lock().await.mask(&text);
-    let changed = match mask {
-        Cow::Owned(masked) => Some(masked),
-        Cow::Borrowed(_) => None,
-    };
-    changed.unwrap_or(text)
+    run.text_mask.mask_owned(text)
 }
 
 /// A refusal as the model reads it, its code first and its sentence after,

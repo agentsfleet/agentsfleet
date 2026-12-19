@@ -145,6 +145,7 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             | ErrorKind::Url { .. }
             | ErrorKind::Endpoint
             | ErrorKind::DecisionCapabilities
+            | ErrorKind::BlockedEndpoint { .. }
             | ErrorKind::Unroutable { .. } => DecisionOutcome::NotSent,
             ErrorKind::DecisionStatus {
                 status: 429 | 529, ..
@@ -166,7 +167,6 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             | ErrorKind::Oversize { .. }
             | ErrorKind::Wire { .. }
             | ErrorKind::Unhosted { .. }
-            | ErrorKind::BlockedEndpoint { .. }
             | ErrorKind::Conversation { .. }
             | ErrorKind::Client { .. } => DecisionOutcome::Unknown,
         },

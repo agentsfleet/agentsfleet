@@ -10,6 +10,7 @@
 //! per run. Which store holds the memory behind `agentsfleetd` is its choice;
 //! the runner holds no credential for any of them.
 
+#![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
 pub mod error;

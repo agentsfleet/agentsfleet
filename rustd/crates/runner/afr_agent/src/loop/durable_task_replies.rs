@@ -27,6 +27,9 @@ impl Harness<'_, '_> {
         let mut changed = false;
         for accepted in sources {
             for item in &accepted.items {
+                if self.stop.is_cancelled() {
+                    return Err(crate::decision::unavailable());
+                }
                 if item.response_text.is_some() {
                     continue;
                 }
@@ -42,8 +45,10 @@ impl Harness<'_, '_> {
                     continue;
                 };
                 let task = reply_durable_task(&prepared.inputs, binding)?;
-                let saved = verbs
-                    .durable_task_input_receipt(DurableTaskInputReceiptInput {
+                let saved = tokio::select! {
+                    biased;
+                    () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
+                    res = verbs.durable_task_input_receipt(DurableTaskInputReceiptInput {
                         fencing_token: self.shared.fencing_token,
                         operation_id: crate::decision::identity()?,
                         source_turn_id: accepted.source_turn_id.clone(),
@@ -51,9 +56,8 @@ impl Harness<'_, '_> {
                         durable_task: task,
                         mode,
                         response_text,
-                    })
-                    .await
-                    .map_err(crate::decision::native)?;
+                    }) => res.map_err(crate::decision::native)?,
+                };
                 if saved.item_id != binding.item_id || saved.mode != mode {
                     return Err(crate::decision::unavailable());
                 }
@@ -61,15 +65,21 @@ impl Harness<'_, '_> {
             }
         }
         if changed {
-            prepared.inputs = verbs
-                .durable_task_inputs(af_wire::durable_task::DurableTaskInputsQuery {
+            let mut fresh = tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Err(crate::decision::unavailable()),
+                res = verbs.durable_task_inputs(af_wire::durable_task::DurableTaskInputsQuery {
                     fencing_token: self.shared.fencing_token,
                     starting_after: None,
                     after_input_sequence: Some(self.incorporated_input_sequence),
                     limit: 4,
-                })
-                .await
-                .map_err(crate::decision::native)?;
+                }) => res.map_err(crate::decision::native)?,
+            };
+            super::durable_task_inputs::preserve_committed_checkpoint(
+                prepared.inputs.current_durable_task.as_ref(),
+                fresh.current_durable_task.as_mut(),
+            );
+            prepared.inputs = fresh;
             prepared.execution_deadline = prepared.inputs.execution_deadline;
             if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
                 task.covered_input_sequence = self.incorporated_input_sequence;

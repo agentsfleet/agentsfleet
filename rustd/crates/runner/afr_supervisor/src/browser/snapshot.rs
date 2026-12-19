@@ -13,8 +13,10 @@ use guffbolt::tools::browser::Snapshot;
 
 use super::{session::Session, unavailable};
 
-/// The page output budget measured in M259 on the real guest.
+/// The page output budget measured on the real guest.
 const SNAPSHOT_MAX_BYTES: usize = 40_000;
+/// Upper bound on document-change retries so a continuously navigating page never loops forever.
+const MAX_SNAPSHOT_ATTEMPTS: usize = 5;
 
 impl Session<'_> {
     pub(super) async fn snapshot(
@@ -22,7 +24,9 @@ impl Session<'_> {
         guest: &dyn GuestAgent,
         find: Option<&str>,
     ) -> Result<Snapshot, Refusal> {
+        let mut attempt = 0_usize;
         let (history, nodes) = loop {
+            attempt = attempt.saturating_add(1);
             self.settled(guest).await?;
             let document = self.document;
             let history = self
@@ -34,6 +38,11 @@ impl Session<'_> {
             self.settled(guest).await?;
             if document == self.document {
                 break (history, nodes);
+            }
+            if attempt >= MAX_SNAPSHOT_ATTEMPTS {
+                return Err(unavailable(
+                    "The page kept navigating before a stable snapshot could be read.",
+                ));
             }
         };
         let entry = usize::try_from(history.current_index)

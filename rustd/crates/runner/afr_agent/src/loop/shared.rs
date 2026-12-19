@@ -126,6 +126,36 @@ pub(crate) struct Shared<'run> {
     pub(crate) touched: std::sync::atomic::AtomicBool,
 }
 
+impl Shared<'_> {
+    /// Masks `text` against both runtime-minted tokens and static policy secrets.
+    pub(crate) fn mask<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
+        match self.run.minted_mask.mask(text) {
+            std::borrow::Cow::Borrowed(original) => self.scrub.text(original),
+            std::borrow::Cow::Owned(after_minted) => match self.scrub.text(&after_minted) {
+                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Owned(after_minted),
+                std::borrow::Cow::Owned(both) => std::borrow::Cow::Owned(both),
+            },
+        }
+    }
+
+    /// Masks `text`, preserving its allocation when nothing matched.
+    pub(crate) fn mask_owned(&self, text: String) -> String {
+        match self.mask(&text) {
+            std::borrow::Cow::Owned(masked) => masked,
+            std::borrow::Cow::Borrowed(_) => text,
+        }
+    }
+
+    /// Masks every string and key inside `value` against both static and minted secrets.
+    pub(crate) fn mask_json(&self, mut value: serde_json::Value) -> serde_json::Value {
+        af_secrets::json::rewrite(&mut value, &|text| match self.mask(text) {
+            std::borrow::Cow::Owned(masked) => Some(masked),
+            std::borrow::Cow::Borrowed(_) => None,
+        });
+        value
+    }
+}
+
 /// What every call of `run` shares, its memory beginning as `memory`. The
 /// supervisor refused a run whose binding does not parse before this turn
 /// began, so none reaches here.

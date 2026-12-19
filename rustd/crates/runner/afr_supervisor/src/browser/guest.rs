@@ -51,8 +51,10 @@ async fn address(process: &mut Process) -> Result<(u32, String), Refusal> {
                     return Err(closed());
                 }
                 ready.extend_from_slice(&data);
-                if ready.contains(&b'\n') {
-                    let line = std::str::from_utf8(&ready).ok().ok_or_else(closed)?;
+                if let Some(first_line) = ready.split(|&b| b == b'\n').next()
+                    && ready.contains(&b'\n')
+                {
+                    let line = std::str::from_utf8(first_line).ok().ok_or_else(closed)?;
                     let (port, path) = line.trim_end().split_once(' ').ok_or_else(closed)?;
                     let port = port.parse().ok().ok_or_else(closed)?;
                     return Ok((port, path.to_owned()));

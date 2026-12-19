@@ -18,13 +18,15 @@ pub fn rewrite(value: &mut Value, rule: &impl Fn(&str) -> Option<String>) {
         }
         Value::Array(items) => items.iter_mut().for_each(|item| rewrite(item, rule)),
         Value::Object(fields) => {
-            *fields = std::mem::take(fields)
-                .into_iter()
-                .map(|(key, mut field)| {
-                    rewrite(&mut field, rule);
-                    (rule(&key).unwrap_or(key), field)
-                })
-                .collect();
+            for field in fields.values_mut() {
+                rewrite(field, rule);
+            }
+            if fields.keys().any(|key| rule(key).is_some()) {
+                *fields = std::mem::take(fields)
+                    .into_iter()
+                    .map(|(key, field)| (rule(&key).unwrap_or(key), field))
+                    .collect();
+            }
         }
         Value::Null | Value::Bool(_) | Value::Number(_) => {}
     }

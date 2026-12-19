@@ -61,6 +61,7 @@ impl DecisionClient {
             reason = "runner HTTP construction always passes through the shared DNS/redirect guard"
         )]
         let client = af_egress::guarded(reqwest::Client::builder())
+            .https_only(true)
             .connect_timeout(timeouts.connect)
             .retry(reqwest::retry::never())
             .build()
@@ -121,11 +122,13 @@ impl DecisionClient {
                     source: source.without_url(),
                 })
             })?;
-        let response = self
-            .client
-            .execute(outbound)
-            .await
-            .map_err(|source| Error::lost(source.without_url()))?;
+        let response = self.client.execute(outbound).await.map_err(|source| {
+            if af_egress::blocked_address(&source) {
+                raise::blocked_endpoint(&profile.model_id)
+            } else {
+                Error::lost(source.without_url())
+            }
+        })?;
         if !response.status().is_success() {
             // Never collect a provider error page: it may echo the private
             // evidence. A native retry reserves a different physical call.
@@ -172,7 +175,11 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
     {
         return Err(ErrorKind::DecisionOversize.into());
     }
-    let mut bytes = Vec::new();
+    let capacity = response
+        .content_length()
+        .and_then(|size| usize::try_from(size).ok())
+        .map_or(0, |size| size.min(REPLY_MAX_BYTES));
+    let mut bytes = Vec::with_capacity(capacity);
     let mut body = response.bytes_stream();
     while let Some(chunk) = body
         .try_next()

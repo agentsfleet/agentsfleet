@@ -114,7 +114,12 @@ impl Session<'_> {
         let base_paths = entries.entries().keys().cloned().collect();
         for link in self.plan.chain.clone() {
             let (_history, trimmed) = self
-                .pages(&link.page_ids, &link.manifest_root, &mut entries, &mut 0)
+                .pages(
+                    &link.page_ids,
+                    &link.manifest_root,
+                    &mut entries,
+                    &mut bytes,
+                )
                 .await?;
             cache_trimmed |= trimmed;
         }

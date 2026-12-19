@@ -132,14 +132,16 @@ impl Harness<'_, '_> {
                     )
                     .await?;
                     if let Some(saved) = self.context.saved.as_mut() {
-                        saved
-                            .save(
+                        tokio::select! {
+                            biased;
+                            () = self.stop.cancelled() => return Err(af_context::Error::cancelled()),
+                            outcome = saved.save(
                                 self.shared.run.verbs,
                                 self.shared.fencing_token,
                                 &checkpoint,
                                 self.transcript.messages(),
-                            )
-                            .await?;
+                            ) => outcome?,
+                        }
                     }
                     self.context.checkpoint = Some(checkpoint);
                     self.context.replay_from = self.transcript.messages().len();

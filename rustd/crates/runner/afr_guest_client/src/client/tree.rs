@@ -125,10 +125,17 @@ impl Client {
             }
         });
 
+        let stop_feeder = tokio_util::sync::CancellationToken::new();
+        let feeder_stop = stop_feeder.clone();
         let feeder = async {
             let mut buf = vec![0_u8; TAR_READ_BYTES];
             loop {
-                match tree.read(&mut buf).await {
+                let read = tokio::select! {
+                    biased;
+                    () = feeder_stop.cancelled() => break,
+                    res = tree.read(&mut buf) => res,
+                };
+                match read {
                     Ok(0) => break,
                     Ok(read) => {
                         let chunk = Bytes::copy_from_slice(buf.get(..read).unwrap_or_default());
@@ -147,26 +154,36 @@ impl Client {
 
         let sender = async {
             let mut item_rx = item_rx;
-            while let Some(item) = item_rx.recv().await {
-                match item? {
-                    TarStreamItem::Entry { path, mode, entry } => {
-                        self.import_stream_entry(transfer_id, &path, mode, entry)
-                            .await?;
-                    }
-                    TarStreamItem::Chunk(data) => {
-                        self.import_stream_chunk(transfer_id, data).await?;
-                    }
-                    TarStreamItem::Hole(bytes) => {
-                        self.import_stream_hole(transfer_id, bytes).await?;
+            let outcome = async {
+                while let Some(item) = item_rx.recv().await {
+                    match item? {
+                        TarStreamItem::Entry { path, mode, entry } => {
+                            self.import_stream_entry(transfer_id, &path, mode, entry)
+                                .await?;
+                        }
+                        TarStreamItem::Chunk(data) => {
+                            self.import_stream_chunk(transfer_id, data).await?;
+                        }
+                        TarStreamItem::Hole(bytes) => {
+                            self.import_stream_hole(transfer_id, bytes).await?;
+                        }
                     }
                 }
+                Ok::<(), af_guest_wire::Error>(())
             }
-            Ok::<(), af_guest_wire::Error>(())
+            .await;
+            stop_feeder.cancel();
+            outcome
         };
 
         let ((), sent) = tokio::join!(feeder, sender);
-        let _joined = parser.await;
-        sent
+        match parser.await {
+            Ok(()) => sent,
+            Err(joined) => {
+                sent?;
+                Err(io::Error::other(format!("tar stream parser stopped: {joined}")).into())
+            }
+        }
     }
 
     /// Packs `paths` on the guest agent and copies the stream into `into` a
@@ -214,13 +231,28 @@ impl Client {
         transfer_id: u64,
         into: &mut (dyn AsyncWrite + Send + Unpin),
     ) -> Result<()> {
+        const MAX_EXPORT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
+        const MAX_EXPORT_CHUNKS: u64 = 1_000_000;
         let mut offset = 0_u64;
+        let mut chunks = 0_u64;
         loop {
             let read = ExportReadParams {
                 transfer_id,
                 offset,
             };
             let ExportChunk { data, end } = self.fetch(METHOD_EXPORT_READ, &read).await?;
+            chunks = chunks.saturating_add(1);
+            let next_offset = offset.saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
+            if chunks > MAX_EXPORT_CHUNKS || next_offset > MAX_EXPORT_BYTES {
+                if !end {
+                    self.give_up(transfer_id).await;
+                }
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "guest export stream exceeded runner safety limit",
+                )
+                .into());
+            }
             if data.is_empty() && !end {
                 self.give_up(transfer_id).await;
                 return Err(io::Error::new(io::ErrorKind::InvalidData, EMPTY_CHUNK).into());
@@ -234,7 +266,7 @@ impl Client {
             if end {
                 return Ok(into.flush().await?);
             }
-            offset = offset.saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
+            offset = next_offset;
         }
     }
 

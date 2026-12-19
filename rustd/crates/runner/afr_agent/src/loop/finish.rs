@@ -53,7 +53,7 @@ impl Harness<'_, '_> {
         );
         if !remembered {
             self.transcript.push(guffbolt::Message::Assistant {
-                text: self.shared.scrub.text(text).into_owned(),
+                text: self.shared.mask(text).into_owned(),
                 calls: Vec::new(),
                 replay: guffbolt::Replay::default(),
             });
@@ -69,7 +69,12 @@ impl Harness<'_, '_> {
         if matches!(ending, Ending::Answered(_))
             && let Err(failure) = self.finish_durable_task_replies().await
         {
-            tracing::warn!(event = "task_input_reply_pending", error_code = %failure.code());
+            let (run_id, error_code, event) = (
+                self.shared.run_id,
+                failure.code().as_str(),
+                "task_input_reply_pending",
+            );
+            tracing::warn!(event, run_id, error_code);
             self.durable_task_report = None;
             if let Ending::Answered(text) = &mut ending {
                 text.push_str("\n\nThe task paused because its input replies could not be acknowledged. Its final status has not been confirmed.");
@@ -88,7 +93,7 @@ impl Harness<'_, '_> {
         let (outcome, content) = match ending {
             Ending::Answered(text) => (
                 ResultOutcome::Completed(Completed),
-                shared.scrub.text(&text).into_owned(),
+                shared.mask(&text).into_owned(),
             ),
             Ending::Failed(failure) => {
                 let failed = Failure {
@@ -106,13 +111,25 @@ impl Harness<'_, '_> {
             }
             Ending::Waiting(waiting) => (
                 ResultOutcome::Waiting,
-                shared.scrub.text(&waiting.question).into_owned(),
+                shared.mask(&waiting.question).into_owned(),
             ),
             Ending::Sleeping(_) => (ResultOutcome::Sleeping, String::new()),
         };
         let usage = shared.meter.read();
         let (trace, records) = shared.ledger.finish();
-        let memory = shared.run.memory.pending().await;
+        let memory = shared
+            .run
+            .memory
+            .pending()
+            .await
+            .into_iter()
+            .map(|mut delta| {
+                delta.key = shared.mask_owned(delta.key.into_owned()).into();
+                delta.content = shared.mask_owned(delta.content.into_owned()).into();
+                delta.category = shared.mask_owned(delta.category.into_owned()).into();
+                delta
+            })
+            .collect();
         RunOutput {
             recovery,
             task: self.durable_task_report,
@@ -168,7 +185,12 @@ impl Harness<'_, '_> {
             Some(task) => match self.capture_durable_task_root(task).await {
                 Ok(recovery) => Some(recovery),
                 Err(failure) => {
-                    tracing::warn!(event = "task_history_capture_failed", error_code = %failure.code());
+                    let (run_id, error_code, event) = (
+                        self.shared.run_id,
+                        failure.code().as_str(),
+                        "task_history_capture_failed",
+                    );
+                    tracing::warn!(event, run_id, error_code);
                     self.durable_task_report = None;
                     if matches!(*ending, Ending::Answered(_)) {
                         *ending = Ending::Answered("The task is blocked because its private history could not be saved. No continuation or completion was authorized.".to_owned());

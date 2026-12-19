@@ -16,7 +16,7 @@ use af_wire::durable_task::{
     CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointObjectStatus,
     CheckpointPlaintext, CheckpointTier, CheckpointUpload,
 };
-use futures_util::{StreamExt as _, stream};
+use futures_util::{StreamExt as _, TryStreamExt as _, stream};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
@@ -204,12 +204,13 @@ impl Pending {
     ) -> Result<()> {
         let size = ciphertext_size(&object);
         if !self.batch.is_empty()
-            && (self.bytes + size > BATCH_BYTES || self.batch.len() >= CHECKPOINT_BATCH)
+            && (self.bytes.saturating_add(size) > BATCH_BYTES
+                || self.batch.len() >= CHECKPOINT_BATCH)
         {
             self.flush(publisher).await?;
         }
         self.batch.push((object, bytes));
-        self.bytes += size;
+        self.bytes = self.bytes.saturating_add(size);
         Ok(())
     }
 
@@ -235,7 +236,7 @@ impl Pending {
             return Ok(());
         }
         self.ceiling_bytes = self.ceiling_bytes.saturating_add(self.bytes);
-        self.batches += 1;
+        self.batches = self.batches.saturating_add(1);
         self.bytes = 0;
         let started = tokio::time::Instant::now();
         let accepted = publisher
@@ -319,19 +320,17 @@ impl UploadBatch {
                 sends.push((object, bytes));
             }
         }
-        let outcomes: Vec<Result<String>> =
-            stream::iter(sends.into_iter().map(async move |(object, bytes)| {
-                let transfer = object
-                    .transfer
-                    .as_ref()
-                    .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
-                transfers.upload(transfer, bytes).await?;
-                Ok(object.object_id.clone())
-            }))
-            .buffer_unordered(CONCURRENT_PUTS)
-            .collect()
-            .await;
-        outcomes.into_iter().collect()
+        stream::iter(sends.into_iter().map(async move |(object, bytes)| {
+            let transfer = object
+                .transfer
+                .as_ref()
+                .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
+            transfers.upload(transfer, bytes).await?;
+            Ok::<String, crate::Error>(object.object_id.clone())
+        }))
+        .buffer_unordered(CONCURRENT_PUTS)
+        .try_collect()
+        .await
     }
 }
 

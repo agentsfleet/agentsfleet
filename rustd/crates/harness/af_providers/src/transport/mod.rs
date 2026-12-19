@@ -20,14 +20,25 @@ pub(crate) fn guarded(client: reqwest::Client) -> Reqwest {
 /// endpoint by its host alone, so no path, query or userinfo reaches the
 /// journal.
 pub(crate) fn logged(provider: &str) -> Box<str> {
-    provider
-        .strip_prefix(CUSTOM_PROVIDER_PREFIX)
-        .and_then(|base| Url::parse(base).ok())
-        .and_then(|base| {
-            base.host_str()
-                .map(|host| format!("{CUSTOM_PROVIDER_PREFIX}{host}"))
-        })
-        .map_or_else(|| provider.into(), String::into_boxed_str)
+    if let Some(base) = provider.strip_prefix(CUSTOM_PROVIDER_PREFIX) {
+        return Url::parse(base)
+            .ok()
+            .and_then(|url| {
+                url.host_str()
+                    .map(|host| format!("{CUSTOM_PROVIDER_PREFIX}{host}"))
+            })
+            .map_or_else(|| "custom:<invalid>".into(), String::into_boxed_str);
+    }
+    if provider.contains("://") {
+        return Url::parse(provider)
+            .ok()
+            .and_then(|url| {
+                url.host_str()
+                    .map(|host| format!("{CUSTOM_PROVIDER_PREFIX}{host}"))
+            })
+            .map_or_else(|| "custom:<invalid>".into(), String::into_boxed_str);
+    }
+    provider.into()
 }
 
 #[cfg(test)]

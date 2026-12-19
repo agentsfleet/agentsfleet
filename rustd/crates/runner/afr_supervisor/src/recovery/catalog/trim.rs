@@ -136,6 +136,7 @@ impl Catalog {
             }
             match change? {
                 Change::Entry(CheckpointEntry::File(file)) if kept.contains(&file.path) => {
+                    close_repacked_file(&mut active)?;
                     if !af_chunk_store::packs(file.size) {
                         self.files.insert(
                             file.path.clone(),
@@ -147,7 +148,7 @@ impl Catalog {
                     active = Some((file.path, file.size, 0));
                 }
                 Change::Entry(_) => {
-                    active = None;
+                    close_repacked_file(&mut active)?;
                 }
                 Change::Chunk {
                     key: ChunkKey::File { path, index },
@@ -162,7 +163,7 @@ impl Catalog {
                     if *chunks != index {
                         return Err(error::config("checkpoint chunks arrived out of order"));
                     }
-                    *chunks += 1;
+                    *chunks = chunks.saturating_add(1);
                     if af_chunk_store::packs(*size) {
                         if crate::byte_count(bytes.len()) != *size {
                             return Err(error::config("checkpoint file is incomplete"));
@@ -186,6 +187,7 @@ impl Catalog {
                 }
             }
         }
+        close_repacked_file(&mut active)?;
         if let Some(bundle) = packer.finish() {
             let finished =
                 tokio::task::spawn_blocking(move || described(bundle, CHECKPOINT_BUILD_CACHE_KIND));
@@ -193,6 +195,23 @@ impl Catalog {
         }
         Ok(())
     }
+}
+
+fn close_repacked_file(active: &mut Option<(String, u64, u64)>) -> Result<()> {
+    let Some((_path, size, chunks)) = active.take() else {
+        return Ok(());
+    };
+    let expected = if size == 0 {
+        0
+    } else if af_chunk_store::packs(size) {
+        1
+    } else {
+        size.div_ceil(crate::recovery::files::CHUNK)
+    };
+    if chunks != expected {
+        return Err(error::config("checkpoint file is incomplete"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

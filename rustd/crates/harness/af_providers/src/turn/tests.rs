@@ -253,6 +253,15 @@ async fn a_send_the_guard_refused_is_not_retried_and_names_the_policys_endpoint(
     );
     assert_eq!(refused.failure_class(), None);
     assert_eq!(refused.unhosted_provider(), None);
-    assert!(refused.detail().contains(provider), "{}", refused.detail());
+    assert!(
+        refused.detail().contains("custom:models.internal.example"),
+        "{}",
+        refused.detail()
+    );
+    assert!(
+        !refused.detail().contains("/v1"),
+        "blocked endpoint detail must strip path/query/userinfo: {}",
+        refused.detail()
+    );
     assert_eq!(guard.sends.load(std::sync::atomic::Ordering::SeqCst), 1);
 }

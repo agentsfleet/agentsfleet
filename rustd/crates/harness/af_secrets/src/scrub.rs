@@ -215,13 +215,48 @@ impl Scrub {
         }
         cut
     }
+    /// Single-pass streaming cut + mask: returns `(cut, masked_prefix)` without
+    /// scanning `text` twice.
+    fn mask_prefix(&self, text: &str) -> (usize, String) {
+        let mut cut = text.len() - self.pending(text);
+        let mut out: Option<String> = None;
+        let mut cursor = 0;
+        for found in self.matcher.find_iter(text) {
+            if found.start() >= cut {
+                break;
+            }
+            if found.end() > cut {
+                cut = found.start();
+                break;
+            }
+            if let Some(replacement) = self.replacements.get(found.pattern().as_usize()) {
+                let buf = out.get_or_insert_with(|| String::with_capacity(cut));
+                if let Some(prefix) = text.get(cursor..found.start()) {
+                    buf.push_str(prefix);
+                }
+                buf.push_str(replacement);
+                cursor = found.end();
+            }
+        }
+        let emitted = out.map_or_else(
+            || text.get(..cut).unwrap_or_default().to_owned(),
+            |mut buf| {
+                if let Some(rest) = text.get(cursor..cut) {
+                    buf.push_str(rest);
+                }
+                buf
+            },
+        );
+        (cut, emitted)
+    }
 }
 
 /// The longest proper prefix of `secret` that `text` ends with; a one-byte
 /// secret has none.
 fn partial_head(text: &str, secret: &str) -> usize {
     let (text, secret) = (text.as_bytes(), secret.as_bytes());
-    (1..secret.len())
+    let upper = secret.len().min(text.len().saturating_add(1));
+    (1..upper)
         .rev()
         .find(|&len| secret.get(..len).is_some_and(|head| text.ends_with(head)))
         .unwrap_or(0)
@@ -263,13 +298,26 @@ impl Carry {
     /// the text holds whole, so a secret goes out masked in one piece or is
     /// held whole until the next chunk settles what follows it.
     pub fn push(&mut self, scrub: &Scrub, chunk: &str) -> String {
-        self.held.push_str(chunk);
-        let cut = scrub.safe_cut(&self.held);
-        let tail = self.held.split_off(cut);
-        let mut ready = std::mem::replace(&mut self.held, Zeroizing::new(tail));
-        // Masked raw bytes are wiped; an already-safe buffer moves without a copy.
-        scrub
-            .masked(&ready)
-            .unwrap_or_else(|| std::mem::take(&mut *ready))
+        if !chunk.is_empty() {
+            if self.held.capacity().saturating_sub(self.held.len()) < chunk.len() {
+                // Allocate fresh and drop the previous Zeroizing buffer so realloc
+                // never frees unwiped secret prefix bytes.
+                let mut grown = Zeroizing::new(String::with_capacity(
+                    self.held.len().saturating_add(chunk.len()),
+                ));
+                grown.push_str(&self.held);
+                grown.push_str(chunk);
+                self.held = grown;
+            } else {
+                self.held.push_str(chunk);
+            }
+        }
+        let (cut, emitted) = scrub.mask_prefix(&self.held);
+        if cut > 0 {
+            let tail = Zeroizing::new(self.held.get(cut..).unwrap_or_default().to_owned());
+            // Dropping the old Zeroizing<String> wipes every ready and tail byte before free.
+            self.held = tail;
+        }
+        emitted
     }
 }

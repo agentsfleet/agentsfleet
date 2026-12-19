@@ -35,8 +35,8 @@ pub(in crate::config) struct ToolsTuning {
     /// Largest image sent to the model after scaling.
     #[garde(range(min = 1))]
     pub max_image_mib: u64,
-    /// Longest a sleep may wait.
-    #[garde(range(min = 1))]
+    /// Longest a sleep may wait (capped at one year to prevent `Duration::from_hours` overflow).
+    #[garde(range(min = 1, max = 8760))]
     pub max_sleep_hours: u64,
     /// Longest a run waits for a subagent.
     #[garde(range(min = 1))]

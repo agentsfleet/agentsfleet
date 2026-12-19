@@ -109,7 +109,7 @@ impl<'run> Ledger<'run> {
         // Numbered and announced under the lock, so the start frames leave
         // in the order the calls were numbered.
         let mut book = self.book();
-        book.calls += 1;
+        book.calls = book.calls.saturating_add(1);
         let number = book.calls;
         if let Some(numbers) = self.numbers {
             numbers.open(&call.id, number);

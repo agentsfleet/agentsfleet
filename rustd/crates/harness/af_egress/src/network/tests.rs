@@ -216,6 +216,7 @@ async fn should_hand_back_a_body_that_is_not_utf8_with_its_bad_bytes_replaced() 
     let network = Network {
         client: Client::new(),
         limits: Limits::DEFAULT,
+        block_literals: false,
     };
     let outbound = Outbound {
         method: Method::GET,
@@ -256,6 +257,7 @@ async fn should_discard_redirect_bodies_before_waiting_for_them() {
             .build()
             .unwrap(),
         limits: Limits::DEFAULT,
+        block_literals: false,
     };
     let outbound = Outbound {
         method: Method::GET,
@@ -317,6 +319,7 @@ async fn should_disable_implicit_tool_request_retries() {
             let network = Network {
                 client: builder.https_only(false).build().unwrap(),
                 limits: Limits::DEFAULT,
+                block_literals: false,
             };
             let outbound = Outbound {
                 method: method.clone(),

@@ -18,11 +18,10 @@ pub(super) async fn resolve_mcp_headers(
     requested_url: &str,
     admitted_url: &str,
 ) -> Result<Vec<(String, String)>, Refused> {
-    let Some(server) = run
-        .mcp_servers
-        .iter()
-        .find(|s| s.endpoint_url == requested_url || s.endpoint_url == admitted_url)
-    else {
+    let Some(server) = run.mcp_servers.iter().find(|s| {
+        urls_match(s.endpoint_url.as_ref(), requested_url)
+            || urls_match(s.endpoint_url.as_ref(), admitted_url)
+    }) else {
         return Ok(Vec::new());
     };
     let auth_kind = server.auth_kind.as_ref();
@@ -127,7 +126,27 @@ fn format_mcp_headers(
             let header_name = auth_header.unwrap_or("x-api-key");
             Ok(vec![(header_name.to_owned(), token.to_owned())])
         }
-        _other => Ok(Vec::new()),
+        other => Err(Refused::new(
+            crate::runtime::ToolErrorCode::InvalidArguments.into(),
+            format!("Unsupported MCP auth_kind '{other}' for server secret '{secret_name}'"),
+        )),
+    }
+}
+
+fn urls_match(configured: &str, candidate: &str) -> bool {
+    if configured == candidate {
+        return true;
+    }
+    match (url::Url::parse(configured), url::Url::parse(candidate)) {
+        (Ok(left), Ok(right)) => {
+            left.scheme() == right.scheme()
+                && left.host_str().map(str::to_ascii_lowercase)
+                    == right.host_str().map(str::to_ascii_lowercase)
+                && left.port_or_known_default() == right.port_or_known_default()
+                && left.path().trim_end_matches('/') == right.path().trim_end_matches('/')
+                && left.query() == right.query()
+        }
+        _ => false,
     }
 }
 

@@ -53,6 +53,8 @@ use self::table::{RunTable, SecondWindow};
 mod table;
 
 #[cfg(test)]
+mod contention_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 /// Spans one run may export, its root included: the root and 255 children.
@@ -237,7 +239,11 @@ impl Budget {
     /// sheds them; a spent second keeps the root uncharged, because a root is
     /// never refused.
     fn open(&self, trace: TraceId) {
-        let _claimed = self.runs.open(key(trace));
+        if !self.runs.open(key(trace)) {
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let event = "telemetry_run_table_full";
+            tracing::warn!(error_code, event);
+        }
         let _charged = self
             .window
             .take(self.clock.second(), self.limits.per_second);
@@ -247,13 +253,14 @@ impl Budget {
     /// room. A per-run reservation the second refused is handed back, so a
     /// run is charged only for what it exported.
     fn admit(&self, trace: TraceId) -> bool {
-        let admitted = match self.runs.find(key(trace)) {
+        let trace_key = key(trace);
+        let admitted = match self.runs.find(trace_key) {
             Some(run) if run.reserve(self.limits.per_run) => {
                 let fits = self
                     .window
                     .take(self.clock.second(), self.limits.per_second);
                 if !fits {
-                    run.unreserve();
+                    run.unreserve(trace_key);
                 }
                 fits
             }
@@ -275,9 +282,12 @@ impl Budget {
     }
 }
 
-/// The table key a trace is tracked under: its two halves folded, never zero.
+/// The table key a trace is tracked under: its two halves folded, avoiding sentinels.
 fn key(trace: TraceId) -> u64 {
     let id = u128::from_be_bytes(trace.to_bytes());
     let folded = (id ^ (id >> 64)) & u128::from(u64::MAX);
-    u64::try_from(folded).unwrap_or(u64::MAX).max(1)
+    match u64::try_from(folded).unwrap_or(1) {
+        0 | u64::MAX => 1,
+        valid => valid,
+    }
 }

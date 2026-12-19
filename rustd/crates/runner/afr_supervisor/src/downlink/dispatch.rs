@@ -49,7 +49,17 @@ impl Dispatch<'_> {
             Down::Run { ref run } => {
                 let TaggedRun::Fleet(run) = run;
                 let id = Uuid7::parse(&run.run_id)?;
-                let lane_id = Uuid7::parse(&run.event.fleet_id)?;
+                let raw_lane = run
+                    .subagent
+                    .as_ref()
+                    .map(|sub| sub.lane_id.as_ref())
+                    .or_else(|| {
+                        run.durable_task
+                            .as_ref()
+                            .map(|task| task.durable_task_id.as_ref())
+                    })
+                    .unwrap_or_else(|| run.event.fleet_id.as_ref());
+                let lane_id = Uuid7::parse(raw_lane)?;
                 let pending_folds = run.inputs_waiting || run.turn_resume.is_some();
                 self.assign(frame, id, Some(lane_id), pending_folds)?;
             }
