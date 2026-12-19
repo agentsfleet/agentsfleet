@@ -180,5 +180,89 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
         "PUT 409 detail must not instruct passing replaces: `{detail}`"
     );
 
+    // PUT on existing custom_secret targeting a connected app's host returns 409 naming the app.
+    let put_connected = send(
+        &admin,
+        Method::PUT,
+        &format!("{secrets}/svc-b"),
+        Some(&f.token),
+        r#"{"data":{"token":"t2","host":"api.github.com"}}"#,
+    )
+    .await;
+    assert_eq!(put_connected.status(), StatusCode::CONFLICT);
+    let doc = json_body(put_connected).await;
+    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
+
+    // POST with replaces targeting an unheld host answers 409 "retry without replaces".
+    let missed_replace = send(
+        &admin,
+        Method::POST,
+        &secrets,
+        Some(&f.token),
+        r#"{"name":"svc-c","kind":"custom_secret","data":{"token":"t","host":"unheld.example.test"},"replaces":"nobody"}"#,
+    )
+    .await;
+    assert_eq!(missed_replace.status(), StatusCode::CONFLICT);
+    let doc = json_body(missed_replace).await;
+    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
+
+    // Empty PUT body returns 400.
+    let empty_put = send(
+        &admin,
+        Method::PUT,
+        &format!("{secrets}/svc-b"),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(empty_put.status(), StatusCode::BAD_REQUEST);
+
+    // When a connector is NOT connected (Linear), POST and PUT for its host succeed,
+    // and then connecting Linear refuses with 409 naming the holding secret.
+    let post_linear = send(
+        &admin,
+        Method::POST,
+        &secrets,
+        Some(&f.token),
+        r#"{"name":"lin-tok","kind":"custom_secret","data":{"token":"t1","host":"api.linear.app"}}"#,
+    )
+    .await;
+    assert_eq!(post_linear.status(), StatusCode::CREATED);
+    let put_linear = send(
+        &admin,
+        Method::PUT,
+        &format!("{secrets}/lin-tok"),
+        Some(&f.token),
+        r#"{"data":{"token":"t2","host":"api.linear.app"}}"#,
+    )
+    .await;
+    assert_eq!(put_linear.status(), StatusCode::OK);
+    let connect_linear = send(
+        &admin,
+        Method::POST,
+        &format!("/v1/workspaces/{}/connectors/linear/connect", f.tenant_ws),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(connect_linear.status(), StatusCode::CONFLICT);
+    let doc = json_body(connect_linear).await;
+    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
+
+    // DELETE in system workspace without platform-key:admin returns 403.
+    let tenant_only = f.router(
+        ScopeSet::from_scopes(&[Scope::SecretRead, Scope::SecretWrite]),
+        true,
+    );
+    let forbidden_del = send(
+        &tenant_only,
+        Method::DELETE,
+        &format!("/v1/workspaces/{}/secrets/app-pushover", f.system_ws),
+        Some(&f.token),
+        "",
+    )
+    .await;
+    assert_eq!(forbidden_del.status(), StatusCode::FORBIDDEN);
+
     f.cleanup().await;
 }

@@ -52,11 +52,11 @@ async fn edge_embeddings(
     Json(body): Json<Value>,
 ) -> impl IntoResponse {
     let call = state.embed_calls.fetch_add(1, Ordering::SeqCst);
-    // Fail the 2nd embed call (reconcile query on turn 2) so `search_related_facts_fts` runs.
+    // Fail the 2nd embed call (non-retryable 400) so `search_related_facts_fts` runs.
     if call == 2 {
         return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({"error": "temporary embed outage"})),
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "forced embed fallback"})),
         )
             .into_response();
     }

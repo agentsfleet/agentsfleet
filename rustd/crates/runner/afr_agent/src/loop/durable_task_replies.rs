@@ -137,3 +137,44 @@ fn reply_durable_task(
         })
         .transpose()
 }
+
+#[cfg(test)]
+mod tests {
+    use af_wire::durable_task::{
+        DurableTaskInputAction, DurableTaskInputsResponse, DurableTaskItemBinding,
+    };
+
+    use super::reply_durable_task;
+
+    #[test]
+    fn reply_durable_task_falls_back_to_listed_tasks_when_not_current() {
+        let raw = serde_json::json!({
+            "source_turn_id": "turn-1",
+            "current_message": null,
+            "inputs": [],
+            "accepted_inputs": [],
+            "current_durable_task": null,
+            "current_interpretation": null,
+            "durable_tasks": [{
+                "durable_task_id": "dt-2",
+                "title": "Fix bug",
+                "state": "ready",
+                "generation": 7
+            }],
+            "next_cursor": null
+        });
+        let raw_str = raw.to_string();
+        let inputs: DurableTaskInputsResponse<'_> =
+            serde_json::from_str(&raw_str).unwrap_or_else(|_| unreachable!());
+        let binding = DurableTaskItemBinding {
+            item_id: "item-1".to_owned(),
+            durable_task_id: Some("dt-2".to_owned()),
+            durable_task_generation: Some(7),
+            action: DurableTaskInputAction::Steer,
+            applies_here: false,
+            input_sequence: None,
+        };
+        let version = reply_durable_task(&inputs, &binding).ok().flatten();
+        assert_eq!(version.as_ref().map(|v| v.generation), Some(7));
+    }
+}

@@ -72,6 +72,7 @@ fn should_classify_each_spelling_with_the_fields_its_kind_carries() {
 
 #[test]
 fn should_fail_closed_into_unplaceable_never_custom_secret() {
+    let _capture = af_core::test_util::trace::Capture::install();
     for stored in [
         None,
         Some("a-kind-no-build-spells"),
@@ -99,6 +100,7 @@ fn should_fail_closed_into_unplaceable_never_custom_secret() {
 
 #[test]
 fn should_fail_closed_when_provider_kind_is_missing_its_provider() {
+    let _capture = af_core::test_util::trace::Capture::install();
     assert_eq!(
         Classified::classify(Some("provider_key"), "half", None, None, None, None),
         Classified::Unplaceable
@@ -118,6 +120,7 @@ fn should_fail_closed_when_provider_kind_is_missing_its_provider() {
 
 #[test]
 fn should_omit_unknown_shape_without_failing_the_list() {
+    let _capture = af_core::test_util::trace::Capture::install();
     let classified = Classified::classify(
         Some("custom_secret"),
         "stripe",

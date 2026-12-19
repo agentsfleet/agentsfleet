@@ -25,5 +25,7 @@ mod integration_projection_parity;
 mod integration_reference_lock;
 #[path = "integration_secret_fk.rs"]
 mod integration_secret_fk;
+#[path = "integration_unplaceable_and_load.rs"]
+mod integration_unplaceable_and_load;
 #[path = "integration_workspace_scope.rs"]
 mod integration_workspace_scope;

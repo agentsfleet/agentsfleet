@@ -230,6 +230,47 @@ async fn unread_assignments_from_a_disconnected_session_are_not_executed() -> Te
     Ok(())
 }
 
+#[tokio::test]
+async fn workers_wait_when_zero_and_refuse_non_run_frames() -> TestResult {
+    let rig = rig();
+    let (tx, watching) = watch::channel(assigned(0));
+    let (assignments, assigned_rx) = mpsc::channel(RUNS_MAX);
+    let pool = tokio::spawn(serve(Arc::clone(&rig.lessee), watching, assigned_rx));
+    tokio::time::sleep(Duration::from_millis(15)).await;
+    let (budget, _) = Budget::duplex(MemoryLimits::default());
+    let session = CancellationToken::new();
+    let non_run = af_stream::encode(
+        &Down::Pong {
+            request_id: std::num::NonZeroU64::new(1).ok_or("non-zero")?,
+        },
+        &budget,
+        StreamKind::Work,
+        &session,
+        Instant::now() + Duration::from_secs(5),
+    )
+    .await?;
+    let registration = rig
+        .lessee
+        .plane
+        .stream
+        .running
+        .assign(Uuid7::parse(FIRST)?, false)?;
+    assignments
+        .send(Assigned {
+            frame: non_run,
+            registration,
+            session,
+        })
+        .await?;
+    let _ = tx.send(assigned(1));
+    tokio::time::sleep(Duration::from_millis(25)).await;
+    drop(tx);
+    rig.shutdown.cancel();
+    bounded("non-run pool shutdown", pool).await?;
+    assert_eq!(rig.runs.load(Ordering::SeqCst), 0);
+    Ok(())
+}
+
 async fn wait_for_report(calls: &mut crate::test_support::Calls) -> TestResult {
     bounded("A's report submission", async {
         loop {

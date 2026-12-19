@@ -83,6 +83,7 @@ async fn place(fixture: &Fixture, ticket: Ticket) {
 async fn test_a_failed_placement_leaves_the_ticket_usable() {
     let fixture = Fixture::create(1).await;
     let runners = Runners::new(fixture.db.clone(), Entropy::new());
+    assert!(format!("{:?}", runners.platform()).contains("RunnerScope"));
     let ticket = runners
         .assignment_ticket(&fixture.runner)
         .await
@@ -121,6 +122,15 @@ async fn test_a_failed_placement_leaves_the_ticket_usable() {
         "rollback leaves the old assignment usable"
     );
     tx.rollback().await.expect("release guard");
+
+    let mut tx = connection.begin().await.expect("share tx");
+    let shared = capacity::share_host(&mut tx, &fixture.runner)
+        .await
+        .expect("share host")
+        .expect("host exists");
+    assert!(shared.can_continue());
+    tx.rollback().await.expect("release share guard");
+
     drop(connection);
     fixture.cleanup().await;
 }

@@ -35,7 +35,5 @@ pub trait OperatorPlane: Shared {
 
     /// The system workspace holding this deployment's platform secrets and
     /// platform model keys, or `None` when unset.
-    fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {
-        None
-    }
+    fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7>;
 }

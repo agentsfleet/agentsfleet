@@ -60,6 +60,14 @@ pub(super) async fn assert_one_holder(
         "{order}: one expired and one reassigned run; no third assignment"
     );
     assert_host_full(running, order).await;
+    let loaded = running
+        .fixtures
+        .plane()
+        .runs
+        .load_for_renew(outcome.readmitted, &running.runner)
+        .await
+        .expect("load_for_renew reads live winner");
+    assert!(loaded.is_some());
     let winner_fence: i64 =
         sqlx::query_scalar("SELECT fencing_token FROM loops.runs WHERE id = $1")
             .bind(outcome.readmitted)
@@ -80,6 +88,26 @@ pub(super) async fn assert_one_holder(
     assert!(
         accepted.is_ok(),
         "{order}: the winning holder keeps reporting usage, got {accepted:?}"
+    );
+    sqlx::query("UPDATE loops.runs SET model = 'unpriced-fixture-model' WHERE id = $1")
+        .bind(outcome.readmitted)
+        .execute(&mut *running.fixtures.database.acquire().await.expect("update"))
+        .await
+        .expect("set unpriced model");
+    let unpriced = running
+        .fixtures
+        .plane()
+        .record_usage_report(
+            &running.runner,
+            outcome.readmitted,
+            u64::try_from(winner_fence).expect("positive fence"),
+            &[],
+            clock::now(),
+        )
+        .await;
+    assert!(
+        unpriced.is_ok(),
+        "{order}: unpriced model fails open on renewal coverage, got {unpriced:?}"
     );
 }
 

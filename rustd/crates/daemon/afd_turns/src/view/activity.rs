@@ -261,3 +261,26 @@ pub async fn announce(streams: &Handle, fleet: &Uuid7) {
 enum Notice {
     CatchingUp { dropped: u64 },
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Announcement;
+
+    #[test]
+    fn announcement_append_merges_fleets() {
+        let mut first = Announcement {
+            fleets: vec![
+                af_core::id::Uuid7::parse("01900000-0000-7000-8000-000000000001")
+                    .unwrap_or_else(|e| panic!("{e}")),
+            ],
+        };
+        let second = Announcement {
+            fleets: vec![
+                af_core::id::Uuid7::parse("01900000-0000-7000-8000-000000000002")
+                    .unwrap_or_else(|e| panic!("{e}")),
+            ],
+        };
+        first.append(second);
+        assert_eq!(first.fleets.len(), 2);
+    }
+}

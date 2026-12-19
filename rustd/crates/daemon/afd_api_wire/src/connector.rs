@@ -169,4 +169,16 @@ mod tests {
             "the dashboard switches on this word in two places; they must agree"
         );
     }
+
+    #[test]
+    fn test_callback_body_debug_redacts_pushover_user_key() {
+        let body = super::ConnectorCallbackBody {
+            pushover_user_key: Some("uSecretKey1234567890".to_owned()),
+            pushover_unsubscribed: Some(false),
+        };
+        let rendered = format!("{body:?}");
+        assert!(rendered.contains("has_pushover_user_key: true"));
+        assert!(rendered.contains("pushover_unsubscribed: Some(false)"));
+        assert!(!rendered.contains("uSecretKey1234567890"));
+    }
 }

@@ -267,24 +267,6 @@ impl Vault {
             .map(|(name, opened)| (name, opened.bytes))
             .collect())
     }
-
-    /// Opens the requested names on a caller-held connection.
-    ///
-    /// # Errors
-    /// Reports storage failures, malformed envelopes, or failed opens.
-    pub async fn load_many_on(
-        &self,
-        connection: &mut sqlx::PgConnection,
-        workspace: &Uuid7,
-        names: &[SecretName],
-    ) -> Result<BTreeMap<String, SecretBytes>> {
-        Ok(self
-            .load_many_on_with_kind(connection, workspace, names)
-            .await?
-            .into_iter()
-            .map(|(name, opened)| (name, opened.bytes))
-            .collect())
-    }
 }
 
 #[derive(sqlx::FromRow)]

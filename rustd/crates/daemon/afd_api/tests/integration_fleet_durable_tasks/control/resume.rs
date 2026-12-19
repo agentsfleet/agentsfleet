@@ -157,12 +157,42 @@ async fn durable_task_resume_admits_a_task_that_used_many_runs() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
-    let (after, _) = read_durable_task(&router, &fixture, 2).await;
+    let (after, after_tag) = read_durable_task(&router, &fixture, 2).await;
     assert_eq!(after.pointer("/context/state"), Some(&json!("ready")));
     assert_eq!(
         after.pointer("/context/usage"),
         before.pointer("/context/usage"),
         "resuming keeps every measured counter"
     );
+
+    // Signed-in person edits durable-task statements (`control.rs:82,105-112`, `statements.rs:108-112`).
+    let _capture = af_core::test_util::trace::Capture::install();
+    let scopes = ScopeSet::from_scopes(&[Scope::FleetRead, Scope::FleetWrite]);
+    let signed_in = Fleet::live(
+        fixture.base.database.clone(),
+        &fixture.base.subject,
+        scopes.clone(),
+    )
+    .with_dashboard_holding(&fixture.base.subject, scopes)
+    .with_owned_workspace(fixture.base.workspace.clone())
+    .router();
+    let edited = send_with_headers(
+        &signed_in,
+        Method::PATCH,
+        &fixture.item(2),
+        Some("eyJ.signedin.fixture"),
+        &json!({
+            "expected_generation": after.pointer("/context/generation").expect("generation"),
+            "questions": [{
+                "id": "done",
+                "question": "Is the updated goal satisfied?",
+                "criteria": { "true": "yes", "false": "no" }
+            }]
+        })
+        .to_string(),
+        &[(header::IF_MATCH, after_tag.as_str())],
+    )
+    .await;
+    assert_eq!(edited.status(), StatusCode::OK);
     fixture.base.cleanup().await;
 }

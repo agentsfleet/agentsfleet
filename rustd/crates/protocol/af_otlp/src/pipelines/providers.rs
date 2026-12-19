@@ -181,3 +181,22 @@ pub(super) fn meter_provider(
         .build();
     Ok((provider, cycles_lost))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::Observed;
+    use opentelemetry_sdk::trace::{BatchSpanProcessor, SpanProcessor as _};
+
+    #[tokio::test]
+    async fn observed_span_processor_delegates_shutdown() {
+        let exporter = opentelemetry_otlp::SpanExporter::builder()
+            .with_http()
+            .build()
+            .unwrap_or_else(|e| panic!("exporter: {e}"));
+        let observed = Observed {
+            inner: BatchSpanProcessor::builder(exporter).build(),
+            observers: Vec::new(),
+        };
+        assert!(observed.shutdown().is_ok());
+    }
+}

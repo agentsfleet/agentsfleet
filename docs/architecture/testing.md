@@ -125,7 +125,7 @@ Add those tests to the override with `threads-required = "num-test-threads"` in 
 
 | Language | Paths | Floor | Graded by |
 |---|---|---|---|
-| Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 98% overall and 98% on changed lines | `scripts/rustd_coverage.py`, using `RUSTD_COVERAGE_FLOOR` and `RUSTD_PATCH_FLOOR` in `make/test-integration.mk` |
+| Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 99% overall and 99% on changed lines | `scripts/rustd_coverage.py`, using `RUSTD_COVERAGE_FLOOR` and `RUSTD_PATCH_FLOOR` in `make/test-integration.mk` |
 | Rust packages | `guffbolt` and `guffbolt-ai` | 99% for each package | `RUSTD_GUFFBOLT_FLOOR` in [`make/test-integration.mk`](../../make/test-integration.mk) |
 | TypeScript | `app`, `website`, `cli` | 100 percent, project and patch | Codecov, threshold 0 |
 

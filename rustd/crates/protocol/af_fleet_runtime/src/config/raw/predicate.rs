@@ -44,6 +44,17 @@ pub(super) fn is_not_reserved_source(source: &String, (): &()) -> garde::Result 
     Ok(())
 }
 
+#[cfg(test)]
+mod tests {
+    use super::{is_not_reserved_source, is_token};
+
+    #[test]
+    fn token_and_reserved_source_predicates_refuse_invalid_values() {
+        assert!(is_token(&"has space".to_owned(), &()).is_err());
+        assert!(is_not_reserved_source(&"approval".to_owned(), &()).is_err());
+    }
+}
+
 /// Refuses an entry that is not an `owner/name` repository.
 ///
 /// Exactly one separator with a non-empty side on each — `owner/`, `/name` and

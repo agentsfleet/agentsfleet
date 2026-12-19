@@ -190,3 +190,31 @@ impl<'p> StaticSecrets<'p> {
         self.credentials?.get(name)?.as_object()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{SecretValue, StaticSecrets};
+
+    #[test]
+    fn debug_redacts_secret_value_and_lists_only_static_credential_names() {
+        assert_eq!(
+            format!("{:?}", SecretValue::Borrowed("super-secret")),
+            "SecretValue([redacted])"
+        );
+        let map = json!({
+            "stripe": {"token": "sk-live-secret", "headers": {"X-Num": 42, "X-Str": "hdr-val"}}
+        });
+        let statics = StaticSecrets::new(Some(&map));
+        let rendered = format!("{statics:?}");
+        assert!(rendered.contains("stripe"), "{rendered}");
+        assert!(!rendered.contains("sk-live-secret"), "{rendered}");
+        let values: Vec<(String, String)> = statics
+            .values()
+            .map(|(k, v)| (k, v.as_str().to_owned()))
+            .collect();
+        assert!(values.contains(&("stripe.headers.x-str".to_owned(), "hdr-val".to_owned())));
+        assert!(!values.iter().any(|(k, _)| k.contains("x-num")));
+    }
+}

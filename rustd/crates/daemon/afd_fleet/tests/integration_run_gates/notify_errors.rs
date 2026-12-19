@@ -155,3 +155,181 @@ async fn integration_notify_refuses_a_stale_fence() {
     assert_eq!(scenario.notifier.sent().len(), 0);
     fixtures.cleanup().await;
 }
+
+#[tokio::test]
+async fn integration_notify_handles_corrupt_bags_missing_admin_invalid_credential_and_readiness() {
+    let fixtures = Fixtures::create().await;
+    let scenario =
+        NotifyScenario::new(&fixtures, vec![Err(NotifyFailure::InvalidCredential)]).await;
+    let standing = scenario.standing().await;
+    let item_id = mint_id();
+    let req = scenario.request(item_id.as_str(), 1, "Edge checks");
+    let app_name = afd_vault::SecretName::parse("app-pushover").expect("app name");
+    let conn_name = afd_vault::SecretName::parse("pushover").expect("conn name");
+
+    // 1. No platform admin workspace configured -> NOTIFY_UNCONFIGURED.
+    let mut no_admin = fixtures.plane();
+    no_admin.runs = no_admin.runs.with_web_workspace(None);
+    assert_eq!(
+        no_admin
+            .notify(&standing, &req)
+            .await
+            .expect_err("no admin workspace")
+            .code(),
+        error_code::NOTIFY_UNCONFIGURED
+    );
+
+    // 2. Wrong kind on app-pushover -> NOTIFY_UNCONFIGURED.
+    fixtures
+        .store_secret_kind(
+            &scenario.admin,
+            "app-pushover",
+            Kind::CustomSecret,
+            &json!({"token": "demo-tok"}),
+        )
+        .await;
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("wrong app-pushover kind")
+            .code(),
+        error_code::NOTIFY_UNCONFIGURED
+    );
+
+    // 3. Invalid subscription_code inside app-pushover platform_key -> NOTIFY_UNCONFIGURED.
+    scenario
+        .plane
+        .vault
+        .directory()
+        .delete(&scenario.admin, &app_name)
+        .await
+        .expect("delete old app");
+    fixtures
+        .store_secret_kind(
+            &scenario.admin,
+            "app-pushover",
+            Kind::PlatformKey,
+            &json!({"token": "demo-tok", "subscription_code": "bad/code"}),
+        )
+        .await;
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("invalid subscription code")
+            .code(),
+        error_code::NOTIFY_UNCONFIGURED
+    );
+
+    // 4. Valid app-pushover + wrong integration inside pushover connection -> NOTIFY_NOT_CONNECTED.
+    scenario
+        .plane
+        .vault
+        .directory()
+        .delete(&scenario.admin, &app_name)
+        .await
+        .expect("delete bad app");
+    fixtures
+        .store_secret_kind(
+            &scenario.admin,
+            "app-pushover",
+            Kind::PlatformKey,
+            &json!({"token": "demo-tok", "subscription_code": "sub-ok-1"}),
+        )
+        .await;
+    fixtures
+        .store_secret_kind(
+            &scenario.live.workspace,
+            "pushover",
+            Kind::Connection,
+            &json!({"integration": "slack", "user_key": "test-wrong-key"}),
+        )
+        .await;
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("wrong integration in connection bag")
+            .code(),
+        error_code::NOTIFY_NOT_CONNECTED
+    );
+
+    // 5. Readiness check on corrupt pushover connection omits notify tool, and valid row admits it.
+    let mut ready_plane = fixtures.plane();
+    ready_plane.runs = ready_plane
+        .runs
+        .with_web_workspace(Some(scenario.admin.clone()));
+    let corrupt_ready = super::ready_with_request(&fixtures, super::REQUEST_JSON).await;
+    let _corrupt_default =
+        super::seed::seed_provider_resolution(&fixtures, &corrupt_ready.fleet).await;
+    let corrupt_ws = super::seed::workspace_of(&fixtures, &corrupt_ready.fleet).await;
+    fixtures
+        .store_secret_kind(
+            &corrupt_ws,
+            "pushover",
+            Kind::Connection,
+            &json!({"integration": "slack", "user_key": "test-wrong-key"}),
+        )
+        .await;
+    let corrupt_acq = super::assign(&fixtures, &corrupt_ready).await;
+    let corrupt_payload = ready_plane
+        .assign_selected(corrupt_acq, &corrupt_ready.runner, fixtures.enrolled_at())
+        .await
+        .expect("assign corrupt")
+        .expect("payload");
+    let corrupt_tools = corrupt_payload["policy"]["tools"]
+        .as_array()
+        .expect("tools");
+    assert!(!corrupt_tools.iter().any(|t| t == "notify"));
+
+    // 6. Valid connection + vendor InvalidCredential -> NOTIFY_UNCONFIGURED.
+    let valid_ready = super::ready_with_request(&fixtures, super::REQUEST_JSON).await;
+    let _valid_default = super::seed::seed_provider_resolution(&fixtures, &valid_ready.fleet).await;
+    let valid_ws = super::seed::workspace_of(&fixtures, &valid_ready.fleet).await;
+    fixtures
+        .store_secret_kind(
+            &valid_ws,
+            "pushover",
+            Kind::Connection,
+            &json!({"integration": "pushover", "user_key": "test-valid-key"}),
+        )
+        .await;
+    let valid_acq = super::assign(&fixtures, &valid_ready).await;
+    let valid_payload = ready_plane
+        .assign_selected(valid_acq, &valid_ready.runner, fixtures.enrolled_at())
+        .await
+        .expect("assign valid")
+        .expect("payload");
+    let valid_tools = valid_payload["policy"]["tools"].as_array().expect("tools");
+    assert!(valid_tools.iter().any(|t| t == "notify"));
+
+    scenario
+        .plane
+        .vault
+        .directory()
+        .delete(&scenario.live.workspace, &conn_name)
+        .await
+        .expect("delete bad conn");
+    fixtures
+        .store_secret_kind(
+            &scenario.live.workspace,
+            "pushover",
+            Kind::Connection,
+            &json!({"integration": "pushover", "user_key": "test-valid-key"}),
+        )
+        .await;
+    assert_eq!(
+        scenario
+            .plane
+            .notify(&standing, &req)
+            .await
+            .expect_err("invalid credential")
+            .code(),
+        error_code::NOTIFY_UNCONFIGURED
+    );
+    fixtures.cleanup().await;
+}

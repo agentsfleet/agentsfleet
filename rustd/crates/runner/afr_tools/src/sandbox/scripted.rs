@@ -295,3 +295,42 @@ impl GuestAgent for ScriptedGuest {
             .ok_or_else(af_guest_wire::error::unknown_process_refused)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use af_guest_wire::Ending;
+    use afr_guest_client::{GuestAgent as _, Spawn};
+    use bytes::Bytes;
+
+    use super::{ScriptedGuest, ScriptedProcess};
+
+    #[tokio::test]
+    async fn scripted_guest_exercises_each_write_behaviour_and_records_writes() {
+        let guest = ScriptedGuest::new([
+            ScriptedProcess::echoes(),
+            ScriptedProcess::ends_when_written("bye", Ending::Exited(0)),
+            ScriptedProcess::gone_when_written("gone"),
+            ScriptedProcess::closes_its_input("closed"),
+            ScriptedProcess::refuses_writes("refused"),
+        ]);
+        let req = Spawn::program("sh");
+
+        let echo = guest.spawn(&req).await.expect("echo");
+        assert!(
+            guest
+                .write(echo.id, Bytes::from_static(b"hi"))
+                .await
+                .is_ok()
+        );
+        for _ in 0..4 {
+            let proc = guest.spawn(&req).await.expect("scripted process");
+            assert!(
+                guest
+                    .write(proc.id, Bytes::from_static(b"x"))
+                    .await
+                    .is_err()
+            );
+        }
+        assert_eq!(guest.written().len(), 5);
+    }
+}

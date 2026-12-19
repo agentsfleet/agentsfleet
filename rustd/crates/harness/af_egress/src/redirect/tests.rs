@@ -52,6 +52,7 @@ fn a_chosen_redirect_count_stops_the_chain_sooner() {
             ..crate::Limits::DEFAULT
         },
     );
+    assert_eq!(chain.host(), "api.github.com");
     let mut reply = redirected(302, &first, "/hop/1");
     let draft = chain
         .next(&mut reply)

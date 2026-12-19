@@ -8,7 +8,12 @@ async fn local_outbound_follows_a_redirect_to_a_public_host() {
     let arrived = "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\narrived";
     let onward = redirect("https://public.test/next");
     let (address, root, seen) = fake(&[("/start", onward.as_str()), ("/next", arrived)]).await;
-    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let outbound = LocalOutbound::routed(
+        Arc::new(FixedLookup::default()),
+        PUBLIC,
+        address,
+        root.clone(),
+    );
 
     let answered = sent(&outbound, "https://public.test/start").await;
 
@@ -33,8 +38,13 @@ async fn local_outbound_signs_in_only_on_the_bound_host() {
     let onward = redirect(&format!("https://{PUBLIC}:{port}/next"));
     let arrived = "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\narrived";
     let (address, root, seen) = serve(listener, &[("/start", &onward), ("/next", arrived)]);
-    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root)
-        .with_bearer(PUBLIC, "credential-fixture");
+    let outbound = LocalOutbound::routed(
+        Arc::new(FixedLookup::default()),
+        PUBLIC,
+        address,
+        root.clone(),
+    )
+    .with_bearer(PUBLIC, "credential-fixture");
     let mut request = get("https://public.test/start");
     request.sign_in = SignInChoice::Automatic;
 
@@ -71,13 +81,43 @@ async fn local_outbound_signs_in_only_on_the_bound_host() {
         .await
         .expect_err("header conflict");
     assert_eq!(refused.code, code::CREDENTIAL_HEADER_CONFLICT);
+
+    // Caller-provided Host header is refused before sending.
+    let mut bad_host = get("https://public.test/start");
+    bad_host
+        .headers
+        .push(("Host".to_owned(), "evil.example".to_owned()));
+    let host_refused = outbound
+        .send("http_request", bad_host)
+        .await
+        .expect_err("Host header must be refused");
+    assert_eq!(host_refused.code, code::INVALID_ARGUMENTS);
+
+    // Basic sign-in header masks both full value and raw base64 pair.
+    let basic_outbound =
+        LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root)
+            .with_sign_in(
+                PUBLIC,
+                vec![("Authorization".to_owned(), "Basic dXNlcjpwYXNz".to_owned())],
+            );
+    assert!(
+        !basic_outbound
+            .mask("leaked Basic dXNlcjpwYXNz and dXNlcjpwYXNz".to_owned())
+            .await
+            .contains("dXNlcjpwYXNz")
+    );
 }
 
 #[tokio::test]
 async fn local_outbound_sends_post_headers_and_body_without_following_a_redirect() {
     let onward = redirect("/unexpected");
     let (address, root, seen) = fake(&[("/submit", &onward)]).await;
-    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let outbound = LocalOutbound::routed(
+        Arc::new(FixedLookup::default()),
+        PUBLIC,
+        address,
+        root.clone(),
+    );
     let mut request = get("https://public.test/submit");
     request.method = "POST".to_owned();
     request.body = Some("payload".to_owned());
@@ -103,7 +143,12 @@ async fn local_outbound_sends_post_headers_and_body_without_following_a_redirect
 #[tokio::test]
 async fn local_outbound_refuses_an_unsupported_method_before_contacting_the_origin() {
     let (address, root, seen) = fake(&[]).await;
-    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let outbound = LocalOutbound::routed(
+        Arc::new(FixedLookup::default()),
+        PUBLIC,
+        address,
+        root.clone(),
+    );
     let mut request = get("https://public.test/");
     request.method = "CONNECT".to_owned();
 
@@ -129,7 +174,12 @@ async fn local_outbound_cuts_a_body_at_its_limit_and_reads_the_media_type() {
         body.len()
     );
     let (address, root, _seen) = fake(&[("/large", large.as_str())]).await;
-    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let outbound = LocalOutbound::routed(
+        Arc::new(FixedLookup::default()),
+        PUBLIC,
+        address,
+        root.clone(),
+    );
 
     let answered = sent(&outbound, "https://public.test/large")
         .await
@@ -215,9 +265,14 @@ async fn a_not_modified_response_does_not_follow_its_location() {
 async fn overlapping_secrets_and_location_headers_are_masked_longest_first() {
     let response = "HTTP/1.1 304 Not Modified\r\nLocation: https://public.test/cb?t=secret-token-long\r\nContent-Length: 0\r\n\r\n";
     let (address, root, _seen) = fake(&[("/start", response)]).await;
-    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root)
-        .with_secret("a", "short", "secret")
-        .with_secret("b", "long", "secret-token-long");
+    let outbound = LocalOutbound::routed(
+        Arc::new(FixedLookup::default()),
+        PUBLIC,
+        address,
+        root.clone(),
+    )
+    .with_secret("a", "short", "secret")
+    .with_secret("b", "long", "secret-token-long");
 
     let answer = sent(&outbound, "https://public.test/start")
         .await

@@ -19,7 +19,8 @@ use afd_fleet::run::Billed;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use self::seed::{SubagentSeed, count_child_lanes, seed_run};
+pub(crate) use self::seed::seed_run;
+use self::seed::{SubagentSeed, count_child_lanes};
 use crate::harness::{Fleet, code_of, json_body, send};
 
 pub(super) async fn seed_run_for_timers(

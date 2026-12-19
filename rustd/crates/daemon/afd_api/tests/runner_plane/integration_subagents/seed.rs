@@ -15,14 +15,16 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 
 use crate::harness;
 
-pub(super) struct SubagentSeed {
-    pub(super) fleet: Uuid7,
-    pub(super) runner_id: Uuid7,
-    pub(super) run_id: Uuid7,
-    pub(super) fence: u64,
-    pub(super) token: String,
-    pub(super) runs: Runs,
-    pub(super) now: jiff::Timestamp,
+pub(crate) struct SubagentSeed {
+    pub(crate) tenant: Uuid7,
+    pub(crate) workspace: Uuid7,
+    pub(crate) fleet: Uuid7,
+    pub(crate) runner_id: Uuid7,
+    pub(crate) run_id: Uuid7,
+    pub(crate) fence: u64,
+    pub(crate) token: String,
+    pub(crate) runs: Runs,
+    pub(crate) now: jiff::Timestamp,
 }
 
 async fn register_runner(
@@ -72,7 +74,7 @@ async fn register_runner(
     (reg.runner_id, reg.token.expose().to_owned())
 }
 
-pub(super) async fn seed_run(
+pub(crate) async fn seed_run(
     database: &afd_db::Db,
     cleanup: &mut OwnedRows,
     now: jiff::Timestamp,
@@ -144,6 +146,8 @@ pub(super) async fn seed_run(
         .expect("issue")
         .expect("issued");
     SubagentSeed {
+        tenant,
+        workspace,
         fleet,
         runner_id,
         run_id: issued.run_id,

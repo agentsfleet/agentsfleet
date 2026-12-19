@@ -252,24 +252,15 @@ impl RunService {
         };
         drop(connection);
         if load_mcp {
-            enabled_mcp.retain(|server| {
-                !server
-                    .secret_name
-                    .as_ref()
-                    .is_some_and(|name| revoked.contains(name))
-            });
+            select::filter_enabled_mcp(
+                &mut enabled_mcp,
+                &revoked,
+                self.runs.workspace_mcp.is_some(),
+            );
             if let Some(directory) = &self.runs.workspace_mcp {
                 enabled_mcp = directory
                     .prepare_enabled(&acquired.workspace_id, enabled_mcp)
                     .await;
-            } else {
-                enabled_mcp.retain(|server| {
-                    !server.secret_name.as_deref().is_some_and(|name| {
-                        afd_connector::Provider::parse(name)
-                            .and_then(afd_connector::Provider::mcp_resource)
-                            .is_some()
-                    })
-                });
             }
         }
         let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())

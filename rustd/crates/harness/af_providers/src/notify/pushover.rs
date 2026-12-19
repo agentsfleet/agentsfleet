@@ -248,27 +248,5 @@ fn masked_error_detail(bytes: &[u8], token: &SecretString, user_key: &SecretStri
 }
 
 #[cfg(test)]
-mod tests {
-    use af_crypto::secret::SecretString;
-    use af_wire::notify::NotifyPriority;
-
-    use super::{masked_error_detail, priority_value};
-
-    #[test]
-    fn priority_maps_to_pushover_integers() {
-        assert_eq!(priority_value(NotifyPriority::Low), Some(-1));
-        assert_eq!(priority_value(NotifyPriority::Normal), None);
-        assert_eq!(priority_value(NotifyPriority::High), Some(1));
-    }
-
-    #[test]
-    fn masked_error_detail_scrubs_token_and_user_key() {
-        let token = SecretString::new("app-tok-secret".to_owned());
-        let user = SecretString::new("usr-key-secret".to_owned());
-        let body = br#"{"status":0,"errors":["invalid token app-tok-secret for usr-key-secret"]}"#;
-        let detail = masked_error_detail(body, &token, &user);
-        assert!(!detail.contains("app-tok-secret"), "{detail}");
-        assert!(!detail.contains("usr-key-secret"), "{detail}");
-        assert!(detail.contains("[masked]"), "{detail}");
-    }
-}
+#[path = "pushover_tests.rs"]
+mod tests;

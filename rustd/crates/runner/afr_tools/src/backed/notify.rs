@@ -116,5 +116,19 @@ mod tests {
         let title = title.as_deref().expect("title passed");
         assert!(!title.contains(GRAFANA_TOKEN), "{title}");
         assert!(title.contains("«secret:"), "{title}");
+        drop(recorded);
+
+        let low = call(notify, &run, json!({"message": "low", "priority": "low"})).await;
+        assert!(low.error_code.is_none(), "{}", low.text);
+        let normal = call(notify, &run, json!({"message": "normal"})).await;
+        assert!(normal.error_code.is_none(), "{}", normal.text);
+        let recorded = verbs.calls.lock().expect("recording lock");
+        assert_eq!(recorded.len(), 3);
+        assert_eq!(recorded.get(1).map(|c| c.3), Some(NotifyPriority::Low));
+        assert_eq!(recorded.get(2).map(|c| c.3), Some(NotifyPriority::Normal));
+        drop(recorded);
+
+        assert!(verbs.schedules(ScheduleCall::List).await.is_err());
+        assert!(verbs.message(1, "unused").await.is_err());
     }
 }

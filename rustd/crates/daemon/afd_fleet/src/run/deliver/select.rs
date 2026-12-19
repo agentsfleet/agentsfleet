@@ -231,3 +231,87 @@ fn append_static_sign_ins(
         });
     }
 }
+
+pub(super) fn filter_enabled_mcp(
+    enabled_mcp: &mut Vec<afd_connector::mcp::EnabledMcpServer>,
+    revoked: &BTreeSet<String>,
+    has_workspace_mcp: bool,
+) {
+    enabled_mcp.retain(|server| {
+        !server
+            .secret_name
+            .as_ref()
+            .is_some_and(|name| revoked.contains(name))
+    });
+    if !has_workspace_mcp {
+        enabled_mcp.retain(|server| {
+            !server.secret_name.as_deref().is_some_and(|name| {
+                afd_connector::Provider::parse(name)
+                    .and_then(afd_connector::Provider::mcp_resource)
+                    .is_some()
+            })
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeSet, HashMap};
+
+    use afd_connector::mcp::{AuthKind, EnabledMcpServer};
+    use serde_json::json;
+
+    use super::{append_static_sign_ins, filter_enabled_mcp, push_mcp_names};
+
+    fn mcp(slug: &str, secret_name: Option<&str>) -> EnabledMcpServer {
+        EnabledMcpServer {
+            slug: slug.to_owned(),
+            display_name: slug.to_owned(),
+            endpoint_url: "https://mcp.example.test/v1".to_owned(),
+            auth_kind: AuthKind::None,
+            auth_header: None,
+            secret_name: secret_name.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn filter_and_push_mcp_names_drop_revoked_and_unprepared_hosted_servers() {
+        let mut servers = vec![
+            mcp("public", None),
+            mcp("revoked-srv", Some("revoked-sec")),
+            mcp("notion", Some("notion-mcp")),
+            mcp("custom", Some("custom-sec")),
+        ];
+        filter_enabled_mcp(
+            &mut servers,
+            &BTreeSet::from(["revoked-sec".to_owned()]),
+            false,
+        );
+        let slugs: Vec<&str> = servers.iter().map(|s| s.slug.as_str()).collect();
+        assert_eq!(slugs, ["public", "custom"]);
+
+        let mut names = Vec::new();
+        push_mcp_names(&mut names, &servers, &HashMap::new(), &BTreeSet::new());
+        assert_eq!(names, ["custom-sec"]);
+
+        let declared = afd_credential::secrets::Declared::with_parts(
+            [
+                ("scalar", json!(42)),
+                ("bad-shape", json!({"api_key": "k"})),
+                ("ok", json!({"host": "api.ok.test", "token": "t"})),
+            ],
+            [],
+        );
+        let mut sign_ins = Vec::new();
+        append_static_sign_ins(
+            &mut sign_ins,
+            &declared,
+            &BTreeSet::new(),
+            crate::policy::Network {
+                http_egress: af_fleet_runtime::config::HttpEgress::Public,
+                package_domains: false,
+            },
+        );
+        assert_eq!(sign_ins.len(), 1);
+    }
+}

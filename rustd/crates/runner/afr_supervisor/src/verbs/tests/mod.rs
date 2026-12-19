@@ -252,3 +252,49 @@ async fn a_context_save_carries_the_run_fence_and_an_unavailable_one_is_unreacha
     assert_eq!(body.get("fencing_token"), Some(&serde_json::json!(FENCING)));
     assert_eq!(body.get("resource_version"), Some(&serde_json::json!(3)));
 }
+
+#[tokio::test]
+async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
+    let (fail_plane, _calls) = plane(|call| Answer::Fail(error::unavailable(call.verb, 503)));
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let host = Host::new();
+    let verbs = FencedVerbs::new(
+        &fail_plane,
+        &run,
+        FENCING,
+        &host.halt,
+        &host.stop,
+        &host.decisions,
+    );
+    assert_eq!(
+        verbs.triggers(afr_tools::verbs::TriggerCall::List).await,
+        Err(Unanswered::Unreachable)
+    );
+    assert_eq!(
+        verbs.subagents(afr_tools::SubagentCall::List).await,
+        Err(Unanswered::Unreachable)
+    );
+    assert_eq!(
+        verbs
+            .notify(1, "hi", Some("t"), af_wire::notify::NotifyPriority::Normal)
+            .await,
+        Err(Unanswered::Unreachable)
+    );
+    assert!(verbs.context_load().await.is_err());
+
+    let (ok_plane, _calls) = plane(|_call| json(&serde_json::json!({"delivered": true})));
+    let ok_verbs = FencedVerbs::new(
+        &ok_plane,
+        &run,
+        FENCING,
+        &host.halt,
+        &host.stop,
+        &host.decisions,
+    );
+    assert_eq!(
+        ok_verbs
+            .notify(1, "hi", None, af_wire::notify::NotifyPriority::High)
+            .await,
+        Ok(true)
+    );
+}

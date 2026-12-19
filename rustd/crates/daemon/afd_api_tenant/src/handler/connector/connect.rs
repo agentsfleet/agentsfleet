@@ -108,9 +108,6 @@ async fn check_secret_host_conflicts<D: TenantPlane>(
         return Ok(());
     };
     let allowed_hosts = connector.allowed_hosts();
-    if allowed_hosts.is_empty() {
-        return Ok(());
-    }
     let holders = services
         .secrets()
         .find_host_holders(workspace, allowed_hosts)

@@ -118,6 +118,18 @@ fn should_refuse_fields_outside_a_shape() {
             Refusal::InvalidHost,
         ),
         (json!({"token": "t", "host": ""}), Refusal::InvalidHost),
+        (json!({"token": "t", "host": 42}), Refusal::InvalidHost),
+        (json!({"token": 42}), Refusal::EmptyValue),
+        (
+            json!({"username": 42, "password": "p"}),
+            Refusal::EmptyValue,
+        ),
+        (
+            json!({"username": "u", "password": 42}),
+            Refusal::EmptyValue,
+        ),
+        (json!({"headers": 42}), Refusal::EmptyHeaders),
+        (json!({"headers": {"X-Key": 42}}), Refusal::EmptyValue),
     ];
     for (body, expected) in cases {
         let err = SignIn::parse(&obj(&body)).expect_err("must refuse");

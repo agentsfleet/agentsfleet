@@ -211,3 +211,13 @@ fn decode_tag(digest: &str) -> Option<HmacSha256Tag> {
         .ok()?;
     HmacSha256Tag::from_slice(&bytes).ok()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::SvixSecret;
+
+    #[test]
+    fn svix_secret_accepts_unpadded_base64() {
+        assert!(SvixSecret::parse("whsec_YQ").is_some());
+    }
+}

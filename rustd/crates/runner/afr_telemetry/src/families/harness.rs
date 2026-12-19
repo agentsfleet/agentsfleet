@@ -94,3 +94,24 @@ pub(super) fn instruments() -> (Instruments, SdkMeterProvider, Receiver<Exported
     );
     (instruments, provider, received)
 }
+
+#[test]
+fn exporter_flushes_and_ignores_non_histogram_non_u64_shapes() {
+    let (tx, rx) = mpsc::channel();
+    let exporter = Names(tx);
+    exporter.force_flush().expect("force_flush succeeds");
+    drop(rx);
+
+    let (_instruments, provider, exported) = instruments();
+    provider
+        .meter(SCOPE)
+        .i64_gauge("test.other_shape")
+        .build()
+        .record(1, &[]);
+    provider.force_flush().expect("provider flush succeeds");
+    let rows: Vec<_> = exported.try_iter().collect();
+    assert!(
+        rows.iter()
+            .any(|(name, attrs)| name == "test.other_shape" && attrs.is_empty())
+    );
+}

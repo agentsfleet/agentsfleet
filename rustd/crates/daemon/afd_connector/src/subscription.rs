@@ -232,4 +232,58 @@ mod tests {
             Some("uQiRzpo4DXghDmr9QzzfQu27cmVRsG".to_owned()),
         );
     }
+
+    #[tokio::test]
+    async fn validate_user_key_handles_malformed_url_unreachable_and_non_json() {
+        let client = reqwest::Client::new();
+        let token = SecretString::new("app-tok".to_owned());
+        let user = SecretString::new("user-key-123".to_owned());
+
+        let malformed = super::validate_user_key(
+            &client,
+            Some("not-a-valid-url"),
+            "https://api.pushover.net/1/users/validate.json",
+            &token,
+            &user,
+        )
+        .await
+        .expect_err("malformed pinned url must fail");
+        assert!(malformed.to_string().contains("grant"));
+
+        // Bind then drop to guarantee an unreachable loopback port.
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let closed_addr = closed.local_addr().expect("addr");
+        drop(closed);
+        let unreachable = super::validate_user_key(
+            &client,
+            Some(&format!("http://{closed_addr}")),
+            "https://api.pushover.net/1/users/validate.json",
+            &token,
+            &user,
+        )
+        .await;
+        assert!(unreachable.is_err());
+
+        // 200 OK with non-JSON body returns unreadable error.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let app = axum::Router::new().fallback(async || (axum::http::StatusCode::OK, "not-json"));
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let non_json = super::validate_user_key(
+            &client,
+            Some(&format!("http://{addr}")),
+            "https://api.pushover.net/1/users/validate.json",
+            &token,
+            &user,
+        )
+        .await;
+        server.abort();
+        assert!(non_json.is_err());
+    }
 }

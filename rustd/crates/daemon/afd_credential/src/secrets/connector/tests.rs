@@ -91,6 +91,7 @@ fn every_declared_name_resolves_back_to_itself() {
             .expect("a declared connector resolves");
         assert_eq!(resolved.name(), declared.name);
         assert_eq!(resolved.supply(), declared.supply());
+        assert_eq!(resolved.scope(), declared.scope());
     }
 }
 

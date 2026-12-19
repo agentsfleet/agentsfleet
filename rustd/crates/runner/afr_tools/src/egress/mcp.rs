@@ -130,3 +130,19 @@ fn format_mcp_headers(
         _other => Ok(Vec::new()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{ResolvedMcpSignIn, format_mcp_headers};
+
+    #[test]
+    fn header_secret_requires_a_token_sign_in() {
+        let missing = ResolvedMcpSignIn {
+            host: None,
+            token: None,
+            headers: vec![("x-api-key".to_owned(), "k".to_owned())],
+        };
+        let err = format_mcp_headers("mcp", "run-1", "my-mcp", "header_secret", None, &missing);
+        assert!(err.is_err());
+    }
+}

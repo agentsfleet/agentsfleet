@@ -208,3 +208,54 @@ async fn should_describe_only_rows_in_the_workspace_it_was_asked_about() {
 
     lane.cleanup().await;
 }
+
+#[tokio::test]
+async fn should_expose_host_shape_and_find_host_holders_and_empty_describe_on() {
+    let lane = Lane::create().await;
+    lane.store(
+        "stripe-sign-in",
+        Kind::CustomSecret,
+        r#"{"host":"api.stripe.com","token":"tok-live"}"#,
+    )
+    .await;
+
+    let directory = lane.keyless_directory();
+    let described = directory
+        .describe(&lane.workspace, &["stripe-sign-in"])
+        .await
+        .expect("describe sign-in");
+    let desc = described.get("stripe-sign-in").expect("descriptor present");
+    assert_eq!(desc.host(), Some("api.stripe.com"));
+    assert_eq!(desc.shape(), Some(af_secrets::Shape::Token));
+
+    let listed = directory.list(&lane.workspace).await.expect("list secrets");
+    let summary = listed.first().expect("one secret listed");
+    assert_eq!(summary.host(), Some("api.stripe.com"));
+    assert_eq!(summary.shape(), Some(af_secrets::Shape::Token));
+    assert_eq!(summary.shape_str(), Some("token"));
+
+    assert!(
+        directory
+            .find_host_holders(&lane.workspace, &[])
+            .await
+            .expect("empty host query")
+            .is_empty()
+    );
+    let holders = directory
+        .find_host_holders(&lane.workspace, &["api.stripe.com", "other.example.com"])
+        .await
+        .expect("host holders query");
+    assert_eq!(
+        holders,
+        vec![("stripe-sign-in".to_owned(), "api.stripe.com".to_owned())]
+    );
+
+    let mut conn = lane.pool.acquire().await.expect("a connection");
+    let empty_on = directory
+        .describe_on(&mut conn, &lane.workspace, &[])
+        .await
+        .expect("empty describe_on");
+    assert!(empty_on.is_empty());
+
+    lane.cleanup().await;
+}

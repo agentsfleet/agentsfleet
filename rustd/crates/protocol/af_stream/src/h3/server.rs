@@ -245,3 +245,51 @@ where
     output.send(OutboundFrame::Headers(response, None)).await?;
     super::upload(body, output).await
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio_quiche::http3::driver::H3ConnectionError;
+    use tokio_quiche::quiche::h3::Error as H3Err;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn server_session_dispatch_maps_errors_and_rejects_client_headers() {
+        let (_driver, controller) = ServerH3Driver::new(super::super::settings());
+        let (_tx, completion) = tokio::sync::oneshot::channel();
+        let abort = CancellationToken::new();
+        let mut session = Session {
+            controller,
+            service: tower::service_fn(async |_req: Request<Incoming>| {
+                Ok::<_, Infallible>(Response::new(Outgoing::new(http_body_util::Empty::new())))
+            }),
+            stop: abort.child_token(),
+            accepting: CancellationToken::new(),
+            abort: abort.clone(),
+            driver_stop: abort.child_token(),
+            completion,
+            observed: tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async {})),
+            handlers: JoinSet::new(),
+            opened: 0,
+            _guard: abort.drop_guard(),
+        };
+        assert!(
+            session
+                .dispatch(ServerH3Event::Core(H3Event::ConnectionError(
+                    H3Err::FrameError
+                )))
+                .is_err()
+        );
+        assert!(
+            session
+                .dispatch(ServerH3Event::Core(H3Event::ConnectionShutdown(Some(
+                    H3ConnectionError::H3(H3Err::ClosedCriticalStream)
+                ))))
+                .is_err()
+        );
+        assert!(matches!(
+            session.dispatch(ServerH3Event::Core(H3Event::ConnectionShutdown(None))),
+            Ok(ControlFlow::Break(()))
+        ));
+    }
+}

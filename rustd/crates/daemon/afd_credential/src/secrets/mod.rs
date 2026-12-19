@@ -226,23 +226,13 @@ fn route_scrub_entry(
         }
         return;
     }
-    if let Err(err) = declared.route(
+    declared.route_non_custom(
         name.to_owned(),
         opened.kind,
         stored,
         allow_hosted_mcp_token,
         connectors,
-    ) {
-        let error_code = err.code().as_str();
-        let reason = err.to_string();
-        tracing::warn!(
-            event = "scrub_secret_skipped",
-            error_code,
-            name,
-            reason,
-            "skipping non-routable secret during scrubber assembly"
-        );
-    }
+    );
 }
 
 impl Declared {
@@ -255,44 +245,49 @@ impl Declared {
         allow_hosted_mcp_token: bool,
         connectors: &dyn Connectors,
     ) -> Result<()> {
-        match kind {
-            Kind::CustomSecret => {
-                let Some(fields) = stored.as_object() else {
-                    return Err(vault_data_invalid());
-                };
-                SignIn::parse(fields).map_err(|_refused| vault_data_invalid())?;
-                self.secrets_map.insert(name, stored);
-            }
-            Kind::Connection => {
-                if let Some(connector) = connector::mintable(connectors, &stored) {
-                    self.mintable.push(Mintable {
-                        name: name.into_boxed_str(),
-                        integration: connector.name().into(),
-                        allowed_hosts: connector
-                            .allowed_hosts()
-                            .iter()
-                            .map(|host| (*host).into())
-                            .collect(),
-                    });
-                } else if allow_hosted_mcp_token
-                    && let Some(token) = stored
-                        .as_object()
-                        .and_then(|obj| obj.get(FIELD_ACCESS_TOKEN))
-                        .and_then(Value::as_str)
-                        .filter(|token| !token.is_empty())
-                {
-                    let mut narrow = Map::new();
-                    narrow.insert(FIELD_TOKEN.to_owned(), Value::String(token.to_owned()));
-                    self.secrets_map.insert(name, Value::Object(narrow));
-                }
-            }
-            Kind::PlatformKey
-            | Kind::ProviderKey
-            | Kind::CustomEndpoint
-            | Kind::WebhookSecret
-            | Kind::EncryptionKey => {}
+        if kind == Kind::CustomSecret {
+            let Some(fields) = stored.as_object() else {
+                return Err(vault_data_invalid());
+            };
+            SignIn::parse(fields).map_err(|_refused| vault_data_invalid())?;
+            self.secrets_map.insert(name, stored);
+            return Ok(());
         }
+        self.route_non_custom(name, kind, stored, allow_hosted_mcp_token, connectors);
         Ok(())
+    }
+
+    fn route_non_custom(
+        &mut self,
+        name: String,
+        kind: Kind,
+        stored: Value,
+        allow_hosted_mcp_token: bool,
+        connectors: &dyn Connectors,
+    ) {
+        if kind == Kind::Connection {
+            if let Some(connector) = connector::mintable(connectors, &stored) {
+                self.mintable.push(Mintable {
+                    name: name.into_boxed_str(),
+                    integration: connector.name().into(),
+                    allowed_hosts: connector
+                        .allowed_hosts()
+                        .iter()
+                        .map(|host| (*host).into())
+                        .collect(),
+                });
+            } else if allow_hosted_mcp_token
+                && let Some(token) = stored
+                    .as_object()
+                    .and_then(|obj| obj.get(FIELD_ACCESS_TOKEN))
+                    .and_then(Value::as_str)
+                    .filter(|token| !token.is_empty())
+            {
+                let mut narrow = Map::new();
+                narrow.insert(FIELD_TOKEN.to_owned(), Value::String(token.to_owned()));
+                self.secrets_map.insert(name, Value::Object(narrow));
+            }
+        }
     }
 }
 

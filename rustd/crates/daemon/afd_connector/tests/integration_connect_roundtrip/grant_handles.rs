@@ -55,6 +55,40 @@ async fn connections_lists_hosted_mcp_and_brokered_grants_in_one_batch() {
         .await
         .expect("MCP grant_handle reads");
     assert!(mcp_handle.is_some());
+
+    let pushover = Grant {
+        external_person_id: None,
+        handle: json_map(json!({"integration": "pushover", "user_key": "uKey001"})),
+        install: None,
+    };
+    grants
+        .land(&round.workspace, Provider::Pushover, &pushover, NOW)
+        .await
+        .expect("pushover grant lands");
+    assert!(
+        grants
+            .connection(&round.workspace, Provider::Pushover)
+            .await
+            .expect("pushover connection reads")
+            .is_some()
+    );
+    let zoho = Grant {
+        external_person_id: None,
+        handle: json_map(
+            json!({"integration": "zoho", "bot_token": "z-bot", "bot_user_id": "u-z"}),
+        ),
+        install: None,
+    };
+    grants
+        .land(&round.workspace, Provider::Zoho, &zoho, NOW)
+        .await
+        .expect("zoho grant lands");
+    let bot = grants
+        .bot_identity(&round.workspace, Provider::Zoho)
+        .await
+        .expect("bot_identity reads")
+        .expect("zoho bot identity present");
+    assert_eq!(bot.user_id.as_deref(), Some("u-z"));
     round.cleanup().await;
 }
 

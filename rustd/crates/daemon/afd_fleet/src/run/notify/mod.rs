@@ -15,7 +15,11 @@ use std::sync::Arc;
 use af_core::error_code::ErrorCode;
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use af_providers::notify::{NotifyFailure, OutboundNotification, Pushover, Vendor};
+use af_providers::notify::Pushover;
+#[cfg(not(any(test, feature = "test-util")))]
+use af_providers::notify::{NotifyFailure, OutboundNotification, Vendor};
+#[cfg(any(test, feature = "test-util"))]
+pub use af_providers::notify::{NotifyFailure, OutboundNotification, Vendor};
 use af_wire::notify::{NOTIFY_DEADLINE, NotifyPriority, NotifyRequest, NotifyResponse};
 use afd_connector::{Provider, subscription};
 use afd_vault::bag::{self, Bag, BagFault};
@@ -340,3 +344,6 @@ fn log_refused(run_id: &str, reason: &'static str, code: ErrorCode, vendor_statu
         vendor_status
     );
 }
+
+#[cfg(test)]
+mod tests;

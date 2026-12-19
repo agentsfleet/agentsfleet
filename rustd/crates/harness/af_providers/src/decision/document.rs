@@ -151,3 +151,21 @@ impl<'de> Visitor<'de> for Seed<'_> {
         Ok(Value::Object(values))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde::de::Visitor as _;
+
+    use super::{Ambiguity, Scope, Seed};
+
+    #[test]
+    fn seed_visitor_reports_expected_document_on_unsupported_bytes() {
+        let mut ambiguity = Ambiguity::default();
+        let seed = Seed {
+            ambiguity: &mut ambiguity,
+            scope: Scope::Envelope,
+        };
+        let err = seed.visit_bytes::<serde::de::value::Error>(b"raw");
+        assert!(err.is_err_and(|e| e.to_string().contains("bounded decision document")));
+    }
+}

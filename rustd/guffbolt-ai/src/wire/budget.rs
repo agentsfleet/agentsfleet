@@ -261,5 +261,14 @@ mod tests {
         assert!(!has_base64(&url_img) && !has_base64(&text_doc));
         assert_eq!(scrub_user_content(&url_img), url_img);
         assert_eq!(scrub_user_content(&text_doc), text_doc);
+        let audio = UserContent::Audio(rig_core::message::Audio {
+            data: DocumentSourceKind::Base64("AAAA".to_owned()),
+            ..Default::default()
+        });
+        let video = UserContent::Video(rig_core::message::Video {
+            data: DocumentSourceKind::Base64("AAAA".to_owned()),
+            ..Default::default()
+        });
+        assert!(has_base64(&audio) && has_base64(&video));
     }
 }

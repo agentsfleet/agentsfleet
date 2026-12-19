@@ -118,3 +118,22 @@ pub(super) fn org_id(env: &Value) -> Option<String> {
                 .map(|id| id.to_string())
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_ZOHO_BATCH_ITEMS, parse_batch};
+
+    #[test]
+    fn zoho_batch_past_ceiling_truncates_and_warns() {
+        let capture = af_core::test_util::trace::Capture::install();
+        let items = vec![serde_json::json!({}); MAX_ZOHO_BATCH_ITEMS + 2];
+        let parsed = parse_batch("zoho", &items, b"[]", None);
+        assert_eq!(parsed.len(), MAX_ZOHO_BATCH_ITEMS);
+        assert_eq!(
+            capture
+                .only("webhook_batch_truncated")
+                .field("dropped_items"),
+            Some("2")
+        );
+    }
+}

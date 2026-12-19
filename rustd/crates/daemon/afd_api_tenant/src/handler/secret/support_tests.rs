@@ -40,3 +40,40 @@ fn writable_kinds_accept_five_and_refuse_internal_kinds() {
         Some(Kind::CustomSecret)
     );
 }
+
+#[test]
+fn read_body_refuses_empty_and_check_stored_kind_refuses_internal_kinds() {
+    let empty = super::read_body::<serde_json::Value>(&axum::body::Bytes::new());
+    assert!(empty.is_err());
+
+    let Ok(name) = SecretName::parse("sample-secret") else {
+        return;
+    };
+    for internal in [Kind::Connection, Kind::EncryptionKey] {
+        let refused = super::check_stored_kind_writable(internal, false, &name);
+        assert!(refused.is_err(), "{internal:?} must be refused on PUT");
+    }
+
+    let Ok(raw_provider) = serde_json::value::RawValue::from_string(
+        r#"{"provider":"anthropic","api_key":"k"}"#.into(),
+    ) else {
+        return;
+    };
+    let Ok(provider_body) = afd_vault::SecretBody::parse(&raw_provider, Kind::ProviderKey) else {
+        return;
+    };
+    assert!(
+        super::super::host::parse_replaces(Some("old"), &name, &provider_body, "test").is_err()
+    );
+
+    let Ok(raw_hostless) = serde_json::value::RawValue::from_string(r#"{"token":"tok"}"#.into())
+    else {
+        return;
+    };
+    let Ok(hostless_body) = afd_vault::SecretBody::parse(&raw_hostless, Kind::CustomSecret) else {
+        return;
+    };
+    assert!(
+        super::super::host::parse_replaces(Some("old"), &name, &hostless_body, "test").is_err()
+    );
+}

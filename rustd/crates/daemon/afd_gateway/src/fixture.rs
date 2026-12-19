@@ -127,3 +127,34 @@ impl afd_bus::Bus for Silent {
         Box::pin(std::future::ready(Ok(())))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use afd_bus::{Bus as _, Subject};
+
+    use super::Silent;
+
+    #[tokio::test]
+    async fn silent_bus_parks_publish_and_subscribes_and_shuts_down() {
+        let silent = Silent;
+        let subject = Subject::LaneReady;
+        assert!(
+            tokio::time::timeout(Duration::from_millis(5), silent.publish(&subject, "{}"))
+                .await
+                .is_err()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(5), silent.subscribe(&subject))
+                .await
+                .is_err()
+        );
+        assert!(
+            tokio::time::timeout(Duration::from_millis(5), silent.subscribe_thread_wakes())
+                .await
+                .is_err()
+        );
+        assert!(silent.shutdown().await.is_ok());
+    }
+}

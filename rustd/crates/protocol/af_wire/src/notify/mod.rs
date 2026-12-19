@@ -117,6 +117,9 @@ mod tests {
             serde_json::to_string(&NotifyResponse { delivered: true })?,
             r#"{"delivered":true}"#
         );
+        assert_eq!(NotifyPriority::Low.as_str(), "low");
+        assert_eq!(NotifyPriority::Normal.as_str(), "normal");
+        assert_eq!(NotifyPriority::High.as_str(), "high");
         Ok(())
     }
 

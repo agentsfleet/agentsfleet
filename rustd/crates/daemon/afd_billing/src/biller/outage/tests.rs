@@ -46,7 +46,9 @@ fn unique_violation() -> sqlx::Error {
 #[tokio::test]
 async fn a_connection_lost_mid_query_is_admitted_unconfirmed() {
     let open = FailOpen::new(Failing(reset));
-    assert_eq!(open.check(&ask()).await.ok(), Some(Funds::Unconfirmed));
+    let req = ask();
+    assert_eq!(open.check(&req).await.ok(), Some(Funds::Unconfirmed));
+    assert!(open.balance(&req.payer).await.is_err());
 }
 
 #[tokio::test]

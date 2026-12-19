@@ -131,12 +131,12 @@ impl PlatformName {
     /// Returns `PlatformNameInvalid` if `raw` is not `storage-` followed by a
     /// non-empty slug suffix within the secret-name bound.
     pub fn parse_storage(raw: &str) -> Result<Self> {
-        if !is_storage_name(raw) {
-            return Err(ErrorKind::PlatformNameInvalid.into());
-        }
         let Ok(name) = SecretName::parse(raw) else {
             return Err(ErrorKind::PlatformNameInvalid.into());
         };
+        if !is_storage_name(name.as_str()) {
+            return Err(ErrorKind::PlatformNameInvalid.into());
+        }
         Ok(Self(name))
     }
 

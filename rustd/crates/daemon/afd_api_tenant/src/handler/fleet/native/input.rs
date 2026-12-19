@@ -84,3 +84,23 @@ pub(super) fn patch(bytes: &[u8]) -> Result<Valid<PatchFleetRequest>, Refusal> {
         .validate()
         .map_err(|report| Refusal::malformed(PATCH_SENTENCES.pick(&report)))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::create_allowing_empty;
+
+    #[test]
+    fn create_allowing_empty_distinguishes_nul_oversize_and_other_validation_errors() {
+        let nul = br#"{"operation_id":"op-1","message":"bad\u0000msg"}"#;
+        assert!(create_allowing_empty(nul).is_err());
+
+        let too_long = format!(
+            r#"{{"operation_id":"op-2","message":"{}"}}"#,
+            "a".repeat(af_validate::TEXT_MAX_CHARS + 1)
+        );
+        assert!(create_allowing_empty(too_long.as_bytes()).is_err());
+
+        let bad_op = br#"{"operation_id":"","message":"ok"}"#;
+        assert!(create_allowing_empty(bad_op).is_err());
+    }
+}

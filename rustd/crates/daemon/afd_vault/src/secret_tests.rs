@@ -169,3 +169,15 @@ fn the_canonical_bytes_keep_the_order_the_caller_sent() {
 
     assert_eq!(body.plaintext(), br#"{"z":"1","a":"2"}"#);
 }
+
+#[test]
+fn check_object_bounds_enforces_non_empty_object_and_size_limit() {
+    SecretBody::check_object_bounds(&data(r#"{"token":"ok"}"#)).expect("small object fits");
+    for invalid in ["{}", "[]", "42"] {
+        let err = SecretBody::check_object_bounds(&data(invalid)).expect_err("must reject");
+        assert_eq!(err.code(), af_core::error_code::VAULT_DATA_INVALID);
+    }
+    let oversized = format!(r#"{{"token":"{}"}}"#, "v".repeat(MAX_DATA_BYTES));
+    let err = SecretBody::check_object_bounds(&data(&oversized)).expect_err("oversized");
+    assert_eq!(err.code(), af_core::error_code::VAULT_DATA_TOO_LARGE);
+}

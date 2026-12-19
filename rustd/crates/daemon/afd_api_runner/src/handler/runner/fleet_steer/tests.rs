@@ -84,3 +84,20 @@ fn fleet_steer_logs_its_refusal_and_its_turn() {
     assert_eq!(admitted.field("turn_id"), Some(EVENT));
     assert_eq!(admitted.field("replayed"), Some("true"));
 }
+
+#[test]
+fn settled_maps_unheld_and_logs() {
+    let capture = Capture::install();
+    let standing = standing();
+    let target = id(TARGET);
+
+    let unheld = super::settled(Ok(Err(afd_turns::Unheld)), &standing, &target)
+        .expect_err("unheld must refuse");
+    assert_eq!(unheld.status(), http::StatusCode::CONFLICT);
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|e| e.field("error_code") == Some(error_code::RUN_STALE_FENCING_TOKEN.as_str()))
+    );
+}

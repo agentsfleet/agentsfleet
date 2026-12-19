@@ -84,7 +84,7 @@ async fn seed_active_attempt_on_conn(
     cleanup: &mut OwnedRows,
     runner_id: &Uuid7,
     conn_id: &Uuid7,
-) {
+) -> Uuid7 {
     let now = clock::now();
     let (tenant, workspace, fleet, run_id, turn_id) =
         (mint_id(), mint_id(), mint_id(), mint_id(), mint_id());
@@ -150,6 +150,7 @@ async fn seed_active_attempt_on_conn(
     .execute(&mut *conn)
     .await
     .expect("activate lane");
+    run_id
 }
 
 #[tokio::test]
@@ -183,7 +184,7 @@ async fn integration_reconnect_supersede_reaps_fleets_and_heartbeat_rejects_bad_
         .expect("register runner");
 
     let gateway = build_gateway(database.clone(), bus.clone(), Wake::default());
-    let conn1 = RunnerConnection::open(
+    let mut conn1 = RunnerConnection::open(
         &gateway,
         enrolled.runner_id.clone(),
         enrolled.token.digest().clone(),
@@ -198,7 +199,19 @@ async fn integration_reconnect_supersede_reaps_fleets_and_heartbeat_rejects_bad_
     .fetch_one(&mut *database.acquire().await.expect("conn"))
     .await
     .expect("conn1 id");
-    seed_active_attempt_on_conn(&database, &mut cleanup, &enrolled.runner_id, &conn1_id).await;
+    let seeded_run_id =
+        seed_active_attempt_on_conn(&database, &mut cleanup, &enrolled.runner_id, &conn1_id).await;
+    let ctx_load = Up::ContextLoad {
+        request_id: std::num::NonZeroU64::new(9).expect("non-zero"),
+        run_id: Cow::Owned(seeded_run_id.as_str().to_owned()),
+        request: af_wire::context::ContextLoadRequest { fencing_token: 1 },
+    };
+    let loaded = conn1.request(&ctx_load).await.expect("context_load reply");
+    let decoded: af_wire::protocol::Down<'_> = loaded.decode().expect("decode context_load reply");
+    assert!(matches!(
+        decoded,
+        af_wire::protocol::Down::ContextLoaded { .. }
+    ));
 
     // Opening a second connection supersedes conn1 and reaps its active fleet (`confirmation.rs:56-64,67`).
     let conn2 = RunnerConnection::open(

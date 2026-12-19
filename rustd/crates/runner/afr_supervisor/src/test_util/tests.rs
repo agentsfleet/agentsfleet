@@ -111,6 +111,75 @@ async fn the_native_fixture_authenticates_both_transports()
     Ok(())
 }
 
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn the_native_fixture_refuses_missing_and_mismatched_stream_kinds()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use af_wire::protocol::{STREAM_KIND_HEADER, StreamKind, Up};
+    let mut daemon = super::NativeDaemon::serve_idle(healthy(), async |_| {}).await?;
+    let endpoint = af_stream::Endpoint::parse(&daemon.url)?;
+    let trust = af_stream::tls::Trust::with_roots(daemon.root());
+    let stop = tokio_util::sync::CancellationToken::new();
+    let deadline = tokio::time::Instant::now() + af_core::timing::STREAM_ANSWER_TIMEOUT;
+    let mut conn = af_stream::Connection::connect(
+        af_stream::Transport::H2,
+        &endpoint,
+        &trust,
+        &stop,
+        deadline,
+    )
+    .await?;
+
+    // Missing stream-kind header -> 400.
+    let (_w, body) = af_stream::Outgoing::pipe();
+    let req = http::Request::builder()
+        .method(http::Method::POST)
+        .uri(format!("{}{}", daemon.url, af_wire::paths::RUNNER_STREAM))
+        .body(body)?;
+    assert_eq!(
+        conn.open(req, deadline).await?.status(),
+        http::StatusCode::BAD_REQUEST
+    );
+
+    // Clean EOF on Control stream.
+    let (w_eof, body_eof) = af_stream::Outgoing::pipe();
+    drop(w_eof);
+    let req_eof = http::Request::builder()
+        .method(http::Method::POST)
+        .uri(format!("{}{}", daemon.url, af_wire::paths::RUNNER_STREAM))
+        .header(STREAM_KIND_HEADER, StreamKind::Control.as_str())
+        .body(body_eof)?;
+    assert_eq!(
+        conn.open(req_eof, deadline).await?.status(),
+        http::StatusCode::OK
+    );
+
+    // Mismatched frame kind (Ready is Work, sent on Control) -> StreamProtocol failure.
+    let (mut w_bad, body_bad) = af_stream::Outgoing::pipe();
+    let req_bad = http::Request::builder()
+        .method(http::Method::POST)
+        .uri(format!("{}{}", daemon.url, af_wire::paths::RUNNER_STREAM))
+        .header(STREAM_KIND_HEADER, StreamKind::Control.as_str())
+        .body(body_bad)?;
+    assert_eq!(
+        conn.open(req_bad, deadline).await?.status(),
+        http::StatusCode::OK
+    );
+    let budget = af_stream::Budget::default();
+    let ready = Up::Ready {
+        credits: 1,
+        revision: std::num::NonZeroU64::new(1).ok_or("nz")?,
+        observed_assignments: 0,
+    };
+    let frame = af_stream::encode(&ready, &budget, StreamKind::Control, &stop, deadline).await?;
+    af_stream::write(&mut w_bad, &frame, &stop, deadline).await?;
+    drop(w_bad);
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    let _ = conn.close(deadline).await;
+    assert!(daemon.close().await.is_err());
+    Ok(())
+}
+
 fn assert_routes(sent: &[crate::client::Call]) {
     let healthy = healthy();
     assert_eq!(sent.len(), 9, "every request reached the daemon");

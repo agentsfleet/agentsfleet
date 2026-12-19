@@ -241,4 +241,52 @@ mod tests {
         assert!(!rendered.contains("xoxb"));
         assert_eq!(rendered, "Exchanged(<redacted provider grant>)");
     }
+
+    #[tokio::test]
+    async fn redeem_reports_unreachable_and_non_success_statuses() {
+        let creds = super::AppCredentials {
+            client_id: "cid".to_owned(),
+            client_secret: af_crypto::secret::SecretBytes::new(b"csec".to_vec()),
+        };
+
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let closed_addr = closed.local_addr().expect("addr");
+        drop(closed);
+        let exchange = super::Exchange::new(reqwest::Client::new());
+        let unreachable = exchange
+            .redeem(
+                crate::Provider::Linear,
+                &format!("http://{closed_addr}/token"),
+                &creds,
+                "code-1",
+                "https://app.example.test/cb",
+                "nonce-1",
+            )
+            .await;
+        assert!(unreachable.is_err());
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let app =
+            axum::Router::new().fallback(async || (axum::http::StatusCode::BAD_REQUEST, "bad"));
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app).await;
+        });
+        let refused = exchange
+            .redeem(
+                crate::Provider::Linear,
+                &format!("http://{addr}/token"),
+                &creds,
+                "code-1",
+                "https://app.example.test/cb",
+                "nonce-1",
+            )
+            .await;
+        server.abort();
+        assert!(refused.is_err());
+    }
 }

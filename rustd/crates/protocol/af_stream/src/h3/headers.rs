@@ -235,6 +235,36 @@ mod tests {
         assert!(RequestHead::try_from([].as_slice()).is_err());
         assert!(ResponseHead::try_from([Header::new(b":status", b"invalid")].as_slice()).is_err());
         assert!(ResponseHead::try_from(request().as_slice()).is_err());
+        assert!(
+            RequestHead::try_from(
+                [
+                    Header::new(b":method", b"GET"),
+                    Header::new(b":scheme", b"http"),
+                    Header::new(b":authority", b"example.com"),
+                    Header::new(b":path", b"/"),
+                ]
+                .as_slice()
+            )
+            .is_err()
+        );
+        assert!(
+            RequestHead::try_from(
+                [
+                    Header::new(b":method", b"GET"),
+                    Header::new(b":scheme", b"https"),
+                    Header::new(b":authority", b"example.com"),
+                    Header::new(b":path", b"bad path"),
+                ]
+                .as_slice()
+            )
+            .is_err()
+        );
+        let (http_parts, ()) = http::Request::builder()
+            .uri("http://example.com/")
+            .body(())
+            .unwrap_or_else(|never| unreachable!("{never}"))
+            .into_parts();
+        assert!(Encoded::try_from(http_parts).is_err());
     }
 
     #[test]

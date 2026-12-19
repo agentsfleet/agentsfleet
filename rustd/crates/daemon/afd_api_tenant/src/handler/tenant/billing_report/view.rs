@@ -118,3 +118,14 @@ const fn totals(row: &store::Aggregate) -> wire::Totals {
 fn stored_refusal() -> Refusal {
     Refusal::coded(error_code::INTERNAL_OPERATION_FAILED, DETAIL_STORED)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::stored_refusal;
+
+    #[test]
+    fn stored_refusal_reports_internal_operation_failed() {
+        let refusal = stored_refusal();
+        assert_eq!(refusal.status(), http::StatusCode::INTERNAL_SERVER_ERROR);
+    }
+}

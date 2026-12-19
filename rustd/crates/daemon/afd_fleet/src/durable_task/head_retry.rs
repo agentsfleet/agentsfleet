@@ -246,3 +246,43 @@ pub(super) async fn handle_retry_timer(
     afd_bus::wake::publish(&tasks.runs.streams(), fleet_id.clone()).await;
     Ok(TimerOutcome::Fired)
 }
+
+#[cfg(test)]
+mod tests {
+    use af_core::id::Uuid7;
+    use af_crypto::entropy::Entropy;
+    use afd_turns::Turns;
+
+    use super::notify_blocked;
+    use crate::durable_task::{DurableTaskDependencies, DurableTaskScope, DurableTasks};
+    use crate::run::test_dead;
+
+    #[tokio::test]
+    async fn notify_blocked_warns_when_read_fails() {
+        let capture = af_core::test_util::trace::Capture::install();
+        let plane = test_dead::plane();
+        let turns = Turns::new(
+            afd_db::test_util::unreachable_db(),
+            plane.runs.streams(),
+            Entropy::new(),
+        );
+        let tasks = DurableTasks::new(
+            plane.runs.clone(),
+            turns,
+            DurableTaskDependencies::from(&plane),
+        );
+        let id =
+            Uuid7::parse("019f0000-0000-7000-8000-000000000001").unwrap_or_else(|e| panic!("{e}"));
+        let scope = DurableTaskScope {
+            workspace_id: id.clone(),
+            fleet_id: id.clone(),
+        };
+        notify_blocked(&tasks, &scope, &id).await;
+        assert_eq!(
+            capture
+                .only("dt_blocked_read_failed")
+                .field("durable_task_id"),
+            Some(id.as_str())
+        );
+    }
+}

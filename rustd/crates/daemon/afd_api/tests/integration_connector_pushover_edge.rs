@@ -235,3 +235,109 @@ async fn integration_pushover_connect_needs_the_platform_app() {
     vendor.close();
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+async fn integration_pushover_callback_validates_body_and_accepts_query_unsubscribe() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    seed_pushover_app(&fixture).await;
+    let vendor = FakePushover::start(StatusCode::OK, json!({"status": 1})).await;
+    let router = vendor.router(&fixture, &fixture.subject);
+
+    let bad_json = send(
+        &router,
+        Method::POST,
+        "/v1/connectors/pushover/callback?state=ignored",
+        Some(&fixture.token),
+        "{not-json",
+    )
+    .await;
+    assert_eq!(bad_json.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        code_of(bad_json).await,
+        error_code::INVALID_REQUEST.as_str()
+    );
+
+    let missing_key = send(
+        &router,
+        Method::POST,
+        "/v1/connectors/pushover/callback?state=ignored",
+        Some(&fixture.token),
+        "{}",
+    )
+    .await;
+    assert_eq!(missing_key.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(
+        code_of(missing_key).await,
+        error_code::INVALID_REQUEST.as_str()
+    );
+
+    // Empty body with `pushover_unsubscribed=1` in query disconnects cleanly.
+    let s1 = state_from_subscribe_url(&start_pushover_url(&router, &fixture).await);
+    let unsub = send(
+        &router,
+        Method::POST,
+        &format!("/v1/connectors/pushover/callback?state={s1}&pushover_unsubscribed=1"),
+        Some(&fixture.token),
+        "",
+    )
+    .await;
+    assert_eq!(unsub.status(), StatusCode::FOUND);
+
+    // Blank user key -> INVALID_REQUEST at callback parse.
+    let s2 = state_from_subscribe_url(&start_pushover_url(&router, &fixture).await);
+    let bad_key = send(
+        &router,
+        Method::POST,
+        &format!("/v1/connectors/pushover/callback?state={s2}"),
+        Some(&fixture.token),
+        r#"{"pushover_user_key":"   "}"#,
+    )
+    .await;
+    assert_eq!(bad_key.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(code_of(bad_key).await, error_code::INVALID_REQUEST.as_str());
+
+    // Pushover rejects user key (`status: 0`) -> exchange_unreadable (`complete.rs:178`).
+    let reject_vendor = FakePushover::start(StatusCode::OK, json!({"status": 0})).await;
+    let reject_router = reject_vendor.router(&fixture, &fixture.subject);
+    let s3 = state_from_subscribe_url(&start_pushover_url(&reject_router, &fixture).await);
+    let rejected = send(
+        &reject_router,
+        Method::POST,
+        &format!("/v1/connectors/pushover/callback?state={s3}"),
+        Some(&fixture.token),
+        &json!({"pushover_user_key": USER_KEY}).to_string(),
+    )
+    .await;
+    assert_eq!(
+        code_of(rejected).await,
+        error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str()
+    );
+    reject_vendor.close();
+
+    // Missing platform app at callback time -> Landed::NotConfigured (`complete.rs:167`).
+    let s4 = state_from_subscribe_url(&start_pushover_url(&router, &fixture).await);
+    let mut conn = fixture.database.acquire().await.expect("db conn");
+    sqlx::query("DELETE FROM vault.secrets WHERE workspace_id = $1::uuid AND key_name = $2")
+        .bind(fixture.admin_workspace())
+        .bind(Provider::Pushover.app_key())
+        .execute(&mut *conn)
+        .await
+        .expect("delete app-pushover");
+    drop(conn);
+    let missing_app = send(
+        &router,
+        Method::POST,
+        &format!("/v1/connectors/pushover/callback?state={s4}"),
+        Some(&fixture.token),
+        &json!({"pushover_user_key": USER_KEY}).to_string(),
+    )
+    .await;
+    assert_eq!(
+        code_of(missing_app).await,
+        error_code::CONNECTOR_NOT_CONFIGURED.as_str()
+    );
+
+    vendor.close();
+    fixture.cleanup().await;
+}

@@ -83,9 +83,7 @@ pub trait Connector: Debug + Send + Sync {
     fn allowed_hosts(&self) -> &[&'static str];
 
     /// Whether requesting access to this connector takes a scope.
-    fn scope(&self) -> Scope {
-        Scope::None
-    }
+    fn scope(&self) -> Scope;
 
     /// How its credential reaches the runner.
     ///
