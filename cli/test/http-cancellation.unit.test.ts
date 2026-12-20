@@ -49,7 +49,7 @@ test("Effect interruption aborts the HTTP request owned by that fiber", async ()
   });
   const config = Layer.succeed(CliConfig, {
     apiUrl: "https://api.test.local", dashboardUrl: "https://dash.test.local",
-    accessToken: Option.none(), jsonMode: false, noOpen: true,
+    accessToken: Option.none(), jsonMode: false, deviceAuth: true,
     telemetryPosthogKey: "", telemetryPosthogHost: "https://telemetry.test.local", fetchImpl,
   });
   await Effect.runPromise(Effect.gen(function* () {

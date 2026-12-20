@@ -86,7 +86,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const err = bufferStream();
       const { calls, fetchImpl } = makeFetchRecorder();
       const code = await runCli(
-        ["login", "--no-open", "--no-input"],
+        ["login", "--device-auth", "--no-input"],
         { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv(), fetchImpl: asFetchOverride(fetchImpl) },
       );
       expect(code).toBe(1);
@@ -101,7 +101,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const err = bufferStream();
       const { calls, fetchImpl } = makeFetchRecorder();
       const code = await runCli(
-        ["--api=http://localhost:4100", "login", "--no-open", "--no-input"],
+        ["--api=http://localhost:4100", "login", "--device-auth", "--no-input"],
         { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv(), fetchImpl: asFetchOverride(fetchImpl) },
       );
       expect(code).toBe(1);
@@ -115,7 +115,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const err = bufferStream();
       const { calls, fetchImpl } = makeFetchRecorder();
       const code = await runCli(
-        ["login", "--no-open", "--no-input"],
+        ["login", "--device-auth", "--no-input"],
         {
           stdout: out.stream,
           stderr: err.stream,
@@ -137,7 +137,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const code = await runCli(
         [
           "--api", API_URL_DEV,
-          "login", "--no-open", "--no-input",
+          "login", "--device-auth", "--no-input",
         ],
         {
           stdout: out.stream,
@@ -162,7 +162,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const code = await runCli(
         [
           "--api", API_URL_DEV,
-          "login", "--no-open", "--no-input",
+          "login", "--device-auth", "--no-input",
         ],
         {
           stdout: out.stream,
@@ -277,7 +277,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const code = await runCli(
         [
           "--api", "https://api.agentsfleet.net//",
-          "login", "--no-open", "--no-input",
+          "login", "--device-auth", "--no-input",
         ],
         { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv(), fetchImpl: asFetchOverride(fetchImpl) },
       );

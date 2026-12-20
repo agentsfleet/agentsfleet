@@ -582,17 +582,18 @@ nothing.
 A steer the operator sends records `steer:<subject>` as its actor, so the
 fleet's thread names the operator (`test_platform_write_acts_attributed`).
 
-## Flow 1: CLI device flow (`agentsfleet login`)
+## Flow 1: CLI OAuth 2.0 flow (`agentsfleet login`)
 
-Default login opens the browser on the terminal's computer. The person compares the displayed code and account, then chooses Authorize or Deny.
-After approval, a bound local callback supplies the verification secret and the CLI completes the encrypted exchange.
+Default login opens a browser on the terminal's computer. After you choose **Allow**, the browser returns a one-time code to a local listener.
+The CLI checks the state and exchanges the code using Proof Key for Code Exchange (PKCE).
 
-Explicit `--no-open`, or configured no-open, retains manual six-digit code entry for a browser on another computer.
+Use `agentsfleet login --device-auth` for a browser on another device. The CLI prints a link and a code, then waits for approval.
+Only approve a request you started on a terminal you control. Check the account and compare the codes first.
+
 Both modes store the Clerk OIDC `id_token` and rotating `refresh_token` described in [CLI and API key credentials](#cli-and-api-key-credentials-resolved-from-clerk).
-Unattended callers use `AGENTSFLEET_API_KEY`; login still requires an interactive terminal and browser approval.
+Both require an interactive terminal and browser approval. Unattended callers use `AGENTSFLEET_API_KEY`.
 
-[Device-login security](./AUTH_DEVICE_LOGIN.md) owns the sequence, local binding, browser storage, cancellation boundary, replacement limits and threat model.
-That reference also states the browser checks and their compatibility limits.
+[CLI login security](./AUTH_DEVICE_LOGIN.md) explains how Clerk connects the browser to the terminal and how each flow protects credentials.
 
 ---
 

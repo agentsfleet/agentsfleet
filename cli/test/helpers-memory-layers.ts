@@ -29,7 +29,7 @@ export const configLayer = (jsonMode: boolean): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.some(Redacted.make("tok_unit")),
     jsonMode,
-    noOpen: false,
+    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });

@@ -16,8 +16,8 @@ const LOGOUT_DESCRIPTION =
 
 const loginCommand = Command.make("login", {
   force: forceFlag,
-  noOpen: Flag.Boolean("no-open").pipe(
-    Flag.withDescription("Don't open the browser on its own"),
+  deviceAuth: Flag.Boolean("device-auth").pipe(
+    Flag.withDescription("Print a link and code to sign in from another device"),
     Flag.withDefault(false),
   ),
   noInput: Flag.Boolean("no-input").pipe(
@@ -26,8 +26,8 @@ const loginCommand = Command.make("login", {
   ),
 }).pipe(
   Command.withDescription("Sign in through your browser"),
-  guardedHandler(({ force, noOpen, noInput }) =>
-    loginEffectFromFlags({ noOpen, noInput, force }),
+  guardedHandler(({ force, deviceAuth, noInput }) =>
+    loginEffectFromFlags({ deviceAuth, noInput, force }),
   ),
 );
 

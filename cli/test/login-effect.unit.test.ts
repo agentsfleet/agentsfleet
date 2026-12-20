@@ -113,11 +113,11 @@ describe("loginEffect — transport error remapping", () => {
 });
 
 describe("loginEffect — browser PKCE and device grant outcomes", () => {
-  test("noOpen:false opens the PKCE authorize URL and handles browser denial", async () => {
+  test("deviceAuth:false opens the PKCE authorize URL and handles browser denial", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      provideAll(rec, cliConfigHttp, Option.none(), makeConfig({ noOpen: false }))(
-        loginEffect({ ...DEFAULT_FLAGS, noOpen: false, force: true }),
+      provideAll(rec, cliConfigHttp, Option.none(), makeConfig({ deviceAuth: false }))(
+        loginEffect({ ...DEFAULT_FLAGS, deviceAuth: false, force: true }),
       ),
     );
     expect(failureValue(exit)).toBeInstanceOf(SessionAbortedError);
@@ -128,12 +128,15 @@ describe("loginEffect — browser PKCE and device grant outcomes", () => {
     expect(rec.stdout.some((l) => l.includes("browser: opened"))).toBe(true);
   });
 
-  test("--no-open uses RFC 8628 device grant pointing at <app_url>/oauth/device", async () => {
+  test("--device-auth uses RFC 8628 device grant pointing at <app_url>/oauth/device", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      provideAll(rec, cliConfigHttp)(loginEffect({ ...DEFAULT_FLAGS, noOpen: true, force: true })),
+      provideAll(rec, cliConfigHttp, Option.none(), makeConfig({ deviceAuth: false }))(
+        loginEffect({ ...DEFAULT_FLAGS, deviceAuth: true, force: true }),
+      ),
     );
     expect(failureValue(exit)).toBeInstanceOf(SessionAbortedError);
+    expect(rec.stdout.join("")).not.toContain("/oauth/authorize?");
     expect(rec.stdout.some((l) => l.includes(`${OAUTH_APP_URL}/oauth/device?user_code=BRCH-CODE`))).toBe(true);
   });
 });
@@ -288,7 +291,7 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
     const events: string[] = [];
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      loginEffect({ ...DEFAULT_FLAGS, noOpen: true, force: true }).pipe(
+      loginEffect({ ...DEFAULT_FLAGS, deviceAuth: true, force: true }).pipe(
         Effect.provide(okLoginHttp),
         Effect.provide(inputAlwaysEmpty),
         Effect.provide(outputLayer(rec)),
@@ -296,7 +299,7 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
         Effect.provide(Layer.succeed(Browser, { open: () => Effect.succeed(false) })),
         Effect.provide(workspacesLayer),
         Effect.provide(analyticsLayer),
-        Effect.provide(makeConfig({ noOpen: true, fetchImpl: okDeviceFetch })),
+        Effect.provide(makeConfig({ deviceAuth: true, fetchImpl: okDeviceFetch })),
         Effect.provide(telemetryLayer),
         Effect.provide(stdinTty),
       ) as Effect.Effect<void, CliError, never>,

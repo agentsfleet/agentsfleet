@@ -51,7 +51,7 @@ const configLayer = (overrides: Partial<CliConfigShape> = {}): Layer.Layer<CliCo
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.some(Redacted.make(TOKEN)),
     jsonMode: false,
-    noOpen: false,
+    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
     ...overrides,

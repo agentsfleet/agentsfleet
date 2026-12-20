@@ -55,7 +55,7 @@ describe("help output", () => {
     expect(output).toContain("--version");
   });
 
-  // `--no-open` and `--no-input` are login's, not the program's: they are read
+  // `--device-auth` and `--no-input` are login's, not the program's: they are read
   // by exactly one command, and a flag cannot be declared on both a parent and
   // a child — the parent would claim it and the child's copy would never fire.
   // So they are listed where they are read, and this asserts they are still
@@ -70,7 +70,21 @@ describe("help output", () => {
     });
     const output = out.read();
     expect(output).toContain("--no-input");
-    expect(output).toContain("--no-open");
+    expect(output).toContain("--device-auth");
+    expect(output).not.toContain("--no-open");
+  });
+
+  test("login refuses the retired --no-open option before starting sign-in", async () => {
+    const out = bufferStream();
+    const err = bufferStream();
+    const code = await runCli(["login", "--no-open"], {
+      stdout: out.stream,
+      stderr: err.stream,
+      env: cliEnv({ NO_COLOR: "1" }),
+    });
+    expect(code).not.toBe(0);
+    expect(err.read()).toContain("UNKNOWN_OPTION");
+    expect(out.read()).not.toContain("verification_url");
   });
 
   test("--help output stays within 80 columns wide", async () => {

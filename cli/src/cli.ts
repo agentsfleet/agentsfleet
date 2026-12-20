@@ -142,7 +142,7 @@ function layerInputOf(invocation: Invocation, commandPath: ReadonlyArray<string>
     dashboardUrl: resolveDashboardUrl(invocation.apiUrl, invocation.env[DASHBOARD_URL_ENV]),
     apiKey: invocation.apiKey,
     jsonMode: invocation.jsonMode,
-    noOpen: false,
+    deviceAuth: false,
     commandPath,
     env: invocation.env,
     stdout: invocation.stdout,

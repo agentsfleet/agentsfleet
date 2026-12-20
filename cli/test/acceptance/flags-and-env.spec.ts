@@ -141,7 +141,7 @@ describe("non-TTY login fast-fails", () => {
       AGENTSFLEET_STATE_DIR: stateDir.dir,
       NO_COLOR: "1",
     });
-    const child = spawnFleetctl(["login", "--no-open", "--force"], { env });
+    const child = spawnFleetctl(["login", "--device-auth", "--force"], { env });
     child.stdin.end();
     return child;
   }
@@ -155,7 +155,7 @@ describe("non-TTY login fast-fails", () => {
     assert.match(result.stderr, /AGENTSFLEET_API_KEY/, `expected env-var guidance: ${result.stderr}`);
     assert.doesNotMatch(result.stderr, /--token\b/, `must not point at the removed flag: ${result.stderr}`);
     assert.ok(
-      !/login_url|127\.0\.0\.1/i.test(result.stdout),
+      !/login_url|verification_url|user_code|127\.0\.0\.1/i.test(result.stdout),
       `device flow must not start: ${result.stdout}`,
     );
   });
