@@ -114,7 +114,7 @@ const makeConfig = (jsonMode: boolean, fetchImpl: FetchImpl): Layer.Layer<CliCon
     dashboardUrl: ACCEPTANCE_APP_URL,
     accessToken: Option.none(),
     jsonMode,
-    noOpen: false,
+    deviceAuth: false,
     fetchImpl,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
@@ -154,7 +154,7 @@ export const runLogin = (
   } = {},
 ): Effect.Effect<void, CliError, never> =>
   loginEffect({
-    noOpen: true,
+    deviceAuth: true,
     noInput: false,
     force: true,
   }).pipe(

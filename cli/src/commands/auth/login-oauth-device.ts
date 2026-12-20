@@ -1,4 +1,4 @@
-// RFC 8628 Device Authorization Grant helpers for `agentsfleet login --no-open`.
+// RFC 8628 Device Authorization Grant helpers for `agentsfleet login --device-auth`.
 
 import type { CliError } from "../../errors/index.ts";
 import type { FetchImpl } from "../../lib/http.ts";

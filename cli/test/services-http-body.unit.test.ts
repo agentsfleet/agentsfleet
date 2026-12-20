@@ -11,7 +11,7 @@ test("a pre-encoded request body reaches the server unchanged", async () => {
   } });
   const origin = `http://127.0.0.1:${server.port}`;
   const config = Layer.succeed(CliConfig, {
-    apiUrl: origin, dashboardUrl: origin, accessToken: Option.none(), jsonMode: false, noOpen: true,
+    apiUrl: origin, dashboardUrl: origin, accessToken: Option.none(), jsonMode: false, deviceAuth: true,
     telemetryPosthogKey: "", telemetryPosthogHost: origin,
   });
   const encoded = '{"message":"Support triage"}';
@@ -37,7 +37,7 @@ test("a FormData body omits application/json Content-Type and arrives as multipa
   } });
   const origin = `http://127.0.0.1:${server.port}`;
   const config = Layer.succeed(CliConfig, {
-    apiUrl: origin, dashboardUrl: origin, accessToken: Option.none(), jsonMode: false, noOpen: true,
+    apiUrl: origin, dashboardUrl: origin, accessToken: Option.none(), jsonMode: false, deviceAuth: true,
     telemetryPosthogKey: "", telemetryPosthogHost: origin,
   });
   const form = new FormData();

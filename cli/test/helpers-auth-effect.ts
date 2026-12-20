@@ -142,7 +142,7 @@ export const configLayer = (overrides: Partial<{
     dashboardUrl: overrides.dashboardUrl ?? "https://dash.test.local",
     accessToken: overrides.accessToken ?? Option.none(),
     jsonMode: overrides.jsonMode ?? false,
-    noOpen: false,
+    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });

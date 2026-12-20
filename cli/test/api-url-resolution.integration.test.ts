@@ -70,35 +70,35 @@ describe("api url resolution drives every fetch from runCli", () => {
   test.each([
     {
       label: "dispatches the cli-config GET to the production default when no env or flag is set",
-      args: ["login", "--no-open", "--no-input"],
+      args: ["login", "--device-auth", "--no-input"],
       env: {} as NodeJS.ProcessEnv,
       expectedUrl: "https://api.agentsfleet.net/v1/auth/cli-config",
       expectedOut: null as string | null,
     },
     {
       label: "honors the --api=<url> equals form at the fetch boundary",
-      args: ["--api=http://localhost:4100", "login", "--no-open", "--no-input"],
+      args: ["--api=http://localhost:4100", "login", "--device-auth", "--no-input"],
       env: {} as NodeJS.ProcessEnv,
       expectedUrl: "http://localhost:4100/v1/auth/cli-config",
       expectedOut: null,
     },
     {
       label: "honors AGENTSFLEET_API_URL env override at the fetch boundary",
-      args: ["login", "--no-open", "--no-input"],
+      args: ["login", "--device-auth", "--no-input"],
       env: { AGENTSFLEET_API_URL: "http://localhost:3000" } as NodeJS.ProcessEnv,
       expectedUrl: "http://localhost:3000/v1/auth/cli-config",
       expectedOut: null,
     },
     {
       label: "honors --api flag over AGENTSFLEET_API_URL env at the fetch boundary",
-      args: ["--api", API_URL_DEV, "login", "--no-open", "--no-input"],
+      args: ["--api", API_URL_DEV, "login", "--device-auth", "--no-input"],
       env: { AGENTSFLEET_API_URL: "http://localhost:3000" } as NodeJS.ProcessEnv,
       expectedUrl: `${API_URL_DEV}/v1/auth/cli-config`,
       expectedOut: `${APP_URL_DEV}/oauth/device?user_code=ABCD-EFGH`,
     },
     {
       label: "strips trailing slashes from --api before composing the request URL",
-      args: ["--api", "https://api.agentsfleet.net//", "login", "--no-open", "--no-input"],
+      args: ["--api", "https://api.agentsfleet.net//", "login", "--device-auth", "--no-input"],
       env: {} as NodeJS.ProcessEnv,
       expectedUrl: "https://api.agentsfleet.net/v1/auth/cli-config",
       expectedOut: null,
@@ -130,7 +130,7 @@ describe("api url resolution drives every fetch from runCli", () => {
       const code = await runCli(
         [
           "--api", API_URL_DEV,
-          "login", "--no-open", "--no-input",
+          "login", "--device-auth", "--no-input",
         ],
         {
           stdout: out.stream,

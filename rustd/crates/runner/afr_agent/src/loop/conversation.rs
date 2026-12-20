@@ -355,7 +355,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
 /// such as the summary call's dropped connection or refusal, is that failure,
 /// exactly as on any other call; anything else names the context guard that
 /// refused, and no connection was lost.
-fn reported(error: af_context::Error) -> af_providers::Error {
+pub(super) fn reported(error: af_context::Error) -> af_providers::Error {
     let reason = error.reason();
     match error.into_boundary() {
         Ok(source) => match source.downcast::<af_providers::Error>() {

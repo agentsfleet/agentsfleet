@@ -168,12 +168,12 @@ describe("CliConfig resolver and layers", () => {
         return yield* CliConfig;
       }).pipe(
         Effect.provide(
-          cliConfigFromValuesLayer({ jsonMode: true, noOpen: true }),
+          cliConfigFromValuesLayer({ jsonMode: true, deviceAuth: true }),
         ),
       ),
     );
     expect(cfg.jsonMode).toBe(true);
-    expect(cfg.noOpen).toBe(true);
+    expect(cfg.deviceAuth).toBe(true);
   });
 
   test("resolveCliConfig parses AGENTSFLEET_HTTP_TIMEOUT_MS and falls back on invalid values", () => {

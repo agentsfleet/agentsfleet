@@ -66,7 +66,7 @@ const testLayer = (
       dashboardUrl: DASHBOARD_URL,
       accessToken: Option.none(),
       jsonMode: false,
-      noOpen: false,
+      deviceAuth: false,
       telemetryPosthogKey: "phc_test",
       telemetryPosthogHost: "https://us.i.posthog.com",
     }),

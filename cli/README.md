@@ -44,6 +44,10 @@ agentsfleet fleet create "Watch checkout errors and tell me when they spike"
 agentsfleet fleet steer <fleet_id> "check it now"
 ```
 
+For a remote terminal, run `agentsfleet login --device-auth` instead.
+Open the printed link on your device and check that the codes match.
+Approve only a sign-in you started in a terminal you control.
+
 A fleet asks for a secret or an integration when it needs one;
 `agentsfleet fleet approvals list` shows what waits for your answer.
 

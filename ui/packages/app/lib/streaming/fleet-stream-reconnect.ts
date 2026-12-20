@@ -74,3 +74,13 @@ export function attachRecoveryListeners(hooks: RecoveryHooks): () => void {
     window.removeEventListener("online", onSignal);
   };
 }
+
+/** Release delayed work when the stream or task no longer owns it. */
+export function waitForRetry(signal: AbortSignal, delayMs: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    const finish = () => {clearTimeout(timer); signal.removeEventListener("abort", finish); resolve();};
+    const timer = setTimeout(finish, delayMs);
+    signal.addEventListener("abort", finish, {once: true});
+  });
+}
