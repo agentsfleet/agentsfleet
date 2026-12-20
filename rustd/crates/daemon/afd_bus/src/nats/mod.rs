@@ -125,11 +125,10 @@ impl Adapter {
         signals: Arc<Signals>,
     ) -> Result<Self> {
         let channels = Arc::new(Channels::new(tuning.channel_capacity));
-        let deadline = tuning.publish_deadline();
         // The subject every hub reads; one marker on it gaps every subscription.
         let gap = format!("{prefix}{}", spelling(&Subject::Gap));
-        let everyone = tokio::time::timeout(deadline, client.subscribe(gap.clone())).await??;
-        tokio::time::timeout(deadline, client.flush()).await??;
+        let everyone = client.subscribe(gap.clone()).await?;
+        client.flush().await?;
         let watcher = tokio::spawn(signals::watch(
             client.clone(),
             Arc::clone(&channels),
@@ -139,7 +138,7 @@ impl Adapter {
         ));
         Ok(Self {
             prefix,
-            deadline,
+            deadline: tuning.publish_deadline(),
             live: RwLock::new(Some(Live {
                 client,
                 channels,
@@ -173,8 +172,7 @@ impl Adapter {
             let guard = scopeguard::guard((), move |()| {
                 cleanup_channels.ended(&cleanup_physical, generation);
             });
-            let native =
-                tokio::time::timeout(self.deadline, client.subscribe(physical.clone())).await??;
+            let native = client.subscribe(physical.clone()).await?;
             let task = tokio::spawn(hub::pump(
                 native,
                 pump.sender,

@@ -1,8 +1,8 @@
--- Bulk-reaps up to $8 expired open `runner.connections` rows and all of their active runs
+-- Bulk-reaps up to 64 expired open `runner.connections` rows and all of their active runs
 -- in one transaction, meters tail runtime up to `LEAST(checked_at, heartbeat_expires_at)`, stamps
 -- `billed_at`, and clears `active_connection_id` on owning threads so work is immediately reassignable.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
--- $5 runtime line kind · $6 max runtime ms · $7 ready status · $8 batch limit
+-- $5 runtime line kind · $6 max runtime ms · $7 ready status
 WITH instant AS MATERIALIZED (
     SELECT statement_timestamp() AS checked_at
 ), expired_conns AS MATERIALIZED (
@@ -11,7 +11,7 @@ WITH instant AS MATERIALIZED (
     WHERE c.closed_at IS NULL
       AND c.heartbeat_expires_at <= statement_timestamp()
     ORDER BY c.heartbeat_expires_at ASC, c.id ASC
-    LIMIT $8::bigint
+    LIMIT 64
     FOR UPDATE OF c SKIP LOCKED
 ), closed_conns AS (
     UPDATE runner.connections c

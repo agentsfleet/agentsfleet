@@ -67,7 +67,7 @@ pub(crate) fn charges_cursor_invalid() -> Error {
 pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
     let datastore = afd_db::error::missing_url(afd_db::DbRole::Default);
 
-    let mut samples = vec![
+    vec![
         ("query", query("settle usage")(sqlx::Error::RowNotFound)),
         (
             "timed out",
@@ -80,9 +80,5 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             "datastore",
             ErrorKind::Datastore { source: datastore }.into(),
         ),
-    ];
-    if let Err(source) = af_crypto::secret::Kek::from_hex("zz") {
-        samples.push(("entropy", ErrorKind::Entropy { source }.into()));
-    }
-    samples
+    ]
 }

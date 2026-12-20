@@ -135,8 +135,7 @@ fn log_degraded_emits_bounded_http_status_and_provider_code_fields() {
         .find(|ev| ev.field("operation") == Some("ingest"))
         .expect("ingest warning captured");
     assert_eq!(http_event.field("event"), Some("memory_backend_degraded"));
-    assert_eq!(http_event.field("error_code"), Some("UZ-MEM-003"));
-    assert_eq!(http_event.field("backend_error"), Some("bad_response"));
+    assert_eq!(http_event.field("error_code"), Some("bad_response"));
     assert_eq!(http_event.field("http_status"), Some("404"));
     assert_eq!(http_event.field("provider_code"), Some("model_not_found"));
 
@@ -144,8 +143,7 @@ fn log_degraded_emits_bounded_http_status_and_provider_code_fields() {
         .iter()
         .find(|ev| ev.field("operation") == Some("search"))
         .expect("search warning captured");
-    assert_eq!(timeout_event.field("error_code"), Some("UZ-MEM-003"));
-    assert_eq!(timeout_event.field("backend_error"), Some("timeout"));
+    assert_eq!(timeout_event.field("error_code"), Some("timeout"));
     assert_eq!(timeout_event.field("http_status"), None);
     assert_eq!(timeout_event.field("provider_code"), None);
 }

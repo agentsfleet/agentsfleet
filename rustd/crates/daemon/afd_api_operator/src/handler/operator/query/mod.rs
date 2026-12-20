@@ -58,10 +58,10 @@ struct FleetFilter<'q> {
     fleet: Option<&'q str>,
 }
 
-/// An `?event_type` set split into its tokens, each non-empty and capped.
+/// An `?event_type` set split into its tokens, each non-empty.
 #[derive(garde::Validate)]
 struct EventTypeTokens<'q> {
-    #[garde(length(min = 1, max = 64), inner(length(bytes, min = 1)))]
+    #[garde(length(min = 1), inner(length(bytes, min = 1)))]
     tokens: Vec<&'q str>,
 }
 

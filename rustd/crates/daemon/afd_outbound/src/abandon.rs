@@ -54,13 +54,13 @@ impl Abandoned<'_> {
         let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
         let Self {
             provider,
+            fleet_id,
             reason,
             attempt_count,
-            ..
         } = *self;
         {
             let event = &EVENT_ABANDONED;
-            tracing::warn!(error_code, provider, reason, attempt_count, event);
+            tracing::warn!(error_code, provider, fleet_id, reason, attempt_count, event);
         };
     }
 }

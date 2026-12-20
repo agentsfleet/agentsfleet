@@ -91,6 +91,7 @@ pub(crate) async fn create<D: RunnerPlane>(
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let item_id = effect::item_id(&request.item_id)?;
     let validated = validate_create(&request, &item_id, now)?;
+    let prompt = masked(&*services, &run, &request.prompt).await?;
     let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;
     let call = afd_fleet::run::effect::asked(&body, &[]);
     let item = Effect {
@@ -105,7 +106,6 @@ pub(crate) async fn create<D: RunnerPlane>(
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),
     };
-    let prompt = masked(&*services, &run, &request.prompt).await?;
     let run_uuid = super::schedule::run(&run_id)?;
     let created = services
         .schedules()
@@ -237,9 +237,7 @@ fn validate_create<'a>(
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
     let prompt = request.prompt.trim();
-    if prompt.is_empty()
-        || request.prompt.chars().count() > MAX_PROMPT_BYTES
-        || request.prompt.contains('\0')
+    if prompt.is_empty() || request.prompt.len() > MAX_PROMPT_BYTES || request.prompt.contains('\0')
     {
         return Err(Refusal::malformed(DETAIL_PROMPT));
     }
@@ -344,7 +342,8 @@ fn summary_of(timer: Timer) -> TimerSummary<'static> {
 }
 
 fn log_timer(run: &Standing, timer: &Uuid7, event: &'static str) {
+    let fleet_id = run.fleet_id.as_str();
     let timer_id = timer.as_str();
     let agentsfleet_turn_id = run.turn_id.as_str();
-    tracing::info!(timer_id, agentsfleet_turn_id, event);
+    tracing::info!(fleet_id, timer_id, agentsfleet_turn_id, event);
 }

@@ -329,11 +329,9 @@ mod renew;
 mod search;
 #[path = "session_transfer.rs"]
 mod transfer;
-#[path = "session_transfer_state.rs"]
-mod transfer_state;
 #[path = "session_wire.rs"]
 mod wire;
 
 use self::process::{Finished, Running};
-use self::transfer_state::Transfer;
+use self::transfer::Transfer;
 use self::wire::{EVENT_CALL_REFUSED, params, post, refusal, reply};

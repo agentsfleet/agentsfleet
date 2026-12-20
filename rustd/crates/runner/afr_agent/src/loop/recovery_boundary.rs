@@ -121,19 +121,9 @@ impl<'run> Harness<'_, 'run> {
             .sessions
             .running_daemons()
             .into_iter()
-            .map(|daemon| {
-                let masked = self.shared.mask_owned(daemon.command_line);
-                let cut = masked.floor_char_boundary(4096.min(masked.len()));
-                let bounded = masked.get(..cut).unwrap_or_default();
-                let command_line = if bounded.is_empty() {
-                    "[redacted]".to_owned()
-                } else {
-                    bounded.to_owned()
-                };
-                StoppedDaemon {
-                    process_id: daemon.process_id,
-                    command_line,
-                }
+            .map(|daemon| StoppedDaemon {
+                process_id: daemon.process_id,
+                command_line: self.shared.mask_owned(daemon.command_line),
             })
             .collect();
         let root = RootRecovery {

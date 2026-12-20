@@ -75,7 +75,9 @@ pub fn summarise(applied: &Applied) -> String {
     // conditional is a conditional `push` rather than a branch around a
     // separator.
     let mut parts = Vec::with_capacity(2);
-    parts.push(format!("applied {:?}", applied.applied));
+    if !applied.applied.is_empty() {
+        parts.push(format!("applied {:?}", applied.applied));
+    }
     parts.push(format!("{} already current", applied.skipped.len()));
     parts.join(", ")
 }

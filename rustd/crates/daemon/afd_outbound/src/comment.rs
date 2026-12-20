@@ -9,8 +9,8 @@ use serde::de::DeserializeOwned;
 
 use crate::delivery::Outgoing;
 use crate::marker::{
-    DEFAULT_CHECK_DEADLINE, DEFAULT_POST_DEADLINE, MAX_POST_BODY_BYTES, append_turn_marker,
-    classify_http_status, elapsed_ms, log_delivered, log_failed, read_bounded_text,
+    DEFAULT_CHECK_DEADLINE, DEFAULT_POST_DEADLINE, append_turn_marker, classify_http_status,
+    elapsed_ms, log_delivered, log_failed,
 };
 use crate::poster::{Deliver, Verdict};
 use crate::token::{OutboundAuth, TokenLookup, TokenSource};
@@ -225,7 +225,7 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         if verdict != Verdict::Delivered {
             return log_failed(provider, job, "post_http_rejected", verdict);
         }
-        let Ok(body) = read_bounded_text(response, MAX_POST_BODY_BYTES).await else {
+        let Ok(body) = response.text().await else {
             return log_failed(provider, job, "post_body_unreadable", Verdict::Retryable);
         };
         if let Some((reason, body_verdict)) = P::check_post_body(&body) {

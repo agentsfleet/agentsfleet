@@ -275,12 +275,11 @@ async fn write_back<D: IngressPlane>(
     tenant_id: &str,
 ) -> Result<(), Refusal> {
     let Ok(subject) = Subject::new(subject) else {
-        let error_code = error_code::INVALID_REQUEST.as_str();
-        tracing::warn!(
-            event = EVENT_WRITEBACK,
-            error_code,
-            reason = "blank subject"
-        );
+        // A blank subject cannot address a write. `bootstrap` already opened
+        // the account under it, so this is the provider sending something the
+        // account model tolerated and the API cannot use; a redelivery would
+        // carry the same subject.
+        tracing::warn!(event = EVENT_WRITEBACK, reason = "blank subject");
         return Ok(());
     };
     let Err(unwritten) = services
@@ -310,7 +309,7 @@ async fn write_back<D: IngressPlane>(
          writes it"
             ),
         );
-        tracing::warn!(message, event, error_code, reason, redelivered);
+        tracing::warn!(message, event, error_code, tenant_id, reason, redelivered);
     };
     if redelivered {
         return Err(Refusal::coded(

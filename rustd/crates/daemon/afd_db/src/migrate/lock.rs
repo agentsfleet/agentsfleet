@@ -134,10 +134,9 @@ impl MigrationLock {
             // Hoisted: see the `tracing` note in the workspace Cargo.toml.
             let attempt = polls.load(Ordering::Relaxed);
             let retry_ms = policy.interval.as_millis();
-            let error_code = error_code::STARTUP_MIGRATION_CHECK.as_str();
             {
                 let (max_attempts, event) = (&policy.attempts, &"migrate_lock_contended");
-                tracing::warn!(attempt, max_attempts, retry_ms, error_code, event);
+                tracing::warn!(attempt, max_attempts, retry_ms, event);
             };
         })
         .await;
@@ -164,7 +163,7 @@ impl MigrationLock {
     ///
     /// Best-effort by design: an unlock that fails on a dropped connection is
     /// not actionable, because the session — and with it the lock — is already
-    /// gone. The pool's `after_release` hook in [`crate::pool`] is the
+    /// gone. The pool's `after_release` hook in [`crate::migrate`] is the
     /// backstop for the path where this is never reached at all.
     pub async fn release(mut self) {
         let unlocked = self

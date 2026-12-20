@@ -121,8 +121,13 @@ impl Creations {
         let scope = format!("{}:fleet:create:{}", create.access.workspace, person.id);
         if let Some(existing) = self.receipt(&mut tx, create, &scope, &person).await? {
             tx.commit().await.map_err(query(CONTEXT))?;
+            // The replay reads on connections of its own; holding this one while
+            // it waits for them starves a pool every racing caller holds a slot of.
             drop(connection);
-            return self.replay_attempt(create, &existing).await;
+            return self
+                .replayed(create, &existing)
+                .await
+                .map(|created| Attempt::Done(Box::new(created)));
         }
         let model =
             model::resolve(&mut tx, &person.owner, create.request.model_ref.as_deref()).await?;
@@ -139,33 +144,27 @@ impl Creations {
         )
         .await?;
         if !reserved {
+            // Another call with this key committed first: answer its fleet.
             let existing = self
                 .receipt(&mut tx, create, &scope, &person)
                 .await?
                 .ok_or(ErrorKind::Replay)?;
             tx.commit().await.map_err(query(CONTEXT))?;
             drop(connection);
-            return self.replay_attempt(create, &existing).await;
+            return self
+                .replayed(create, &existing)
+                .await
+                .map(|created| Attempt::Done(Box::new(created)));
         }
-        self.finish_insert(tx, create, &id, &person, &name, model.as_ref(), prepared)
-            .await
-    }
-
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "commits the already-reserved fleet insert and its first turn in one transaction"
-    )]
-    async fn finish_insert(
-        &self,
-        mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
-        create: &Create<'_>,
-        id: &Uuid7,
-        person: &Person,
-        name: &str,
-        model: Option<&Uuid7>,
-        prepared: afd_turns::PreparedTurn<'_>,
-    ) -> Result<Attempt> {
-        let inserted = insert(&mut tx, id, create.access.workspace, person, name, model).await?;
+        let inserted = insert(
+            &mut tx,
+            &id,
+            create.access.workspace,
+            &person,
+            &name,
+            model.as_ref(),
+        )
+        .await?;
         if !inserted {
             tx.rollback().await.map_err(query(CONTEXT))?;
             return match create.request.name {
@@ -174,20 +173,14 @@ impl Creations {
             };
         }
         let admitted = self.turns.stage(&mut tx, prepared).await?;
-        let row = read::stored(&mut tx, create.access.workspace, id).await?;
+        let row = read::stored(&mut tx, create.access.workspace, &id).await?;
         tx.commit().await.map_err(query(CONTEXT))?;
-        self.announce_created(create.access.workspace, id).await;
+        self.announce_created(create.access.workspace, &id).await;
         Ok(Attempt::Done(Box::new(CreatedFleet {
             fleet: read::project(row, Vec::new(), Vec::new())?,
             turn_id: admitted.stored.id,
             replayed: false,
         })))
-    }
-
-    async fn replay_attempt(&self, create: &Create<'_>, existing: &Uuid7) -> Result<Attempt> {
-        self.replayed(create, existing)
-            .await
-            .map(|created| Attempt::Done(Box::new(created)))
     }
 
     /// The fleet an earlier call with this key created, when one did.
@@ -237,19 +230,21 @@ impl Creations {
         let streams = self.turns.streams();
         afd_bus::wake::publish(&streams, fleet.clone()).await;
         afd_turns::view::activity::fleets_changed(&streams, workspace).await;
-        let event = EVENT_CREATED;
-        tracing::info!(event);
+        let (event, fleet_id) = (EVENT_CREATED, fleet.as_str());
+        tracing::info!(event, fleet_id);
     }
 }
 
 /// The name a fleet gets when the person names none.
 pub(super) fn derived_name(id: &Uuid7) -> String {
-    let raw = id.as_str();
-    let tail = raw
-        .rsplit('-')
-        .next()
-        .filter(|segment| segment.len() == DERIVED_NAME_DIGITS)
-        .unwrap_or(raw);
+    let digits: String = id
+        .as_str()
+        .chars()
+        .filter(char::is_ascii_hexdigit)
+        .collect();
+    let tail = digits
+        .get(digits.len().saturating_sub(DERIVED_NAME_DIGITS)..)
+        .unwrap_or(&digits);
     format!("{DERIVED_NAME_PREFIX}{tail}")
 }
 
@@ -314,5 +309,55 @@ async fn first_turn(
 }
 
 #[cfg(test)]
-#[path = "create_tests.rs"]
-mod tests;
+mod tests {
+    use af_core::id::Uuid7;
+
+    use super::{DERIVED_NAME_DIGITS, DERIVED_NAME_PREFIX, derived_name, turn_key};
+
+    #[expect(clippy::expect_used, reason = "fixture identifiers are well formed")]
+    fn id(text: &str) -> Uuid7 {
+        Uuid7::parse(text).expect("a canonical identifier")
+    }
+
+    #[test]
+    fn a_derived_name_is_the_ids_last_twelve_hex_digits() {
+        let fleet = id("019a0000-0000-7000-8000-00c0ffee1234");
+
+        let name = derived_name(&fleet);
+
+        assert_eq!(name, "fleet-00c0ffee1234");
+        assert_eq!(name.len(), DERIVED_NAME_PREFIX.len() + DERIVED_NAME_DIGITS);
+        assert!(af_fleet_runtime::FleetName::parse(&name).is_ok(), "{name}");
+    }
+
+    #[test]
+    fn two_ids_differing_only_in_their_tail_derive_two_names() {
+        let first = derived_name(&id("019a0000-0000-7000-8000-000000000001"));
+        let second = derived_name(&id("019a0000-0000-7000-8000-000000000002"));
+
+        assert_ne!(first, second);
+    }
+
+    #[test]
+    fn the_first_turns_key_is_the_fleet_and_the_operation() {
+        let fleet = id("019a0000-0000-7000-8000-000000000001");
+        let operation = id("019a0000-0000-7000-8000-000000000002");
+
+        assert_eq!(
+            turn_key(&fleet, &operation),
+            "019a0000-0000-7000-8000-000000000001:019a0000-0000-7000-8000-000000000002"
+        );
+    }
+
+    #[test]
+    fn a_receipts_fleet_deleted_before_its_read_answers_gone() {
+        let missing = super::gone_when_missing(super::ErrorKind::NotFound.into());
+        let other = super::gone_when_missing(super::ErrorKind::Replay.into());
+
+        assert_eq!(missing.code(), af_core::error_code::FLEET_GONE);
+        assert!(
+            matches!(other.kind(), super::ErrorKind::Replay),
+            "{other:?}"
+        );
+    }
+}

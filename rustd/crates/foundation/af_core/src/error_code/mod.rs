@@ -73,17 +73,9 @@ pub trait Coded: std::error::Error {
     /// `let Logged { error_code, reason } = failure.logged();`, then the
     /// `tracing` call at the call site, where the logging audit reads it.
     fn logged(&self) -> Logged {
-        let told = self.told();
-        let mut reason = String::with_capacity(told.len());
-        for (index, word) in told.split_whitespace().enumerate() {
-            if index > 0 {
-                reason.push(' ');
-            }
-            reason.push_str(word);
-        }
         Logged {
             error_code: self.code().as_str(),
-            reason,
+            reason: self.told().split_whitespace().collect::<Vec<_>>().join(" "),
         }
     }
 }

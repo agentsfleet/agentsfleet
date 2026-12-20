@@ -248,9 +248,7 @@ impl SlackPoster {
             return failed(job, "slack_post_transport_failed", Verdict::Retryable);
         };
         let status = response.status().as_u16();
-        let Ok(payload) =
-            crate::marker::read_bounded_text(response, crate::marker::MAX_POST_BODY_BYTES).await
-        else {
+        let Ok(payload) = response.text().await else {
             return failed(job, "slack_post_body_unreadable", Verdict::Retryable);
         };
         let verdict = classify(status, &payload)
@@ -299,9 +297,12 @@ impl SlackPoster {
             .map_err(afd_connector::slack::Unavailable::as_str),
             None => Err(REASON_BOT_USER_UNRECORDED),
         };
+        // Hoisted: see the `tracing` note in the workspace Cargo.toml.
+        let workspace_id = job.workspace_id.as_str();
+        let fleet_id = job.fleet_id.as_str();
         match held {
             Ok(true) => {
-                tracing::info!(event = EVENT_ALREADY_IN_THREAD);
+                tracing::info!(workspace_id, fleet_id, event = EVENT_ALREADY_IN_THREAD);
                 Verdict::Delivered
             }
             Ok(false) => self.post(job, &inputs).await,
@@ -311,7 +312,7 @@ impl SlackPoster {
                 let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
                 {
                     let event = &EVENT_THREAD_CHECK_FAILED;
-                    tracing::warn!(error_code, reason, event);
+                    tracing::warn!(error_code, workspace_id, fleet_id, reason, event);
                 };
                 self.post(job, &inputs).await
             }

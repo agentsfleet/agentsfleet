@@ -33,14 +33,15 @@ pub(crate) fn resolve(
     env: &(impl EnvSource + ?Sized),
     endpoint: &Endpoint,
 ) -> Result<Option<Proxy>> {
-    let found = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"]
-        .into_iter()
-        .find_map(|knob| optional(env, knob).map(|raw| (knob, Zeroizing::new(raw))));
-    let Some((setting, raw)) = found else {
+    let raw = optional(env, "https_proxy")
+        .or_else(|| optional(env, "HTTPS_PROXY"))
+        .or_else(|| optional(env, "all_proxy"))
+        .or_else(|| optional(env, "ALL_PROXY"));
+    let Some(raw) = raw.map(Zeroizing::new) else {
         return Ok(None);
     };
     // Validate first: Matcher ignores malformed proxy URLs, which must never cause a direct dial.
-    let proxy = Proxy::parse(setting, &raw)?;
+    let proxy = Proxy::try_from(&**raw)?;
     let matcher = Matcher::builder().https(proxy.uri.to_string());
     let bypass = optional(env, "no_proxy").or_else(|| optional(env, "NO_PROXY"));
     let matcher = match bypass {
@@ -53,16 +54,20 @@ pub(crate) fn resolve(
     Ok(matcher.intercept(endpoint.uri()).map(|_| proxy))
 }
 
-impl Proxy {
-    fn parse(setting: &'static str, raw: &str) -> Result<Self> {
+impl TryFrom<&str> for Proxy {
+    type Error = crate::Error;
+    fn try_from(raw: &str) -> Result<Self> {
         let checked = garde::Unvalidated::new(Address { value: raw }).validate()?;
-        let url = url::Url::parse(checked.value).map_err(|source| input(setting, source))?;
+        let url = url::Url::parse(checked.value).map_err(|source| input("HTTPS_PROXY", source))?;
         if url.scheme() != "http"
             || url.path() != "/"
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err(ErrorKind::ProxyPolicy { setting }.into());
+            return Err(ErrorKind::ProxyPolicy {
+                setting: "HTTPS_PROXY",
+            }
+            .into());
         }
         // Only the authority without user information reaches Matcher, Debug or the socket.
         let authority = &url[url::Position::BeforeHost..url::Position::AfterPort];
@@ -71,13 +76,6 @@ impl Proxy {
             uri,
             authorization: authorization(&url),
         })
-    }
-}
-
-impl TryFrom<&str> for Proxy {
-    type Error = crate::Error;
-    fn try_from(raw: &str) -> Result<Self> {
-        Self::parse("HTTPS_PROXY", raw)
     }
 }
 

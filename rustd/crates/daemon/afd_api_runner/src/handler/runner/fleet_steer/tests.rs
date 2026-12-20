@@ -58,21 +58,31 @@ fn fleet_steer_logs_its_refusal_and_its_turn() {
     let refused = capture.only(EVENT_REFUSED);
     assert_eq!(
         keys(&refused),
-        BTreeSet::from(["error_code", "event", "run_id"])
+        BTreeSet::from([
+            "error_code",
+            "event",
+            "run_id",
+            "sender_fleet_id",
+            "target_fleet_id"
+        ])
     );
     assert_eq!(refused.field("error_code"), Some("UZ-AGT-018"));
-    assert_eq!(refused.field("sender_fleet_id"), None);
-    assert_eq!(refused.field("target_fleet_id"), None);
+    assert_eq!(refused.field("sender_fleet_id"), Some(SENDER));
+    assert_eq!(refused.field("target_fleet_id"), Some(TARGET));
 
     let admitted = capture.only(EVENT_ADMITTED);
     assert_eq!(
         keys(&admitted),
-        BTreeSet::from(["event", "turn_id", "replayed"])
+        BTreeSet::from([
+            "event",
+            "turn_id",
+            "replayed",
+            "sender_fleet_id",
+            "target_fleet_id"
+        ])
     );
     assert_eq!(admitted.field("turn_id"), Some(EVENT));
     assert_eq!(admitted.field("replayed"), Some("true"));
-    assert_eq!(admitted.field("sender_fleet_id"), None);
-    assert_eq!(admitted.field("target_fleet_id"), None);
 }
 
 #[test]

@@ -116,25 +116,16 @@ fn verify_shared_token(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
 }
 
 fn verify_base64(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
-    // Standard padded base64 of a 32-byte HMAC-SHA256 tag is always 44 bytes.
     const BASE64_SHA256_LEN: usize = 44;
     if secret.is_empty() {
         return Verdict::Refused(Refusal::Unconfigured);
     }
-    let Some(text) = proof
+    let Some(offered) = proof
         .signature
         .filter(|text| text.len() == BASE64_SHA256_LEN)
+        .and_then(|text| STANDARD.decode(text).ok())
+        .and_then(|bytes| HmacSha256Tag::from_slice(&bytes).ok())
     else {
-        return Verdict::Refused(Refusal::Signature);
-    };
-    let mut decoded = [0_u8; af_crypto::mac::HMAC_SHA256_TAG_LEN];
-    let Ok(written) = STANDARD.decode_slice(text.as_bytes(), &mut decoded) else {
-        return Verdict::Refused(Refusal::Signature);
-    };
-    let Some(bytes) = decoded.get(..written) else {
-        return Verdict::Refused(Refusal::Signature);
-    };
-    let Ok(offered) = HmacSha256Tag::from_slice(bytes) else {
         return Verdict::Refused(Refusal::Signature);
     };
     let expected = HmacSha256Tag::compute_peppered(secret, &[proof.body]);

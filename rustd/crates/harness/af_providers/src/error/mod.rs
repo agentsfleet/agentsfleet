@@ -115,7 +115,6 @@ impl Error {
                 | ErrorKind::Url { .. }
                 | ErrorKind::Endpoint
                 | ErrorKind::DecisionCapabilities
-                | ErrorKind::BlockedEndpoint { .. }
                 | ErrorKind::Unroutable { .. }
         )
     }

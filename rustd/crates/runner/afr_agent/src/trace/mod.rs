@@ -160,15 +160,10 @@ impl Trace {
 
     /// Remaining space for citations on the newest call, including all previous rows.
     pub(crate) fn source_room(&mut self) -> usize {
-        let prefix = br#"{"calls":[]}"#
-            .len()
-            .saturating_add(self.calls.len().saturating_sub(1));
-        let bytes = self.row_bytes.get_or_insert_with(|| {
-            self.calls
-                .iter()
-                .map(encoded_len)
-                .fold(0_usize, usize::saturating_add)
-        });
+        let prefix = br#"{"calls":[]}"#.len() + self.calls.len().saturating_sub(1);
+        let bytes = self
+            .row_bytes
+            .get_or_insert_with(|| self.calls.iter().map(encoded_len).sum());
         af_wire::protocol::MESSAGE_BYTES_MAX.saturating_sub(prefix.saturating_add(*bytes))
     }
 
@@ -177,9 +172,7 @@ impl Trace {
         if let Some(row) = self.calls.last_mut() {
             row.sources = sources.to_vec();
             if let Some(bytes) = &mut self.row_bytes {
-                *bytes = bytes
-                    .saturating_add(br#","sources":"#.len())
-                    .saturating_add(encoded_len(&row.sources));
+                *bytes += br#","sources":"#.len() + encoded_len(&row.sources);
             }
         }
     }

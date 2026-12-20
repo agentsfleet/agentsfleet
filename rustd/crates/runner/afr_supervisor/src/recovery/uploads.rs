@@ -2,24 +2,25 @@
 //! File chunks re-read from the quiesce; small files repack per tier (`required`
 //! vs `build_cache`) so bytes that changed between reads never upload.
 
-pub(super) use super::upload_batch::UploadBatch;
 use super::{
     Object,
     busy::{self, BusyBudget},
     catalog::{self, Catalog},
+    transfer::Transfers,
     tree::ChangeSource,
 };
 use crate::{Result, error};
 use af_chunk_store::{Bundle, Change, ChunkKey, Packer};
+use af_core::id::Uuid7;
 use af_wire::durable_task::{
-    CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointPlaintext,
-    CheckpointTier,
+    CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointObjectStatus,
+    CheckpointPlaintext, CheckpointTier, CheckpointUpload,
 };
-use futures_util::StreamExt as _;
-use std::collections::BTreeMap;
+use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use std::collections::{BTreeMap, HashMap};
 use zeroize::Zeroizing;
 
-pub(super) const CONCURRENT_PUTS: usize = 4;
+const CONCURRENT_PUTS: usize = 4;
 pub(super) const BATCH_BYTES: u64 = CONCURRENT_PUTS as u64 * af_chunk_store::MAX_OBJECT_BYTES;
 
 /// The most `object` can store as, before its chunk is compressed and sealed.
@@ -37,7 +38,8 @@ pub(super) fn logged<T>(
 ) {
     match published {
         Ok(committed) => {
-            let (generation, publish_ms) = (generation(committed), millis(started.elapsed()));
+            let generation = generation(committed);
+            let publish_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             tracing::info!(
                 event = "checkpoint_published",
                 owner_kind,
@@ -49,11 +51,7 @@ pub(super) fn logged<T>(
         Err(failure) if failure.code() == af_core::error_code::RUN_CHECKPOINT_UNCONFIGURED => {}
         Err(failure) => {
             let error_code = failure.code();
-            tracing::warn!(
-                event = "checkpoint_publication_failed",
-                owner_kind,
-                %error_code
-            );
+            tracing::warn!(event = "checkpoint_publication_failed", owner_kind, %error_code);
         }
     }
 }
@@ -127,20 +125,18 @@ pub(super) async fn publish(
                     CheckpointTier::BuildCache => (&mut cache_packer, &mut cache_bundle),
                 };
                 let kind = tier.object_kind();
-                let flush = active
-                    .is_some_and(|cur| cur != bundle_id)
-                    .then(|| packer.finish())
-                    .flatten();
-                if let Some(bundle) = flush {
+                if active.is_some_and(|cur| cur != bundle_id)
+                    && let Some(bundle) = packer.finish()
+                {
                     pending
                         .bundle(publisher, &mut missing, bundle, kind)
                         .await?;
                 }
                 *active = Some(bundle_id);
-                let added = packer
+                if let Some(bundle) = packer
                     .add(path, &bytes)
-                    .map_err(|_refused| error::config("checkpoint file cannot be packed"))?;
-                if let Some(bundle) = added {
+                    .map_err(|_refused| error::config("checkpoint file cannot be packed"))?
+                {
                     pending
                         .bundle(publisher, &mut missing, bundle, kind)
                         .await?;
@@ -218,13 +214,12 @@ impl Pending {
     ) -> Result<()> {
         let size = ciphertext_size(&object);
         if !self.batch.is_empty()
-            && (self.bytes.saturating_add(size) > BATCH_BYTES
-                || self.batch.len() >= CHECKPOINT_BATCH)
+            && (self.bytes + size > BATCH_BYTES || self.batch.len() >= CHECKPOINT_BATCH)
         {
             self.flush(publisher).await?;
         }
         self.batch.push((object, bytes));
-        self.bytes = self.bytes.saturating_add(size);
+        self.bytes += size;
         Ok(())
     }
 
@@ -250,7 +245,7 @@ impl Pending {
             return Ok(());
         }
         self.ceiling_bytes = self.ceiling_bytes.saturating_add(self.bytes);
-        self.batches = self.batches.saturating_add(1);
+        self.batches += 1;
         self.bytes = 0;
         let started = tokio::time::Instant::now();
         let accepted = publisher
@@ -260,4 +255,101 @@ impl Pending {
         self.uploaded.extend(accepted);
         Ok(())
     }
+}
+
+pub(super) struct UploadBatch {
+    pub(super) descriptors: Vec<CheckpointUpload>,
+    bytes: BTreeMap<String, Vec<u8>>,
+}
+
+impl UploadBatch {
+    pub(super) fn seal(
+        workspace: &Uuid7,
+        pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
+    ) -> Result<Self> {
+        let bytes = pending.iter().fold(0_u64, |sum, (object, _)| {
+            sum.saturating_add(ciphertext_size(object))
+        });
+        if pending.is_empty() || pending.len() > CHECKPOINT_BATCH || bytes > BATCH_BYTES {
+            return Err(error::config("checkpoint physical batch exceeds its bound"));
+        }
+        let mut ciphertexts = BTreeMap::new();
+        let mut descriptors = Vec::with_capacity(pending.len());
+        for (mut object, plaintext) in pending {
+            if !matches!(object.status, CheckpointObjectStatus::Missing) {
+                return Err(error::config(
+                    "checkpoint physical batch has no upload owner",
+                ));
+            }
+            let bytes = af_chunk_store::seal(workspace, &mut object, plaintext)?;
+            descriptors.push(CheckpointUpload {
+                object_id: object.object_id.clone(),
+                ciphertext_sha256: af_core::etag::sha256_hex(&bytes),
+                ciphertext_length: crate::byte_count(bytes.len()),
+            });
+            if ciphertexts
+                .insert(object.object_id.clone(), bytes)
+                .is_some()
+            {
+                return Err(error::config("checkpoint upload identity repeated"));
+            }
+        }
+        Ok(Self {
+            descriptors,
+            bytes: ciphertexts,
+        })
+    }
+
+    /// PUTs each sealed chunk through the daemon's signed link, four at once.
+    pub(super) async fn put(
+        &mut self,
+        objects: Vec<af_wire::durable_task::CheckpointObject>,
+        namespace: &str,
+        transfers: &Transfers,
+    ) -> Result<Vec<String>> {
+        let objects: Vec<_> = objects.into_iter().map(Object::from).collect();
+        if objects.len() != self.descriptors.len() {
+            return Err(error::config("checkpoint upload batch is incomplete"));
+        }
+        let by_id: HashMap<&str, &CheckpointUpload> = self
+            .descriptors
+            .iter()
+            .map(|descriptor| (descriptor.object_id.as_str(), descriptor))
+            .collect();
+        let mut sends = Vec::new();
+        for object in objects {
+            let descriptor = by_id
+                .get(object.object_id.as_str())
+                .copied()
+                .ok_or_else(|| error::config("checkpoint upload names another object"))?;
+            if !matches_descriptor(&object, descriptor, namespace) {
+                return Err(error::config("checkpoint ciphertext authorization differs"));
+            }
+            let bytes = self
+                .bytes
+                .remove(&object.object_id)
+                .ok_or_else(|| error::config("checkpoint upload identity repeated"))?;
+            if !matches!(object.status, CheckpointObjectStatus::Reused) {
+                sends.push((object, bytes));
+            }
+        }
+        stream::iter(sends.into_iter().map(async move |(object, bytes)| {
+            let transfer = object
+                .transfer
+                .as_ref()
+                .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
+            transfers.upload(transfer, bytes).await?;
+            Ok(object.object_id.clone())
+        }))
+        .buffer_unordered(CONCURRENT_PUTS)
+        .try_collect()
+        .await
+    }
+}
+
+fn matches_descriptor(object: &Object, descriptor: &CheckpointUpload, namespace: &str) -> bool {
+    object.object_id == descriptor.object_id
+        && object.repository == namespace
+        && object.ciphertext_sha256.as_deref() == Some(descriptor.ciphertext_sha256.as_str())
+        && object.ciphertext_length == Some(descriptor.ciphertext_length)
 }

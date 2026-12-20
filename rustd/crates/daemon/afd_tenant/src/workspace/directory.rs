@@ -114,12 +114,6 @@ impl Workspaces {
         after: Option<&After>,
         limit: u32,
     ) -> Result<WorkspacePage> {
-        if tenants.is_empty() {
-            return Ok(WorkspacePage {
-                rows: Vec::new(),
-                more: false,
-            });
-        }
         // One past the limit, so `more` is a fact about the walk rather than
         // a guess about a full page.
         let fetch = i64::from(limit).saturating_add(1);

@@ -50,21 +50,6 @@ use tower_http::timeout::RequestBodyDeadline;
 /// the daemon's file names no `[server] read_timeout_seconds`.
 pub const DEFAULT_READ_TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Maximum time an HTTP/1 client has to transmit the request head.
-///
-/// Distinct from [`DEFAULT_READ_TIMEOUT`] (sized for large upload bodies) so
-/// slowloris peers cannot hold sockets open for five minutes sending headers.
-pub const DEFAULT_HEADER_READ_TIMEOUT: Duration = Duration::from_secs(15);
-
-/// Maximum concurrent HTTP/2 streams permitted on a single connection.
-const MAX_CONCURRENT_H2_STREAMS: u32 = 128;
-
-/// Interval between HTTP/2 keep-alive pings to detect half-open peer sockets.
-const H2_KEEP_ALIVE_INTERVAL: Duration = Duration::from_secs(30);
-
-/// Timeout waiting for an HTTP/2 keep-alive ping acknowledgement.
-const H2_KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(20);
-
 /// Room for a request's status line and headers.
 ///
 /// A request whose head does not fit is answered
@@ -116,20 +101,15 @@ const _: () = assert!(MAX_FRAME_BYTES as usize == MAX_REQUEST_HEADER_BYTES);
 #[must_use]
 pub fn connection_builder(read_timeout: Duration) -> auto::Builder<TokioExecutor> {
     let mut builder = auto::Builder::new(TokioExecutor::new());
-    let header_timeout = read_timeout.min(DEFAULT_HEADER_READ_TIMEOUT);
     builder
         .http1()
         .max_buf_size(MAX_REQUEST_HEADER_BYTES)
         .timer(TokioTimer::new())
-        .header_read_timeout(header_timeout);
+        .header_read_timeout(read_timeout);
     builder
         .http2()
         .max_header_list_size(MAX_FRAME_BYTES)
-        .max_frame_size(MAX_FRAME_BYTES)
-        .max_concurrent_streams(Some(MAX_CONCURRENT_H2_STREAMS))
-        .timer(TokioTimer::new())
-        .keep_alive_interval(Some(H2_KEEP_ALIVE_INTERVAL))
-        .keep_alive_timeout(H2_KEEP_ALIVE_TIMEOUT);
+        .max_frame_size(MAX_FRAME_BYTES);
     // hyper's own default is ~400 KB and nothing announces that it changed, so
     // a bound this important is worth one line an operator can grep for when a
     // client starts getting 431s.

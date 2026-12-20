@@ -232,7 +232,7 @@ impl CheckpointKeys {
             Err(failure) => return Err(failure.into()),
         };
         let error_code = error_code::DURABLE_TASK_STORAGE_UNAVAILABLE.as_str();
-        tracing::warn!(event = EVENT_UNUSABLE, error_code, fault);
+        tracing::warn!(event = EVENT_UNUSABLE, workspace_id = %workspace, error_code, fault);
         Ok(Held::Unusable)
     }
 
@@ -293,9 +293,9 @@ impl CheckpointKeys {
     }
 
     /// Logs a generation that the workspace's present key did not seal.
-    pub(crate) fn mismatched(_workspace: &Uuid7) {
+    pub(crate) fn mismatched(workspace: &Uuid7) {
         let error_code = error_code::DURABLE_TASK_STORAGE_UNAVAILABLE.as_str();
-        tracing::warn!(event = EVENT_UNUSABLE, error_code, fault = "replaced");
+        tracing::warn!(event = EVENT_UNUSABLE, workspace_id = %workspace, error_code, fault = "replaced");
     }
 
     async fn read(
@@ -322,8 +322,8 @@ impl CheckpointKeys {
 }
 
 /// A key row a save cannot use: it is never overwritten, and the save is refused.
-fn unusable(_workspace: &Uuid7, fault: &'static str) -> crate::Error {
+fn unusable(workspace: &Uuid7, fault: &'static str) -> crate::Error {
     let error_code = error_code::DURABLE_TASK_STORAGE_UNAVAILABLE.as_str();
-    tracing::warn!(event = EVENT_UNUSABLE, error_code, fault);
+    tracing::warn!(event = EVENT_UNUSABLE, workspace_id = %workspace, error_code, fault);
     DurableTaskRefusal::StorageUnavailable.into()
 }

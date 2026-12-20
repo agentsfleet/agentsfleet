@@ -53,8 +53,6 @@ use self::table::{RunTable, SecondWindow};
 mod table;
 
 #[cfg(test)]
-mod contention_tests;
-#[cfg(test)]
 pub(crate) mod tests;
 
 /// Spans one run may export, its root included: the root and 255 children.

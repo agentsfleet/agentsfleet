@@ -31,7 +31,6 @@ impl Runners {
             Decision::Allowed(row) => row,
             Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
         };
-        row.assignment.decode()?;
         let mut recorded = match self
             .record_beat(&mut connection, authority.runner(), beat, parked, now, row)
             .await?

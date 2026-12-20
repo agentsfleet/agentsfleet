@@ -86,7 +86,7 @@ async fn a_failed_sdk_fold_keeps_partial_usage_and_emits_one_failure() {
         Err(ProviderError::Truncated),
         partial,
         &turn.recovery,
-        turn.active.take().unwrap().trace,
+        turn.trace.take().unwrap(),
     )
     .await;
     assert_eq!(result.cause, Some(FailureCause::Provider));

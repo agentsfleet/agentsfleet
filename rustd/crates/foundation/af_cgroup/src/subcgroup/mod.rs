@@ -180,7 +180,7 @@ impl SubCgroup {
 
 /// Whether `name` is a single normal path component without separators or NUL.
 fn is_single_component(name: &str) -> bool {
-    if name.is_empty() || name.contains(['/', '\\', '\0']) {
+    if name.is_empty() || name.contains('\0') {
         return false;
     }
     let mut parts = Path::new(name).components();

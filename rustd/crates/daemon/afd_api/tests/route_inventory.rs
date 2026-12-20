@@ -28,7 +28,7 @@ use afd_http::route::{Ownership, RunnerRoute, TenantRoute};
 
 /// Every path the daemon serves.
 ///
-/// Schedules and connector surfaces live beside the core inventory.
+/// Schedules and connector surfaces are M180's and are deliberately absent even
 /// though the table carries them; the families walked below exclude them the
 /// same way.
 const INVENTORY: &[&str] = &[
@@ -90,7 +90,7 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/onboarding",
     // The workspace's model choices, which a fleet's `model_ref` copies.
     "/v1/workspaces/{workspace_id}/models",
-    // Workspace remote HTTP MCP servers.
+    // Workspace remote HTTP MCP servers (M268_002).
     "/v1/workspaces/{workspace_id}/mcp-servers",
     "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}",
     "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe",
@@ -106,7 +106,7 @@ const SETUP_SEGMENTS: [&str; 3] = ["/drafts", "/revisions", "/setup-context"];
 /// not by path shape: schedules and connectors sit under the same workspace and
 /// fleet roots as this milestone's own routes. A row moving between this list
 /// and [`INVENTORY`] is a scope change somebody has to write down.
-const EXTRA_SURFACES: &[&str] = &[
+const DEFERRED_TO_M180: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules/{schedule_id}",
     "/v1/workspaces/{workspace_id}/connectors",
@@ -115,7 +115,7 @@ const EXTRA_SURFACES: &[&str] = &[
     // The dashboard's completion of a connect, which carries no workspace in
     // its path — the workspace is inside the signed state.
     "/v1/connectors/{provider}/callback",
-    // A connector's signed event delivery — ingress rather than
+    // A connector's signed event delivery — ingress, so M180's rather than
     // this milestone's, even though the table files it under the connector
     // family. The segment is the provider, as it is on the callback beside it:
     // Slack is the only connector that delivers today, and the template that
@@ -145,7 +145,7 @@ fn test_route_inventory_matches_interfaces() {
     let expected: BTreeSet<&str> = INVENTORY
         .iter()
         .copied()
-        .chain(EXTRA_SURFACES.iter().copied())
+        .chain(DEFERRED_TO_M180.iter().copied())
         .collect();
 
     let missing: Vec<&str> = expected.difference(&tabled).copied().collect();
@@ -238,7 +238,7 @@ fn the_route_inventory_names_turns_items_and_runs() {
     let paths = INVENTORY
         .iter()
         .copied()
-        .chain(EXTRA_SURFACES.iter().copied())
+        .chain(DEFERRED_TO_M180.iter().copied())
         .chain(Route::all().map(|route| route.meta().template));
     for path in paths {
         for retired in RETIRED {
@@ -339,7 +339,7 @@ fn tenant_and_workspace_templates() -> impl Iterator<Item = &'static str> {
             )
         })
         // The identity-provider delivery is signature-authenticated ingress and
-        // lives outside this base inventory, so it is not a gap in it.
+        // lands with M180, so it is neither in the inventory nor a gap in it.
         .filter(|route| {
             !matches!(
                 route,

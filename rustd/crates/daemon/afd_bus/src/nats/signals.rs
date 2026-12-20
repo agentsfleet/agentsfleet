@@ -191,13 +191,8 @@ fn marker() -> HeaderMap {
     headers
 }
 
-async fn mark(
-    client: &Client,
-    physical: String,
-    headers: HeaderMap,
-    deadline: Duration,
-) -> Result<()> {
-    let publish = client.publish_with_headers(physical, headers, Bytes::new());
+async fn mark(client: &Client, physical: String, deadline: Duration) -> Result<()> {
+    let publish = client.publish_with_headers(physical, marker(), Bytes::new());
     tokio::time::timeout(deadline, publish).await??;
     Ok(())
 }
@@ -205,7 +200,6 @@ async fn mark(
 /// Send each owed marker once; what fails stays owed for the next reconnect.
 pub(super) async fn pay(client: &Client, signals: &Signals, everyone: &str) -> usize {
     let owed = signals.debt().take();
-    let headers = marker();
     let mut paid = 0;
     let mut failed = 0_usize;
     let mut last_failure = None;
@@ -216,7 +210,7 @@ pub(super) async fn pay(client: &Client, signals: &Signals, everyone: &str) -> u
             failed += 1;
             continue;
         }
-        match mark(client, subject.clone(), headers.clone(), signals.deadline).await {
+        match mark(client, subject.clone(), signals.deadline).await {
             Ok(()) => paid += 1,
             Err(failure) => {
                 mark_failed(&failure);
@@ -228,7 +222,7 @@ pub(super) async fn pay(client: &Client, signals: &Signals, everyone: &str) -> u
         }
     }
     if owed.everyone {
-        match mark(client, everyone.to_owned(), headers, signals.deadline).await {
+        match mark(client, everyone.to_owned(), signals.deadline).await {
             Ok(()) => paid += 1,
             Err(failure) => {
                 mark_failed(&failure);

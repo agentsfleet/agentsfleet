@@ -136,44 +136,32 @@ impl Runs {
     /// Cancels every lane in the tree containing `lane_id` after the task's
     /// running time or the payer's wallet is exhausted and publishes `Down::Cancel` to all active runners.
     pub(crate) async fn cancel_lane_tree_on_exhaustion(&self, lane_id: &Uuid7) {
-        let mut connection = match self.pool().acquire().await {
-            Ok(connection) => connection,
-            Err(error) => {
-                log_exhaustion_cancel_failed(lane_id, "acquire", &crate::Error::from(error));
-                return;
+        match self.try_cancel_lane_tree(lane_id).await {
+            Ok(targets) if !targets.is_empty() => {
+                super::kill::publish_cancels(self, &targets).await;
             }
-        };
-        let mut tx = match connection.begin().await {
-            Ok(tx) => tx,
+            Ok(_) => {}
             Err(error) => {
-                log_exhaustion_cancel_failed(lane_id, "begin", &query(CONTEXT_OVERLAYS)(error));
-                return;
+                use af_core::error_code::{Coded as _, Logged};
+                let Logged { error_code, reason } = error.logged();
+                let lane_id = lane_id.as_str();
+                tracing::error!(
+                    event = "subagent_exhaustion_cancel_failed",
+                    lane_id,
+                    error_code,
+                    reason
+                );
             }
-        };
-        let targets = match self.cancel_tree_in_tx(&mut tx, lane_id).await {
-            Ok(targets) => targets,
-            Err(error) => {
-                let _rolled_back = tx.rollback().await;
-                log_exhaustion_cancel_failed(lane_id, "cancel_tree", &error);
-                return;
-            }
-        };
-        if let Err(error) = tx.commit().await {
-            log_exhaustion_cancel_failed(lane_id, "commit", &query(CONTEXT_OVERLAYS)(error));
-            return;
-        }
-        if !targets.is_empty() {
-            super::kill::publish_cancels(self, &targets).await;
         }
     }
-}
 
-fn log_exhaustion_cancel_failed(lane_id: &Uuid7, stage: &'static str, error: &crate::Error) {
-    use af_core::error_code::{Coded as _, Logged};
-    let Logged { error_code, reason } = error.logged();
-    let lane_id = lane_id.as_str();
-    let event = "subagent_exhaustion_cancel_failed";
-    tracing::error!(event, stage, lane_id, error_code, reason);
+    async fn try_cancel_lane_tree(&self, lane_id: &Uuid7) -> Result<Vec<CancelTarget>> {
+        let mut connection = self.pool().acquire().await?;
+        let mut tx = connection.begin().await.map_err(query(CONTEXT_OVERLAYS))?;
+        let targets = self.cancel_tree_in_tx(&mut tx, lane_id).await?;
+        tx.commit().await.map_err(query(CONTEXT_OVERLAYS))?;
+        Ok(targets)
+    }
 }
 
 fn into_owned_overlay(overlay: ShareOverlay<'_>) -> ShareOverlay<'static> {

@@ -65,7 +65,13 @@ impl Privacy {
                         .map(|pair| (written, pair))
                 })
         {
-            let credential = has_credential_key(&name);
+            let credential = name
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .any(|token| {
+                    CREDENTIAL_KEYS
+                        .iter()
+                        .any(|key| token.eq_ignore_ascii_case(key))
+                });
             // The parser decides the field; retain its original value spelling for masking.
             let raw = written.split_once('=').map_or("", |(_, value)| value);
             if credential || raw.len() >= 16 || value.len() >= 16 {
@@ -101,13 +107,9 @@ impl Privacy {
 
 /// Keep redactions whole and never build an expanded response beyond its budget.
 fn mask_bounded(matcher: &Matcher, text: &str) -> Result<(String, bool), Stop> {
-    let ranges = matcher.covered(text)?;
-    if ranges.is_empty() && text.len() <= RESPONSE_MAX_BYTES {
-        return Ok((text.to_owned(), false));
-    }
     let mut result = String::with_capacity(text.len().min(RESPONSE_MAX_BYTES));
     let mut cursor = 0;
-    for covered in ranges {
+    for covered in matcher.covered(text)? {
         let plain = text.get(cursor..covered.start).ok_or(Stop::Privacy)?;
         if !append_bounded(&mut result, plain) || RESPONSE_MAX_BYTES - result.len() < MASK.len() {
             return Ok((result, true));
@@ -146,10 +148,10 @@ fn spellings(value: &str) -> Result<[String; 5], Stop> {
 
 /// Percent hex digits are case-insensitive; the remaining signature bytes are not.
 fn encoded_pattern(value: &str) -> String {
-    let mut result = String::with_capacity(value.len());
+    let mut result = String::new();
     let mut chars = value.chars().peekable();
     while let Some(c) = chars.next() {
-        push_escaped_char(&mut result, c);
+        result.push_str(&regex::escape(&c.to_string()));
         match c {
             '%' => {
                 let digits = hex_digits(&mut chars, &mut result, 2);
@@ -166,57 +168,6 @@ fn encoded_pattern(value: &str) -> String {
         }
     }
     result
-}
-
-fn push_escaped_char(out: &mut String, ch: char) {
-    if matches!(
-        ch,
-        '\\' | '.'
-            | '+'
-            | '*'
-            | '?'
-            | '('
-            | ')'
-            | '|'
-            | '['
-            | ']'
-            | '{'
-            | '}'
-            | '^'
-            | '$'
-            | '#'
-            | '&'
-            | '-'
-            | '~'
-    ) {
-        out.push('\\');
-    }
-    out.push(ch);
-}
-
-fn has_credential_key(name: &str) -> bool {
-    for segment in name.split(|c: char| !c.is_ascii_alphanumeric()) {
-        let mut start = 0;
-        let bytes = segment.as_bytes();
-        for idx in 1..=bytes.len() {
-            let boundary = idx == bytes.len()
-                || (bytes.get(idx).is_some_and(u8::is_ascii_uppercase)
-                    && bytes
-                        .get(idx.saturating_sub(1))
-                        .is_some_and(u8::is_ascii_lowercase));
-            if boundary {
-                if let Some(word) = segment.get(start..idx)
-                    && CREDENTIAL_KEYS
-                        .iter()
-                        .any(|key| word.eq_ignore_ascii_case(key))
-                {
-                    return true;
-                }
-                start = idx;
-            }
-        }
-    }
-    false
 }
 
 fn hex_digits(

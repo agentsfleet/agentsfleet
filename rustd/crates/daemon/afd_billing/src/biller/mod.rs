@@ -114,8 +114,7 @@ impl Funds {
     /// `asked`, so a payer in debt is short even of nothing.
     #[must_use]
     pub fn of(left: Nanos, asked: Nanos) -> Self {
-        let floor = Nanos::from_i64(asked.as_i64().max(0));
-        if left.covers(floor) {
+        if left.as_i64() >= asked.as_i64() {
             Self::Covered
         } else {
             Self::Short {

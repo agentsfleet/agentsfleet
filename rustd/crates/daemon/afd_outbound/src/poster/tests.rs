@@ -58,7 +58,7 @@ async fn test_an_unknown_provider_is_permanent_and_reaches_no_poster() {
 }
 
 /// Every conversational provider dispatches to its own typed poster, and
-/// hosted MCP providers without reply surfaces answer `Permanent`.
+/// hosted MCP providers without reply surfaces answer `Permanent` (`M269_002` §2).
 #[tokio::test]
 async fn test_every_shipped_provider_reaches_its_own_poster() {
     let posters: Posters<Counting> = Posters::default();

@@ -267,29 +267,18 @@ impl Restore<'_> {
                 },
             )
             .await?;
-        let pin_id = response.plan.pin.id.clone();
-        match self.checked_plan(checkpoint, response) {
-            Ok(plan) => Ok(plan),
-            Err(failure) => {
-                self.release(checkpoint, &pin_id).await;
-                Err(failure)
-            }
-        }
+        self.checked_plan(checkpoint, response)
     }
 }
 
 impl Session<'_> {
     async fn history(&mut self, ids: Vec<String>) -> Result<SecretBytes> {
-        const MAX_HISTORY_BYTES: usize = 64 * 1024 * 1024;
         self.authorized.expect(ids.clone());
         let mut history = Zeroizing::new(Vec::new());
         let mut digests = Vec::new();
         for batch in ids.chunks(af_chunk_store::READ_WINDOW) {
             let chunks = self.download_batch(batch).await?;
             for (id, bytes) in batch.iter().zip(chunks) {
-                if history.len().saturating_add(bytes.expose().len()) > MAX_HISTORY_BYTES {
-                    return Err(error::config("checkpoint history byte bound exceeded"));
-                }
                 digests.push((
                     id.clone(),
                     af_core::etag::sha256_hex(bytes.expose()),

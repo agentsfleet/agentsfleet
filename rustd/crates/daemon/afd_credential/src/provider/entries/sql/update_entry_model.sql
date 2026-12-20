@@ -6,4 +6,4 @@ WITH updated AS (
 )
 SELECT u.id, u.model_name, COALESCE(s.key_name, '') AS secret_ref, u.workspace_id, u.created_at
   FROM updated u
-  LEFT JOIN vault.secrets s ON s.id = u.secret_id AND s.workspace_id = u.workspace_id
+  LEFT JOIN vault.secrets s ON s.id = u.secret_id

@@ -173,8 +173,9 @@ fn finish(
 ) -> Response {
     match result {
         Ok(payload) => {
+            let actor_id = identity.subject();
             let runner_id = runner.as_str();
-            tracing::info!(runner_id, event = "runner_patched");
+            tracing::info!(actor_id, runner_id, event = "runner_patched",);
             Json(RunnerPatchReply::Changed(payload)).into_response()
         }
         Err(error) => {
@@ -199,8 +200,9 @@ async fn rotate<D: OperatorPlane>(
     {
         Ok(rotated) => {
             super::runner_notify::changed(services, runner).await;
+            let actor_id = identity.subject();
             let runner_id = runner.as_str();
-            tracing::info!(runner_id, event = "runner_token_rotated");
+            tracing::info!(actor_id, runner_id, event = "runner_token_rotated",);
             (
                 [(header::CACHE_CONTROL, "no-store")],
                 Json(RunnerPatchReply::Rotated(RunnerTokenRotatedResponse {

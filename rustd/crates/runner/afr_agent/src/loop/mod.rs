@@ -276,56 +276,81 @@ mod task_source;
 mod uploads;
 
 #[cfg(test)]
-mod answer_tests;
-#[cfg(test)]
-mod budget_tests;
-#[cfg(test)]
-mod checkout_tests;
-#[cfg(test)]
-mod compaction_tests;
-#[cfg(test)]
-mod conversation_edges_tests;
+pub(crate) mod tests;
+
 #[cfg(test)]
 mod durable_task_tests;
-#[cfg(test)]
-mod end_tests;
-#[cfg(test)]
-mod finished_tests;
-#[cfg(test)]
-mod fold_tests;
-#[cfg(test)]
-mod guidance_tests;
-#[cfg(test)]
-mod history_tests;
+
 #[cfg(test)]
 mod image_tests;
+
 #[cfg(test)]
-mod mcp_tests;
+mod budget_tests;
+
+#[cfg(test)]
+mod history_tests;
+
+#[cfg(test)]
+mod task_source_tests;
+
+#[cfg(test)]
+mod guidance_tests;
+
+#[cfg(test)]
+mod provider_failure_tests;
+
+#[cfg(test)]
+mod turn_tests;
+
+#[cfg(test)]
+mod secret_tests;
+
+#[cfg(test)]
+mod end_tests;
+
 #[cfg(test)]
 mod memory_round_trip_tests;
 #[cfg(test)]
 mod memory_tests;
-#[cfg(test)]
-mod provider_failure_tests;
-#[cfg(test)]
-mod publication_wait_tests;
-#[cfg(test)]
-mod quiet_tests;
-#[cfg(test)]
-mod recovery_boundary_tests;
-#[cfg(test)]
-mod save_policy_tests;
-#[cfg(test)]
-mod saved_tests;
-#[cfg(test)]
-mod secret_tests;
+
 #[cfg(test)]
 mod session_tests;
+
 #[cfg(test)]
-mod task_source_tests;
+mod conversation_edges_tests;
+
 #[cfg(test)]
-pub(crate) mod tests;
+mod checkout_tests;
+
 #[cfg(test)]
-mod turn_tests;
+mod compaction_tests;
+
+#[cfg(test)]
+mod fold_tests;
+
+#[cfg(test)]
+mod quiet_tests;
+
+#[cfg(test)]
+mod saved_tests;
+
+#[cfg(test)]
+mod recovery_boundary_tests;
+
+#[cfg(test)]
+mod publication_wait_tests;
+
+#[cfg(test)]
+mod save_policy_tests;
+
+#[cfg(test)]
+mod finished_tests;
+
+#[cfg(test)]
+mod answer_tests;
+
+#[cfg(test)]
+mod mcp_tests;
+
 #[cfg(test)]
 mod uploads_tests;

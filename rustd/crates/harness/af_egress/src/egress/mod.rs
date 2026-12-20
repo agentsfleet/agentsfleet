@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use af_core::clock::Clock;
-use af_secrets::{Scrub, StaticSecrets};
+use af_secrets::{Scrub, Secret, StaticSecrets};
 use af_wire::policy::ExecutionPolicy;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 
@@ -20,6 +20,7 @@ use crate::vault::Vault;
 #[derive(Debug, Clone)]
 pub struct TextMask {
     static_scrub: Option<Arc<Scrub>>,
+    fallback: Option<Arc<Vec<(String, Secret)>>>,
     minted: crate::MintedMask,
 }
 
@@ -28,16 +29,19 @@ impl TextMask {
     #[must_use]
     pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
         let after_minted = self.minted.mask(text);
-        let Some(scrub) = &self.static_scrub else {
-            return after_minted;
-        };
-        match after_minted {
-            Cow::Borrowed(original) => scrub.text(original),
-            Cow::Owned(clean) => match scrub.text(&clean) {
-                Cow::Borrowed(_) => Cow::Owned(clean),
-                Cow::Owned(both) => Cow::Owned(both),
-            },
+        if let Some(scrub) = &self.static_scrub {
+            return match after_minted {
+                Cow::Borrowed(original) => scrub.text(original),
+                Cow::Owned(clean) => match scrub.text(&clean) {
+                    Cow::Borrowed(_) => Cow::Owned(clean),
+                    Cow::Owned(both) => Cow::Owned(both),
+                },
+            };
         }
+        if let Some(pairs) = &self.fallback {
+            return Cow::Owned(apply_fallback_pairs(pairs, &after_minted));
+        }
+        after_minted
     }
 
     /// Masks `text` against both runtime-minted tokens and static secrets,
@@ -153,8 +157,13 @@ impl<'run> Egress<'run> {
     /// A lock-free handle masking both static policy secrets and runtime-minted tokens.
     #[must_use]
     pub fn text_mask(&self) -> TextMask {
+        let fallback = self
+            .static_scrub
+            .is_none()
+            .then(|| Arc::new(owned_fallback_pairs(self.policy)));
         TextMask {
             static_scrub: self.static_scrub.clone(),
+            fallback,
             minted: self.vault.masker.clone(),
         }
     }
@@ -230,9 +239,8 @@ impl<'run> Egress<'run> {
     }
 }
 
-/// Infallible single-pass fallback masker used only if `AhoCorasick`
-/// construction fails, so `Egress::mask` never fails open and never corrupts
-/// previously inserted `«secret:...»` markers.
+/// Infallible linear fallback masker used only if `AhoCorasick` construction
+/// fails, so `Egress::mask` and `TextMask::mask` never fail open for static credentials.
 pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
     let mut pairs: Vec<(String, af_secrets::SecretValue<'_>)> = Vec::new();
     if !policy.api_key.is_empty() {
@@ -248,28 +256,40 @@ pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String 
         }
     }
     pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.as_str().len()));
-    let mut out = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < text.len() {
-        let rest = &text[index..];
-        if let Some((replacement, secret)) = pairs
-            .iter()
-            .find(|(_, secret)| rest.starts_with(secret.as_str()))
-        {
-            out.push_str(replacement);
-            index += secret.as_str().len();
-        } else if let Some(ch) = rest.chars().next() {
-            if ch == '\0' {
-                out.push('\u{fffd}');
-            } else {
-                out.push(ch);
-            }
-            index += ch.len_utf8();
-        } else {
-            break;
+    let mut masked = text.to_owned();
+    for (replacement, secret) in pairs {
+        masked = masked.replace(secret.as_str(), &replacement);
+    }
+    masked.replace('\0', "\u{fffd}")
+}
+
+fn owned_fallback_pairs(policy: &ExecutionPolicy<'_>) -> Vec<(String, Secret)> {
+    let mut pairs = Vec::new();
+    if !policy.api_key.is_empty() {
+        pairs.push((
+            "«secret:llm.api_key»".to_owned(),
+            Secret::new(policy.api_key.as_ref().to_owned()),
+        ));
+    }
+    for (name, value) in StaticSecrets::new(policy.secrets_map.as_ref()).values() {
+        if !value.as_str().is_empty() {
+            let safe_name = name.replace('\0', "\u{fffd}");
+            pairs.push((
+                format!("«secret:{safe_name}»"),
+                Secret::new(value.as_str().to_owned()),
+            ));
         }
     }
-    out
+    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.expose().len()));
+    pairs
+}
+
+fn apply_fallback_pairs(pairs: &[(String, Secret)], text: &str) -> String {
+    let mut masked = text.to_owned();
+    for (replacement, secret) in pairs {
+        masked = masked.replace(secret.expose(), replacement);
+    }
+    masked.replace('\0', "\u{fffd}")
 }
 
 #[cfg(test)]

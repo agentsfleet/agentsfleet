@@ -120,9 +120,7 @@ impl HmacSha256Tag {
     /// any other length, or one that is not hex at all, is simply unequal.
     #[must_use]
     pub fn verify_hex(&self, presented: &str) -> bool {
-        let mut encoded = [0_u8; HMAC_SHA256_TAG_LEN * 2];
-        hex::encode_to_slice(self.0, &mut encoded).is_ok()
-            && verify_slices_are_equal(&encoded, presented.as_bytes()).is_ok()
+        verify_slices_are_equal(self.to_hex().as_bytes(), presented.as_bytes()).is_ok()
     }
 }
 

@@ -135,14 +135,11 @@ fn person(parts: &Parts) -> Option<Person> {
 }
 
 fn unproven() -> Response {
-    let id = RequestId::current();
-    let (error_code, request_id, event) = (
-        error_code::INTERNAL_OPERATION_FAILED.as_str(),
-        id.as_str(),
+    refuse(
+        error_code::INTERNAL_OPERATION_FAILED,
+        DETAIL_UNPROVEN,
         "person_identity_unproven",
-    );
-    tracing::error!(error_code, request_id, event);
-    ProblemResponse::new(error_code::INTERNAL_OPERATION_FAILED, DETAIL_UNPROVEN, id).into_response()
+    )
 }
 
 fn refuse(code: ErrorCode, detail: &'static str, event: &'static str) -> Response {

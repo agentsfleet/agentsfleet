@@ -29,7 +29,8 @@ use super::transport::{Body, SendError, Sender, Sent};
 const ATTEMPTS: usize = 3;
 /// The first backoff, before jitter.
 const BACKOFF: Duration = Duration::from_secs(1);
-/// The longest `Retry-After` waited: 60 s.
+/// The longest `Retry-After` waited: 60 s, the reference agent library's
+/// longest retry delay.
 const WAIT_CEILING: Duration = Duration::from_secs(60);
 
 /// How often a turn's request is sent and its stream opened. Totals include
@@ -173,17 +174,11 @@ impl Unanswered {
     /// than the wait ceiling.
     fn wait(&self, backoff: Option<Duration>, ceiling: Duration) -> Option<Duration> {
         let backoff = backoff?;
-        let chosen = match self {
-            Self::Status {
-                retry_after: Some(provider_wait),
-                ..
-            } => *provider_wait,
-            Self::Status {
-                retry_after: None, ..
-            }
-            | Self::Transport(_) => backoff,
+        let wait = match self {
+            Self::Status { retry_after, .. } => retry_after.unwrap_or(backoff),
+            Self::Transport(_) => backoff,
         };
-        (chosen <= ceiling).then_some(chosen)
+        (wait <= ceiling).then_some(wait)
     }
 
     fn status(&self) -> Option<u16> {
@@ -257,7 +252,7 @@ fn answered(sent: Result<Response<Body>, SendError>) -> Result<Response<Body>, U
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
-    reason = "HTTP-date Retry-After computes a Duration relative to SystemTime::now() in a standalone crate"
+    reason = "the HTTP date parses to a SystemTime and the wait is a Duration between two SystemTimes; this crate links no agentsfleet clock"
 )]
 pub fn retry_after(headers: &HeaderMap) -> Option<Duration> {
     let value = headers.get(RETRY_AFTER)?.to_str().ok()?.trim();

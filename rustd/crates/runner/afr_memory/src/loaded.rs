@@ -15,7 +15,7 @@ use aho_corasick::AhoCorasick;
 use garde::Validate as _;
 
 use crate::error::{self, Result};
-use crate::recovery::{CountingWriter, MAX_SUPERSEDED_KEYS};
+use crate::recovery::CountingWriter;
 use crate::seed::{RECALL_MISS_CAP, Recalled, Seed};
 use crate::{Forgotten, MemoryRecovery};
 
@@ -92,7 +92,6 @@ impl<'run> Loaded<'run> {
             if key.is_empty()
                 || key.len() > INDEXED_TEXT_MAX_BYTES
                 || key.contains('\0')
-                || memory.superseded.len() >= MAX_SUPERSEDED_KEYS
                 || !memory.superseded.insert(key.clone())
             {
                 return Err(error::recovery_invalid());
@@ -298,9 +297,7 @@ impl Loaded<'_> {
         if key.is_empty() || key.len() > INDEXED_TEXT_MAX_BYTES || key.contains('\0') {
             return Forgotten::Unknown;
         }
-        if self.superseded.len() < MAX_SUPERSEDED_KEYS {
-            self.superseded.insert(key.to_owned());
-        }
+        self.superseded.insert(key.to_owned());
         self.remove(key)
             .map_or(Forgotten::Unknown, |_| Forgotten::ForThisRun)
     }

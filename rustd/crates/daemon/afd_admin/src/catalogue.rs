@@ -157,9 +157,6 @@ pub async fn prices_for<'e>(
     model_ids: &[&Uuid7],
     protocol: PriceProtocol,
 ) -> Result<Prices, sqlx::Error> {
-    if model_ids.is_empty() {
-        return Ok(Prices::default());
-    }
     let statement = match protocol {
         PriceProtocol::Coding => sql::SELECT_MODEL_PRICES,
         PriceProtocol::Decision => sql::SELECT_DECISION_PRICES,
@@ -188,9 +185,7 @@ impl PriceReplacement<'_> {
     async fn write(&self, connection: &mut PgConnection) -> Result<(), sqlx::Error> {
         let starts: Vec<_> = column(self.prices, |it| it.effective_from.to_sqlx());
         let tiers: Vec<_> = column(self.prices, |it| it.prompt_tokens_above);
-        if !self.prices.is_empty() {
-            self.upsert(connection, &starts, &tiers).await?;
-        }
+        self.upsert(connection, &starts, &tiers).await?;
         self.prune(connection, &starts, &tiers).await
     }
 

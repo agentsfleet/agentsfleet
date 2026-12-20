@@ -45,8 +45,13 @@ impl Creations {
         let removed = remove_on(&mut tx, access.workspace, fleet, trigger).await?;
         tx.commit().await.map_err(query(CONTEXT))?;
         if let Some(kind) = removed {
-            let (event, kind, by) = (EVENT_TRIGGER_CHANGED, kind.as_str(), CHANGED_BY_PERSON);
-            tracing::info!(event, kind, by, change = "removed");
+            let (event, fleet_id, kind, by) = (
+                EVENT_TRIGGER_CHANGED,
+                fleet.as_str(),
+                kind.as_str(),
+                CHANGED_BY_PERSON,
+            );
+            tracing::info!(event, fleet_id, kind, by, change = "removed");
         }
         Ok(removed.is_some())
     }

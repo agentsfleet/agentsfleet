@@ -143,14 +143,6 @@ impl PlatformKeys {
             .map_err(query(CONTEXT_SET))?;
         crate::model::bump(&mut transaction, CONTEXT_SET).await?;
         transaction.commit().await.map_err(query(CONTEXT_SET))?;
-        let provider = input.provider.as_str();
-        let model = input.model.as_str();
-        tracing::info!(
-            event = "platform_default_mutated",
-            action = "set",
-            provider,
-            model
-        );
         Ok(SetPlatformKey::Set(PlatformKey {
             provider: input.provider,
             source_workspace_id: input.source_workspace_id,
@@ -186,23 +178,13 @@ impl PlatformKeys {
             .commit()
             .await
             .map_err(query(CONTEXT_DEACTIVATE))?;
-        if changed {
-            tracing::info!(
-                event = "platform_default_mutated",
-                action = "deactivated",
-                provider
-            );
-        }
         Ok(changed)
     }
 }
 
 /// Model edits already lock this singleton before model rows. Default edits
 /// follow the same order, including when neither provider row exists yet.
-pub(crate) async fn lock_catalogue(
-    connection: &mut sqlx::PgConnection,
-    context: &'static str,
-) -> Result<()> {
+async fn lock_catalogue(connection: &mut sqlx::PgConnection, context: &'static str) -> Result<()> {
     sqlx::query_scalar::<_, i16>(include_str!("sql/lock_catalogue.sql"))
         .fetch_one(connection)
         .await

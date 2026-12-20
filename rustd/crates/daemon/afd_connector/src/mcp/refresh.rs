@@ -1,11 +1,10 @@
 //! Refresh a hosted grant in the existing vault without holding a PostgreSQL
 //! connection or row lock across external OAuth HTTP I/O.
 use std::collections::HashMap;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use afd_db::Db;
 use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
 use serde_json::Value;
@@ -18,8 +17,7 @@ use crate::{
 };
 
 type RefreshGate = Arc<tokio::sync::Mutex<()>>;
-type RefreshGates =
-    Arc<tokio::sync::Mutex<HashMap<(Uuid7, &'static str), Weak<tokio::sync::Mutex<()>>>>>;
+type RefreshGates = Arc<Mutex<HashMap<(Uuid7, &'static str), Weak<tokio::sync::Mutex<()>>>>>;
 
 #[derive(Debug, Clone)]
 pub(crate) struct HostedRefresh {
@@ -39,13 +37,12 @@ impl HostedRefresh {
             admin,
             client,
             endpoint_override,
-            inflight: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+            inflight: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
     pub(super) async fn ensure(
         &self,
-        _db: &Db,
         vault: &Vault,
         workspace: &Uuid7,
         provider: Provider,
@@ -59,7 +56,7 @@ impl HostedRefresh {
         // Single-flight concurrent refreshes for the same (workspace, provider)
         // in memory so rotating single-use refresh tokens are exchanged once
         // without holding a Postgres connection or row lock across HTTP I/O.
-        let gate = self.acquire_gate(workspace, provider).await;
+        let gate = self.acquire_gate(workspace, provider);
         let _guard = gate.lock().await;
         let latest = load_connection_grant(vault, workspace, &name).await?;
         if !expired(&latest, now) {
@@ -88,9 +85,9 @@ impl HostedRefresh {
         }
     }
 
-    async fn acquire_gate(&self, workspace: &Uuid7, provider: Provider) -> RefreshGate {
+    fn acquire_gate(&self, workspace: &Uuid7, provider: Provider) -> RefreshGate {
         let key = (workspace.clone(), provider.id());
-        let mut gates = self.inflight.lock().await;
+        let mut gates = self.inflight.lock().unwrap_or_else(PoisonError::into_inner);
         gates.retain(|_, weak| weak.strong_count() > 0);
         if let Some(existing) = gates.get(&key).and_then(Weak::upgrade) {
             return existing;
@@ -135,24 +132,28 @@ impl HostedRefresh {
             .send()
             .await
             .map_err(|failure| {
-                let code = error_code::MCP_PROBE_FAILED.as_str();
-                let reason = failure.without_url().to_string();
-                let prov = provider.id();
+                let (error_code, provider, reason) = (
+                    error_code::MCP_PROBE_FAILED.as_str(),
+                    provider.id(),
+                    failure.without_url().to_string(),
+                );
                 tracing::warn!(
-                    error_code = code,
-                    provider = prov,
+                    error_code,
+                    provider,
                     reason,
                     event = "mcp_oauth_refresh_transport_failed"
                 );
                 raise::mcp_probe_failed("OAuth provider unavailable")
             })?;
         if !result.status().is_success() {
-            let code = error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str();
-            let status = result.status().as_u16();
-            let prov = provider.id();
+            let (error_code, provider, status) = (
+                error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str(),
+                provider.id(),
+                result.status().as_u16(),
+            );
             tracing::warn!(
-                error_code = code,
-                provider = prov,
+                error_code,
+                provider,
                 status,
                 event = "mcp_oauth_refresh_rejected"
             );

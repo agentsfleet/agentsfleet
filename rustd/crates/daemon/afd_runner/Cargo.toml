@@ -54,7 +54,6 @@ tracing.workspace = true
 test-util = [
     "afd_turns/test-util",
     "af_core/test-util",
-    "af_crypto/test-util",
     "afd_db/test-util",
 ]
 

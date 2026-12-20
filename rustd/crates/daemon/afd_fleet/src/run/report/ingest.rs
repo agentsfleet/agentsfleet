@@ -1,4 +1,4 @@
-//! Best-effort async memory ingestion enqueue after a turn settles.
+//! Best-effort async memory ingestion enqueue after a turn settles (`M269_001` §3).
 //!
 //! Runs after `Committed::Settled` commits so a slow or degraded memory queue
 //! never delays or fails turn settlement. Every turn passes through
@@ -31,8 +31,9 @@ impl RunService {
             Ok(scrub) => scrub,
             Err(err) => {
                 let Logged { error_code, reason } = err.logged();
-                let turn_id = run.turn_id.as_str();
+                let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
                 tracing::warn!(
+                    fleet_id,
                     error_code,
                     turn_id,
                     reason,
@@ -55,8 +56,9 @@ impl RunService {
             .await
         {
             let Logged { error_code, reason } = err.logged();
-            let turn_id = run.turn_id.as_str();
+            let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
             tracing::warn!(
+                fleet_id,
                 error_code,
                 turn_id,
                 reason,

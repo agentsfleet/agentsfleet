@@ -60,7 +60,7 @@ use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::MethodRouter;
-use http::{HeaderValue, Method, StatusCode, header};
+use http::{Method, StatusCode};
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower::load_shed::LoadShedLayer;
 use tower::util::MapRequestLayer;
@@ -122,9 +122,7 @@ pub fn build<D: Serving>(
             (RouteClass::Api, true) => tenant_api = tenant_api.route(template, handler),
             (RouteClass::Api, false) => other_api = other_api.route(template, handler),
             (RouteClass::Stream, true) => browser_stream = browser_stream.route(template, handler),
-            (RouteClass::Stream | RouteClass::Ops, false) | (RouteClass::Ops, true) => {
-                open = open.route(template, handler);
-            }
+            _ => open = open.route(template, handler),
         }
     }
     let concurrency = GlobalConcurrencyLimitLayer::new(max_in_flight.get());
@@ -147,8 +145,6 @@ pub fn build<D: Serving>(
         ))
         .route_layer(from_fn(trace::record))
         .with_state(dependencies)
-        // Canonicalize trailing slashes with 308 Permanent Redirect before routing.
-        .layer(from_fn(redirect_trailing_slash))
         // Every request, matched or not: an `x-request-id` minted here, made
         // the id every refusal under it carries, and echoed on the response.
         // Outermost last.
@@ -325,27 +321,6 @@ async fn refuse_head(request: Request, next: Next) -> Response {
             tracing::debug!(message, path, event);
         };
         return StatusCode::METHOD_NOT_ALLOWED.into_response();
-    }
-    next.run(request).await
-}
-
-/// Redirects trailing-slash paths with `308 Permanent Redirect` to the canonical path.
-async fn redirect_trailing_slash(request: Request, next: Next) -> Response {
-    let path = request.uri().path();
-    if path.len() > 1 && path.ends_with('/') {
-        let trimmed = path.trim_end_matches('/');
-        let canonical = if trimmed.is_empty() { "/" } else { trimmed };
-        // Guard against scheme-relative `//host` open redirects.
-        if canonical.starts_with('/') && !canonical.starts_with("//") {
-            let location = request
-                .uri()
-                .query()
-                .map_or_else(|| canonical.to_owned(), |q| format!("{canonical}?{q}"));
-            if let Ok(value) = HeaderValue::from_str(&location) {
-                return (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, value)])
-                    .into_response();
-            }
-        }
     }
     next.run(request).await
 }

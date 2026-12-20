@@ -42,7 +42,7 @@ pub(crate) enum ErrorKind {
     ///
     /// The ledger is the queue, so an unanswered pool stops claims until it
     /// answers again; nothing owed is lost meanwhile.
-    #[error("the ledger holding the deliveries would not answer")]
+    #[error("the ledger holding the delivery deliveries would not answer")]
     Ledger {
         #[source]
         source: afd_db::Error,

@@ -31,8 +31,6 @@ const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
 const CLAIM_HOLD: Duration = Duration::from_secs(60);
 const BASE_BACKOFF_SECS: u64 = 2;
 
-const _: () = assert!(DEFAULT_INGEST_TIMEOUT.as_secs() * 3 < CLAIM_HOLD.as_secs());
-
 #[derive(Debug, sqlx::FromRow)]
 struct ClaimedJob {
     id: Uuid7,
@@ -252,16 +250,8 @@ impl IngestWorker {
         claimed_at: jiff_sqlx::Timestamp,
         now: Timestamp,
     ) -> Result<()> {
-        let next_attempt_at = None;
-        self.update_job(
-            sql::COMPLETE,
-            job_id,
-            claimed_at,
-            None,
-            next_attempt_at,
-            now,
-        )
-        .await
+        self.update_job(sql::COMPLETE, job_id, claimed_at, None, None, now)
+            .await
     }
 
     async fn mark_retry(

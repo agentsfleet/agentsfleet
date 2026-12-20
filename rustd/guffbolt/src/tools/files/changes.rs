@@ -149,18 +149,14 @@ fn line_counts(before: &str, after: &str) -> (u64, u64) {
     (count(new.len()), count(old.len()))
 }
 
-/// Upper bound on Myers edit distance before falling back to line-count diff.
-/// Bounds worst-case work to `O(MAX_DIFF_EDITS^2)` on async worker threads.
-const MAX_DIFF_EDITS: i64 = 4_096;
-
 /// The most lines `old` and `new` share in order, by Myers' greedy search for
-/// the shortest edit script, capped at [`MAX_DIFF_EDITS`] edits.
+/// the shortest edit script.
 fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
     let (n, m) = (
         i64::try_from(old.len()).ok()?,
         i64::try_from(new.len()).ok()?,
     );
-    let limit = (n + m).min(MAX_DIFF_EDITS);
+    let limit = n + m;
     let offset = limit + 1;
     let slot = |diagonal: i64| usize::try_from(diagonal + offset).ok();
     let line = |lines: &[&'a str], at: i64| -> Option<&'a str> {
@@ -188,7 +184,7 @@ fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
             }
         }
     }
-    // Past the edit cap, treat all remaining lines in the differing middle as replaced.
+    // The only script left deletes every old line and inserts every new one.
     Some(0)
 }
 

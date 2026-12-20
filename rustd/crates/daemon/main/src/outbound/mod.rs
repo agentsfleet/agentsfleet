@@ -3,7 +3,7 @@
 //! `afd_outbound` knows what a delivery IS and how a failed one ends; this file
 //! knows that this daemon runs one, and what it is built over. All five
 //! connectors (`Slack`, `GitHub`, `Linear`, `Jira`, `Zoho`) are wired with
-//! concrete posters.
+//! concrete posters (`M269_002` §2).
 
 use std::sync::Arc;
 
@@ -99,8 +99,12 @@ impl TokenSource for BrokerTokens {
                 .await
                 {
                     let Logged { error_code, reason } = error.logged();
-                    let (provider, event) = (provider.id(), "outbound_refresh_rotation_failed");
-                    tracing::warn!(event, error_code, reason, provider);
+                    let (workspace_id, provider, event) = (
+                        workspace.as_str(),
+                        provider.id(),
+                        "outbound_refresh_rotation_failed",
+                    );
+                    tracing::warn!(event, workspace_id, error_code, reason, provider);
                 }
                 TokenLookup::Ready(OutboundAuth {
                     token: SecretString::new((*minted.token).clone()),

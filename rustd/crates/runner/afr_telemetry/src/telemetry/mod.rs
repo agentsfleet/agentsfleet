@@ -103,14 +103,8 @@ impl Telemetry {
             .with_span_end(sampler.reaper())
             .install()?;
         let recording = record::install(Arc::new(Families::claim(&instruments)?));
-        if !record::route_export_losses() {
-            let event = "telemetry_export_loss_router_already_set";
-            tracing::debug!(event);
-        }
-        if !record::route_mcp_observations() {
-            let event = "telemetry_mcp_observer_already_set";
-            tracing::debug!(event);
-        }
+        let _routed = record::route_export_losses();
+        let _mcp_routed = record::route_mcp_observations();
         Ok(Self {
             exports,
             protocol: config.encoding().as_str(),
@@ -138,7 +132,7 @@ impl Telemetry {
     /// the catalog's closed set, never the model's own spelling.
     ///
     /// Context activation, inactivity timing and the target attribute are off.
-    /// The runner's spans wrap long futures — a run, a streamed turn
+    /// The runner's spans wrap long futures — a run, a run, a streamed turn
     /// — so activation would swap the OpenTelemetry context and take two locks
     /// on every poll, for a context nothing in the runner reads; a child's
     /// parent is found from the span stack either way, so a run's root still
@@ -210,13 +204,10 @@ impl Telemetry {
             closing.shutdown();
             let _waiting = done.send(());
         }));
-        if let Err(err) = spawned {
-            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-            let reason = err.to_string();
-            let event = "telemetry_close_thread_spawn_failed";
-            tracing::warn!(error_code, reason, event);
-            // No thread to bound it on: shut down here rather than leave the
-            // span layer's provider clone holding buffered exports past exit.
+        if spawned.is_err() {
+            // No thread to bound it on: shut down here, unbounded, rather
+            // than leave the span layer's provider clone holding what is
+            // buffered past the process's exit.
             exports.shutdown();
             return;
         }

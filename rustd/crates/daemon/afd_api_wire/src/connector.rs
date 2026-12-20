@@ -104,7 +104,6 @@ pub struct ConsentRedirect<'a> {
 #[serde(deny_unknown_fields)]
 pub struct ConnectorCallbackBody {
     /// Subscription user key returned by Pushover.
-    #[cfg_attr(feature = "openapi", schema(write_only = true))]
     #[serde(default)]
     pub pushover_user_key: Option<String>,
     /// True when the subscriber unsubscribed at Pushover.

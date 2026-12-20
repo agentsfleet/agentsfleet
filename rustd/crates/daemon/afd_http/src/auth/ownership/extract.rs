@@ -7,7 +7,7 @@ use af_core::error_code;
 use afd_auth::principal::Principal;
 use axum::response::{IntoResponse as _, Response};
 
-use super::Owned;
+use super::{DETAIL_NOT_YOURS, Owned};
 use crate::envelope::ProblemResponse;
 use crate::request_id::RequestId;
 
@@ -102,7 +102,7 @@ fn layer_absent(event: &'static str, message: &'static str) -> Response {
     };
     ProblemResponse::new(
         error_code::INTERNAL_OPERATION_FAILED,
-        super::DETAIL_INTERNAL_WIRING,
+        DETAIL_NOT_YOURS,
         request_id,
     )
     .into_response()

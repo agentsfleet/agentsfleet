@@ -113,8 +113,9 @@ impl FleetSchedules for SchedulePlane {
                 .delete_in_workspace(&target.workspace, &target.fleet, schedule)
                 .await?;
             if removed {
+                let fleet_id = target.fleet.as_str();
                 let schedule_id = schedule.as_str();
-                tracing::info!(schedule_id, event = EVENT_RETIRED);
+                tracing::info!(fleet_id, schedule_id, event = EVENT_RETIRED);
             }
         }
         Ok(fired)

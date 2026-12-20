@@ -71,19 +71,10 @@ impl TailBuffer {
             let second_skip = skip.saturating_sub(first.len());
             slice.extend_from_slice(second.get(second_skip..).unwrap_or_default());
         }
-        let mut leading = 0;
-        if skip > 0 {
-            while slice
-                .get(leading)
-                .is_some_and(|&byte| (byte & 0b1100_0000) == 0b1000_0000)
-            {
-                leading += 1;
-            }
-        }
-        let text = String::from_utf8_lossy(slice.get(leading..).unwrap_or_default());
+        let text = String::from_utf8_lossy(&slice);
         let dropped = self
             .omitted
-            .saturating_add(u64::try_from(skip + leading).unwrap_or(u64::MAX));
+            .saturating_add(u64::try_from(skip).unwrap_or(u64::MAX));
         if dropped == 0 {
             return text.into_owned();
         }

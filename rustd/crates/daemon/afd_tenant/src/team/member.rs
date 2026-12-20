@@ -58,8 +58,7 @@ impl Team {
 
         let tenant_id = tenant.as_str();
         let user_id = user.as_str();
-        tracing::debug!(tenant_id, user_id, event = "workspace_member_removed_ids");
-        tracing::info!(event = "workspace_member_removed");
+        tracing::info!(tenant_id, user_id, event = "workspace_member_removed");
         Ok(Removal::Removed)
     }
 }

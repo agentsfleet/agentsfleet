@@ -239,12 +239,13 @@ impl Steer {
         match self.turns.run_facts(fleet, turn, person).await {
             Ok(facts) => facts,
             Err(unread) => {
-                let (turn_id, error_code, event) = (
+                let (fleet_id, turn_id, error_code, event) = (
+                    fleet.as_str(),
                     turn.as_str(),
                     unread.code().as_str(),
                     &"steer_run_facts_unread",
                 );
-                tracing::warn!(turn_id, error_code, event);
+                tracing::warn!(fleet_id, turn_id, error_code, event);
                 RunFacts {
                     live_run: None,
                     earlier_waiting: true,
@@ -329,10 +330,11 @@ fn answer_repeat(turn: &IncomingTurn<'_>, repeated: Repeated) -> Result<String> 
     // refusal itself logs at debug like every other caller fault. The cause is
     // a fixed word, so the warn never carries the message or the key.
     let code = error_code::AGENTSFLEET_OPERATION_CONFLICT.as_str();
+    let fleet_id = turn.fleet;
     let turn_id = repeated.id.as_str();
     {
         let (error_code, event) = (&code, &"steer_operation_conflict");
-        tracing::warn!(error_code, %turn_id, cause, event);
+        tracing::warn!(error_code, %fleet_id, %turn_id, cause, event);
     };
     Err(operation_conflict())
 }

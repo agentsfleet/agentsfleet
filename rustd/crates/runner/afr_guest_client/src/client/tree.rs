@@ -231,28 +231,13 @@ impl Client {
         transfer_id: u64,
         into: &mut (dyn AsyncWrite + Send + Unpin),
     ) -> Result<()> {
-        const MAX_EXPORT_BYTES: u64 = 16 * 1024 * 1024 * 1024;
-        const MAX_EXPORT_CHUNKS: u64 = 1_000_000;
         let mut offset = 0_u64;
-        let mut chunks = 0_u64;
         loop {
             let read = ExportReadParams {
                 transfer_id,
                 offset,
             };
             let ExportChunk { data, end } = self.fetch(METHOD_EXPORT_READ, &read).await?;
-            chunks = chunks.saturating_add(1);
-            let next_offset = offset.saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
-            if chunks > MAX_EXPORT_CHUNKS || next_offset > MAX_EXPORT_BYTES {
-                if !end {
-                    self.give_up(transfer_id).await;
-                }
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "guest export stream exceeded runner safety limit",
-                )
-                .into());
-            }
             if data.is_empty() && !end {
                 self.give_up(transfer_id).await;
                 return Err(io::Error::new(io::ErrorKind::InvalidData, EMPTY_CHUNK).into());
@@ -266,7 +251,7 @@ impl Client {
             if end {
                 return Ok(into.flush().await?);
             }
-            offset = next_offset;
+            offset = offset.saturating_add(u64::try_from(data.len()).unwrap_or(u64::MAX));
         }
     }
 

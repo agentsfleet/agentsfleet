@@ -8,9 +8,6 @@ use crate::RECALL_MISS_CAP;
 use crate::error::Result;
 use crate::loaded::{PUSH_BUDGET_BYTES, push_bytes};
 
-/// Upper bound on distinct keys remembered as forgotten in one run.
-pub(crate) const MAX_SUPERSEDED_KEYS: usize = 4096;
-
 /// Private memory changes captured with the root conversation.
 #[derive(Clone, Default, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -18,10 +15,7 @@ pub struct MemoryRecovery {
     #[serde(deserialize_with = "owned_entries")]
     #[garde(dive, custom(push_budget))]
     pub(crate) pending: Vec<MemoryDelta<'static>>,
-    #[garde(
-        length(max = MAX_SUPERSEDED_KEYS),
-        inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), pattern(r"^[^\x00]+$"))
-    )]
+    #[garde(inner(length(bytes, min = 1, max = INDEXED_TEXT_MAX_BYTES), pattern(r"^[^\x00]+$")))]
     pub(crate) superseded: Vec<String>,
     #[garde(range(max = RECALL_MISS_CAP))]
     pub(crate) misses: usize,

@@ -52,6 +52,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
     let run = standing(&*services, runner.id(), &run_id, request.fencing_token).await?;
     let op_id = effect::item_id(&request.operation_id)?;
     let guard = write_fence(runner.id(), &run_id, request.fencing_token)?;
+    let prompt = masked(&*services, &run, &request.prompt).await?;
     let claim_key = (&op_id, request.call_number, request.fencing_token);
     let claimed = match claim_op(
         &*services,
@@ -66,7 +67,6 @@ pub(crate) async fn handle<D: RunnerPlane>(
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),
     };
-    let prompt = masked(&*services, &run, &request.prompt).await?;
     let invoke = InvokeSubagent {
         type_name: &request.type_name,
         role: &request.role,

@@ -90,7 +90,7 @@ async fn retain_one(tasks: &DurableTasks, task: &DurableTask) -> Result<u64> {
         // Evaluate retention delete and next cleanup deadline against one post-lock instant
         // so pins/grace deadlines expiring between statements cannot clear `checkpoint_cleanup_at`.
         let checked_at: jiff_sqlx::Timestamp =
-            sqlx::query_scalar(include_str!("../sql/retention_clock.sql"))
+            sqlx::query_scalar(include_str!("../sql/statement_clock.sql"))
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(query("read post-lock retention clock"))?;

@@ -11,10 +11,6 @@ use super::failed;
 use crate::tools::env::error::Result;
 use crate::tools::env::{self, EntryKind, FileContent, Listing};
 
-/// Upper bound on entries read from a single directory listing to prevent
-/// unbounded memory growth on huge directories.
-const MAX_LIST_ENTRIES: usize = 10_000;
-
 pub(super) async fn read(
     file: impl AsyncRead + Send + Unpin,
     length: io::Result<u64>,
@@ -36,10 +32,6 @@ pub(super) async fn list(entries: impl Stream<Item = io::Result<DirEntry>>) -> R
     let mut entries = std::pin::pin!(entries);
     let mut listing = Listing::default();
     while let Some(entry) = entries.try_next().await.map_err(failed)? {
-        if listing.entries.len() >= MAX_LIST_ENTRIES {
-            listing.truncated = true;
-            break;
-        }
         let metadata = tokio::fs::symlink_metadata(entry.path())
             .await
             .map_err(failed)?;

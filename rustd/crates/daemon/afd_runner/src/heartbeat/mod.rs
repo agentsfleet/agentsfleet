@@ -168,9 +168,20 @@ impl Runners {
         if liveness.is_some_and(|result| !result.accepted) {
             return Ok(Decision::Refused(Refusal::Superseded));
         }
-        let release_parked = self
-            .reconcile_parks(connection, runner, parked, beat.closing, liveness)
-            .await;
+        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
+            && parked.is_none_or(|list| parked::fleets(list).is_empty());
+        let release_parked = if skip_parks {
+            Vec::new()
+        } else {
+            parked::reconcile(
+                connection,
+                runner,
+                parked,
+                beat.closing,
+                self.heartbeat_interval(),
+            )
+            .await
+        };
         // The gauge's only input. Liveness is a Postgres row a collection
         // callback cannot read — it is a network round trip, and the SDK
         // collects on a thread that must not make one — so the beat that
@@ -186,30 +197,6 @@ impl Runners {
             heartbeat_expires_at: None,
             cancel_attempts: Vec::new(),
         }))
-    }
-
-    async fn reconcile_parks(
-        &self,
-        connection: &mut PgConnection,
-        runner: &Uuid7,
-        parked: Option<&Valid<ParkedFleets<'_>>>,
-        closing: bool,
-        liveness: Option<cordon::Liveness>,
-    ) -> Vec<String> {
-        let skip_parks = liveness.is_some_and(|result| !result.has_parked)
-            && parked.is_none_or(|list| parked::fleets(list).is_empty());
-        if skip_parks {
-            Vec::new()
-        } else {
-            parked::reconcile(
-                connection,
-                runner,
-                parked,
-                closing,
-                self.heartbeat_interval(),
-            )
-            .await
-        }
     }
 
     /// Draws the identifier a transition event is written under.

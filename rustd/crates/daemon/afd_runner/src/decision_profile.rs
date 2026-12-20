@@ -70,10 +70,11 @@ pub async fn decision_assignment_on(
     connection: &mut PgConnection,
     runner: &Uuid7,
 ) -> Result<Option<core::result::Result<DecisionSelection, UnreadableProfile>>> {
-    let selected: Option<Selected> = sqlx::query_as(crate::sql::runner::SELECT_DECISION_PROFILE)
-        .bind(runner)
-        .fetch_optional(connection)
-        .await
-        .map_err(query("read runner decision selection"))?;
+    let selected: Option<Selected> =
+        sqlx::query_as(include_str!("sql/runner/select_decision_profile.sql"))
+            .bind(runner)
+            .fetch_optional(connection)
+            .await
+            .map_err(query("read runner decision selection"))?;
     Ok(selected.map(Selected::selection))
 }

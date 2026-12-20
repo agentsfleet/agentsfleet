@@ -63,7 +63,7 @@ impl Models {
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection
             .as_mut()
-            .begin_with(sql::BEGIN_LIBRARY_SNAPSHOT)
+            .begin_with(afd_db::statement::BEGIN_REPEATABLE_READ_ONLY)
             .await
             .map_err(error::library_page_unavailable)?;
         let fetched = Self::fetch(&mut transaction, filter, advanced, after, fetch).await?;

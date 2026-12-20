@@ -47,7 +47,7 @@ impl Handler for FleetSteer {
         let Ok(fleet) = Uuid7::parse(&arguments.fleet_id) else {
             return ToolOutput::failed(ToolErrorCode::InvalidArguments, DETAIL_FLEET_ID);
         };
-        let text = egress::masked(context.run, arguments.text).await;
+        let text = egress::masked(context.run, arguments.text);
         answered_with(
             context.run.verbs.fleet_steer(&fleet, &text).await,
             |accepted| ToolOutput::succeeded(sentence(&fleet, &accepted)),

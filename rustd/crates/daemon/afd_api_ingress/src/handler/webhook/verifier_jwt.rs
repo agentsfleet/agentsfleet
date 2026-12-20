@@ -319,11 +319,10 @@ fn validate_time_claims(
     iat: Option<i64>,
     now: Timestamp,
 ) -> Result<(), Refusal> {
-    const JWT_MAX_FUTURE_EXP: Duration = Duration::from_secs(3_600);
     let exp_ts = exp
         .and_then(parse_unix_timestamp)
         .ok_or_else(|| wall(WallRefusal::StaleTimestamp))?;
-    if now >= exp_ts || exp_ts > after(now, JWT_MAX_FUTURE_EXP) {
+    if now >= exp_ts {
         return Err(wall(WallRefusal::StaleTimestamp));
     }
     if nbf.is_some_and(|raw| parse_unix_timestamp(raw).is_none_or(|ts| now < ts)) {

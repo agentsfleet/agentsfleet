@@ -39,7 +39,7 @@ impl McpServers {
                 .as_ref()
                 .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
             refresh
-                .ensure(&self.database, &self.vault, workspace, provider, now)
+                .ensure(&self.vault, workspace, provider, now)
                 .await?;
         }
         Ok(())

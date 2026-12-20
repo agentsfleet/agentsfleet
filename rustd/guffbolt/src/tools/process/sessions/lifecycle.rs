@@ -5,8 +5,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::Notify;
 
 use super::book::{
-    FinishedEntry, LiveState, ProcessLifecycle, SessionEntry, StopIntent, completed, push_event,
-    render_tail,
+    LiveState, ProcessLifecycle, SessionEntry, StopIntent, completed, push_event, render_tail,
 };
 use super::watcher::EVENT_TAIL_BYTES;
 use super::{EVENT_KILL_REFUSED, ProcessEvent, ProcessExitKind, Sessions};
@@ -65,14 +64,12 @@ impl Sessions {
         let (ending, exit_kind, tail) = mark_recorded(&entry.state, ending, exit_kind);
         self.lock_book().insert_finished(
             id,
-            FinishedEntry {
-                command_line: entry.command_line.clone(),
-                daemon: entry.daemon,
-                elapsed_ms,
-                exit_code: ending.exit_code(),
-                exit_kind,
-                state: entry.state,
-            },
+            entry.command_line.clone(),
+            entry.daemon,
+            elapsed_ms,
+            ending.exit_code(),
+            exit_kind,
+            entry.state,
         );
         if let Some(tail) = tail {
             completed(id, ending);
@@ -102,13 +99,13 @@ impl Sessions {
     /// Kills every open session at run end and returns how many were running.
     pub async fn close_all(&self, env: &dyn Env) -> usize {
         let open = std::mem::take(&mut self.lock_book().open);
-        let mut killed = 0;
+        let mut running = 0;
         for (id, entry) in open {
             if self.terminate_entry(env, id, entry, true).await {
-                killed += 1;
+                running += 1;
             }
         }
-        killed
+        running
     }
 
     pub(super) async fn terminate_entry(
@@ -148,14 +145,12 @@ impl Sessions {
         // the event, but only the owner of the removed entry can retain it.
         self.lock_book().insert_finished(
             id,
-            FinishedEntry {
-                command_line: entry.command_line,
-                daemon: entry.daemon,
-                elapsed_ms,
-                exit_code: ending.exit_code(),
-                exit_kind,
-                state: entry.state,
-            },
+            entry.command_line,
+            entry.daemon,
+            elapsed_ms,
+            ending.exit_code(),
+            exit_kind,
+            entry.state,
         );
         if tail.is_some() {
             completed(id, ending);

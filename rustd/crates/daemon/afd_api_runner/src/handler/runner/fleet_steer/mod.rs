@@ -252,20 +252,27 @@ async fn announce<D: RunnerPlane>(
     services.steering().announce(target.as_str(), &frame).await;
 }
 
-/// Logs a refused steer by its code and run; never its words or raw fleet ids.
-fn log_refused(standing: &Standing, _target: &Uuid7, code: ErrorCode) {
+/// Logs a refused steer by its code and both fleets; never its words.
+fn log_refused(standing: &Standing, target: &Uuid7, code: ErrorCode) {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
     let error_code = code.as_str();
     let run_id = standing.run_id.as_str();
-    let event = EVENT_REFUSED;
-    tracing::warn!(error_code, run_id, event);
+    let (sender_fleet_id, target_fleet_id, event) =
+        (standing.fleet_id.as_str(), target.as_str(), EVENT_REFUSED);
+    tracing::warn!(error_code, run_id, sender_fleet_id, target_fleet_id, event);
 }
 
-/// Logs an admitted or repeated steer; never its words or raw fleet ids.
-fn log_admitted(_standing: &Standing, _target: &Uuid7, steered: &FleetSteered) {
+/// Logs an admitted or repeated steer; never its words.
+fn log_admitted(standing: &Standing, target: &Uuid7, steered: &FleetSteered) {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
-    let (turn_id, replayed, event) = (steered.turn_id.as_str(), steered.replayed(), EVENT_ADMITTED);
-    tracing::info!(turn_id, replayed, event);
+    let (turn_id, sender_fleet_id, target_fleet_id, replayed, event) = (
+        steered.turn_id.as_str(),
+        standing.fleet_id.as_str(),
+        target.as_str(),
+        steered.replayed(),
+        EVENT_ADMITTED,
+    );
+    tracing::info!(turn_id, sender_fleet_id, target_fleet_id, replayed, event);
 }
 
 #[cfg(test)]

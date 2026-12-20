@@ -1,5 +1,4 @@
 //! One connection owner orchestrates existing runner and fleet services.
-#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
@@ -96,10 +95,7 @@ pub struct RecoverySettings {
 
 impl Default for RecoverySettings {
     fn default() -> Self {
-        // Bounded to 8 concurrent DB assignment transactions so one replica's recovery
-        // drain never saturates the default API pool.
-        const ASSIGNMENTS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(8)
-            .expect("default concurrent assignment bound is non-zero");
+        const ASSIGNMENTS: std::num::NonZeroUsize = std::num::NonZeroUsize::new(8).unwrap();
         Self {
             max_concurrent_assignments: ASSIGNMENTS,
             max_repair_backoff: scheduler::REPAIR_BACKOFF_MAX,
@@ -142,7 +138,7 @@ impl Gateway {
         self.inner.tasks.len()
     }
 
-    /// Requests one full scheduler recheck pass on this replica.
+    /// Requests one full scheduler recheck pass on this replica (`M266_001` §4).
     pub fn recheck(&self) {
         self.inner.dependencies.wake.recheck();
     }

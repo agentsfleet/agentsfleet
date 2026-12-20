@@ -124,12 +124,8 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
     let auth = match ctx.tokens.resolve(&row.workspace_id, provider, None).await {
         TokenLookup::Ready(auth) => auth,
         TokenLookup::Retryable(reason) | TokenLookup::Permanent(reason) => {
-            let (provider, error_code, event) = (
-                provider.id(),
-                af_core::error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str(),
-                "connector_webhook_refresh_token_skipped",
-            );
-            tracing::warn!(provider, error_code, reason, event);
+            let (provider, event) = (provider.id(), "connector_webhook_refresh_token_skipped");
+            tracing::warn!(provider, reason, event);
             return false;
         }
     };

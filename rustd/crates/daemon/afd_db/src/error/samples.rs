@@ -61,13 +61,6 @@ fn configuration() -> Vec<(&'static str, Error)> {
             }),
         ),
         (
-            "invalid url",
-            Error::new(ErrorKind::InvalidDatabaseUrl {
-                knob: DbRole::Default.url_knob(),
-                source: Box::new(sqlx::Error::Configuration("invalid url".into())),
-            }),
-        ),
-        (
             "invalid url scheme",
             Error::new(ErrorKind::InvalidDatabaseUrlScheme {
                 knob: DbRole::Default.url_knob(),

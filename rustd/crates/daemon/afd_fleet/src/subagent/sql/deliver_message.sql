@@ -16,9 +16,7 @@ WITH locked_target AS (
        AND l.workspace_id = $3::uuid
        FOR NO KEY UPDATE
 ), live_target AS (
-    SELECT id, fleet_id, workspace_id, status, active_run_id
-      FROM locked_target
-     WHERE status <> $9::text
+    SELECT * FROM locked_target WHERE status <> $9::text
 ), inserted_msg AS (
     INSERT INTO loops.active_turns
         (id, thread_id, fleet_id, workspace_id, kind, actor, status,

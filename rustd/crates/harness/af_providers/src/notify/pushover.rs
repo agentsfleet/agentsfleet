@@ -249,26 +249,14 @@ fn masked_error_detail(bytes: &[u8], token: &SecretString, user_key: &SecretStri
             || String::from_utf8_lossy(bytes).trim().to_owned(),
             |reply| reply.errors.join("; "),
         );
-    let mut secrets: [&str; 2] = [token.expose(), user_key.expose()];
+    let mut secrets = [token.expose(), user_key.expose()];
     if secrets[1].len() > secrets[0].len() {
         secrets.swap(0, 1);
     }
-    let mut scrubbed = String::with_capacity(raw.len());
-    let mut idx = 0;
-    while idx < raw.len() {
-        let rest = &raw[idx..];
-        if let Some(matched) = secrets
-            .iter()
-            .copied()
-            .find(|s| !s.is_empty() && rest.starts_with(s))
-        {
-            scrubbed.push_str("[masked]");
-            idx += matched.len();
-        } else if let Some(ch) = rest.chars().next() {
-            scrubbed.push(ch);
-            idx += ch.len_utf8();
-        } else {
-            break;
+    let mut scrubbed = raw;
+    for secret in secrets {
+        if !secret.is_empty() {
+            scrubbed = scrubbed.replace(secret, "[masked]");
         }
     }
     let trimmed = scrubbed.trim();

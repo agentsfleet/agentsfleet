@@ -9,13 +9,13 @@ use crate::{Handle, Subject};
 /// Broadcasts `Subject::LaneReady` so every daemon replica with matching idle
 /// runners wakes and claims disjoint rows via `FOR UPDATE SKIP LOCKED`.
 pub async fn publish(bus: &Handle, owner: Uuid7) {
-    let payload = owner.as_str();
-    let Err(failure) = bus.publish(&Subject::LaneReady, payload).await else {
+    let payload = owner.to_string();
+    let Err(failure) = bus.publish(&Subject::LaneReady, &payload).await else {
         return;
     };
     producers::fleet::ready_wake_failed(ReadyWake::Ring);
     let logged = failure.logged();
-    let thread_id = payload;
+    let thread_id = payload.as_str();
     {
         let (event, error_code, reason, message) = (
             &"turn_wake_ring_failed",

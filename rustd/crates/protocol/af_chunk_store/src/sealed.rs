@@ -88,10 +88,7 @@ pub fn seal(
     // Take the key out up front so an early validation refusal never leaves it on `object`.
     let raw_key = object.data_key.take().map(Zeroizing::new);
     if byte_count(plaintext.len()) != object.plaintext.size
-        || !af_crypto::constant_time::eq(
-            af_core::etag::sha256_hex(&plaintext).as_bytes(),
-            object.plaintext.sha256.as_bytes(),
-        )
+        || af_core::etag::sha256_hex(&plaintext) != object.plaintext.sha256
     {
         return Err(refused(
             "checkpoint plaintext differs from native registration",
@@ -122,12 +119,10 @@ pub fn open(
 ) -> Result<SecretBytes> {
     // Take the key out up front so an early validation refusal never leaves it on `object`.
     let raw_key = object.data_key.take().map(Zeroizing::new);
-    let actual_sha256 = af_core::etag::sha256_hex(&ciphertext);
     if object.ciphertext_length != Some(byte_count(ciphertext.len()))
         || byte_count(ciphertext.len()) > MAX_OBJECT_BYTES
-        || !object.ciphertext_sha256.as_deref().is_some_and(|expected| {
-            af_crypto::constant_time::eq(expected.as_bytes(), actual_sha256.as_bytes())
-        })
+        || object.ciphertext_sha256.as_deref()
+            != Some(af_core::etag::sha256_hex(&ciphertext).as_str())
     {
         return Err(refused(
             "checkpoint ciphertext differs from native registration",
@@ -148,10 +143,7 @@ pub fn open(
     let opened = cipher(object.cipher).open(&key, &nonce, &scope.binding(), ciphertext)?;
     let plaintext = form::decompress(form, opened, size)?;
     if byte_count(plaintext.expose().len()) != object.plaintext.size
-        || !af_crypto::constant_time::eq(
-            af_core::etag::sha256_hex(plaintext.expose()).as_bytes(),
-            object.plaintext.sha256.as_bytes(),
-        )
+        || af_core::etag::sha256_hex(plaintext.expose()) != object.plaintext.sha256
     {
         return Err(refused("checkpoint plaintext authentication mismatch"));
     }

@@ -58,9 +58,10 @@ impl Summary {
 
     pub(crate) fn validate_document(&self) -> Result<()> {
         self.validate().map_err(|_untrusted| ErrorKind::Summary)?;
-        if !af_validate::serialized_within(self, SUMMARY_BYTES_MAX) {
-            return Err(ErrorKind::Summary.into());
-        }
+        let encoded = serde_json::to_string(self)?;
+        Envelope { text: &encoded }
+            .validate()
+            .map_err(|_oversized| ErrorKind::Summary)?;
         if self.goal.trim().is_empty() {
             return Err(ErrorKind::Summary.into());
         }

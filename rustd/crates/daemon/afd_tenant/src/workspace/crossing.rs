@@ -39,7 +39,7 @@ pub fn audit(principal: &Principal, access: &Access, workspace: &Uuid7, method: 
             &EVENT_CROSSING,
             format_args!("a platform-scoped principal reached another tenant's workspace"),
         );
-        tracing::warn!(message, subject, acting_tenant, target_tenant, target_workspace, method, %event); // log-id-allowed: security audit of rare cross-tenant platform override
+        tracing::warn!(message, subject, acting_tenant, target_tenant, target_workspace, method, %event);
     };
 }
 

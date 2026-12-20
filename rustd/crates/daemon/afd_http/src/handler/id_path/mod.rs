@@ -10,7 +10,6 @@
 
 use std::marker::PhantomData;
 
-use af_core::error_code;
 use af_core::id::Uuid7;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path};
@@ -18,10 +17,6 @@ use axum::response::{IntoResponse, Response};
 use http::request::Parts;
 
 use super::{Refusal, parse_id};
-use crate::envelope::ProblemResponse;
-use crate::request_id::RequestId;
-
-const DETAIL_PATH_MISSING: &str = "Route identifier parameter is missing";
 
 /// What a route's identifier segment is, told by the refusal a malformed one
 /// earns.
@@ -60,19 +55,7 @@ impl<St: Send + Sync, S: IdSegment> FromRequestParts<St> for IdPath<S> {
                 {
                     Refusal::malformed(S::DETAIL).into_response()
                 } else {
-                    let id = RequestId::current();
-                    let (error_code, request_id, event) = (
-                        error_code::INTERNAL_OPERATION_FAILED.as_str(),
-                        id.as_str(),
-                        "id_path_missing",
-                    );
-                    tracing::error!(error_code, request_id, event);
-                    ProblemResponse::new(
-                        error_code::INTERNAL_OPERATION_FAILED,
-                        DETAIL_PATH_MISSING,
-                        id,
-                    )
-                    .into_response()
+                    rejection.into_response()
                 }
             })?;
         parse_id(&raw, S::DETAIL)

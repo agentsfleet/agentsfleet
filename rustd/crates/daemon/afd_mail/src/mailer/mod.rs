@@ -235,13 +235,7 @@ impl<'a> Attempt<'a> {
         let invite_id = self.invite.invite_id.as_str();
         let attempt = self.invite.attempt;
         let duration_ms = self.duration_ms();
-        let detail = cause.map(|err| {
-            let rendered = err.to_string();
-            rendered.lines().next().unwrap_or_default().to_owned()
-        });
-        if let Some(err) = cause {
-            tracing::debug!(error = %err, invite_id, attempt, reason, event = "invite_email_failure_detail");
-        }
+        let detail = cause.map(ToString::to_string);
         {
             let (error_code, event) = (&code, &EVENT_FAILED);
             tracing::warn!(
@@ -290,17 +284,10 @@ impl<'a> Attempt<'a> {
     /// degraded behaviour on a recoverable path.
     fn retried(&self, attempted: Attempted) {
         if attempted.retried {
-            let error_code = error_code::INVITE_EMAIL_UNAVAILABLE.as_str();
             let invite_id = self.invite.invite_id.as_str();
             let attempt = self.invite.attempt;
             let recovered = matches!(attempted.delivery, Delivery::Accepted { .. });
-            tracing::warn!(
-                error_code,
-                invite_id,
-                attempt,
-                recovered,
-                event = EVENT_RETRIED
-            );
+            tracing::warn!(invite_id, attempt, recovered, event = EVENT_RETRIED);
         }
     }
 }

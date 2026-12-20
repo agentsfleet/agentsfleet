@@ -33,7 +33,15 @@ impl Ingress {
         channel: &ChannelId,
     ) -> Result<Option<NoticeOwner>> {
         let mut connection = self.database.acquire().await?;
-        notice_owner_on(connection.as_mut(), workspace, provider, team, channel).await
+        let found: Option<OwnerRow> = sqlx::query_as(sql::SELECT_NOTICE_OWNER)
+            .bind(provider)
+            .bind(team)
+            .bind(channel.as_str())
+            .bind(workspace)
+            .fetch_optional(connection.as_mut())
+            .await
+            .map_err(error::query(CONTEXT_OWNER))?;
+        found.map(OwnerRow::bound).transpose()
     }
 
     /// Binds `fleet` as `channel`'s notice owner unless `workspace` already has
@@ -64,35 +72,18 @@ impl Ingress {
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query(CONTEXT_BIND))?;
+        drop(connection);
         match bound {
             Some(bound) => Ok(bound),
             // The insert waited on a concurrent one and did nothing, and its
-            // own read was taken before that commit; a fresh statement on the
-            // same connection sees the committed winner.
-            None => notice_owner_on(connection.as_mut(), workspace, provider, team, channel)
+            // own read was taken before that commit; a fresh statement sees it.
+            None => self
+                .notice_owner(workspace, provider, team, channel)
                 .await?
                 .map(|bound| bound.fleet)
                 .ok_or_else(|| row_unreadable(COLUMN_FLEET)),
         }
     }
-}
-
-async fn notice_owner_on(
-    connection: &mut sqlx::PgConnection,
-    workspace: &Uuid7,
-    provider: &str,
-    team: &str,
-    channel: &ChannelId,
-) -> Result<Option<NoticeOwner>> {
-    let found: Option<OwnerRow> = sqlx::query_as(sql::SELECT_NOTICE_OWNER)
-        .bind(provider)
-        .bind(team)
-        .bind(channel.as_str())
-        .bind(workspace)
-        .fetch_optional(connection)
-        .await
-        .map_err(error::query(CONTEXT_OWNER))?;
-    found.map(OwnerRow::bound).transpose()
 }
 
 #[derive(Debug, sqlx::FromRow)]

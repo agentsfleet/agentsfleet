@@ -99,7 +99,7 @@ const RETIRED_RUNNER_HTTP_ROUTES: usize = 10;
 /// The two platform catalogue routes and the redundant owned collection were retired.
 const RETIRED_CATALOGUE_ROUTES: usize = 3;
 
-/// A tenant's own runners: register, list, read, manage and delete.
+/// A tenant's own runners: register, list, read, manage and delete (M246).
 const TENANT_RUNNER_ADDITIONS: usize = 5;
 
 /// A fleet steering another fleet, and reading the workspace's fleets and one
@@ -149,7 +149,7 @@ const SUBAGENT_ADDITIONS: usize = 5;
 /// route and `POST .../schedules/{id}/sync`.
 const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
 
-/// Workspace remote HTTP MCP servers: collection, item, and live probe.
+/// Workspace remote HTTP MCP servers: collection, item, and live probe (`M268_002`).
 const MCP_SERVER_ADDITIONS: usize = 3;
 
 /// Retired 5 custom `/v1/auth/sessions*` routes and added 1 `/v1/auth/cli-config`.

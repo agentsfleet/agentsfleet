@@ -52,10 +52,20 @@ CREATE INDEX idx_timers_schedule_id
     ON loops.timers (schedule_id)
     WHERE schedule_id IS NOT NULL;
 
+-- Serves active per-schedule next-fire reads (`afd_cron/src/sql/list_for_fleet.sql`).
+CREATE INDEX idx_timers_schedule_active_fire
+    ON loops.timers (schedule_id, fire_at)
+    WHERE cancelled_at IS NULL AND fired_at IS NULL AND schedule_id IS NOT NULL;
+
 -- Serves fleet listing and `fleet.fleets` cascade deletes.
 CREATE INDEX idx_timers_fleet_id
     ON loops.timers (fleet_id)
     WHERE fleet_id IS NOT NULL;
+
+-- Serves active per-fleet ordered timer listing (`afd_cron/src/timer/sql/list_fleet_timers.sql`).
+CREATE INDEX idx_timers_fleet_active_fire
+    ON loops.timers (fleet_id, fire_at, id)
+    WHERE cancelled_at IS NULL AND fired_at IS NULL AND fleet_id IS NOT NULL;
 
 -- Serves task-scoped (`daemon = false`) cancellation and `fleet.tasks` cascade.
 CREATE INDEX idx_timers_durable_task_id

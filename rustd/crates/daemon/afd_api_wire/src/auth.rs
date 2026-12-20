@@ -6,8 +6,9 @@ use serde::{Deserialize, Serialize};
 
 /// `GET /v1/auth/cli-config` — public OAuth 2.0 parameters for `agentsfleet login`.
 ///
-/// Serves only non-secret public identifiers (`issuer`, `client_id`, `app_url`).
-// Read from `agentsfleetd.toml` (`[identity]` and `[server]`); zero DB queries or credentials.
+/// Serves only non-secret public identifiers (`issuer`, `client_id`, `app_url`)
+/// read from `agentsfleetd.toml` (`[identity]` and `[server]`). Zero database
+/// queries and zero credentials.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliConfigResponse<'a> {

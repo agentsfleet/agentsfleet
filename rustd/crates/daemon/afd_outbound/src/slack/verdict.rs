@@ -64,13 +64,15 @@ fn is_transient_slack_error(code: Option<&str>) -> bool {
 ///
 /// The event goes to the operator and never to Slack. One site, so a failure
 /// added later cannot be the one that forgets to say anything.
-pub(super) fn failed(_job: &Outgoing, event: &'static str, verdict: Verdict) -> Verdict {
+pub(super) fn failed(job: &Outgoing, event: &'static str, verdict: Verdict) -> Verdict {
     // Hoisted: see the `tracing` note in the workspace Cargo.toml.
     let error_code = af_core::error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
+    let workspace_id = job.workspace_id.as_str();
+    let fleet_id = job.fleet_id.as_str();
     let reason = match verdict {
         Verdict::Delivered | Verdict::Permanent => "permanent",
         Verdict::Retryable => "retryable",
     };
-    tracing::warn!(error_code, reason, event);
+    tracing::warn!(error_code, workspace_id, fleet_id, reason, event);
     verdict
 }

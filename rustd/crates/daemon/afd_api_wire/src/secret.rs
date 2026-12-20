@@ -11,9 +11,9 @@ use serde_json::value::RawValue;
 
 /// Stores one secret under a name you choose.
 ///
-/// Every write states its `kind` explicitly (`custom_secret`, `provider_key`,
-/// `custom_endpoint`, `platform_key`, or `webhook_secret`).
-// Unknown fields are refused via `deny_unknown_fields`.
+/// Unknown fields are refused (`deny_unknown_fields`). Every write states its
+/// `kind` explicitly (`custom_secret`, `provider_key`, `custom_endpoint`,
+/// `platform_key`, or `webhook_secret`).
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +26,7 @@ pub struct StoreSecretRequest<'a> {
     #[serde(borrow)]
     pub kind: Cow<'a, str>,
     /// The JSON object to seal (at most 4 KiB canonical).
-    #[cfg_attr(feature = "openapi", schema(value_type = Object, write_only = true))]
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     #[serde(borrow)]
     pub data: &'a RawValue,
     /// Optional existing `custom_secret` holding the same canonical host to
@@ -42,7 +42,7 @@ pub struct StoreSecretRequest<'a> {
 pub struct ReplaceSecretRequest<'a> {
     /// Complete replacement JSON object. Fields omitted from this object are removed from the
     /// secret. The secret keeps its stored `kind`.
-    #[cfg_attr(feature = "openapi", schema(value_type = Object, write_only = true))]
+    #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     #[serde(borrow)]
     pub data: &'a RawValue,
 }

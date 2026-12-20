@@ -93,8 +93,7 @@ fn set_socket_timeouts(socket: &Socket) -> io::Result<()> {
         tv_sec: SOCKET_TIMEOUT_SECS,
         tv_usec: 0,
     };
-    let len = libc::socklen_t::try_from(std::mem::size_of::<libc::timeval>())
-        .map_err(io::Error::other)?;
+    let len = libc::socklen_t::try_from(size_of::<libc::timeval>()).map_err(io::Error::other)?;
     for opt in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
         // SAFETY: `socket` is open, `timeout` is a live `timeval` of size `len`.
         let rc = unsafe {

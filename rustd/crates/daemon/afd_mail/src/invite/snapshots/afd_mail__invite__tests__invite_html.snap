@@ -48,7 +48,7 @@ expression: rendered.html
 <table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:0 0 32px;">
   <tr>
     <td class="af-button" style="border-radius:8px;background-color:#06695e;">
-      <a class="af-button" href="https://app.agentsfleet.test/invites/0190f5a2-4b2d-7c11-8d5e-2a5f31d98210" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:12px 22px;border-radius:8px;background-color:#06695e;color:#ffffff;font-size:15px;line-height:20px;font-weight:600;text-decoration:none;">Accept invitation</a>
+      <a class="af-button" href="https://app.agentsfleet.test/invites/0190f5a2-4b2d-7c11-8d5e-2a5f31d98210" target="_blank" style="display:inline-block;padding:12px 22px;border-radius:8px;background-color:#06695e;color:#ffffff;font-size:15px;line-height:20px;font-weight:600;text-decoration:none;">Accept invitation</a>
     </td>
   </tr>
 </table>

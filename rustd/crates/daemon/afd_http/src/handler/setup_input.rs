@@ -5,8 +5,6 @@ use http::{HeaderMap, header};
 use serde::de::DeserializeOwned;
 
 const INVALID: &str = "Input violates the supported shape or bounds";
-const DETAIL_ENVELOPE_TOO_LARGE: &str = "Request exceeds the supported envelope size";
-const DETAIL_MULTIPLE_IF_MATCH: &str = "Send one strong If-Match tag";
 
 /// Room a request takes beside its text: the operation id, the model and name
 /// fields, and the JSON framing around them.
@@ -37,7 +35,7 @@ pub fn body<T: DeserializeOwned>(body: &[u8]) -> Result<T, Refusal> {
         .map_err(|_invalid| {
             Refusal::coded(
                 af_core::error_code::PAYLOAD_TOO_LARGE,
-                DETAIL_ENVELOPE_TOO_LARGE,
+                "Request exceeds the supported envelope size",
             )
         })?;
     // The generic HTTP helper logs rejected key names, which are a person's
@@ -55,7 +53,7 @@ pub fn expected(headers: &HeaderMap) -> Result<Option<&str>, Refusal> {
         return Ok(None);
     };
     if tags.next().is_some() {
-        return Err(Refusal::malformed(DETAIL_MULTIPLE_IF_MATCH));
+        return Err(Refusal::malformed("Send one strong If-Match tag"));
     }
     tag.to_str()
         .map(Some)

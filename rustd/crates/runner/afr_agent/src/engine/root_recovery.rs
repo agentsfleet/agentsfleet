@@ -92,14 +92,7 @@ impl RootRecovery {
                 .map_answers(|answer| scrub.text(answer).into_owned());
         }
         for daemon in &mut self.stopped_daemons {
-            let masked = scrub.text(&daemon.command_line);
-            let cut = masked.floor_char_boundary(4096.min(masked.len()));
-            let bounded = masked.get(..cut).unwrap_or_default();
-            daemon.command_line = if bounded.is_empty() {
-                "[redacted]".to_owned()
-            } else {
-                bounded.to_owned()
-            };
+            daemon.command_line = scrub.text(&daemon.command_line).into_owned();
         }
         Ok(())
     }

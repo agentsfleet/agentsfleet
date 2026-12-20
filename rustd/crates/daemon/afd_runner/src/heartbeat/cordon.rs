@@ -118,12 +118,8 @@ pub(super) fn healthy(
 }
 
 fn write_failed(runner: &Uuid7, error: &sqlx::Error) {
-    let (event, runner_id, error_code) = (
-        EVENT_LIVENESS_WRITE,
-        runner.as_str(),
-        af_core::error_code::INTERNAL_DB_QUERY.as_str(),
-    );
-    tracing::warn!(event, runner_id, error_code, reason = %error);
+    let error_code = af_core::error_code::INTERNAL_DB_QUERY.as_str();
+    tracing::warn!(event = EVENT_LIVENESS_WRITE, runner_id = runner.as_str(), error_code, reason = %error);
 }
 
 /// Counts and logs a cordon a healthy return lifted.

@@ -290,9 +290,11 @@ pub(super) async fn masked<D: RunnerPlane>(
 
 /// Logs a schedule the fleet wrote, under `event`; never its message.
 pub(super) fn log_written(run: &Standing, schedule: &Uuid7, event: &'static str) {
+    // Hoisted: see the `tracing` note in the workspace Cargo.toml.
+    let fleet_id = run.fleet_id.as_str();
     let schedule_id = schedule.as_str();
     let agentsfleet_turn_id = run.turn_id.as_str();
-    tracing::info!(schedule_id, agentsfleet_turn_id, event);
+    tracing::info!(fleet_id, schedule_id, agentsfleet_turn_id, event);
 }
 
 /// The schedule a path names.
@@ -328,7 +330,9 @@ pub(super) async fn fleet_owned<D: RunnerPlane>(
 }
 
 /// Logs a refused schedule write by its code; never the body.
-pub(super) fn log_refused(_run: &Standing, code: ErrorCode) {
+pub(super) fn log_refused(run: &Standing, code: ErrorCode) {
+    // Hoisted: see the `tracing` note in the workspace Cargo.toml.
+    let fleet_id = run.fleet_id.as_str();
     let error_code = code.as_str();
-    tracing::info!(error_code, event = EVENT_REFUSED);
+    tracing::info!(fleet_id, error_code, event = EVENT_REFUSED);
 }

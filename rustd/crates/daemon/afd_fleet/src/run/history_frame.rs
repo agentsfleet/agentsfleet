@@ -79,11 +79,10 @@ pub fn fit_frame(mut payload: RunPayload<'_>) -> RunPayload<'_> {
     }
     if dropped > 0 || emptied > 0 {
         metrics::cut(HistoryCut::Frame);
-        let run_id = payload.run_id.as_ref();
+        let (run_id, fleet_id) = (payload.run_id.as_ref(), payload.event.fleet_id.as_ref());
         let kept = payload.history.len();
-        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
         let event = EVENT_HISTORY_CUT;
-        tracing::warn!(error_code, run_id, dropped, kept, emptied, event);
+        tracing::warn!(run_id, fleet_id, dropped, kept, emptied, event);
     }
     payload
 }

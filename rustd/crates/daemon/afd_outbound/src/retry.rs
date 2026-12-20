@@ -90,7 +90,7 @@ impl RetryPolicy {
         ExponentialBuilder::new()
             .with_min_delay(self.first)
             .with_max_delay(self.maximum)
-            .with_max_times(self.attempts.saturating_sub(1))
+            .with_max_times(self.attempts - 1)
             .with_jitter()
     }
 }

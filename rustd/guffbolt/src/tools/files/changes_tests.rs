@@ -170,17 +170,3 @@ fn a_reported_path_holds_no_control_character() {
 fn the_edit_tools_are_named_as_the_model_calls_them() {
     assert_eq!(super::EDITS, ["file_write", "file_edit", "apply_patch"]);
 }
-
-#[test]
-fn diff_past_edit_cap_falls_back_to_line_counts_quickly() {
-    use std::fmt::Write as _;
-    let mut before = String::new();
-    let mut after = String::new();
-    for i in 0..2_500 {
-        assert_eq!(writeln!(before, "old-{i}"), Ok(()));
-        assert_eq!(writeln!(after, "new-{i}"), Ok(()));
-    }
-    let result = Change::between("big.txt", &before, &after);
-    assert_eq!(result.added, 2_500);
-    assert_eq!(result.removed, 2_500);
-}

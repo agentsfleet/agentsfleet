@@ -130,22 +130,9 @@ where
         let provider_code = read_provider_code(response, remaining).await;
         return Err(classify_status_with_code(status, provider_code));
     }
-    let mut response = response;
-    let mut bytes = Vec::new();
-    while let Some(chunk) = tokio::time::timeout_at(deadline, response.chunk())
+    let bytes = tokio::time::timeout_at(deadline, response.bytes())
         .await
         .map_err(|_elapsed| BackendError::Timeout)?
-        .map_err(|err| BackendError::Transport(Arc::new(err)))?
-    {
-        if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE_BODY_BYTES {
-            return Err(BackendError::BadResponse(
-                "upstream memory response exceeded 4 MiB cap".into(),
-            ));
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+        .map_err(|err| BackendError::Transport(Arc::new(err)))?;
     serde_json::from_slice(&bytes).map_err(|err| BackendError::Decode(Arc::new(err)))
 }
-
-/// Hard byte ceiling on 2xx JSON payloads read from OpenAI-compatible endpoints.
-const MAX_RESPONSE_BODY_BYTES: usize = 4 * 1024 * 1024;

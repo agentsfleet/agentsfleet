@@ -136,26 +136,20 @@ impl TimerDispatcher {
         };
         match outcome {
             Ok(outcome) => {
-                match outcome {
-                    TimerOutcome::CancelledRace => {
-                        if let Err(failure) =
-                            claim::mark_cancelled_race(&self.database, &timer.id).await
-                        {
-                            log_error(EVENT_DISPATCH_FAILED, &failure);
-                        }
+                if outcome == TimerOutcome::CancelledRace {
+                    if let Err(failure) =
+                        claim::mark_cancelled_race(&self.database, &timer.id).await
+                    {
+                        log_error(EVENT_DISPATCH_FAILED, &failure);
                     }
-                    TimerOutcome::RescheduleAt(next_at) => {
-                        if let Err(failure) =
-                            claim::reschedule_system_claim(&self.database, pending, next_at).await
-                        {
-                            log_error(EVENT_DISPATCH_FAILED, &failure);
-                        }
+                } else if let TimerOutcome::RescheduleAt(next_at) = outcome {
+                    if let Err(failure) =
+                        claim::reschedule_system_claim(&self.database, pending, next_at).await
+                    {
+                        log_error(EVENT_DISPATCH_FAILED, &failure);
                     }
-                    TimerOutcome::Fired | TimerOutcome::Exhausted => {
-                        if let Err(failure) = claim::complete_claim(&self.database, pending).await {
-                            log_error(EVENT_DISPATCH_FAILED, &failure);
-                        }
-                    }
+                } else if let Err(failure) = claim::complete_claim(&self.database, pending).await {
+                    log_error(EVENT_DISPATCH_FAILED, &failure);
                 }
                 let final_outcome = if timer.exhausted && outcome == TimerOutcome::Fired {
                     TimerOutcome::Exhausted

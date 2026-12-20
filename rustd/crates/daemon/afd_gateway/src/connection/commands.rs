@@ -89,11 +89,7 @@ async fn receive(
                     if let Ok(command) = serde_json::from_str::<Command>(&message.payload) {
                         handle.command(command);
                     } else {
-                        let (event, error_code) = (
-                            "runner_stream_command_invalid",
-                            af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
-                        );
-                        tracing::warn!(event, error_code);
+                        tracing::warn!(event = "runner_stream_command_invalid");
                         handle.command(Command::Recheck);
                     }
                 }

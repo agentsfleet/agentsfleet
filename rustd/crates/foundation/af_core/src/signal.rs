@@ -12,58 +12,40 @@
 /// Resolves when the process is asked to stop.
 pub async fn shutdown() {
     #[cfg(unix)]
-    stop_on(
-        tokio::signal::unix::SignalKind::terminate(),
-        tokio::signal::unix::SignalKind::interrupt(),
-    )
-    .await;
+    stop_on(tokio::signal::unix::SignalKind::terminate()).await;
 
     #[cfg(not(unix))]
     drop(tokio::signal::ctrl_c().await);
 }
 
-/// Resolves on `interrupt` or `terminate` whenever either handler registers.
+/// Resolves on SIGINT, or on `terminate` when that kind could be registered.
 ///
-/// Both kinds are parameters so a suite can force a registration failure via
-/// an uncatchable kind (`SIGKILL`) through the same public call production
-/// uses, proving that failing one handler falls back to the other rather than
-/// shutting down immediately on an error.
+/// `terminate` is a parameter rather than a constant because the only
+/// interesting thing about registering a handler is what happens when
+/// registration FAILS, and SIGTERM does not fail on demand. Tokio refuses the two kinds a process
+/// cannot catch, so `SignalKind::from_raw(SIGKILL)` is a registration that
+/// fails through the same public API production goes through — which is what
+/// makes the fallback below testable rather than hoped-for.
 #[cfg(unix)]
-async fn stop_on(
-    terminate: tokio::signal::unix::SignalKind,
-    interrupt: tokio::signal::unix::SignalKind,
-) {
-    match (
-        tokio::signal::unix::signal(terminate),
-        tokio::signal::unix::signal(interrupt),
-    ) {
-        (Ok(mut term), Ok(mut intr)) => {
-            tokio::select! {
-                _ = term.recv() => {}
-                _ = intr.recv() => {}
-            }
-        }
-        (Err(_), Ok(mut intr)) => {
-            let _ = intr.recv().await;
-        }
-        (Ok(mut term), Err(_)) => {
-            let _ = term.recv().await;
-        }
-        (Err(_), Err(_)) => std::future::pending().await,
+async fn stop_on(terminate: tokio::signal::unix::SignalKind) {
+    let interrupt = tokio::signal::ctrl_c();
+
+    let Ok(mut terminate) = tokio::signal::unix::signal(terminate) else {
+        // One handler is better than none: SIGINT alone still stops the
+        // process. Refusing to boot over a handler that would not register
+        // would turn a degraded stop into no service at all.
+        drop(interrupt.await);
+        return;
+    };
+
+    tokio::select! {
+        result = interrupt => drop(result),
+        _ = terminate.recv() => {}
     }
 }
 
 /// [`stop_on`], for a suite that needs a registration which fails.
 #[cfg(all(unix, feature = "test-util"))]
 pub async fn stop_on_kind(terminate: tokio::signal::unix::SignalKind) {
-    stop_on(terminate, tokio::signal::unix::SignalKind::interrupt()).await;
-}
-
-/// [`stop_on`] with both kinds chosen by the suite, so either fallback is testable.
-#[cfg(all(unix, feature = "test-util"))]
-pub async fn stop_on_kinds(
-    terminate: tokio::signal::unix::SignalKind,
-    interrupt: tokio::signal::unix::SignalKind,
-) {
-    stop_on(terminate, interrupt).await;
+    stop_on(terminate).await;
 }

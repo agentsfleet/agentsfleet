@@ -26,7 +26,7 @@ use crate::directory::Digest;
 /// The number `afd_auth::authenticate` already depends on: its shape check
 /// expects exactly 64 hex characters after the marker. One constant, so the
 /// three classes cannot drift apart.
-pub(crate) const TOKEN_RANDOM_BYTES: usize = 32;
+const TOKEN_RANDOM_BYTES: usize = 32;
 
 /// A freshly minted runner token, and the digest that will be stored for it.
 ///

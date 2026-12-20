@@ -11,10 +11,10 @@ WITH due AS (
 )
 UPDATE fleet.approvals g
 SET status = $2,
-    resolved_at = now(),
+    resolved_at = statement_timestamp(),
     resolution = jsonb_build_object('by', $3::text, 'by_name', NULL),
     detail = $4,
-    updated_at = now()
+    updated_at = statement_timestamp()
 FROM due
 WHERE g.id = due.id
   AND g.resolved_at IS NULL

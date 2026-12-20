@@ -304,10 +304,13 @@ impl Events for Piped {
     fn recv(&mut self) -> Pin<Box<dyn Future<Output = Option<ProcessEvent>> + Send + '_>> {
         Box::pin(async move {
             loop {
+                let notified = self.shared.changed.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
                 match self.try_next() {
                     Ok(event) => return Some(event),
                     Err(true) => return None,
-                    Err(false) => self.shared.changed.notified().await,
+                    Err(false) => notified.await,
                 }
             }
         })

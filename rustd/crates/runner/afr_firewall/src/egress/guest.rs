@@ -211,10 +211,7 @@ fn disable_ipv6(switch: &Path) -> io::Result<()> {
 /// `TUNSETPERSIST`'s argument as the value itself (`drivers/net/tun.c`), and
 /// `tun-rs` 2.8 passes a pointer to it, which would own the tap by an address.
 fn make_tap((uid, gid): (u32, u32)) -> io::Result<()> {
-    let tun = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(TUN_DEVICE)?;
+    let tun = OpenOptions::new().read(true).write(true).open(TUN_DEVICE)?;
     // SAFETY: `libc::ifreq` is a C POD struct/union; zero-initializing every
     // byte ensures no uninitialized union padding reaches `TUNSETIFF`.
     let mut request: libc::ifreq = unsafe { std::mem::zeroed() };

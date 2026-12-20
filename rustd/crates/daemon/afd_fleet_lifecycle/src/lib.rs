@@ -24,7 +24,6 @@
 //! template. This crate answers what a verb DOES once that decision is made —
 //! and re-answers the narrower question of whether the FLEET is in that
 //! workspace, in SQL, because that one it can enforce rather than trust.
-#![forbid(unsafe_code)]
 #![cfg_attr(docsrs, feature(doc_auto_cfg))]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]

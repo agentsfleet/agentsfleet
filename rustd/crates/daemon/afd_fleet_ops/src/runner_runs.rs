@@ -51,13 +51,12 @@ impl RunnerRunHistory {
         limit: u32,
     ) -> Result<RunnerRunsResponse<'static>> {
         let mut connection = self.database.acquire().await?;
-        let mut tx = sqlx::Connection::begin(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_TOTAL))?;
-        sqlx::query(sql::BEGIN_SNAPSHOT)
-            .execute(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_TOTAL))?;
+        let mut tx = sqlx::Connection::begin_with(
+            connection.as_mut(),
+            afd_db::statement::BEGIN_REPEATABLE_READ_ONLY,
+        )
+        .await
+        .map_err(query(CONTEXT_TOTAL))?;
         // The fleet filter is a fleet's name, or its id when it reads as one.
         let fleet_id = fleet.and_then(|text| Uuid7::parse(text).ok());
         let fleet_id = fleet_id.as_ref();

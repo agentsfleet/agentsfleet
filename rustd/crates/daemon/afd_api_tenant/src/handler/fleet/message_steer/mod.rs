@@ -86,11 +86,6 @@ pub(crate) async fn steer<D: TenantPlane>(
     Path(FleetPath { fleet_id }): Path<FleetPath>,
     request: Request,
 ) -> Result<Response, Refusal> {
-    if request.headers().contains_key("idempotency-key") {
-        return Err(Refusal::malformed(
-            "Send operation_id in the request body instead of an Idempotency-Key header",
-        ));
-    }
     let mut clock = VerbClock::<SteerStage>::start();
     let fleet = parse_fleet_id(&fleet_id)?;
     clock.agent(fleet.as_str());

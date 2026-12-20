@@ -1,7 +1,6 @@
 //! The loop itself: the order every step's steps run in, and what it tells
 //! its observer as each one happens.
 
-mod answer;
 mod call;
 mod event_wait;
 mod mark;
@@ -20,16 +19,15 @@ use tracing::Instrument as _;
 
 use crate::agents::Me;
 use crate::conversation::Conversation;
-use crate::extension::{Budget, Extension};
+use crate::extension::{Answer, Budget, Extension};
 use crate::observe::{Observe as _, StepEnd, StepOutcome};
 use crate::step::{Ending, Step};
 use crate::window::{Fitted, Window};
 use guffbolt_ai::Model as _;
-use guffbolt_ai::Request;
+use guffbolt_ai::{Message, Request};
 
-use self::answer::{answered, remember};
 use self::event_wait::Next;
-use self::mark::take_input;
+use self::mark::{take_final_input, take_input};
 
 /// What joins two answering steps' text in one [`Ending::Answered`].
 pub const ANSWER_JOIN: &str = "\n\n";
@@ -262,9 +260,92 @@ async fn quieted<C: Conversation + ?Sized>(
     }
 }
 
+/// Keeps what the model said and called, scrubbed by the embedder, then the
+/// results of its calls; returns the scrubbed answer text.
+fn remember<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    step: Step,
+    results: Vec<Message>,
+) -> String {
+    let Step {
+        mut text,
+        mut calls,
+        replay,
+        ..
+    } = step;
+    conversation.scrub(&mut text, &mut calls);
+    let saved = text.clone();
+    let transcript = conversation.transcript();
+    transcript.push(Message::Assistant {
+        text,
+        calls,
+        replay,
+    });
+    transcript.extend(results);
+    saved
+}
+
+/// Deals with step `number`, which asked for no call: an answer, unless it is
+/// the silence of a model that said nothing.
+async fn answered<C, E>(
+    conversation: &mut C,
+    extension: &mut E,
+    step: Step,
+    number: u64,
+    state: &mut DriveState,
+) -> Next<C::Failure>
+where
+    C: Conversation + ?Sized,
+    E: Extension<C>,
+{
+    // An empty first step must not step a silent failure into an answer.
+    if number == 1 && step.text.trim().is_empty() {
+        return Next::End(Ending::Failed(conversation.silent(step.cut)));
+    }
+    let (said, pending_step) = if conversation.has_active_background_work() {
+        let said = remember(conversation, step, Vec::new());
+        state.completed();
+        match event_wait::wait_for_event(conversation, state, number).await {
+            Next::Done => (said, None),
+            other => return other,
+        }
+    } else {
+        let mut step = step;
+        conversation.scrub(&mut step.text, &mut step.calls);
+        (step.text.clone(), Some(step))
+    };
+    match extension.on_answer(conversation, &said).await {
+        Answer::Accept => {}
+        Answer::End(ending) => return Next::End(ending),
+        Answer::Continue(why) => {
+            if let Some(step) = pending_step {
+                remember(conversation, step, Vec::new());
+                state.completed();
+            }
+            conversation
+                .transcript()
+                .push(Message::user(harness_text(&why)));
+            return Next::Again;
+        }
+    }
+    let said = pending_step.map_or(said, |step| {
+        let said = remember(conversation, step, Vec::new());
+        state.completed();
+        said
+    });
+    if !said.trim().is_empty() {
+        state.answers.push(said);
+    }
+    if take_final_input(conversation, state).await {
+        taken(number, true);
+        return Next::Again;
+    }
+    Next::Done
+}
+
 /// Records that input reached the conversation before step `step`'s call, or
 /// after its answer.
-pub(super) fn taken(step: u64, after_answer: bool) {
+fn taken(step: u64, after_answer: bool) {
     let event = EVENT_INPUT_TAKEN;
     tracing::debug!(step, after_answer, event);
 }

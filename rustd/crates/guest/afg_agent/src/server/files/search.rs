@@ -11,20 +11,22 @@
 //! whatever it found: nothing reads it.
 
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use cap_std::fs::OpenOptions;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
+use ignore::WalkBuilder;
 use jsonrpsee_types::{Id, Response, ResponsePayload};
 
-use super::walk::walk_files;
-use super::{Parents, Workspace, still_open};
+use super::{Parents, Workspace, confined, still_open};
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::line;
 use af_guest_wire::{Found, Hit, Pattern, Search};
 
+/// The directory a walk never enters.
+const SKIPPED: &str = ".git";
 /// The byte a searched line ends at: a pattern never matches across it.
 const LINE_END: u8 = b'\n';
 /// The byte that marks a file binary: its search stops where this is found.
@@ -44,32 +46,61 @@ impl Workspace {
             .map(|pattern| line_matcher(pattern).map(|matcher| (matcher, pattern)))
             .transpose()?;
         let inside = self.inside(&search.path)?;
-        let limit = usize::try_from(search.limit).unwrap_or(usize::MAX);
-        // In file-listing mode, bound collected paths by both `limit` and a
-        // conservative frame cap so OOM-exempt listings never buffer millions of paths.
-        let file_cap = matcher
-            .is_none()
-            .then(|| limit.min(frame.saturating_div(4).max(1)));
-        let (mut files, walk_truncated) = walk_files(
-            &self.dir,
-            inside,
-            &search.path,
-            glob.as_ref(),
-            &self.closed,
-            file_cap,
-        )?;
+        let mut files = self.files(inside, &search.path, glob.as_ref())?;
         files.sort_unstable();
+        let limit = usize::try_from(search.limit).unwrap_or(usize::MAX);
         let found = if let Some((matcher, pattern)) = matcher {
             self.lines(files, &matcher, limit, pattern, frame)
         } else {
-            listed(files, limit, walk_truncated)
+            listed(files, limit)
         };
         Ok(fitted(found, frame))
     }
 
+    /// Every regular file at or below `inside`, by the path a hit names it by
+    /// and its path inside the workspace: a file named alone keeps the name
+    /// it was asked by.
+    fn files(
+        &self,
+        inside: &Path,
+        asked: &str,
+        glob: Option<&GlobSet>,
+    ) -> Result<Vec<(String, PathBuf)>> {
+        let metadata = self.dir.metadata(inside).map_err(confined)?;
+        if !metadata.is_dir() {
+            let alone = (metadata.is_file() && glob.is_none_or(|glob| glob.is_match(asked)))
+                .then(|| (asked.to_owned(), inside.to_owned()));
+            return Ok(alone.into_iter().collect());
+        }
+        let top = self.root.join(inside);
+        let walk = WalkBuilder::new(&top)
+            .standard_filters(false)
+            .hidden(false)
+            .parents(false)
+            .max_depth(Some(256))
+            .git_ignore(true)
+            .git_exclude(true)
+            .require_git(false)
+            .follow_links(false)
+            .filter_entry(|entry| {
+                entry.file_name() != SKIPPED || entry.file_type().is_none_or(|kind| !kind.is_dir())
+            })
+            .build();
+        Ok(walk
+            .take_while(|_entry| still_open(&self.closed).is_ok())
+            .filter_map(core::result::Result::ok)
+            .filter(|entry| entry.metadata().is_ok_and(|metadata| metadata.is_file()))
+            .filter_map(|entry| {
+                let below = entry.path().strip_prefix(&top).ok()?;
+                let shown = below.to_str()?;
+                glob.is_none_or(|glob| glob.is_match(shown))
+                    .then(|| (shown.to_owned(), inside.join(below)))
+            })
+            .collect())
+    }
+
     /// The first matching lines and their context in path order; only matches
-    /// use the limit. `frame` bounds both the longest line any one file may
-    /// hold and the cumulative JSON hit budget collected in memory.
+    /// use the limit. `frame` bounds the longest line any one file may hold.
     fn lines(
         &self,
         files: Vec<(String, PathBuf)>,
@@ -119,9 +150,8 @@ impl Workspace {
 }
 
 /// The first `limit` of `files`, and whether there were more.
-fn listed(mut files: Vec<(String, PathBuf)>, limit: usize, walk_truncated: bool) -> Found {
-    let limited = files.len() > limit || (walk_truncated && files.len() >= limit);
-    let cut = walk_truncated && files.len() < limit;
+fn listed(mut files: Vec<(String, PathBuf)>, limit: usize) -> Found {
+    let limited = files.len() > limit;
     files.truncate(limit);
     Found {
         hits: files
@@ -129,7 +159,7 @@ fn listed(mut files: Vec<(String, PathBuf)>, limit: usize, walk_truncated: bool)
             .map(|(shown, _path)| Hit::File(shown))
             .collect(),
         limited,
-        cut,
+        cut: false,
     }
 }
 

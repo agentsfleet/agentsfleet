@@ -85,19 +85,15 @@ impl<'run> Session<'run> {
         session: Option<&str>,
         command: C,
     ) -> Result<C::Response, Refusal> {
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            let waiting = self.peer.send(session, command).await?;
-            loop {
-                match self.peer.next().await? {
-                    Message::Response(message) if message.id == waiting => {
-                        return response::<C>(message);
-                    }
-                    message => self.dispatch(agent, message).await?,
+        let waiting = self.peer.send(session, command).await?;
+        loop {
+            match self.peer.next().await? {
+                Message::Response(message) if message.id == waiting => {
+                    return response::<C>(message);
                 }
+                message => self.dispatch(agent, message).await?,
             }
-        })
-        .await
-        .map_err(|_elapsed| unavailable("The browser did not answer in time."))?
+        }
     }
 
     async fn send<C: Command>(
@@ -183,14 +179,9 @@ impl<'run> Session<'run> {
     }
 
     pub(super) async fn settled(&mut self, agent: &dyn GuestAgent) -> Result<(), Refusal> {
-        tokio::time::timeout(std::time::Duration::from_secs(30), async {
-            while self.loading || !self.pending.is_empty() {
-                self.pump(agent).await?;
-            }
-            Ok::<(), Refusal>(())
-        })
-        .await
-        .map_err(|_elapsed| unavailable("The browser page did not finish loading in time."))??;
+        while self.loading || !self.pending.is_empty() {
+            self.pump(agent).await?;
+        }
         self.document_refusal.take().map_or(Ok(()), Err)
     }
 

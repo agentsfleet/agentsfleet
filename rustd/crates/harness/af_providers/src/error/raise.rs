@@ -108,6 +108,6 @@ fn is_code(code: &str) -> bool {
 
 #[derive(garde::Validate)]
 struct ProviderCode<'a> {
-    #[garde(length(bytes, min = 1, max = 64), pattern(r"^[A-Za-z0-9_.:-]+$"))]
+    #[garde(length(bytes, min = 1), pattern(r"^[A-Za-z0-9_.:-]+$"))]
     value: &'a str,
 }

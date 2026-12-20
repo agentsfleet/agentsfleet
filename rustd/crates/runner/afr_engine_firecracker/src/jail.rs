@@ -45,12 +45,6 @@ pub(crate) const DIR_MODE: u32 = 0o700;
 pub(crate) const FILE_MODE: u32 = 0o600;
 /// Read-only artifacts inside a jail chroot (kernel, initrd, config, names, toolbox).
 const READ_ONLY_MODE: u32 = 0o400;
-/// Minimum `RLIMIT_FSIZE` headroom above the workspace disk image (16 MiB).
-const FSIZE_HEADROOM_BYTES: u64 = 16 * 1024 * 1024;
-/// Minimum `RLIMIT_FSIZE` bound (64 MiB) for small workspace images.
-const FSIZE_MIN_BYTES: u64 = 64 * 1024 * 1024;
-/// Maximum open file descriptors permitted to one Firecracker VMM process.
-const NO_FILE_LIMIT: u32 = 1024;
 /// The sector a drive is read in: virtio-blk counts a drive in 512-byte
 /// sectors, so a names drive is padded to a whole one or its tail is unread.
 const SECTOR_BYTES: usize = 512;
@@ -255,18 +249,14 @@ fn write_owned_mode(path: &Path, bytes: &[u8], owner: (u32, u32), mode: u32) -> 
 
 /// The jailer's command line for sandbox `id`: its monitor, as `owner`, in
 /// the chroot `layout` names and the namespace bound there, started from its
-/// configuration file with no API socket and bounded file-size / FD rlimits.
+/// configuration file with no API socket.
 pub(crate) fn jailer_arguments(
     layout: &Layout,
     id: &str,
     owner: (u32, u32),
     binaries: &Binaries,
-    disk_bytes: u64,
 ) -> Vec<OsString> {
     let (uid, gid) = owner;
-    let fsize = disk_bytes
-        .saturating_add(FSIZE_HEADROOM_BYTES)
-        .max(FSIZE_MIN_BYTES);
     vec![
         "--id".into(),
         id.into(),
@@ -280,10 +270,6 @@ pub(crate) fn jailer_arguments(
         layout.dir.join(JAIL_DIR).into(),
         "--netns".into(),
         layout.namespace().into(),
-        "--resource-limit".into(),
-        format!("fsize={fsize}").into(),
-        "--resource-limit".into(),
-        format!("no-file={NO_FILE_LIMIT}").into(),
         "--".into(),
         "--config-file".into(),
         CONFIG.into(),

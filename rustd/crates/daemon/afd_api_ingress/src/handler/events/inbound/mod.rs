@@ -32,10 +32,10 @@ const EVENT_APPEND: &str = "connector_app_event_append_failed";
 const EVENT_SELF_LOOP: &str = "connector_self_loop_dropped";
 const REASON_ACCOUNT_NOT_MAPPED: &str = "account_not_mapped";
 
-/// Logs a dropped self-authored comment without logging payload text or raw workspace ids.
-pub(crate) fn log_self_loop(provider: &str, _workspace_id: &str) {
+/// Logs a dropped self-authored comment without logging payload text.
+pub(crate) fn log_self_loop(provider: &str, workspace_id: &str) {
     let event = EVENT_SELF_LOOP;
-    tracing::info!(provider, event);
+    tracing::info!(provider, workspace_id, event);
 }
 
 /// Verifies and fans out an `EventProducer::AppEvent` delivery.
@@ -156,8 +156,12 @@ async fn dispatch_one<D: IngressPlane>(
 ) -> Result<ItemOutcome, Refusal> {
     let event = match parsed {
         ParsedInbound::Accept(event) => event,
-        ParsedInbound::SelfLoop { .. } => {
-            log_self_loop(provider.id(), "");
+        ParsedInbound::SelfLoop { account_id } => {
+            let label = workspaces
+                .get(&account_id)
+                .and_then(Option::as_ref)
+                .map_or(account_id.as_str(), Uuid7::as_str);
+            log_self_loop(provider.id(), label);
             return Ok(ItemOutcome::Dropped(REASON_SELF_LOOP));
         }
         ParsedInbound::Drop(reason) => return Ok(ItemOutcome::Dropped(reason)),

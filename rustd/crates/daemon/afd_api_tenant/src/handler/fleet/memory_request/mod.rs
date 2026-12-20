@@ -143,7 +143,7 @@ impl Read {
         let query_text = named(&pairs, QUERY_TEXT);
         let category_text = named(&pairs, QUERY_CATEGORY);
         for value in [query_text, category_text].into_iter().flatten() {
-            if value.len() > INDEXED_TEXT_MAX_BYTES || value.contains('\0') {
+            if value.contains('\0') {
                 return Err(Refusal::malformed(DETAIL_MALFORMED_QUERY));
             }
         }

@@ -123,16 +123,11 @@ pub(crate) fn format_arguments(image: &Path, owner: (u32, u32)) -> Vec<OsString>
     .collect()
 }
 
-/// Maximum trailing bytes retained from a failed host program's stderr (64 KiB).
-const TAIL_BYTES_MAX: usize = 64 * 1024;
-
-/// `bytes` as text, capped to the last 64 KiB with trailing blank lines and
-/// spaces dropped: the tail of what a host program wrote to standard error.
+/// `bytes` as text, its trailing blank lines and spaces dropped: the tail of
+/// what a host program wrote to standard error.
 #[must_use]
 pub fn tail(bytes: &[u8]) -> String {
-    let start = bytes.len().saturating_sub(TAIL_BYTES_MAX);
-    let slice = bytes.get(start..).unwrap_or(bytes);
-    String::from_utf8_lossy(slice).trim_end().to_owned()
+    String::from_utf8_lossy(bytes).trim_end().to_owned()
 }
 
 #[cfg(test)]

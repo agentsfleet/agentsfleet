@@ -1,7 +1,6 @@
 //! Reads the platform-owned `memory-openai` secret bag from the administrator
-//! workspace vault. No environment variables or restarts required.
+//! workspace vault (`M269_001`). No environment variables or restarts required.
 
-use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use afd_memory::backend::hybrid::{HybridKeySource, KeyLookup};
@@ -68,9 +67,8 @@ impl HybridKeySource for VaultMemoryKeySource {
                 KeyLookup::Failed(format!("invalid {MEMORY_OPENAI} bag: {fault}"))
             }
             Err(err) => {
-                let Logged { error_code, reason } = err.logged();
+                let reason = err.to_string();
                 tracing::warn!(
-                    error_code,
                     reason,
                     event = EVENT_KEY_UNUSABLE,
                     "failed to read memory-openai secret bag from admin workspace vault"

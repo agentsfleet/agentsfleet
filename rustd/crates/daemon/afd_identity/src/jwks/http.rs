@@ -13,12 +13,7 @@ use af_core::error_code;
 use afd_auth::verifier::VerifyError;
 
 use crate::Result;
-use crate::capped::{CapBreak, read_capped};
 use crate::jwks::source::KeySetSource;
-
-/// Maximum JWKS response payload accepted from the identity provider (64 KiB).
-const JWKS_MAX_RESPONSE_BYTES: usize = 64 * 1024;
-const INITIAL_BODY_BYTES: usize = 4 * 1024;
 
 /// Appended to an issuer to form its key-set endpoint.
 ///
@@ -112,21 +107,13 @@ impl KeySetSource for HttpKeySet {
             tracing::warn!(url, code, error_code, event = "jwks_fetch_rejected");
             return Err(VerifyError::KeySetUnavailable);
         }
-        read_capped(response, JWKS_MAX_RESPONSE_BYTES, INITIAL_BODY_BYTES)
-            .await
-            .map_err(|broke| {
-                let url = self.url.clone();
-                let error_code = error_code::AUTH_UNAVAILABLE.as_str();
-                match broke {
-                    CapBreak::TooLarge => {
-                        let cap = JWKS_MAX_RESPONSE_BYTES;
-                        tracing::warn!(url, cap, error_code, event = "jwks_response_too_large");
-                    }
-                    CapBreak::Transport => {
-                        tracing::warn!(url, error_code, event = "jwks_fetch_failed");
-                    }
-                }
-                VerifyError::KeySetUnavailable
-            })
+        let body = response.bytes().await.map_err(|failure| {
+            let cause = failure.without_url().to_string();
+            let url = self.url.clone();
+            let error_code = error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(url, cause, error_code, event = "jwks_fetch_failed");
+            VerifyError::KeySetUnavailable
+        })?;
+        Ok(body.to_vec())
     }
 }

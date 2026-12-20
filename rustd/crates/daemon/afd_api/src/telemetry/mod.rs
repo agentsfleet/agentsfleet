@@ -55,8 +55,9 @@ pub(crate) async fn record<D: TenantPlane>(
     request: Request,
     next: Next,
 ) -> Response {
-    // Read AFTER the inner layers return: the guard and ownership layers copy
-    // their extensions onto the response so refusal analytics see them here.
+    // Read BEFORE the request is consumed: the extensions travel with the
+    // request, and the layers that put them there run beneath this one, so
+    // this reads what the guard and the ownership layer left on the way down.
     let response = next.run(request).await;
     let Some(refused) = response.extensions().get::<Refused>().cloned() else {
         return response;

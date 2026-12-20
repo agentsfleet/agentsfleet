@@ -3,14 +3,13 @@
 //! is read on the blocking pool. A save's quiesce walk is an export of what
 //! changed since the last committed quiesce.
 
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use jsonrpsee_types::{Id, Request};
 
 use super::Session;
 use super::params;
-use super::transfer_state::{Exporting, Transfer, answered, no_transfer, said};
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::{
     ExportChunk, ExportOpenParams, ExportReadParams, ImportStreamParams, METHOD_EXPORT_OPEN,
@@ -18,10 +17,50 @@ use af_guest_wire::protocol::{
     METHOD_TRANSFER_DROP, QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, TransferOpened,
     TransferParams, transfer_chunk_bytes,
 };
-use af_guest_wire::tree::StreamUnpacker;
+use af_guest_wire::tree::{QuiesceWalk, StreamUnpacker, Whole};
 
+/// A transfer the session does not hold: never opened, finished, or given up.
+const DETAIL_NO_TRANSFER: &str = "no transfer with that identifier";
 /// An export read that does not start where the last one ended.
 const DETAIL_OUT_OF_ORDER: &str = "an export is read in order, from where the last read ended";
+/// A save's walk read only the entries touched since the last committed one.
+const EVENT_QUIESCE_TRACKED: &str = "agent_quiesce_tracked";
+/// A save's walk read every entry, for the reason the record names.
+const EVENT_QUIESCE_WALKED_WHOLE: &str = "agent_quiesce_walked_whole";
+
+/// One tree crossing, held until it is committed, read to its end or given
+/// up, or the connection closes.
+pub(super) enum Transfer {
+    /// A direct streaming import unpacking straight into the workspace.
+    ImportStream {
+        stream: Arc<Mutex<Option<StreamUnpacker>>>,
+    },
+    /// A tar stream being packed, read in order.
+    Export { stream: Arc<Mutex<Exporting>> },
+}
+
+/// An export's chunks as the packer hands them over, and how far they have
+/// been read.
+pub(super) struct Exporting {
+    chunks: Option<Receiver<Result<Vec<u8>>>>,
+    offset: u64,
+    packer: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Exporting {
+    fn new(chunks: Receiver<Result<Vec<u8>>>, packer: Option<std::thread::JoinHandle<()>>) -> Self {
+        Self {
+            chunks: Some(chunks),
+            offset: 0,
+            packer,
+        }
+    }
+
+    fn take_close(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        self.chunks = None;
+        self.packer.take()
+    }
+}
 
 impl Session {
     /// Runs the transfer call `request` names; `false` when it names none.
@@ -36,6 +75,60 @@ impl Session {
             _other => return false,
         }
         true
+    }
+
+    /// Forgets the transfer a call on the blocking pool finished, if any.
+    pub(super) fn forget(&mut self, finished: Option<u64>) {
+        if let Some(transfer) = finished {
+            self.transfers.remove(&transfer);
+        }
+    }
+
+    /// Whether any export packer stream is still open in this session.
+    pub(super) fn has_active_exports(&self) -> bool {
+        self.transfers
+            .values()
+            .any(|transfer| matches!(transfer, Transfer::Export { .. }))
+    }
+
+    /// Closes every active transfer and joins any export packer threads before teardown.
+    pub(super) async fn close_transfers(&mut self) {
+        let mut handles = Vec::new();
+        for (_id, transfer) in std::mem::take(&mut self.transfers) {
+            match transfer {
+                Transfer::ImportStream { stream } => {
+                    let unpacker = stream.lock().unwrap_or_else(PoisonError::into_inner).take();
+                    if let Some(unpacker) = unpacker {
+                        let _aborted = tokio::task::spawn_blocking(move || unpacker.abort()).await;
+                    }
+                }
+                Transfer::Export { stream } => {
+                    if let Some(handle) = stream
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .take_close()
+                    {
+                        handles.push(handle);
+                    }
+                }
+            }
+        }
+        if !handles.is_empty() {
+            let _joined = tokio::task::spawn_blocking(move || {
+                for handle in handles {
+                    let _ = handle.join();
+                }
+            })
+            .await;
+        }
+    }
+
+    /// The next transfer number, holding `transfer` under it.
+    fn hold(&mut self, transfer: Transfer) -> u64 {
+        let transfer_id = self.next_transfer;
+        self.next_transfer += 1;
+        self.transfers.insert(transfer_id, transfer);
+        transfer_id
     }
 
     /// Drops an active transfer, cleaning up partial writes on a streaming import.
@@ -76,9 +169,6 @@ impl Session {
         };
         match frame {
             ImportStreamParams::Open { at, clean_target } => {
-                if let Err(failure) = self.check_transfer_capacity() {
-                    return self.answer::<TransferOpened>(id, Err(failure));
-                }
                 let at = match self.workspace.import_root(&at) {
                     Ok(at) => at,
                     Err(failure) => return self.answer::<TransferOpened>(id, Err(failure)),
@@ -178,10 +268,7 @@ impl Session {
     /// runs only as far ahead as its reader.
     fn open_export(&mut self, id: Id<'static>, params: Result<ExportOpenParams<'static>>) {
         let most = transfer_chunk_bytes(self.sizes.max_frame_bytes);
-        let opened = self
-            .check_transfer_capacity()
-            .and(params)
-            .and_then(|open| self.workspace.export(&open.paths, most));
+        let opened = params.and_then(|open| self.workspace.export(&open.paths, most));
         let answered = opened.map(|(chunks, packer)| {
             let stream = Arc::new(Mutex::new(Exporting::new(chunks, Some(packer))));
             TransferOpened {
@@ -230,11 +317,9 @@ impl Session {
 
     /// Walks the workspace for a save's quiesce and holds the export of what
     /// changed under a number of its own, answered with the walk; the export
-    /// is read as `fs/export_read` reads one.
+    /// is read as `fs/export_read` reads one. The walk runs on the blocking
+    /// pool; one that fails forgets its export.
     fn quiesce_walk(&mut self, id: Id<'static>, params: Result<QuiesceWalkParams>) {
-        if let Err(failure) = self.check_transfer_capacity() {
-            return self.answer::<QuiesceWalked>(id, Err(failure));
-        }
         let walk = match params {
             Ok(walk) => walk,
             Err(failure) => return self.answer::<QuiesceWalked>(id, Err(failure)),
@@ -276,6 +361,47 @@ impl Session {
             },
         );
     }
+
+    /// The streaming unpacker of import `transfer_id`.
+    fn import_stream_handle(&self, transfer_id: u64) -> Result<Arc<Mutex<Option<StreamUnpacker>>>> {
+        match self.transfers.get(&transfer_id) {
+            Some(Transfer::ImportStream { stream }) => Ok(Arc::clone(stream)),
+            Some(Transfer::Export { .. }) | None => Err(no_transfer()),
+        }
+    }
+}
+
+/// Logs how a save's walk read the workspace: only what was touched since
+/// the last committed one, or every entry and why.
+fn said(walked: &QuiesceWalk) {
+    let (entries, changed_bytes) = (walked.entries, walked.changed_bytes);
+    match walked.whole.map(Whole::as_str) {
+        None => {
+            let event = EVENT_QUIESCE_TRACKED;
+            tracing::info!(event, entries, changed_bytes);
+        }
+        Some(reason) => {
+            let event = EVENT_QUIESCE_WALKED_WHOLE;
+            tracing::info!(event, reason, entries, changed_bytes);
+        }
+    }
+}
+
+/// A quiesce's walk as its answer names it, its export held as `transfer_id`.
+fn answered(walked: QuiesceWalk, transfer_id: u64) -> QuiesceWalked {
+    QuiesceWalked {
+        quiesce: walked.quiesce,
+        transfer_id,
+        delta: walked.delta,
+        removed: walked.removed,
+        entries: walked.entries,
+        changed_bytes: walked.changed_bytes,
+    }
+}
+
+/// The refusal for a transfer the session does not hold.
+fn no_transfer() -> error::Error {
+    error::invalid_params(DETAIL_NO_TRANSFER)
 }
 
 #[cfg(test)]

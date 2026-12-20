@@ -1,4 +1,4 @@
-//! Outbound credential resolution seam.
+//! Outbound credential resolution seam (`M269_002` §2).
 //!
 //! Every outbound poster loads its bearer token and site/org metadata through
 //! [`TokenSource`] BEFORE opening any vendor socket so no Postgres pool

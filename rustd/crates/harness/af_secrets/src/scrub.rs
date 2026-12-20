@@ -215,40 +215,6 @@ impl Scrub {
         }
         cut
     }
-    /// Single-pass streaming cut + mask: returns `(cut, masked_prefix)` without
-    /// scanning `text` twice.
-    fn mask_prefix(&self, text: &str) -> (usize, String) {
-        let mut cut = text.len() - self.pending(text);
-        let mut out: Option<String> = None;
-        let mut cursor = 0;
-        for found in self.matcher.find_iter(text) {
-            if found.start() >= cut {
-                break;
-            }
-            if found.end() > cut {
-                cut = found.start();
-                break;
-            }
-            if let Some(replacement) = self.replacements.get(found.pattern().as_usize()) {
-                let buf = out.get_or_insert_with(|| String::with_capacity(cut));
-                if let Some(prefix) = text.get(cursor..found.start()) {
-                    buf.push_str(prefix);
-                }
-                buf.push_str(replacement);
-                cursor = found.end();
-            }
-        }
-        let emitted = out.map_or_else(
-            || text.get(..cut).unwrap_or_default().to_owned(),
-            |mut buf| {
-                if let Some(rest) = text.get(cursor..cut) {
-                    buf.push_str(rest);
-                }
-                buf
-            },
-        );
-        (cut, emitted)
-    }
 }
 
 /// The longest proper prefix of `secret` that `text` ends with; a one-byte
@@ -312,12 +278,12 @@ impl Carry {
                 self.held.push_str(chunk);
             }
         }
-        let (cut, emitted) = scrub.mask_prefix(&self.held);
-        if cut > 0 {
-            let tail = Zeroizing::new(self.held.get(cut..).unwrap_or_default().to_owned());
-            // Dropping the old Zeroizing<String> wipes every ready and tail byte before free.
-            self.held = tail;
-        }
-        emitted
+        let cut = scrub.safe_cut(&self.held);
+        let tail = self.held.split_off(cut);
+        let mut ready = std::mem::replace(&mut self.held, Zeroizing::new(tail));
+        // Masked raw bytes are wiped; an already-safe buffer moves without a copy.
+        scrub
+            .masked(&ready)
+            .unwrap_or_else(|| std::mem::take(&mut *ready))
     }
 }

@@ -105,8 +105,8 @@ impl Signups {
             .open(&mut connection, account, tenant_name, now)
             .await?
         {
-            OpenOutcome::Opened(opened) => Ok(opened),
-            OpenOutcome::Raced => {
+            Some(opened) => Ok(opened),
+            None => {
                 // A concurrent delivery committed the same oidc_subject after
                 // the pre-read; resolve and heal the existing account.
                 let Some(existing) = Self::existing(&mut connection, account.oidc_subject).await?
@@ -185,7 +185,7 @@ impl Signups {
         account: NewAccount<'_>,
         tenant_name: &str,
         now: Timestamp,
-    ) -> Result<OpenOutcome> {
+    ) -> Result<Option<Bootstrapped>> {
         let tenant_id = self.entropy.uuid7(now)?;
         let user_id = self.entropy.uuid7(now)?;
         let membership_id = self.entropy.uuid7(now)?;
@@ -213,7 +213,7 @@ impl Signups {
         )
         .await?
         {
-            return Ok(OpenOutcome::Raced);
+            return Ok(None);
         }
 
         let workspace_name = self
@@ -237,7 +237,7 @@ impl Signups {
             );
             tracing::info!(message, event);
         };
-        Ok(OpenOutcome::Opened(Bootstrapped {
+        Ok(Some(Bootstrapped {
             user_id,
             tenant_id,
             workspace_id,
@@ -307,11 +307,6 @@ impl Signups {
             .map_err(error::query(CONTEXT_OPEN))?;
         Ok(name)
     }
-}
-
-enum OpenOutcome {
-    Opened(Bootstrapped),
-    Raced,
 }
 
 /// The account a subject already owns, by the names the statement aliases.

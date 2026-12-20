@@ -160,10 +160,8 @@ impl<'q> Params<'q> {
             .into_iter()
             .flatten()
         {
-            if value.len() > 256 || value.contains('\0') {
-                return Err(Refusal::malformed(
-                    "actor filter must be at most 256 bytes with no NUL",
-                ));
+            if value.contains('\0') {
+                return Err(Refusal::malformed("actor filter must not contain NUL"));
             }
         }
         Ok(params)

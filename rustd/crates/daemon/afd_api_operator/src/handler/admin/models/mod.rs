@@ -112,7 +112,7 @@ pub(crate) async fn list<D: OperatorPlane>(
 ))]
 pub(crate) async fn create<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    _identity: PersonIdentity,
+    identity: PersonIdentity,
     body: Bytes,
 ) -> Response {
     let request = match create_request(&body) {
@@ -132,8 +132,9 @@ pub(crate) async fn create<D: OperatorPlane>(
     };
     match services.models().create(input, services.now()).await {
         Ok(CreateModel::Created(model)) => {
+            let actor_id = identity.subject();
             let model_id = model.id.as_str();
-            tracing::info!(model_id, event = "admin_model_created");
+            tracing::info!(actor_id, model_id, event = "admin_model_created",);
             (
                 StatusCode::CREATED,
                 Json(AdminModelCreated {
@@ -173,7 +174,7 @@ pub(crate) async fn create<D: OperatorPlane>(
 ))]
 pub(crate) async fn update<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    _identity: PersonIdentity,
+    identity: PersonIdentity,
     Path(raw_id): Path<String>,
     body: Bytes,
 ) -> Response {
@@ -200,8 +201,9 @@ pub(crate) async fn update<D: OperatorPlane>(
         .await
     {
         Ok(true) => {
+            let actor_id = identity.subject();
             let model_id = id.as_str();
-            tracing::info!(model_id, event = "admin_model_updated");
+            tracing::info!(actor_id, model_id, event = "admin_model_updated",);
             Json(AdminModelUpdated {
                 id: Cow::Owned(id.to_string()),
                 updated: true,
@@ -238,7 +240,7 @@ pub(crate) async fn update<D: OperatorPlane>(
 ))]
 pub(crate) async fn delete<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    _identity: PersonIdentity,
+    identity: PersonIdentity,
     Path(raw_id): Path<String>,
 ) -> Response {
     let id = match parse_id(&raw_id, DETAIL_ID) {
@@ -247,8 +249,9 @@ pub(crate) async fn delete<D: OperatorPlane>(
     };
     match services.models().delete(&id).await {
         Ok(DeleteModel::Deleted) => {
+            let actor_id = identity.subject();
             let model_id = id.as_str();
-            tracing::info!(model_id, event = "admin_model_deleted");
+            tracing::info!(actor_id, model_id, event = "admin_model_deleted",);
             StatusCode::NO_CONTENT.into_response()
         }
         Ok(DeleteModel::NotFound) => reject(error_code::PROVIDER_MODEL_NOT_FOUND, DETAIL_NOT_FOUND),

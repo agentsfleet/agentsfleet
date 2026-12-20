@@ -209,13 +209,13 @@ fn route_scrub_entry(
     let stored = match serde_json::from_slice::<Value>(opened.bytes.expose()) {
         Ok(stored) => stored,
         Err(err) => {
-            let (classification, event, error_code, message) = (
-                format!("{:?}", err.classify()),
+            let (reason, event, error_code, message) = (
+                err.to_string(),
                 &"scrub_secret_invalid_json",
                 error_code::VAULT_DATA_INVALID.as_str(),
                 format_args!("skipping non-JSON secret during scrubber assembly"),
             );
-            tracing::warn!(message, event, error_code, name, classification);
+            tracing::warn!(message, event, error_code, name, reason);
             return;
         }
     };
@@ -326,13 +326,7 @@ fn missing(workspace_id: &Uuid7, name: &str) -> crate::Error {
         workspace_id.as_str(),
         format_args!("the fleet declared a credential this workspace does not hold"),
     );
-    tracing::debug!(
-        error_code,
-        event = "credential_not_found_workspace",
-        workspace_id,
-        name
-    );
-    tracing::warn!(message, error_code, event, name);
+    tracing::warn!(message, error_code, event, workspace_id, name);
     credential_missing()
 }
 

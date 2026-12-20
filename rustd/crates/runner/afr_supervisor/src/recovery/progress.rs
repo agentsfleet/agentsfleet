@@ -28,11 +28,11 @@ impl Progress {
             return;
         }
         let state = if reused {
-            self.bytes.reused = self.bytes.reused.saturating_add(bytes);
-            self.completed = self.completed.saturating_add(1);
+            self.bytes.reused += bytes;
+            self.completed += 1;
             State::Reused
         } else {
-            self.bytes.missing = self.bytes.missing.saturating_add(bytes);
+            self.bytes.missing += bytes;
             State::Missing(bytes)
         };
         self.objects.insert(id.to_owned(), state);
@@ -43,9 +43,9 @@ impl Progress {
             let State::Missing(bytes) = *state else {
                 return;
             };
-            self.bytes.missing = self.bytes.missing.saturating_sub(bytes);
-            self.bytes.acknowledged = self.bytes.acknowledged.saturating_add(bytes);
-            self.completed = self.completed.saturating_add(1);
+            self.bytes.missing -= bytes;
+            self.bytes.acknowledged += bytes;
+            self.completed += 1;
             *state = State::Acknowledged;
         }
     }

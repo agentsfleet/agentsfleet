@@ -131,13 +131,12 @@ pub(crate) async fn connect_servers<'b>(
             }
             Err(upstream) => {
                 mcp_metrics::connect_observed(McpOutcome::Failed, connect_started.elapsed());
-                let (run_id, slug, error_code) =
-                    (run.run_id, server.slug.as_ref(), upstream.code().as_str());
+                let (slug, error_code) = (server.slug.as_ref(), upstream.code().as_str());
                 let (error_class, http_status) =
                     (upstream.mcp_error_class(), upstream.mcp_http_status());
                 tracing::warn!(
                     event = EVENT_MCP_CONNECT_FAILED,
-                    run_id,
+                    run_id = run.run_id,
                     slug,
                     error_code,
                     error_class,
@@ -234,7 +233,7 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
                 .call(arguments, context)
                 .instrument(call_span)
                 .await;
-            scrub_output(self.run, &mut output).await;
+            scrub_output(self.run, &mut output);
             let elapsed = started.elapsed();
             let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             let (outcome, metric_outcome) = if output.error_code.is_some() {
@@ -243,12 +242,11 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
                 ("ok", McpOutcome::Ok)
             };
             mcp_metrics::call_observed(metric_outcome, elapsed);
-            let run_id = cx.run.run_id;
             tracing::info!(
                 event = EVENT_MCP_CALL,
-                run_id,
-                slug,
-                tool,
+                run_id = cx.run.run_id,
+                slug = %self.slug,
+                tool = self.tool.name(),
                 duration_ms,
                 outcome,
             );
@@ -257,11 +255,7 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
     }
 }
 
-#[expect(
-    clippy::unused_async,
-    reason = "preserves call-site seam while masking lock-free via run.text_mask"
-)]
-async fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
+fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
     if let Some(replacement) = scrubbed_replacement(run.text_mask.try_mask(&output.text).ok_or(()))
     {
         output.text = replacement;

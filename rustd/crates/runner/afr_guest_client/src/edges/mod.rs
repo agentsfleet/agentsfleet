@@ -92,12 +92,10 @@ impl Unread {
             // finishes would read as noise ahead of the gap: those bytes join
             // it. A gap that opens once the chunk is read is past help.
             let whole = boundary(&chunk.data, chunk.data.len());
-            let unfinished = chunk.data.len().saturating_sub(whole);
+            let unfinished = chunk.data.len() - whole;
             if unfinished > 0 {
                 chunk.data.truncate(whole);
-                self.gap = self
-                    .gap
-                    .saturating_add(u64::try_from(unfinished).unwrap_or(u64::MAX));
+                self.gap += u64::try_from(unfinished).unwrap_or(u64::MAX);
             }
             if chunk.data.is_empty() {
                 return Some(Next::Omitted(self.cross()));
@@ -126,13 +124,13 @@ impl Unread {
             self.drop_front(remains);
         }
         self.head = std::mem::take(&mut self.tail);
-        self.head_left = self.edge.saturating_sub(std::mem::take(&mut self.tail_len));
+        self.head_left = self.edge - std::mem::take(&mut self.tail_len);
         std::mem::take(&mut self.gap)
     }
 
     /// Appends to the tail, dropping its oldest bytes past the edge.
     fn keep(&mut self, chunk: Chunk) {
-        self.tail_len = self.tail_len.saturating_add(chunk.data.len());
+        self.tail_len += chunk.data.len();
         self.tail.push_back(chunk);
         self.drop_front(self.tail_len.saturating_sub(self.edge));
     }
@@ -142,11 +140,9 @@ impl Unread {
         while let Some(front) = self.tail.front_mut().filter(|_| count > 0) {
             let drop = count.min(front.data.len());
             front.data.advance(drop);
-            self.tail_len = self.tail_len.saturating_sub(drop);
-            self.gap = self
-                .gap
-                .saturating_add(u64::try_from(drop).unwrap_or(u64::MAX));
-            count = count.saturating_sub(drop);
+            self.tail_len -= drop;
+            self.gap += u64::try_from(drop).unwrap_or(u64::MAX);
+            count -= drop;
             if front.data.is_empty() {
                 self.tail.pop_front();
             }

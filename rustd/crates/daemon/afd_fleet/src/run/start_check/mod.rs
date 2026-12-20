@@ -223,16 +223,17 @@ pub(crate) async fn money_gates_for_attempt<F: af_core::error_code::Coded + Sync
 }
 
 /// The refusal for a workspace that resolves to no tenant.
-fn unowned_workspace(_workspace_id: &Uuid7) -> Declined {
-    let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+fn unowned_workspace(workspace_id: &Uuid7) -> Declined {
+    let workspace = workspace_id.as_str();
     {
-        let (event, message) = (
+        let (event, workspace_id, message) = (
             &EVENT_TENANT_UNRESOLVED,
+            &workspace,
             format_args!(
                 "the workspace resolves to no tenant; the event cannot be charged to anyone"
             ),
         );
-        tracing::warn!(message, error_code, event);
+        tracing::warn!(message, event, workspace_id);
     };
     Declined::Refuse(Refusal::labelled(
         af_core::turn::label::TENANT_RESOLVE_FAILED,

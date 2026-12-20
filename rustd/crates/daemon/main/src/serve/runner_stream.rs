@@ -69,25 +69,12 @@ pub(super) fn spawn(
                 serving.await
             }
         };
-        let expected_stop = accepting.is_cancelled() || abort.is_cancelled();
-        if expected_stop {
-            if let Err(error) = &result {
-                let Logged { error_code, reason } = error.logged();
-                tracing::warn!(
-                    event = "runner_stream_component_stopped_with_error",
-                    component = "listener",
-                    error_code,
-                    reason
-                );
-            } else {
-                tracing::info!(
-                    event = "runner_stream_component_stopped",
-                    component = "listener"
-                );
-            }
+        let stop = if abort.is_cancelled() {
+            &abort
         } else {
-            finished(&result, "listener", &accepting, &failed);
-        }
+            &accepting
+        };
+        finished(&result, "listener", stop, &failed);
     });
 }
 

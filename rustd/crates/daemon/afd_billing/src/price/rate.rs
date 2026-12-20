@@ -77,23 +77,23 @@ impl<'a> Rater<'a> {
     pub fn rate(&self, line: &UsageLine) -> Result<RatedLine> {
         let mut usage = *line;
         usage.at = self.window.clamp(line.at);
-        let run_rate = u128::try_from(RUN_NANOS_PER_SEC).map_err(|_neg| charge_overflow())?;
-        let ms_per_sec = u128::try_from(MS_PER_SEC).map_err(|_neg| charge_overflow())?;
-        let runtime = (u128::from(usage.runtime_ms) * run_rate).div_ceil(ms_per_sec);
+        let runtime = ceil_div(
+            i128::from(usage.runtime_ms) * i128::from(RUN_NANOS_PER_SEC),
+            i128::from(MS_PER_SEC),
+        );
 
         let (price, tokens, unpriced_tokens) = match self.posture {
-            Posture::SelfManaged => (None, 0_u128, 0),
-            Posture::Platform => match self.book.quote(usage.at, usage.whole_prompt()) {
-                None => (None, 0_u128, tokens_of(&usage)),
-                Some(tier) => {
-                    let (cost, unpriced) = token_cost(&usage, &tier.price)?;
+            Posture::SelfManaged => (None, 0, 0),
+            Posture::Platform => self.book.quote(usage.at, usage.whole_prompt()).map_or_else(
+                || (None, 0, tokens_of(&usage)),
+                |tier| {
+                    let (cost, unpriced) = token_cost(&usage, &tier.price);
                     (Some(tier.id.clone()), cost, unpriced)
-                }
-            },
+                },
+            ),
         };
 
-        let total = runtime.checked_add(tokens).ok_or_else(charge_overflow)?;
-        let charged = i64::try_from(total).map_err(|_overflow| charge_overflow())?;
+        let charged = i64::try_from(runtime + tokens).map_err(|_overflow| charge_overflow())?;
         Ok(RatedLine {
             usage,
             price,
@@ -110,11 +110,9 @@ fn tokens_of(usage: &UsageLine) -> u64 {
 
 /// The token cost of `usage` at `price`, and the tokens left unpriced.
 ///
-/// `u128` throughout: a `u32` count times a non-negative 64-bit rate cannot
-/// overflow it; negative rates are rejected here and the final narrowing
-/// happens in [`Rater::rate`].
-fn token_cost(usage: &UsageLine, price: &af_core::catalogue::Price) -> Result<(u128, u64)> {
-    let tokens_per_mtok = u128::try_from(TOKENS_PER_MTOK).map_err(|_neg| charge_overflow())?;
+/// `i128` throughout: a `u32` count times a 64-bit rate cannot overflow it, so
+/// the only fallible step is the final narrowing in [`Rater::rate`].
+fn token_cost(usage: &UsageLine, price: &af_core::catalogue::Price) -> (i128, u64) {
     let categories = [
         (usage.input_tokens, Some(price.input_nanos_per_mtok)),
         (
@@ -132,18 +130,25 @@ fn token_cost(usage: &UsageLine, price: &af_core::catalogue::Price) -> Result<(u
         ),
         (usage.output_tokens, Some(price.output_nanos_per_mtok)),
     ];
-    let mut cost = 0_u128;
-    let mut unpriced = 0_u64;
-    for (tokens, rate) in categories {
-        match rate {
-            None => unpriced += u64::from(tokens),
-            Some(rate) => {
-                let rate = u128::try_from(rate).map_err(|_neg| charge_overflow())?;
-                cost = cost
-                    .checked_add((u128::from(tokens) * rate).div_ceil(tokens_per_mtok))
-                    .ok_or_else(charge_overflow)?;
-            }
-        }
-    }
-    Ok((cost, unpriced))
+    categories
+        .into_iter()
+        .fold((0, 0), |(cost, unpriced), (tokens, rate)| {
+            rate.map_or_else(
+                || (cost, unpriced + u64::from(tokens)),
+                |rate| {
+                    (
+                        cost + ceil_div(
+                            i128::from(tokens) * i128::from(rate),
+                            i128::from(TOKENS_PER_MTOK),
+                        ),
+                        unpriced,
+                    )
+                },
+            )
+        })
+}
+
+/// `numerator / denominator`, rounded up, for a non-negative numerator.
+const fn ceil_div(numerator: i128, denominator: i128) -> i128 {
+    (numerator + denominator - 1) / denominator
 }

@@ -125,17 +125,19 @@ fn ensure_system_workspace<D: OperatorPlane>(
 }
 
 fn set_ok(
-    _identity: &PersonIdentity,
+    identity: &PersonIdentity,
     key: &PlatformKey,
     provider: String,
     model: String,
     workspace: &Uuid7,
 ) -> Response {
-    let set_provider = key.provider.as_str();
+    // Hoisted: the `log` bridge duplicates field expressions and
+    // llvm-cov scores the dead copy.
+    let (actor_id, set_provider) = (identity.subject(), key.provider.as_str());
     let set_model = key.model.as_deref();
     {
         let (provider, model, event) = (&set_provider, &set_model, &"admin_platform_default_set");
-        tracing::info!(provider, model, event);
+        tracing::info!(actor_id, provider, model, event);
     };
     Json(PlatformKeySetResponse {
         provider: Cow::Owned(provider),
@@ -169,7 +171,7 @@ fn set_ok(
 ))]
 pub(crate) async fn deactivate<D: OperatorPlane>(
     State(services): State<Arc<D>>,
-    _identity: PersonIdentity,
+    identity: PersonIdentity,
     Path(provider): Path<String>,
 ) -> Response {
     let segment = ProviderSegment { provider };
@@ -179,7 +181,9 @@ pub(crate) async fn deactivate<D: OperatorPlane>(
     let provider = segment.provider;
     match services.platform_keys().deactivate(&provider).await {
         Ok(_existed) => {
-            tracing::info!(provider, event = "admin_platform_key_deactivated");
+            // Hoisted for the same reason as the set above.
+            let actor_id = identity.subject();
+            tracing::info!(actor_id, provider, event = "admin_platform_key_deactivated");
             Json(PlatformKeyDeactivateResponse {
                 provider: Cow::Owned(provider),
                 active: false,

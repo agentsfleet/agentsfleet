@@ -212,7 +212,6 @@ fn described(entry: &cap_std::fs::DirEntry) -> io::Result<DirEntry> {
 
 mod search;
 mod tree;
-mod walk;
 
 #[cfg(test)]
 mod delete_tests;

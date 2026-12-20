@@ -1,6 +1,5 @@
 //! Optional boot surfaces that degrade without refusing the daemon.
 
-use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
 use af_observability::Analytics;
@@ -86,13 +85,10 @@ pub async fn open_analytics(
         }
         Err(err) => {
             let bag_name = ANALYTICS_POSTHOG;
-            let Logged {
-                error_code: cause_error_code,
-                reason,
-            } = err.logged();
             let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let reason = err.to_string();
             let event = EVENT_POSTHOG_BAG_UNUSABLE;
-            tracing::warn!(bag_name, error_code, cause_error_code, reason, event);
+            tracing::warn!(bag_name, error_code, reason, event);
             Analytics::silent()
         }
     }

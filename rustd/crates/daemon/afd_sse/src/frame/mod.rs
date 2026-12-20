@@ -98,10 +98,10 @@ impl Frame {
     /// One publisher's payload, forwarded unrewritten and uncopied.
     #[must_use]
     pub fn activity(seq: u64, message: Arc<Message>) -> Self {
-        let kind = intern_kind(kind_of(&message.payload));
+        let kind = kind_of(&message.payload).unwrap_or(DEFAULT_KIND).to_owned();
         Self {
             seq,
-            kind,
+            kind: Cow::Owned(kind),
             data: Data::published(message),
         }
     }
@@ -116,11 +116,11 @@ impl Frame {
     /// the only shape a key can be spliced into. The caller drops the frame
     /// rather than emit one a client could route to the wrong tile.
     pub fn tagged(seq: u64, fleet_id: &str, message: Arc<Message>) -> Result<Self> {
-        let kind = intern_kind(kind_of(&message.payload));
+        let kind = kind_of(&message.payload).unwrap_or(DEFAULT_KIND).to_owned();
         let head = Self::tag(fleet_id, &message.payload)?;
         Ok(Self {
             seq,
-            kind,
+            kind: Cow::Owned(kind),
             data: Data::spliced(head, message, OPENING_BRACE.len()),
         })
     }
@@ -217,34 +217,16 @@ const OPENING_BRACE: &str = "{";
 /// No current publisher can produce one — `afd_fleet::run::activity` builds
 /// every frame through `serde`, which escapes a newline to the two characters
 /// `\n` — so this is depth, not a live defect. It is still the right shape:
-/// the module guarantees that a publisher whose payload drifts loses its
+/// the module's contract is that a publisher whose payload drifts loses its
 /// name and gets [`DEFAULT_KIND`] while the frame still arrives, and a panic in
-/// a daemon would take down the connection the frame was bound for.
+/// a daemon is not that contract. It would take down the one connection the
+/// frame was bound for, and leave the client to guess why its stream ended.
 #[must_use]
 pub fn kind_of(payload: &str) -> Option<&str> {
     let rest = payload.strip_prefix(KIND_ANCHOR)?;
     let (kind, _after) = rest.split_once('"')?;
     let printable = !kind.is_empty() && !kind.chars().any(char::is_control);
     printable.then_some(kind)
-}
-
-/// Maps common static SSE frame kinds to borrowed `'static` slices to avoid
-/// per-frame heap allocation on the hot stream path.
-fn intern_kind(raw: Option<&str>) -> Cow<'static, str> {
-    match raw {
-        None | Some(DEFAULT_KIND) => Cow::Borrowed(DEFAULT_KIND),
-        Some("chunk") => Cow::Borrowed("chunk"),
-        Some("turn_admitted") => Cow::Borrowed("turn_admitted"),
-        Some("turn_received") => Cow::Borrowed("turn_received"),
-        Some("turn_started") => Cow::Borrowed("turn_started"),
-        Some("turn_complete") => Cow::Borrowed("turn_complete"),
-        Some("turn_failed") => Cow::Borrowed("turn_failed"),
-        Some("tool_call") => Cow::Borrowed("tool_call"),
-        Some("tool_result") => Cow::Borrowed("tool_result"),
-        Some("approval_requested") => Cow::Borrowed("approval_requested"),
-        Some("approval_resolved") => Cow::Borrowed("approval_resolved"),
-        Some(other) => Cow::Owned(other.to_owned()),
-    }
 }
 
 #[cfg(test)]

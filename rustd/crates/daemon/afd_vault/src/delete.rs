@@ -52,14 +52,9 @@ impl Directory {
         if deleted == Deleted::Removed {
             let workspace_id = workspace.as_str();
             let secret_name = name.as_str();
-            tracing::debug!(
-                workspace = workspace_id,
-                name = secret_name,
-                event = "secret_deleted_workspace"
-            );
             {
-                let (name, event) = (&secret_name, &"secret_deleted");
-                tracing::info!(name, event);
+                let (workspace, name, event) = (&workspace_id, &secret_name, &"secret_deleted");
+                tracing::info!(workspace, name, event);
             };
         }
         Ok(deleted)

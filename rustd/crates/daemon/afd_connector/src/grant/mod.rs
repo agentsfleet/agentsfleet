@@ -175,12 +175,8 @@ impl Grants {
         // scores the dead copy.
         let workspace_id = workspace.as_str();
         let provider = provider.id();
-        tracing::debug!(
-            workspace_id,
-            provider,
-            event = "connector_connected_workspace"
-        );
-        tracing::info!(provider, event = "connector_connected");
+        // log-id-allowed: connector connect audit correlates workspace lifecycle across logs
+        tracing::info!(workspace_id, provider, event = "connector_connected");
         Ok(())
     }
 

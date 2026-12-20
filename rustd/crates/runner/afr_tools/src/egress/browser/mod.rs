@@ -47,15 +47,11 @@ pub async fn check_browser_request(
         return Ok(None);
     };
     let answer = resolver.resolve(name).await.map_err(|error| {
-        let error_kind = format!("{:?}", error.kind());
-        let event = "browser_dns_failed";
-        tracing::debug!(event, error_kind, "browser address resolution failed");
+        tracing::debug!(error_kind = ?error.kind(), "browser address resolution failed");
         unresolved()
     })?;
     let addresses = unblocked(answer).map_err(|error| {
-        let reason = error.to_string();
-        let event = "browser_address_blocked";
-        tracing::debug!(event, reason, "browser destination address was refused");
+        tracing::debug!(%error, "browser destination address was refused");
         blocked()
     })?;
     let addresses = addresses

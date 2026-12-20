@@ -201,11 +201,12 @@ async fn hello<D: TenantPlane>(services: &D, workspace: &Uuid7, carried: Vec<Str
 }
 
 /// A `hello` whose counters did not answer: the set goes out without them.
-fn counters_unread(_workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
+fn counters_unread(workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
+    let workspace_id = workspace.as_str();
     let Logged { error_code, reason } = error.logged();
     {
         let event = &EVENT_HELLO_COUNTERS_UNREAD;
-        tracing::warn!(error_code, reason, event);
+        tracing::warn!(workspace_id, error_code, reason, event);
     };
 }
 
@@ -250,11 +251,12 @@ async fn settle<D: TenantPlane>(wall: &mut Wall<D>) -> Tick {
 }
 
 /// A set read that did not answer: the wall keeps the set it has.
-fn set_unread(_workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
+fn set_unread(workspace: &Uuid7, error: &afd_fleet_lifecycle::Error) {
+    let workspace_id = workspace.as_str();
     let Logged { error_code, reason } = error.logged();
     {
         let event = &EVENT_SET_UNREAD;
-        tracing::warn!(error_code, reason, event);
+        tracing::warn!(workspace_id, error_code, reason, event);
     };
 }
 

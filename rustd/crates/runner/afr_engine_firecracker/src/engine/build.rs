@@ -144,7 +144,6 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
         kept.id.as_str(),
         owner,
         &config.tuning.binaries,
-        granted.disk_bytes,
     );
     let held = parts
         .child

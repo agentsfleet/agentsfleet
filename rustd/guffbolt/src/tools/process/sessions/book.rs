@@ -13,7 +13,7 @@ use crate::tools::process::saturating_millis;
 
 /// Maximum finished process records retained for `manage_process` inspection.
 const FINISHED_HISTORY_MAX: usize = 256;
-/// Maximum queued [`ProcessEvent`] notifications kept in memory before evicting oldest.
+/// Maximum queued [`ProcessEvent`] notifications kept in memory.
 pub(super) const MAX_QUEUED_EVENTS: usize = 1024;
 
 /// Termination intent recorded before the process exits.
@@ -149,13 +149,33 @@ impl Book {
         self.open.remove(id).map(|entry| (*id, entry))
     }
 
-    pub(super) fn insert_finished(&mut self, id: ProcessId, entry: FinishedEntry) {
+    #[expect(clippy::too_many_arguments, reason = "internal book insertion helper")]
+    pub(super) fn insert_finished(
+        &mut self,
+        id: ProcessId,
+        command_line: String,
+        daemon: bool,
+        elapsed_ms: u64,
+        exit_code: Option<i32>,
+        exit_kind: ProcessExitKind,
+        state: Arc<Mutex<LiveState>>,
+    ) {
         if self.finished.len() >= FINISHED_HISTORY_MAX
             && let Some(&oldest) = self.finished.keys().next()
         {
             self.finished.remove(&oldest);
         }
-        self.finished.insert(id, entry);
+        self.finished.insert(
+            id,
+            FinishedEntry {
+                command_line,
+                daemon,
+                elapsed_ms,
+                exit_code,
+                exit_kind,
+                state,
+            },
+        );
     }
 }
 
@@ -173,14 +193,12 @@ pub(super) fn move_to_finished(
         }
         book.insert_finished(
             id,
-            FinishedEntry {
-                command_line: entry.command_line,
-                daemon: entry.daemon,
-                elapsed_ms,
-                exit_code: ending.exit_code(),
-                exit_kind,
-                state: entry.state,
-            },
+            entry.command_line,
+            entry.daemon,
+            elapsed_ms,
+            ending.exit_code(),
+            exit_kind,
+            entry.state,
         );
     }
 }

@@ -77,7 +77,6 @@ const NOT_READ: &str = "the response could not be read";
 pub struct Network {
     client: Client,
     limits: Limits,
-    block_literals: bool,
 }
 
 impl Network {
@@ -98,9 +97,7 @@ impl Network {
         reason = "this is the runner's egress owner: guarded_by wraps the builder to pin DNS to the sandbox allowlist; afd_identity::direct is a daemon crate the runner does not depend on and carries no guard"
     )]
     pub fn limited(limits: Limits) -> Result<Self> {
-        let mut built = Self::build(Client::builder(), Arc::new(SystemResolver), limits)?;
-        built.block_literals = true;
-        Ok(built)
+        Self::build(Client::builder(), Arc::new(SystemResolver), limits)
     }
 
     /// A client that reaches each `(host, address)` at that address and
@@ -143,20 +140,12 @@ impl Network {
         let client = tool_client(builder, Arc::new(SystemResolver), limits)
             .dns_resolver(resolver)
             .build()?;
-        Ok(Self {
-            client,
-            limits,
-            block_literals: false,
-        })
+        Ok(Self { client, limits })
     }
 
     fn build(builder: ClientBuilder, resolver: Arc<dyn Resolve>, limits: Limits) -> Result<Self> {
         let client = tool_client(builder, resolver, limits).build()?;
-        Ok(Self {
-            client,
-            limits,
-            block_literals: false,
-        })
+        Ok(Self { client, limits })
     }
 }
 
@@ -183,9 +172,6 @@ impl Transport for Network {
     async fn send(&self, outbound: Outbound) -> Result<Inbound> {
         let discard_redirect_body = outbound.discard_redirect_body;
         let host = outbound.host().to_owned();
-        if self.block_literals && crate::resolve::blocked_literal(&outbound.url) {
-            return Err(raise::egress_denied(&host));
-        }
         let mut request = self
             .client
             .request(outbound.method, outbound.url)
@@ -228,10 +214,6 @@ impl Transport for Network {
         })
     }
 }
-
-mod capped;
-
-use self::capped::{Capped, decode_body};
 
 fn header(response: &Response, name: &HeaderName) -> Option<String> {
     response
@@ -315,6 +297,57 @@ async fn guarded_lookup(resolver: &dyn Resolve, host: &str) -> Result<Addrs, Unr
             .into_iter()
             .map(|address| SocketAddr::new(address, 0)),
     ))
+}
+
+/// A response body read up to a cap.
+#[derive(Debug, Default)]
+struct Capped {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
+impl Capped {
+    async fn read(mut response: Response, cap: usize) -> reqwest::Result<Self> {
+        let mut capped = Self::default();
+        while let Some(chunk) = response.chunk().await? {
+            if !capped.push(&chunk, cap) {
+                break;
+            }
+        }
+        Ok(capped)
+    }
+
+    /// Keeps what of `chunk` fits under `cap`; `false` once the cap is reached.
+    fn push(&mut self, chunk: &[u8], cap: usize) -> bool {
+        let room = cap.saturating_sub(self.bytes.len());
+        let kept = chunk.get(..room).unwrap_or(chunk);
+        self.bytes.extend_from_slice(kept);
+        self.truncated = kept.len() < chunk.len();
+        !self.truncated
+    }
+}
+
+/// Decodes `bytes` as UTF-8, trimming an incomplete trailing multi-byte sequence
+/// when `truncated` cut mid-character so valid UTF-8 is not falsely marked lossy.
+fn decode_body(mut bytes: Vec<u8>, truncated: bool) -> (String, bool) {
+    match String::from_utf8(bytes) {
+        Ok(text) => (text, false),
+        Err(invalid) => {
+            if truncated && invalid.utf8_error().error_len().is_none() {
+                let valid = invalid.utf8_error().valid_up_to();
+                bytes = invalid.into_bytes();
+                bytes.truncate(valid);
+                if let Ok(text) = String::from_utf8(bytes) {
+                    return (text, false);
+                }
+                return (String::new(), true);
+            }
+            (
+                String::from_utf8_lossy(invalid.as_bytes()).into_owned(),
+                true,
+            )
+        }
+    }
 }
 
 #[cfg(test)]

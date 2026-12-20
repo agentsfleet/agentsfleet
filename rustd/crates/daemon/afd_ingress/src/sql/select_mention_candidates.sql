@@ -3,7 +3,7 @@
 -- unaddressed mention may reach it.
 --
 -- $1 workspace · $2 the statuses a subscriber can be read in · $3 the mention trigger type ·
--- $4 provider · $5 channel · $6 the GitHub grant's name · $7 the approved status · $8 grant type
+-- $4 provider · $5 channel · $6 the GitHub grant's name · $7 the approved status
 SELECT f.id AS fleet_id,
        f.name,
        f.status,
