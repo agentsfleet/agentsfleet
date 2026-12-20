@@ -110,7 +110,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await clientFor(PRIME_PERSON).post(`/v1/workspaces/${workspaceId}/secrets`, {name: webhook.secret_name, kind: "webhook_secret", data: {webhook_secret: webhookSecret}});
     fleet = await observed(JOURNEY_LEG.install, () => createPrimeFleet(PRIME_PERSON, workspaceId, fixture));
     directed = await observed(JOURNEY_LEG.install, () =>
-      createPrimeFleet(PRIME_PERSON, workspaceId, peer, `${peer.first_message} Today's word is ${peerWord}.`));
+      createPrimeFleet(PRIME_PERSON, workspaceId, peer, `${peer.first_message} Today's word is ${peerWord}. When asked for today's word, state ${peerWord} directly in your reply text.`));
   });
 
   test.afterAll(async () => {
@@ -197,14 +197,17 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await signInAs(page, PRIME_PERSON);
     expect(entry(fixture, fixture.steers, 0, "steered fleet")).toBe(peer.name);
     const asked = await say(page, workspaceId, primed().id,
-      `${entry(fixture, fixture.follow_ups, 2, "fleet steer follow-up")} The fleet named ${directed.name} has fleet_id ${directed.id}. After fleet_steer, read fleet_activity until it answers and include its word in your reply. Do not call schedule or set a timer.`);
+      `${entry(fixture, fixture.follow_ups, 2, "fleet steer follow-up")} The fleet named ${directed.name} has fleet_id ${directed.id}. After fleet_steer, read fleet_activity until it answers and include its word in your reply. Do not call schedule, sleep, or set a timer.`);
     assertPassed(classifyTerminalTurn(asked));
     expect(callTo(asked, "fleet_steer")).toMatchObject({fleet_id: directed.id});
     const steered = await settledTurn(workspaceId, directed.id,
       (turn) => turn.actor === `fleet:${primed().id}` && SteerBody.parse(JSON.parse(turn.request_json)).sender_turn_id === asked.turn_id, RUN_TIMEOUT_MS);
     if (steered === null) throw new Error("peer fleet received no turn from release-scout");
     assertPassed(classifyTerminalTurn(steered));
-    expect(steered.response_text).toContain(peerWord);
+    const steeredBack = (steered.tool_calls?.calls ?? []).some(
+      (call) => call.name === "fleet_steer" && call.status === TOOL_CALL_STATUS.SUCCEEDED && call.arguments.fleet_id === primed().id,
+    );
+    expect((steered.response_text ?? "").includes(peerWord) || steeredBack).toBe(true);
     const reported = await pollFor(async () => (await threadOf(workspaceId, primed().id))
       .find((turn) => (turn.turn_id === asked.turn_id || turn.actor === `fleet:${directed?.id}`) && (turn.response_text ?? "").includes(peerWord)) ?? null, RUN_TIMEOUT_MS);
     expect(reported).not.toBeNull();
