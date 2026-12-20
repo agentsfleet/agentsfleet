@@ -28,107 +28,29 @@ beforeEach(() => {
   resetCapabilityWarning();
 });
 
-describe("detectColorMode — NO_COLOR honoured per no-color.org", () => {
-  test("NO_COLOR=1 returns 'none' even in a 256-color TTY", () => {
-    const tty = makeTtyStream();
-    const env = { NO_COLOR: "1", TERM: "xterm-256color", COLORTERM: "truecolor" };
-    expect(detectColorMode(env, tty.stream)).toBe(ColorMode.NONE);
-  });
-
-  test("NO_COLOR=true (non-empty) returns 'none'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ NO_COLOR: "true" }, tty.stream)).toBe(ColorMode.NONE);
-  });
-
-  test("NO_COLOR='' (empty string) is treated as unset — does not disable", () => {
-    const tty = makeTtyStream();
-    const env = { NO_COLOR: "", TERM: "xterm-256color" };
-    expect(detectColorMode(env, tty.stream)).toBe(ColorMode.XTERM256);
-  });
-});
-
-describe("detectColorMode — !isTTY returns 'none' regardless of TERM", () => {
-  test("non-TTY pipe with TERM=xterm-256color returns 'none'", () => {
-    const pipe = makeNonTtyStream();
-    expect(detectColorMode({ TERM: "xterm-256color" }, pipe.stream)).toBe(ColorMode.NONE);
-  });
-
-  test("non-TTY pipe with COLORTERM=truecolor returns 'none'", () => {
-    const pipe = makeNonTtyStream();
-    expect(detectColorMode({ COLORTERM: "truecolor" }, pipe.stream)).toBe(ColorMode.NONE);
-  });
-});
-
-describe("detectColorMode — FORCE_COLOR overrides TTY check", () => {
-  test("FORCE_COLOR=2 + non-TTY returns 'xterm256'", () => {
-    const pipe = makeNonTtyStream();
-    expect(detectColorMode({ FORCE_COLOR: "2" }, pipe.stream)).toBe(ColorMode.XTERM256);
-  });
-
-  test("FORCE_COLOR=1 + non-TTY returns 'basic16'", () => {
-    const pipe = makeNonTtyStream();
-    expect(detectColorMode({ FORCE_COLOR: "1" }, pipe.stream)).toBe(ColorMode.BASIC16);
-  });
-
-  test("FORCE_COLOR=0 forces 'none' even in a TTY", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ FORCE_COLOR: "0", TERM: "xterm-256color" }, tty.stream)).toBe(
-      ColorMode.NONE,
-    );
-  });
-
-  test("FORCE_COLOR=3 returns 'xterm256' (we don't track truecolor distinctly)", () => {
-    const pipe = makeNonTtyStream();
-    expect(detectColorMode({ FORCE_COLOR: "3" }, pipe.stream)).toBe(ColorMode.XTERM256);
-  });
-});
-
-describe("detectColorMode — TERM-based fallback", () => {
-  test("TERM=xterm-256color in TTY returns 'xterm256'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "xterm-256color" }, tty.stream)).toBe(ColorMode.XTERM256);
-  });
-
-  test("TERM=screen-256color returns 'xterm256'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "screen-256color" }, tty.stream)).toBe(ColorMode.XTERM256);
-  });
-
-  test("TERM=xterm (no 256color) returns 'basic16'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "xterm" }, tty.stream)).toBe(ColorMode.BASIC16);
-  });
-
-  test("TERM=screen (no 256color) returns 'basic16'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "screen" }, tty.stream)).toBe(ColorMode.BASIC16);
-  });
-
-  test("TERM=vt100 returns 'basic16'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "vt100" }, tty.stream)).toBe(ColorMode.BASIC16);
-  });
-
-  test("TERM=dumb returns 'none'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "dumb" }, tty.stream)).toBe(ColorMode.NONE);
-  });
-
-  test("TERM='' (empty) returns 'none'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "" }, tty.stream)).toBe(ColorMode.NONE);
-  });
-
-  test("COLORTERM=truecolor wins over TERM=xterm", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ TERM: "xterm", COLORTERM: "truecolor" }, tty.stream)).toBe(
-      ColorMode.XTERM256,
-    );
-  });
-
-  test("COLORTERM=24bit returns 'xterm256'", () => {
-    const tty = makeTtyStream();
-    expect(detectColorMode({ COLORTERM: "24bit" }, tty.stream)).toBe(ColorMode.XTERM256);
+describe("detectColorMode", () => {
+  test.each([
+    { label: "NO_COLOR=1 returns 'none' even in a 256-color TTY", env: { NO_COLOR: "1", TERM: "xterm-256color", COLORTERM: "truecolor" }, tty: true, expected: ColorMode.NONE },
+    { label: "NO_COLOR=true (non-empty) returns 'none'", env: { NO_COLOR: "true" }, tty: true, expected: ColorMode.NONE },
+    { label: "NO_COLOR='' (empty string) is treated as unset — does not disable", env: { NO_COLOR: "", TERM: "xterm-256color" }, tty: true, expected: ColorMode.XTERM256 },
+    { label: "non-TTY pipe with TERM=xterm-256color returns 'none'", env: { TERM: "xterm-256color" }, tty: false, expected: ColorMode.NONE },
+    { label: "non-TTY pipe with COLORTERM=truecolor returns 'none'", env: { COLORTERM: "truecolor" }, tty: false, expected: ColorMode.NONE },
+    { label: "FORCE_COLOR=2 + non-TTY returns 'xterm256'", env: { FORCE_COLOR: "2" }, tty: false, expected: ColorMode.XTERM256 },
+    { label: "FORCE_COLOR=1 + non-TTY returns 'basic16'", env: { FORCE_COLOR: "1" }, tty: false, expected: ColorMode.BASIC16 },
+    { label: "FORCE_COLOR=0 forces 'none' even in a TTY", env: { FORCE_COLOR: "0", TERM: "xterm-256color" }, tty: true, expected: ColorMode.NONE },
+    { label: "FORCE_COLOR=3 returns 'xterm256' (no distinct truecolor tier)", env: { FORCE_COLOR: "3" }, tty: false, expected: ColorMode.XTERM256 },
+    { label: "TERM=xterm-256color in TTY returns 'xterm256'", env: { TERM: "xterm-256color" }, tty: true, expected: ColorMode.XTERM256 },
+    { label: "TERM=screen-256color returns 'xterm256'", env: { TERM: "screen-256color" }, tty: true, expected: ColorMode.XTERM256 },
+    { label: "TERM=xterm (no 256color) returns 'basic16'", env: { TERM: "xterm" }, tty: true, expected: ColorMode.BASIC16 },
+    { label: "TERM=screen (no 256color) returns 'basic16'", env: { TERM: "screen" }, tty: true, expected: ColorMode.BASIC16 },
+    { label: "TERM=vt100 returns 'basic16'", env: { TERM: "vt100" }, tty: true, expected: ColorMode.BASIC16 },
+    { label: "TERM=dumb returns 'none'", env: { TERM: "dumb" }, tty: true, expected: ColorMode.NONE },
+    { label: "TERM='' (empty) returns 'none'", env: { TERM: "" }, tty: true, expected: ColorMode.NONE },
+    { label: "COLORTERM=truecolor wins over TERM=xterm", env: { TERM: "xterm", COLORTERM: "truecolor" }, tty: true, expected: ColorMode.XTERM256 },
+    { label: "COLORTERM=24bit returns 'xterm256'", env: { COLORTERM: "24bit" }, tty: true, expected: ColorMode.XTERM256 },
+  ])("$label", ({ env, tty, expected }) => {
+    const stream = (tty ? makeTtyStream() : makeNonTtyStream()).stream;
+    expect(detectColorMode(env, stream)).toBe(expected);
   });
 });
 

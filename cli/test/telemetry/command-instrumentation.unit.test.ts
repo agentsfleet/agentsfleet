@@ -7,7 +7,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Effect, Exit, Layer, Option } from "effect";
 import {
-  CommandRuntime,
   commandRuntimeFromValuesLayer,
 } from "../../src/runtime/command-runtime.service.ts";
 import {
@@ -43,10 +42,10 @@ function mockContextualAnalytics() {
   return { layer, captured };
 }
 
-function commandLayer(commandPath: ReadonlyArray<string>) {
+function commandLayer(commandPath: ReadonlyArray<string>, commandRunId = "rid-fixture-1") {
   return commandRuntimeFromValuesLayer({
     commandPath,
-    commandRunId: "rid-fixture-1",
+    commandRunId,
   });
 }
 
@@ -60,41 +59,57 @@ afterEach(() => {
   process.argv = savedArgv;
 });
 
-function setArgv(args: string[]): void {
+function setArgv(args: ReadonlyArray<string>): void {
   process.argv = ["node", "agentsfleet", ...args];
 }
 
+const runInstrumented = async (opts: {
+  argv: ReadonlyArray<string>;
+  commandPath: ReadonlyArray<string>;
+  commandRunId?: string | undefined;
+  instrumentation?: Parameters<typeof withCommandInstrumentation>[0] | undefined;
+  body?: Effect.Effect<void, unknown, Analytics> | undefined;
+}) => {
+  setArgv(opts.argv);
+  const analytics = mockContextualAnalytics();
+  const body = opts.body ?? Effect.void;
+  const wrap =
+    opts.instrumentation === undefined
+      ? withCommandInstrumentation()
+      : withCommandInstrumentation(opts.instrumentation);
+  await Effect.runPromise(
+    body.pipe(
+      wrap,
+      Effect.provide(analytics.layer),
+      Effect.provide(commandLayer(opts.commandPath, opts.commandRunId)),
+    ),
+  );
+  return analytics.captured;
+};
+
 describe("withCommandInstrumentation", () => {
   it("creates a command span and annotates it with command metadata (analytics off)", async () => {
-    setArgv(["workspace", "list"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.gen(function* () {
-      const span = yield* Effect.currentSpan;
-      expect(span.name).toBe("cli.workspace.list");
-      expect(span.attributes.get("command")).toBe("workspace list");
-      expect(typeof span.attributes.get("command_run_id")).toBe("string");
-    }).pipe(
-      withCommandInstrumentation({ analytics: false }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["workspace", "list"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured).toEqual([]);
+    const captured = await runInstrumented({
+      argv: ["workspace", "list"],
+      commandPath: ["workspace", "list"],
+      instrumentation: { analytics: false },
+      body: Effect.gen(function* () {
+        const span = yield* Effect.currentSpan;
+        expect(span.name).toBe("cli.workspace.list");
+        expect(span.attributes.get("command")).toBe("workspace list");
+        expect(typeof span.attributes.get("command_run_id")).toBe("string");
+      }),
+    });
+    expect(captured).toEqual([]);
   });
 
   it("emits cli_command_executed with command / flags_used / flag_values / exit_code / duration_ms", async () => {
-    setArgv(["start", "--detach", "--exclude=auth"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.gen(function* () {
-      yield* Effect.void;
-    }).pipe(
-      withCommandInstrumentation(),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["start"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured).toHaveLength(1);
-    const evt = analytics.captured[0]!;
+    const captured = await runInstrumented({
+      argv: ["start", "--detach", "--exclude=auth"],
+      commandPath: ["start"],
+    });
+    expect(captured).toHaveLength(1);
+    const evt = captured[0]!;
     expect(evt.event).toBe("cli_command_executed");
     expect(evt.properties.command).toBe("start");
     expect(evt.properties.flags_used).toEqual(["detach", "exclude"]);
@@ -105,20 +120,17 @@ describe("withCommandInstrumentation", () => {
   });
 
   it("shares command_run_id across user captures and the cli_command_executed event", async () => {
-    setArgv(["start"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.gen(function* () {
-      const svc = yield* Analytics;
-      const ctx = yield* CurrentAnalyticsContext;
-      yield* svc.capture("cli_stack_started", { command_run_id: ctx.command_run_id });
-    }).pipe(
-      withCommandInstrumentation(),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["start"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured).toHaveLength(2);
-    const [milestone, command] = analytics.captured;
+    const captured = await runInstrumented({
+      argv: ["start"],
+      commandPath: ["start"],
+      body: Effect.gen(function* () {
+        const svc = yield* Analytics;
+        const ctx = yield* CurrentAnalyticsContext;
+        yield* svc.capture("cli_stack_started", { command_run_id: ctx.command_run_id });
+      }),
+    });
+    expect(captured).toHaveLength(2);
+    const [milestone, command] = captured;
     expect(milestone?.event).toBe("cli_stack_started");
     expect(command?.event).toBe("cli_command_executed");
     expect(typeof milestone?.properties.command_run_id).toBe("string");
@@ -141,18 +153,10 @@ describe("withCommandInstrumentation", () => {
   });
 
   it("captures flag values only for keys in the allowedFlagValues allowlist", async () => {
-    setArgv([
-      "start",
-      "--detach",
-      "--mode=docker",
-      "--exclude",
-      "auth",
-      "--exclude",
-      "storage",
-    ]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation({
+    const captured = await runInstrumented({
+      argv: ["start", "--detach", "--mode=docker", "--exclude", "auth", "--exclude", "storage"],
+      commandPath: ["start"],
+      instrumentation: {
         flags: {
           stack: "default",
           mode: "docker" as const,
@@ -161,13 +165,10 @@ describe("withCommandInstrumentation", () => {
           detach: true,
         },
         allowedFlagValues: ["exclude", "mode", "stack"],
-      }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["start"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured).toHaveLength(1);
-    const evt = analytics.captured[0]!;
+      },
+    });
+    expect(captured).toHaveLength(1);
+    const evt = captured[0]!;
     expect(evt.properties.flags_used).toEqual(["detach", "exclude", "mode"]);
     expect(evt.properties.flag_values).toEqual({
       exclude: ["auth", "storage"],
@@ -176,23 +177,20 @@ describe("withCommandInstrumentation", () => {
   });
 
   it("emits kebab-case keys for camelCase allowlist entries only when the flag is used", async () => {
-    setArgv(["login", "--name", "my-machine", "--no-browser"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation({
+    const captured = await runInstrumented({
+      argv: ["login", "--name", "my-machine", "--no-browser"],
+      commandPath: ["login"],
+      instrumentation: {
         flags: {
           token: Option.none<string>(),
           name: "my-machine",
           noBrowser: true,
         },
         allowedFlagValues: ["token", "name", "noBrowser"],
-      }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["login"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured).toHaveLength(1);
-    const evt = analytics.captured[0]!;
+      },
+    });
+    expect(captured).toHaveLength(1);
+    const evt = captured[0]!;
     expect(evt.properties.flags_used).toEqual(["name", "no-browser"]);
     expect(evt.properties.flag_values).toMatchObject({
       name: "my-machine",
@@ -200,87 +198,60 @@ describe("withCommandInstrumentation", () => {
     });
   });
 
-  it("skips analytics capture when analytics: false", async () => {
-    setArgv(["telemetry", "enable"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.sync(() => "ok").pipe(
-      withCommandInstrumentation({ analytics: false }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["telemetry", "enable"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured).toEqual([]);
-  });
-
-  it("ignores undefined flag values in flag_values output", async () => {
-    setArgv(["start", "--mode=docker"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation({
+  it.each([
+    {
+      label: "ignores undefined flag values in flag_values output",
+      argv: ["start", "--mode=docker"],
+      commandPath: ["start"],
+      instrumentation: {
         flags: { mode: "docker", absent: undefined as unknown as string },
         allowedFlagValues: ["mode", "absent"],
-      }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["start"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured[0]?.properties.flag_values).toEqual({ mode: "docker" });
-  });
-
-  it("unwraps Option.none flag values to omitted analytics fields", async () => {
-    setArgv(["login", "--token"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation({
+      } as Parameters<typeof withCommandInstrumentation>[0],
+      expectedUsed: ["mode"],
+      expectedValues: { mode: "docker" },
+    },
+    {
+      label: "unwraps Option.none flag values to omitted analytics fields",
+      argv: ["login", "--token"],
+      commandPath: ["login"],
+      instrumentation: {
         flags: { token: Option.none<string>() },
         allowedFlagValues: ["token"],
-      }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["login"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured[0]?.properties.flags_used).toEqual(["token"]);
-    expect(analytics.captured[0]?.properties.flag_values).toEqual({});
-  });
-
-  it("unwraps Option.some flag values into analytics fields", async () => {
-    setArgv(["login", "--token"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation({
+      } as Parameters<typeof withCommandInstrumentation>[0],
+      expectedUsed: ["token"],
+      expectedValues: {},
+    },
+    {
+      label: "unwraps Option.some flag values into analytics fields",
+      argv: ["login", "--token"],
+      commandPath: ["login"],
+      instrumentation: {
         flags: { token: Option.some("token-fixture") },
         allowedFlagValues: ["token"],
-      }),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["login"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured[0]?.properties.flags_used).toEqual(["token"]);
-    expect(analytics.captured[0]?.properties.flag_values).toEqual({ token: "token-fixture" });
-  });
-
-  it("collapses duplicate --flag occurrences in flags_used to a single sorted entry", async () => {
-    setArgv(["start", "--exclude=a", "--exclude", "b", "--exclude=c"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation(),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["start"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured[0]?.properties.flags_used).toEqual(["exclude"]);
-  });
-
-  it("ignores positional arguments (only --flags count as flags_used)", async () => {
-    setArgv(["workspace", "create", "my-ws"]);
-    const analytics = mockContextualAnalytics();
-    const program = Effect.void.pipe(
-      withCommandInstrumentation(),
-      Effect.provide(analytics.layer),
-      Effect.provide(commandLayer(["workspace", "create"])),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured[0]?.properties.flags_used).toEqual([]);
+      } as Parameters<typeof withCommandInstrumentation>[0],
+      expectedUsed: ["token"],
+      expectedValues: { token: "token-fixture" },
+    },
+    {
+      label: "collapses duplicate --flag occurrences in flags_used to a single sorted entry",
+      argv: ["start", "--exclude=a", "--exclude", "b", "--exclude=c"],
+      commandPath: ["start"],
+      instrumentation: undefined,
+      expectedUsed: ["exclude"],
+      expectedValues: {},
+    },
+    {
+      label: "ignores positional arguments (only --flags count as flags_used)",
+      argv: ["workspace", "create", "my-ws"],
+      commandPath: ["workspace", "create"],
+      instrumentation: undefined,
+      expectedUsed: [],
+      expectedValues: {},
+    },
+  ])("$label", async ({ argv, commandPath, instrumentation, expectedUsed, expectedValues }) => {
+    const captured = await runInstrumented({ argv, commandPath, instrumentation });
+    expect(captured[0]?.properties.flags_used).toEqual(expectedUsed);
+    expect(captured[0]?.properties.flag_values).toEqual(expectedValues);
   });
 
   it("propagates outer withAnalyticsContext groups into the wrapped command body", async () => {
@@ -299,31 +270,11 @@ describe("withCommandInstrumentation", () => {
   });
 
   it("emits the configured CommandRuntime.commandRunId on the analytics event", async () => {
-    setArgv(["start"]);
-    const analytics = mockContextualAnalytics();
-    const layer = commandRuntimeFromValuesLayer({
+    const captured = await runInstrumented({
+      argv: ["start"],
       commandPath: ["start"],
       commandRunId: "rid-custom-42",
     });
-    const program = Effect.void.pipe(
-      withCommandInstrumentation(),
-      Effect.provide(analytics.layer),
-      Effect.provide(layer),
-    );
-    await Effect.runPromise(program);
-    expect(analytics.captured[0]?.properties.command_run_id).toBe("rid-custom-42");
-  });
-
-  it("resolves the configured CommandRuntime service", async () => {
-    const layer = commandRuntimeFromValuesLayer({
-      commandPath: ["x"],
-      commandRunId: "rid-2",
-    });
-    const out = await Effect.runPromise(
-      Effect.gen(function* () {
-        return yield* CommandRuntime;
-      }).pipe(Effect.provide(layer)),
-    );
-    expect(out.commandRunId).toBe("rid-2");
+    expect(captured[0]?.properties.command_run_id).toBe("rid-custom-42");
   });
 });

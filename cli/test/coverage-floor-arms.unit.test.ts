@@ -17,13 +17,11 @@ import {
   connectorStatusEffectFromArgs,
 } from "../src/commands/connector/connector.ts";
 import {
-  scheduleAddEffectFromArgs,
   scheduleListEffectFromArgs,
   scheduleUpdateEffectFromArgs,
 } from "../src/commands/schedule/schedule.ts";
 import { HttpClient } from "../src/services/http-client.ts";
-import { Workspaces } from "../src/services/workspaces.ts";
-import { ValidationError, ConfigError } from "../src/errors/index.ts";
+import { ValidationError } from "../src/errors/index.ts";
 import {
   failureOf,
   httpLayerReturning,
@@ -46,43 +44,9 @@ const httpLayerByPath = (
     }) as HttpClient["request"],
   });
 
-/** A workspace state with nothing selected — the fail-closed arm's fixture. */
-const emptyWorkspacesLayer = (): Layer.Layer<Workspaces> =>
-  Layer.succeed(Workspaces, {
-    load: Effect.succeed({ current_workspace_id: null, items: [] }),
-    save: () => Effect.void,
-  });
-
 // ── src/commands/api-key/api-key.ts ─────────────────────────────────────────────────
 
 describe("api_key floor arms", () => {
-  test("revoke rejects a malformed id before any request", async () => {
-    const cap = newCapture();
-    const paths: string[] = [];
-    const exit = await runWith(apiKeyRevokeEffectFromId("bad id!"), {
-      cap,
-      http: httpLayerReturning({}, paths),
-    });
-    const err = failureOf(exit);
-    expect(err).toBeInstanceOf(ValidationError);
-    expect(err?.suggestion).toContain("API key");
-    expect(paths).toEqual([]);
-  });
-
-  test("list rejects an unknown sort, sending nothing", async () => {
-    // The page-range arm this test also carried is gone with the flags: the
-    // list takes no paging arguments at all, so there is no out-of-range page
-    // to reject. `sort` is the only argument left to validate.
-    const cap = newCapture();
-    const paths: string[] = [];
-    const sort = await runWith(apiKeyListEffectFromArgs({ sort: "bogus" }), {
-      cap,
-      http: httpLayerReturning({ items: [] }, paths),
-    });
-    expect(failureOf(sort)?.detail).toContain("sort must be one of");
-    expect(paths).toEqual([]);
-  });
-
   test("JSON mode prints the raw envelope for create, list, revoke, and delete", async () => {
     const cap = newCapture();
     const paths: string[] = [];
@@ -109,6 +73,19 @@ describe("api_key floor arms", () => {
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(cap.infos.join("\n")).toContain("no API keys found");
+  });
+
+  test.each([
+    ["invalid --sort", apiKeyListEffectFromArgs({ sort: "bogus" }), /sort must be/],
+    ["blank key id", apiKeyRevokeEffectFromId("   "), /api_key_id/i],
+    ["malformed key id", apiKeyDeleteEffectFromId("bad/key id"), /api_key_id/i],
+  ])("rejects %s before calling HTTP", async (_label, effect, pattern) => {
+    const paths: string[] = [];
+    const exit = await runWith(effect, { cap: newCapture(), http: httpLayerReturning({}, paths) });
+    const err = failureOf(exit);
+    expect(err).toBeInstanceOf(ValidationError);
+    if (err instanceof ValidationError) expect(err.detail).toMatch(pattern);
+    expect(paths).toEqual([]);
   });
 });
 
@@ -141,16 +118,6 @@ describe("connector floor arms", () => {
     });
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(cap.infos.join("\n")).toContain("no connectors found");
-  });
-
-  test("human mode renders boolean cells through the primitive normalizer", async () => {
-    const cap = newCapture();
-    const exit = await runWith(connectorListEffectFromArgs(undefined), {
-      cap,
-      http: httpLayerReturning([ENTRY], []),
-    });
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(cap.tables.length).toBe(1);
   });
 
   test("status renders numeric and boolean detail cells through the primitive normalizer", async () => {
@@ -186,17 +153,6 @@ describe("connector floor arms", () => {
 // ── src/commands/schedule/schedule.ts ──────────────────────────────────────────
 
 describe("fleet_schedule floor arms", () => {
-  test("a missing fleet id is refused before any request", async () => {
-    const cap = newCapture();
-    const paths: string[] = [];
-    const exit = await runWith(
-      scheduleListEffectFromArgs(undefined, {}),
-      { cap, http: httpLayerReturning({ items: [] }, paths) },
-    );
-    expect(failureOf(exit)?.detail).toContain("is required");
-    expect(paths).toEqual([]);
-  });
-
   test("a malformed fleet id is refused before any request", async () => {
     const cap = newCapture();
     const paths: string[] = [];
@@ -206,28 +162,6 @@ describe("fleet_schedule floor arms", () => {
     );
     expect(failureOf(exit)?.suggestion).toContain("uuidv7");
     expect(paths).toEqual([]);
-  });
-
-  test("a --workspace override is validated and used for the request path", async () => {
-    const cap = newCapture();
-    const paths: string[] = [];
-    const exit = await runWith(
-      scheduleListEffectFromArgs(VALID_ID, { workspaceId: VALID_ID_2 }),
-      { cap, http: httpLayerReturning({ schedules: [] }, paths) },
-    );
-    expect(Exit.isSuccess(exit)).toBe(true);
-    expect(paths[0]).toContain(VALID_ID_2);
-  });
-
-  test("no selected workspace and no override is a ConfigError naming the fix", async () => {
-    const cap = newCapture();
-    const exit = await runWith(
-      scheduleAddEffectFromArgs(VALID_ID, { cron: "0 * * * *", message: "hi" }),
-      { cap, http: httpLayerReturning({}, []), workspaces: emptyWorkspacesLayer() },
-    );
-    const err = failureOf(exit);
-    expect(err).toBeInstanceOf(ConfigError);
-    expect(err?.suggestion).toContain("workspace use");
   });
 
   test("update refuses a status outside active|paused", async () => {

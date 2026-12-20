@@ -50,75 +50,30 @@ afterEach(() => {
 });
 
 describe("getEffectiveConsent", () => {
-  it("returns granted by default (env clean, opt-OUT model)", () => {
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("granted");
-  });
-
-  it("returns denied when AGENTSFLEET_TELEMETRY_DISABLED=1", () => {
-    process.env.AGENTSFLEET_TELEMETRY_DISABLED = "1";
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("denied");
-  });
-
-  it("treats AGENTSFLEET_TELEMETRY_DISABLED=true as not '1' (still granted)", () => {
+  it.each([
+    { label: "granted by default (env clean, opt-OUT model)", persisted: "granted" as const, env: {}, explicitEnv: undefined, expected: "granted" },
+    { label: "denied when AGENTSFLEET_TELEMETRY_DISABLED=1", persisted: "granted" as const, env: { AGENTSFLEET_TELEMETRY_DISABLED: "1" }, explicitEnv: undefined, expected: "denied" },
     // Mirrors supabase: only the literal string "1" opts out.
-    process.env.AGENTSFLEET_TELEMETRY_DISABLED = "true";
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("granted");
-  });
-
-  it("treats AGENTSFLEET_TELEMETRY_DISABLED=0 as not '1' (still granted)", () => {
-    process.env.AGENTSFLEET_TELEMETRY_DISABLED = "0";
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("granted");
-  });
-
-  it("returns denied when DO_NOT_TRACK=1", () => {
-    process.env.DO_NOT_TRACK = "1";
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("denied");
-  });
-
-  it("DO_NOT_TRACK=1 takes precedence over persisted granted consent", () => {
-    process.env.DO_NOT_TRACK = "1";
-    expect(getEffectiveConsent(null)).toBe("denied");
-  });
-
-  it("AGENTSFLEET_TELEMETRY_DISABLED=1 beats DO_NOT_TRACK=1 (both flag denied)", () => {
-    process.env.AGENTSFLEET_TELEMETRY_DISABLED = "1";
-    process.env.DO_NOT_TRACK = "1";
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("denied");
-  });
-
-  it("DO_NOT_TRACK ignored when not '1'", () => {
-    process.env.DO_NOT_TRACK = "yes";
-    expect(getEffectiveConsent(makeConfig("granted"))).toBe("granted");
-  });
-
-  it("returns persisted denied even when env permits", () => {
-    expect(getEffectiveConsent(makeConfig("denied"))).toBe("denied");
-  });
-
-  it("defaults to granted when env permits and no persisted config", () => {
-    expect(getEffectiveConsent(null)).toBe("granted");
-  });
-
-  it("accepts an explicit env override argument", () => {
-    expect(getEffectiveConsent(makeConfig("granted"), {})).toBe("granted");
-    expect(
-      getEffectiveConsent(makeConfig("granted"), { DO_NOT_TRACK: "1" }),
-    ).toBe("denied");
-    expect(
-      getEffectiveConsent(makeConfig("granted"), { AGENTSFLEET_TELEMETRY_DISABLED: "1" }),
-    ).toBe("denied");
-  });
-
-  it("treats empty string AGENTSFLEET_TELEMETRY_DISABLED as unset (granted default)", () => {
-    expect(getEffectiveConsent(makeConfig("granted"), { AGENTSFLEET_TELEMETRY_DISABLED: "" })).toBe(
-      "granted",
-    );
-  });
-
-  it("treats empty string DO_NOT_TRACK as not set", () => {
-    expect(
-      getEffectiveConsent(makeConfig("granted"), { DO_NOT_TRACK: "" }),
-    ).toBe("granted");
+    { label: "granted when AGENTSFLEET_TELEMETRY_DISABLED=true", persisted: "granted" as const, env: { AGENTSFLEET_TELEMETRY_DISABLED: "true" }, explicitEnv: undefined, expected: "granted" },
+    { label: "granted when AGENTSFLEET_TELEMETRY_DISABLED=0", persisted: "granted" as const, env: { AGENTSFLEET_TELEMETRY_DISABLED: "0" }, explicitEnv: undefined, expected: "granted" },
+    { label: "denied when DO_NOT_TRACK=1", persisted: "granted" as const, env: { DO_NOT_TRACK: "1" }, explicitEnv: undefined, expected: "denied" },
+    { label: "DO_NOT_TRACK=1 takes precedence when config is null", persisted: null, env: { DO_NOT_TRACK: "1" }, explicitEnv: undefined, expected: "denied" },
+    { label: "AGENTSFLEET_TELEMETRY_DISABLED=1 + DO_NOT_TRACK=1", persisted: "granted" as const, env: { AGENTSFLEET_TELEMETRY_DISABLED: "1", DO_NOT_TRACK: "1" }, explicitEnv: undefined, expected: "denied" },
+    { label: "DO_NOT_TRACK ignored when not '1'", persisted: "granted" as const, env: { DO_NOT_TRACK: "yes" }, explicitEnv: undefined, expected: "granted" },
+    { label: "returns persisted denied even when env permits", persisted: "denied" as const, env: {}, explicitEnv: undefined, expected: "denied" },
+    { label: "defaults to granted when env permits and no persisted config", persisted: null, env: {}, explicitEnv: undefined, expected: "granted" },
+    { label: "explicit env override: empty object", persisted: "granted" as const, env: {}, explicitEnv: {}, expected: "granted" },
+    { label: "explicit env override: DO_NOT_TRACK=1", persisted: "granted" as const, env: {}, explicitEnv: { DO_NOT_TRACK: "1" }, expected: "denied" },
+    { label: "explicit env override: AGENTSFLEET_TELEMETRY_DISABLED=1", persisted: "granted" as const, env: {}, explicitEnv: { AGENTSFLEET_TELEMETRY_DISABLED: "1" }, expected: "denied" },
+    { label: "explicit env override: empty AGENTSFLEET_TELEMETRY_DISABLED", persisted: "granted" as const, env: {}, explicitEnv: { AGENTSFLEET_TELEMETRY_DISABLED: "" }, expected: "granted" },
+    { label: "explicit env override: empty DO_NOT_TRACK", persisted: "granted" as const, env: {}, explicitEnv: { DO_NOT_TRACK: "" }, expected: "granted" },
+  ])("$label", ({ persisted, env, explicitEnv, expected }) => {
+    for (const [k, v] of Object.entries(env)) process.env[k] = v;
+    const cfg = persisted === null ? null : makeConfig(persisted);
+    const actual = explicitEnv === undefined
+      ? getEffectiveConsent(cfg)
+      : getEffectiveConsent(cfg, explicitEnv);
+    expect(actual).toBe(expected);
   });
 });
 

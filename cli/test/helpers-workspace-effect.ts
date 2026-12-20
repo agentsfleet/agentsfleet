@@ -6,6 +6,7 @@ import { AGE_KEY, ago } from "../src/output/index.ts";
 // doubles, so a recorder that drifts drifts once.
 
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { workspaceAddEffect } from "../src/commands/workspace/workspace.ts";
 import { Analytics } from "../src/services/telemetry/analytics.service.ts";
 import { CliConfig } from "../src/services/config.ts";
 import { Credentials } from "../src/services/credentials.ts";
@@ -163,4 +164,46 @@ export const expectFailure = <E extends CliError>(exit: Exit.Exit<void, E>): E =
   const failure = Option.getOrNull(Cause.findErrorOption(exit.cause));
   if (failure === null) throw new Error("no typed failure in cause");
   return failure;
+};
+
+export interface RunWorkspaceAddOptions {
+  readonly jsonMode?: boolean;
+  readonly token?: Option.Option<Redacted.Redacted<string>>;
+  readonly initialWorkspaces?: WorkspacesValue;
+  readonly respond?: (
+    path: string,
+    method: string | undefined,
+    input: HttpRequestInput,
+  ) => Effect.Effect<unknown, NetworkError | ServerError>;
+}
+
+export const runWorkspaceAdd = async (
+  name: string | undefined,
+  opts: RunWorkspaceAddOptions = {},
+) => {
+  const rec = makeRecorder();
+  const workspacesState = {
+    value: opts.initialWorkspaces ?? ({ current_workspace_id: null, items: [] } as WorkspacesValue),
+  };
+  const credsState: FakeCredsState = {
+    token: opts.token ?? Option.some(Redacted.make("test-token")),
+  };
+  const requests: Array<{ path: string; method: string | undefined; input: HttpRequestInput }> = [];
+  const respond = opts.respond ?? (() => Effect.succeed({}));
+  const jsonMode = opts.jsonMode ?? false;
+  const program = workspaceAddEffect(name).pipe(
+    Effect.provide(configLayer({ jsonMode })),
+    Effect.provide(credentialsLayer(credsState)),
+    Effect.provide(
+      httpClientLayer((path, method, input) => {
+        requests.push({ path, method, input });
+        return respond(path, method, input);
+      }),
+    ),
+    Effect.provide(workspacesLayer(workspacesState)),
+    Effect.provide(outputLayer(rec, jsonMode ? OUTPUT_FORMAT.json : OUTPUT_FORMAT.text)),
+    Effect.provide(analyticsLayer(rec)),
+  );
+  const exit = await runWith(program);
+  return { exit, rec, workspacesState, requests };
 };

@@ -137,19 +137,6 @@ export async function raisedCard(session: PrimeSession, fleetId: string, waiting
   return { card: pending[0] as Card, waiting };
 }
 
-/**
- * The one card a connected integration's request raised, and the turn that
- * asked. The workspace's connection answers the card inside the request, before
- * the run ends waiting, so the card is read once that turn is waiting.
- */
-export async function connectionAnswered(session: PrimeSession, fleetId: string): Promise<Asked> {
-  const waiting = await awaitTurn(session, fleetId,
-    (turns) => turns.find((turn) => turn.status === TURN_WAITING), "turn waiting on the connection's answer");
-  const cards = await accessCards(session, fleetId);
-  assert.equal(cards.length, 1, `one request raises one card: ${JSON.stringify(cards)}`);
-  return { card: cards[0] as Card, waiting };
-}
-
 /** The turn the card's answer wrote for the run `waiting` left, once that run has answered. */
 export async function resumedTurn(session: PrimeSession, fleetId: string, waiting: Turn): Promise<Turn> {
   return awaitTurn(session, fleetId,

@@ -13,121 +13,89 @@ const WS_ID = "ws_cred_ext_test";
 const authedScope = <T>(fn: (stateDir: string) => Promise<T>): Promise<T> =>
   withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_cred_ext" }, fn);
 
+const run = (routes: MockRoutes, args: ReadonlyArray<string>) =>
+  authedScope(() =>
+    withMockApi(routes, async (apiUrl, calls) => {
+      const out = bufferStream();
+      const err = bufferStream();
+      const code = await runCli([...args], {
+        stdout: out.stream,
+        stderr: err.stream,
+        env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+      });
+      return { code, out: out.read(), err: err.read(), calls };
+    }),
+  );
+
 // ---------------------------------------------------------------------------
 // secret show
 // ---------------------------------------------------------------------------
 
 describe("secret show", () => {
-  test("prints existence confirmation when secret is found (human mode)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
-          jsonResponse(200, { secrets: [{ name: "github", created_at: "2023-11-14T22:13:20Z" }] }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "show", "github"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toMatch(/exists/i);
-        expect(text).toContain("github");
-        expect(text).toContain("2023-11-14T22:13:20Z");
+  test.each([
+    {
+      label: "prints existence confirmation when secret is found (human mode)",
+      args: ["secrets", "show", "github"],
+      secrets: [{ name: "github", created_at: "2023-11-14T22:13:20Z" }],
+      check: (out: string, calls: ReadonlyArray<{ method: string; path: string }>) => {
+        expect(out).toMatch(/exists/i);
+        expect(out).toContain("github");
+        expect(out).toContain("2023-11-14T22:13:20Z");
         expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
           `GET /v1/workspaces/${WS_ID}/secrets`,
         ]);
-      });
-    });
+      },
+    },
+    {
+      label: "prints JSON payload when secret is found (--json mode)",
+      args: ["secrets", "show", "slack", "--json"],
+      secrets: [{ name: "slack", created_at: "2023-11-14T22:13:21Z" }],
+      check: (out: string) => {
+        const parsed = JSON.parse(out) as { name?: string; exists?: boolean; created_at?: string };
+        expect(parsed).toEqual({ name: "slack", exists: true, created_at: "2023-11-14T22:13:21Z" });
+      },
+    },
+    {
+      label: "show with null created_at omits the dim created_at line (human mode)",
+      args: ["secrets", "show", "bare"],
+      secrets: [{ name: "bare", created_at: null }],
+      check: (out: string) => {
+        expect(out).toMatch(/exists/i);
+        expect(out).not.toContain("created_at:");
+      },
+    },
+  ])("$label", async ({ args, secrets, check }) => {
+    const { code, out, calls } = await run(
+      { [`GET /v1/workspaces/${WS_ID}/secrets`]: () => jsonResponse(200, { secrets }) },
+      args,
+    );
+    expect(code).toBe(0);
+    check(out, calls);
   });
 
-  test("prints JSON payload when secret is found (--json mode)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
-          jsonResponse(200, { secrets: [{ name: "slack", created_at: "2023-11-14T22:13:21Z" }] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "show", "slack", "--json"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const parsed = JSON.parse(out.read()) as {
-          name?: string;
-          exists?: boolean;
-          created_at?: string;
-        };
-        expect(parsed.name).toBe("slack");
-        expect(parsed.exists).toBe(true);
-        expect(parsed.created_at).toBe("2023-11-14T22:13:21Z");
-      });
-    });
-  });
-
-  test("returns non-zero and prints not-found message when secret is missing (human mode)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
-          jsonResponse(200, { secrets: [] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "show", "missing-key"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).not.toBe(0);
-        expect(out.read() + err.read()).toMatch(/not found/i);
-      });
-    });
-  });
-
-  test("returns non-zero and emits JSON exists:false when secret is missing (--json mode)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
-          jsonResponse(200, { secrets: [] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "show", "missing-key", "--json"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).not.toBe(0);
-        const parsed = JSON.parse(out.read()) as { name?: string; exists?: boolean };
-        expect(parsed.name).toBe("missing-key");
-        expect(parsed.exists).toBe(false);
-      });
-    });
-  });
-
-  test("show with null created_at omits the dim created_at line (human mode)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
-          jsonResponse(200, { secrets: [{ name: "bare", created_at: null }] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "show", "bare"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toMatch(/exists/i);
-        expect(text).not.toContain("created_at:");
-      });
-    });
+  test.each([
+    {
+      label: "returns non-zero and prints not-found message when secret is missing (human mode)",
+      args: ["secrets", "show", "missing-key"],
+      check: (out: string, err: string) => {
+        expect(out + err).toMatch(/not found/i);
+      },
+    },
+    {
+      label: "returns non-zero and emits JSON exists:false when secret is missing (--json mode)",
+      args: ["secrets", "show", "missing-key", "--json"],
+      check: (out: string) => {
+        const parsed = JSON.parse(out) as { name?: string; exists?: boolean };
+        expect(parsed).toEqual({ name: "missing-key", exists: false });
+      },
+    },
+  ])("$label", async ({ args, check }) => {
+    const { code, out, err } = await run(
+      { [`GET /v1/workspaces/${WS_ID}/secrets`]: () => jsonResponse(200, { secrets: [] }) },
+      args,
+    );
+    expect(code).not.toBe(0);
+    check(out, err);
   });
 });
 
@@ -136,63 +104,40 @@ describe("secret show", () => {
 // ---------------------------------------------------------------------------
 
 describe("secret delete", () => {
-  test("DELETEs the named secret and confirms removal (human mode)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`DELETE /v1/workspaces/${WS_ID}/secrets/github`]: () =>
-          jsonResponse(204, {}),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "delete", "github"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toMatch(/removed/i);
-        expect(text).toContain("github");
+  test.each([
+    {
+      label: "DELETEs the named secret and confirms removal (human mode)",
+      name: "github",
+      args: ["secrets", "delete", "github"],
+      check: (out: string, calls: ReadonlyArray<{ method: string; path: string }>) => {
+        expect(out).toMatch(/removed/i);
+        expect(out).toContain("github");
         expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
           `DELETE /v1/workspaces/${WS_ID}/secrets/github`,
         ]);
-      });
-    });
-  });
-
-  test("DELETEs and prints JSON status when --json flag is passed", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`DELETE /v1/workspaces/${WS_ID}/secrets/slack`]: () =>
-          jsonResponse(204, {}),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "delete", "slack", "--json"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const parsed = JSON.parse(out.read()) as { status?: string; name?: string };
-        expect(parsed.status).toBe("deleted");
-        expect(parsed.name).toBe("slack");
-      });
-    });
+      },
+    },
+    {
+      label: "DELETEs and prints JSON status when --json flag is passed",
+      name: "slack",
+      args: ["secrets", "delete", "slack", "--json"],
+      check: (out: string) => {
+        const parsed = JSON.parse(out) as { status?: string; name?: string };
+        expect(parsed).toEqual({ status: "deleted", name: "slack" });
+      },
+    },
+  ])("$label", async ({ name, args, check }) => {
+    const { code, out, calls } = await run(
+      { [`DELETE /v1/workspaces/${WS_ID}/secrets/${name}`]: () => jsonResponse(204, {}) },
+      args,
+    );
+    expect(code).toBe(0);
+    check(out, calls);
   });
 
   test("returns non-zero when API returns 404 for delete (no route registered)", async () => {
-    await authedScope(async () => {
-      await withMockApi({}, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "delete", "no-such"],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).not.toBe(0);
-      });
-    });
+    const { code } = await run({}, ["secrets", "delete", "no-such"]);
+    expect(code).not.toBe(0);
   });
 });
 
@@ -201,109 +146,55 @@ describe("secret delete", () => {
 // ---------------------------------------------------------------------------
 
 describe("secret list extra branches", () => {
-  test("preserves server metadata when --json is passed", async () => {
-    await authedScope(async () => {
-      const payload = {
-        secrets: [
-          { name: "github", created_at: "2023-11-14T22:13:20Z" },
-          { name: "slack", created_at: "2023-11-14T22:13:20.001Z" },
-        ],
-      };
-      await withMockApi(
-        { [`GET /v1/workspaces/${WS_ID}/secrets`]: () => jsonResponse(200, payload) },
-        async (apiUrl) => {
-          const out = bufferStream();
-          const err = bufferStream();
-          const code = await runCli(
-            ["secrets", "list", "--json"],
-            { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-          );
-          expect(code).toBe(0);
-          const parsed = JSON.parse(out.read()) as typeof payload;
-          expect(parsed.secrets).toHaveLength(2);
-          expect(parsed.secrets[0]?.name).toBe("github");
-        },
-      );
-    });
-  });
-
-  test("prints empty-vault hint when no secrets exist (human mode)", async () => {
-    await authedScope(async () => {
-      await withMockApi(
-        { [`GET /v1/workspaces/${WS_ID}/secrets`]: () => jsonResponse(200, { secrets: [] }) },
-        async (apiUrl) => {
-          const out = bufferStream();
-          const err = bufferStream();
-          const code = await runCli(
-            ["secrets", "list"],
-            { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-          );
-          expect(code).toBe(0);
-          expect(out.read()).toMatch(/no secrets/i);
-        },
-      );
-    });
-  });
-
-  test("prints each secret row name when list is non-empty (human mode)", async () => {
-    await authedScope(async () => {
-      await withMockApi(
-        {
-          [`GET /v1/workspaces/${WS_ID}/secrets`]: () =>
-            jsonResponse(200, {
-              secrets: [
-                { name: "alpha", created_at: "2023-11-14T22:13:20Z" },
-                { name: "beta", created_at: null },
-              ],
-            }),
-        },
-        async (apiUrl) => {
-          const out = bufferStream();
-          const err = bufferStream();
-          const code = await runCli(
-            ["secrets", "list"],
-            { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-          );
-          expect(code).toBe(0);
-          const text = out.read();
-          expect(text).toContain("alpha");
-          expect(text).toContain("beta");
-        },
-      );
-    });
+  test.each([
+    {
+      label: "preserves server metadata when --json is passed",
+      args: ["secrets", "list", "--json"],
+      secrets: [
+        { name: "github", created_at: "2023-11-14T22:13:20Z" },
+        { name: "slack", created_at: "2023-11-14T22:13:20.001Z" },
+      ],
+      check: (out: string) => {
+        const parsed = JSON.parse(out) as { secrets: Array<{ name: string }> };
+        expect(parsed.secrets).toHaveLength(2);
+        expect(parsed.secrets[0]?.name).toBe("github");
+      },
+    },
+    {
+      label: "prints empty-vault hint when no secrets exist (human mode)",
+      args: ["secrets", "list"],
+      secrets: [],
+      check: (out: string) => {
+        expect(out).toMatch(/no secrets/i);
+      },
+    },
+    {
+      label: "prints each secret row name when list is non-empty (human mode)",
+      args: ["secrets", "list"],
+      secrets: [
+        { name: "alpha", created_at: "2023-11-14T22:13:20Z" },
+        { name: "beta", created_at: null },
+      ],
+      check: (out: string) => {
+        expect(out).toContain("alpha");
+        expect(out).toContain("beta");
+      },
+    },
+  ])("$label", async ({ args, secrets, check }) => {
+    const { code, out } = await run(
+      { [`GET /v1/workspaces/${WS_ID}/secrets`]: () => jsonResponse(200, { secrets }) },
+      args,
+    );
+    expect(code).toBe(0);
+    check(out);
   });
 });
 
 // ---------------------------------------------------------------------------
-// secret create — human-mode already-exists skip (--json variant in errors
-// unit test; this covers the else branch at lines 167-169)
+// secret create — --host and --replace
 // ---------------------------------------------------------------------------
 
-describe("secret create already-exists human mode", () => {
-  test("prints human-mode skip message when secret already exists (no --json)", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`POST /v1/workspaces/${WS_ID}/secrets`]: () =>
-          jsonResponse(409, {
-            error_code: "UZ-VAULT-005", detail: "Secret name already taken",
-          }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(
-          ["secrets", "create", "existing", `--data={"token":"x"}`],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toMatch(/already exists/i);
-        expect(text).toMatch(/secrets update existing/);
-        expect(calls.filter((c) => c.method === "POST")).toHaveLength(1);
-      });
-    });
-  });
-
+describe("secret create --host and --replace", () => {
   test("stores the host given with --host and shows HOST in secrets list", async () => {
     await authedScope(async () => {
       let postBody = "";
