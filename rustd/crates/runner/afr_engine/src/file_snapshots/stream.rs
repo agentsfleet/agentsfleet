@@ -188,14 +188,17 @@ async fn send_bytes(
 ) -> Result<()> {
     let block = chunk_limit.clamp(1, HOLE_SCAN_BYTES);
     let mut pending_hole = 0_u64;
-    let mut pending_data: Vec<u8> = Vec::new();
+    let mut pending_data: Vec<u8> = Vec::with_capacity(chunk_limit);
     for slice in bytes.chunks(block) {
         if slice.iter().all(|&byte| byte == 0) {
             if !pending_data.is_empty() {
                 agent
                     .import_stream_chunk(
                         transfer_id,
-                        Bytes::from(std::mem::take(&mut pending_data)),
+                        Bytes::from(std::mem::replace(
+                            &mut pending_data,
+                            Vec::with_capacity(chunk_limit),
+                        )),
                     )
                     .await?;
             }
@@ -206,11 +209,20 @@ async fn send_bytes(
                     .import_stream_hole(transfer_id, std::mem::take(&mut pending_hole))
                     .await?;
             }
+            if pending_data.is_empty() && slice.len() == chunk_limit {
+                agent
+                    .import_stream_chunk(transfer_id, Bytes::copy_from_slice(slice))
+                    .await?;
+                continue;
+            }
             if pending_data.len() + slice.len() > chunk_limit {
                 agent
                     .import_stream_chunk(
                         transfer_id,
-                        Bytes::from(std::mem::take(&mut pending_data)),
+                        Bytes::from(std::mem::replace(
+                            &mut pending_data,
+                            Vec::with_capacity(chunk_limit),
+                        )),
                     )
                     .await?;
             }
@@ -219,7 +231,10 @@ async fn send_bytes(
                 agent
                     .import_stream_chunk(
                         transfer_id,
-                        Bytes::from(std::mem::take(&mut pending_data)),
+                        Bytes::from(std::mem::replace(
+                            &mut pending_data,
+                            Vec::with_capacity(chunk_limit),
+                        )),
                     )
                     .await?;
             }

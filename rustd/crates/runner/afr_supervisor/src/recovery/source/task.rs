@@ -65,7 +65,12 @@ impl Custody for TaskReading<'_, '_> {
         self.session.renew().await?;
         Ok(chunks
             .into_iter()
-            .map(|chunk| Zeroizing::new(chunk.expose().to_vec()))
+            .map(|chunk| {
+                std::sync::Arc::try_unwrap(chunk).map_or_else(
+                    |shared| Zeroizing::new(shared.expose().to_vec()),
+                    af_crypto::secret::SecretBytes::into_zeroizing,
+                )
+            })
             .collect())
     }
 }

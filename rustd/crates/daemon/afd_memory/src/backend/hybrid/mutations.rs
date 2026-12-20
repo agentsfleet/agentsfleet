@@ -1,7 +1,7 @@
 //! Batched `ADD`/`UPDATE`/`DELETE` mutations on `memory.entries` under `memory_runtime`.
 
+use af_core::etag::sha256_hex;
 use af_core::id::Uuid7;
-use af_crypto::digest::sha256;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
 use jiff::Timestamp;
@@ -173,19 +173,5 @@ impl UpdateBatch {
 }
 
 fn content_hash(content: &str) -> String {
-    let digest = sha256(content.trim().as_bytes());
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        hex.push(hex_nibble(byte >> 4));
-        hex.push(hex_nibble(byte & 0x0f));
-    }
-    hex
-}
-
-fn hex_nibble(n: u8) -> char {
-    char::from(if n < 10 {
-        b'0'.saturating_add(n)
-    } else {
-        b'a'.saturating_add(n.saturating_sub(10))
-    })
+    sha256_hex(content.trim().as_bytes())
 }

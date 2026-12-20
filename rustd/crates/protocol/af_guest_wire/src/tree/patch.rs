@@ -21,25 +21,51 @@ pub(crate) struct Patch {
 }
 
 impl Patch {
-    /// Makes `snapshot` the one a walk of every entry would have kept.
+    /// Makes `snapshot` the one a walk of every entry would have kept,
+    /// maintaining its inode index and regular-file byte total in O(delta).
     pub(crate) fn apply(self, snapshot: &mut Snapshot) {
         for path in &self.gone {
-            snapshot.seen.remove(path);
+            if let Some(old) = snapshot.seen.remove(path) {
+                snapshot.unindex_entry(path, old);
+            }
         }
-        snapshot.seen.extend(self.upserts);
+        for (path, seen) in self.upserts {
+            if let Some(old) = snapshot.seen.insert(path.clone(), seen) {
+                snapshot.unindex_entry(&path, old);
+            }
+            Snapshot::index_entry(
+                &mut snapshot.by_inode,
+                &mut snapshot.total_file_bytes,
+                &path,
+                seen,
+            );
+        }
         snapshot.tick = self.tick;
         snapshot.racy = self.racy;
     }
 
-    /// The bytes of every regular file `before` holds once this is applied.
+    /// The bytes of every regular file `before` holds once this is applied,
+    /// computed in O(|gone| + |upserts|) rather than scanning `before`.
     pub(crate) fn file_bytes(&self, before: &Snapshot) -> u64 {
-        let kept = before
-            .seen
-            .iter()
-            .filter(|(path, _)| !self.gone.contains(*path) && !self.upserts.contains_key(*path))
-            .map(|(_, seen)| seen);
-        kept.chain(self.upserts.values())
-            .filter(|seen| seen.kind == Kind::File)
-            .fold(0, |sum, seen| sum.saturating_add(seen.identity.size))
+        let mut total = before.total_file_bytes;
+        for path in &self.gone {
+            if let Some(old) = before.seen.get(path)
+                && old.kind == Kind::File
+            {
+                total = total.saturating_sub(u128::from(old.identity.size));
+            }
+        }
+        for (path, seen) in &self.upserts {
+            if !self.gone.contains(path)
+                && let Some(old) = before.seen.get(path)
+                && old.kind == Kind::File
+            {
+                total = total.saturating_sub(u128::from(old.identity.size));
+            }
+            if seen.kind == Kind::File {
+                total = total.saturating_add(u128::from(seen.identity.size));
+            }
+        }
+        u64::try_from(total).unwrap_or(u64::MAX)
     }
 }

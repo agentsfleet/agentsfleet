@@ -280,21 +280,23 @@ impl Following<'_> {
         }
     }
 
-    /// Every name the snapshot holds for an inode not looked up yet.
+    /// Every name the snapshot holds for an inode not looked up yet, in O(1)
+    /// per touched inode via [`Snapshot::by_inode`].
     fn named(&self, scanned: &mut BTreeSet<u64>) -> BTreeMap<PathBuf, bool> {
-        let wanted: BTreeSet<u64> = self.inodes.difference(scanned).copied().collect();
+        let wanted: Vec<u64> = self.inodes.difference(scanned).copied().collect();
         if wanted.is_empty() {
             return BTreeMap::new();
         }
         scanned.extend(&wanted);
-        self.before
-            .seen
-            .iter()
-            .filter(|(_, seen)| {
-                seen.kind != Kind::Directory && wanted.contains(&seen.identity.inode)
-            })
-            .map(|(path, _)| (path.clone(), false))
-            .collect()
+        let mut names = BTreeMap::new();
+        for inode in wanted {
+            if let Some(paths) = self.before.by_inode.get(&inode) {
+                for path in paths {
+                    names.insert(path.clone(), false);
+                }
+            }
+        }
+        names
     }
 
     fn finish(mut self) -> Followed {

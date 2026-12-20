@@ -251,16 +251,6 @@ impl Quiesces {
     }
 }
 
-impl Snapshot {
-    /// The bytes of every regular file it saw.
-    fn file_bytes(&self) -> u64 {
-        self.seen
-            .values()
-            .filter(|seen| seen.kind == identity::Kind::File)
-            .fold(0, |sum, seen| sum.saturating_add(seen.identity.size))
-    }
-}
-
 /// Writes back the dirty pages of the filesystem `dir` lies on, before the
 /// walk reads a stat field. A page a tenant wrote through a shared mapping
 /// stays writable while it is dirty, so a second write to it takes no fault

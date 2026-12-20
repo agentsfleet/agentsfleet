@@ -40,6 +40,7 @@ mod tracked_busy_tests;
 mod transfer;
 mod tree;
 mod turn;
+mod upload_batch;
 mod uploads;
 #[cfg(test)]
 mod uploads_tests;

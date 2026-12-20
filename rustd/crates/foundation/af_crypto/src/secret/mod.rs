@@ -123,6 +123,13 @@ impl SecretBytes {
         &self.0
     }
 
+    /// Moves out the underlying wiping buffer without copying or dropping
+    /// zeroization guarantees.
+    #[must_use]
+    pub fn into_zeroizing(self) -> Zeroizing<Vec<u8>> {
+        self.0
+    }
+
     /// How many bytes of plaintext were recovered.
     #[must_use]
     pub fn len(&self) -> usize {

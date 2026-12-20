@@ -82,7 +82,7 @@ impl Custody for TurnReading<'_, '_, '_> {
                 tokio::task::spawn_blocking(move || {
                     let mut object = object;
                     let plaintext = af_chunk_store::open(&workspace, &mut object, bytes)?;
-                    let plaintext = Zeroizing::new(plaintext.expose().to_vec());
+                    let plaintext = plaintext.into_zeroizing();
                     Ok::<_, crate::Error>((object.object_id.clone(), plaintext))
                 })
                 .await?

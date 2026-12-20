@@ -2,25 +2,24 @@
 //! File chunks re-read from the quiesce; small files repack per tier (`required`
 //! vs `build_cache`) so bytes that changed between reads never upload.
 
+pub(super) use super::upload_batch::UploadBatch;
 use super::{
     Object,
     busy::{self, BusyBudget},
     catalog::{self, Catalog},
-    transfer::Transfers,
     tree::ChangeSource,
 };
 use crate::{Result, error};
 use af_chunk_store::{Bundle, Change, ChunkKey, Packer};
-use af_core::id::Uuid7;
 use af_wire::durable_task::{
-    CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointObjectStatus,
-    CheckpointPlaintext, CheckpointTier, CheckpointUpload,
+    CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointPlaintext,
+    CheckpointTier,
 };
-use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use futures_util::StreamExt as _;
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
-const CONCURRENT_PUTS: usize = 4;
+pub(super) const CONCURRENT_PUTS: usize = 4;
 pub(super) const BATCH_BYTES: u64 = CONCURRENT_PUTS as u64 * af_chunk_store::MAX_OBJECT_BYTES;
 
 /// The most `object` can store as, before its chunk is compressed and sealed.
@@ -38,8 +37,7 @@ pub(super) fn logged<T>(
 ) {
     match published {
         Ok(committed) => {
-            let generation = generation(committed);
-            let publish_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let (generation, publish_ms) = (generation(committed), millis(started.elapsed()));
             tracing::info!(
                 event = "checkpoint_published",
                 owner_kind,
@@ -51,7 +49,11 @@ pub(super) fn logged<T>(
         Err(failure) if failure.code() == af_core::error_code::RUN_CHECKPOINT_UNCONFIGURED => {}
         Err(failure) => {
             let error_code = failure.code();
-            tracing::warn!(event = "checkpoint_publication_failed", owner_kind, %error_code);
+            tracing::warn!(
+                event = "checkpoint_publication_failed",
+                owner_kind,
+                %error_code
+            );
         }
     }
 }
@@ -104,8 +106,8 @@ pub(super) async fn publish(
     if !missing.is_empty() {
         let source = source.ok_or_else(|| error::config("checkpoint file has no workspace"))?;
         let mut changes = source.changes();
-        let mut required_packer = Packer::default();
-        let mut cache_packer = Packer::default();
+        let (mut req_packer, mut req_bundle) = (Packer::default(), None::<&str>);
+        let (mut cache_packer, mut cache_bundle) = (Packer::default(), None::<&str>);
         while !missing.is_empty()
             && let Some(change) = changes.next().await
         {
@@ -116,41 +118,53 @@ pub(super) async fn publish(
             else {
                 continue;
             };
-            if let Some(tier) = catalog.packed_tier(&path) {
-                let packer = match tier {
-                    CheckpointTier::Required => &mut required_packer,
-                    CheckpointTier::BuildCache => &mut cache_packer,
+            if let Some((tier, bundle_id)) = catalog.packed_entry(&path) {
+                if !missing.contains_key(bundle_id) {
+                    continue;
+                }
+                let (packer, active) = match tier {
+                    CheckpointTier::Required => (&mut req_packer, &mut req_bundle),
+                    CheckpointTier::BuildCache => (&mut cache_packer, &mut cache_bundle),
                 };
-                let finished = packer
+                let kind = tier.object_kind();
+                let flush = active
+                    .is_some_and(|cur| cur != bundle_id)
+                    .then(|| packer.finish())
+                    .flatten();
+                if let Some(bundle) = flush {
+                    pending
+                        .bundle(publisher, &mut missing, bundle, kind)
+                        .await?;
+                }
+                *active = Some(bundle_id);
+                let added = packer
                     .add(path, &bytes)
                     .map_err(|_refused| error::config("checkpoint file cannot be packed"))?;
-                if let Some(bundle) = finished {
+                if let Some(bundle) = added {
                     pending
-                        .bundle(publisher, &mut missing, bundle, tier.object_kind())
+                        .bundle(publisher, &mut missing, bundle, kind)
                         .await?;
                 }
                 continue;
             }
-            let object = catalog
+            if let Some(object) = catalog
                 .file_chunk(&path, index)
-                .and_then(|key| missing.remove(key));
-            if let Some(object) = object {
+                .and_then(|key| missing.remove(key))
+            {
                 pending.push(publisher, object, bytes).await?;
             }
         }
-        if !missing.is_empty()
-            && let Some(bundle) = required_packer.finish()
-        {
-            pending
-                .bundle(publisher, &mut missing, bundle, CHECKPOINT_FILE_KIND)
-                .await?;
-        }
-        if !missing.is_empty()
-            && let Some(bundle) = cache_packer.finish()
-        {
-            pending
-                .bundle(publisher, &mut missing, bundle, CHECKPOINT_BUILD_CACHE_KIND)
-                .await?;
+        for (mut packer, kind) in [
+            (req_packer, CHECKPOINT_FILE_KIND),
+            (cache_packer, CHECKPOINT_BUILD_CACHE_KIND),
+        ] {
+            if !missing.is_empty()
+                && let Some(bundle) = packer.finish()
+            {
+                pending
+                    .bundle(publisher, &mut missing, bundle, kind)
+                    .await?;
+            }
         }
     }
     if !missing.is_empty() {
@@ -246,97 +260,4 @@ impl Pending {
         self.uploaded.extend(accepted);
         Ok(())
     }
-}
-
-pub(super) struct UploadBatch {
-    pub(super) descriptors: Vec<CheckpointUpload>,
-    bytes: BTreeMap<String, Vec<u8>>,
-}
-
-impl UploadBatch {
-    pub(super) fn seal(
-        workspace: &Uuid7,
-        pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
-    ) -> Result<Self> {
-        let bytes = pending.iter().fold(0_u64, |sum, (object, _)| {
-            sum.saturating_add(ciphertext_size(object))
-        });
-        if pending.is_empty() || pending.len() > CHECKPOINT_BATCH || bytes > BATCH_BYTES {
-            return Err(error::config("checkpoint physical batch exceeds its bound"));
-        }
-        let mut ciphertexts = BTreeMap::new();
-        let mut descriptors = Vec::with_capacity(pending.len());
-        for (mut object, plaintext) in pending {
-            if !matches!(object.status, CheckpointObjectStatus::Missing) {
-                return Err(error::config(
-                    "checkpoint physical batch has no upload owner",
-                ));
-            }
-            let bytes = af_chunk_store::seal(workspace, &mut object, plaintext)?;
-            descriptors.push(CheckpointUpload {
-                object_id: object.object_id.clone(),
-                ciphertext_sha256: af_core::etag::sha256_hex(&bytes),
-                ciphertext_length: crate::byte_count(bytes.len()),
-            });
-            if ciphertexts
-                .insert(object.object_id.clone(), bytes)
-                .is_some()
-            {
-                return Err(error::config("checkpoint upload identity repeated"));
-            }
-        }
-        Ok(Self {
-            descriptors,
-            bytes: ciphertexts,
-        })
-    }
-
-    /// PUTs each sealed chunk through the daemon's signed link, four at once.
-    pub(super) async fn put(
-        &mut self,
-        objects: Vec<af_wire::durable_task::CheckpointObject>,
-        namespace: &str,
-        transfers: &Transfers,
-    ) -> Result<Vec<String>> {
-        let objects: Vec<_> = objects.into_iter().map(Object::from).collect();
-        if objects.len() != self.descriptors.len() {
-            return Err(error::config("checkpoint upload batch is incomplete"));
-        }
-        let mut sends = Vec::new();
-        for object in objects {
-            let descriptor = self
-                .descriptors
-                .iter()
-                .find(|descriptor| descriptor.object_id == object.object_id)
-                .ok_or_else(|| error::config("checkpoint upload names another object"))?;
-            if !matches_descriptor(&object, descriptor, namespace) {
-                return Err(error::config("checkpoint ciphertext authorization differs"));
-            }
-            let bytes = self
-                .bytes
-                .remove(&object.object_id)
-                .ok_or_else(|| error::config("checkpoint upload identity repeated"))?;
-            if !matches!(object.status, CheckpointObjectStatus::Reused) {
-                sends.push((object, bytes));
-            }
-        }
-        stream::iter(sends.into_iter().map(async move |(object, bytes)| {
-            let transfer = object
-                .transfer
-                .as_ref()
-                .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
-            transfers.upload(transfer, bytes).await?;
-            Ok::<String, crate::Error>(object.object_id.clone())
-        }))
-        .buffer_unordered(CONCURRENT_PUTS)
-        .try_collect()
-        .await
-    }
-}
-
-fn matches_descriptor(object: &Object, descriptor: &CheckpointUpload, namespace: &str) -> bool {
-    object.object_id == descriptor.object_id
-        && object.repository == namespace
-        && object.ciphertext_sha256.as_deref() == Some(descriptor.ciphertext_sha256.as_str())
-        && object.ciphertext_length == Some(descriptor.ciphertext_length)
 }
