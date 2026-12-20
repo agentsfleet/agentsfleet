@@ -10,6 +10,8 @@ use crate::ResultOutcome;
 use af_egress::testing::CountingMint;
 use af_providers::Error;
 use af_wire::report::FailureClass;
+use afr_telemetry::labels::TurnOutcome;
+use afr_telemetry::testing::{Recorded, Tally, scoped};
 use tokio_util::sync::CancellationToken;
 
 use super::tests::{drive, engine};
@@ -21,11 +23,15 @@ use crate::testing::Discard;
 async fn a_provider_refusal_ends_the_run_as_the_fleets_error() {
     let script = Script::failing(Vec::new(), || Error::refused(401));
     let engine = engine(Vec::new(), &script);
+    let (tally, recorded) = Tally::new();
 
-    let (output, _frames) = drive(
-        &engine,
-        &payload(&[], unbounded()),
-        &CancellationToken::new(),
+    let (output, _frames) = scoped(
+        tally,
+        drive(
+            &engine,
+            &payload(&[], unbounded()),
+            &CancellationToken::new(),
+        ),
     )
     .await;
 
@@ -41,6 +47,7 @@ async fn a_provider_refusal_ends_the_run_as_the_fleets_error() {
         !failure.detail.contains("UZ-"),
         "the detail is a sentence, not a code"
     );
+    assert_eq!(turn_outcomes(&recorded), vec![TurnOutcome::Failed]);
 }
 
 #[tokio::test]
@@ -109,40 +116,14 @@ async fn a_provider_that_cannot_be_reached_is_admitted_then_an_engine_error() {
 }
 
 /// The turn outcomes `scoped` recorded, in order.
-fn turn_outcomes(
-    recorded: &std::sync::mpsc::Receiver<afr_telemetry::testing::Recorded>,
-) -> Vec<afr_telemetry::labels::TurnOutcome> {
+fn turn_outcomes(recorded: &std::sync::mpsc::Receiver<Recorded>) -> Vec<TurnOutcome> {
     recorded
         .try_iter()
         .filter_map(|recorded| match recorded {
-            afr_telemetry::testing::Recorded::Turn(_provider, outcome, _elapsed) => Some(outcome),
+            Recorded::Turn(_provider, outcome, _elapsed) => Some(outcome),
             _other => None,
         })
         .collect()
-}
-
-/// A turn the provider fails is counted as failed, under the run's
-/// provider.
-#[tokio::test]
-async fn a_failed_turn_is_counted_as_failed() {
-    use afr_telemetry::labels::TurnOutcome;
-    use afr_telemetry::testing::{Tally, scoped};
-
-    let script = Script::failing(Vec::new(), || Error::refused(401));
-    let engine = engine(Vec::new(), &script);
-    let (tally, recorded) = Tally::new();
-
-    let _ended = scoped(
-        tally,
-        drive(
-            &engine,
-            &payload(&[], unbounded()),
-            &CancellationToken::new(),
-        ),
-    )
-    .await;
-
-    assert_eq!(turn_outcomes(&recorded), vec![TurnOutcome::Failed]);
 }
 
 /// A provider whose turn streams nothing and never ends.
@@ -186,9 +167,6 @@ impl guffbolt::Model for Silent {
 /// stopped, never as failed.
 #[tokio::test(start_paused = true)]
 async fn a_stopped_turn_is_counted_as_stopped() {
-    use afr_telemetry::labels::TurnOutcome;
-    use afr_telemetry::testing::{Tally, scoped};
-
     let engine = super::Loop::new(afr_tools::Catalog::new(Vec::new()), Silent);
     let run = payload(&[], unbounded());
     let stop = CancellationToken::new();
@@ -217,47 +195,41 @@ async fn outcome_of(turns: Vec<Vec<guffbolt::Chunk>>) -> crate::engine::RunOutpu
 }
 
 #[tokio::test]
-async fn a_first_turn_with_no_text_and_no_call_fails_the_run_instead_of_answering() {
-    let output = outcome_of(vec![vec![]]).await;
+async fn an_empty_first_turn_fails_the_run_instead_of_answering() {
+    let cases = [
+        (
+            "empty",
+            Vec::new(),
+            "the model provider finished the turn with no answer",
+        ),
+        (
+            "whitespace",
+            vec![say(" \n\t ")],
+            "the model provider finished the turn with no answer",
+        ),
+        (
+            "cut at limit",
+            vec![crate::fixture::ended(true)],
+            "the model provider stopped the turn early with no answer",
+        ),
+    ];
 
-    let ResultOutcome::Failed(failure) = output.result.outcome else {
-        panic!("an empty first turn must not complete the run");
-    };
-    assert_eq!(
-        failure.class, None,
-        "the fleet's error carries no failure reason"
-    );
-    assert_eq!(
-        failure.detail,
-        "the model provider finished the turn with no answer"
-    );
-    assert_eq!(output.result.content, "", "a failed run reports no answer");
-}
+    for (label, turn, detail) in cases {
+        let output = outcome_of(vec![turn]).await;
 
-#[tokio::test]
-async fn a_first_turn_of_only_whitespace_fails_the_run() {
-    let output = outcome_of(vec![vec![say(" \n\t ")]]).await;
-
-    let ResultOutcome::Failed(failure) = output.result.outcome else {
-        panic!("whitespace is not an answer");
-    };
-    assert_eq!(
-        failure.detail,
-        "the model provider finished the turn with no answer"
-    );
-}
-
-#[tokio::test]
-async fn an_empty_first_turn_cut_at_its_limit_says_it_stopped_early() {
-    let output = outcome_of(vec![vec![crate::fixture::ended(true)]]).await;
-
-    let ResultOutcome::Failed(failure) = output.result.outcome else {
-        panic!("a cut empty turn must not complete the run");
-    };
-    assert_eq!(
-        failure.detail,
-        "the model provider stopped the turn early with no answer"
-    );
+        let ResultOutcome::Failed(failure) = output.result.outcome else {
+            panic!("{label}: an empty first turn must not complete the run");
+        };
+        assert_eq!(
+            failure.class, None,
+            "{label}: the fleet's error carries no failure reason"
+        );
+        assert_eq!(failure.detail, detail, "{label}");
+        assert_eq!(
+            output.result.content, "",
+            "{label}: a failed run reports no answer"
+        );
+    }
 }
 
 #[tokio::test]

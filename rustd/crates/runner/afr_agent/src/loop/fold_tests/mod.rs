@@ -111,19 +111,6 @@ async fn a_message_sent_while_the_answer_is_written_gets_one_more_turn() -> crat
         ["Deployed to prod.", "Moved to staging."].join(guffbolt::ANSWER_JOIN)
     );
     assert_eq!(output.folded_through_sequence, Some(11));
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_correction_sent_while_the_answer_is_written_follows_that_answer() -> crate::Result<()> {
-    let script = Script::new([
-        vec![say("Deployed to prod.")],
-        vec![say("Moved to staging.")],
-    ]);
-    let payload = payload(&[HTTP_REQUEST.name()], unbounded());
-    let inbox = Arriving::default();
-    inbox.on_assignment(1, 11, "wait, staging not prod");
-    run_with(&script, &payload, &inbox, &CancellationToken::new()).await?;
     let expected: Vec<_> = shape(&script, 0)
         .into_iter()
         .chain([

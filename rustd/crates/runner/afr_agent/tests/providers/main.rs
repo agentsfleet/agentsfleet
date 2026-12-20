@@ -32,9 +32,12 @@ use std::time::{Duration, Instant};
 
 use af_core::test_util::trace::Capture;
 use af_egress::testing::RecordingTransport;
+use af_providers::observe::labels::{Provider, RetryReason};
 use af_wire::report::FailureClass;
 use af_wire::tool_trace::ToolCallStatus;
 use afr_agent::ResultOutcome;
+use afr_telemetry::labels::TurnOutcome;
+use afr_telemetry::testing::{Recorded, Tally, scoped};
 use afr_tools::Catalog;
 use afr_tools::catalog::{BROWSER, PUBLISHED, UPDATE_PLAN};
 use guffbolt::tools::browser::{Action, Browser, BrowserFuture, Snapshot};
@@ -110,10 +113,12 @@ async fn test_provider_retry_honours_retry_after() {
         wire.answer(ANSWER),
     ])
     .await;
-    let held = payload(&wire.provider(), &[], "hello");
+    let provider = wire.provider();
+    let held = payload(&provider, &[], "hello");
+    let (tally, recorded) = Tally::new();
     let started = Instant::now();
 
-    let (output, _frames) = run(&engine(&fake), &held).await;
+    let (output, _frames) = scoped(tally, run(&engine(&fake), &held)).await;
 
     let asked = Duration::from_secs(RETRY_AFTER.parse().unwrap());
     assert!(started.elapsed() >= asked, "the wait was honoured");
@@ -127,6 +132,18 @@ async fn test_provider_retry_honours_retry_after() {
     assert_eq!(retried.field("wait_ms"), Some(asked_ms.as_str()));
     assert_eq!(retried.field("run_id"), Some(RUN_ID));
     assert_eq!(retried.field("provider"), Some("anthropic"));
+    let label = Provider::of(&provider);
+    assert_eq!(label.as_str(), "anthropic");
+    let recorded: Vec<Recorded> = recorded.try_iter().collect();
+    assert_eq!(
+        retries::all_retries(&recorded),
+        [&Recorded::Retry(label, RetryReason::RateLimited)]
+    );
+    assert_eq!(
+        retries::turns(&recorded, label, TurnOutcome::Completed),
+        1,
+        "{recorded:?}"
+    );
 }
 
 #[tokio::test]
@@ -234,9 +251,11 @@ async fn a_stream_cut_before_its_turn_ended_is_opened_again_then_a_lost_connecti
         events.truncate(silent);
         let cut = Reply::Stream(events);
         let mut fake = Fake::serve(vec![cut; ATTEMPTS]).await;
-        let held = payload(&wire.provider(), &[], "hello");
+        let provider = wire.provider();
+        let held = payload(&provider, &[], "hello");
+        let (tally, recorded) = Tally::new();
 
-        let (output, _frames) = run(&engine(&fake), &held).await;
+        let (output, _frames) = scoped(tally, run(&engine(&fake), &held)).await;
 
         let ResultOutcome::Failed(failure) = output.result.outcome else {
             panic!("{wire:?}: a cut turn is no answer");
@@ -246,6 +265,17 @@ async fn a_stream_cut_before_its_turn_ended_is_opened_again_then_a_lost_connecti
             fake.seen().len(),
             ATTEMPTS,
             "{wire:?}: nothing showed, so it reopened"
+        );
+        let label = Provider::of(&provider);
+        let recorded: Vec<Recorded> = recorded.try_iter().collect();
+        assert_eq!(
+            retries::retries(&recorded, label, RetryReason::StreamReopened),
+            ATTEMPTS - 1,
+            "{wire:?}: every send after the first is one reopening: {recorded:?}"
+        );
+        assert!(
+            retries::turns(&recorded, label, TurnOutcome::Failed) >= 1,
+            "{wire:?}: {recorded:?}"
         );
     }
 }

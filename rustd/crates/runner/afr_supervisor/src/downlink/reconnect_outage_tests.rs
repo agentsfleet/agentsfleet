@@ -98,32 +98,26 @@ fn failure_reason(attempt: crate::Result<Connection>) -> Option<Reason> {
     }
 }
 
-/// The daemon restarts in about ten seconds, and the runner's attempts during that time fail on
-/// both carriers. The first connection after it must still prefer HTTP/3: a healthy HTTP/2 link
-/// is never interrupted, so whatever carries the first success carries the session.
-///
-/// The outage attempt has no time left and dials an endpoint that never answers, not the counted
-/// daemon: tokio polls a future before its timer, so an expired deadline can still let one TCP
-/// connect through, and the daemon counts HTTP/2 at accept.
-#[tokio::test]
-async fn a_daemon_that_returns_after_an_outage_is_reached_over_http3() -> Proof {
+/// Runs one failed attempt against `port` under `outage_budget` expecting `expected_reason`,
+/// then proves a returning daemon is still reached over HTTP/3 on the next attempt.
+async fn assert_outage_returns_over_http3(
+    port: u16,
+    outage_budget: Duration,
+    expected_reason: Reason,
+    message: &str,
+) -> Proof {
     let identity = IdentityFixture::new(vec!["localhost".to_owned()])?;
     let daemon = Daemon::start(&identity).await?;
-    let silent_tcp = TcpListener::bind("[::1]:0").await?;
-    let address = silent_tcp.local_addr()?;
-    let _silent_udp = UdpSocket::bind(address).await?;
     let down = StreamConfig {
-        endpoint: Endpoint::parse(&format!("https://localhost:{}", address.port()))?,
+        endpoint: Endpoint::parse(&format!("https://localhost:{port}"))?,
         trust: identity.trust(),
     };
     let stop = CancellationToken::new();
     let mut preference = Preference::default();
-    let outage = preference.connect(&down, &stop, Instant::now()).await;
-    assert_eq!(
-        failure_reason(outage),
-        Some(Reason::Timeout),
-        "an attempt with no time left must fail on a deadline"
-    );
+    let outage = preference
+        .connect(&down, &stop, Instant::now() + outage_budget)
+        .await;
+    assert_eq!(failure_reason(outage), Some(expected_reason), "{message}");
     let connection = preference
         .connect(
             &daemon.config,
@@ -136,39 +130,41 @@ async fn a_daemon_that_returns_after_an_outage_is_reached_over_http3() -> Proof 
     Ok(())
 }
 
+/// The daemon restarts in about ten seconds, and the runner's attempts during that time fail on
+/// both carriers. The first connection after it must still prefer HTTP/3: a healthy HTTP/2 link
+/// is never interrupted, so whatever carries the first success carries the session.
+///
+/// The outage attempt has no time left and dials an endpoint that never answers, not the counted
+/// daemon: tokio polls a future before its timer, so an expired deadline can still let one TCP
+/// connect through, and the daemon counts HTTP/2 at accept.
+#[tokio::test]
+async fn a_daemon_that_returns_after_an_outage_is_reached_over_http3() -> Proof {
+    let silent_tcp = TcpListener::bind("[::1]:0").await?;
+    let address = silent_tcp.local_addr()?;
+    let _silent_udp = UdpSocket::bind(address).await?;
+    assert_outage_returns_over_http3(
+        address.port(),
+        Duration::ZERO,
+        Reason::Timeout,
+        "an attempt with no time left must fail on a deadline",
+    )
+    .await
+}
+
 /// The same outage with sockets that exist and never answer on either carrier, so both attempts
 /// run their full connect timeouts as they do against a daemon that is down.
 #[tokio::test]
 async fn a_daemon_that_returns_after_an_unanswered_outage_is_reached_over_http3() -> Proof {
-    let identity = IdentityFixture::new(vec!["localhost".to_owned()])?;
-    let daemon = Daemon::start(&identity).await?;
     let silent_tcp = TcpListener::bind("[::1]:0").await?;
     let address = silent_tcp.local_addr()?;
     let _silent_udp = UdpSocket::bind(address).await?;
-    let down = StreamConfig {
-        endpoint: Endpoint::parse(&format!("https://localhost:{}", address.port()))?,
-        trust: identity.trust(),
-    };
-    let stop = CancellationToken::new();
-    let mut preference = Preference::default();
-    let outage = preference
-        .connect(&down, &stop, Instant::now() + Duration::from_secs(5))
-        .await;
-    assert_eq!(
-        failure_reason(outage),
-        Some(Reason::Timeout),
-        "an endpoint that never answers must fail on a deadline"
-    );
-    let connection = preference
-        .connect(
-            &daemon.config,
-            &stop,
-            Instant::now() + Duration::from_secs(5),
-        )
-        .await?;
-    assert_eq!(connection.transport(), Transport::H3);
-    daemon.assert_saw(1, 0);
-    Ok(())
+    assert_outage_returns_over_http3(
+        address.port(),
+        Duration::from_secs(5),
+        Reason::Timeout,
+        "an endpoint that never answers must fail on a deadline",
+    )
+    .await
 }
 
 /// A TCP port on both loopback addresses `localhost` resolves to, held by connected sockets so no
@@ -216,33 +212,14 @@ impl RefusingPort {
 /// outage tests.
 #[tokio::test]
 async fn a_daemon_that_returns_after_a_refused_outage_is_reached_over_http3() -> Proof {
-    let identity = IdentityFixture::new(vec!["localhost".to_owned()])?;
-    let daemon = Daemon::start(&identity).await?;
     let closed = RefusingPort::hold().await?;
-    let down = StreamConfig {
-        endpoint: Endpoint::parse(&format!("https://localhost:{}", closed.port))?,
-        trust: identity.trust(),
-    };
-    let stop = CancellationToken::new();
-    let mut preference = Preference::default();
-    let outage = preference
-        .connect(&down, &stop, Instant::now() + Duration::from_secs(5))
-        .await;
-    assert_eq!(
-        failure_reason(outage),
-        Some(Reason::Network),
-        "a port nobody listens on must fail as a network error"
-    );
-    let connection = preference
-        .connect(
-            &daemon.config,
-            &stop,
-            Instant::now() + Duration::from_secs(5),
-        )
-        .await?;
-    assert_eq!(connection.transport(), Transport::H3);
-    daemon.assert_saw(1, 0);
-    Ok(())
+    assert_outage_returns_over_http3(
+        closed.port,
+        Duration::from_secs(5),
+        Reason::Network,
+        "a port nobody listens on must fail as a network error",
+    )
+    .await
 }
 
 /// UDP unanswered, TCP forwarded: the first connect tries HTTP/3 and lands on HTTP/2; the second,

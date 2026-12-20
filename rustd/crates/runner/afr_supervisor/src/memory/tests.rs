@@ -91,9 +91,10 @@ async fn a_checkpoint_the_daemon_refuses_is_returned_once_and_never_retried() {
     });
     let run = payload(RUN_ID, FLEET_ID);
     let run_id = Uuid7::parse(RUN_ID).unwrap();
+    let (tally, recorded) = Tally::new();
 
-    let refused = RunCheckpoint::new(&plane, &run_id, &run)
-        .push(answer().memory)
+    let checkpoint = RunCheckpoint::new(&plane, &run_id, &run);
+    let refused = scoped(tally, checkpoint.push(answer().memory))
         .await
         .unwrap_err();
 
@@ -104,6 +105,11 @@ async fn a_checkpoint_the_daemon_refuses_is_returned_once_and_never_retried() {
     );
     let daemons = error::unavailable(Verb::Capture, 503).code();
     assert_kept(&refused.code(), &daemons);
+    assert_eq!(
+        recorded.try_iter().collect::<Vec<_>>(),
+        vec![Recorded::PushFailed(PushFailure::Upstream)],
+        "one count for the checkpoint that did not land, never one per retried attempt"
+    );
 }
 
 #[tokio::test]
@@ -150,26 +156,6 @@ async fn a_recall_the_daemon_refuses_is_unanswered_under_its_code_and_never_retr
     );
     let daemons = error::unavailable(Verb::Recall, 503).code();
     assert_kept(&unanswered.code(), &daemons);
-}
-
-/// A push the daemon answers 500 past its retries is counted once, as an
-/// upstream failure; a refused checkpoint is counted the same way.
-#[tokio::test(start_paused = true)]
-async fn test_memory_push_failure_is_counted() {
-    let (plane, _calls) = plane(|_call| Answer::Fail(error::unavailable(Verb::Capture, 500)));
-    let run_id = Uuid7::parse(RUN_ID).unwrap();
-    let run = payload(RUN_ID, FLEET_ID);
-    let (tally, recorded) = Tally::new();
-
-    let checkpoint = RunCheckpoint::new(&plane, &run_id, &run);
-    let checkpointed = scoped(tally, checkpoint.push(answer().memory)).await;
-    assert!(checkpointed.is_err(), "nor did the checkpoint");
-
-    assert_eq!(
-        recorded.try_iter().collect::<Vec<_>>(),
-        vec![Recorded::PushFailed(PushFailure::Upstream),],
-        "one count for the checkpoint that did not land, never one per retried attempt"
-    );
 }
 
 /// Every way a push fails names its reason: the daemon unwell, the daemon

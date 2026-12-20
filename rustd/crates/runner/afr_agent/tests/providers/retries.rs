@@ -8,100 +8,32 @@ use afr_telemetry::testing::{Recorded, Tally, scoped};
 use afr_agent::ResultOutcome;
 
 use super::support::wires::Wire;
-use super::support::{Fake, Reply, engine, payload, run};
-use super::{ANSWER, ATTEMPTS};
+use super::support::{Fake, engine, payload, run};
 
-/// One 429 then success counts one retry, rate limited, under the provider's
-/// own name, and one completed turn: the retry is a send, not a second turn.
-#[tokio::test]
-async fn test_provider_retry_is_counted() {
-    let wire = Wire::Messages;
-    let fake = Fake::serve(vec![
-        // Asks for no wait: the count is under test here, and
-        // `test_provider_retry_honours_retry_after` proves the wait.
-        Reply::Status {
-            status: 429,
-            retry_after: Some("0"),
-        },
-        wire.answer(ANSWER),
-    ])
-    .await;
-    let provider = wire.provider();
-    let held = payload(&provider, &[], "hello");
-    let (tally, recorded) = Tally::new();
-
-    let (output, _frames) = scoped(tally, run(&engine(&fake), &held)).await;
-
-    assert_eq!(output.result.content, ANSWER);
-    let label = Provider::of(&provider);
-    assert_eq!(
-        label.as_str(),
-        "anthropic",
-        "the registry's provider, by the registry's name"
-    );
-    let recorded: Vec<Recorded> = recorded.try_iter().collect();
-    let retries: Vec<&Recorded> = recorded
+/// Every retry `recorded` holds, in order.
+pub(super) fn all_retries(recorded: &[Recorded]) -> Vec<&Recorded> {
+    recorded
         .iter()
-        .filter(|recorded| matches!(recorded, Recorded::Retry(..)))
-        .collect();
-    assert_eq!(
-        retries,
-        vec![&Recorded::Retry(label, RetryReason::RateLimited)]
-    );
-    let turns = recorded
-        .iter()
-        .filter(|recorded| matches!(recorded, Recorded::Turn(seen, TurnOutcome::Completed, _) if *seen == label))
-        .count();
-    assert_eq!(turns, 1, "{recorded:?}");
+        .filter(|entry| matches!(entry, Recorded::Retry(..)))
+        .collect()
 }
 
 /// The retries `recorded` holds for `label` with `reason`.
-fn retries(recorded: &[Recorded], label: Provider, reason: RetryReason) -> usize {
+pub(super) fn retries(recorded: &[Recorded], label: Provider, reason: RetryReason) -> usize {
     recorded
         .iter()
         .filter(|seen| **seen == Recorded::Retry(label, reason))
         .count()
 }
 
-/// A stream cut before it showed anything is opened again, and each
-/// reopening is one retry, `stream_reopened`, on every wire; the turn that
-/// never finished is counted failed.
-#[tokio::test]
-async fn each_reopened_stream_is_one_retry() {
-    for wire in Wire::ALL {
-        let Reply::Stream(mut events) = wire.answer(ANSWER) else {
-            unreachable!("an answer streams");
-        };
-        let silent = match wire {
-            Wire::Responses => 1,
-            Wire::Messages | Wire::Chat => 0,
-        };
-        events.truncate(silent);
-        let fake = Fake::serve(vec![Reply::Stream(events); ATTEMPTS]).await;
-        let provider = wire.provider();
-        let held = payload(&provider, &[], "hello");
-        let (tally, recorded) = Tally::new();
-
-        let (output, _frames) = scoped(tally, run(&engine(&fake), &held)).await;
-
-        assert!(
-            matches!(output.result.outcome, ResultOutcome::Failed(_)),
-            "{wire:?}"
-        );
-        let label = Provider::of(&provider);
-        let recorded: Vec<Recorded> = recorded.try_iter().collect();
-        assert_eq!(
-            retries(&recorded, label, RetryReason::StreamReopened),
-            ATTEMPTS - 1,
-            "{wire:?}: every send after the first is one reopening: {recorded:?}"
-        );
-        assert!(
-            recorded
-                .iter()
-                .any(|seen| matches!(seen, Recorded::Turn(turned, TurnOutcome::Failed, _) if *turned == label)),
-            "{wire:?}: {recorded:?}"
-        );
-    }
+/// The turns `recorded` holds for `label` ending with `outcome`.
+pub(super) fn turns(recorded: &[Recorded], label: Provider, outcome: TurnOutcome) -> usize {
+    recorded
+        .iter()
+        .filter(|seen| {
+            matches!(seen, Recorded::Turn(provider, seen_outcome, _) if *provider == label && *seen_outcome == outcome)
+        })
+        .count()
 }
 
 /// A send that cannot connect is retried as a transport failure, with no

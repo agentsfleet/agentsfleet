@@ -330,47 +330,37 @@ async fn a_fleet_summary_for_another_model_is_not_read() {
     assert!(sent.contains("message 1"), "{sent}");
 }
 
-/// A first compaction over earlier turns saves the thread's first summary,
-/// covering the turns it holds whole, at version zero; the run answers on.
+/// Compaction saves the thread's next summary over its stored version — at
+/// version zero initially, and past the stored version and watermark on a
+/// follow-up save — while the run answers on.
 #[tokio::test]
 async fn a_fleet_compaction_saves_the_turns_it_covers() {
-    // Six turns and the message are thirteen messages, past the trigger.
-    let run = chat(6);
-    let thread = Thread::stored(0, None);
-    let model = Sized::default();
+    let cases = [
+        // Six turns and the message are thirteen messages, past the trigger;
+        // the planner keeps the newest two turns whole, so four are covered.
+        (6, 0, None, 1, 4),
+        // The summary and turns 3 to 8 are seven groups; the newest two stay.
+        (8, STORED, Some(2), STORED + 1, 6),
+    ];
 
-    let output = drive(&model, &run, &thread).await;
+    for (turns, version, prior_covered, generation, covered_through) in cases {
+        let run = chat(turns);
+        let prior = prior_covered.map(|through| checkpoint(&run, through));
+        let thread = Thread::stored(version, prior);
+        let model = Sized::default();
 
-    assert_eq!(output.result.content, ANSWER);
-    let saves = thread.saved();
-    assert_eq!(saves.len(), 1, "{saves:?}");
-    assert_eq!(saves[0].resource_version, 0);
-    let checkpoint = &saves[0].checkpoint;
-    assert_eq!(checkpoint["identity"]["scope"], json!(SCOPE));
-    assert_eq!(checkpoint["generation"], json!(1));
-    // The planner keeps the newest two turns whole: four are covered.
-    assert_eq!(checkpoint["covered_through"], json!(4));
-    assert_eq!(checkpoint["summary"]["goal"], json!(GOAL));
-}
+        let output = drive(&model, &run, &thread).await;
 
-/// A run that opened on a saved summary saves the next one over the stored
-/// version, its watermark past the stored one.
-#[tokio::test]
-async fn a_fleet_compaction_saves_past_the_stored_summary() {
-    let run = chat(8);
-    let thread = Thread::stored(STORED, Some(checkpoint(&run, 2)));
-    let model = Sized::default();
-
-    let output = drive(&model, &run, &thread).await;
-
-    assert_eq!(output.result.content, ANSWER);
-    let saves = thread.saved();
-    assert_eq!(saves.len(), 1, "{saves:?}");
-    assert_eq!(saves[0].resource_version, STORED);
-    let checkpoint = &saves[0].checkpoint;
-    assert_eq!(checkpoint["generation"], json!(STORED + 1));
-    // The summary and turns 3 to 8 are seven groups; the newest two stay.
-    assert_eq!(checkpoint["covered_through"], json!(6));
+        assert_eq!(output.result.content, ANSWER);
+        let saves = thread.saved();
+        assert_eq!(saves.len(), 1, "{saves:?}");
+        assert_eq!(saves[0].resource_version, version);
+        let record = &saves[0].checkpoint;
+        assert_eq!(record["identity"]["scope"], json!(SCOPE));
+        assert_eq!(record["generation"], json!(generation));
+        assert_eq!(record["covered_through"], json!(covered_through));
+        assert_eq!(record["summary"]["goal"], json!(GOAL));
+    }
 }
 
 /// A save at a superseded fence is refused, and the run ends there: its
@@ -417,33 +407,39 @@ async fn a_refused_fleet_summary_leaves_the_run_answering() {
     }
 }
 
-/// A load the daemon refused with its own code is a failed load: the run
-/// compacts in memory and saves nothing.
+/// A failed context load — whether refused with a code or unanswered —
+/// leaves the run compacting in memory and saving nothing, because it knows
+/// no version to save over.
 #[tokio::test]
-async fn a_fleet_context_load_refused_with_a_code_saves_nothing() {
-    let run = chat(6);
-    let thread = Thread {
-        refusal: Some(Unanswered::Refused(Some(
+async fn a_failed_fleet_context_load_saves_nothing() {
+    for refusal in [
+        Some(Unanswered::Refused(Some(
             error_code::RUN_STALE_FENCING_TOKEN,
         ))),
-        ..Thread::default()
-    };
-    let model = Sized::default();
+        None,
+    ] {
+        let run = chat(6);
+        let thread = Thread {
+            refusal,
+            ..Thread::default()
+        };
+        let model = Sized::default();
 
-    let output = drive(&model, &run, &thread).await;
+        let output = drive(&model, &run, &thread).await;
 
-    assert_eq!(output.result.content, ANSWER);
-    assert_eq!(
-        thread.asked.load(Ordering::SeqCst),
-        0,
-        "no version to save over"
-    );
-    assert!(thread.saved().is_empty(), "{:?}", thread.saved());
-    assert_eq!(
-        model.summaries.load(Ordering::SeqCst),
-        1,
-        "it still compacts"
-    );
+        assert_eq!(output.result.content, ANSWER, "{refusal:?}");
+        assert_eq!(
+            thread.asked.load(Ordering::SeqCst),
+            0,
+            "no version to save over: {refusal:?}"
+        );
+        assert!(thread.saved().is_empty(), "{:?}", thread.saved());
+        assert_eq!(
+            model.summaries.load(Ordering::SeqCst),
+            1,
+            "it still compacts: {refusal:?}"
+        );
+    }
 }
 
 /// The thread's checkpoint, at generation one, covering through
@@ -511,26 +507,6 @@ async fn a_saved_thread_saves_only_whole_earlier_turns_and_stops_after_a_refusal
         refusing.asked.load(Ordering::SeqCst),
         1,
         "the second save sent nothing"
-    );
-}
-
-/// A run whose load went unanswered sends every turn and saves nothing: it
-/// knows no version to save over.
-#[tokio::test]
-async fn a_failed_fleet_context_load_saves_nothing() {
-    let run = chat(6);
-    let thread = Thread::default();
-    let model = Sized::default();
-
-    let output = drive(&model, &run, &thread).await;
-
-    assert_eq!(output.result.content, ANSWER);
-    let saves = thread.saved();
-    assert!(saves.is_empty(), "{saves:?}");
-    assert_eq!(
-        model.summaries.load(Ordering::SeqCst),
-        1,
-        "it still compacts"
     );
 }
 
