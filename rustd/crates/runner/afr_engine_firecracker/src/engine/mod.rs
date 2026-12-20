@@ -244,9 +244,12 @@ impl Engine for FirecrackerEngine {
             Sweep::Leftovers => None,
             Sweep::Sandbox(id) => Some(id.clone()),
         };
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
         tokio::task::spawn_blocking(move || {
             let owned = sandbox.as_ref().map_or(Sweep::Leftovers, Sweep::Sandbox);
-            crate::sweep::sweep(owned, &state_dir, &cgroup_root)
+            tracing::dispatcher::with_default(&dispatch, || {
+                crate::sweep::sweep(owned, &state_dir, &cgroup_root)
+            })
         })
         .await
         .map_err(|error| io::Error::other(error).into())

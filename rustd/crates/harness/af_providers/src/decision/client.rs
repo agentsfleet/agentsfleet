@@ -122,13 +122,11 @@ impl DecisionClient {
                     source: source.without_url(),
                 })
             })?;
-        let response = self.client.execute(outbound).await.map_err(|source| {
-            if af_egress::blocked_address(&source) {
-                raise::blocked_endpoint(&profile.model_id)
-            } else {
-                Error::lost(source.without_url())
-            }
-        })?;
+        let response = self
+            .client
+            .execute(outbound)
+            .await
+            .map_err(|source| Error::lost(source.without_url()))?;
         if !response.status().is_success() {
             // Never collect a provider error page: it may echo the private
             // evidence. A native retry reserves a different physical call.

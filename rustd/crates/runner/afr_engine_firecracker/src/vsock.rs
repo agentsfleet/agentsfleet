@@ -159,14 +159,11 @@ async fn connect_inner(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
             Err(error) => return Err(error),
         }
     }
-    if !newline {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "the guest's monitor sent an unterminated vsock handshake reply",
-        ));
-    }
     let reply = String::from_utf8_lossy(&reply);
-    match reply.strip_prefix(ACCEPTED).map(str::parse::<u32>) {
+    match newline
+        .then(|| reply.strip_prefix(ACCEPTED).map(str::parse::<u32>))
+        .flatten()
+    {
         Some(Ok(_host_port)) => Ok(stream),
         _refused => Err(io::Error::new(
             io::ErrorKind::ConnectionRefused,

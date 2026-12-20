@@ -55,15 +55,15 @@ impl Backend for FirecrackerBackend<'_> {
     }
 
     fn start(self, paths: &HostPaths, _admitted: &HostProbe) -> Result<Started<Self::Engine>> {
-        // First: acquire single-runner host ownership before touching staging,
-        // toolboxes, or sweeps so a duplicate runner fails with HeldElsewhere
-        // without unmounting or deleting the active runner's files.
-        afr_firewall::own_host()?;
-        sweep_noted(afr_firewall::sweep());
         let toolboxes =
             Toolboxes::open(self.home.images(), KernelMounter::new(self.home.mounts()))?;
         let toolbox = toolboxes.verify_incoming(self.release, &self.home.incoming())?;
         let resources = Mounted(MountedToolboxes::from(toolboxes));
+        // Before either sweep: a second runner on this host is refused
+        // here, before it removes the first one's links or hands out its
+        // jail users.
+        afr_firewall::own_host()?;
+        sweep_noted(afr_firewall::sweep());
         let engine = FirecrackerEngine::new(FirecrackerConfig {
             tuning: self.tuning,
             toolbox,

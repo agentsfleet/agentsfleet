@@ -11,16 +11,12 @@
 //! datagrams — is proven without a kernel; only [`Netlink::open`] needs one.
 
 use std::io;
-use std::os::fd::AsRawFd as _;
 
 use netlink_packet_core::{
     NLM_F_ACK, NLM_F_DUMP, NLM_F_REQUEST, NLMSG_ALIGNTO, NetlinkBuffer, NetlinkDeserializable,
     NetlinkMessage, NetlinkPayload, NetlinkSerializable,
 };
 use netlink_sys::{Socket, SocketAddr};
-
-/// Upper bound on one blocking netlink send or receive syscall.
-const SOCKET_TIMEOUT_SECS: libc::time_t = 5;
 
 /// Where a conversation's bytes go and come from.
 pub(crate) trait Wire {
@@ -74,42 +70,16 @@ pub(crate) struct Netlink<W> {
 
 impl Netlink<Socket> {
     /// A socket speaking `protocol` to the kernel, in the network namespace of
-    /// the calling thread, with bounded send and receive timeouts.
+    /// the calling thread.
     ///
     /// # Errors
     /// The kernel refused the socket.
     pub(crate) fn open(protocol: isize) -> io::Result<Self> {
         let mut socket = Socket::new(protocol)?;
-        set_socket_timeouts(&socket)?;
         socket.bind_auto()?;
         socket.connect(&SocketAddr::new(0, 0))?;
         Ok(Self::over(socket))
     }
-}
-
-/// Configures `SO_RCVTIMEO` and `SO_SNDTIMEO` so kernel netlink calls never block forever.
-fn set_socket_timeouts(socket: &Socket) -> io::Result<()> {
-    let timeout = libc::timeval {
-        tv_sec: SOCKET_TIMEOUT_SECS,
-        tv_usec: 0,
-    };
-    let len = libc::socklen_t::try_from(size_of::<libc::timeval>()).map_err(io::Error::other)?;
-    for opt in [libc::SO_RCVTIMEO, libc::SO_SNDTIMEO] {
-        // SAFETY: `socket` is open, `timeout` is a live `timeval` of size `len`.
-        let rc = unsafe {
-            libc::setsockopt(
-                socket.as_raw_fd(),
-                libc::SOL_SOCKET,
-                opt,
-                (&raw const timeout).cast(),
-                len,
-            )
-        };
-        if rc != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
-    Ok(())
 }
 
 impl<W: Wire> Netlink<W> {
