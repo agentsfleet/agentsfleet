@@ -81,9 +81,9 @@ impl CancelledTimers {
             (true, true) => "any,sender",
             (false, false) => return,
         };
-        let _ = thread_id;
+        let thread_id = thread_id.as_str();
         let event = "timer_early_cancelled";
-        tracing::info!(cancel_condition, cancelled_count, event);
+        tracing::info!(thread_id, cancel_condition, cancelled_count, event);
     }
 }
 

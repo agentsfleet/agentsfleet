@@ -7,7 +7,12 @@ WITH fleet AS MATERIALIZED (
   JOIN runner.runners placed ON placed.id = $2
   WHERE f.id = $1 AND f.status = $11
     AND (placed.platform_owned OR placed.tenant_id = f.tenant_id)
-    AND f.required_tags <@ placed.tags
+    AND f.required_tags <@ (
+      CASE WHEN jsonb_typeof(placed.labels) = 'array'
+           THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(placed.labels)), '{}'::text[])
+           ELSE '{}'::text[]
+      END
+    )
   FOR KEY SHARE OF f
 ), locked_lane AS MATERIALIZED (
   SELECT s.id, s.thread_type, s.status

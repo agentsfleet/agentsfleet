@@ -132,7 +132,7 @@ async fn handle_chat(
         .to_owned();
     state.seen_chat_prompts.lock().await.push(prompt.clone());
     let (existing, new_turn) = prompt
-        .split_once("\nNew turn:\n")
+        .split_once("</existing_memories>\n\n<turn>\n")
         .unwrap_or(("", prompt.as_str()));
     let content = if new_turn.contains("staging moved to us-east")
         && existing.contains("0: Staging")
@@ -148,10 +148,9 @@ async fn handle_chat(
         json!({ "actions": [{ "op": "ADD", "text": "Staging runs in eu-west." }] })
     } else if new_turn.contains("Rotated") {
         let line = new_turn
-            .lines()
-            .find(|l| l.starts_with("Assistant: "))
-            .unwrap_or("Assistant: Rotated credential.")
-            .trim_start_matches("Assistant: ");
+            .split_once("<assistant>\n")
+            .and_then(|(_, rest)| rest.split_once("\n</assistant>"))
+            .map_or("Rotated credential.", |(assistant, _)| assistant.trim());
         json!({ "actions": [{ "op": "ADD", "text": line }] })
     } else {
         json!({ "actions": [] })

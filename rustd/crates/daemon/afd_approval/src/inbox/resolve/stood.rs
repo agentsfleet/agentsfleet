@@ -134,15 +134,11 @@ impl Inbox {
     ) -> Result<Option<Uuid7>> {
         let landed = self
             .turns
-            .find_repeated_in_workspace(
-                &resolved.workspace_id,
-                ANSWER_PRODUCER,
-                resolved.action_id.as_str(),
-            )
+            .find_repeated(ANSWER_PRODUCER, resolved.action_id.as_str())
             .await?;
         match landed {
-            Some(admitted) => Ok(Some(admitted.id)),
-            None => self
+            Some(admitted) if admitted.fleet == resolved.fleet_id => Ok(Some(admitted.id)),
+            Some(_) | None => self
                 .continue_from(resolved, turn_id, continues)
                 .await
                 .map(|(id, _)| id),

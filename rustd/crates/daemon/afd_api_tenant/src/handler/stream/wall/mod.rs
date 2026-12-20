@@ -106,7 +106,7 @@ pub(super) async fn frames<D: TenantPlane>(
         members,
         fleets,
         // The wall authorized and enumerated before its links opened, so a removal
-        // or a fleet published in between is checked BEFORE the initial `hello`.
+        // or a fleet published in between is read once on the follow-up poll.
         members_owed: true,
         fleets_owed: true,
         announced: false,
@@ -116,22 +116,19 @@ pub(super) async fn frames<D: TenantPlane>(
 
 /// The next frame, and the wall that produced it.
 async fn step<D: TenantPlane>(mut wall: Wall<D>) -> Option<Turn<Wall<D>>> {
+    // The set is announced before any activity, so a client knows which tiles
+    // to open before the first frame arrives for one of them.
+    if !wall.announced {
+        wall.announced = true;
+        return Some(announce(wall).await);
+    }
     loop {
         match settle(&mut wall).await {
             Tick::Revoked => return Some(Turn::Revoked),
             // An outage is not a revocation: the wall ends with no frame.
             Tick::Unverified => return None,
-            Tick::Changed => {
-                wall.announced = true;
-                return Some(announce(wall).await);
-            }
+            Tick::Changed => return Some(announce(wall).await),
             Tick::Steady => {}
-        }
-        // The set is announced before any activity, ONLY after membership has
-        // been verified by `settle()` above so a revoked caller never sees `hello`.
-        if !wall.announced {
-            wall.announced = true;
-            return Some(announce(wall).await);
         }
         // No timer re-reads Postgres: the wall wakes on a frame, on a notice that the
         // account's members or the workspace's fleets changed, or on a gap or lost

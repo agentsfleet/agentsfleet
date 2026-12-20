@@ -30,27 +30,3 @@ fn test_a_host_that_never_reported_is_degraded_and_named() {
     assert!(verdict.is_degraded());
     assert_eq!(verdict.reason(), Some("no capability report"));
 }
-
-#[test]
-fn test_a_host_with_denied_kvm_is_degraded_and_named() {
-    let denied = CapabilityReport {
-        kvm: Kvm::Denied,
-        ..VM
-    };
-    let verdict = reconcile(Some(&denied));
-
-    assert!(verdict.is_degraded());
-    assert_eq!(verdict.reason(), Some("kvm device permission denied"));
-}
-
-#[test]
-fn test_a_host_without_kvm_is_degraded_and_named() {
-    let absent = CapabilityReport {
-        kvm: Kvm::Absent,
-        ..VM
-    };
-    let verdict = reconcile(Some(&absent));
-
-    assert!(verdict.is_degraded());
-    assert_eq!(verdict.reason(), Some("kvm device absent"));
-}

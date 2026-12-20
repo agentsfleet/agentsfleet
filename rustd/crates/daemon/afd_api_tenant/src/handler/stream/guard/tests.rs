@@ -170,7 +170,7 @@ fn records(capture: &Capture, event: &str) -> Vec<CapturedEvent> {
 fn assert_unanswered(record: &CapturedEvent, code: ErrorCode, reason: &str) {
     assert_eq!(record.level, tracing::Level::WARN);
     assert_eq!(record.field("error_code"), Some(code.as_str()));
-    assert_eq!(record.field("workspace_id"), None);
+    assert_eq!(record.field("workspace_id"), Some(WORKSPACE));
     assert_eq!(
         record.field("stream"),
         Some(STREAM_FLEET),

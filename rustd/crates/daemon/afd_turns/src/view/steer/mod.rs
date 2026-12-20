@@ -288,7 +288,7 @@ impl Steer {
             return Ok(None);
         };
         self.turns
-            .find_repeated_in_workspace(turn.workspace, turn.producer, key)
+            .find_repeated(turn.producer, key)
             .await?
             .map(|repeated| answer_repeat(turn, repeated))
             .transpose()

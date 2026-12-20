@@ -223,12 +223,6 @@ async fn bootstrap_signup<D: IngressPlane>(
             DETAIL_NO_ADDRESS,
         ));
     };
-    if Subject::new(&event.data.id).is_err() {
-        return Err(Refusal::coded(
-            error_code::INVALID_REQUEST,
-            "Identity event is missing a valid user id",
-        ));
-    }
     let display_name = event.data.display_name();
     let opened = services
         .signups()
@@ -301,11 +295,12 @@ async fn write_back<D: IngressPlane>(
     // workspace, so a call inside an event field compiles twice.
     let reason = unwritten.to_string();
     let redelivered = unwritten == MetadataUnwritten::Unreachable;
-    let error_code = if redelivered {
-        error_code::AUTH_UNAVAILABLE.as_str()
-    } else {
-        error_code::INTERNAL_OPERATION_FAILED.as_str()
-    };
+    // Every kind leaves the account without its tenant claim, but the registry's
+    // code says the provider is unavailable, which is true of an unreachable
+    // provider alone. A refusal the provider answered is not an outage, and the
+    // registry has no narrower code for it, so that line carries its reason and
+    // no code rather than one that sends on-call to the provider's reachability.
+    let error_code = redelivered.then(|| error_code::AUTH_UNAVAILABLE.as_str());
     {
         let (event, message) = (
             &EVENT_WRITEBACK,

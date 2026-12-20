@@ -191,7 +191,7 @@ impl Turns {
             Some(id) => id,
             None => match key {
                 Some(k) => self
-                    .find_repeated_in_workspace_on(connection, turn.workspace, turn.producer, k)
+                    .find_repeated_on(connection, turn.producer, k)
                     .await?
                     .map_or_else(|| row_id.clone(), |row| row.id),
                 None => row_id.clone(),

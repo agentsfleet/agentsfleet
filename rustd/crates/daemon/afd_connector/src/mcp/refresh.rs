@@ -1,5 +1,8 @@
 //! Refresh a hosted grant in the existing vault without holding a PostgreSQL
 //! connection or row lock across external OAuth HTTP I/O.
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
 use af_core::error_code;
 use af_core::id::Uuid7;
 use afd_db::Db;
@@ -14,14 +17,32 @@ use crate::{
     registry::Archetype,
 };
 
+type RefreshGate = Arc<tokio::sync::Mutex<()>>;
+type RefreshGates =
+    Arc<tokio::sync::Mutex<HashMap<(Uuid7, &'static str), Weak<tokio::sync::Mutex<()>>>>>;
+
 #[derive(Debug, Clone)]
 pub(crate) struct HostedRefresh {
     pub admin: Uuid7,
     pub client: reqwest::Client,
     pub(super) endpoint_override: Option<String>,
+    inflight: RefreshGates,
 }
 
 impl HostedRefresh {
+    pub(super) fn new(
+        admin: Uuid7,
+        client: reqwest::Client,
+        endpoint_override: Option<String>,
+    ) -> Self {
+        Self {
+            admin,
+            client,
+            endpoint_override,
+            inflight: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
+        }
+    }
+
     pub(super) async fn ensure(
         &self,
         _db: &Db,
@@ -31,16 +52,20 @@ impl HostedRefresh {
         now: Timestamp,
     ) -> Result<()> {
         let name = SecretName::parse(provider.grant_key())?;
-        let opened = vault
-            .load_with_kind(workspace, &name)
-            .await?
-            .filter(|opened| opened.kind == Kind::Connection)
-            .ok_or_else(raise::mcp_secret_not_found)?;
-        let current: Value = serde_json::from_slice(opened.bytes.expose())?;
+        let current = load_connection_grant(vault, workspace, &name).await?;
         if !expired(&current, now) {
             return Ok(());
         }
-        let refresh = current
+        // Single-flight concurrent refreshes for the same (workspace, provider)
+        // in memory so rotating single-use refresh tokens are exchanged once
+        // without holding a Postgres connection or row lock across HTTP I/O.
+        let gate = self.acquire_gate(workspace, provider).await;
+        let _guard = gate.lock().await;
+        let latest = load_connection_grant(vault, workspace, &name).await?;
+        if !expired(&latest, now) {
+            return Ok(());
+        }
+        let refresh = latest
             .get("refresh_token")
             .and_then(Value::as_str)
             .ok_or_else(reconnect)?;
@@ -49,8 +74,8 @@ impl HostedRefresh {
         let body = SecretBody::parse(&raw, Kind::Connection)?;
         let outcome = vault
             .rewrite(workspace, &name, |locked_bytes| {
-                let latest: Value = serde_json::from_slice(locked_bytes.expose())?;
-                if !expired(&latest, now) {
+                let stored: Value = serde_json::from_slice(locked_bytes.expose())?;
+                if !expired(&stored, now) {
                     return Ok::<_, crate::Error>(None);
                 }
                 Ok(Some(body))
@@ -61,6 +86,18 @@ impl HostedRefresh {
             Ok(afd_vault::Rewritten::Replaced | afd_vault::Rewritten::Kept) => Ok(()),
             Err(err) => Err(err),
         }
+    }
+
+    async fn acquire_gate(&self, workspace: &Uuid7, provider: Provider) -> RefreshGate {
+        let key = (workspace.clone(), provider.id());
+        let mut gates = self.inflight.lock().await;
+        gates.retain(|_, weak| weak.strong_count() > 0);
+        if let Some(existing) = gates.get(&key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        let fresh = Arc::new(tokio::sync::Mutex::new(()));
+        gates.insert(key, Arc::downgrade(&fresh));
+        fresh
     }
 
     async fn exchange(
@@ -129,6 +166,19 @@ impl HostedRefresh {
             .or_insert_with(|| refresh.into());
         Ok(renewed.handle)
     }
+}
+
+async fn load_connection_grant(
+    vault: &Vault,
+    workspace: &Uuid7,
+    name: &SecretName,
+) -> Result<Value> {
+    let opened = vault
+        .load_with_kind(workspace, name)
+        .await?
+        .filter(|opened| opened.kind == Kind::Connection)
+        .ok_or_else(raise::mcp_secret_not_found)?;
+    Ok(serde_json::from_slice(opened.bytes.expose())?)
 }
 
 fn expired(handle: &Value, now: Timestamp) -> bool {

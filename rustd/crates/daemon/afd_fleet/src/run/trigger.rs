@@ -127,7 +127,7 @@ impl RunService {
     /// Datastore failures.
     pub async fn triggers(&self, standing: &Standing) -> Result<Vec<TriggerRow>> {
         let mut connection = self.runs.pool().acquire().await?;
-        Ok(store::list(&mut connection, &standing.fleet_id, &standing.workspace_id).await?)
+        Ok(store::list(&mut connection, &standing.workspace_id, &standing.fleet_id).await?)
     }
 
     /// Removes one of the run's fleet's triggers; `false` when it holds no
@@ -281,7 +281,7 @@ async fn replayed(
     standing: &Standing,
     item_id: &Uuid7,
 ) -> Result<TriggerRow> {
-    store::list(connection, &standing.fleet_id, &standing.workspace_id)
+    store::list(connection, &standing.workspace_id, &standing.fleet_id)
         .await?
         .into_iter()
         .find(|row| row.id == *item_id)

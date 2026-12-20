@@ -1,12 +1,17 @@
--- Extends one active host connection heartbeat in place after locking and checking liveness.
--- $1 connection_id · $2 runner_id · $3 heartbeat TTL
+-- Extends one active host connection heartbeat in place after locking and checking liveness
+-- and proving the runner row still holds this active connection and credential digest.
+-- $1 connection_id · $2 runner_id · $3 heartbeat TTL · $4 token_hash · $5 active status
 WITH locked AS MATERIALIZED (
-    SELECT id, heartbeat_expires_at
-    FROM runner.connections
-    WHERE id = $1
-      AND runner_id = $2
-      AND closed_at IS NULL
-    FOR NO KEY UPDATE
+    SELECT c.id, c.heartbeat_expires_at
+    FROM runner.connections c
+    JOIN runner.runners r ON r.id = c.runner_id
+    WHERE c.id = $1
+      AND c.runner_id = $2
+      AND c.closed_at IS NULL
+      AND r.token_hash = $4
+      AND r.connection_id = $1
+      AND r.status = $5
+    FOR NO KEY UPDATE OF c
 ), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
     FROM locked
