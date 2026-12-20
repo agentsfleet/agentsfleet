@@ -23,10 +23,8 @@ async fn a_monitor_whose_status_cannot_be_read_is_ended_with_the_reason() {
         .unwrap();
     let pid = Pid::from_raw(i32::try_from(child.id().unwrap()).unwrap()).unwrap();
     rustix::process::waitpid(Some(pid), WaitOptions::empty()).unwrap();
-    let parts = Parts {
-        child: std::sync::Mutex::new(Some(child)),
-        ..Parts::default()
-    };
+    let mut parts = Parts::default();
+    parts.child = std::sync::Mutex::new(Some(child));
     let mut told = Vec::new();
 
     let first = parts.running(|how| told.push(how.to_owned()));
@@ -52,11 +50,9 @@ async fn a_release_logs_a_piece_it_could_not_remove_and_holds_nothing_after() {
     // A plain directory takes the kill file, then refuses removal with it inside.
     let cgroup = root.path().join("cgroup").join(ID);
     fs::create_dir_all(&cgroup).unwrap();
-    let mut parts = Parts {
-        cgroup: Some(RunCgroup::leftover(cgroup.clone())),
-        jail: Some(engine.shared.jails.claim().unwrap()),
-        ..Parts::default()
-    };
+    let mut parts = Parts::default();
+    parts.cgroup = Some(RunCgroup::leftover(cgroup.clone()));
+    parts.jail = Some(engine.shared.jails.claim().unwrap());
     let capture = Capture::install();
 
     parts.release(&kept).await;
@@ -65,4 +61,37 @@ async fn a_release_logs_a_piece_it_could_not_remove_and_holds_nothing_after() {
     assert_eq!(logged.field("sandbox_id"), Some(ID));
     assert!(cgroup.join("cgroup.kill").exists(), "left for the sweep");
     assert!(parts.cgroup.is_none() && parts.jail.is_none());
+}
+
+/// Dropping parts with a live monitor kills it; `open_monitor_pidfd` opens a
+/// live monitor and returns `None` once empty or already exited.
+#[tokio::test]
+async fn dropping_parts_kills_live_monitor_and_open_monitor_pidfd_tracks_it() {
+    let root = tempfile::tempdir().unwrap();
+    let engine = engine(root.path(), "/usr/bin/true");
+    let cgroup = root.path().join("cgroup").join(ID);
+    fs::create_dir_all(&cgroup).unwrap();
+
+    assert!(Parts::default().open_monitor_pidfd().unwrap().is_none());
+
+    let mut exited = tokio::process::Command::new("/usr/bin/true")
+        .spawn()
+        .unwrap();
+    let _status = exited.wait().await.unwrap();
+    let mut done_parts = Parts::default();
+    done_parts.child = std::sync::Mutex::new(Some(exited));
+    assert!(done_parts.open_monitor_pidfd().unwrap().is_none());
+
+    let child = tokio::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let mut parts = Parts::default();
+    parts.child = std::sync::Mutex::new(Some(child));
+    parts.cgroup = Some(RunCgroup::leftover(cgroup.clone()));
+    parts.jail = Some(engine.shared.jails.claim().unwrap());
+
+    assert!(parts.open_monitor_pidfd().unwrap().is_some());
+    drop(parts);
+    assert!(cgroup.join("cgroup.kill").exists());
 }

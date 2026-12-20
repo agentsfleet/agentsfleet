@@ -8,8 +8,7 @@ use std::sync::{Mutex, PoisonError};
 use af_core::error_code::{Coded as _, Logged};
 use afr_cgroup::RunCgroup;
 use afr_firewall::{GuestNamespace, HostScope};
-use rustix::io::Errno;
-use rustix::process::{Pid, PidfdFlags};
+use rustix::process::Pid;
 use tokio::process::Child;
 
 use super::Kept;
@@ -83,11 +82,7 @@ impl Parts {
         else {
             return Ok(None);
         };
-        match rustix::process::pidfd_open(pid, PidfdFlags::NONBLOCK) {
-            Ok(fd) => Ok(Some(fd)),
-            Err(Errno::SRCH) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        super::vm::open_pidfd(pid)
     }
 
     /// Best-effort cgroup v2 atomic kill of all processes in this monitor's cgroup.

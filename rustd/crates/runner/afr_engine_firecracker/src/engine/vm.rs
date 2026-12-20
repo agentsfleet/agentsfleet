@@ -17,7 +17,7 @@ use afr_engine::{
 };
 use afr_guest_client::{Client, GuestAgent};
 use rustix::io::Errno;
-use rustix::process::Signal;
+use rustix::process::{Pid, PidfdFlags, Signal};
 use tokio::io::Interest;
 use tokio::io::unix::AsyncFd;
 
@@ -219,6 +219,12 @@ impl Sandbox for Vm {
             .map_err(io::Error::other)??;
         Ok(())
     }
+}
+
+/// Opens a non-blocking process descriptor for `pid`, or returns `None` when
+/// the process has already exited.
+pub(super) fn open_pidfd(pid: Pid) -> io::Result<Option<OwnedFd>> {
+    unless_gone(rustix::process::pidfd_open(pid, PidfdFlags::NONBLOCK))
 }
 
 /// Kills the process `held` refers to and returns once it has ended. Because
