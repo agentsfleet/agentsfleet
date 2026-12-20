@@ -8,7 +8,6 @@ export type ReplyContext = {
   span: ReturnType<typeof readReasoningSpan>;
   content: MessageState["content"];
   wallMs?: number | null;
-  contextProgress?: unknown;
   turnStatus?: unknown;
   held?: boolean;
 };
@@ -27,8 +26,16 @@ export function readDefaultReplyContent(part: unknown): DefaultReplyContent {
     label: fields.title?.trim() || fields.filename?.trim() || "Activity details", href: fields.url ?? null};
 }
 
+export const RUN_STARTED = "Run started";
+
+/** Reasoning stays first even when a later span resumes after partial prose. */
+export function replyThinking(content: MessageState["content"]) {
+  const first = content[0];
+  return first?.type === "reasoning" && first.status?.type === "running";
+}
+
 /** Only an observed admission or start has a precise transitional label. */
 export function startActivity(status: unknown) {
   if (status === AGENTSFLEET_TURN_STATUS.QUEUED) return "Waiting to start";
-  if (status === AGENTSFLEET_TURN_STATUS.RECEIVED) return "Run started";
+  if (status === AGENTSFLEET_TURN_STATUS.RECEIVED) return RUN_STARTED;
 }

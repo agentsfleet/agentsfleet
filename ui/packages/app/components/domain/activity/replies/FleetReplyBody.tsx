@@ -6,6 +6,8 @@ import type { MessageState } from "@assistant-ui/react";
 import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
 import { FleetReplyFailure } from "./FleetReplyFailure";
 import { FleetMessageRow, ROW_TONE } from "../messages/FleetMessageRow";
+import { replyThinking } from "./fleet-reply-content";
+import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetReplyParts } from "./FleetReplyParts";
 import { FleetReplyActions } from "./FleetReplyActions";
 import { useRestartAnnouncement, useSettleAnnouncement } from "./FleetReplyAnnouncements";
@@ -53,14 +55,15 @@ export function FleetReply({
   const omittedCalls = readOmittedCallCount(message);
   const observed = message.metadata.custom.observedStart;
   const queued = observed === AGENTSFLEET_TURN_STATUS.QUEUED || (!observed && readQueued(message));
-  const context = readContextProgress(message.metadata.custom.contextProgress);
+  const context = running && !recovering && !showQuestionInGate ? readContextProgress(message.metadata.custom.contextProgress) : undefined;
   const liveUpdates = useFleetLiveUpdates(message.metadata.custom.awaitingActivity === true, running);
   const held = running && liveUpdates !== "live";
+  const pauseParts = held || recovering || showQuestionInGate || Boolean(context);
   const lastPart = message.content.at(-1);
   const sprite = !running || held || recovering || showQuestionInGate ? "still"
-    : context?.state === "summarizing" ? "context" : queued ? "queue"
-    : lastPart?.type === "text" ? "writing"
-    : message.content.some(part => part.type === "tool-call" && part.result === undefined) ? "active" : "still";
+    : context ? context.state === "summarizing" ? "context" : "still" : queued ? "queue"
+    : readRunProgress(message.content).activeIndices.length ? "active"
+    : lastPart?.type === "text" && !replyThinking(message.content) ? "writing" : "still";
   const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
   useFirstVisiblePaint(turnId, readSubmittedAtMs(message), message.content.length > 0);
   const sender = senderLabel || DEFAULT_SENDER;
@@ -75,13 +78,13 @@ export function FleetReply({
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
   const stopped = status === AGENTSFLEET_TURN_STATUS.CANCELLED;
   // Spoken the way the row reads: who replied, then what they said.
-  useSettleAnnouncement(!running && !recovering, sender, stopped || !answer ? messageOutcome(message) : answer);
+  useSettleAnnouncement(!running && !recovering && !errored, sender, stopped || !answer ? messageOutcome(message) : answer);
   const body = <>
     {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
-    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={held} turnStatus={observed} turnId={turnId}
+    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={observed} turnId={turnId}
       reasoning={reasoningText(message)} span={span} content={message.content}
-      wallMs={readReplyWallMs(message)} contextProgress={context} />
+      wallMs={readReplyWallMs(message)} />
     {running && !held ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
     {errored && !running && !recovering ? <FleetReplyFailure message={message} turnId={turnId} /> : null}

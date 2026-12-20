@@ -308,11 +308,11 @@ for (const state of ["queued", "running"]) test(`${state} chat shows three dots 
 
 test("context compaction uses one quiet progress line without a second thinking indicator", async ({page, chatProbe}, info) => {
   await page.goto(`${chatProbe}?loading=compacting`);
-  const label = page.getByText("Compacting context · This can take a few minutes", {exact: true});
+  const label = page.getByText("Compacting conversation context", {exact: true});
   await expect(label).toHaveCount(1);
   const status = label.locator("..");
   await expect(status).toHaveAttribute("aria-live", "polite");
-  await expect(status.locator("svg")).toBeVisible();
+  await expect(status.getByText("Summarizing earlier messages.")).toBeVisible();
   await expect(page.getByRole("status", {name: "Working", exact: true})).toHaveCount(0);
   await page.emulateMedia({reducedMotion: "no-preference"});
   await expect(label).toHaveCSS("animation-name", "chat-status-sweep");

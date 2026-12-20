@@ -331,6 +331,10 @@
 }
 
 .fleet-live-target { display: block; font-size: var(--fs-eyebrow); font-weight: 400; color: var(--text-dim); }
+.fleet-run-start { --chat-loading-base: var(--info); --chat-loading-delay: -.8s; }
+@media (prefers-reduced-motion: reduce) and (forced-colors: none) {
+  .fleet-run-start[data-chat-loading] { color: var(--info); }
+}
 .fleet-failure-context { margin-block: 12px; padding: 10px 12px; border-inline-start: 2px solid var(--fleet-failure); border-radius: 0 6px 6px 0; background: color-mix(in srgb, var(--fleet-failure) 7%, var(--background)); }
 
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {

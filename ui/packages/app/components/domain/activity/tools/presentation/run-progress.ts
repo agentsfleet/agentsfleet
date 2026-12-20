@@ -23,10 +23,12 @@ function projectRunProgress(content: MessageState["content"]) {
   let planIndex = -1;
   let agentsIndex = -1;
   let toolCount = 0;
+  const activeIndices: number[] = [];
   const agents = new Map<number, ProgressAgent>();
   for (const [index, part] of content.entries()) {
     if (part.type !== "tool-call") continue;
     toolCount++;
+    if (part.result === undefined) activeIndices.push(index);
     if (part.toolName !== TOOL_NAME.UPDATE_PLAN && !isSubagentTool(part.toolName)) continue;
     const result = readToolResult(part.result);
     if (result?.status !== TOOL_CALL_STATUS.SUCCEEDED) continue;
@@ -43,7 +45,7 @@ function projectRunProgress(content: MessageState["content"]) {
       if (agentsIndex < 0 && agents.size) agentsIndex = index;
     }
   }
-  return {plan, planIndex, agents: [...agents.values()], agentsIndex, toolCount,
+  return {plan, planIndex, agents: [...agents.values()], agentsIndex, toolCount, activeIndices,
     currentStep: plan?.steps.find(step => step.status === "in_progress"),
     completedSteps: plan?.steps.filter(step => step.status === "completed").length ?? 0};
 }

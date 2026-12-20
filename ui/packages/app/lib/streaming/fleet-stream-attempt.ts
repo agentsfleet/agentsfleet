@@ -24,8 +24,10 @@ export function acceptAttemptFrame(entry: Entry, frame: LiveFrame, apply: ApplyT
   if (!OUTPUT_KINDS.has(frame.kind)) return true;
   if (!("turn_id" in frame) || typeof frame.turn_id !== "string") return false;
   const turnId = frame.turn_id;
-  if (entry.completedReplies.has(turnId) || entry.snapshot.turns.some(turn =>
-    turn.id === turnId && TERMINAL_STATUSES.has(turn.status))) return false;
+  if (entry.completedReplies.has(turnId)) return false;
+  // Live output normally belongs to the newest row in a long conversation.
+  const current = entry.snapshot.turns.findLast(turn => turn.id === turnId);
+  if (current && TERMINAL_STATUSES.has(current.status)) return false;
   const parsed = v.safeParse(FENCE, frame.fencing_token);
   if (!parsed.success) return false;
   const fence = parsed.output;

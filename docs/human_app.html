@@ -160,11 +160,11 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 }
 @media (prefers-reduced-motion:no-preference) and (forced-colors:none) {
   [data-chat-loading=true] {
-    background-image:linear-gradient(100deg,var(--muted) 30%,var(--text) 50%,var(--muted) 70%);
+    background-image:linear-gradient(100deg,var(--chat-loading-base,var(--muted)) 30%,var(--text) 50%,var(--chat-loading-base,var(--muted)) 70%);
     background-size:250% 100%;
     background-clip:text;
     -webkit-text-fill-color:transparent;
-    animation:chat-status-sweep 2.8s cubic-bezier(.4,0,.2,1) infinite;
+    animation:chat-status-sweep 2.8s cubic-bezier(.4,0,.2,1) var(--chat-loading-delay,0s) infinite;
   }
 }
 .reply-progress [data-chat-loading] {margin-inline-start:var(--s1);font-weight:600}
@@ -2233,7 +2233,7 @@ i svg[fill="none"] { fill: none; }
   .changed-file:has(button) i, .changed-file:has([aria-expanded=true]) .diff-stat { margin-block-start: 14px; }
   .changed-file button.file-path[aria-expanded=true] { padding-block: 12px; }
 }
-.fleet-examples { display: grid; gap: var(--s2); margin-block: var(--s6); }
+.fleet-examples { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s2); margin-block: var(--s6); }
 .fleet-example-group { border-block-start: 1px solid var(--line); }
 .fleet-example-group > summary, .example-history > summary { min-height: 36px; font-size: var(--fs-control); }
 .fleet-example-group > summary > span { flex: 1; }
@@ -2260,6 +2260,17 @@ i svg[fill="none"] { fill: none; }
 .review-live-cue small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .review-live-cue[data-tone="active"] { color: var(--info); }
 .review-live-cue[data-tone="waiting"] { color: var(--warning); }
+/* Start at the visible part of the shared sweep for this short transition. */
+.review-run-start { --chat-loading-base: var(--info); --chat-loading-delay: -.8s; color: var(--info); }
+.review-thought > summary { display: flex; align-items: center; gap: var(--s2); min-height: 36px; cursor: pointer; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--muted); }
+.review-thought :is(.app-loading-mark, summary > i) { width: 14px; height: 14px; flex: none; }
+.review-thought-copy { display: flex; align-items: baseline; gap: var(--s2); min-width: 0; flex: 1; }
+.review-thought :is(.review-thought-label, .review-thought-time) { flex: none; }
+.review-thought-label { font-weight: 600; }
+.review-thought-time { font-variant-numeric: tabular-nums; }
+.review-thought-preview { min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.review-related-state { margin-block-start: var(--s8); }
+.review-related-state > h4 { margin-block-end: var(--s3); color: var(--muted); font-size: var(--fs-control); font-weight: 600; }
 .review-mini-guffy.guffy-loader { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; gap: 0; }
 .review-mini-guffy.guffy-loader svg { width: 24px; height: 24px; animation: none; }
 .review-mini-guffy.guffy-loader :is(.eyes, .wing) { animation: none; }
@@ -2290,7 +2301,7 @@ i svg[fill="none"] { fill: none; }
 @keyframes review-text-arrival { from { opacity: .72; } }
 @media (max-width:680px), (pointer:coarse) {
   .fleet-example-group > summary, .example-history > summary, .play-fleet-example,
-  .review-turn-summary .summary-row, .review-plan > summary, .review-failure summary, .review-failure .retry-action,
+  .review-turn-summary .summary-row, .review-thought > summary, .review-plan > summary, .review-failure summary, .review-failure .retry-action,
   .review-history-tools button { min-height: 44px; }
 }
 </style>
@@ -5722,7 +5733,7 @@ function embeddedConversation(route) {
     if (ids.has(target + '-full')) trigger.dataset.inlineChatDetail = prefix + target;
   }
   // Keep receipt controls local. The playable run uses the fleet's composer.
-  const localActions = ['copy-reply','quote','open-browser-screenshot'];
+  const localActions = ['copy-reply','quote','open-browser-screenshot','review-provider-example'];
   for (const button of $$('button[data-action],button[data-task-state],button[data-restore-decision]', content)) {
     if (!localActions.includes(button.dataset.action)) button.remove();
   }
@@ -5730,9 +5741,10 @@ function embeddedConversation(route) {
 }
 
 const reviewRequest = 'Compare the restored Linkwarden workspace, then rerun the title regression for pull request #11.';
-const conversationReview = {state: 'active', completed: 1, timer: null, frame: null, answer: '', earlier: 0, request: reviewRequest, punctuation: 'keep'};
+const providerReviewRequest = 'Check whether the restored titles match the saved workspace.';
+const conversationReview = {state: 'active', completed: 1, timer: null, frame: null, answer: '', earlier: 0, request: reviewRequest, punctuation: 'keep', clarified: false};
 const reviewSteps = ['Compare the restored workspace', 'Re-run the title regression', 'Record the result'];
-const reviewRecordedSteps = {queued:null, running:null, context:null, active:1, writing:2, settled:3};
+const reviewRecordedSteps = {queued:null, running:null, thinking:null, context:null, 'provider-interruption':null, active:1, writing:2, settled:3};
 function reviewAnswerChunks() { return [
   'The title regression passed on the latest pull request head.',
   ' The restored workspace matched all 128 saved entries.',
@@ -5745,22 +5757,42 @@ function reviewAnswer() {
 function reviewStepCount() {
   return `${conversationReview.completed} of ${reviewSteps.length} steps complete`;
 }
-function reviewLiveCue(label, target = '', tone = 'active') {
-  return `<div class="review-live-cue" data-tone="${tone}">${esc(label)}${target ? `<small>${esc(target)}</small>` : ''}</div>`;
+function reviewStatusText(label, motion) {
+  return motion ? `<span data-chat-loading="true"${motion === 'start' ? ' class="review-run-start"' : ''}>${esc(label)}</span>` : esc(label);
 }
-function transportFailureSample({id, cause, operation, action, retrying = false}) {
+function reviewLiveCue(label, {target = '', tone = 'active', motion} = {}) {
+  return `<div class="review-live-cue" data-tone="${tone}">${reviewStatusText(label, motion)}${target ? `<small>${esc(target)}</small>` : ''}</div>`;
+}
+function reviewThoughtCue(seconds = 2) {
+  const reasoning = 'Let me explore the restored entries.';
+  return `<details class="review-thought"><summary aria-label="Thinking">
+    ${loadingMark()}<span class="review-thought-copy">
+      <span class="review-thought-label" data-chat-loading="true">Thinking</span>
+      <span class="review-thought-time" aria-hidden="true">· ${seconds}s</span>
+      <span class="review-thought-preview" aria-hidden="true">${reasoning}</span>
+    </span>${icon('caret-down')}
+  </summary><p>${reasoning}</p></details>`;
+}
+function transportFailureSample({id, cause, operation, action, actionLabel = 'Retry request', retrying = false, detail, guidance = 'Resend the original request to try again.'}) {
   return `<section id="${esc(id)}" class="review-failure" role="alert" tabindex="-1" aria-labelledby="${esc(id)}-title">
     <h2 id="${esc(id)}-title">${esc(cause)}</h2>
-    <p>${esc(operation)}</p>
-    <p>Resend the original request to try again.</p>
-    <div class="retry-note">${icon('warning-circle')}<button type="button" class="text-button retry-action" data-action="${esc(action)}"${retrying ? ' disabled' : ''}>
-      ${icon('clock-clockwise')}${retrying ? 'Trying again…' : 'Retry request'}</button></div>
-    <details><summary>Technical details</summary><p>Reason: transport_loss</p></details>
+    ${operation ? `<p>${esc(operation)}</p>` : ''}
+    <p>${esc(guidance)}</p>
+    ${action ? `<div class="retry-note">${icon('warning-circle')}<button type="button" class="text-button retry-action" data-action="${esc(action)}"${retrying ? ' disabled' : ''}>
+      ${icon('clock-clockwise')}${retrying ? 'Trying again…' : esc(actionLabel)}</button></div>` : ''}
+    <details><summary>Technical details</summary><p>Reason: transport_loss</p>${detail ? `<p>${esc(detail)}</p>` : ''}</details>
   </section>`;
 }
 function reviewFailure() {
   return transportFailureSample({id: 'review-intervention', cause: 'The test runner stopped responding',
     operation: 'Failed: running command · pnpm test -- title-regression', action: 'retry-conversation-review'});
+}
+function reviewProviderFailure(embedded = false) {
+  return transportFailureSample({id: 'review-provider-interruption', cause: 'The model connection dropped',
+    detail: 'The connection to the model provider was lost mid-turn.',
+    guidance: 'Your message is saved. Retrying starts a new run.',
+    action: embedded ? 'review-provider-example' : 'retry-conversation-review',
+    actionLabel: embedded ? 'Review this interruption' : 'Retry request'});
 }
 function reviewPlan(state) {
   const recorded = conversationReview.completed;
@@ -5777,32 +5809,37 @@ function reviewPlan(state) {
   </details>`;
 }
 function reviewTurnBody() {
-  const {state, answer} = conversationReview;
+  const {state, answer, clarified} = conversationReview;
+  const partial = answer ? `<div class="review-answer"><p>${esc(answer)}</p></div>` : '';
   const body = {
     queued: () => reviewLiveCue('Waiting to start'),
-    running: () => reviewLiveCue('Run started'),
-    resumed: () => reviewLiveCue('Live updates restored', 'Waiting for the next update'),
-    context: () => reviewLiveCue('Compacting conversation context'),
-    active: () => reviewLiveCue('Re-running the title regression', 'Linkwarden PR #11'),
+    running: () => reviewLiveCue('Run started', {motion:'start'}),
+    thinking: () => reviewThoughtCue(0),
+    resumed: () => reviewLiveCue('Live updates restored', {target:'Waiting for the next update'}),
+    context: () => reviewLiveCue('Compacting conversation context', {motion:'working', target:'Summarizing earlier messages.'}),
+    active: () => reviewLiveCue('Re-running the title regression', {target:'Linkwarden PR #11'}),
     writing: () => `<div class="review-answer"><p id="review-stream-text">${esc(answer)}</p></div>`,
     question: () => `<section class="inline-chat-detail journey-question" id="review-intervention" tabindex="-1" aria-label="Question for you">
-      ${reviewLiveCue('Question for you', '', 'waiting')}
-      <p>${restoreQuestion}</p><p class="subtle">Reply in chat.</p>
+      ${reviewLiveCue('Question for you', {tone:'waiting'})}
+      <p>${clarified ? 'Keeping punctuation checks the saved title as written. Stripping punctuation checks the title without it. Which should I check?' : restoreQuestion}</p><p class="subtle">Reply in chat.</p>
       <div class="reply-choices" role="group" aria-label="Add to your reply">
-        <button type="button" data-action="draft-choice" data-reply="Keep punctuation.">Keep punctuation</button>
-        <button type="button" data-action="draft-choice" data-reply="Strip punctuation.">Strip punctuation</button>
+        <button type="button" data-action="draft-choice" data-reply="My preference is ">My preference…</button>
+        <button type="button" data-action="draft-choice" data-reply="Could you explain the options and trade-offs?">Ask for details</button>
       </div></section>`,
-    failure: reviewFailure,
+    failure: () => partial + reviewFailure(),
+    'provider-interruption': () => partial + reviewProviderFailure(),
     reconnect: () => `<p>The last update was for the title regression on Linkwarden PR #11.</p>`,
-    stopped: () => `${answer ? `<div class="review-answer"><p>${esc(answer)}</p></div>` : ''}
-      <p class="inline-status stopped-turn">Run stopped.</p>`,
+    stopped: () => `${partial}<p class="inline-status stopped-turn">Run stopped.</p>`,
     settled: () => `<div class="review-answer"><p>${esc(reviewAnswer())}</p></div>${actions()}`,
   };
   return body[state]();
 }
-function reviewTurnMeta(state) {
+function reviewGuffyMotion(state) {
   const motion = {queued:'queue', running:'still', context:'context', active:'active', writing:'writing', question:'still'}[state];
-  return assistantMeta(appState.view,'11:44', pixelGuffy(motion || 'still'));
+  return motion || 'still';
+}
+function reviewTurnMeta(state) {
+  return assistantMeta(appState.view,'11:44', pixelGuffy(reviewGuffyMotion(state)));
 }
 function reviewWorkspaceReceipt() {
   return `<ul class="activity-stream web-steps" aria-label="Recorded work"><li>
@@ -5823,23 +5860,26 @@ function reviewSummarySections() {
   const attention = {
     question: ['chat-circle-text', 'Choose how saved titles handle punctuation', 'review-intervention'],
     failure: ['warning-circle', 'Review the interrupted title check', 'review-intervention'],
+    'provider-interruption': ['warning-circle', 'Review the interrupted run', 'review-provider-interruption'],
     reconnect: ['warning-circle', 'Reconnect live updates', 'review-connection-notice'],
   }[state];
   const step = {
     queued: 'Waiting to start',
     context: 'Compacting conversation context',
     running: 'Run started',
+    thinking: 'Thinking',
     resumed: 'Last confirmed: workspace compared',
     active: 'Re-run the title regression',
     writing: 'Record the result',
     question: 'Waiting for your answer',
     failure: 'Title regression interrupted',
+    'provider-interruption': 'Run interrupted',
     reconnect: 'Last confirmed: workspace compared',
     stopped: 'Run stopped',
     settled: 'Title regression passed',
   }[state];
   const progress = conversationReview.completed === null
-    ? `<div class="summary-row">${icon('clock')}<span>${step}</span></div>`
+    ? `<div class="summary-row">${icon('clock')}<span>${reviewStatusText(step, state === 'running' ? 'start' : undefined)}</span></div>`
     : `<button type="button" class="summary-row" data-review-target="review-run-plan">
       ${icon(state === 'settled' ? 'check-circle' : 'list-bullets')}<span class="review-turn-summary">
         <span class="review-current-step">${step}</span><small class="review-progress-count">${reviewStepCount()}</small></span>${icon('caret-right')}</button>`;
@@ -5878,8 +5918,11 @@ function reviewSnapshot(view) {
   Object.assign(conversationReview, initialReviewState(state));
   try {
     const history = state === 'history' ? '<details class="example-history"><summary class="chat-disclosure">Show 400 earlier messages</summary><div></div></details>' : '';
+    const followUp = state === 'running' ? `<section class="review-related-state" aria-label="When reasoning arrives">${reviewThoughtCue()}</section>`
+      : state === 'failure' ? `<section class="review-related-state"><h4>Provider connection interrupted mid-turn</h4>
+        ${userTurn(esc(providerReviewRequest),'You · 11:43')}<article class="assistant-turn">${reviewTurnMeta('failure')}${reviewProviderFailure(true)}</article></section>` : '';
     return history + userTurn(esc(conversationReview.request), 'You · 11:43')
-      + `<article class="assistant-turn">${reviewCurrentTurn()}${reviewConnectionNotice()}</article>`;
+      + `<article class="assistant-turn">${reviewCurrentTurn()}${reviewConnectionNotice()}</article>` + followUp;
   } finally {
     Object.assign(conversationReview, previous);
   }
@@ -5935,21 +5978,26 @@ function syncConversationReviewControls() {
   const {state} = conversationReview;
   const stop = $('[data-action="stop-turn"]', $('.composer-wrap'));
   const input = $('#message');
-  stop.hidden = !['queued','running','context','active','writing'].includes(state);
+  stop.hidden = !['queued','running','thinking','context','active','writing'].includes(state);
   $('#send-message').hidden = !stop.hidden && !input.value.trim() && !appState.files[appState.view]?.length;
   input.placeholder = state === 'question' ? 'Reply to the fleet’s question…' : 'Message your fleet…';
-  $('#summary-toggle').classList.toggle('needs-reply', ['question','failure','reconnect'].includes(state));
+  $('#summary-toggle').classList.toggle('needs-reply', ['question','failure','provider-interruption','reconnect'].includes(state));
 }
 function applyConversationReview(state, announcement = '') {
   conversationReview.state = state;
   if (Object.hasOwn(reviewRecordedSteps,state)) conversationReview.completed = reviewRecordedSteps[state];
   if (!$('#review-current')) return;
   const current = $('#review-current');
-  $('.message-meta',current).outerHTML = reviewTurnMeta(state);
+  $('.review-mini-guffy',current).dataset.motion = reviewGuffyMotion(state);
   const receipt = $('#review-receipt');
   if (conversationReview.completed && !receipt.firstElementChild) receipt.innerHTML = reviewWorkspaceReceipt();
   if (!conversationReview.completed) receipt.replaceChildren();
-  $('#review-turn-body').innerHTML = reviewTurnBody();
+  const body = $('#review-turn-body');
+  const streamedText = $('#review-stream-text',body);
+  if (state === 'settled' && streamedText) {
+    streamedText.lastElementChild?.classList.remove('review-stream-chunk');
+    body.insertAdjacentHTML('beforeend',actions());
+  } else body.innerHTML = reviewTurnBody();
   const plan = $('#review-run-plan');
   const nextPlan = document.createElement('template');
   nextPlan.innerHTML = reviewPlan(state);
@@ -5981,7 +6029,8 @@ function playConversationReview(resume = false) {
   }
   const receipt = [
     ['running','Run started.', 1200],
-    ['active','Re-running the title regression.', 1000],
+    ['thinking','', 480],
+    ['active','Re-running the title regression.', 520],
     ['writing','', 1800],
   ];
   function advance(index) {
@@ -6008,7 +6057,9 @@ function beginReviewAnswer(resume = false) {
         const segment = document.createElement('span');
         segment.className = 'review-stream-chunk';
         segment.textContent = text;
-        $('#review-stream-text').append(segment);
+        const stream = $('#review-stream-text');
+        stream.lastElementChild?.classList.remove('review-stream-chunk');
+        stream.append(segment);
         conversationReview.answer += text;
         append(index + 1);
       });
@@ -6022,8 +6073,8 @@ function beginReviewAnswer(resume = false) {
 const savedReviewTurns = new Map();
 function rememberStatusFleet() {
   if (!statusFleets.has(appState.view) || !$('#review-current')) return;
-  const {state, completed, answer, earlier, request, punctuation, timer} = conversationReview;
-  savedReviewTurns.set(appState.view, {turn:{state, completed, answer, earlier, request, punctuation},
+  const {state, completed, answer, earlier, request, punctuation, timer, clarified} = conversationReview;
+  savedReviewTurns.set(appState.view, {turn:{state, completed, answer, earlier, request, punctuation, clarified},
     playing:timer !== null, prior:[...$('#review-prior-turns').children], prompt:$('#review-request').firstElementChild});
 }
 function openStatusFleet(view) {
@@ -6034,11 +6085,13 @@ function openStatusFleet(view) {
   $('#review-request').replaceChildren(saved.prompt);
   $('#review-prior-turns').replaceChildren(...saved.prior);
   if (saved.playing && conversationReview.state === 'writing') beginReviewAnswer(true);
-  else if (saved.playing && ['queued','running','active'].includes(conversationReview.state)) playConversationReview(true);
+  else if (saved.playing && ['queued','running','thinking','active'].includes(conversationReview.state)) playConversationReview(true);
 }
 function initialReviewState(state) {
-  return {earlier:state === 'history' ? 400 : 0, request:reviewRequest, punctuation:'keep',
-    answer:state === 'writing' ? reviewAnswerChunks()[0] : '', state:state === 'history' ? 'active' : state,
+  return {earlier:state === 'history' ? 400 : 0, request:state === 'provider-interruption' ? providerReviewRequest : reviewRequest,
+    punctuation:'keep', clarified:false,
+    answer:state === 'writing' ? reviewAnswerChunks()[0] : state === 'stopped' ? 'The first restored entry matches the saved title.' : '',
+    state:state === 'history' ? 'active' : state,
     completed:Object.hasOwn(reviewRecordedSteps,state) ? reviewRecordedSteps[state] : 1};
 }
 function selectConversationReview(state) {
@@ -6058,11 +6111,17 @@ function loadConversationReviewHistory() {
   $('#action-announcement').textContent = '40 earlier turns loaded.';
 }
 function submitConversationReview(text, files = []) {
-  if (conversationReview.state === 'question') {
-    conversationReview.punctuation = /\b(strip|remove|omit)\b/i.test(text) ? 'strip' : 'keep';
-  }
+  const answering = conversationReview.state === 'question';
+  const choice = answering && /^(?:my preference is (?:to )?)?(keep|preserve|retain|strip|remove|omit)(?: (?:the )?punctuation)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
+  if (choice) conversationReview.punctuation = ['strip','remove','omit'].includes(choice) ? 'strip' : 'keep';
   const previous = $('#review-current').cloneNode(true);
   const request = $('#review-request');
+  if (answering) {
+    const question = $('.journey-question',previous);
+    const prompt = $('p',question).textContent;
+    question.setAttribute('aria-label','Question answered');
+    question.innerHTML = `<p class="review-live-cue">Question answered</p><p>${esc(prompt)}</p>`;
+  }
   // Previous attempts remain readable while the live controls follow the new turn.
   $$('[id]',previous).forEach(element => element.removeAttribute('id'));
   for (const section of $$('[aria-labelledby]',previous)) {
@@ -6076,7 +6135,10 @@ function submitConversationReview(text, files = []) {
   conversationReview.request = text;
   request.innerHTML = userTurn(esc(text), 'You · Preview', files);
   icons(request);
-  playConversationReview();
+  if (answering && !choice) {
+    conversationReview.clarified = true;
+    applyConversationReview('question','Question for you.');
+  } else playConversationReview();
   $('#message').focus({preventScroll:true});
   reviewAnchor('review-request',false);
 }
@@ -7955,6 +8017,10 @@ document.addEventListener('click', e=>{
       break;
     case 'retry-conversation-review':
       submitConversationReview(conversationReview.request);
+      break;
+    case 'review-provider-example':
+      selectConversationReview('provider-interruption');
+      reviewAnchor('review-provider-interruption');
       break;
     case 'reconnect-conversation-review':
       applyConversationReview('resumed', 'Live updates restored.');

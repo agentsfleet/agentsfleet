@@ -87,10 +87,11 @@ export function applyFinalReplyText(
   const turn = prev[index];
   if (turn === undefined) return prev;
   const next = [...prev];
-  // Stop retains the text already shown. A cancelled row can lack a saved
-  // answer even when the live stream delivered part of one.
+  // An interrupted run can lack a saved answer even after the reader
+  // received partial text. An authoritative non-empty answer still wins.
+  const interrupted = turn.status === AGENTSFLEET_TURN_STATUS.CANCELLED || turn.failureLabel === "transport_loss";
   const text = reply.trim();
-  next[index] = closeReasoningSpan({ ...turn, reply: turn.status === AGENTSFLEET_TURN_STATUS.CANCELLED && !text ? turn.reply : text,
+  next[index] = closeReasoningSpan({ ...turn, reply: interrupted && !text ? turn.reply : text,
     thinking: false, replyRecovering: false }, nowMs);
   return next;
 }

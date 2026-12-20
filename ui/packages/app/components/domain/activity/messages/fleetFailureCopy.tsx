@@ -21,6 +21,14 @@ const STARTUP_FAILURE_TAG = "startup_posture";
 // Failure copy for the chat surface. Startup-posture failures get concise
 // chat-specific wording; every other tag reuses the turn-summary sentence.
 
+export const PROVIDER_LOST_TITLE = "The model connection dropped";
+
+// Other transport failures can originate in the runner or a tool.
+export function providerConnectionLost(message: MessageState) {
+  return readFailureLabel(message) === "transport_loss" &&
+    /^the connection to the model provider was lost mid-turn\.?$/i.test(readFailureDetail(message)?.trim() ?? "");
+}
+
 export function messageOutcome(message: MessageState): string {
   const failureLabel = readFailureLabel(message);
   const failureDetail = readFailureDetail(message);

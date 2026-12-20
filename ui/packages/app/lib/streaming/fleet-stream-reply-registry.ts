@@ -1,5 +1,6 @@
 import type { TurnDetail, TurnRow, LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
+import { roleFor } from "@/lib/turns/turn-summary";
 import { factsOf } from "./fleet-stream-facts";
 import {
   applyDetail,
@@ -14,7 +15,7 @@ import {
 import { applyLiveFrame, mergeBackfill } from "./fleet-stream-frames";
 import { applyFinalReplyText, applyReplyDelta, applyReplyGone, applyReplyRecovery } from "./fleet-stream-reply-frames";
 import type { Entry } from "./fleet-stream-entry";
-import { AGENTSFLEET_TURN_STATUS, TERMINAL_STATUSES } from "./fleet-stream-row";
+import { AGENTSFLEET_TURN_STATUS, carriesBody, TERMINAL_STATUSES } from "./fleet-stream-row";
 import { closedAnyAtSettle } from "./fleet-stream-tool-trace";
 import { ReplyStream } from "./reply-stream";
 import { sendMarks } from "./send-marks";
@@ -126,7 +127,15 @@ function completeReply(
     // The answer came inline, but a call the turn closed itself may have ended
     // otherwise: the saved trace says how. A message the frames carried only
     // the head of is whole on the same saved row.
-    if (seen.closedCalls || entry.snapshot.turns.some(turn => turn.id === frame.turn_id && (turn.runRestarted || turn.textTrimmed))) refreshSavedTrace(entry, fleetId, frame.turn_id, apply, isCurrent, readTurnDetail);
+    // A failed live steer needs its saved payload and uploads before we can
+    // offer a safe retry. The stream carries only the visible message.
+    const turn = entry.snapshot.turns.findLast(row => row.id === frame.turn_id);
+    // The first chunk can precede subscription to the operator's opening frame.
+    const role = typeof frame.actor === "string" ? roleFor(frame.actor) : turn?.role;
+    const missingRequest = turn?.status === AGENTSFLEET_TURN_STATUS.AGENT_ERROR && role === "user" && !carriesBody(turn.custom?.requestJson);
+    if (seen.closedCalls || turn?.runRestarted || turn?.textTrimmed || missingRequest) {
+      refreshSavedTrace(entry, fleetId, frame.turn_id, apply, isCurrent, readTurnDetail);
+    }
   };
   const decoder = entry.replyStreams.get(frame.turn_id);
   if (decoder === undefined) {

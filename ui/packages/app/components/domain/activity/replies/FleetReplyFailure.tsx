@@ -9,7 +9,7 @@ import { ChatFailure } from "../../shared/chat/ChatFailure";
 import { toolActivity } from "../tools/presentation/tool-call-activity";
 import { CELL_STATE } from "../tools/copy/tool-call-copy";
 import { readToolResult } from "./fleetReplyMessage";
-import { messageOutcome } from "../messages/fleetFailureCopy";
+import { messageOutcome, providerConnectionLost, PROVIDER_LOST_TITLE } from "../messages/fleetFailureCopy";
 import { readFailureDetail, readFailureLabel, readRequestJson, readUploads } from "../messages/fleetMessageReaders";
 
 const ATTACH_FILES = "To retry, attach the original files again and send a new message.";
@@ -42,12 +42,17 @@ export const FleetReplyFailure = memo(function FleetReplyFailure({message, turnI
   const context = lastCall && (lastStatus === CELL_STATE.FAILED || lastStatus === CELL_STATE.INTERRUPTED)
     ? toolActivity(lastCall.toolName, lastCall.args, lastStatus) : undefined;
   const action = disabled ? undefined : retry;
+  const providerLost = providerConnectionLost(message);
+  const recovery = needsFiles ? ATTACH_FILES : action ? "Your message is saved. Retrying starts a new run."
+    : disabled || ownRequest ? "The run ended before the reply was complete." : "Send a new message to continue.";
   const guidance = needsFiles ? ATTACH_FILES : action ? "Resend the original request to try again." : undefined;
-  const diagnostic = context && reason && detail === failure ? null : detail;
-  return <div id={`fleet-failure-${turnId}`} tabIndex={-1} className={context ? "fleet-failure-context" : "rounded-chip"}>
-    <ChatFailure title={context ? failure : "Couldn’t complete this request"}
-      description={context ? [context.label, context.target].filter(Boolean).join(" · ") : description}
-      context={context && {guidance}} onRetry={action} disabled={running}
+  const operation = context && [context.label, context.target].filter(Boolean).join(" · ");
+  const diagnostic = !providerLost && context && reason && detail === failure ? null : detail;
+  const recoveryContext = providerLost ? {guidance: operation ? recovery : undefined} : context && {guidance};
+  return <div id={`fleet-failure-${turnId}`} tabIndex={-1} className={context || providerLost ? "fleet-failure-context" : "rounded-chip"}>
+    <ChatFailure title={providerLost ? PROVIDER_LOST_TITLE : context ? failure : "Couldn’t complete this request"}
+      description={operation || (providerLost ? recovery : description)}
+      context={recoveryContext} onRetry={action} disabled={running}
       details={<>{reason ? <p>Reason: {reason}</p> : null}{diagnostic ? <p>{diagnostic}</p> : null}
         {!reason && !diagnostic ? <p>No further details were reported.</p> : null}</>} />
   </div>;

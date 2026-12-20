@@ -43,8 +43,12 @@ export function ChatThread({children, footer, label, testId, question, centered 
   useOpenAtLatest(viewport, log, jumps);
   const aui = useAui();
   // The runtime joins in-flight page reads and anchors existing rows on prepend.
-  const readAtStart = ({currentTarget}: SyntheticEvent<HTMLDivElement>) => {
-    if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
+  const readAtStart = ({currentTarget, target, type}: SyntheticEvent<HTMLDivElement>) => {
+    if (currentTarget.scrollTop > 0 || !aui.thread.getState().hasEarlier) return;
+    // On phones the Summary button scrolls to the panel above the log.
+    const origin = type === "scroll" ? document.activeElement : target;
+    if (origin instanceof Node && document.getElementById(panelId)?.contains(origin)) return;
+    void aui.thread.loadEarlier();
   };
   return <ThreadPrimitive.Root asChild data-testid={testId}>
     <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col gap-0 overflow-clip bg-background [container-type:size]",

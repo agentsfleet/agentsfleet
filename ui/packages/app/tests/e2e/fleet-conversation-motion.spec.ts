@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
+import { checkCompaction, checkProviderFailure, checkStartAndThinking } from "./fixtures/conversation-parity";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import { SCHEDULE_TURN } from "../helpers/schedule-activity";
 
@@ -144,6 +145,55 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   await page.reload();
   await expect(reply).toContainText(answer);
   await expect(page.getByRole("region", {name: "Result", exact: true})).toContainText("Reply ready for review");
+  await ref.close();
+});
+
+for (const mode of ["light", "dark"]) test(`starting, thinking and provider interruption match the ${mode} prototype`, async ({page, chatProbe, isMobile}) => {
+  const ref = await page.context().newPage();
+  const failed = {...row, status: "fleet_error", response_text: "", failure_label: "transport_loss",
+    failure_detail: "the connection to the model provider was lost mid-turn"};
+  let complete = false;
+  const posted: string[] = [];
+  await page.route("**/fleets/*/messages?*", route => route.fulfill({json: {items: complete ? [failed] : [], next_cursor: null, total: null}}));
+  await page.route("**/fleets/*/turns/" + turn, route => route.fulfill({json: complete ? failed : {...row, status: "received", response_text: null}}));
+  await page.route("**/fleets/*/messages", route => {
+    posted.push(route.request().postDataJSON().message);
+    return route.fulfill({status: 202, json: {turn_id: "0199a801-1000-7000-8000-0000000000d8", status: "accepted", disposition: "started", replayed: false}});
+  });
+  for (const surface of [page, ref]) {
+    await surface.setViewportSize(isMobile ? {width: 390, height: 844} : {width: 1440, height: 1000});
+    await surface.clock.setFixedTime(new Date(at));
+    await surface.emulateMedia({reducedMotion: "no-preference"});
+  }
+  await Promise.all([page.goto(chatProbe + "?restoreChat=1"), ref.goto(prototype)]);
+  await Promise.all([theme(page, mode), theme(ref, mode)]);
+  await ref.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
+  const sample = ref.locator('[data-embedded-case="chat-running"]');
+  const send = await frames(page, chatProbe);
+  const chat = page.getByRole("log", {name: "Chat"});
+  const reply = chat.locator('[data-role="assistant"]').last();
+  const draft = page.getByRole("form", {name: "Chat composer"}).getByRole("textbox");
+  await draft.fill("Save this draft.");
+  await send("turn_received", {actor: row.actor, event_type: "chat", message: request, created_at: at});
+  const progress = page.getByRole("region", {name: "Progress", exact: true});
+  await checkStartAndThinking(reply, sample, progress, send, at, mode);
+  const compaction = await checkCompaction(reply, progress, send);
+  complete = true;
+  await send("turn_complete", {...failed, final_reply: "", pending_approvals: 0, fleet_status: "active"});
+  const failure = reply.locator(".fleet-failure-context");
+  await expect(failure).toBeVisible();
+  await send("context_progress", {generation: 3, state: "summarizing"});
+  await expect(compaction).toHaveCount(0);
+  await expect(progress).toHaveCount(0);
+  await expect(page.getByRole("region", {name: "Needs attention"})).toContainText("Review the interrupted run");
+  await checkProviderFailure(failure, ref, isMobile, mode);
+  await failure.getByText("Technical details").press("Enter");
+  await expect(failure.getByText(failed.failure_detail)).toBeVisible();
+  expect(posted).toEqual([]);
+  await failure.getByRole("button", {name: "Retry request"}).press("Enter");
+  await expect.poll(() => posted).toEqual([request]);
+  await expect(draft).toHaveValue("Save this draft.");
+  await expect(chat.getByRole("heading", {name: "The model connection dropped"})).toBeVisible();
   await ref.close();
 });
 

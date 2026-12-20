@@ -1,8 +1,9 @@
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
+import { stubBrowserLayout } from "@/tests/helpers/fleet-thread-layout";
 import { shell } from "@/tests/helpers/thread-test-runtime";
 import { evt } from "@/tests/helpers/fleet-stream-fixtures";
 import { afterEach, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as work from "../summary/WorkContextSections";
 import { CONNECTION_STATUS, convertTurn } from "../stream/useFleetTurnStream";
 import { FleetThread } from "./FleetThread";
@@ -54,6 +55,68 @@ it.each([["server", "server"], [null, "recovered"]])("loads history using the pa
   fireEvent.click(await screen.findByRole("button", {name: "Load earlier messages"}));
   await waitFor(() => expect(reconcileRows).toHaveBeenCalledWith([]));
   expect(request).toHaveBeenCalledWith(`/live/v1/workspaces/ws_flush/fleets/fleet_flush/messages?starting_after=${expected}`, expect.anything());
+});
+
+it("leaves the reader in Summary when its focus scrolls the viewport to the start", async () => {
+  const browser = stubBrowserLayout();
+  const turns = [evt({role: "user", actor: `steer:${shell.user}`, status: "processed", reply: "Ready."})];
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
+  const request = vi.fn(async () => Response.json({items: [], next_cursor: null}));
+  vi.stubGlobal("fetch", request);
+  const view = render(thread("earlier"));
+  await screen.findByRole("button", {name: "Load earlier messages"});
+  const frame = browser.frameOf(view);
+  browser.layout(frame.log);
+  const panel = screen.getByRole("complementary", {name: "Summary"});
+  panel.focus();
+  frame.viewport.scrollTop = 0;
+  fireEvent.scroll(frame.viewport);
+  const back = within(panel).getByRole("button", {name: "Back to chat"});
+  back.focus();
+  await act(async () => {
+    fireEvent.touchMove(back);
+    fireEvent.wheel(back, {deltaY: -10});
+    fireEvent.scroll(frame.viewport);
+  });
+  browser.layout(frame.log);
+  expect(request).not.toHaveBeenCalledWith(expect.stringContaining("starting_after="), expect.anything());
+  expect(frame.viewport.scrollTop).toBe(0);
+  fireEvent.wheel(frame.viewport, {deltaY: -20});
+  await waitFor(() => expect(request).toHaveBeenCalledWith(expect.stringContaining("starting_after=earlier"), expect.anything()));
+});
+
+it("uses the same received, reasoning and concurrent tool evidence as chat", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  const turn = evt({role: "user", actor: `steer:${shell.user}`, observedStart: "received", reply: ""});
+  const show = (next: FleetTurn) => shell.stream.mockReturnValue({...stream, turns: [next], workTurns: [next]});
+  show(turn);
+  const view = render(thread());
+  const progress = within(await screen.findByRole("region", {name: "Progress"}));
+  expect(progress.getByText("Run started").dataset.chatLoading).toBe("true");
+  show({...turn, replyRecovering: true});
+  view.rerender(thread());
+  expect(screen.queryByText("Run started")).toBeNull();
+  expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
+  show({...turn, awaitingActivity: true});
+  view.rerender(thread());
+  expect(within(screen.getByRole("region", {name: "Progress"})).getByText("Run started").dataset.chatLoading).toBeUndefined();
+  show({...turn, reasoning: "Checking the title.", thinking: true});
+  view.rerender(thread());
+  const resumed = within(screen.getByRole("region", {name: "Progress"}));
+  expect(resumed.getByText("Thinking")).toBeTruthy();
+  show({...turn, reply: "Found the release."});
+  view.rerender(thread());
+  expect(resumed.getByText("Writing reply")).toBeTruthy();
+  show({...turn, reply: "Found the release.", reasoning: "Checking its version.", thinking: true});
+  view.rerender(thread());
+  expect(resumed.getByText("Thinking")).toBeTruthy();
+  show({...turn, tools: [
+    {name: "run_command", args: {cmd: "bun test"}, startedAtMs: 1, done: false, ms: null},
+    {name: "read_file", args: {path: "index.ts"}, startedAtMs: 2, done: false, ms: null},
+  ]});
+  view.rerender(thread());
+  expect(resumed.getByText("Running command")).toBeTruthy();
+  expect(resumed.getByText(/2 active/)).toBeTruthy();
 });
 
 it("keeps the last confirmed plan during an outage and points to the reconnect action", async () => {

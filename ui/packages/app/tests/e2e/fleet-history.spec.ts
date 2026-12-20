@@ -43,6 +43,43 @@ test("recovers an empty chat, keeps the earlier page reachable and retries a rep
   expect(reads).toEqual([null, null, "release+notes", "release+notes"]);
 });
 
+test("opening phone Summary with earlier pages keeps the current history and reading position", async ({page, chatProbe}) => {
+  await page.setViewportSize({width: 390, height: 844});
+  const turns = Array.from({length: 20}, (_, index) => ({...NEWER,
+    turn_id: `0199a801-1000-7000-8000-${String(index + 10).padStart(12, "0")}`,
+    created_at: new Date(Date.parse(NEWER.created_at) - index * 60000).toISOString(),
+    response_text: `Checked release document ${index}.`}));
+  let earlier = 0;
+  await page.route("**/fleets/*/messages*", route => {
+    const query = new URL(route.request().url()).searchParams;
+    if (query.has("limit")) return route.fulfill({json: {items: [], next_cursor: null}});
+    if (query.has("starting_after")) {
+      earlier++;
+      return route.fulfill({json: {items: [OLDER], next_cursor: null}});
+    }
+    return route.fulfill({json: {items: turns, next_cursor: "earlier"}});
+  });
+  await page.goto(chatProbe + "?research=1&historyGap=1");
+  const load = page.getByRole("button", {name: "Load earlier messages"});
+  await expect(load).toBeVisible();
+  const viewport = page.locator(".fleet-thread-viewport");
+  await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  const distance = () => viewport.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop);
+  await expect.poll(distance).toBeLessThan(2);
+  await page.getByRole("button", {name: "Summary", exact: true}).click();
+  const back = page.getByRole("button", {name: "Back to chat"});
+  await expect(back).toBeInViewport();
+  await back.focus();
+  await back.dispatchEvent("touchmove");
+  await back.dispatchEvent("wheel", {deltaY: -30});
+  await back.click();
+  await expect.poll(distance).toBeLessThan(2);
+  expect(earlier).toBe(0);
+  await load.press("Enter");
+  await expect(page.getByText(OLDER.response_text, {exact: true})).toBeVisible();
+  expect(earlier).toBe(1);
+});
+
 test("offers history recovery while the live stream stays healthy", async ({page, chatProbe}) => {
   let reads = 0;
   await page.route("**/fleets/*/messages*", async route => {
