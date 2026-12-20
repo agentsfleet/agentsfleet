@@ -3,13 +3,15 @@
 use std::error::Error as _;
 use std::time::Duration;
 
-use af_providers::decision::{DecisionClient, DecisionEvaluator as _};
+use af_crypto::secret::SecretString;
+use af_providers::decision::{DecisionClient, DecisionEvaluator as _, DecisionTimeouts};
 use af_providers::{
     observe::labels::{DecisionOutcome as MeasuredOutcome, DecisionPurpose},
     testing::{Observed, Tally, scoped},
 };
-use af_wire::decision::{DecisionApi, DecisionInvalid, DecisionOutcome};
+use af_wire::decision::{DecisionApi, DecisionInvalid, DecisionOutcome, DecisionProfile};
 use af_wire::protocol::MESSAGE_BYTES_MAX as REPLY_MAX_BYTES;
+use garde::Unvalidated;
 use serde_json::json;
 
 use super::fixture::{self, Reply, Server};
@@ -144,45 +146,66 @@ async fn redirects_do_not_transfer_evidence_or_credentials() {
 async fn missing_usage_and_provider_refusal_remain_separate_from_answers() {
     missing_usage_is_reported().await;
     cloudflare_failure_retains_known_usage().await;
+}
 
-    let answers = json!([
-        {"name":"matches", "type":"predicate", "probability":0.99},
-        {"name":"matches", "type":"predicate", "probability":0.99},
-        {"name":"risk", "type":"score", "score":0.2, "confidence":0.8, "probabilities":[{"value":0,"label":"0","probability":0.8},{"value":1,"label":"1","probability":0.2}]}
-    ]);
-    for (answers, expected) in [
-        (
-            answers,
-            DecisionOutcome::Invalid {
-                reason: DecisionInvalid::Answers,
-            },
-        ),
-        (
-            json!([{"name":"matches","type":"refusal"}, {"name":"next","type":"refusal"}, {"name":"risk","type":"refusal"}]),
-            DecisionOutcome::Refused,
-        ),
-    ] {
-        let mut server = Server::start(vec![Reply::Json(json!({"model":"evaluated-model-1","usage":{"input_tokens":100,"output_tokens":3},"answers":answers}))]).await;
-        let result = DecisionClient::with_client(
-            server.client.clone(),
-            fixture::profile(&server, DecisionApi::Openai),
-            fixture::credential(),
-        )
-        .evaluate(&fixture::request())
-        .await
-        .expect("readable OpenAI response");
-        assert_eq!(result.result, expected);
+#[tokio::test]
+async fn profile_refusals_cost_no_physical_send() {
+    let mut server = Server::start(vec![]).await;
+    let original = fixture::profile(&server, DecisionApi::Typesafe);
+    for profile in denied_profiles(&original) {
+        let profile = Unvalidated::new(profile)
+            .validate()
+            .expect("profile shape is valid; capability/endpoint judgment is native");
+        let client = DecisionClient::new(profile, fixture::credential(), DecisionTimeouts::DEFAULT)
+            .expect("the production guarded client can be constructed");
+        let (tally, received) = Tally::new();
+        let error = scoped(tally, client.evaluate(&fixture::request()))
+            .await
+            .expect_err("preflight refuses predictably");
+        assert!(error.decision_not_sent());
         assert_eq!(
-            result
-                .usage
-                .expect("rejected semantic result still used input")
-                .input_tokens,
-            100
+            received
+                .try_iter()
+                .filter(|record| matches!(
+                    record,
+                    Observed::Decision(_, DecisionPurpose::Goal, MeasuredOutcome::NotSent, _)
+                ))
+                .count(),
+            1
         );
-        server.next().await;
-        assert_eq!(server.unconsumed(), 0);
-        server.shutdown().await;
     }
+    let empty = SecretString::new(String::new());
+    assert!(
+        DecisionClient::with_client(server.client.clone(), original.clone(), empty)
+            .evaluate(&fixture::request())
+            .await
+            .expect_err("empty credentials are predictable")
+            .decision_not_sent()
+    );
+    let invalid_header = SecretString::new(["private", "header"].join("\n"));
+    let error =
+        DecisionClient::with_client(server.client.clone(), original, invalid_header.clone())
+            .evaluate(&fixture::request())
+            .await
+            .expect_err("credential syntax is checked before transport");
+    assert!(error.decision_not_sent());
+    assert!(!format!("{error:?}").contains(invalid_header.expose()));
+    assert_eq!(server.connections(), 0);
+    assert_eq!(server.unconsumed(), 0);
+    server.shutdown().await;
+    super::limits::escaped_state_is_sent_whole().await;
+}
+
+fn denied_profiles(original: &DecisionProfile) -> Vec<DecisionProfile> {
+    let mut unsupported = original.clone();
+    unsupported.capabilities.score = false;
+    let mut too_small = original.clone();
+    too_small.input_max_bytes = 1;
+    let mut unsafe_url = original.clone();
+    "http://private.invalid/v1/systemone".clone_into(&mut unsafe_url.endpoint);
+    let mut private_literal = original.clone();
+    "https://127.0.0.1/v1/systemone".clone_into(&mut private_literal.endpoint);
+    vec![unsupported, too_small, unsafe_url, private_literal]
 }
 
 async fn exact_response_succeeds() -> Vec<u8> {

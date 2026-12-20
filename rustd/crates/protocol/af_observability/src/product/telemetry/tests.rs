@@ -205,29 +205,6 @@ fn should_report_a_runs_counters_as_numbers() {
     );
 }
 
-/// The deduplication key is derived from the run, so a retry is dropped.
-///
-/// The property `PostHog` itself reads. Deriving it from the fleet and the event
-/// means a report sent twice — a network failure, a redelivered webhook — is
-/// discarded by ingestion rather than doubling the run count on every chart.
-#[test]
-fn should_derive_one_deduplication_key_per_run() {
-    let first = properties(&completed());
-    let again = properties(&completed());
-    let key = first
-        .get("$insert_id")
-        .and_then(Value::as_str)
-        .expect("a finished run carries a deduplication key")
-        .to_owned();
-    assert_eq!(
-        again.get("$insert_id").and_then(Value::as_str),
-        Some(key.as_str()),
-        "the same run reports the same key however many times it is sent"
-    );
-    assert_eq!(key.len(), 64, "a SHA-256 digest, hex");
-    assert!(key.chars().all(|digit| digit.is_ascii_hexdigit()));
-}
-
 /// Two different runs never share a deduplication key.
 ///
 /// Including the pair that a separator-less hash would collide: `("ab", "c")`

@@ -140,79 +140,66 @@ fn attribute(span: &SpanData, key: &str) -> Option<String> {
         .map(|attribute| attribute.value.to_string())
 }
 
-/// The span carries exactly the declared attributes, and each says its fact.
+/// The span carries every declared attribute with its exact value, sits as a
+/// root, and is retro-dated from the reported duration.
 ///
-/// The set is compared BOTH ways against `DELIVERY_SPAN_KEYS`. An attribute
-/// emitted and not declared is a key no test knows to check; a key declared
-/// and not emitted is a dashboard column that is empty forever.
+/// The set is compared BOTH ways against `DELIVERY_SPAN_KEYS`, and every
+/// non-segment attribute is asserted by value so swapped `KeyValue::new` keys
+/// or a span timed around the HTTP call fail here.
 #[test]
 fn the_delivery_span_carries_every_declared_key() {
-    let delivery = delivery();
-    let span = only_span(recorded(&delivery, settled_at()));
-
-    assert_eq!(span.name, semconv::SPAN_FLEET_DELIVERY);
-    for key in semconv::DELIVERY_SPAN_KEYS {
-        assert!(
-            attribute(&span, key).is_some(),
-            "the span declares `{key}` and did not carry it"
-        );
-    }
-    for carried in &span.attributes {
-        assert!(
-            semconv::DELIVERY_SPAN_KEYS.contains(&carried.key.as_str()),
-            "the span carried `{}`, which nothing declares",
-            carried.key
-        );
-    }
-
-    assert_eq!(
-        attribute(&span, semconv::ATTR_OPERATION_NAME).as_deref(),
-        Some(semconv::OPERATION_INVOKE_AGENT)
-    );
-    assert_eq!(
-        attribute(&span, semconv::ATTR_AGENT_ID).as_deref(),
-        Some(delivery.fleet_id),
-        "the fleet IS the agent identity in this product"
-    );
-    assert_eq!(
-        attribute(&span, semconv::ATTR_PROVIDER_NAME).as_deref(),
-        Some("anthropic"),
-        "the configured spelling is normalised to the well-known one"
-    );
-    assert_eq!(
-        attribute(&span, semconv::ATTR_USAGE_INPUT_TOKENS).as_deref(),
-        Some("4096")
-    );
-    assert_eq!(
-        attribute(&span, semconv::ATTR_TENANT_ID).as_deref(),
-        Some(delivery.tenant_id)
-    );
-}
-
-/// The span is retro-dated: it ends when the report settled and starts a run
-/// earlier.
-///
-/// The property the whole module exists for. A span timed around the HTTP call
-/// that delivered the report would pass every attribute assertion above and
-/// report a ninety-second run as four milliseconds.
-#[test]
-fn the_delivery_span_is_retro_dated_from_the_reported_duration() {
     let delivery = delivery();
     let completed_at = settled_at();
     let span = only_span(recorded(&delivery, completed_at));
 
-    assert_eq!(span.end_time, completed_at, "the run ended when it settled");
+    assert_eq!(span.name, semconv::SPAN_FLEET_DELIVERY);
     assert_eq!(
-        span.start_time,
-        completed_at - delivery.wall,
-        "the start is the settle less the reported duration"
+        span.parent_span_id,
+        SpanId::INVALID,
+        "a delivery span has no parent"
     );
+    assert_eq!(span.end_time, completed_at, "the run ended when it settled");
+    assert_eq!(span.start_time, completed_at - delivery.wall);
     assert_eq!(
         span.end_time
             .duration_since(span.start_time)
             .expect("the span ends after it starts"),
         delivery.wall
     );
+    for key in semconv::DELIVERY_SPAN_KEYS {
+        assert!(
+            attribute(&span, key).is_some(),
+            "missing declared key `{key}`"
+        );
+    }
+    for carried in &span.attributes {
+        assert!(
+            semconv::DELIVERY_SPAN_KEYS.contains(&carried.key.as_str()),
+            "undeclared key `{}`",
+            carried.key
+        );
+    }
+    for (key, expected) in [
+        (
+            semconv::ATTR_OPERATION_NAME,
+            semconv::OPERATION_INVOKE_AGENT,
+        ),
+        (semconv::ATTR_AGENT_ID, delivery.fleet_id),
+        (semconv::ATTR_PROVIDER_NAME, "anthropic"),
+        (semconv::ATTR_USAGE_INPUT_TOKENS, "4096"),
+        (semconv::ATTR_USAGE_OUTPUT_TOKENS, "512"),
+        (semconv::ATTR_TENANT_ID, delivery.tenant_id),
+        (semconv::ATTR_EXECUTION_POSTURE, delivery.posture),
+        (semconv::ATTR_WORKSPACE_ID, delivery.workspace_id),
+        (semconv::ATTR_TURN_ID, delivery.turn_id),
+        (semconv::ATTR_REQUEST_MODEL, delivery.model),
+    ] {
+        assert_eq!(
+            attribute(&span, key).as_deref(),
+            Some(expected),
+            "`{key}` carried something other than the field it names"
+        );
+    }
 }
 
 /// A duration that would start the run before the epoch records nothing.
@@ -231,22 +218,6 @@ fn a_start_before_the_epoch_records_no_span() {
     assert!(
         spans.is_empty(),
         "an unplaceable start is skipped, not recorded at an invented time"
-    );
-}
-
-/// The span is a root, never a child of the request that delivered it.
-///
-/// The report arrives AFTER the run finished, so a parent-child link would
-/// describe a child that began before its parent — which a trace backend reads
-/// as a clock fault and drops or flags.
-#[test]
-fn the_delivery_span_is_a_root() {
-    let span = only_span(recorded(&delivery(), settled_at()));
-
-    assert_eq!(
-        span.parent_span_id,
-        SpanId::INVALID,
-        "a delivery span has no parent — see the module note"
     );
 }
 
@@ -292,32 +263,6 @@ fn hosted_models_keep_the_serving_provider_separate_from_the_model() {
         assert_eq!(
             attribute(&span, semconv::ATTR_REQUEST_MODEL).as_deref(),
             Some("accounts/fireworks/models/minimax-m3p1-flash")
-        );
-    }
-}
-
-/// Every attribute carries the field it is named for.
-///
-/// The key-set test above proves each declared key is present; it cannot tell
-/// two `KeyValue::new` lines whose keys were swapped from two that were not.
-/// A workspace id filed under the event key is a span that passes every set
-/// comparison and sends an operator to the wrong tenant.
-#[test]
-fn every_attribute_carries_the_field_it_is_named_for() {
-    let delivery = delivery();
-    let span = only_span(recorded(&delivery, settled_at()));
-
-    for (key, expected) in [
-        (semconv::ATTR_USAGE_OUTPUT_TOKENS, "512"),
-        (semconv::ATTR_EXECUTION_POSTURE, delivery.posture),
-        (semconv::ATTR_WORKSPACE_ID, delivery.workspace_id),
-        (semconv::ATTR_TURN_ID, delivery.turn_id),
-        (semconv::ATTR_REQUEST_MODEL, delivery.model),
-    ] {
-        assert_eq!(
-            attribute(&span, key).as_deref(),
-            Some(expected),
-            "`{key}` carried something other than the field it names"
         );
     }
 }

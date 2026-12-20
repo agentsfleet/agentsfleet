@@ -34,6 +34,8 @@ struct DeadLogCollector {
     latency: Duration,
     /// Export attempts, so "no retry" is counted rather than assumed.
     attempts: Arc<AtomicUsize>,
+    /// Shutdown calls that reached this collector, proving delegation.
+    shutdowns: Arc<AtomicUsize>,
 }
 
 impl LogExporter for DeadLogCollector {
@@ -49,6 +51,7 @@ impl LogExporter for DeadLogCollector {
     }
 
     fn shutdown_with_timeout(&self, _timeout: Duration) -> OTelSdkResult {
+        self.shutdowns.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -94,6 +97,7 @@ async fn test_log_export_fails_counted_as_records() {
     let exporter = CountingLogExporter::new(DeadLogCollector {
         latency: Duration::ZERO,
         attempts: Arc::clone(&attempts),
+        shutdowns: Arc::default(),
     });
     let drops = exporter.drops();
     let provider = SdkLoggerProvider::builder()
@@ -137,10 +141,10 @@ async fn test_a_delivered_record_is_not_counted_as_lost() {
 /// of whatever was still buffered.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn test_shutdown_is_delegated_not_answered_by_the_wrapper() {
-    let attempts = Arc::new(AtomicUsize::new(0));
+    let shutdowns = Arc::new(AtomicUsize::new(0));
     let inner = DeadLogCollector {
-        latency: Duration::ZERO,
-        attempts: Arc::clone(&attempts),
+        shutdowns: Arc::clone(&shutdowns),
+        ..DeadLogCollector::default()
     };
     let wrapper = CountingLogExporter::new(inner);
 
@@ -149,6 +153,11 @@ async fn test_shutdown_is_delegated_not_answered_by_the_wrapper() {
             .shutdown_with_timeout(Duration::from_secs(1))
             .is_ok(),
         "the inner exporter's answer is the wrapper's answer"
+    );
+    assert_eq!(
+        shutdowns.load(Ordering::SeqCst),
+        1,
+        "shutdown must reach the inner exporter rather than being answered by the wrapper"
     );
 }
 
@@ -167,6 +176,7 @@ async fn test_log_export_latency_does_not_reach_the_caller() {
         .with_batch_exporter(CountingLogExporter::new(DeadLogCollector {
             latency: stall,
             attempts: Arc::clone(&attempts),
+            shutdowns: Arc::default(),
         }))
         .build();
 

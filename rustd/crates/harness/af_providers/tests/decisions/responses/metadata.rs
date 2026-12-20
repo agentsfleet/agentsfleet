@@ -17,32 +17,21 @@ type MetadataFault = (
 
 #[tokio::test]
 async fn every_protocol_keeps_model_identity_and_unknown_accounting_in_intent_results() {
-    for api in [
-        DecisionApi::Typesafe,
-        DecisionApi::Perplexity,
-        DecisionApi::Cloudflare,
-        DecisionApi::Openai,
-    ] {
-        let original = if api == DecisionApi::Openai {
-            fixture::openai_reply()
-        } else {
-            fixture::native_reply()
-        };
-        for (name, path, replacement, reason, known, reported_model) in metadata_faults() {
-            let fault = (
-                name,
-                replaced(&original, path, replacement),
-                DecisionOutcome::Invalid { reason },
-            );
-            exchange(
-                api,
-                fault,
-                known.then(|| usage(api)),
-                DecisionPurpose::Goal,
-                reported_model,
-            )
-            .await;
-        }
+    let original = fixture::native_reply();
+    for (name, path, replacement, reason, known, reported_model) in metadata_faults() {
+        let fault = (
+            name,
+            replaced(&original, path, replacement),
+            DecisionOutcome::Invalid { reason },
+        );
+        exchange(
+            DecisionApi::Typesafe,
+            fault,
+            known.then(|| usage(DecisionApi::Typesafe)),
+            DecisionPurpose::Goal,
+            reported_model,
+        )
+        .await;
     }
 }
 

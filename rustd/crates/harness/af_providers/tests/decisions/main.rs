@@ -11,7 +11,6 @@ mod diagnostics;
 mod failures;
 mod fixture;
 mod limits;
-mod preflight_failures;
 mod protocol;
 mod responses;
 mod trace_fixture;

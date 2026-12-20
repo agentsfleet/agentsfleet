@@ -81,77 +81,41 @@ impl PushMetricExporter for Scripted {
     }
 }
 
-/// A fresh counter counts nothing, so a nonzero reading is always something
-/// that happened rather than a starting value.
+/// Total and consecutive loss counts track outages, reset the run on delivery,
+/// restart cleanly on a later outage, and stay shared across clones.
 #[test]
-fn test_a_fresh_counter_reports_no_loss() {
+fn test_batch_drops_tracks_outage_recovery_and_shared_clones() {
     let drops = BatchDrops::new();
-    assert_eq!(drops.failed(), 0);
-    assert_eq!(drops.consecutive(), 0);
-}
+    let reported = drops.clone();
 
-/// A lost cycle counts once against both the total and the run.
-#[test]
-fn test_a_lost_cycle_counts_once() {
-    let drops = BatchDrops::new();
+    assert_eq!((drops.failed(), drops.consecutive()), (0, 0));
+    assert_eq!((reported.failed(), reported.consecutive()), (0, 0));
+
     assert_eq!(drops.lost(), 1, "the first loss is a run of one");
-    assert_eq!(drops.failed(), 1);
-    assert_eq!(drops.consecutive(), 1);
-}
+    assert_eq!((drops.failed(), drops.consecutive()), (1, 1));
+    assert_eq!((reported.failed(), reported.consecutive()), (1, 1));
 
-/// The run grows while the collector stays down, and the total grows with it.
-#[test]
-fn test_consecutive_losses_grow_the_run() {
-    let drops = BatchDrops::new();
-    for expected in 1..=5 {
+    for expected in 2..=5 {
         assert_eq!(drops.lost(), expected);
     }
-    assert_eq!(drops.failed(), 5);
-    assert_eq!(drops.consecutive(), 5);
-}
+    assert_eq!((drops.failed(), drops.consecutive()), (5, 5));
+    assert_eq!((reported.failed(), reported.consecutive()), (5, 5));
 
-/// A delivered cycle ends the run but never the total.
-///
-/// The distinction this type exists for: the total is what was lost, the run is
-/// whether it is still happening, and a recovery must clear exactly one of them.
-#[test]
-fn test_a_delivered_cycle_ends_the_run_but_keeps_the_total() {
-    let drops = BatchDrops::new();
-    drops.lost();
-    drops.lost();
     drops.delivered();
+    assert_eq!(
+        (drops.failed(), drops.consecutive()),
+        (5, 0),
+        "a delivered cycle ends the run but keeps the total"
+    );
+    assert_eq!((reported.failed(), reported.consecutive()), (5, 0));
 
     assert_eq!(
-        drops.consecutive(),
-        0,
-        "a collector that answered is not still failing"
+        drops.lost(),
+        1,
+        "a new outage after recovery starts a fresh run of one"
     );
-    assert_eq!(
-        drops.failed(),
-        2,
-        "the cycles already lost did not become un-lost"
-    );
-}
-
-/// A second outage after a recovery starts a fresh run and continues the total.
-#[test]
-fn test_a_later_outage_starts_a_new_run() {
-    let drops = BatchDrops::new();
-    drops.lost();
-    drops.delivered();
-    assert_eq!(drops.lost(), 1, "a new outage is a run of one, not of two");
-    assert_eq!(drops.failed(), 2);
-}
-
-/// Every clone reads the same numbers, which is what lets the exporter hold one
-/// and a reporter hold another.
-#[test]
-fn test_clones_share_one_count() {
-    let held = BatchDrops::new();
-    let reported = held.clone();
-    held.lost();
-    assert_eq!(reported.failed(), 1);
-    assert_eq!(reported.consecutive(), 1);
+    assert_eq!((drops.failed(), drops.consecutive()), (6, 1));
+    assert_eq!((reported.failed(), reported.consecutive()), (6, 1));
 }
 
 /// The wrapper answers the INNER exporter's temporality.
