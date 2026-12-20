@@ -27,7 +27,44 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/settings/models/components/ModelCatal
   // stray pointer event cannot perturb the call counts asserted below.
   maySpeculateOnHover: () => false,
 }));
-vi.mock("@agentsfleet/design-system", async () => (await import("./helpers/models-component-mocks")).designSystemStub());
+vi.mock("@agentsfleet/design-system", async () => {
+  const actual = await vi.importActual<typeof import("@agentsfleet/design-system")>("@agentsfleet/design-system");
+  return {
+    ...actual,
+    // Native-select stub so Radix Select options and onValueChange are directly
+    // observable in happy-dom without portal/pointer mechanics.
+    Select: ({
+      children,
+      value,
+      onValueChange,
+      disabled,
+    }: React.PropsWithChildren<{ value?: string; onValueChange?: (v: string) => void; disabled?: boolean }>) =>
+      React.createElement(
+        "div",
+        { "data-select": "1", "data-value": value },
+        React.createElement(
+          "select",
+          {
+            "data-select-native": "1",
+            value,
+            disabled,
+            onChange: (e: React.ChangeEvent<HTMLSelectElement>) => onValueChange?.(e.target.value),
+          },
+          children,
+        ),
+      ),
+    SelectTrigger: ({ children, id, ...rest }: React.PropsWithChildren<{ id?: string }> & Record<string, unknown>) =>
+      React.createElement("span", { "data-select-trigger": "1", id, ...rest }, children),
+    SelectValue: ({ placeholder, children, className }: React.PropsWithChildren<{ placeholder?: string; className?: string }>) =>
+      children
+        ? React.createElement("span", { "data-select-value": "1", className }, children)
+        : React.createElement("span", { "data-select-placeholder": "1" }, placeholder),
+    SelectContent: ({ children }: React.PropsWithChildren) =>
+      React.createElement("span", { "data-select-content": "1" }, children),
+    SelectItem: ({ children, value }: React.PropsWithChildren<{ value: string }>) =>
+      React.createElement("option", { value }, children),
+  };
+});
 
 import ProviderModelSelect from "@/app/(dashboard)/w/[workspaceId]/settings/models/components/ProviderModelSelect";
 

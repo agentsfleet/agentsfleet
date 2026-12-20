@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { mockAuthOnce as mockAuth } from "./helpers/dashboard-mocks";
-import {
-  resetDashboardMocks,
-  listWorkspaceTurnsMock,
-} from "./helpers/dashboard-app-mocks";
+import { mockAuthOnce as mockAuth, resetCommonMocks } from "./helpers/dashboard-mocks";
+
+const listWorkspaceTurnsMock = vi.hoisted(() => vi.fn());
 
 // Common dashboard mock harness — see tests/helpers/dashboard-mocks.tsx.
 vi.mock("next/navigation", async () =>
@@ -33,33 +31,14 @@ vi.mock("@agentsfleet/design-system", async (orig) => {
     ...h.designSystemDropdown(),
   };
 });
-
-// App-specific dashboard mocks — see tests/helpers/dashboard-app-mocks.tsx.
-vi.mock("@/lib/api/fleets", async () =>
-  (await import("./helpers/dashboard-app-mocks")).fleetsApiMock(),
-);
-vi.mock("@/app/(dashboard)/w/[workspaceId]/fleets/actions", async () =>
-  (await import("./helpers/dashboard-app-mocks")).fleetActionsMock(),
-);
-vi.mock("@/lib/api/model_library", () => ({
-  getModelLibrary: vi.fn().mockResolvedValue({models: [], next_cursor: null}),
+vi.mock("@/lib/api/turns", () => ({
+  listWorkspaceTurns: listWorkspaceTurnsMock,
 }));
-vi.mock("@/lib/api/tenant_billing", async () =>
-  (await import("./helpers/dashboard-app-mocks")).tenantBillingMock(),
-);
-vi.mock("@/lib/api/tenant_provider", async () =>
-  (await import("./helpers/dashboard-app-mocks")).tenantProviderMock(),
-);
-vi.mock("@/lib/api/turns", async () =>
-  (await import("./helpers/dashboard-app-mocks")).turnsMock(),
-);
-vi.mock("@/app/(dashboard)/actions", async () =>
-  (await import("./helpers/dashboard-app-mocks")).dashboardActionsMock(),
-);
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resetDashboardMocks();
+  resetCommonMocks({ pathname: "/w/ws_1" });
+  listWorkspaceTurnsMock.mockResolvedValue({ items: [], next_cursor: null });
 });
 afterEach(() => {
   cleanup();
@@ -112,8 +91,8 @@ describe("dashboard route boundaries", () => {
   });
 
   it("turns page renders Workspace activity section with TurnsList", async () => {
-    // M118: TurnsData reads `workspaceId` from the route param (its prop); the
-    // no-workspace `notFound()` is gone (the `[workspaceId]` layout guards it).
+    // TurnsData reads `workspaceId` from the route param (its prop); the
+    // `[workspaceId]` layout guards workspace membership.
     mockAuth({ token: "token_abc" });
     listWorkspaceTurnsMock.mockResolvedValue({ items: [], next_cursor: null });
     const { TurnsData } =
@@ -175,6 +154,4 @@ describe("dashboard route boundaries", () => {
       await import("../app/(dashboard)/settings/billing/page");
     await expect(Page()).rejects.toThrow("redirect:/sign-in");
   });
-
-
 });

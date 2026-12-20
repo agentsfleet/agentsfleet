@@ -11,22 +11,26 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
+  resetCommonMocks,
   routerPush,
   routerRefresh,
   usePathname,
 } from "./helpers/dashboard-mocks";
-import {
-  resetDashboardMocks,
-  createWorkspaceActionMock,
-} from "./helpers/dashboard-app-mocks";
 import { EVENTS } from "@/lib/analytics/events";
 import { OWN_ACCOUNT } from "@/tests/helpers/workspace-fixtures";
 
-const captureProductEventMock = vi.hoisted(() => vi.fn());
+const { captureProductEventMock, createWorkspaceActionMock } = vi.hoisted(() => ({
+  captureProductEventMock: vi.fn(),
+  createWorkspaceActionMock: vi.fn(),
+}));
+
 vi.mock("@/lib/analytics/posthog", async (orig) => {
   const actual = await orig<typeof import("@/lib/analytics/posthog")>();
   return { ...actual, captureProductEvent: captureProductEventMock };
 });
+vi.mock("@/app/(dashboard)/actions", () => ({
+  createWorkspaceAction: createWorkspaceActionMock,
+}));
 
 vi.mock("next/navigation", async () =>
   (await import("./helpers/dashboard-mocks")).nextNavigationMock(),
@@ -54,45 +58,27 @@ vi.mock("@agentsfleet/design-system", async (orig) => {
   };
 });
 
-vi.mock("@/lib/api/fleets", async () =>
-  (await import("./helpers/dashboard-app-mocks")).fleetsApiMock(),
-);
-vi.mock("@/app/(dashboard)/w/[workspaceId]/fleets/actions", async () =>
-  (await import("./helpers/dashboard-app-mocks")).fleetActionsMock(),
-);
-vi.mock("@/lib/api/tenant_billing", async () =>
-  (await import("./helpers/dashboard-app-mocks")).tenantBillingMock(),
-);
-vi.mock("@/lib/api/tenant_provider", async () =>
-  (await import("./helpers/dashboard-app-mocks")).tenantProviderMock(),
-);
-vi.mock("@/lib/api/turns", async () =>
-  (await import("./helpers/dashboard-app-mocks")).turnsMock(),
-);
-vi.mock("@/lib/api/secrets", async () =>
-  (await import("./helpers/dashboard-app-mocks")).secretsApiMock(),
-);
-vi.mock(
-  "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretForm",
-  async () =>
-    (await import("./helpers/dashboard-app-mocks")).addSecretFormMock(),
-);
-vi.mock(
-  "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsList",
-  async () => (await import("./helpers/dashboard-app-mocks")).secretsListMock(),
-);
-vi.mock("@/app/(dashboard)/actions", async () =>
-  (await import("./helpers/dashboard-app-mocks")).dashboardActionsMock(),
-);
+import WorkspaceSwitcher from "../components/layout/WorkspaceSwitcher";
+import NoWorkspaceEmptyState from "../components/layout/NoWorkspaceEmptyState";
+import { WorkspaceCreationProvider } from "../components/layout/WorkspaceCreationProvider";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resetDashboardMocks();
+  resetCommonMocks({ pathname: "/w/ws_1" });
+  createWorkspaceActionMock.mockResolvedValue({
+    ok: true,
+    data: { workspace_id: "ws_new", name: "fresh-name" },
+  });
 });
 afterEach(() => {
   vi.useRealTimers();
   cleanup();
 });
+
+const DEFAULT_WORKSPACES = [
+  { id: "ws_1", name: "Alpha", ...OWN_ACCOUNT },
+  { id: "ws_2", name: "Beta", ...OWN_ACCOUNT },
+];
 
 describe("WorkspaceSwitcher component", () => {
   async function activateWorkspaceMenu() {
@@ -109,21 +95,30 @@ describe("WorkspaceSwitcher component", () => {
       workspaces?: Array<{ id: string; name: string | null }>;
     } = {},
   ) {
-    const [{ default: WorkspaceSwitcher }, { WorkspaceCreationProvider }] =
-      await Promise.all([
-        import("../components/layout/WorkspaceSwitcher"),
-        import("../components/layout/WorkspaceCreationProvider"),
-      ]);
     const view = render(
       React.createElement(
         WorkspaceCreationProvider,
         null,
         React.createElement(WorkspaceSwitcher, {
-          workspaces: props.workspaces ?? [
-            { id: "ws_1", name: "Alpha", ...OWN_ACCOUNT },
-            { id: "ws_2", name: "Beta", ...OWN_ACCOUNT },
-          ],
+          workspaces: props.workspaces ?? DEFAULT_WORKSPACES,
         } as never),
+      ),
+    );
+    await activateWorkspaceMenu();
+    return view;
+  }
+
+  async function renderCreationTree(extra: React.ReactNode = React.createElement(NoWorkspaceEmptyState)) {
+    const view = render(
+      React.createElement(
+        WorkspaceCreationProvider,
+        null,
+        React.createElement(
+          React.Fragment,
+          null,
+          React.createElement(WorkspaceSwitcher, { workspaces: [] }),
+          extra,
+        ),
       ),
     );
     await activateWorkspaceMenu();
@@ -147,18 +142,151 @@ describe("WorkspaceSwitcher component", () => {
     });
   }
 
-  it("still renders with a Create workspace affordance when workspaces is empty", async () => {
-    usePathname.mockReturnValue("/");
-    await renderSwitcher({ workspaces: [] });
+  const LONG_NAME = "A".repeat(128);
+
+  it.each([
+    {
+      label: "empty workspace list shows No workspace and Create affordance",
+      pathname: "/",
+      workspaces: [] as Array<{ id: string; name: string | null }>,
+      expectedLabel: "No workspace",
+      extraCheck: () => {
+        expect(screen.getByTestId("workspace-new")).toBeTruthy();
+        expect(screen.queryByTestId("workspace-manage")).toBeNull();
+      },
+    },
+    {
+      label: "renders active routed workspace label with no Manage item",
+      pathname: "/w/ws_1",
+      workspaces: DEFAULT_WORKSPACES,
+      expectedLabel: "Alpha",
+      extraCheck: () => {
+        expect(screen.queryByTestId("workspace-manage")).toBeNull();
+      },
+    },
+    {
+      label: "uses oldest visible workspace when no route is active",
+      pathname: "/",
+      workspaces: DEFAULT_WORKSPACES,
+      expectedLabel: "Alpha",
+      extraCheck: () => {},
+    },
+    {
+      label: "uses calm label when workspace name is absent",
+      pathname: "/",
+      workspaces: [{ id: "ws_only", name: null, ...OWN_ACCOUNT }],
+      expectedLabel: "Unnamed workspace",
+      extraCheck: () => {},
+    },
+    {
+      label: "shows safe routed label when bounded list omits active workspace",
+      pathname: "/w/ws_unknown/fleets",
+      workspaces: [
+        { id: "ws_a", name: "Alpha", ...OWN_ACCOUNT },
+        { id: "ws_b", name: "Beta", ...OWN_ACCOUNT },
+      ],
+      expectedLabel: "Current workspace",
+      extraCheck: () => {
+        expect(screen.queryByText("ws_unknown")).toBeNull();
+        expect(screen.getByRole("menuitem", { name: "Current workspace" })).toBeTruthy();
+      },
+    },
+    {
+      label: "keeps a long workspace name whole in its title",
+      pathname: "/w/ws_long",
+      workspaces: [{ id: "ws_long", name: LONG_NAME, ...OWN_ACCOUNT }],
+      expectedLabel: LONG_NAME,
+      extraCheck: () => {
+        expect(
+          within(screen.getByTestId("workspace-switcher")).getByTitle(LONG_NAME).textContent,
+        ).toContain(LONG_NAME);
+      },
+    },
+  ])("trigger label: $label", async ({ pathname, workspaces, expectedLabel, extraCheck }) => {
+    usePathname.mockReturnValue(pathname);
+    await renderSwitcher({ workspaces });
     expect(screen.getByRole("button", { name: /workspace and account menu/i }).textContent).toContain(
-      "No workspace",
+      expectedLabel,
     );
-    expect(screen.getByTestId("workspace-new")).toBeTruthy();
+    extraCheck();
   });
+
+  it.each([
+    {
+      label: "navigates to same section sub-path, tracks analytics, and shows toast",
+      pathname: "/w/ws_1/fleets",
+      workspaces: DEFAULT_WORKSPACES,
+      pickIndex: 1,
+      expectedPush: "/w/ws_2/fleets",
+      expectedEventId: "ws_2",
+      expectedToast: "Workspace changed to Beta.",
+    },
+    {
+      label: "collapses resource-detail path to its section on switch",
+      pathname: "/w/ws_1/fleets/fleet_abc",
+      workspaces: DEFAULT_WORKSPACES,
+      pickIndex: 1,
+      expectedPush: "/w/ws_2/fleets",
+      expectedEventId: "ws_2",
+      expectedToast: null,
+    },
+    {
+      label: "navigates into displayed fallback workspace from a tenant page",
+      pathname: "/settings/billing",
+      workspaces: DEFAULT_WORKSPACES,
+      pickIndex: 0,
+      expectedPush: "/w/ws_1/fleets/new",
+      expectedEventId: "ws_1",
+      expectedToast: null,
+    },
+    {
+      label: "uses calm fallback in switch toast when workspace has no name",
+      pathname: "/w/ws_1",
+      workspaces: [
+        { id: "ws_1", name: "Alpha", ...OWN_ACCOUNT },
+        { id: "ws_no_name", name: null, ...OWN_ACCOUNT },
+      ],
+      pickIndex: 1,
+      expectedPush: "/w/ws_no_name/fleets/new",
+      expectedEventId: "ws_no_name",
+      expectedToast: "Workspace changed to Unnamed workspace.",
+    },
+    {
+      label: "picking the active workspace is a no-op",
+      pathname: "/w/ws_1",
+      workspaces: DEFAULT_WORKSPACES,
+      pickIndex: 0,
+      expectedPush: null,
+      expectedEventId: null,
+      expectedToast: null,
+    },
+  ])(
+    "switch routing: $label",
+    async ({ pathname, workspaces, pickIndex, expectedPush, expectedEventId, expectedToast }) => {
+      const user = userEvent.setup({ delay: null });
+      usePathname.mockReturnValue(pathname);
+      await renderSwitcher({ workspaces });
+      const items = within(screen.getByTestId("workspace-list-scroll")).getAllByRole("menuitem");
+      await user.click(items[pickIndex]!);
+      if (expectedPush) {
+        await waitFor(() => expect(routerPush).toHaveBeenCalledWith(expectedPush));
+        expect(captureProductEventMock).toHaveBeenCalledWith(EVENTS.workspace_switched, {
+          workspace_id: expectedEventId,
+        });
+        if (expectedToast) {
+          await waitFor(() => expect(screen.getByText(expectedToast)).toBeTruthy());
+        }
+      } else {
+        await new Promise((r) => setTimeout(r, 10));
+        expect(routerPush).not.toHaveBeenCalled();
+        expect(captureProductEventMock).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   it("opens Orbit in a separate tab only from the account menu", async () => {
     await renderSwitcher();
-    const game = screen.getByRole("link", {name: /Play Orbit/});
+    const game = screen.getByRole("link", { name: /Play Orbit/ });
     expect(game.getAttribute("href")).toBe("/orbit.html#account-menu");
     expect(game.getAttribute("target")).toBe("_blank");
     expect(game.getAttribute("rel")).toContain("noopener");
@@ -175,120 +303,13 @@ describe("WorkspaceSwitcher component", () => {
 
   it("keeps the create action outside the scrolling workspace list", async () => {
     const manyWorkspaces = Array.from({ length: 32 }, (_, index) => ({
-      id: `ws_${index}`, name: `Workspace ${index}`, ...OWN_ACCOUNT,
+      id: `ws_${index}`,
+      name: `Workspace ${index}`,
+      ...OWN_ACCOUNT,
     }));
-    await renderSwitcher({
-      workspaces: manyWorkspaces,
-    });
+    await renderSwitcher({ workspaces: manyWorkspaces });
     const list = screen.getByTestId("workspace-list-scroll");
     expect(list.contains(screen.getByTestId("workspace-new"))).toBe(false);
-  });
-
-  it("renders the active workspace label", async () => {
-    await renderSwitcher();
-    expect(screen.getByRole("button", { name: /workspace and account menu/i }).textContent).toContain(
-      "Alpha",
-    );
-  });
-
-  it("uses the oldest visible workspace when no route is active", async () => {
-    usePathname.mockReturnValue("/");
-    await renderSwitcher();
-    expect(screen.getByRole("button", { name: /workspace and account menu/i }).textContent).toContain(
-      "Alpha",
-    );
-  });
-
-  it("uses a calm label when a workspace name is absent", async () => {
-    usePathname.mockReturnValue("/");
-    await renderSwitcher({
-      workspaces: [{ id: "ws_only", name: null, ...OWN_ACCOUNT }],
-    });
-    expect(screen.getByRole("button", { name: /workspace and account menu/i }).textContent).toContain(
-      "Unnamed workspace",
-    );
-  });
-
-  it("shows a safe routed label when the bounded list omits the active workspace", async () => {
-    usePathname.mockReturnValue("/w/ws_unknown/fleets");
-    await renderSwitcher({
-      workspaces: [
-        { id: "ws_a", name: "Alpha", ...OWN_ACCOUNT },
-        { id: "ws_b", name: "Beta", ...OWN_ACCOUNT },
-      ],
-    });
-    expect(screen.getByRole("button", { name: /workspace and account menu/i }).textContent).toContain(
-      "Current workspace",
-    );
-    expect(screen.queryByText("ws_unknown")).toBeNull();
-    expect(
-      screen.getByRole("menuitem", { name: "Current workspace" }),
-    ).toBeTruthy();
-  });
-
-  it("picking a different workspace navigates to its URL (same sub-path), writes no cookie", async () => {
-    const user = userEvent.setup({ delay: null });
-    usePathname.mockReturnValue("/w/ws_1/fleets");
-    await renderSwitcher();
-    const items = within(screen.getByTestId("workspace-list-scroll")).getAllByRole("menuitem");
-    await user.click(items[1]!);
-    await waitFor(() =>
-      expect(routerPush).toHaveBeenCalledWith("/w/ws_2/fleets"),
-    );
-    expect(captureProductEventMock).toHaveBeenCalledWith(
-      EVENTS.workspace_switched,
-      { workspace_id: "ws_2" },
-    );
-    await waitFor(() =>
-      expect(screen.getByText("Workspace changed to Beta.")).toBeTruthy(),
-    );
-  });
-
-  it("collapses a resource-detail path to its section on switch (avoids a guaranteed 404)", async () => {
-    const user = userEvent.setup({ delay: null });
-    usePathname.mockReturnValue("/w/ws_1/fleets/fleet_abc");
-    await renderSwitcher();
-    const items = within(screen.getByTestId("workspace-list-scroll")).getAllByRole("menuitem");
-    await user.click(items[1]!);
-    await waitFor(() =>
-      expect(routerPush).toHaveBeenCalledWith("/w/ws_2/fleets"),
-    );
-  });
-
-  it("navigates into the displayed fallback workspace from a tenant page", async () => {
-    const user = userEvent.setup({ delay: null });
-    usePathname.mockReturnValue("/settings/billing");
-    await renderSwitcher();
-    const items = within(screen.getByTestId("workspace-list-scroll")).getAllByRole("menuitem");
-    await user.click(items[0]!);
-    await waitFor(() =>
-      expect(routerPush).toHaveBeenCalledWith("/w/ws_1/fleets/new"),
-    );
-  });
-
-  it("uses a calm fallback in the switch toast when the workspace has no name", async () => {
-    const user = userEvent.setup({ delay: null });
-    await renderSwitcher({
-      workspaces: [
-        { id: "ws_1", name: "Alpha", ...OWN_ACCOUNT },
-        { id: "ws_no_name", name: null, ...OWN_ACCOUNT },
-      ],
-    });
-    const items = within(screen.getByTestId("workspace-list-scroll")).getAllByRole("menuitem");
-    await user.click(items[1]!);
-    await waitFor(() =>
-      expect(
-        screen.getByText("Workspace changed to Unnamed workspace."),
-      ).toBeTruthy(),
-    );
-  });
-
-  it("keeps a long workspace name whole in its title", async () => {
-    const longName = "A".repeat(128);
-    await renderSwitcher({
-      workspaces: [{ id: "ws_long", name: longName, ...OWN_ACCOUNT }],
-    });
-    expect(screen.getByTitle(longName).textContent).toContain(longName);
   });
 
   it("clears the workspace switch toast after the notice timeout", async () => {
@@ -308,21 +329,6 @@ describe("WorkspaceSwitcher component", () => {
       await vi.advanceTimersByTimeAsync(250);
     });
     expect(screen.queryByText("Workspace changed to Beta.")).toBeNull();
-  });
-
-  it("picking the active workspace is a no-op", async () => {
-    const user = userEvent.setup({ delay: null });
-    await renderSwitcher();
-    const items = within(screen.getByTestId("workspace-list-scroll")).getAllByRole("menuitem");
-    await user.click(items[0]!);
-    await new Promise((r) => setTimeout(r, 10));
-    expect(routerPush).not.toHaveBeenCalled();
-    expect(captureProductEventMock).not.toHaveBeenCalled();
-  });
-
-  it("has no Manage workspace item — switching/creating are the only actions", async () => {
-    await renderSwitcher();
-    expect(screen.queryByTestId("workspace-manage")).toBeNull();
   });
 
   it("creates a workspace from the dropdown item and shows the created toast", async () => {
@@ -443,31 +449,8 @@ describe("WorkspaceSwitcher component", () => {
 
   it("locks both creation surfaces while a hidden first-workspace request is running", async () => {
     const release = deferWorkspaceAction();
-    const [
-      { default: WorkspaceSwitcher },
-      { default: NoWorkspaceEmptyState },
-      { WorkspaceCreationProvider },
-    ] = await Promise.all([
-      import("../components/layout/WorkspaceSwitcher"),
-      import("../components/layout/NoWorkspaceEmptyState"),
-      import("../components/layout/WorkspaceCreationProvider"),
-    ]);
     const user = userEvent.setup({ delay: null });
-    render(
-      React.createElement(
-        WorkspaceCreationProvider,
-        null,
-        React.createElement(
-          React.Fragment,
-          null,
-          React.createElement(WorkspaceSwitcher, {
-            workspaces: [],
-          }),
-          React.createElement(NoWorkspaceEmptyState),
-        ),
-      ),
-    );
-    await activateWorkspaceMenu();
+    await renderCreationTree();
 
     await user.click(screen.getByTestId("create-first-workspace"));
     await enterWorkspaceName("shared");
@@ -507,31 +490,8 @@ describe("WorkspaceSwitcher component", () => {
       ok: true,
       data: { workspace_id: "ws_switcher", name: "switcher" },
     });
-    const [
-      { default: WorkspaceSwitcher },
-      { default: NoWorkspaceEmptyState },
-      { WorkspaceCreationProvider },
-    ] = await Promise.all([
-      import("../components/layout/WorkspaceSwitcher"),
-      import("../components/layout/NoWorkspaceEmptyState"),
-      import("../components/layout/WorkspaceCreationProvider"),
-    ]);
     const user = userEvent.setup({ delay: null });
-    render(
-      React.createElement(
-        WorkspaceCreationProvider,
-        null,
-        React.createElement(
-          React.Fragment,
-          null,
-          React.createElement(WorkspaceSwitcher, {
-            workspaces: [],
-          }),
-          React.createElement(NoWorkspaceEmptyState),
-        ),
-      ),
-    );
-    await activateWorkspaceMenu();
+    await renderCreationTree();
 
     await user.click(screen.getByTestId("workspace-new"));
     await enterWorkspaceName("switcher");
@@ -558,15 +518,6 @@ describe("WorkspaceSwitcher component", () => {
           resolveAction = resolve;
         }),
     );
-    const [
-      { default: WorkspaceSwitcher },
-      { default: NoWorkspaceEmptyState },
-      { WorkspaceCreationProvider },
-    ] = await Promise.all([
-      import("../components/layout/WorkspaceSwitcher"),
-      import("../components/layout/NoWorkspaceEmptyState"),
-      import("../components/layout/WorkspaceCreationProvider"),
-    ]);
     function Tree({ showEmptyState }: { showEmptyState: boolean }) {
       React.useLayoutEffect(() => {
         if (!showEmptyState) {
@@ -582,9 +533,7 @@ describe("WorkspaceSwitcher component", () => {
         React.createElement(
           React.Fragment,
           null,
-          React.createElement(WorkspaceSwitcher, {
-            workspaces: [],
-          }),
+          React.createElement(WorkspaceSwitcher, { workspaces: [] }),
           showEmptyState ? React.createElement(NoWorkspaceEmptyState) : null,
         ),
       );
@@ -617,15 +566,6 @@ describe("WorkspaceSwitcher component", () => {
 
   it("keeps a switcher attempt attached when an empty-state sibling unmounts", async () => {
     const release = deferWorkspaceAction();
-    const [
-      { default: WorkspaceSwitcher },
-      { default: NoWorkspaceEmptyState },
-      { WorkspaceCreationProvider },
-    ] = await Promise.all([
-      import("../components/layout/WorkspaceSwitcher"),
-      import("../components/layout/NoWorkspaceEmptyState"),
-      import("../components/layout/WorkspaceCreationProvider"),
-    ]);
     function Tree({ showEmptyState }: { showEmptyState: boolean }) {
       return React.createElement(
         WorkspaceCreationProvider,
@@ -633,9 +573,7 @@ describe("WorkspaceSwitcher component", () => {
         React.createElement(
           React.Fragment,
           null,
-          React.createElement(WorkspaceSwitcher, {
-            workspaces: [],
-          }),
+          React.createElement(WorkspaceSwitcher, { workspaces: [] }),
           showEmptyState ? React.createElement(NoWorkspaceEmptyState) : null,
         ),
       );
@@ -666,11 +604,6 @@ describe("WorkspaceSwitcher component", () => {
           resolveAction = resolve;
         }),
     );
-    const [{ default: WorkspaceSwitcher }, { WorkspaceCreationProvider }] =
-      await Promise.all([
-        import("../components/layout/WorkspaceSwitcher"),
-        import("../components/layout/WorkspaceCreationProvider"),
-      ]);
     function ReleaseAfterRouteCommit({ release }: { release: boolean }) {
       React.useLayoutEffect(() => {
         if (release) {
@@ -689,9 +622,7 @@ describe("WorkspaceSwitcher component", () => {
         React.createElement(
           React.Fragment,
           null,
-          React.createElement(WorkspaceSwitcher, {
-            workspaces: [],
-          }),
+          React.createElement(WorkspaceSwitcher, { workspaces: [] }),
           React.createElement(ReleaseAfterRouteCommit, { release }),
         ),
       );
@@ -763,11 +694,6 @@ describe("WorkspaceSwitcher component", () => {
           resolveAction = resolve;
         }),
     );
-    const [{ default: WorkspaceSwitcher }, { WorkspaceCreationProvider }] =
-      await Promise.all([
-        import("../components/layout/WorkspaceSwitcher"),
-        import("../components/layout/WorkspaceCreationProvider"),
-      ]);
     function ReleaseOnLayoutCleanup() {
       React.useLayoutEffect(
         () => () => {
@@ -778,9 +704,7 @@ describe("WorkspaceSwitcher component", () => {
         },
         [],
       );
-      return React.createElement(WorkspaceSwitcher, {
-        workspaces: [],
-      } as never);
+      return React.createElement(WorkspaceSwitcher, { workspaces: [] } as never);
     }
     const user = userEvent.setup({ delay: null });
     const view = render(

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { act, cleanup, render } from "@testing-library/react";
 
 import type { AppendMessage } from "@assistant-ui/react";
-import { GUIDANCE, OUTCOME, outcomeFor } from "@/lib/turns/turn-summary";
+import { OUTCOME } from "@/lib/turns/turn-summary";
 import { __resetPendingSendsForTests } from "@/lib/streaming/pending-sends";
 
 // ── Hoisted mocks ────────────────────────────────────────────────────────
@@ -188,11 +188,7 @@ export function threadElement(initial: TurnRow[] = []) {
 }
 
 export function renderThread() {
-  return renderThreadWithInitial([]);
-}
-
-export function renderThreadWithInitial(initial: TurnRow[]) {
-  return render(threadElement(initial));
+  return render(threadElement([]));
 }
 
 export function serverTurn(over: Partial<TurnDetail> = {}): TurnDetail {

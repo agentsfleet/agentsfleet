@@ -52,6 +52,27 @@ function renderConnectors(
   );
 }
 
+function stubWindowLocation() {
+  const original = window.location;
+  const assigned: string[] = [];
+  Object.defineProperty(window, "location", {
+    configurable: true,
+    value: {
+      ...original,
+      set href(v: string) {
+        assigned.push(v);
+      },
+      get href() {
+        return assigned.at(-1) ?? "";
+      },
+    },
+  });
+  return {
+    assigned,
+    restore: () => Object.defineProperty(window, "location", { configurable: true, value: original }),
+  };
+}
+
 afterEach(() => {
   cleanup();
   disconnectConnectorActionMock.mockReset();
@@ -60,70 +81,123 @@ afterEach(() => {
 });
 
 describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () => {
-  it("offers Disconnect for an existing connection even when new connections are unavailable", () => {
-    renderConnectors([{...SLACK, connected: true, configured: false}]);
-    expect(screen.getByRole("button", {name: "Disconnect Slack"}).hasAttribute("disabled")).toBe(false);
-    expect(screen.queryByRole("button", {name: "Request access to Slack"})).toBeNull();
-  });
-  it("renders one card per catalog entry — registry-driven, no hard-coded list", () => {
-    renderConnectors([GITHUB, SLACK, ZOHO]);
-    for (const e of [GITHUB, SLACK, ZOHO]) {
-      expect(screen.getByTestId(`integration-${e.id}`).textContent).toContain(e.display_name);
-    }
-    expect(screen.queryByTestId("integration-jira")).toBeNull();
-  });
-
-  it("shows a load-failure empty state when the catalog is empty (degraded closed)", () => {
-    // The catalog is registry-driven and never legitimately empty — an empty
-    // list always means the fetch failed and degraded via the page's
-    // catch-all, so the copy must say so plainly (not an ambiguous "no
-    // connectors" framing a real empty state would use).
-    renderConnectors([]);
-    expect(screen.getByTestId("connectors-empty")).toBeTruthy();
-    expect(screen.getByText(/couldn't load connectors/i)).toBeTruthy();
+  it.each([
+    {
+      label: "degraded empty catalog without error details",
+      catalogError: undefined,
+      include: [/couldn't load connectors/i],
+      exclude: [],
+    },
+    {
+      label: "surfaces fetch error code and HTTP status when captured (test_connector_fetch_error_logged)",
+      catalogError: { code: "UZ-INTERNAL-003", status: 500 },
+      include: ["UZ-INTERNAL-003", "500"],
+      exclude: [],
+    },
+    {
+      label: "omits status segment when failure has no HTTP status",
+      catalogError: { code: "UZ-UNKNOWN", status: null },
+      include: ["(UZ-UNKNOWN)"],
+      exclude: ["·"],
+    },
+  ])("empty/error state: $label", ({ catalogError, include, exclude }) => {
+    renderConnectors([], { catalogError });
+    const empty = screen.getByTestId("connectors-empty");
     expect(screen.queryByTestId("integration-github")).toBeNull();
+    for (const pattern of include) {
+      if (typeof pattern === "string") expect(empty.textContent).toContain(pattern);
+      else expect(empty.textContent).toMatch(pattern);
+    }
+    for (const forbidden of exclude) expect(empty.textContent).not.toContain(forbidden);
   });
 
-  it("surfaces the fetch error code + status in the empty state when captured (test_connector_fetch_error_logged)", () => {
-    // The page captures the ApiError instead of swallowing it; the code/status
-    // is what makes the failure diagnosable (console logging is lint-banned).
-    renderConnectors([], { catalogError: { code: "UZ-INTERNAL-003", status: 500 } });
-    const empty = screen.getByTestId("connectors-empty");
-    expect(empty.textContent).toContain("UZ-INTERNAL-003");
-    expect(empty.textContent).toContain("500");
-  });
-
-  it("omits the status segment when the failure carried no HTTP status (non-ApiError)", () => {
-    // A thrown non-ApiError has no HTTP status; the detail must render the
-    // code alone — "(UZ-UNKNOWN)" — never a fabricated "· 0".
-    renderConnectors([], { catalogError: { code: "UZ-UNKNOWN", status: null } });
-    const empty = screen.getByTestId("connectors-empty");
-    expect(empty.textContent).toContain("(UZ-UNKNOWN)");
-    expect(empty.textContent).not.toContain("·");
-  });
-
-  it("renders a card for a provider with no bespoke icon (generic plug fallback)", () => {
-    renderConnectors([entry({ id: "webhooks_custom", archetype: "oauth2", display_name: "Custom" })]);
-    expect(screen.getByTestId("integration-webhooks_custom").textContent).toContain("Custom");
-  });
-
-  it("renders an OAuth connector not-connected with a Connect button and no paste", () => {
-    renderConnectors([GITHUB]);
-    const github = screen.getByTestId("integration-github");
-    expect(github.textContent).toContain("Not connected");
-    expect(github.textContent).not.toContain("GITHUB_TOKEN");
-    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
-    // Not-connected is a neutral fact, not a fault (FINDING-007) — amber stays
-    // reserved for reconnect-required, which genuinely needs attention.
-    expect(within(github).getByText("Not connected").tagName).toBe("P");
-  });
-
-  it("offers Disconnect directly on the connected row", () => {
-    renderConnectors([{ ...GITHUB, connected: true }]);
-    const row = within(screen.getByTestId("integration-github"));
-    expect(row.getByText("Connected")).toBeTruthy();
-    expect(row.getByRole("button", {name: "Disconnect GitHub"})).toBeTruthy();
-    expect(screen.queryByRole("dialog")).toBeNull();
+  it.each([
+    {
+      label: "offers Disconnect for an existing connection even when unconfigured",
+      catalog: [{ ...SLACK, connected: true, configured: false }],
+      assert: () => {
+        expect(screen.getByRole("button", { name: "Disconnect Slack" }).hasAttribute("disabled")).toBe(false);
+        expect(screen.queryByRole("button", { name: "Request access to Slack" })).toBeNull();
+      },
+    },
+    {
+      label: "renders one card per catalog entry without hard-coded providers",
+      catalog: [GITHUB, SLACK, ZOHO],
+      assert: () => {
+        for (const e of [GITHUB, SLACK, ZOHO]) {
+          expect(screen.getByTestId(`integration-${e.id}`).textContent).toContain(e.display_name);
+        }
+        expect(screen.queryByTestId("integration-jira")).toBeNull();
+      },
+    },
+    {
+      label: "renders a provider with no bespoke icon via generic fallback",
+      catalog: [entry({ id: "webhooks_custom", archetype: "oauth2", display_name: "Custom" })],
+      assert: () => {
+        expect(screen.getByTestId("integration-webhooks_custom").textContent).toContain("Custom");
+      },
+    },
+    {
+      label: "renders not-connected OAuth row with neutral text and Connect button",
+      catalog: [GITHUB],
+      assert: () => {
+        const github = screen.getByTestId("integration-github");
+        expect(github.textContent).toContain("Not connected");
+        expect(github.textContent).not.toContain("GITHUB_TOKEN");
+        expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
+        expect(within(github).getByText("Not connected").tagName).toBe("P");
+      },
+    },
+    {
+      label: "offers Disconnect directly on a connected GitHub row",
+      catalog: [{ ...GITHUB, connected: true }],
+      assert: () => {
+        const row = within(screen.getByTestId("integration-github"));
+        expect(row.getByText("Connected")).toBeTruthy();
+        expect(row.getByRole("button", { name: "Disconnect GitHub" })).toBeTruthy();
+        expect(screen.queryByRole("dialog")).toBeNull();
+      },
+    },
+    {
+      label: "derives connected status for Zoho Desk",
+      catalog: [{ ...ZOHO, connected: true }],
+      assert: () => {
+        expect(within(screen.getByTestId("integration-zoho")).getByText("Connected")).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Disconnect Zoho Desk" })).toBeTruthy();
+      },
+    },
+    {
+      label: "gives identical visible actions provider-specific accessible names",
+      catalog: [GITHUB, SLACK],
+      assert: () => {
+        expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Connect Slack" })).toBeTruthy();
+      },
+    },
+    {
+      label: "shows Slack team identity and two-way sync hint",
+      catalog: [{ ...SLACK, connected: true, label: "Acme Corp" }],
+      assert: () => {
+        const row = within(screen.getByTestId("integration-slack"));
+        expect(row.getByText("Connected · Acme Corp")).toBeTruthy();
+        expect(
+          row.getByText("Two-way sync active: mention the app in public or private channels, or send it a direct message."),
+        ).toBeTruthy();
+      },
+    },
+    {
+      label: "shows full catalog together without a search filter",
+      catalog: [GITHUB, { ...SLACK, connected: true, label: "Release team" }],
+      assert: () => {
+        expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
+        expect(screen.getByRole("button", { name: "Disconnect Slack" })).toBeTruthy();
+        expect(screen.getByText("Connected · Release team")).toBeTruthy();
+        expect(screen.queryByRole("searchbox")).toBeNull();
+      },
+    },
+  ])("static card render: $label", ({ catalog, assert }) => {
+    renderConnectors(catalog);
+    assert();
   });
 
   it("should say it is disconnecting, and refuse a second click, while the write is in flight", async () => {
@@ -149,12 +223,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
   });
 
   it("should say it is connecting with a spinner and navigate directly to the start route", async () => {
-    const original = window.location;
-    let assigned = "";
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...original, set href(v: string) { assigned = v; }, get href() { return assigned; } },
-    });
+    const loc = stubWindowLocation();
     try {
       renderConnectors([ZOHO]);
 
@@ -163,45 +232,20 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       const busy = await screen.findByRole("button", { name: "Connecting…" });
       expect(busy.getAttribute("aria-busy")).toBe("true");
       expect((busy as HTMLButtonElement).disabled).toBe(true);
-      expect(assigned).toBe(`/api/connectors/zoho/start?workspace_id=${WS}`);
+      expect(loc.assigned).toEqual([`/api/connectors/zoho/start?workspace_id=${WS}`]);
       fireEvent(window, new Event("focus"));
       expect(await screen.findByRole("button", { name: "Connect Zoho Desk" })).toBeTruthy();
     } finally {
-      Object.defineProperty(window, "location", { configurable: true, value: original });
+      loc.restore();
     }
   });
 
-  it("derives status from the catalog `connected` flag for every provider (Zoho)", () => {
-    renderConnectors([entry({ id: "zoho", archetype: "oauth2", display_name: "Zoho Desk", connected: true })]);
-    expect(within(screen.getByTestId("integration-zoho")).getByText("Connected")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Disconnect Zoho Desk" })).toBeTruthy();
-  });
-
-  it("gives identical visible actions provider-specific accessible names", () => {
-    renderConnectors([GITHUB, SLACK]);
-
-    expect(screen.getByRole("button", { name: "Connect GitHub" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Connect Slack" })).toBeTruthy();
-  });
-
-  it("shows the Slack team identity from the workspace catalog", () => {
-    renderConnectors([{ ...SLACK, connected: true, label: "Acme Corp" }]);
-    const row = within(screen.getByTestId("integration-slack"));
-    expect(row.getByText("Connected · Acme Corp")).toBeTruthy();
-    expect(row.getByText("Two-way sync active: mention the app in public or private channels, or send it a direct message.")).toBeTruthy();
-  });
-
   it("redirects once to the direct start route and lets a restored page start a fresh connection", async () => {
-    const original = window.location;
-    const assigned: string[] = [];
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...original, set href(v: string) { assigned.push(v); }, get href() { return assigned.at(-1) ?? ""; } },
-    });
+    const loc = stubWindowLocation();
     try {
       renderConnectors([GITHUB]);
       fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-      expect(assigned).toEqual([`/api/connectors/github/start?workspace_id=${WS}`]);
+      expect(loc.assigned).toEqual([`/api/connectors/github/start?workspace_id=${WS}`]);
       const busy = screen.getByRole("button", { name: "Connecting…" });
       fireEvent(window, new Event(PAGE_SHOW_EVENT));
       expect((busy as HTMLButtonElement).disabled).toBe(true);
@@ -209,9 +253,9 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
       Object.defineProperty(restored, "persisted", { value: true });
       fireEvent(window, restored);
       fireEvent.click(screen.getByRole("button", { name: "Connect GitHub" }));
-      expect(assigned).toHaveLength(2);
+      expect(loc.assigned).toHaveLength(2);
     } finally {
-      Object.defineProperty(window, "location", { configurable: true, value: original });
+      loc.restore();
     }
   });
 
@@ -225,10 +269,10 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
 
     await waitFor(() => expect(disconnectConnectorActionMock).toHaveBeenCalledWith("github", WS));
     expect(routerRefresh).toHaveBeenCalledTimes(1);
-    view.rerender(React.createElement(IntegrationsConnectors, {workspaceId: WS, catalog: [GITHUB]}));
+    view.rerender(React.createElement(IntegrationsConnectors, { workspaceId: WS, catalog: [GITHUB] }));
     const row = within(screen.getByTestId("integration-github"));
     expect(row.getByText("Not connected")).toBeTruthy();
-    expect(row.getByRole("button", {name: "Connect GitHub"})).toBe(document.activeElement);
+    expect(row.getByRole("button", { name: "Connect GitHub" })).toBe(document.activeElement);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
@@ -245,7 +289,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     const row = within(screen.getByTestId("integration-github"));
     await waitFor(() => {
       expect(row.getByRole("alert")).toBeTruthy();
-      expect(row.getByRole("button", {name: "Disconnect GitHub"}).hasAttribute("aria-disabled")).toBe(false);
+      expect(row.getByRole("button", { name: "Disconnect GitHub" }).hasAttribute("aria-disabled")).toBe(false);
     });
     expect(row.getByText("Connected")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -280,7 +324,8 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     const currentUrl = window.location.href;
     fireEvent.click(request);
     expect(captureProductEventMock).toHaveBeenCalledExactlyOnceWith(EVENTS.integration_requested, {
-      integration_id: "jira", integration_name: "Jira",
+      integration_id: "jira",
+      integration_name: "Jira",
     });
     expect(screen.getByTestId("workspace-toast").textContent).toBe("Requested");
     expect(screen.getByTestId("workspace-toast").getAttribute("aria-hidden")).toBe("false");
@@ -288,19 +333,11 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     expect(disconnectConnectorActionMock).not.toHaveBeenCalled();
     expect(routerRefresh).not.toHaveBeenCalled();
   });
-});
 
-it("shows the full catalog together without filtering away connections", () => {
-  renderConnectors([GITHUB, {...SLACK, connected: true, label: "Release team"}]);
-  expect(screen.getByRole("button", {name: "Connect GitHub"})).toBeTruthy();
-  expect(screen.getByRole("button", {name: "Disconnect Slack"})).toBeTruthy();
-  expect(screen.getByText("Connected · Release team")).toBeTruthy();
-  expect(screen.queryByRole("searchbox")).toBeNull();
-});
-
-it("offers a real retry after the connector catalogue fails", () => {
-  renderConnectors([]);
-  const before = routerRefresh.mock.calls.length;
-  fireEvent.click(screen.getByRole("button", {name: "Retry"}));
-  expect(routerRefresh).toHaveBeenCalledTimes(before + 1);
+  it("offers a real retry after the connector catalogue fails", () => {
+    renderConnectors([]);
+    const before = routerRefresh.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(routerRefresh).toHaveBeenCalledTimes(before + 1);
+  });
 });

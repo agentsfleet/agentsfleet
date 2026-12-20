@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { type Secret } from "@/lib/api/secrets";
@@ -16,9 +16,14 @@ const { refreshMock, deleteSecretActionMock } = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: refreshMock, push: vi.fn() }),
 }));
-vi.mock("../actions", () => ({ deleteSecretAction: deleteSecretActionMock }));
+vi.mock("../actions", () => ({
+  createSecretAction: vi.fn(),
+  deleteSecretAction: deleteSecretActionMock,
+  replaceSecretAction: vi.fn(),
+}));
 
 import SecretsList from "./SecretsList";
+import { SecretActions } from "./secret-row-cells";
 import {
   DELETE_CONNECTION_CONFIRM,
   DELETE_SECRET_CONFIRM,
@@ -36,9 +41,18 @@ function providerSecret(created_at: string): Secret {
 
 // The wrapper stands in for a real ancestor: the root layout mounts the app's
 // one TooltipProvider, which the Created cell's relative `Time` reads from.
-function renderList(secrets: Secret[], connections?: Record<string, string>) {
+function renderList(
+  secrets: Secret[],
+  connections?: Record<string, string>,
+  protectedSecretName?: string | null,
+) {
   return render(
-    React.createElement(SecretsList, { workspaceId: "ws_1", secrets, connections }),
+    React.createElement(SecretsList, {
+      workspaceId: "ws_1",
+      secrets,
+      connections,
+      ...(protectedSecretName === undefined ? {} : { protectedSecretName }),
+    }),
     { wrapper: TooltipProvider },
   );
 }
@@ -290,3 +304,151 @@ describe("SecretsList — deleting a connection's secret", () => {
     expect(screen.getByText("Encryption key")).toBeTruthy();
     expect(screen.getByText("Unknown")).toBeTruthy();
   });
+
+describe("SecretsList — management dialogs, empty state, and protection guards", () => {
+  const customSecrets = (): Secret[] => [
+    { kind: SECRET_KIND.custom_secret, name: "fly", created_at: CREATED_AT },
+    { kind: SECRET_KIND.custom_secret, name: "slack", created_at: CREATED_AT },
+  ];
+
+  it("renders the empty-state message when no secrets exist", () => {
+    renderList([]);
+    expect(screen.getByText(/^Keep your credentials in one place$/i)).toBeTruthy();
+  });
+
+  it("test_secret_write_only_masked: stored secret is masked, Replace present, never re-revealed", async () => {
+    const user = userEvent.setup();
+    renderList([{ kind: SECRET_KIND.custom_secret, name: "openai-key", created_at: CREATED_AT }]);
+    expect(screen.getByText("openai-key")).toBeTruthy();
+    expect(screen.queryByText("Encrypted and hidden.")).toBeNull();
+    expect(document.body.textContent).not.toMatch(/sk-[a-z0-9]/i);
+
+    await user.click(screen.getByRole("button", { name: "Manage openai-key" }));
+    await user.click(screen.getByRole("button", { name: "Replace value" }));
+    await waitFor(() => expect(screen.getByRole("dialog", { name: "Replace secret" })).toBeTruthy());
+    expect(screen.getByText("“openai-key”")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^replace value$/i })).toBeTruthy();
+    expect(screen.getByText(/re-enter every field you want to keep/i)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /reveal|show secret/i })).toBeNull();
+  });
+
+  it("disables delete for the secret used by model setup", async () => {
+    const user = userEvent.setup();
+    renderList(customSecrets(), undefined, "fly");
+
+    await user.click(screen.getByRole("button", { name: "Manage fly" }));
+    const protectedDelete = screen.getByRole("button", { name: "Delete secret" });
+    expect((protectedDelete as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(/Choose another model before deleting it/)).toBeTruthy();
+    await user.click(protectedDelete);
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(deleteSecretActionMock).not.toHaveBeenCalled();
+  });
+
+  it("does not confirm delete when the secret becomes protected while the dialog is open", async () => {
+    const user = userEvent.setup();
+    const secrets = customSecrets();
+    const rendered = renderList(secrets);
+
+    await user.click(screen.getByRole("button", { name: "Manage fly" }));
+    await user.click(screen.getByRole("button", { name: "Delete secret" }));
+    await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
+    rendered.rerender(
+      React.createElement(SecretsList, {
+        workspaceId: "ws_1",
+        secrets,
+        protectedSecretName: "fly",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+
+    expect(deleteSecretActionMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels a dialog handoff when its secret row is removed", async () => {
+    vi.useFakeTimers();
+    try {
+      const onEdit = vi.fn();
+      const onDelete = vi.fn();
+      const rendered = render(
+        React.createElement(SecretActions, {
+          secret: { kind: SECRET_KIND.custom_secret, name: "fly", created_at: CREATED_AT },
+          pending: false,
+          protectedFromDelete: false,
+          onEdit,
+          onDelete,
+        }),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Manage fly" }));
+      fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
+      rendered.unmount();
+      await act(async () => {
+        await vi.runAllTimersAsync();
+      });
+      expect(onEdit).not.toHaveBeenCalled();
+      expect(onDelete).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each(["Replace value", "Delete secret"] as const)(
+    "returns keyboard focus to Manage after cancelling %s with Escape",
+    async (action) => {
+      renderList(customSecrets());
+      const user = userEvent.setup();
+      const manage = screen.getByRole("button", { name: "Manage fly" });
+      await user.click(manage);
+      await user.click(screen.getByRole("button", { name: action }));
+      const role = action === "Replace value" ? "dialog" : "alertdialog";
+      await screen.findByRole(role);
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole(role)).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(manage));
+      expect(deleteSecretActionMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it("closes secret management via Done without replacing or deleting", async () => {
+    renderList(customSecrets());
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Manage fly" }));
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(deleteSecretActionMock).not.toHaveBeenCalled();
+  });
+
+  it("confirm on an empty-named secret is a no-op", async () => {
+    const user = userEvent.setup();
+    renderList([{ kind: SECRET_KIND.custom_secret, name: "", created_at: CREATED_AT }]);
+    await user.click(screen.getByRole("button", { name: "Manage" }));
+    await user.click(screen.getByRole("button", { name: "Delete secret" }));
+    await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^delete$/i })).toBeTruthy());
+    expect(deleteSecretActionMock).not.toHaveBeenCalled();
+  });
+
+  it("cancel clears target without invoking delete, and prior errors clear when reopening another secret", async () => {
+    deleteSecretActionMock.mockResolvedValueOnce({ ok: false, error: "boom" });
+    const user = userEvent.setup();
+    renderList(customSecrets());
+
+    await user.click(screen.getByRole("button", { name: "Manage fly" }));
+    await user.click(screen.getByRole("button", { name: "Delete secret" }));
+    await user.click(screen.getByRole("button", { name: /^delete$/i }));
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/boom/));
+
+    await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    await user.click(screen.getByRole("button", { name: "Manage slack" }));
+    await user.click(screen.getByRole("button", { name: "Delete secret" }));
+    await waitFor(() => expect(screen.getByRole("alertdialog")).toBeTruthy());
+    expect(screen.queryByRole("alert")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^cancel$/i }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(deleteSecretActionMock).toHaveBeenCalledTimes(1);
+  });
+});

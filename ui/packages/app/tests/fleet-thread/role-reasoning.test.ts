@@ -26,6 +26,44 @@ function afterOpenDelay(body: () => void): void {
   }
 }
 
+function withPaintFrames(
+  body: (ctx: {
+    flushFrame: () => void;
+    flushPaint: () => void;
+    measure: ReturnType<typeof vi.spyOn>;
+  }) => void,
+): void {
+  let nextFrame = 0;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+    const id = ++nextFrame;
+    frames.set(id, callback);
+    return id;
+  });
+  vi.stubGlobal("cancelAnimationFrame", (id: number) => {
+    frames.delete(id);
+  });
+  const measure = vi.spyOn(performance, "measure").mockImplementation(() => ({} as PerformanceMeasure));
+  const flushFrame = () => {
+    act(() => {
+      for (const [id, callback] of [...frames]) {
+        frames.delete(id);
+        callback(0);
+      }
+    });
+  };
+  const flushPaint = () => {
+    flushFrame();
+    flushFrame();
+  };
+  try {
+    body({ flushFrame, flushPaint, measure });
+  } finally {
+    measure.mockRestore();
+    vi.unstubAllGlobals();
+  }
+}
+
 /**
  * The typed reasoning, as the reply's Thought chip.
  *
@@ -161,118 +199,73 @@ describe("FleetThread — reasoning disclosure", () => {
   });
 
   it("measures local submission through the first browser paint of reply text", () => {
-    let nextFrame = 0;
-    const frames = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      const id = ++nextFrame;
-      frames.set(id, callback);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
-    const measure = vi.spyOn(performance, "measure").mockImplementation(() => ({} as PerformanceMeasure));
-    try {
+    withPaintFrames(({ flushFrame, measure }) => {
       mockStream([ev({ role: "assistant", actor: "fleet", reply: "First visible words", submittedAtMs: 1 })]);
       renderThread();
       expect(measure).not.toHaveBeenCalled();
-      act(() => {
-        for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); }
-      });
+      flushFrame();
       expect(measure).not.toHaveBeenCalled();
-      act(() => {
-        for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); }
-      });
+      flushFrame();
       expect(measure).toHaveBeenCalledWith(FIRST_VISIBLE_MEASURE, expect.objectContaining({ start: 1 }));
-    } finally {
-      measure.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    });
   });
 
   it("measures the first visible tool without counting internal memory work", () => {
-    let nextFrame = 0;
-    const frames = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      const id = ++nextFrame;
-      frames.set(id, callback);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
-    const measure = vi.spyOn(performance, "measure").mockImplementation(() => ({} as PerformanceMeasure));
-    try {
-      const turn = ev({ role: "assistant", actor: "fleet", status: "received", submittedAtMs: 1,
-        tools: [{ name: TOOL_NAME.MEMORY_RECALL, startedAtMs: 1, ms: null, done: false }] });
+    withPaintFrames(({ flushPaint, measure }) => {
+      const turn = ev({
+        role: "assistant",
+        actor: "fleet",
+        status: "received",
+        submittedAtMs: 1,
+        tools: [{ name: TOOL_NAME.MEMORY_RECALL, startedAtMs: 1, ms: null, done: false }],
+      });
       mockStream([turn]);
       const view = renderThread();
-      expect(screen.getByRole("status", {name: "Working"})).toBeTruthy();
-      expect(screen.queryByRole("button", {name: /^Tool activity:/})).toBeNull();
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
+      expect(screen.getByRole("status", { name: "Working" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /^Tool activity:/ })).toBeNull();
+      flushPaint();
       expect(measure).not.toHaveBeenCalled();
-      mockStream([{...turn, tools: [...(turn.tools ?? []), {name: TOOL_NAME.FILE_READ, startedAtMs: 2, ms: null, done: false}]}]);
+      mockStream([{ ...turn, tools: [...(turn.tools ?? []), { name: TOOL_NAME.FILE_READ, startedAtMs: 2, ms: null, done: false }] }]);
       view.rerender(threadElement());
       // The grouped command disclosure is visible before its individual calls.
-      expect(screen.getByRole("button", {name: /^Tool activity:/})).toBeTruthy();
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
+      expect(screen.getByRole("button", { name: /^Tool activity:/ })).toBeTruthy();
+      flushPaint();
       expect(measure).toHaveBeenCalledWith(FIRST_VISIBLE_MEASURE, expect.objectContaining({ start: 1 }));
-    } finally {
-      measure.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    });
   });
 
   it("measures a user turn only once when its tool-first reply gains an answer", () => {
-    let nextFrame = 0;
-    const frames = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      const id = ++nextFrame;
-      frames.set(id, callback);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
-    const measure = vi.spyOn(performance, "measure").mockImplementation(() => ({} as PerformanceMeasure));
-    const turn = ev({ id: "evt_tool_then_answer", role: "user", actor: "operator", text: "Read the release checklist",
-      status: "received", submittedAtMs: 1, tools: [{ name: TOOL_NAME.FILE_READ, startedAtMs: 1, ms: null, done: false }] });
-    try {
+    withPaintFrames(({ flushPaint, measure }) => {
+      const turn = ev({
+        id: "evt_tool_then_answer",
+        role: "user",
+        actor: "operator",
+        text: "Read the release checklist",
+        status: "received",
+        submittedAtMs: 1,
+        tools: [{ name: TOOL_NAME.FILE_READ, startedAtMs: 1, ms: null, done: false }],
+      });
       mockStream([turn]);
       const view = renderThread();
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
+      flushPaint();
       expect(measure).toHaveBeenCalledTimes(1);
       mockStream([{ ...turn, reply: "Answer", status: "processed" }]);
       view.rerender(threadElement());
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
+      flushPaint();
       expect(screen.getByText("Answer")).toBeTruthy();
       expect(measure).toHaveBeenCalledTimes(1);
-    } finally {
-      measure.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    });
   });
 
   it("deduplicates simultaneous mounts while distinguishing a second local submission", () => {
-    let nextFrame = 0;
-    const frames = new Map<number, FrameRequestCallback>();
-    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
-      const id = ++nextFrame;
-      frames.set(id, callback);
-      return id;
-    });
-    vi.stubGlobal("cancelAnimationFrame", (id: number) => { frames.delete(id); });
-    const measure = vi.spyOn(performance, "measure").mockImplementation(() => ({} as PerformanceMeasure));
-    try {
+    withPaintFrames(({ flushPaint, measure }) => {
       // Three mounts: the same turn and submission twice (one paint), and a
       // second submission of it (its own paint).
       renderHook(() => useFirstVisiblePaint("evt_same_id_two_fleets", 2, true));
       renderHook(() => useFirstVisiblePaint("evt_same_id_two_fleets", 2, true));
       renderHook(() => useFirstVisiblePaint("evt_same_id_two_fleets", 3, true));
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
-      act(() => { for (const [id, callback] of [...frames]) { frames.delete(id); callback(0); } });
+      flushPaint();
       expect(measure).toHaveBeenCalledTimes(2);
-    } finally {
-      measure.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    });
   });
 });

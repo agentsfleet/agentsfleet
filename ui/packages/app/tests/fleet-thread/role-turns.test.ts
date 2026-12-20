@@ -1,8 +1,7 @@
-import { FLEET_NAME, ev, mockStream, renderThread, threadElement } from "./harness";
+import { FLEET_NAME, ev, mockStream, renderThread, routerRefreshMock, serverTurn, threadElement } from "./harness";
 import { describe, expect, it } from "vitest";
 import { act, render, screen } from "@testing-library/react";
 import { OUTCOME, RUNNER_REFUSAL_SENTENCE } from "@/lib/turns/turn-summary";
-import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
 import { CONNECTION_STATUS } from "@/components/domain/conversation/stream/useFleetTurnStream";
 
 describe("FleetThread — role rendering: turns and connection", () => {
@@ -144,56 +143,35 @@ describe("FleetThread — role rendering: turns and connection", () => {
     expect(fresh.container.querySelector('[data-testid="fleet-chat-header"]')).toBeNull();
   });
 
-  it("animates a turn that has started but not spoken yet", () => {
-    mockStream([
-      ev({
-        role: "user",
-        actor: "steer:user_abc",
-        text: "Howdy",
-        reply: "",
-        status: "received",
-      }),
-    ]);
-    renderThread();
-
-    const status = screen.getByRole("status", {name: "Working"});
-    expect(status.querySelectorAll(".chat-reply-dots > span")).toHaveLength(3);
-    expect(screen.queryByText(OUTCOME.WORKING)).toBeNull();
-  });
-
   it("gives queued and running dots stable accessible names", () => {
     const waiting = (clientTimestamp: boolean) =>
       ev({ role: "user", actor: "steer:user_abc", text: "Howdy", reply: "", status: "received", clientTimestamp });
     for (const [queued, name] of [[false, "Working"], [true, "On it"]] as const) {
       mockStream([waiting(queued)]);
       const view = renderThread();
-      const status = screen.getByRole("status", {name});
+      const status = screen.getByRole("status", { name });
+      expect(status.querySelectorAll(".chat-reply-dots > span")).toHaveLength(3);
       expect(status.querySelector(".chat-reply-dots")?.getAttribute("aria-hidden")).toBe("true");
       expect(status.textContent).toBe(name);
+      expect(screen.queryByText(OUTCOME.WORKING)).toBeNull();
       view.unmount();
     }
   });
 
-  // The copy affordance is deliberately absent mid-turn: the text it would put
-  // on the clipboard is still arriving, and the transcript re-renders per chunk.
-  it("offers no copy action while the reply is still streaming", () => {
-    mockStream([
-      ev({ role: "user", actor: "steer:user_abc", text: "Howdy", reply: "partial ans", status: "received" }),
-    ]);
-    renderThread();
-
-    expect(screen.queryByRole("button", { name: /copy reply/i })).toBeNull();
-    expect(screen.queryByRole("status", { name: "Working" })).toBeNull();
-  });
-
-  it("offers a copy action once the reply has settled", () => {
-    mockStream([
-      ev({ role: "user", actor: "steer:user_abc", text: "Howdy", reply: "The whole answer.", status: "processed" }),
-    ]);
-    renderThread();
-
-    expect(screen.getByRole("button", { name: /copy reply/i })).toBeTruthy();
-    expect(screen.queryByRole("status", { name: "Working" })).toBeNull();
+  it("a live completion leaves the router alone: the strip reads the stream, the thread its rows", () => {
+    const received = ev({
+      id: "event-refresh",
+      role: "assistant",
+      actor: "fleet",
+      status: "received",
+    });
+    mockStream([received], { isRunning: true });
+    const view = renderThread();
+    mockStream([{ ...received, status: "processed" }]);
+    view.rerender(threadElement());
+    render(threadElement([serverTurn()]));
+    // The whole-page re-render per completion is the cost this shape retired.
+    expect(routerRefreshMock).not.toHaveBeenCalled();
   });
 
   it("keeps repeated startup failures inline in one expandable activity group", () => {

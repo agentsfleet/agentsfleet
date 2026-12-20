@@ -12,6 +12,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 vi.mock("../actions", () => ({ createSecretAction: create, replaceSecretAction: replace }));
 vi.mock("@/lib/analytics/posthog", () => ({ captureProductEvent: analytics }));
 
+import { EVENTS } from "@/lib/analytics/events";
 import AddSecretForm from "./AddSecretForm";
 
 const WORKSPACE = "ws_add_test";
@@ -43,6 +44,9 @@ it("saves a shape with its Sends to host", async () => {
   );
   await waitFor(() => expect(onDone).toHaveBeenCalledWith("grafana"));
   expect(refresh).toHaveBeenCalledTimes(1);
+  expect(analytics).toHaveBeenCalledWith(EVENTS.secret_added, { secret_name: "grafana" });
+  // The secret value must never reach analytics.
+  expect(JSON.stringify(analytics.mock.calls)).not.toContain(TOKEN);
 });
 
 it("rejects an invalid host and uppercase secret names without submitting", async () => {
@@ -146,6 +150,10 @@ it("prompts to replace when another secret holds the host (UZ-VAULT-007) and ret
 it("validates malformed URLs, missing shape fields, header errors, replace mode, and failures", async () => {
   const onCancel = vi.fn();
   render(<AddSecretForm workspaceId={WORKSPACE} onCancel={onCancel} showValueNotice={false} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText("Secret name is required")).toBeTruthy();
+  expect(screen.getByText("Token is required")).toBeTruthy();
+
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "bad-url" } });
   fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "https://[" } });
   fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
@@ -176,6 +184,7 @@ it("validates malformed URLs, missing shape fields, header errors, replace mode,
   create
     .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "secret 'old-one' already signs in to api.example.com" })
     .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "connected app 'github' already signs in to api.github.com" })
+    .mockResolvedValueOnce({ ok: false, status: 500, error: "" })
     .mockRejectedValueOnce(new Error("network down"));
   renderForm();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "new-one" } });
@@ -188,6 +197,10 @@ it("validates malformed URLs, missing shape fields, header errors, replace mode,
 
   fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
   expect(await screen.findByText(/connected app 'github'|could not/i)).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
+  expect(await screen.findByText(/Couldn't store the secret/i)).toBeTruthy();
+  expect(analytics).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
   expect(await screen.findByText(/could not be confirmed/)).toBeTruthy();

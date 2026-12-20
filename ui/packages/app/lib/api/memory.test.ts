@@ -10,6 +10,21 @@ function headers(map: Record<string, string> = {}): Headers {
 }
 
 describe("listMemories", () => {
+  it("sends GET without a query string when no opts are passed", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: headers(),
+      json: async () => ({ items: [], total: 0, next_cursor: null }),
+    });
+    const { listMemories } = await import("./memory");
+    const res = await listMemories("ws_1", "f_1", "tok");
+    const url = fetchMock.mock.calls[0]![0] as string;
+    expect(url).toContain("/v1/workspaces/ws_1/fleets/f_1/memories");
+    expect(url).not.toContain("?");
+    expect(res.total).toBe(0);
+  });
+
   it("GET …/memories returns entries with content/category/updated_at", async () => {
     const entry = { key: "convention", content: "reviewers use spaces", category: "core", updated_at: "1970-01-01T00:00:00.005Z" };
     fetchMock.mockResolvedValue({

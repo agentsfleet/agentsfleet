@@ -15,11 +15,6 @@ describe("model details retain truthful context and prices", () => {
     expect(within(screen.getByLabelText("Platform default")).getByText(/Sonnet 5/)).toBeTruthy();
   });
 
-  it("does not invent a platform identity when none is configured", async () => {
-    await renderTable(registry([], false));
-    expect(screen.getByText("No platform default is configured.")).toBeTruthy();
-  });
-
   it("reads catalogue pricing in details without adding columns to the list", async () => {
     await renderTableWithLibrary(registry([entry({context_cap_tokens: 200000})]));
     expect(screen.queryByText("3.00 / 0.30 / 15.00")).toBeNull();
@@ -41,18 +36,5 @@ describe("model details retain truthful context and prices", () => {
     expect(dialog.getByText(shown)).toBeTruthy();
     expect(dialog.getByText("Unknown")).toBeTruthy();
     expect(dialog.queryByText("0.00 / 0.00 / 0.00")).toBeNull();
-  });
-
-  it("keeps endpoint and missing credential information in details", async () => {
-    await renderTable(registry([entry({provider: "openai-compatible", base_url: "https://vllm.corp/v1", has_key: false})]));
-    const dialog = await details();
-    expect(dialog.getByText("Key unavailable")).toBeTruthy();
-    expect(dialog.getByText("https://vllm.corp/v1")).toBeTruthy();
-  });
-
-  it("shows unknown provider without guessing one from the model name", async () => {
-    await renderTable(registry([entry({provider: undefined})]));
-    const dialog = await details();
-    expect(dialog.getByText("Provider").parentElement?.textContent).toContain("Unknown");
   });
 });

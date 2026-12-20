@@ -33,6 +33,7 @@ describe("Models registry stored secrets", () => {
     listSecretsActionMock.mockResolvedValueOnce({ok: true, data: {secrets: []}})
       .mockResolvedValue({ok: true, data: {secrets: [SAVED]}});
     await renderTable(registry([]));
+    expect(listSecretsActionMock).not.toHaveBeenCalled();
     const user = userEvent.setup();
     const dialog = await open(user);
     await fill(user, dialog);
@@ -82,6 +83,7 @@ describe("Models registry stored secrets", () => {
     else listSecretsActionMock.mockResolvedValueOnce({ok: false, error: "Temporarily unavailable", status: 503});
     listSecretsActionMock.mockResolvedValue({ok: true, data: {secrets: []}});
     await renderTable(registry([]));
+    expect(listSecretsActionMock).not.toHaveBeenCalled();
     const user = userEvent.setup();
     const dialog = await open(user);
     expect(dialog.getByLabelText("API key")).toBeTruthy();

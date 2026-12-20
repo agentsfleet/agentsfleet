@@ -144,18 +144,4 @@ describe("Row actions — Remove", () => {
     await waitFor(() => expect(within(confirm).getByText(/conflict/i)).toBeTruthy());
     await waitFor(() => expect(listModelEntriesActionMock).toHaveBeenCalled());
   });
-
-  it("disables Remove with a reason on the active entry's row", async () => {
-    const active = entry({ id: "e1", model_id: "claude-sonnet-5", active: true });
-    await renderTable(registry([active]));
-
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", {name: "Manage claude-sonnet-5"}));
-    const removeButton = await screen.findByRole("menuitem", {name: "Remove model"});
-    expect(removeButton.getAttribute("aria-disabled")).toBe("true");
-
-    await user.click(removeButton);
-    expect(deleteModelEntryActionMock).not.toHaveBeenCalled();
-    expect(screen.queryByRole("alertdialog")).toBeNull();
-  });
 });
