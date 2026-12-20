@@ -149,3 +149,15 @@ The retry reached the dashboard's page error after the API returned the settled 
 CLI steering ended `sleeping` in both attempts.
 
 [Deployed verification](https://github.com/agentsfleet/agentsfleet/actions/runs/50550773445)
+
+## Saved replies and access changes in 0.325.0
+
+A completion can arrive without a final answer or a preceding chunk. The browser then reads the saved reply over HTTP. If the stream reported revoked access before that read finished, the response could still change the cached conversation.
+
+The stream now cancels pending turn detail requests and retry timers on revocation or teardown. The result handler checks the original signal and run attempt before applying a response. This also covers a fleet that reopens while the old request is still pending.
+
+[Revocation and reopen test](../../ui/packages/app/lib/streaming/fleet-stream-registry.revoked.test.ts) · [Final reply recovery](../../ui/packages/app/lib/streaming/fleet-stream-detail-recovery.ts)
+
+The client serializes sends for each fleet and keeps the operation ID when delivery is uncertain. It checks stream sequence and attempt IDs, then reads saved history after gaps. A successful reconnect alone cannot establish that the model resumed work.
+
+The React store keeps settled rows stable, but replying still copies the turn array and groups the loaded history. Measure both insertion and streaming on the target device before drawing conclusions about longer conversations.

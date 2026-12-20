@@ -74,7 +74,7 @@ describe("a replayed send", () => {
     const release = subscribe(WS, Z_A, [], () => {});
     replayed(RAN);
     await vi.advanceTimersByTimeAsync(0);
-    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, RAN);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, RAN, expect.any(AbortSignal));
     expect(getSnapshot(Z_A).turns).toHaveLength(1);
     expect(shown(RAN)).toMatchObject({ status: PROCESSED, reply: DEPLOYED, text: MESSAGE });
     // Settled, so the sweep reads nothing more.
@@ -188,7 +188,7 @@ describe("a replayed send", () => {
     getFleetTurnActionMock.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     const release = subscribe(WS, Z_A, [], () => {});
     replayed(LATE);
-    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, LATE);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, LATE, expect.any(AbortSignal));
     // The send's own writes prove the witness counts.
     expect(rowWrites.count).toBeGreaterThan(0);
 
@@ -196,6 +196,7 @@ describe("a replayed send", () => {
     await vi.advanceTimersByTimeAsync(IDLE_RELEASE_MS);
     expect(getSnapshot(Z_A).turns).toHaveLength(0);
 
+    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, LATE, expect.objectContaining({aborted: true}));
     rowWrites.count = 0;
     answer({ ok: true, data: row({ turn_id: LATE, actor: ACTOR, status: PROCESSED, response_text: "Too late." }) });
     await vi.advanceTimersByTimeAsync(0);
@@ -269,7 +270,7 @@ describe("a running reply that stops hearing frames", () => {
     source.emit({ kind: FRAME_KIND.CHUNK, turn_id: THINKING, text: "Checking", text_kind: "reasoning", stream_start: true, stream_contiguous: true, stream_seq: 0 });
     // Final: three windows of silence, one read.
     await keepaliveFor(REPLY_STALL_MS * 3);
-    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, THINKING);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, THINKING, expect.any(AbortSignal));
     // Nothing is left to wait for: the wait and the Thought clock both end.
     const settled = shown(THINKING);
     expect(settled).toMatchObject({ status: AGENT_ERROR, reply: "", thinking: false, replyRecovering: false, outcome: OUTCOME.REPLY_GONE });
@@ -320,7 +321,7 @@ describe("a row the server render shows running", () => {
     expect(getFleetTurnActionMock).not.toHaveBeenCalled();
 
     await keepaliveFor(KEEPALIVE_MS);
-    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, THINKING);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, THINKING, expect.any(AbortSignal));
     expect(shown(THINKING)).toMatchObject({ status: PROCESSED, reply: DONE });
     release();
   });
@@ -332,11 +333,11 @@ describe("a row the server render shows running", () => {
     // A re-render still shows it running: its stall read is not pushed back.
     reconcileServerRows(Z_A, [RUNNING, row({ turn_id: LATE, status: RECEIVED, response_text: null })]);
     await keepaliveFor(KEEPALIVE_MS);
-    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, THINKING);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, THINKING, expect.any(AbortSignal));
 
     // The row the re-render brought in is read one window after it arrived.
     await keepaliveFor(REPLY_STALL_MS - KEEPALIVE_MS);
-    expect(getFleetTurnActionMock).toHaveBeenLastCalledWith(WS, Z_A, LATE);
+    expect(getFleetTurnActionMock).toHaveBeenLastCalledWith(WS, Z_A, LATE, expect.any(AbortSignal));
     release();
   });
 

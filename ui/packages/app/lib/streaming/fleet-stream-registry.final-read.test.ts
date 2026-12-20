@@ -290,7 +290,7 @@ describe("a body-less row a backfill brings in", () => {
     await flushBackfill();
     await vi.advanceTimersByTimeAsync(0);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, STEER_ID);
+    expect(getFleetTurnActionMock).toHaveBeenCalledExactlyOnceWith(WS, Z_A, STEER_ID, expect.any(AbortSignal));
     release();
   });
 
