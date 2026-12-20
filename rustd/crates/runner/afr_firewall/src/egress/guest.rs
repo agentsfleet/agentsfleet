@@ -14,13 +14,14 @@
 //! the host table's, which no guest and no monitor can reach.
 //! The tap has no IPv6, and nothing it sends reaches the namespace itself.
 
-use std::fs::{self, File};
-use std::io;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write as _};
 use std::net::Ipv4Addr;
 use std::os::fd::{AsFd as _, AsRawFd as _, BorrowedFd};
 use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
+use af_core::error_code::{Coded as _, Logged};
 use rustix::mount::UnmountFlags;
 use rustix::thread::UnshareFlags;
 
@@ -45,20 +46,27 @@ const TUN_DEVICE: &str = "/dev/net/tun";
 const TAP_FLAGS: libc::c_int = libc::IFF_TAP | libc::IFF_NO_PI | libc::IFF_VNET_HDR;
 /// The namespace's forwarding switch, read where the calling thread is.
 const IP_FORWARD: &str = "/proc/sys/net/ipv4/ip_forward";
-/// The tap's IPv6 switch; absent on a kernel without IPv6.
-const TAP_IPV6_OFF: &str = "/proc/sys/net/ipv6/conf/tap0/disable_ipv6";
+/// IPv6 disable switches inside the guest network namespace.
+const IPV6_OFF_SWITCHES: [&str; 3] = [
+    "/proc/sys/net/ipv6/conf/all/disable_ipv6",
+    "/proc/sys/net/ipv6/conf/default/disable_ipv6",
+    "/proc/sys/net/ipv6/conf/tap0/disable_ipv6",
+];
 /// What both switches are written.
 const ON: &str = "1";
 /// The bound namespace file: only its owner reads it.
 const NAMESPACE_MODE: u32 = 0o600;
+/// Event logged when dropping an unreleased guest namespace fails to unbind it.
+const EVENT_NAMESPACE_DROPPED: &str = "egress_namespace_dropped";
 
 /// A network namespace bound at a path, so a jailer joins it by name; it
-/// lives until [`GuestNamespace::remove`], or the boot sweep's
+/// lives until [`GuestNamespace::remove`], [`Drop`], or the boot sweep's
 /// [`remove_namespace`], unbinds it and the last process in it ends.
 #[derive(Debug)]
 pub struct GuestNamespace {
     path: PathBuf,
     file: File,
+    removed: bool,
 }
 
 impl GuestNamespace {
@@ -66,7 +74,7 @@ impl GuestNamespace {
     ///
     /// # Errors
     /// `path` exists already, or the kernel refused the namespace or the bind;
-    /// a file made before the refusal is removed.
+    /// only resources created by this call are unwound on error.
     pub fn create(path: &Path) -> Result<Self> {
         let bound = on_own_thread(|| {
             // SAFETY: only the network namespace is unshared, and only on this
@@ -74,26 +82,27 @@ impl GuestNamespace {
             // process relies on changes. The bind below outlives the thread.
             unsafe { rustix::thread::unshare_unsafe(UnshareFlags::NEWNET) }
                 .map_err(io::Error::from)?;
-            // Held before the bind, so no step after it can fail and leave a
-            // namespace bound that no value here holds to remove.
             let held = File::open(THREAD_NAMESPACE)?;
-            fs::OpenOptions::new()
+            OpenOptions::new()
                 .write(true)
                 .create_new(true)
                 .mode(NAMESPACE_MODE)
                 .open(path)?;
-            rustix::mount::mount_bind(THREAD_NAMESPACE, path).map_err(io::Error::from)?;
+            if let Err(error) =
+                rustix::mount::mount_bind(THREAD_NAMESPACE, path).map_err(io::Error::from)
+            {
+                let _absent = fs::remove_file(path);
+                return Err(error);
+            }
             Ok::<_, io::Error>(held)
         });
         match bound {
             Ok(file) => Ok(Self {
                 path: path.to_owned(),
                 file,
+                removed: false,
             }),
-            Err(refused) => {
-                let _absent = fs::remove_file(path);
-                Err(refused.into())
-            }
+            Err(refused) => Err(refused.into()),
         }
     }
 
@@ -127,7 +136,9 @@ impl GuestNamespace {
                 ])
                 .map_err(netlink(Step::Tap))?;
             fs::write(IP_FORWARD, ON)?;
-            disable_ipv6(Path::new(TAP_IPV6_OFF))?;
+            for switch in IPV6_OFF_SWITCHES {
+                disable_ipv6(Path::new(switch))?;
+            }
             let network = Ipv4Addr::from(
                 u32::from(TAP_ADDRESS) & (u32::MAX << (32 - u32::from(GUEST_PREFIX_LEN))),
             );
@@ -147,10 +158,22 @@ impl GuestNamespace {
     ///
     /// # Errors
     /// The kernel refused the unbind, or the file would not go.
-    pub fn remove(self) -> Result<()> {
-        let Self { path, file } = self;
-        drop(file);
-        remove_namespace(&path)
+    pub fn remove(mut self) -> Result<()> {
+        self.removed = true;
+        remove_namespace(&self.path)
+    }
+}
+
+impl Drop for GuestNamespace {
+    fn drop(&mut self) {
+        if self.removed {
+            return;
+        }
+        if let Err(error) = remove_namespace(&self.path) {
+            let Logged { error_code, reason } = error.logged();
+            let event = EVENT_NAMESPACE_DROPPED;
+            tracing::warn!(error_code, reason, event);
+        }
     }
 }
 
@@ -174,10 +197,11 @@ pub fn remove_namespace(path: &Path) -> Result<()> {
 /// turn off: a kernel without it has no such file, and there is nothing to
 /// switch.
 fn disable_ipv6(switch: &Path) -> io::Result<()> {
-    if switch.exists() {
-        fs::write(switch, ON)?;
+    match OpenOptions::new().write(true).open(switch) {
+        Ok(mut file) => file.write_all(ON.as_bytes()),
+        Err(missing) if missing.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
     }
-    Ok(())
 }
 
 /// Makes [`TAP`] in the calling thread's namespace, persistent and owned by
@@ -187,20 +211,14 @@ fn disable_ipv6(switch: &Path) -> io::Result<()> {
 /// `TUNSETPERSIST`'s argument as the value itself (`drivers/net/tun.c`), and
 /// `tun-rs` 2.8 passes a pointer to it, which would own the tap by an address.
 fn make_tap((uid, gid): (u32, u32)) -> io::Result<()> {
-    let tun = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(TUN_DEVICE)?;
-    let mut name = [0; libc::IFNAMSIZ];
-    for (slot, byte) in name.iter_mut().zip(TAP.bytes()) {
+    let tun = OpenOptions::new().read(true).write(true).open(TUN_DEVICE)?;
+    // SAFETY: `libc::ifreq` is a C POD struct/union; zero-initializing every
+    // byte ensures no uninitialized union padding reaches `TUNSETIFF`.
+    let mut request: libc::ifreq = unsafe { std::mem::zeroed() };
+    for (slot, byte) in request.ifr_name.iter_mut().zip(TAP.bytes()) {
         *slot = libc::c_char::from_le_bytes([byte]);
     }
-    let mut request = libc::ifreq {
-        ifr_name: name,
-        ifr_ifru: libc::__c_anonymous_ifr_ifru {
-            ifru_flags: libc::c_short::try_from(TAP_FLAGS).map_err(io::Error::other)?,
-        },
-    };
+    request.ifr_ifru.ifru_flags = libc::c_short::try_from(TAP_FLAGS).map_err(io::Error::other)?;
     let fd = tun.as_raw_fd();
     // SAFETY: `fd` is the open tun device, and `request` is a whole `ifreq`
     // the call reads and writes for its duration alone.

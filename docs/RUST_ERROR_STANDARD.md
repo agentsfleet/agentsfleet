@@ -129,9 +129,9 @@ A caller that only propagates keeps writing `Result<T>`.
 
 ## Conformance, crate by crate
 
-Every crate under `rustd/` is accounted for, and the `Hull` column is the
-property test above applied crate by crate rather than a second list to keep in
-sync. No row is open: `agentsfleetd`'s two types stay off the hull for the
+Every crate under `rustd/` appears below. The `Hull` column applies the
+property test above crate by crate rather than keeping a second list in sync.
+No row is open, and `agentsfleetd`'s two types stay off the hull for the
 property their row names.
 
 | Crate | Owns an `Error` | Hull | Notes |
@@ -160,6 +160,7 @@ property their row names.
 | `guffbolt` | ✅ one per surface | none, by design | a standalone published crate that depends on no `af_*` crate, so it cannot call `error_shell!`. It still meets ERR-RS: one hand-written type per unrelated surface, each holding its typed cause and each with its `Result` alias beside it: `McpError` (an MCP server's connection and calls, `tools/mcp`), `EnvError` (a tool environment's resolve and start, `tools/env/error.rs`), `MissingBackend` (a tool built without its backend, `tools/builder`) and `InvalidPattern` (a tools configuration pattern, `tools/builder/config.rs`). A failed model call is the embedder's own type (`Ending<F>`, `Conversation::Failure`); `Chat`'s is `ChatFailure<E>`, the model's own `E` or a silent first step, which no function returns as a `Result`, so it has no alias |
 | `guffbolt-ai` | ✅ one, by hand | none, by design | a standalone published crate that depends on no `af_*` crate, so it cannot call `error_shell!`. Behind feature `wire` it writes one `Error` by hand, with its `Result` alias beside it (`guffbolt-ai/src/error/`). `Error` boxes a private `ErrorKind` with typed `thiserror` sources, and its `source()` skips the box. It carries no registry code: `af_providers` maps it to one, asking `is_reply_too_large`, `is_refused`, `is_unsendable` and `is_invalid_request`. An embedder's transport answers `SendError`, whose `Refused`, `Unanswered` and `Failed` each hold a cause; the wire keeps it in `Error`'s source chain (`wire/transport/mod.rs`) |
 | `agentsfleet_runner` | ❌ by design | n/a | the terminal binary: every failure ends at `OrExit::or_exit` or `io_failed`, which logs it under `run_failed` with its registry code and turns it into an `ExitCode`. Nothing receives its failures, so its signatures are `Result<T, ExitCode>` and it has no `Result` alias |
+| `afg_agent` | ❌ by design | inherits `af_guest_wire::Error` | guest server library whose operations cross the vsock link; returns `af_guest_wire::Error` directly rather than wrapping a second guest-only hull |
 | `afd_state` | ❌ by design | n/a | re-exports `afd_auth::error::Unavailable`, the error its foreign traits mandate (see §"The shared hull"); its `Result` alias defaults to it and `src/error.rs` says why |
 | `agentsfleetd` | two, by necessity | none, by design | `BootFailure` and `MigrateFailure`, both in `src/error.rs` beside the preflight `Fault` and `Refusal` that lift into `BootFailure` — see below for why they cannot merge. Both compose `afd_db::Error`, which the property test would put on the hull, and the property that keeps them off it is that their `Display` IS the output: `fatal` prints it as the boot sentence and walks `source()` beneath it, and `serve` sends it as the analytics event's `reason` beside the `error_code` field. The hull's `[CODE]` prefix would repeat that code in both, and its captured backtrace would print a second, unfiltered time beside `fatal`'s own frames and reach the analytics sink under `RUST_BACKTRACE` |
 | `afd_api_wire` | n/a | n/a | no fallible function: request and response shapes, refused by garde on the type |

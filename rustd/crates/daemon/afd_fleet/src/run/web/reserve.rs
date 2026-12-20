@@ -49,7 +49,7 @@ impl Claim<'_> {
     ) -> Result<LiveRun> {
         tokio::time::timeout_at(deadline, self.commit(runs, dispatch))
             .await
-            .map_err(reservation)?
+            .map_err(super::failure::deadline)?
     }
 
     async fn commit(

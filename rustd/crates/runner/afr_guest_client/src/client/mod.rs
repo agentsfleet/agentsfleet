@@ -70,6 +70,12 @@ pub struct Client {
     virgin: AtomicBool,
 }
 
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.link.get_mut().lost.cancel();
+    }
+}
+
 impl Client {
     /// A client over a connected `stream` whose calls wait at most `deadline`,
     /// which dials no second link: once it closes, every call fails as the
@@ -139,14 +145,17 @@ impl Client {
         if line.len() > self.sizes.max_frame_bytes.saturating_add(1) {
             return Err(error::invalid_params(DETAIL_TOO_LONG));
         }
-        let Linked { calls, lost } = self.live().await?;
+        let deadline_at = tokio::time::Instant::now() + deadline;
+        let Linked { calls, lost } = tokio::time::timeout_at(deadline_at, self.live())
+            .await
+            .map_err(|_elapsed| error::unresponsive(method))??;
         let (reply, answer) = oneshot::channel();
         let call = Call {
             id,
             line,
             reply: wrap(reply),
         };
-        let answered = tokio::time::timeout(deadline, async {
+        let answered = tokio::time::timeout_at(deadline_at, async {
             tokio::select! {
                 biased;
                 () = lost.cancelled() => Err(error::connection_lost()),

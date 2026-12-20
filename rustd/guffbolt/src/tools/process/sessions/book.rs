@@ -14,7 +14,7 @@ use crate::tools::process::saturating_millis;
 /// Maximum finished process records retained for `manage_process` inspection.
 const FINISHED_HISTORY_MAX: usize = 256;
 /// Maximum queued [`ProcessEvent`] notifications kept in memory.
-const MAX_QUEUED_EVENTS: usize = 1024;
+pub(super) const MAX_QUEUED_EVENTS: usize = 1024;
 
 /// Termination intent recorded before the process exits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

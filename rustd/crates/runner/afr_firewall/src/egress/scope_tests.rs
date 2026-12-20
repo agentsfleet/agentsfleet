@@ -161,8 +161,8 @@ fn test_a_scope_that_will_not_come_down_keeps_its_slot() {
 
     assert_eq!(left.netlink_step(), Some(Step::RemoveLink));
     assert!(
-        kernel.seen_on(Protocol::Netfilter).contains(&DELTABLE),
-        "the table still goes"
+        !kernel.seen_on(Protocol::Netfilter).contains(&DELTABLE),
+        "the table stays installed fail-closed while the host link remains"
     );
     let slot = slot_in(&capture, "egress_scope_left");
     assert!(Claim::exactly(kernel.slots(), slot).is_none());
@@ -300,6 +300,7 @@ fn a_scope_dropped_unreleased_removes_its_table_and_frees_its_slot() {
     drop(Scope::build(&stuck, namespace().as_fd(), &allowlist()).unwrap());
     let held = slot_in(&capture, "egress_scope_dropped");
 
+    assert_eq!(kernel.seen_on(Protocol::Route).last(), Some(&DELLINK));
     assert_eq!(kernel.seen_on(Protocol::Netfilter).last(), Some(&DELTABLE));
     assert!(freed, "the slot is free again");
     assert!(

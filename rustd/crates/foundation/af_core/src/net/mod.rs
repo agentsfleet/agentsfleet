@@ -6,7 +6,7 @@
 //! both on one predicate is what stops the control-plane verdict and the
 //! data-plane enforcement from disagreeing.
 //!
-//! # The six ranges std does not answer, and why they are hand-written
+//! # The four ranges std does not answer, and why they are hand-written
 //!
 //! - `0.0.0.0/8` — `Ipv4Addr::is_unspecified` is `0.0.0.0` EXACTLY, and the
 //!   whole `/8` is blocked. One octet comparison.
@@ -19,11 +19,9 @@
 //!   its peers from this range and the dev runners sit on a tailnet, so a
 //!   tenant URL here would reach the operator's own machines. Alibaba Cloud's
 //!   metadata service is `100.100.100.200`.
-//! - `fc00::/7` — `Ipv6Addr::is_unique_local` is unstable.
-//! - `fe80::/10` — `Ipv6Addr::is_unicast_link_local` is unstable.
 //!
-//! The shared range and both IPv6 predicates are one masked comparison each.
-//! When they stabilise these lines go away.
+//! Unique-local (`fc00::/7`) and link-local (`fe80::/10`) IPv6 ranges use the
+//! stabilized standard library predicates directly.
 //!
 //! # What is deliberately absent
 //!
@@ -50,16 +48,6 @@ const V4_SHARED_FIRST: u8 = 100;
 const V4_SHARED_MASK: u8 = 0xc0;
 /// See [`V4_SHARED_FIRST`].
 const V4_SHARED_SECOND: u8 = 64;
-
-/// `fc00::/7` unique-local: first segment, masked and compared.
-const V6_UNIQUE_LOCAL_MASK: u16 = 0xfe00;
-/// See [`V6_UNIQUE_LOCAL_MASK`].
-const V6_UNIQUE_LOCAL: u16 = 0xfc00;
-
-/// `fe80::/10` link-local: first segment, masked and compared.
-const V6_LINK_LOCAL_MASK: u16 = 0xffc0;
-/// See [`V6_LINK_LOCAL_MASK`].
-const V6_LINK_LOCAL: u16 = 0xfe80;
 
 /// The first two segments of NAT64's prefixes, `64:ff9b::/96` (RFC 6052) and
 /// the local-use `64:ff9b:1::/48` (RFC 8215).
@@ -107,7 +95,12 @@ fn is_blocked_v4(address: Ipv4Addr) -> bool {
 /// carries its IPv4 address in a layout its operator chooses, so the whole
 /// prefix is refused.
 fn is_blocked_v6(address: Ipv6Addr) -> bool {
-    if address.is_loopback() || address.is_unspecified() || address.is_multicast() {
+    if address.is_loopback()
+        || address.is_unspecified()
+        || address.is_multicast()
+        || address.is_unique_local()
+        || address.is_unicast_link_local()
+    {
         return true;
     }
     if let Some(embedded) = embedded_v4(address) {
@@ -115,9 +108,7 @@ fn is_blocked_v6(address: Ipv6Addr) -> bool {
     }
     let segments = address.segments();
     let [first, second, third, ..] = segments;
-    first & V6_UNIQUE_LOCAL_MASK == V6_UNIQUE_LOCAL
-        || first & V6_LINK_LOCAL_MASK == V6_LINK_LOCAL
-        || ([first, second] == V6_NAT64 && third == V6_NAT64_LOCAL_USE)
+    ([first, second] == V6_NAT64 && third == V6_NAT64_LOCAL_USE)
         || [first, second] == V6_TEREDO
         || segments.starts_with(&V6_TRANSLATED)
 }

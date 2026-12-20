@@ -210,5 +210,8 @@ fn isolated(header: &str) -> gix::open::Options {
     gix::open::Options::isolated().config_overrides([
         format!("{EXTRA_HEADER}={header}"),
         "gitoxide.credentials.terminalPrompt=false".to_owned(),
+        "http.followRedirects=false".to_owned(),
+        "http.lowSpeedLimit=1024".to_owned(),
+        "http.lowSpeedTime=30".to_owned(),
     ])
 }

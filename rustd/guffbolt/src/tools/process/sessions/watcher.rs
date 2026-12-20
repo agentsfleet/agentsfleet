@@ -41,7 +41,7 @@ pub(super) fn spawn_watcher(
     tokio::spawn(async move {
         let stall_deadline = notification_timeout
             .filter(|_| !target.daemon)
-            .map(|span| tokio::time::Instant::now() + span);
+            .and_then(|span| tokio::time::Instant::now().checked_add(span));
         let stall = wait_stall(stall_deadline);
         tokio::pin!(stall);
         let mut stall_fired = false;

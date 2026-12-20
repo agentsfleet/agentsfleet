@@ -80,7 +80,7 @@ pub struct PoolSettings {
     #[garde(range(min = 1, max = 86_400_000))]
     /// Deadline for the direct startup connection probe.
     pub connect_timeout_ms: u64,
-    #[garde(range(min = 1, max = 31_536_000))]
+    #[garde(range(min = 1, max = self.max_lifetime_seconds))]
     /// Unused lifetime before the pool closes a session.
     pub idle_timeout_seconds: u64,
     #[garde(range(min = 1, max = 31_536_000))]

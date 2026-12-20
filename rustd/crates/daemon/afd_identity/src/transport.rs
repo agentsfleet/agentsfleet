@@ -14,9 +14,10 @@ pub enum Transport {
 }
 
 impl Transport {
-    /// Starts with the direct client's deadline and disabled proxy discovery.
+    /// Starts with the direct client's deadline, disabled proxy discovery, and
+    /// redirects refused so bearer credentials and API keys never follow 3xx hops.
     pub(crate) fn builder(&self, timeout: Duration) -> reqwest::ClientBuilder {
-        let builder = crate::direct(timeout);
+        let builder = crate::direct(timeout).redirect(reqwest::redirect::Policy::none());
         match self {
             Self::Direct => builder,
             Self::TrustedProxy(proxy) => builder.proxy((**proxy).clone()),

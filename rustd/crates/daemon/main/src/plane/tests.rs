@@ -81,6 +81,7 @@ fn plane_storing(
         analytics: Analytics::silent(),
         slack_api_base: String::new(),
         vendor_client: reqwest::Client::new(),
+        memory_client: reqwest::Client::new(),
         login: LoginConfig {
             cli_oauth: None,
             app_url: afd_connector::Dashboard::parse(DASHBOARD)

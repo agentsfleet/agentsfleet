@@ -28,6 +28,7 @@ use af_secrets::{Carry, Scrub};
 pub(crate) struct Live<'run> {
     sink: &'run dyn EventSink,
     scrub: &'run Scrub,
+    minted: Option<&'run af_egress::MintedMask>,
     started: Instant,
     private_reasoning: bool,
     position: Mutex<Position>,
@@ -48,10 +49,16 @@ impl<'run> Live<'run> {
         Self {
             sink,
             scrub,
+            minted: None,
             started,
             private_reasoning: false,
             position: Mutex::default(),
         }
+    }
+
+    pub(crate) const fn with_minted(mut self, minted: &'run af_egress::MintedMask) -> Self {
+        self.minted = Some(minted);
+        self
     }
 
     pub(crate) const fn hide_reasoning(&mut self) {
@@ -82,6 +89,11 @@ impl Listen for Live<'_> {
         if ready.is_empty() {
             return;
         }
+        let masked = self.minted.and_then(|minted| match minted.mask(&ready) {
+            Cow::Owned(masked) => Some(masked),
+            Cow::Borrowed(_) => None,
+        });
+        let ready = masked.unwrap_or(ready);
         let first = position.next_seq == 0;
         let first_chunk_after_ms = first.then(|| saturating_millis(self.started.elapsed()));
         self.sink
@@ -93,7 +105,7 @@ impl Listen for Live<'_> {
                 stream_contiguous: true,
                 stream_seq: position.next_seq,
             }));
-        position.next_seq += 1;
+        position.next_seq = position.next_seq.saturating_add(1);
     }
 
     /// Ends a model pass: a held tail is dropped, never sent, because it may

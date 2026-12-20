@@ -224,14 +224,7 @@ async fn catalog(
 }
 
 fn intent(snapshot: &TurnSnapshot, catalog: Option<&Catalog>) -> Result<TurnCheckpointBegin> {
-    let count = catalog
-        .map(|catalog| {
-            catalog
-                .pages(None, af_wire::run::TURN_CHECKPOINT_PAGE_BYTES)
-                .map(|pages| pages.len())
-        })
-        .transpose()?
-        .unwrap_or(0);
+    let count = catalog.map_or(0, |catalog| catalog.page_count);
     Ok(TurnCheckpointBegin {
         expected_head: snapshot
             .previous

@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-18
+verified: 2026-12-20
 executable: false
 ---
 
@@ -32,7 +32,6 @@ See the [operations index](./operations/README.md).
 - `00_gate.sh` is a thin entry point with an explicit command list.
 - `check`, `apply` and `verify` are the standard actions.
 - `dev` or `prod` selects one environment; a write never defaults to both.
-- Provider code lives under `providers/<provider>/`.
 - Shared libraries hold only code with more than one caller.
 - `*_test.sh` files are local regression tests.
 

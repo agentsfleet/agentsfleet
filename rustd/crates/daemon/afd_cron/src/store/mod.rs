@@ -3,7 +3,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_bus::{Handle, Subject};
+use afd_bus::Handle;
 use afd_db::Db;
 use jiff::Timestamp;
 use sqlx::PgConnection;
@@ -32,7 +32,6 @@ pub(crate) use self::target::load_fire_target;
 
 const CONTEXT_READ: &str = "read a schedule";
 const CONTEXT_WRITE: &str = "write a schedule";
-const EVENT_WAKE_FAILED: &str = "schedule_timer_wake_publish_failed";
 
 /// The schedules table, over an already-connected pool.
 #[derive(Debug, Clone)]
@@ -166,13 +165,8 @@ impl Schedules {
 
     /// Emits a best-effort post-commit `af.timers.wake` hint when a bus is attached.
     pub(crate) async fn notify_timer_wake(&self) {
-        let Some(bus) = &self.bus else {
-            return;
-        };
-        if let Err(failure) = bus.publish(&Subject::TimersWake, "").await {
-            let reason = failure.reason();
-            let event = EVENT_WAKE_FAILED;
-            tracing::warn!(reason, event);
+        if let Some(bus) = &self.bus {
+            TimerStore::publish_wake(bus).await;
         }
     }
 }

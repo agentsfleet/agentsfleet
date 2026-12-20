@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
+verified: 2026-12-20
 executable: false
 ---
 
@@ -35,7 +35,7 @@ BARE-METAL HOST
   agentsfleet-runner
     ├─ logfmt on stderr ───────────────► host log store (stays on the host)
     ├─ spans + runner families ── OTLP ─► runner collector ──► Grafana Cloud
-    └─ heartbeat / renew / report ─────► agentsfleetd (runner stream)
+    └─ heartbeat / usage / report ─────► agentsfleetd (runner stream)
 
 FLY
   agentsfleetd

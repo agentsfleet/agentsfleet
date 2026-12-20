@@ -149,13 +149,18 @@ fn stored_kind(text: &str) -> Result<TriggerKind> {
     serde_json::from_value(serde_json::Value::String(text.to_owned())).map_err(stored_trigger)
 }
 
-/// `fleet`'s triggers, oldest first, on the caller's connection.
+/// `fleet`'s triggers within `workspace`, oldest first, on the caller's connection.
 ///
 /// # Errors
 /// A statement that would not run, or a stored kind this build cannot read.
-pub async fn list(connection: &mut PgConnection, fleet: &Uuid7) -> Result<Vec<TriggerRow>> {
+pub async fn list(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+) -> Result<Vec<TriggerRow>> {
     let rows: Vec<Stored> = sqlx::query_as(sql::LIST)
         .bind(fleet)
+        .bind(workspace)
         .fetch_all(connection)
         .await
         .map_err(query(CONTEXT))?;

@@ -13,7 +13,7 @@ use std::num::NonZeroUsize;
 use af_core::clock;
 use af_core::error_code;
 use axum::response::{IntoResponse, Response};
-use http::{HeaderName, HeaderValue, Uri, header};
+use http::{HeaderName, HeaderValue, header};
 
 use crate::envelope::ProblemResponse;
 use crate::request_id::RequestId;
@@ -40,10 +40,10 @@ pub const HEADER_RATELIMIT_RESET: HeaderName = HeaderName::from_static("x-rateli
 /// The refusal for a request that arrived at a full instance: what
 /// `HandleErrorLayer` answers for `LoadShedLayer`'s overload error.
 #[must_use]
-pub fn shed(limit: NonZeroUsize, uri: &Uri) -> Response {
+pub fn shed(limit: NonZeroUsize, route: &str) -> Response {
     af_observability::producers::http::request_shed();
     let request_id = RequestId::current();
-    let (limit, path) = (limit.get(), uri.path());
+    let limit = limit.get();
     let (error_code, event, message) = (
         error_code::API_BACKPRESSURE.as_str(),
         &"request_shed",
@@ -67,7 +67,7 @@ pub fn shed(limit: NonZeroUsize, uri: &Uri) -> Response {
     )
         .into_response();
     let request_id = request_id.as_str();
-    tracing::warn!(message, error_code, request_id, limit, path, event);
+    tracing::warn!(message, error_code, request_id, limit, route, event);
     response
 }
 
@@ -76,16 +76,16 @@ mod tests {
     use std::num::NonZeroUsize;
 
     use af_core::test_util::trace::Capture;
-    use http::{StatusCode, Uri};
+    use http::StatusCode;
 
     use super::{HEADER_RATELIMIT_LIMIT, HEADER_RATELIMIT_REMAINING, shed};
 
     #[test]
-    fn a_shed_request_is_logged_by_code_ceiling_and_path() -> Result<(), Box<dyn std::error::Error>>
+    fn a_shed_request_is_logged_by_code_ceiling_and_route() -> Result<(), Box<dyn std::error::Error>>
     {
         let capture = Capture::install();
         let limit = NonZeroUsize::new(3).ok_or("three is not zero")?;
-        let response = shed(limit, &Uri::from_static("/v1/api-keys?limit=2"));
+        let response = shed(limit, "/v1/api-keys");
 
         assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
         assert_eq!(response.headers()[HEADER_RATELIMIT_LIMIT], "3");
@@ -93,7 +93,7 @@ mod tests {
         let logged = capture.only("request_shed");
         assert_eq!(logged.field("error_code"), Some("UZ-API-001"));
         assert_eq!(logged.field("limit"), Some("3"));
-        assert_eq!(logged.field("path"), Some("/v1/api-keys"));
+        assert_eq!(logged.field("route"), Some("/v1/api-keys"));
         assert!(logged.field("request_id").is_some_and(|id| !id.is_empty()));
         Ok(())
     }

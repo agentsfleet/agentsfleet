@@ -49,7 +49,7 @@ impl Turns {
     /// refused is the policy's error, named as such, never a lost connection.
     fn failed(&self, failure: guffbolt_ai::Error) -> Error {
         if failure.failure().is_some() && failure.is_refused() {
-            return raise::blocked_endpoint(&self.provider);
+            return raise::blocked_endpoint(&crate::transport::logged(&self.provider));
         }
         raise::provider(failure)
     }

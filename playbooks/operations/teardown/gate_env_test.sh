@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# The teardown gates' ENV contract, asserted at the gate.
+# The teardown gates' ENV rules, asserted at the gate.
 #
 # Both 00_gate.sh files advertise `ENV=dev|prod` and present themselves as the
 # gate, but until this test they only checked that ENV was NON-EMPTY.

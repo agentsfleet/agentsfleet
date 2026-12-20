@@ -114,7 +114,7 @@ pub(crate) async fn create<D: RunnerPlane>(
                 id: Some(&item_id),
                 workspace_id: Some(&run.workspace_id),
                 fleet_id: Some(&run.fleet_id),
-                thread_id: Some(&run.fleet_id),
+                thread_id: Some(&run.lane_id),
                 schedule_id: None,
                 durable_task_id: None,
                 timer_type: validated.timer_type,
@@ -214,11 +214,13 @@ pub(crate) async fn cancel<D: RunnerPlane>(
     let token = fence(query.as_deref())?;
     let run = standing(&*services, runner.id(), &run_id, token).await?;
     let timer = parse_id(&timer_id, DETAIL_TIMER_ID)?;
+    let guard = write_fence(runner.id(), &run_id, token)?;
     let cancelled = services
         .schedules()
-        .cancel_timer(&run.fleet_id, &timer)
+        .cancel_timer_guarded(&run.fleet_id, &timer, &guard)
         .await
-        .map_err(Refusal::at(EVENT_FAILED))?;
+        .map_err(Refusal::at(EVENT_FAILED))?
+        .map_err(refused_for(&run))?;
     if !cancelled {
         return Err(Refusal::coded(
             error_code::SCHEDULE_NOT_FOUND,
@@ -288,6 +290,14 @@ fn validate_cron<'a>(
     cron: &'a str,
     now: jiff::Timestamp,
 ) -> Result<ValidatedTimer<'a>, Refusal> {
+    if request
+        .timer_condition
+        .is_some_and(|cond| cond != TimerCancelCondition::Never)
+    {
+        return Err(Refusal::malformed(
+            "cron timers do not support timer_condition other than never",
+        ));
+    }
     if request.cancel_sender_id.is_some() {
         return Err(Refusal::malformed(DETAIL_SENDER_FORBIDDEN));
     }
@@ -336,4 +346,35 @@ fn log_timer(run: &Standing, timer: &Uuid7, event: &'static str) {
     let timer_id = timer.as_str();
     let agentsfleet_turn_id = run.turn_id.as_str();
     tracing::info!(fleet_id, timer_id, agentsfleet_turn_id, event);
+}
+
+#[cfg(test)]
+mod validate_cron_tests {
+    use super::*;
+
+    #[test]
+    fn cron_timer_refuses_non_never_cancel_condition() {
+        let timer_id =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011").unwrap_or_else(|_| unreachable!());
+        let request = TimerCreateRequest {
+            fencing_token: 1,
+            item_id: Cow::Borrowed("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012"),
+            call_number: 1,
+            duration_seconds: None,
+            cron_expression: Some(Cow::Borrowed("*/5 * * * *")),
+            timezone: None,
+            prompt: Cow::Borrowed("check status"),
+            timer_condition: Some(TimerCancelCondition::Any),
+            cancel_sender_id: None,
+            exact_timing: false,
+            max_iterations: None,
+            daemon: false,
+        };
+        let now = jiff::Timestamp::constant(1_773_565_470, 0);
+        assert!(
+            validate_cron(&request, &timer_id, "*/5 * * * *", now)
+                .err()
+                .is_some()
+        );
+    }
 }

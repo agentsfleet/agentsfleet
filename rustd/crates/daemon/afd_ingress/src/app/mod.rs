@@ -132,8 +132,7 @@ impl Ingress {
     }
 
     /// Active fleets in `workspace` subscribed to `provider` (`linear`, `jira`,
-    /// `zoho`) events without requiring a GitHub-style `repositories` filter
-    /// (`M269_002` §1).
+    /// `zoho`) events without requiring a GitHub-style `repositories` filter.
     ///
     /// # Errors
     /// Reports a datastore failure or unreadable stored trigger row.
@@ -158,7 +157,11 @@ impl Ingress {
             .map_err(error::query(CONTEXT_SUBSCRIBERS))?;
 
         let mut matched = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
         for row in &rows {
+            if !seen.insert(row.fleet_id.clone()) {
+                continue;
+            }
             let subscribed = Binding::read(
                 row.fleet_id.clone(),
                 row.workspace_id.clone(),
@@ -166,7 +169,11 @@ impl Ingress {
                 &row.trigger,
             )?
             .filter(|binding| binding.admits(event));
-            matched.extend(subscribed);
+            if subscribed.is_some() {
+                matched.extend(subscribed);
+            } else {
+                seen.remove(&row.fleet_id);
+            }
         }
         Ok(fanout(matched))
     }

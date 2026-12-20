@@ -80,6 +80,7 @@ impl Creations {
         if changed.status == ARCHIVED {
             sqlx::query(crate::sql::LOCK_FLEET_THREADS)
                 .bind(fleet)
+                .bind(access.workspace)
                 .execute(&mut *tx)
                 .await
                 .map_err(query(CONTEXT))?;
@@ -96,7 +97,7 @@ impl Creations {
             .await?;
         }
         let cancelled = if changed.status == ARCHIVED {
-            super::cancel_runs(&mut tx, fleet).await?
+            super::cancel_runs(&mut tx, access.workspace, fleet).await?
         } else {
             Vec::new()
         };

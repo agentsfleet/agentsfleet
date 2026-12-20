@@ -71,6 +71,7 @@ async fn the_purge_statements_all_run_as_api_runtime() {
     let runs = sqlx::query(statements::DELETE_ACTIVE_RUNS)
         .bind(&fleet)
         .bind(afd_state::sql::RUN_STATUS_ACTIVE)
+        .bind(&lane.workspace)
         .execute(&mut *connection)
         .await;
     assert!(

@@ -110,6 +110,7 @@ fn should_never_release_a_secret_whose_last_byte_is_its_first() {
     let mut carry = Carry::default();
 
     let first = carry.push(&scrub, "echo sk_live_abc_s");
+    assert_eq!(carry.push(&scrub, ""), "");
     let second = carry.push(&scrub, " done");
 
     assert_eq!(format!("{first}{second}"), "echo «secret:k» done");

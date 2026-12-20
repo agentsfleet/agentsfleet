@@ -45,6 +45,7 @@ pub(crate) enum ErrorKind {
     #[error("the URL does not parse: {reason}")]
     InvalidUrl {
         /// What the parser objected to.
+        #[source]
         reason: url::ParseError,
     },
 

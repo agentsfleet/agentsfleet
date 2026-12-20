@@ -5,6 +5,7 @@
 //! userinfo here, and the Fly node (`deploy/fly/nats-*/Dockerfile`) splits the
 //! same string on `@` and `:`.
 
+use std::fmt;
 use std::str::FromStr as _;
 
 use af_core::env::{EnvSource, optional};
@@ -21,7 +22,7 @@ pub const NAMESPACE_ENV: &str = "AGENTSFLEET_DEV_NAMESPACE";
 pub(crate) const MAX_NAMESPACE_BYTES: usize = 64;
 
 /// Proven connection settings; holding one means every seed parsed.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub(super) seeds: Vec<ServerAddr>,
     /// The seeds' shared user and password; the client authenticates only
@@ -29,6 +30,28 @@ pub struct Config {
     pub(super) credentials: Option<(String, String)>,
     pub(super) prefix: String,
     pub(super) tuning: Tuning,
+}
+
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let redacted_seeds: Vec<String> = self
+            .seeds
+            .iter()
+            .map(|seed| format!("{}:{}", seed.host(), seed.port()))
+            .collect();
+        f.debug_struct("Config")
+            .field("seeds", &redacted_seeds)
+            .field(
+                "credentials",
+                &self
+                    .credentials
+                    .as_ref()
+                    .map(|(user, _)| (user, "[REDACTED]")),
+            )
+            .field("prefix", &self.prefix)
+            .field("tuning", &self.tuning)
+            .finish()
+    }
 }
 
 #[derive(Validate)]
@@ -203,6 +226,13 @@ mod tests {
             open.credentials, None,
             "a seed without userinfo is unauthenticated"
         );
+        let with_pw = Config::from_env(&MapEnv::from_pairs([(
+            URL_ENV,
+            "nats://ops:supersecretpw@127.0.0.1:7001",
+        )]))?;
+        let rendered = format!("{with_pw:?}");
+        assert!(!rendered.contains("supersecretpw"));
+        assert!(rendered.contains("[REDACTED]"));
         Ok(())
     }
 

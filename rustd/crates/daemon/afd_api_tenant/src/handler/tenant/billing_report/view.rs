@@ -116,6 +116,8 @@ const fn totals(row: &store::Aggregate) -> wire::Totals {
 }
 
 fn stored_refusal() -> Refusal {
+    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
+    tracing::error!(error_code, event = "billing_report_summary_missing");
     Refusal::coded(error_code::INTERNAL_OPERATION_FAILED, DETAIL_STORED)
 }
 

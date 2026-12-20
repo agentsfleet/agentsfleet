@@ -50,16 +50,23 @@ pub fn fit_frame(mut payload: RunPayload<'_>) -> RunPayload<'_> {
         payload.history.drain(..take.min(payload.history.len()));
         dropped += take;
     }
-    // History gone, the oldest finished calls give up their bodies; each
-    // keeps its tool and id, so the recovery note still names every call.
+    // History gone, the oldest finished calls give up their bodies in O(N) by
+    // computing the excess once instead of re-serializing the full payload per call.
     let mut emptied = 0_usize;
-    while af_validate::serialized_len(&payload).is_ok_and(|total| total > room) {
-        let Some(call) = payload.finished_calls.get_mut(emptied) else {
-            break;
-        };
-        call.output = Cow::Borrowed(CALL_CUT);
-        call.arguments.clear();
-        emptied += 1;
+    if let Ok(total) = af_validate::serialized_len(&payload)
+        && let Some(mut over) = total.checked_sub(room).filter(|over| *over > 0)
+    {
+        for call in &mut payload.finished_calls {
+            let before = af_validate::serialized_len(call).unwrap_or(0);
+            call.output = Cow::Borrowed(CALL_CUT);
+            call.arguments.clear();
+            emptied += 1;
+            let after = af_validate::serialized_len(call).unwrap_or(0);
+            over = over.saturating_sub(before.saturating_sub(after));
+            if over == 0 {
+                break;
+            }
+        }
     }
     if dropped > 0 || emptied > 0 {
         metrics::cut(HistoryCut::Frame);

@@ -247,7 +247,7 @@ async fn mcp_headers_come_from_the_secrets_shape() {
         egressed
             .connect("mcp", "https://demo-grafana.internal/other")
             .await
-            .is_ok_and(|a| a.headers.is_empty())
+            .is_err_and(|e| e.code == ToolErrorCode::InvalidArguments.into())
     );
 }
 

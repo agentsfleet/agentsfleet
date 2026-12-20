@@ -55,12 +55,16 @@ fn fields(handle: &Map<String, Value>) -> Steer<'_> {
 /// posting it at another fails `invalid_grant`. It wins only when it is one of
 /// the servers a callback writes: every address dialled is then a constant of
 /// this build, so there is nothing tenant-shaped left to parse or validate.
-pub(super) fn endpoint(handle: &Map<String, Value>, declared: &str) -> Option<Box<str>> {
+pub(super) fn endpoint(
+    handle: &Map<String, Value>,
+    declared: &str,
+    allowed_accounts_bases: &[&str],
+) -> Option<Box<str>> {
     match fields(handle) {
         Steer::Declared => Some(declared.into()),
-        Steer::To(base) => {
-            is_zoho_accounts_server(base).then(|| format!("{base}{ZOHO_TOKEN_PATH}").into())
-        }
+        Steer::To(base) => allowed_accounts_bases
+            .contains(&base)
+            .then(|| format!("{base}{ZOHO_TOKEN_PATH}").into()),
     }
 }
 

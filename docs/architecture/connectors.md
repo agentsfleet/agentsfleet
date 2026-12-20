@@ -36,9 +36,9 @@ The registry lists providers in one Rust enum so a new provider can reuse existi
 Each handler selects a sign-in flow by provider type, called an archetype.
 The compiler flags any missing match arm when you add a provider.
 
-For a static key such as a Grafana or Fly token, create a workspace `custom_secret` with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
-The egress guard attaches its headers automatically when a fleet sends a plain `http_request` to that host.
-Static keys need no browser sign-in or platform app secret.
+For a static key such as a Grafana or Fly token, create a workspace `custom_secret` with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'`.
+You can also use `{username, password}` or `{headers}` shapes, with no browser sign-in or platform app secret needed.
+The egress guard attaches those headers automatically when a fleet sends a plain `http_request` to that host.
 
 ### Remote HTTPS MCP servers
 
@@ -91,7 +91,7 @@ The daemon verifies Zoho `X-ZDesk-JWT` headers against regional JSON Web Key Set
 
 Jira Cloud dynamic webhooks expire after 30 days.
 The `connector:webhook_refresh` worker sweeps every 1 hour, starting 5 minutes after boot, to renew webhooks older than 15 days.
-If a renewal fails, the 1-hour claim lease lets a replica retry on the next sweep.
+If a renewal fails, the 1-hour claim window lets a replica retry on the next sweep.
 
 `Provider::parse(segment)` reads the provider ID from the route.
 An unknown ID returns 404 `UZ-CONN-004`.
@@ -256,6 +256,39 @@ Set Slack deadlines for posting, reading threads and checking earlier answers un
 
 The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.
 
+### Workspace MCP credentials
+
+To create, edit or test an authenticated connection, you need both `connector:write` and `secret:write`.
+For a server without authentication, `connector:write` is enough.
+
+A custom server can use a custom workspace secret.
+It cannot use platform keys, model credentials or other connector grants.
+Hosted OAuth grants work only with the HTTPS resource registered for that provider.
+
+### Hosted MCP sign-in
+
+In **Connected apps → MCP servers**, choose Notion (`notion-mcp`) or Sentry (`sentry-mcp`).
+If the catalog shows **Requires platform setup**, configure the provider for this deployment first.
+
+1. Register the deployment's OAuth client with the provider. Set the callback URI to `https://<dashboard-host>/api/connectors/<provider-id>/callback`.
+2. Enable authorization code and refresh token grants. Use Proof Key for Code Exchange (PKCE) with S256 and the provider's client-secret POST authentication.
+3. Store `client_id` and `client_secret` under `app-<provider-id>` in the system workspace vault.
+
+The callback checks workspace access, verifies the person who started sign-in and accepts the signed state once.
+The daemon exchanges the code for access to the provider's registered MCP resource.
+One database transaction encrypts the grant in the workspace vault and registers the server.
+
+The MCP record references the vault entry by name and owns the resource endpoint URL.
+The vault entry stores only token fields (`access_token`, optional `refresh_token`, timestamps) and no public routing strings.
+The connection starts enabled for workspace fleets, and any member with access can disable or re-enable it.
+
+Before renewing an expired grant, each replica locks the vault entry and checks the expiry again.
+If the grant still needs renewal, the replica encrypts and saves the replacement tokens.
+**Disconnect** removes the local grant and hosted MCP connection together.
+
+To add another hosted provider, register its authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry.
+The dashboard groups provider IDs ending in `-mcp` with the workspace's MCP connections.
+
 ## Limits
 
 - Disconnect removes only `agentsfleet` state. The provider's own authorization stays until someone revokes it there.
@@ -275,35 +308,3 @@ The existing `{provider}` routes handle the new ID without changes to routes, Op
 - [Data flow](data_flow.md) follows a turn after an event creates it.
 - [Authentication](../AUTH.md) lists connector errors and sign-in routes.
 - [Runner runtime](runner_execution.md) explains how the runner uses and masks a token.
-
-### Workspace MCP credentials
-
-To create, edit or test an authenticated connection, you need both `connector:write` and `secret:write`.
-For a server without authentication, `connector:write` is enough.
-
-A custom server can use a custom workspace secret.
-It cannot use platform keys, model credentials or other connector grants.
-Hosted OAuth grants work only with the HTTPS resource registered for that provider.
-
-### Hosted MCP sign-in
-
-In **Connected apps → MCP servers**, choose Notion (`notion-mcp`) or Sentry (`sentry-mcp`).
-If the catalog shows **Requires platform setup**, configure the provider for this deployment first.
-
-1. Register the deployment's OAuth client with the provider. Set the callback URI to `https://<dashboard-host>/api/connectors/<provider-id>/callback`.
-2. Enable authorization code and refresh token grants. Use Proof Key for Code Exchange (PKCE) with S256 and the provider's client-secret POST authentication.
-3. Store `client_id` and `client_secret` under `<provider-id>-app` in the admin workspace vault.
-
-The callback checks workspace access, verifies the person who started sign-in and accepts the signed state once.
-The daemon exchanges the code for access to the provider's registered MCP resource.
-One database transaction encrypts the grant in the workspace vault and registers the server.
-
-The MCP record references the vault entry by name and owns the resource endpoint URL. The vault entry stores only token fields (`access_token`, optional `refresh_token`, timestamps) and never public routing strings.
-The connection starts enabled for workspace fleets; a workspace member can disable or re-enable it at any time.
-
-Before renewing an expired grant, each replica locks the vault entry and checks the expiry again.
-If the grant still needs renewal, the replica encrypts and saves the replacement access token and rotated refresh token.
-**Disconnect** removes the local grant and hosted MCP connection together.
-
-To add another hosted provider, register its trusted authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry.
-The dashboard groups provider IDs ending in `-mcp` with the workspace's MCP connections.

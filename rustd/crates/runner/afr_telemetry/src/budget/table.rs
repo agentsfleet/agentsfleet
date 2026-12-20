@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// A slot no run holds.
 const VACANT: u64 = 0;
+/// Transient state while [`RunTable::open`] initializes `spans` before publishing `key`.
+const CLAIMING: u64 = u64::MAX;
 
 /// One run's slot: whose it is, and how many spans it has kept.
 #[derive(Debug, Default)]
@@ -24,9 +26,16 @@ impl Slot {
             .is_ok()
     }
 
-    /// Hands back a reservation the second refused.
-    pub(super) fn unreserve(&self) {
-        self.spans.fetch_sub(1, Ordering::AcqRel);
+    /// Hands back a reservation the second refused, only while `key` still owns this slot.
+    pub(super) fn unreserve(&self, key: u64) {
+        if self.key.load(Ordering::Acquire) != key {
+            return;
+        }
+        let _reverted = self
+            .spans
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |used| {
+                (self.key.load(Ordering::Acquire) == key && used > 1).then_some(used - 1)
+            });
     }
 }
 
@@ -52,13 +61,17 @@ impl RunTable {
     /// Claims a slot for `key` and counts its root. `false` when every slot is
     /// held.
     pub(super) fn open(&self, key: u64) -> bool {
+        if key == VACANT || key == CLAIMING {
+            return false;
+        }
         self.probe(key).any(|slot| {
             let claimed = slot
                 .key
-                .compare_exchange(VACANT, key, Ordering::AcqRel, Ordering::Acquire)
+                .compare_exchange(VACANT, CLAIMING, Ordering::AcqRel, Ordering::Acquire)
                 .is_ok();
             if claimed {
                 slot.spans.store(1, Ordering::Release);
+                slot.key.store(key, Ordering::Release);
             }
             claimed
         })
@@ -83,7 +96,7 @@ impl RunTable {
     pub(super) fn held(&self) -> usize {
         self.slots
             .iter()
-            .filter(|slot| slot.key.load(Ordering::Acquire) != VACANT)
+            .filter(|slot| !matches!(slot.key.load(Ordering::Acquire), VACANT | CLAIMING))
             .count()
     }
 
@@ -132,4 +145,23 @@ fn unpack(packed: u64) -> (u32, u32) {
     let second = u32::try_from(packed >> 32).unwrap_or(u32::MAX);
     let used = u32::try_from(packed & u64::from(u32::MAX)).unwrap_or(u32::MAX);
     (second, used)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_rejects_reserved_keys_and_unreserve_ignores_other_owner() {
+        let table = RunTable::with_capacity(2);
+        assert!(!table.open(VACANT));
+        assert!(!table.open(CLAIMING));
+        assert!(table.open(7));
+        for key in [7, 999] {
+            if let Some(slot) = table.find(key) {
+                slot.unreserve(99);
+                assert_eq!(slot.spans.load(Ordering::Acquire), 1);
+            }
+        }
+    }
 }

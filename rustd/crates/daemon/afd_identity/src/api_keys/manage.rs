@@ -52,7 +52,7 @@ impl ClerkApiKeys {
             for item in dto.data {
                 all.push(to_summary(item)?);
             }
-            if page_len < PAGE_LIMIT || all.len() >= dto.total_count {
+            if page_len < PAGE_LIMIT || dto.total_count.is_some_and(|total| all.len() >= total) {
                 break;
             }
         }

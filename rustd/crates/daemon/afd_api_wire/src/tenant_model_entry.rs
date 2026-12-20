@@ -190,7 +190,7 @@ pub struct CreateModelEntryRequest {
     // Bounded below only: the ceiling belongs to the vault's key name, which
     // refuses a reference no secret could carry — a length here would be a
     // second opinion about someone else's column.
-    #[garde(length(bytes, min = 1))]
+    #[garde(length(bytes, min = 1), custom(af_validate::rules::nul_free))]
     pub secret_ref: String,
 }
 

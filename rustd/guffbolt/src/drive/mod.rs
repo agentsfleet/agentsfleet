@@ -310,6 +310,8 @@ where
             other => return other,
         }
     } else {
+        let mut step = step;
+        conversation.scrub(&mut step.text, &mut step.calls);
         (step.text.clone(), Some(step))
     };
     match extension.on_answer(conversation, &said).await {

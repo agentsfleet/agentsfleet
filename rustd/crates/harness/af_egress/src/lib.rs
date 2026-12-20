@@ -32,7 +32,7 @@ mod sign_in;
 mod transport;
 mod vault;
 
-pub use self::egress::Egress;
+pub use self::egress::{Egress, TextMask};
 pub use self::error::{Error, Result};
 pub use self::host::canonical_host;
 pub use self::mint::{Mint, Minted};

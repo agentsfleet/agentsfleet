@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-20
 executable: false
 ---
 
@@ -133,7 +133,7 @@ The answer starts a continuation turn.
 - A fleet has no budget of its own.
   The payer's balance limits spending, and a person can select **Stop** to end a runaway run.
 - A fleet requests [schedules](data_flow.md#schedules) through a runner tool.
-  The daemon and its hosted scheduler track when each one should fire.
+  The daemon tracks when each schedule fires in `loops.timers`.
 
 ## Related
 

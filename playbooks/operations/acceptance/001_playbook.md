@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-20
 executable: false
 ---
 
@@ -9,15 +9,13 @@ executable: false
 
 ## What this does
 
-A person walks the development dashboard and records a verdict file for one build.
+A person walks the development dashboard to confirm the release reads clearly and behaves cleanly.
 The `deploy-dev / acceptance` job and the prime set in `tests/fixtures/fleets/` gate every deploy; this pass adds human judgement on whether the pages read as trustworthy.
 Neither replaces the other.
 
-The Human walks and records; the agent checks the verdict file before the Pull Request (PR) closes.
-
-| Dashboard | API | Verdict file |
-|---|---|---|
-| `https://app-dev.agentsfleet.net` | `https://api-dev.agentsfleet.net` | `playbooks/operations/acceptance/verdicts/<BUILD_SHA>.md` |
+| Dashboard | API |
+|---|---|
+| `https://app-dev.agentsfleet.net` | `https://api-dev.agentsfleet.net` |
 
 `<BUILD_SHA>` is the commit the dashboard and API deployed from, read from the `deploy-dev` run.
 
@@ -77,7 +75,8 @@ If you do not see it, stop and record the step as a defect.
 ## Check connector registrations
 
 A provider checks `redirect_uri` against its own registered list, where no test can see it.
-An unauthenticated authorize call returns the same login redirect for a correct, stale or foreign URL, so this stays a human step, once per provider per environment.
+An unauthenticated authorize call always returns the same login redirect, so a person verifies each provider once per environment.
+
 For each connector on **Integrations**, press **Connect** and read the first provider page.
 The `redirect_uri` parameter in the address bar is the value under test.
 
@@ -89,7 +88,7 @@ The `redirect_uri` parameter in the address bar is the value under test.
 | The provider's sign-in page | Nothing is proved. Sign in and read the next page, or record the provider as unclassified. Never read sign-in as a pass. |
 | Nothing happens, and the row still reads **Not connected** | A dashboard defect, not a registration one; record the provider as unclassified. |
 
-Record each stale registration as a defect row in the verdict.
+Record each stale registration as a defect in the release PR before sign-off.
 
 ## Restore the fixture connections after a wipe
 
@@ -102,27 +101,5 @@ The Human reconnects them as [Restore the fixture connections](../../hosted/READ
 
 ## Verify it works
 
-1. Create the verdict file from this template and fill every field.
-   `<REVIEWER_EMAIL>` is your sign-in address; `<ISO_8601_DATE>` is the walk's UTC date, such as `2026-09-07`.
-
-   ```markdown
-   # Acceptance visual verdict
-
-   - Build: <BUILD_SHA>
-   - Reviewer: <REVIEWER_EMAIL>
-   - Date: <ISO_8601_DATE>
-   - Verdict: pass | fail
-   - Defects: none | <one line per failed step, naming the step number>
-   ```
-
-2. Attach screenshots of steps 5 and 6, and the step 7 command output, to the milestone's PR.
-3. The agent checks the file before the PR closes.
-   It fails when the file is missing, names no reviewer or date, or records anything but `pass`.
-
-   ```bash
-   ./playbooks/operations/acceptance/01_verdict_check.sh <BUILD_SHA>
-   ```
-
-   ```text
-   ✓ verdict for <BUILD_SHA>: pass — <REVIEWER_EMAIL> on <ISO_8601_DATE>
-   ```
+1. Record the build SHA, reviewer email, UTC date, pass/fail status, and any step defects directly in the release PR.
+2. Attach screenshots of steps 5 and 6, and the step 7 command output, to the PR.

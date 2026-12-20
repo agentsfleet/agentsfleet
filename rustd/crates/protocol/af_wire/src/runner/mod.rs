@@ -160,6 +160,7 @@ pub struct RegisterResponse<'a> {
     #[serde(borrow)]
     pub runner_id: Cow<'a, str>,
     /// The minted bearer token. Secret — revealed once, never re-readable.
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-secret-handling" = json!("one-time-read")))))]
     #[serde(borrow)]
     pub runner_token: Cow<'a, str>,
     /// The assignment AS STORED, with the worker count clamped, so the

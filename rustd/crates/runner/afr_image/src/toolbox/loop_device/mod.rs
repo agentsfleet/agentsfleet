@@ -255,9 +255,10 @@ fn waiting_out<T>(patience: Patience, call: impl FnMut() -> io::Result<T>) -> io
 /// configures it with `config`. The kernel makes a device read-only when its
 /// configuring handle cannot write, whatever the flags ask.
 fn configure_free(control: &File, config: &LoopConfig) -> Result<Attached, Attempt> {
-    // SAFETY: LOOP_CTL_GET_FREE takes no argument; it returns a device
-    // number, or -1 with errno set.
-    let number = unsafe { libc::ioctl(control.as_raw_fd(), LOOP_CTL_GET_FREE) };
+    // SAFETY: LOOP_CTL_GET_FREE ignores its argument in the kernel, but musl's
+    // variadic `ioctl()` unconditionally reads a 3rd argument via `va_arg`;
+    // passing `0_usize` avoids C variadic UB while returning a device number or -1.
+    let number = unsafe { libc::ioctl(control.as_raw_fd(), LOOP_CTL_GET_FREE, 0_usize) };
     if number < 0 {
         return Err(Attempt::Failed(io::Error::last_os_error()));
     }

@@ -99,7 +99,7 @@ impl<'a, E: EnvSource + ?Sized> ConfigBuilder<'a, E> {
         }
         let settings: garde::Valid<ConfigToml> = loader
             .build()
-            .map_err(|failure| invalid(failure.to_string()))?;
+            .map_err(|failure| invalid(failure.logged().reason))?;
         Config::resolve(self.environment, &settings, self.overrides)
     }
 }

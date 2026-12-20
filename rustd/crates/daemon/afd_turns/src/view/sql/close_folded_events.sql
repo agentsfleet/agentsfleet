@@ -26,16 +26,25 @@ WITH removed AS (
   RETURNING fleet_id, id AS turn_id, workspace_id, actor, kind AS event_type,
             status, token_count, wall_ms, failure_reason, failure_detail,
             resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
+), locked_lanes AS MATERIALIZED (
+  SELECT l.id, l.run_expires_at
+  FROM loops.threads l
+  WHERE l.id IN (SELECT DISTINCT thread_id FROM removed)
+    AND l.active_run_id IS NULL
+    AND l.active_connection_id IS NULL
+  ORDER BY l.id
+  FOR NO KEY UPDATE OF l
+), lane_clock AS MATERIALIZED (
+  SELECT clock_timestamp() AS at
+  FROM (SELECT count(*) FROM locked_lanes) _locked
 ), refreshed_lanes AS (
   UPDATE loops.threads l
-  SET ready_at = CASE WHEN l.active_run_id IS NULL
-                           AND l.active_connection_id IS NULL
-                           AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM loops.active_turns i
-                             WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
-                      ELSE l.ready_at END,
+  SET ready_at = (SELECT MIN(i.created_at) FROM loops.active_turns i
+                   WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed)),
       updated_at = now()
-  WHERE l.id IN (SELECT DISTINCT thread_id FROM removed)
+  FROM locked_lanes ll
+  WHERE l.id = ll.id
+    AND ll.run_expires_at <= (SELECT at FROM lane_clock)
 )
 SELECT c.fleet_id, c.turn_id, c.workspace_id,
        c.actor, c.event_type, c.status, c.token_count, c.wall_ms,

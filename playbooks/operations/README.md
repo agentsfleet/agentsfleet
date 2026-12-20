@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-18
+verified: 2026-12-20
 executable: false
 ---
 
@@ -23,8 +23,7 @@ executable: false
 | Capability | Guide | Verification |
 | --- | --- | --- |
 | Email invitations | [SMTP relay](./smtp_relay_registration/001_playbook.md) | Receive an invitation in a separate mailbox. |
-| Connected apps | [GitHub](./github_app_registration/001_playbook.md), [Slack](./slack_app_registration/001_playbook.md), [Zoho Desk](./zoho_app_registration/001_playbook.md), [Jira](./jira_app_registration/001_playbook.md), [Linear](./linear_app_registration/001_playbook.md), [Notion MCP](./notion_mcp_app_registration/001_playbook.md), [Sentry MCP](./sentry_mcp_app_registration/001_playbook.md) | Connect and inspect access from the intended workspace. |
-| Incident drill | [Linkwarden Slack example](./slack_incident_drill/001_playbook.md) | Run the integration exercise when both Slack and GitHub are configured. |
+| Connected apps | [GitHub](./github_app_registration/001_playbook.md), [Slack](./slack_app_registration/001_playbook.md), [Zoho Desk](./zoho_app_registration/001_playbook.md), [Jira](./jira_app_registration/001_playbook.md), [Linear](./linear_app_registration/001_playbook.md), [Notion MCP](./notion_mcp_app_registration/001_playbook.md), [Sentry MCP](./sentry_mcp_app_registration/001_playbook.md), [Pushover](./pushover_app_registration/001_playbook.md) | Connect and inspect access from the intended workspace. |
 
 ## Hosted maintenance and acceptance
 
@@ -38,5 +37,3 @@ executable: false
 | Publish pinned build images | [CI Rust images](./ci_rust_images/001_playbook.md) |
 | Verify existing hosted releases | [Acceptance](./acceptance/001_playbook.md) |
 | Wipe a database for an approved rebuild | [Database teardown](./teardown/database/001_playbook.md) |
-
-[Acceptance baselines](./acceptance/baselines/) and [verdicts](./acceptance/verdicts/) retain release evidence. The current baselines and verdict template stay at the paths used by CI.

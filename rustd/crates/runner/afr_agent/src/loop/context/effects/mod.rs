@@ -62,7 +62,8 @@ impl Summarizer for Model<'_, '_> {
             {
                 return Err(af_context::Error::summary());
             }
-            Summary::decode(&self.shared.scrub.clean(turn.text))
+            let cleaned = self.shared.mask_owned(turn.text);
+            Summary::decode(&self.shared.scrub.clean(cleaned))
         })
     }
 }

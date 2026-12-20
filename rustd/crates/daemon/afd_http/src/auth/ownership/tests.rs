@@ -54,3 +54,25 @@ async fn acting_requires_the_principal_installed_by_the_guard() {
         .expect_err("an acting extractor without its guard fails closed");
     assert_eq!(response.status(), http::StatusCode::INTERNAL_SERVER_ERROR);
 }
+
+#[test]
+fn require_workspace_scope_withholds_owner_only_writes_from_members() {
+    use afd_auth::scope::Scope;
+    use afd_tenant::workspace::access::{Grant, Role};
+
+    let scopes = super::Scopes::Always(&[Scope::SecretWrite]);
+    assert!(
+        super::require_workspace_scope(
+            Grant::Membership(Role::Member),
+            scopes,
+            &http::Method::POST
+        )
+        .err()
+        .is_some()
+    );
+    assert_eq!(
+        super::require_workspace_scope(Grant::Membership(Role::Owner), scopes, &http::Method::POST)
+            .ok(),
+        Some(())
+    );
+}

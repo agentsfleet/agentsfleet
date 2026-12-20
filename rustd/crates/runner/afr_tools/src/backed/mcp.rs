@@ -159,6 +159,12 @@ async fn register_safe_tools<'b>(
         let spec = tool.spec();
         let mut safe = |value: &str| matches!(guard.web_text(value), Ok(Cow::Borrowed(_)));
         if !safe(spec.name) || !safe(spec.description) || !safe_schema(spec.parameters, &mut safe) {
+            let (run_id, error_code, event) = (
+                run.run_id,
+                af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                "mcp_tool_dropped",
+            );
+            tracing::warn!(event, run_id, slug, error_code);
             continue;
         }
         held.push(Box::new(ScrubbedMcpTool {
@@ -227,7 +233,7 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
                 .call(arguments, context)
                 .instrument(call_span)
                 .await;
-            scrub_output(self.run, &mut output).await;
+            scrub_output(self.run, &mut output);
             let elapsed = started.elapsed();
             let duration_ms = u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX);
             let (outcome, metric_outcome) = if output.error_code.is_some() {
@@ -249,9 +255,9 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
     }
 }
 
-async fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
-    let mut egress = run.egress.lock().await;
-    if let Some(replacement) = scrubbed_replacement(egress.web_text(&output.text)) {
+fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
+    if let Some(replacement) = scrubbed_replacement(run.text_mask.try_mask(&output.text).ok_or(()))
+    {
         output.text = replacement;
     }
 }

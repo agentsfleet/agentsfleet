@@ -154,6 +154,59 @@ pub async fn own<D: Shared>(
     authorize(&owner, request, next, &principal, workspace).await
 }
 
+/// Authorizes `principal` on `workspace` for routes whose workspace id arrives
+/// outside the URL path (such as OAuth callbacks carrying a signed state).
+///
+/// Enforces workspace membership, records the cross-tenant audit event, and
+/// applies `OWNER_ONLY` scope withholding identically to [`own`].
+///
+/// # Errors
+/// Returns `403 UZ-AUTH-001` when the workspace is not owned, `403 UZ-AUTH-026`
+/// when a member attempts an owner-only capability, or `503`/`500` on datastore fault.
+pub async fn authorize_workspace<D: Shared>(
+    services: &D,
+    principal: &Principal,
+    workspace: &Uuid7,
+    method: &http::Method,
+    scopes: Scopes,
+) -> Result<Owned, crate::handler::Refusal> {
+    let access = services
+        .workspaces()
+        .authorize(principal, workspace)
+        .await
+        .map_err(crate::handler::Refusal::at("workspace_authorize_failed"))?
+        .ok_or_else(|| {
+            crate::handler::Refusal::coded(error_code::AUTH_FORBIDDEN, DETAIL_NOT_YOURS)
+        })?;
+    crossing::audit(principal, &access, workspace, method.as_str());
+    let Access {
+        tenant,
+        user,
+        grant,
+    } = access;
+    require_workspace_scope(grant, scopes, method)?;
+    Ok(Owned {
+        workspace: workspace.clone(),
+        tenant,
+        user,
+        grant,
+    })
+}
+
+pub(super) fn require_workspace_scope(
+    grant: Grant,
+    scopes: Scopes,
+    method: &http::Method,
+) -> Result<(), crate::handler::Refusal> {
+    if role::withholds(grant, scopes.required(method)) {
+        return Err(crate::handler::Refusal::coded(
+            error_code::AUTH_OWNER_ONLY,
+            DETAIL_OWNER_ONLY,
+        ));
+    }
+    Ok(())
+}
+
 async fn authorize<D: Shared>(
     owner: &Owner<D>,
     request: Request,

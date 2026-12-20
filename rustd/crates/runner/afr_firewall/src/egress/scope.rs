@@ -41,6 +41,9 @@ pub(crate) struct Scope<W: Wire = Socket> {
     claim: Option<Claim>,
     /// The socket that owns the scope's table.
     netfilter: Netlink<W>,
+    /// Host route socket kept so an unreleased drop deletes the veth link
+    /// before removing the nftables table (fail-closed teardown).
+    route: Option<Netlink<W>>,
 }
 
 impl<W: Wire> Scope<W> {
@@ -86,6 +89,7 @@ impl<W: Wire> Scope<W> {
             slot,
             claim: Some(claim),
             netfilter,
+            route: None,
         };
         match scope.attach(kernel, netns, allowlist, policy) {
             Ok(()) => {
@@ -113,8 +117,9 @@ impl<W: Wire> Scope<W> {
         let slot = self.slot;
         rules::apply(&mut self.netfilter, slot, allowlist.addresses(), policy)
             .map_err(netlink(Step::InstallRules))?;
-        let mut route = kernel.route().map_err(netlink(Step::OpenRoute))?;
-        link::join(&mut route, slot, netns).map_err(netlink(Step::Join))?;
+        let route = kernel.route().map_err(netlink(Step::OpenRoute))?;
+        let route = self.route.insert(route);
+        link::join(route, slot, netns).map_err(netlink(Step::Join))?;
         kernel
             .inside(netns, || link::configure_peer(&mut kernel.route()?, slot))
             .map_err(netlink(Step::ConfigurePeer))
@@ -171,17 +176,24 @@ impl<W: Wire> Scope<W> {
 }
 
 impl<W: Wire> Drop for Scope<W> {
-    /// Removes the table of a scope never released, through the socket that
-    /// owns it: it persists past that socket only so a dead runner's tables
-    /// stay in force. Its link goes with the namespace at its other end. A
-    /// table that will not go keeps the slot held for this process's life.
+    /// Removes the link first and then the table of a scope never released:
+    /// if the host veth cannot be confirmed gone, the table stays installed
+    /// (fail-closed) and the slot stays abandoned until the next boot sweep.
     fn drop(&mut self) {
         let Some(claim) = self.claim.take() else {
             return;
         };
         let slot = self.slot;
-        if let Err(error) = rules::remove(&mut self.netfilter, &slot.table()) {
-            let Logged { error_code, reason } = netlink(Step::RemoveRules)(error).logged();
+        let link_removed = self
+            .route
+            .as_mut()
+            .map_or(Ok(()), |route| link::remove(route, &slot.link()))
+            .map_err(netlink(Step::RemoveLink));
+        let removed = link_removed.and_then(|()| {
+            rules::remove(&mut self.netfilter, &slot.table()).map_err(netlink(Step::RemoveRules))
+        });
+        if let Err(error) = removed {
+            let Logged { error_code, reason } = error.logged();
             let event = EVENT_DROPPED;
             tracing::warn!(slot = slot.index(), error_code, reason, event);
             claim.abandon();
@@ -195,9 +207,9 @@ pub(super) fn remove(kernel: &impl Kernel, slot: Slot) -> Result<()> {
     remove_with(kernel, slot, || kernel.netfilter())
 }
 
-/// Removes `slot`'s link, then its table through the socket `netfilter`
-/// opens or hands back: a table is removed only through the socket that owns
-/// it, when one does. The link goes even when that socket will not open.
+/// Removes `slot`'s link first, and ONLY removes its table once the link is
+/// confirmed gone: leaving the nftables table installed if the host veth
+/// remains keeps the sandbox fail-closed rather than unfiltered.
 fn remove_with<K, N>(
     kernel: &K,
     slot: Slot,
@@ -207,11 +219,10 @@ where
     K: Kernel,
     N: BorrowMut<Netlink<K::Wire>>,
 {
-    let link = kernel.over_route(Step::RemoveLink, |route| link::remove(route, &slot.link()));
-    let table = netfilter()
+    kernel.over_route(Step::RemoveLink, |route| link::remove(route, &slot.link()))?;
+    netfilter()
         .and_then(|mut netfilter| rules::remove(netfilter.borrow_mut(), &slot.table()))
-        .map_err(netlink(Step::RemoveRules));
-    link.and(table)
+        .map_err(netlink(Step::RemoveRules))
 }
 
 /// Logs a scope that could not be built: why, which refusal when it was one,

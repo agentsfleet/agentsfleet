@@ -19,3 +19,21 @@ pub(crate) mod turn;
 pub(crate) use afd_http::handler::{
     BrokenEscape, Refusal, decoded_parameter, parameter, provider_of,
 };
+
+pub(crate) fn fleet_not_found() -> Refusal {
+    Refusal::coded(
+        af_core::error_code::AGENTSFLEET_NOT_FOUND,
+        "Fleet not found",
+    )
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    #[test]
+    fn fleet_not_found_returns_not_found_status() {
+        assert_eq!(
+            super::fleet_not_found().status(),
+            http::StatusCode::NOT_FOUND
+        );
+    }
+}

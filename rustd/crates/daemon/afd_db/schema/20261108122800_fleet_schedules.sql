@@ -16,7 +16,8 @@ CREATE TABLE fleet.schedules (
     resource_version BIGINT  NOT NULL,
     created_at       TIMESTAMPTZ(3) NOT NULL,
     updated_at       TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT ck_schedules_resource_version_positive CHECK (resource_version > 0)
+    CONSTRAINT ck_schedules_resource_version_positive CHECK (resource_version > 0),
+    CONSTRAINT ck_schedules_max_iterations_positive CHECK (max_iterations IS NULL OR max_iterations > 0)
 );
 
 CREATE INDEX idx_schedules_fleet_id_created_at ON fleet.schedules (fleet_id, created_at);

@@ -348,3 +348,31 @@ async fn task_control_forwards_action_and_refuses_bad_arguments() {
     );
     assert_eq!(verbs.asked().len(), 1);
 }
+
+#[tokio::test]
+async fn task_input_refuses_when_call_number_was_not_opened() {
+    let verbs = RecordingVerbs::answering(Ok(String::new()), Ok(true));
+    let run = run_with(&verbs);
+    *run.task_source.lock().await = Some(af_wire::run::TaskSource {
+        turn_id: SOURCE.to_owned(),
+        bytes: 38,
+    });
+    let call_ref = guffbolt::CallRef {
+        step: 1,
+        index: 0,
+        call_id: "unopened-call".to_owned(),
+    };
+    let context = crate::runtime::ToolContext {
+        agent: None,
+        run: &run,
+        call_ref: &call_ref,
+    };
+    let tool = Typed::boxed(TaskInput);
+    let refused = tool
+        .call(&json!({"durable_task_id": TASK, "text": "hello"}), context)
+        .await;
+    assert_eq!(
+        refused.error_code,
+        Some(ToolErrorCode::AgentsfleetdRefused.into())
+    );
+}

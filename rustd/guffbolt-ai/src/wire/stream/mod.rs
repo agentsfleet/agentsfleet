@@ -53,12 +53,34 @@ impl std::fmt::Debug for TurnControl {
 #[cfg(test)]
 mod tests;
 
+/// Why a streamed turn did not complete.
+pub(crate) enum TurnFailure {
+    /// The provider or transport failed the turn.
+    Provider(Box<ProviderError>),
+    /// The caller's total deadline or stream idle bound expired.
+    Deadline,
+    /// The caller cancelled the turn.
+    Cancelled,
+}
+
+impl TurnFailure {
+    /// Converts this turn failure into the public crate error without
+    /// round-tripping local deadlines or cancellations through `ProviderError`.
+    pub(crate) fn into_error(self) -> Error {
+        match self {
+            Self::Provider(failure) => Error::provider(*failure),
+            Self::Deadline => Error::from(ErrorKind::StreamDeadline),
+            Self::Cancelled => Error::from(ErrorKind::StreamCancelled),
+        }
+    }
+}
+
 /// A folded full or partial reply and the failure that prevents publication.
 pub(crate) struct TurnResult {
     /// Partial replies retain authoritative usage received before an error.
     pub(crate) response: CompletionResponse,
     /// A partial reply must never be interpreted as successful completion.
-    pub(crate) failure: Option<Box<ProviderError>>,
+    pub(crate) failure: Option<TurnFailure>,
     /// Safe coarse cause for purpose-specific diagnostics.
     pub(crate) cause: Option<FailureCause>,
 }
@@ -67,9 +89,9 @@ impl TurnResult {
     /// Runtime consumers require a completed reply, while accounting can inspect partial facts.
     ///
     /// # Errors
-    /// Returns the original provider/transport error without discarding its source.
+    /// Returns the original turn failure without discarding its source.
     #[cfg(test)]
-    pub(crate) fn into_response(self) -> Result<CompletionResponse, Box<ProviderError>> {
+    pub(crate) fn into_response(self) -> Result<CompletionResponse, TurnFailure> {
         self.failure.map_or(Ok(self.response), Err)
     }
 }
@@ -80,7 +102,7 @@ pub(crate) struct StreamTurn {
     recovery: Recovery,
     trace: Option<TurnTrace>,
     control: TurnControl,
-    failure: Option<Box<ProviderError>>,
+    failure: Option<TurnFailure>,
     cause: Option<FailureCause>,
     ended: bool,
     last_event: Instant,
@@ -171,17 +193,20 @@ impl StreamTurn {
     /// An internal ownership invariant is violated; public calls cannot consume the fields early.
     pub(crate) async fn next(&mut self) -> Option<Result<StreamEvent, FailureCause>> {
         while !self.ended {
-            let inactivity = self.last_event + self.control.timeouts.stream_idle();
-            let deadline = self
-                .control
-                .deadline
-                .map_or(inactivity, |end| end.min(inactivity));
+            let inactivity = self
+                .last_event
+                .checked_add(self.control.timeouts.stream_idle());
+            let deadline = match (self.control.deadline, inactivity) {
+                (Some(end), Some(idle)) => Some(end.min(idle)),
+                (Some(end), None) => Some(end),
+                (None, idle) => idle,
+            };
             let read = tokio::select! {
                 biased;
                 () = self.control.cancellation.cancelled() => {
-                    return Some(Err(self.stop(FailureCause::Cancelled, ErrorKind::StreamCancelled)));
+                    return Some(Err(self.stop(FailureCause::Cancelled, TurnFailure::Cancelled)));
                 }
-                read = timeout_at(deadline, self.inner.as_mut().expect("unfinished turn owns its stream").next()) => read,
+                read = read_until(deadline, self.inner.as_mut().expect("unfinished turn owns its stream").next()) => read,
             };
             match read {
                 Ok(Some(Ok(Item::Event(event)))) => {
@@ -202,7 +227,7 @@ impl StreamTurn {
                         .as_mut()
                         .expect("unfinished turn owns its trace")
                         .terminal(Some(FailureCause::Provider));
-                    self.failure = Some(Box::new(error));
+                    self.failure = Some(TurnFailure::Provider(Box::new(error)));
                     self.cause = Some(FailureCause::Provider);
                     self.ended = true;
                     return Some(Err(FailureCause::Provider));
@@ -214,22 +239,20 @@ impl StreamTurn {
                         .terminal(None);
                     self.ended = true;
                 }
-                Err(_) => {
-                    return Some(Err(
-                        self.stop(FailureCause::Deadline, ErrorKind::StreamDeadline)
-                    ));
+                Err(()) => {
+                    return Some(Err(self.stop(FailureCause::Deadline, TurnFailure::Deadline)));
                 }
             }
         }
         None
     }
 
-    fn stop(&mut self, cause: FailureCause, kind: ErrorKind) -> FailureCause {
+    fn stop(&mut self, cause: FailureCause, failure: TurnFailure) -> FailureCause {
         self.trace
             .as_mut()
             .expect("unfinished turn owns its trace")
             .terminal(Some(cause));
-        self.failure = Some(Box::new(Error::from(kind).into()));
+        self.failure = Some(failure);
         self.cause = Some(cause);
         self.ended = true;
         cause
@@ -274,6 +297,13 @@ impl Drop for StreamTurn {
     }
 }
 
+async fn read_until<F: Future>(deadline: Option<Instant>, fut: F) -> Result<F::Output, ()> {
+    match deadline {
+        Some(at) => timeout_at(at, fut).await.map_err(|_elapsed| ()),
+        None => Ok(fut.await),
+    }
+}
+
 async fn finish_response(
     finished: Result<CompletionResponse, ProviderError>,
     mut partial: CompletionResponse,
@@ -297,7 +327,7 @@ async fn finish_response(
             trace.end(Some(FailureCause::Provider));
             TurnResult {
                 response: partial,
-                failure: Some(Box::new(failure)),
+                failure: Some(TurnFailure::Provider(Box::new(failure))),
                 cause: Some(FailureCause::Provider),
             }
         }

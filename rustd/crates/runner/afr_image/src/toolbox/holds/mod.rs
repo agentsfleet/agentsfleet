@@ -101,9 +101,9 @@ impl<M: Mounter> Toolboxes<M> {
             None => Arc::new(self.mount(manifest, source, &image, fresh)?),
         };
         verified.push(Arc::clone(&toolbox));
-        let kept = self
-            .retain_in(&mut verified)
-            .and_then(|()| self.prune(&verified));
+        let retained = self.retain_in(&mut verified);
+        let pruned = self.prune(&verified);
+        let kept = retained.and(pruned);
         drop(verified);
         if let Err(stuck) = kept {
             let Logged { error_code, reason } = stuck.logged();
@@ -131,14 +131,20 @@ impl<M: Mounter> Toolboxes<M> {
     /// An unmount was refused; the images not yet unmounted stay verified.
     pub fn close(&self) -> Result<()> {
         let mut verified = self.verified();
+        let mut stayed = Vec::new();
+        let mut first_error = None;
         while let Some(toolbox) = verified.pop() {
             if let Err(refused) = self.mounter.unmount(&toolbox) {
-                verified.push(toolbox);
-                return Err(refused);
+                stayed.push(toolbox);
+                if first_error.is_none() {
+                    first_error = Some(refused);
+                }
             }
         }
+        stayed.reverse();
+        *verified = stayed;
         drop(verified);
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 
     /// Mounts the published `image`. One published before this verification
@@ -172,9 +178,10 @@ impl<M: Mounter> Toolboxes<M> {
 
     /// Unmounts and removes every image past the newest
     /// [`TOOLBOX_KEEP_RELEASES`] that no sandbox holds. One whose release is
-    /// refused stays verified, and ends the pass.
+    /// refused stays verified while the pass continues over remaining releases.
     fn retain_in(&self, verified: &mut Vec<Arc<Toolbox>>) -> Result<()> {
         let mut index = 0;
+        let mut first_error = None;
         while index < verified.len().saturating_sub(TOOLBOX_KEEP_RELEASES) {
             let held = verified
                 .get(index)
@@ -186,10 +193,13 @@ impl<M: Mounter> Toolboxes<M> {
             let toolbox = verified.remove(index);
             if let Err(refused) = self.release(&toolbox) {
                 verified.insert(index, toolbox);
-                return Err(refused);
+                index += 1;
+                if first_error.is_none() {
+                    first_error = Some(refused);
+                }
             }
         }
-        Ok(())
+        first_error.map_or(Ok(()), Err)
     }
 
     /// Removes `toolbox`'s published image, then unmounts it, so an image

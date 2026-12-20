@@ -1,6 +1,7 @@
 -- Cancels the root lane `$1` AND every descendant subagent lane beneath it
 -- when the durable task's running time or the tenant wallet exhausts,
--- returning every active `(runner_id, run_id)` that must receive `Down::Cancel`.
+-- clearing pending inbox turns and head checkpoints, and returning every active
+-- `(runner_id, run_id)` that must receive `Down::Cancel`.
 --
 -- $1 root_thread_id · $2 lane_cancelled · $3 attempt_active · $4 attempt_cancelled · $5 subagent_thread_type
 WITH RECURSIVE tree AS (
@@ -12,10 +13,11 @@ WITH RECURSIVE tree AS (
       FROM loops.threads c
       JOIN tree t ON c.parent_thread_id = t.id
      WHERE c.thread_type = $5::text
-), locked_lanes AS (
+) CYCLE id SET is_cycle USING path,
+locked_lanes AS (
     SELECT l.id
       FROM loops.threads l
-     WHERE l.id IN (SELECT DISTINCT id FROM tree)
+     WHERE l.id IN (SELECT DISTINCT id FROM tree WHERE NOT is_cycle)
      ORDER BY l.id ASC
        FOR NO KEY UPDATE
 ), cancelled_lanes AS (
@@ -24,11 +26,15 @@ WITH RECURSIVE tree AS (
            ready_at = NULL,
            active_run_id = NULL,
            active_connection_id = NULL,
+           head_checkpoint_id = NULL,
            fencing_token = l.fencing_token + 1,
            updated_at = now()
       FROM locked_lanes ll
      WHERE l.id = ll.id
     RETURNING l.id
+), cleared_inbox AS (
+    DELETE FROM loops.active_turns a
+     WHERE a.thread_id IN (SELECT id FROM cancelled_lanes)
 ), cancelled_attempts AS (
     UPDATE loops.runs a
        SET status = $4::text,

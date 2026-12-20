@@ -65,8 +65,6 @@ serde_json.workspace = true
 # deadline a fleet's schedule release runs under.
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing.workspace = true
-# The caller's address, which `client::Origin` falls back across.
-axum-client-ip.workspace = true
 # The request id's carrier: the extension a minted or incoming id rides.
 tower-http.workspace = true
 

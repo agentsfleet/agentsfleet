@@ -58,6 +58,10 @@ async fn clean_eof_without_a_provider_end_keeps_usage_but_refuses_completion() {
     assert_eq!(result.cause, Some(FailureCause::Provider));
     assert!(result.failure.is_some());
     assert_eq!(result.response.usage.input_tokens, Some(3));
+    assert_eq!(
+        TurnFailure::Cancelled.into_error().to_string(),
+        "the model turn was cancelled"
+    );
     assert_eq!(result.response.usage.output_tokens, Some(2));
     let calibration = only(captured.measured());
     assert_eq!(calibration.actual_input_tokens, 3);
@@ -66,8 +70,8 @@ async fn clean_eof_without_a_provider_end_keeps_usage_but_refuses_completion() {
         "partial usage calibration contains no private request"
     );
     assert!(matches!(
-        *result.into_response().unwrap_err(),
-        ProviderError::Truncated
+        result.into_response().unwrap_err(),
+        TurnFailure::Provider(err) if matches!(*err, ProviderError::Truncated)
     ));
     assert_eq!(physical.sends.load(Ordering::Relaxed), 1);
 }
@@ -91,8 +95,8 @@ async fn a_failed_sdk_fold_keeps_partial_usage_and_emits_one_failure() {
     .await;
     assert_eq!(result.cause, Some(FailureCause::Provider));
     assert!(matches!(
-        result.failure.as_deref(),
-        Some(ProviderError::Truncated)
+        result.failure,
+        Some(TurnFailure::Provider(ref err)) if matches!(**err, ProviderError::Truncated)
     ));
     assert_eq!(result.response.usage.input_tokens, Some(3));
     assert_eq!(result.response.usage.output_tokens, Some(2));
@@ -101,8 +105,36 @@ async fn a_failed_sdk_fold_keeps_partial_usage_and_emits_one_failure() {
         Some("provider_interrupted")
     );
     assert!(matches!(
-        *result.into_response().unwrap_err(),
-        ProviderError::Truncated
+        result.into_response().unwrap_err(),
+        TurnFailure::Provider(err) if matches!(*err, ProviderError::Truncated)
     ));
     assert_eq!(physical.sends.load(Ordering::Relaxed), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn max_stream_idle_does_not_overflow_instant() {
+    let (_tx, body) = channel();
+    let started = Instant::now();
+    let (mut turn, _physical) = open(
+        body,
+        TurnControl {
+            timeouts: Timeouts::DEFAULT.with_stream_idle(Duration::MAX),
+            deadline: Some(started + Duration::from_secs(1)),
+            ..TurnControl::default()
+        },
+    );
+    assert!(matches!(
+        turn.next().await,
+        Some(Err(FailureCause::Deadline))
+    ));
+    let wire = format!("{TEXT}{USAGE}{STOP}");
+    let (mut turn, _physical) = open(
+        Box::pin(stream::once(async move { Ok(Bytes::from(wire)) })),
+        TurnControl {
+            timeouts: Timeouts::DEFAULT.with_stream_idle(Duration::MAX),
+            deadline: None,
+            ..TurnControl::default()
+        },
+    );
+    assert!(matches!(turn.next().await, Some(Ok(_))));
 }

@@ -1,0 +1,132 @@
+//! Batched `ADD`/`UPDATE`/`DELETE` mutations on `memory.entries` under `memory_runtime`.
+
+use af_core::etag::sha256_hex;
+use af_core::id::Uuid7;
+use af_crypto::entropy::Entropy;
+use afd_db::Db;
+use jiff::Timestamp;
+
+use super::store::{PreparedMutation, acquire, begin_memory_tx, db_err};
+use crate::backend::{BackendError, MemoryScope};
+use crate::window::SEMANTIC_CATEGORY;
+
+const INSERT_FACT: &str = include_str!("sql/insert_fact.sql");
+const UPDATE_FACT: &str = include_str!("sql/update_fact.sql");
+const DELETE_FACT: &str = include_str!("sql/delete_fact.sql");
+const FK_ENTRIES_FLEET_WORKSPACE: &str = "fk_entries_fleet_workspace";
+
+/// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction
+/// using at most three batched statements (one per operation kind).
+pub(super) async fn apply_mutations(
+    database: &Db,
+    entropy: &Entropy,
+    scope: &MemoryScope,
+    mutations: Vec<PreparedMutation>,
+    now: Timestamp,
+) -> Result<(), BackendError> {
+    if mutations.is_empty() {
+        return Ok(());
+    }
+    let (mut inserts, mut updates, mut deletes) =
+        (FactBatch::default(), FactBatch::default(), Vec::new());
+    for mutation in mutations {
+        match mutation {
+            PreparedMutation::Insert {
+                content,
+                embedding,
+                shared,
+            } => {
+                let id = entropy
+                    .uuid7(now)
+                    .map_err(|err| BackendError::Unavailable(err.to_string()))?;
+                inserts.push(id, true, content, shared, embedding);
+            }
+            PreparedMutation::Update {
+                id,
+                content,
+                embedding,
+                shared,
+            } => updates.push(id, false, content, shared, embedding),
+            PreparedMutation::Delete { id } => deletes.push(id),
+        }
+    }
+    let mut connection = acquire(database).await?;
+    let mut tx = begin_memory_tx(&mut connection).await?;
+    let ts = jiff_sqlx::ToSqlx::to_sqlx(now);
+    if !inserts.ids.is_empty()
+        && let Err(err) = sqlx::query(INSERT_FACT)
+            .bind(&inserts.ids)
+            .bind(&scope.fleet_id)
+            .bind(&scope.workspace_id)
+            .bind(&inserts.keys)
+            .bind(&inserts.contents)
+            .bind(SEMANTIC_CATEGORY)
+            .bind(&inserts.shared)
+            .bind(&inserts.embeddings)
+            .bind(&inserts.hashes)
+            .bind(ts)
+            .execute(&mut *tx)
+            .await
+    {
+        if afd_db::constraint::violates_foreign_key(&err, FK_ENTRIES_FLEET_WORKSPACE) {
+            tracing::debug!(event = "memory_ingest_fleet_deleted");
+            return Ok(());
+        }
+        return Err(db_err(err));
+    }
+    if !updates.ids.is_empty() {
+        sqlx::query(UPDATE_FACT)
+            .bind(&updates.ids)
+            .bind(&scope.fleet_id)
+            .bind(&scope.workspace_id)
+            .bind(&updates.contents)
+            .bind(&updates.shared)
+            .bind(&updates.embeddings)
+            .bind(&updates.hashes)
+            .bind(ts)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    }
+    if !deletes.is_empty() {
+        sqlx::query(DELETE_FACT)
+            .bind(&deletes)
+            .bind(&scope.fleet_id)
+            .bind(&scope.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_err)?;
+    }
+    tx.commit().await.map_err(db_err)?;
+    Ok(())
+}
+
+#[derive(Default)]
+struct FactBatch {
+    ids: Vec<Uuid7>,
+    keys: Vec<String>,
+    contents: Vec<String>,
+    shared: Vec<bool>,
+    embeddings: Vec<String>,
+    hashes: Vec<String>,
+}
+
+impl FactBatch {
+    fn push(
+        &mut self,
+        id: Uuid7,
+        with_key: bool,
+        content: String,
+        shared: bool,
+        embedding: String,
+    ) {
+        if with_key {
+            self.keys.push(format!("fact:{}", id.as_str()));
+        }
+        self.hashes.push(sha256_hex(content.trim().as_bytes()));
+        self.ids.push(id);
+        self.contents.push(content);
+        self.shared.push(shared);
+        self.embeddings.push(embedding);
+    }
+}

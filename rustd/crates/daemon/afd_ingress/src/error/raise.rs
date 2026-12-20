@@ -95,6 +95,7 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
 
     let datastore = afd_db::error::missing_url(afd_db::DbRole::Default);
     let vault = afd_vault::SecretName::parse("").expect_err("an empty secret name is refused");
+    let vault_outage = afd_vault::Error::from(afd_db::error::missing_url(afd_db::DbRole::Default));
     let config =
         af_fleet_runtime::FleetName::parse("").expect_err("an empty fleet name is refused");
     let identifier = Uuid7::parse("").expect_err("an empty identifier is refused");
@@ -155,6 +156,13 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             query("reading the fleet row")(sqlx::Error::RowNotFound),
         ),
         ("vault", ErrorKind::Vault { source: vault }.into()),
+        (
+            "vault unreachable",
+            ErrorKind::Vault {
+                source: vault_outage,
+            }
+            .into(),
+        ),
         (
             "turn unreachable",
             ErrorKind::TurnWrite {

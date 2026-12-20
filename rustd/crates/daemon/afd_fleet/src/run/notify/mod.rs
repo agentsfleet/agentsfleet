@@ -128,6 +128,7 @@ struct PushoverConnectionBag {
 }
 
 impl Bag for PushoverConnectionBag {
+    const EXPECTED_KIND: Kind = Kind::Connection;
     type Stored = StoredConnection;
 
     fn from_stored(stored: StoredConnection) -> core::result::Result<Self, BagFault> {

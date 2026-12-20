@@ -12,20 +12,27 @@ INSERT INTO memory.entries (
     created_at,
     updated_at
 )
-VALUES (
-    $1,
+SELECT
+    row_id,
     $2,
     $3,
-    $4,
-    $5,
+    row_key,
+    row_content,
     $6,
-    $7,
-    $8::text::public.vector,
-    $9,
-    to_tsvector('simple', $4 || ' ' || $5),
+    row_shared,
+    row_embedding::public.vector,
+    row_hash,
+    to_tsvector('simple', row_key || ' ' || row_content),
     $10,
     $10
-)
+FROM UNNEST(
+    $1::uuid[],
+    $4::text[],
+    $5::text[],
+    $7::boolean[],
+    $8::text[],
+    $9::text[]
+) AS batch(row_id, row_key, row_content, row_shared, row_embedding, row_hash)
 ON CONFLICT (fleet_id, key) DO UPDATE
   SET content = EXCLUDED.content,
       workspace_visible = EXCLUDED.workspace_visible,

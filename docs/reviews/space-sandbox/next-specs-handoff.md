@@ -36,7 +36,7 @@ Finish trace/stopping behavior, actual-model cases and native recall.
 After verification, replace the bespoke checker and obsolete commands with concise evidence.
 Retain runtime policy tests, resolve current gate failures and publish the verified changes in a PR.
 
-Current evidence belongs only in the [concise native ledger](../../../playbooks/operations/acceptance/baselines/M224_001-ci-evidence.md); the linked launch record retains earlier observations.
+Current evidence belongs in the release PR; the linked launch record retains earlier observations.
 The [M224 spec](../../v2/done/M224_001_P0_DOCS_INFRA_FIRST_PRODUCTION_LAUNCH.md) owns milestone closure; [M224_002](../../v2/done/M224_002_P1_DOCS_UI_APPROVAL_AND_FLEET_ACTIVITY_CLARITY.md) owns the requested chat/approval changes and completion amendment.
 
 ## Restart prompt

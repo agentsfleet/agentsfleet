@@ -21,7 +21,7 @@ use af_core::id::Uuid7;
 use afd_admin::catalogue::{MetadataColumns, prices_for};
 use afd_db::Db;
 use jiff::Timestamp;
-use sqlx::FromRow as _;
+use sqlx::{Connection as _, FromRow as _};
 
 use crate::sql::models as sql;
 use crate::{Result, error};
@@ -60,7 +60,13 @@ impl Models {
         limit: u32,
     ) -> Result<LibraryPage> {
         let fetch = i64::from(limit).saturating_add(OVER_FETCH);
-        let fetched = self.fetch(filter, advanced, after, fetch).await?;
+        let mut connection = self.database.acquire().await?;
+        let mut transaction = connection
+            .as_mut()
+            .begin_with(afd_db::statement::BEGIN_REPEATABLE_READ_ONLY)
+            .await
+            .map_err(error::library_page_unavailable)?;
+        let fetched = Self::fetch(&mut transaction, filter, advanced, after, fetch).await?;
 
         // Decoded after the fetch rather than by `query_as`, so a row this
         // daemon cannot read reports as that, not as the catalogue being
@@ -72,15 +78,22 @@ impl Models {
             .take(limit)
             .map(|row| CatalogueRow::from_row(row).map_err(unreadable_row))
             .collect::<Result<Vec<_>>>()?;
-        let ids: Vec<&Uuid7> = served.iter().map(|row| &row.id).collect();
-        let mut connection = self.database.acquire().await?;
-        let mut prices = prices_for(
-            connection.as_mut(),
-            &ids,
-            afd_admin::catalogue::PriceProtocol::Coding,
-        )
-        .await
-        .map_err(error::library_page_unavailable)?;
+        let mut prices = if served.is_empty() {
+            afd_admin::catalogue::Prices::default()
+        } else {
+            let ids: Vec<&Uuid7> = served.iter().map(|row| &row.id).collect();
+            prices_for(
+                &mut *transaction,
+                &ids,
+                afd_admin::catalogue::PriceProtocol::Coding,
+            )
+            .await
+            .map_err(error::library_page_unavailable)?
+        };
+        transaction
+            .commit()
+            .await
+            .map_err(error::library_page_unavailable)?;
         let max_updated = served.iter().map(|row| row.updated_at).max();
         let boundary = served.last().map(|row| Boundary {
             display_key: row.display_key.clone(),
@@ -103,13 +116,12 @@ impl Models {
     }
 
     async fn fetch(
-        &self,
+        connection: &mut sqlx::PgConnection,
         filter: Option<&str>,
         advanced: bool,
         after: Option<&Boundary>,
         fetch: i64,
     ) -> Result<Vec<sqlx::postgres::PgRow>> {
-        let mut connection = self.database.acquire().await?;
         let query = after.map_or_else(
             || {
                 sqlx::query(sql::SELECT_LIBRARY_PAGE_FIRST)
@@ -128,7 +140,7 @@ impl Models {
             },
         );
         query
-            .fetch_all(connection.as_mut())
+            .fetch_all(connection)
             .await
             .map_err(error::library_page_unavailable)
     }

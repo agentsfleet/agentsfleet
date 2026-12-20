@@ -28,7 +28,6 @@ use af_crypto::secret::SecretString;
 use afd_connector::{
     Archetype, Finishing, Landed, Provider, Rejected, callback, github, subscription,
 };
-use afd_tenant::workspace::crossing;
 use axum::body::Bytes;
 use axum::extract::{Path, RawQuery, State};
 use axum::response::Response;
@@ -39,15 +38,12 @@ use super::landing::{connected, disconnected};
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{Acting, PersonIdentity};
 use crate::handler::{BrokenEscape, Refusal, decoded_parameter};
-use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceOwnership as _};
+use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// The scoped event a refused callback is logged under.
 const EVENT_REFUSED: &str = "connector_callback_refused";
 
-/// The scoped event a failed ownership check is logged under.
-const EVENT_OWNERSHIP: &str = "connector_callback_ownership_failed";
-
-/// Query parameters a provider hands back, named once each (RULE UFS).
+/// Query parameters a provider hands back, named once each.
 const PARAM_CODE: &str = "code";
 const PARAM_STATE: &str = "state";
 const PARAM_LOCATION: &str = "location";
@@ -83,9 +79,6 @@ const DETAIL_MALFORMED_INSTALLATION: &str = "Malformed installation_id";
 /// registry code: a caller able to tell them apart learns which check they got
 /// past, and every one has the same remedy.
 const DETAIL_STATE_INVALID: &str = "Invalid or expired connect state";
-
-/// The refusal a caller who does not hold the state's workspace earns.
-const DETAIL_FOREIGN_WORKSPACE: &str = "Workspace access denied";
 
 /// The word a spent or expired single-use slot is logged under.
 ///
@@ -311,16 +304,19 @@ async fn verify_and_spend_callback<D: TenantPlane>(
             services.now(),
         )
         .map_err(|rejected| state_refused(provider, rejected.reason()))?;
-    // Step 2 — re-authorise the workspace BEFORE spending the single-use nonce.
+    // Step 2 — re-authorise the workspace (including OWNER_ONLY role withholding)
+    // BEFORE spending the single-use nonce.
     let workspace = Uuid7::parse(verified.workspace())
         .map_err(|_unparseable| state_refused(provider, Rejected::Malformed.reason()))?;
-    let access = services
-        .workspaces()
-        .authorize(principal, &workspace)
-        .await
-        .map_err(Refusal::at(EVENT_OWNERSHIP))?
-        .ok_or_else(|| Refusal::coded(error_code::AUTH_FORBIDDEN, DETAIL_FOREIGN_WORKSPACE))?;
-    crossing::audit(principal, &access, &workspace, method);
+    let http_method = Method::from_bytes(method.as_bytes()).unwrap_or(Method::POST);
+    let _owned = afd_http::auth::authorize_workspace(
+        services.as_ref(),
+        principal,
+        &workspace,
+        &http_method,
+        afd_http::route::ConnectorRoute::Complete.meta().scopes,
+    )
+    .await?;
     // Step 3 — spend the single-use slot last and exactly once.
     let spent = services
         .connectors()

@@ -84,7 +84,7 @@ impl Transfers {
                 "checkpoint download does not match its descriptor",
             ));
         }
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(usize::try_from(expected).unwrap_or(0));
         while let Some(chunk) = response
             .chunk()
             .await

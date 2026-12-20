@@ -19,9 +19,7 @@
 //!
 //! # The overflow spelling, settled
 //!
-//! This module used to defer the overflow series' NAME to the milestone that
-//! configures the metrics pipeline. That milestone is M181, and the answer is
-//! that the two candidate spellings are not alternatives — they mean different
+//! The two overflow spellings are not alternatives — they mean different
 //! things and both exist.
 //!
 //! [`OVERFLOW_RUNNER`] (`_other`) is OURS. It is a domain decision made in
@@ -176,7 +174,7 @@ impl RunnerMetrics {
     /// instead would make the ceiling a suggestion, which is why the label is
     /// answered by the table rather than chosen by the caller.
     pub fn track<'id>(&self, runner_id: &'id str) -> &'id str {
-        if self.existing(runner_id).is_some() {
+        if self.series.contains_key(runner_id) {
             return runner_id;
         }
         if self.track_new(runner_id).is_some() {
@@ -240,6 +238,11 @@ impl RunnerMetrics {
     /// what stops two threads racing DIFFERENT new runners from both taking
     /// the last one.
     fn track_new(&self, runner_id: &str) -> Option<Arc<Counters>> {
+        // Fast path when the table is full: avoid allocating a key or taking a
+        // write shard lock on every overflowed runner.
+        if self.admitted.load(Ordering::Relaxed) >= self.capacity {
+            return None;
+        }
         match self.series.entry(Box::from(runner_id)) {
             // Another thread admitted this very runner between the lookup in
             // `admit` and this line.

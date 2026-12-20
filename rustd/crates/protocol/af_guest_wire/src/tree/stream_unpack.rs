@@ -2,8 +2,7 @@
 //! temporary archive spool, sparse-hole preservation, set-id stripping,
 //! deepest-first directory permissions, and automatic cleanup on abort or error.
 
-use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -13,7 +12,7 @@ use super::stream_io::{
     ActiveFile, DETAIL_NO_OPEN_FILE, check_open, depth, invalid_data, is_root, join_at,
     wipe_contents,
 };
-use super::unpack::{clear, normalized, resolves_inside};
+use super::unpack::{clear, ensure_dir_chain, normalized, resolves_inside};
 use super::{CURRENT_DIRECTORY, PERMISSION_BITS, Parents, confined, regular};
 use crate::Imported;
 use crate::error::{self, Result};
@@ -174,7 +173,9 @@ impl StreamUnpacker {
         self.ensure_parent_dirs(full)?;
         clear(&self.dir, full)?;
         self.dir.symlink(target_path, full).map_err(confined)?;
-        self.created_entries.push(full.to_path_buf());
+        if !self.clean_target {
+            self.created_entries.push(full.to_path_buf());
+        }
         self.imported.entries += 1;
         Ok(())
     }
@@ -193,7 +194,9 @@ impl StreamUnpacker {
         self.dir
             .hard_link(&src_full, &self.dir, full)
             .map_err(confined)?;
-        self.created_entries.push(full.to_path_buf());
+        if !self.clean_target {
+            self.created_entries.push(full.to_path_buf());
+        }
         self.imported.entries += 1;
         Ok(())
     }
@@ -204,7 +207,9 @@ impl StreamUnpacker {
         let mut options = OpenOptions::new();
         options.write(true).create(true).truncate(true);
         let file = regular(&self.dir, full, &mut options, Parents::Keep)?;
-        self.created_entries.push(full.to_path_buf());
+        if !self.clean_target {
+            self.created_entries.push(full.to_path_buf());
+        }
         self.active = Some(ActiveFile::new(file, mode, size));
         Ok(())
     }
@@ -257,23 +262,9 @@ impl StreamUnpacker {
     }
 
     fn ensure_dir_chain(&mut self, path: &Path) -> Result<()> {
-        let mut cursor = PathBuf::new();
-        for component in path.components() {
-            if component == Component::CurDir {
-                continue;
-            }
-            cursor.push(component);
-            match self.dir.symlink_metadata(&cursor) {
-                Ok(meta) if meta.is_dir() => {}
-                Ok(_) => return Err(error::path_refused()),
-                Err(missing) if missing.kind() == io::ErrorKind::NotFound => {
-                    self.dir.create_dir(&cursor).map_err(confined)?;
-                    self.created_dirs.push(cursor.clone());
-                }
-                Err(failure) => return Err(confined(failure)),
-            }
-        }
-        Ok(())
+        ensure_dir_chain(&self.dir, path, |created| {
+            self.created_dirs.push(created.to_path_buf());
+        })
     }
 
     fn cleanup(&mut self) {

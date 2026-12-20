@@ -1,7 +1,5 @@
 //! Built-in subagent role catalog and strict parent-privilege intersection.
 
-use std::borrow::Cow;
-
 use crate::policy::catalog;
 use af_core::id::Uuid7;
 use af_wire::policy::ExecutionPolicy;
@@ -26,6 +24,9 @@ const WRITE_TOOLS: &[&str] = &[
     "git",
     "run_command",
     "manage_process",
+    "http_request",
+    "browser",
+    "browser_open",
     "memory_store",
     "memory_forget",
     "fleet_steer",
@@ -183,6 +184,9 @@ pub fn intersect_tools(
             if catalog::TASK_TOOLS.contains(&name) {
                 return false;
             }
+            if !profile.mcp_tools && (name.starts_with("mcp__") || name == catalog::TOOL_SEARCH) {
+                return false;
+            }
             if !effective_write && WRITE_TOOLS.contains(&name) {
                 let keep_exec = profile.exec_access == ExecAccess::Allowed
                     && workspace != WorkspaceMode::Inherit
@@ -218,12 +222,6 @@ pub fn narrow_policy(policy: &mut ExecutionPolicy<'_>, spec: &SubagentSpec) {
         && let Some(binding) = &mut policy.repository_binding
     {
         binding.access = af_wire::policy::RepositoryAccess::Read;
-    }
-    // Always keep `send_message` if present in parent policy so child can message parent/peers.
-    if !policy.tools.iter().any(|t| t.as_ref() == "send_message")
-        && spec.allowed_tools.iter().any(|t| t == "send_message")
-    {
-        policy.tools.push(Cow::Borrowed("send_message"));
     }
 }
 

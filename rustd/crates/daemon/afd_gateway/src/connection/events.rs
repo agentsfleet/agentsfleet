@@ -30,6 +30,7 @@ pub(super) enum OperationCompletion {
     Request,
     Assign,
     Command,
+    Fold,
 }
 
 pub(super) enum ShutdownReason {
@@ -70,9 +71,9 @@ impl EventSource {
                 Ok(ConnectionEvent::Command(command.ok_or(ErrorKind::Closed)?))
             }
             () = handle.rechecks.notified(), if !connection.command_running => Ok(ConnectionEvent::Command(Command::Recheck)),
-            () = handle.fold_wake.notified() => {
-                let lanes = std::mem::take(&mut *handle.fold_waits.lock());
-                Ok(ConnectionEvent::InboxReady(lanes.into_iter().collect()))
+            () = handle.fold_wake.notified(), if !connection.fold_running => {
+                let lanes = handle.fold_waits.lock().drain().collect();
+                Ok(ConnectionEvent::InboxReady(lanes))
             }
             frame = self.frames.control.recv(), if connection.slots.available(StreamKind::Control) => frame_event(frame),
             pass = self.passes.recv(), if !connection.assign_running => {

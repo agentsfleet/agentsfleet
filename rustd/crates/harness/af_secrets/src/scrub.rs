@@ -221,7 +221,8 @@ impl Scrub {
 /// secret has none.
 fn partial_head(text: &str, secret: &str) -> usize {
     let (text, secret) = (text.as_bytes(), secret.as_bytes());
-    (1..secret.len())
+    let upper = secret.len().min(text.len().saturating_add(1));
+    (1..upper)
         .rev()
         .find(|&len| secret.get(..len).is_some_and(|head| text.ends_with(head)))
         .unwrap_or(0)
@@ -263,7 +264,20 @@ impl Carry {
     /// the text holds whole, so a secret goes out masked in one piece or is
     /// held whole until the next chunk settles what follows it.
     pub fn push(&mut self, scrub: &Scrub, chunk: &str) -> String {
-        self.held.push_str(chunk);
+        if !chunk.is_empty() {
+            if self.held.is_empty() {
+                self.held.push_str(chunk);
+            } else {
+                // Allocate fresh and drop the previous Zeroizing buffer so realloc
+                // never frees unwiped secret prefix bytes.
+                let mut grown = Zeroizing::new(String::with_capacity(
+                    self.held.len().saturating_add(chunk.len()),
+                ));
+                grown.push_str(&self.held);
+                grown.push_str(chunk);
+                self.held = grown;
+            }
+        }
         let cut = scrub.safe_cut(&self.held);
         let tail = self.held.split_off(cut);
         let mut ready = std::mem::replace(&mut self.held, Zeroizing::new(tail));

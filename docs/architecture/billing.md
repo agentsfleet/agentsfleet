@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-11
+verified: 2026-12-20
 executable: false
 ---
 
@@ -116,7 +116,7 @@ After adding credit, send the message again or repeat the event that triggered t
 A turn that ran out of credit has no approval card to answer, so it cannot resume that way.
 
 `agentsfleet usage show` prints `⚠ Out of credits`, a link to the billing page and the most recent charges.
-A missing wallet blocks reservations just like an empty wallet.
+A missing wallet blocks assignments just like an empty wallet.
 The daemon still records usage and includes it in totals, but it has no wallet to debit.
 
 ### The usage report
@@ -128,12 +128,8 @@ The report reads `billing.usage_daily`, maintained synchronously by `billing.usa
 |---|---|
 | `billing.usage_daily` | Each tenant, day in Coordinated Universal Time (UTC), fleet and model. The row holds charges, token counts, run time, unpriced tokens and run count. |
 
-An event belongs to the UTC day it was created.
-A run counts once, on the UTC day of its first `run_opened` usage event.
+An event belongs to the UTC day it was created, and a run counts once on the UTC day of its first `run_opened` usage event.
 The rollup has no foreign keys, so an event for a deleted fleet or payer still lands, and `billing.usage_daily` can be rebuilt from `billing.usage_events`.
-
-Daily totals have no foreign keys to the fleet or account.
-The worker can still add late charges after deletion and rebuild the totals from `billing.usage_events`.
 Each event keeps the fleet's name at the time of the write.
 
 The four `billing:read` routes in `public/openapi.json` serve different purposes.

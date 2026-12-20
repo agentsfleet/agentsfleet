@@ -40,6 +40,7 @@ async fn runner_views_report_missing_and_malformed_rows_without_partial_success(
     insert_unknown_event(&fixtures, &enrolled.runner_id).await;
     let malformed_event = fixtures
         .runners()
+        .platform()
         .runner_history(
             &enrolled.runner_id,
             &RunnerHistoryFilter::default(),
@@ -102,6 +103,7 @@ async fn assert_missing_runner_is_not_found(fixtures: &Fixtures) {
         .expect_err("a missing runner has no detail");
     let event_error = fixtures
         .runners()
+        .platform()
         .runner_history(
             &missing,
             &RunnerHistoryFilter::default(),

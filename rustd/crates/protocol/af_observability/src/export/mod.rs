@@ -74,10 +74,17 @@ impl SpanDrops {
 /// Transparent otherwise: shutdown and flush reach the real exporter, because a
 /// wrapper that swallowed them would turn a clean shutdown into a silent loss
 /// of whatever was still buffered.
-#[derive(Debug)]
 pub struct CountingExporter<E> {
     inner: E,
     drops: SpanDrops,
+}
+
+impl<E> Debug for CountingExporter<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CountingExporter")
+            .field("drops", &self.drops.count())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<E: SpanExporter> CountingExporter<E> {
@@ -108,14 +115,16 @@ impl<E: SpanExporter> SpanExporter for CountingExporter<E> {
 
         if let Err(ref failure) = outcome {
             self.drops.add(spans);
+            let discard = discard_reason(failure);
             crate::producers::http::export_discarded(
                 Signal::Traces,
-                discard_reason(failure),
+                discard,
                 u64::try_from(spans).unwrap_or(u64::MAX),
             );
             // Hoisted: the `log` bridge compiles a second copy of every field
             // expression, and llvm-cov scores the copy that never runs.
-            let reason = failure.to_string();
+            let reason = discard.as_str();
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
             let lost = spans;
             let total = self.drops.count();
             {
@@ -123,7 +132,7 @@ impl<E: SpanExporter> SpanExporter for CountingExporter<E> {
                     &"telemetry_export_failed",
                     format_args!("telemetry export failed — spans dropped, requests unaffected"),
                 );
-                tracing::warn!(message, reason, lost, total, event);
+                tracing::warn!(message, error_code, reason, lost, total, event);
             };
         }
         outcome
@@ -190,5 +199,10 @@ mod tests {
                 "`{refused}` is a batch that is definitely gone"
             );
         }
+        let exporter = super::CountingExporter {
+            inner: (),
+            drops: super::SpanDrops::new(),
+        };
+        assert!(format!("{exporter:?}").contains("CountingExporter"));
     }
 }

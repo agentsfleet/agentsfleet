@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-20
 executable: false
 ---
 
@@ -204,7 +204,7 @@ If the daemon refuses the request, the model receives a tool result in the form 
 
 When `POST L/access` opens an approval card, the run ends and waits for a decision, just as it would for a question.
 [Durable tasks](./durable_tasks.md) covers the other `L/durable_tasks/*` verbs for decisions, inputs, effects and checkpoints.
-The [runner protocol](./runner_protocol.md) handles streaming, renewals, folded messages and reports outside HTTP.
+The [runner protocol](./runner_protocol.md) handles streaming, host heartbeats, folded messages and reports outside HTTP.
 
 ### Errors
 

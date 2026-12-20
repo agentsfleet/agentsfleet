@@ -71,6 +71,8 @@ impl Connector {
             reason = "af_egress::guarded wraps this builder to pin DNS to the sandbox allowlist; afd_identity::direct is a daemon crate the runner does not depend on, and swapping to it would drop the egress guard"
         )]
         let client = af_egress::guarded(reqwest::Client::builder())
+            .https_only(true)
+            .retry(reqwest::retry::never())
             .connect_timeout(timeouts.connect())
             .read_timeout(timeouts.stream_idle())
             .build()
@@ -97,7 +99,7 @@ fn configured(policy: &ExecutionPolicy<'_>) -> Result<Configured> {
     let settings = policy
         .inference
         .as_ref()
-        .ok_or_else(|| raise::unhosted(&policy.provider))?;
+        .ok_or_else(|| raise::unhosted(&crate::transport::logged(&policy.provider)))?;
     Configured::new(settings, policy.model_context_tokens).map_err(raise::configuration)
 }
 

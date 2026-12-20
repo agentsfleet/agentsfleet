@@ -312,3 +312,23 @@ async fn a_gemini_key_that_cannot_be_a_header_is_never_sent() {
         assert!(!rendered.contains(GEMINI_KEY));
     }
 }
+
+#[test]
+fn route_refuses_non_http_userinfo_and_zero_output_limit() {
+    for bad_url in [
+        "file:///etc/passwd",
+        "ftp://example.com/v1",
+        "https://user:pass@example.com/v1",
+        "https://user@example.com/v1",
+    ] {
+        let mut value = settings(InferenceApi::Chat);
+        value.base_url = bad_url.into();
+        assert!(routed(&value, 100).unwrap_err().is_invalid_request());
+    }
+    let mut zero = settings(InferenceApi::Chat);
+    zero.max_output_tokens = 0;
+    assert!(routed(&zero, 100).unwrap_err().is_invalid_request());
+    let mut oversized = settings(InferenceApi::Chat);
+    oversized.max_output_tokens = 101;
+    assert!(routed(&oversized, 100).unwrap_err().is_invalid_request());
+}

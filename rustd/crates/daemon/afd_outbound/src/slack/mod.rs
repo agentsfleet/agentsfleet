@@ -59,7 +59,7 @@ use crate::poster::{Deliver, Verdict};
 mod escape;
 mod verdict;
 
-use self::verdict::{classify, destination, failed, verdict_of};
+use self::verdict::{classify, destination, failed};
 
 /// The method one answer is posted through.
 const METHOD_POST_MESSAGE: &str = "/chat.postMessage";
@@ -118,6 +118,8 @@ const REASON_BOT_USER_UNRECORDED: &str = "bot_user_unrecorded";
 struct Accepted {
     #[serde(default)]
     ok: bool,
+    #[serde(default)]
+    error: Option<String>,
 }
 
 /// The body one answer is posted as.
@@ -249,7 +251,7 @@ impl SlackPoster {
         let status = response.status().as_u16();
         let payload = response.text().await.unwrap_or_default();
         let verdict = classify(status, &payload)
-            .unwrap_or_else(|reason| failed(job, reason, verdict_of(status)));
+            .unwrap_or_else(|(reason, verdict)| failed(job, reason, verdict));
         if verdict == Verdict::Delivered {
             crate::marker::log_delivered(
                 "slack",

@@ -27,8 +27,8 @@ use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::FileExt as _;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
 use af_cgroup::{Freezer, event_count};
 use af_core::error_code;
@@ -167,6 +167,9 @@ pub struct Tenant {
     /// asked, so one that half settled counts, and cleared only once a thaw
     /// succeeds.
     held: AtomicBool,
+    /// Serializes `freeze_leaf` and `thaw_leaf` so `held` and `freezer`
+    /// transitions remain atomic under concurrent RPCs.
+    freeze_lock: Mutex<()>,
 }
 
 impl Tenant {
@@ -208,6 +211,7 @@ impl Tenant {
             seen: AtomicU64::new(seen),
             freezer,
             held: AtomicBool::new(false),
+            freeze_lock: Mutex::new(()),
         })
     }
 }

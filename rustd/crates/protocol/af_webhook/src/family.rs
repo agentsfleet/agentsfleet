@@ -108,7 +108,7 @@ fn verify_shared_token(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
     let Some(presented) = proof.signature else {
         return Verdict::Refused(Refusal::Signature);
     };
-    if constant_time::eq(secret.expose(), presented.as_bytes()) {
+    if constant_time::eq_secret(secret.expose(), presented.as_bytes()) {
         Verdict::Verified
     } else {
         Verdict::Refused(Refusal::Signature)
@@ -116,17 +116,23 @@ fn verify_shared_token(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
 }
 
 fn verify_base64(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
+    const BASE64_SHA256_LEN: usize = 44;
     if secret.is_empty() {
         return Verdict::Refused(Refusal::Unconfigured);
     }
-    let offered = proof
+    let Some(offered) = proof
         .signature
+        .filter(|text| text.len() == BASE64_SHA256_LEN)
         .and_then(|text| STANDARD.decode(text).ok())
-        .and_then(|bytes| HmacSha256Tag::from_slice(&bytes).ok());
+        .and_then(|bytes| HmacSha256Tag::from_slice(&bytes).ok())
+    else {
+        return Verdict::Refused(Refusal::Signature);
+    };
     let expected = HmacSha256Tag::compute_peppered(secret, &[proof.body]);
-    match offered {
-        Some(tag) if expected.verify(&tag).is_ok() => Verdict::Verified,
-        _ => Verdict::Refused(Refusal::Signature),
+    if expected.verify(&offered).is_ok() {
+        Verdict::Verified
+    } else {
+        Verdict::Refused(Refusal::Signature)
     }
 }
 

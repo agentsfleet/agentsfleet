@@ -218,6 +218,8 @@ impl Runs {
         let updated = sqlx::query(sql::MARK_LANE_FAILED)
             .bind(failure.child_lane_id)
             .bind(af_core::lane::status::FAILED)
+            .bind(&lineage.fleet_id)
+            .bind(&lineage.workspace_id)
             .execute(&mut *tx)
             .await
             .map_err(query(CONTEXT_ROLLUP))?;

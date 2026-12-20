@@ -194,6 +194,7 @@ impl Instruments {
         F: Fn() -> Vec<Reading> + Send + Sync + 'static,
     {
         let declared = self.registry.gauge(family)?;
+        check_number(declared, Number::U64)?;
         self.claim(family.name());
         let gauge = self
             .meter_for(declared)

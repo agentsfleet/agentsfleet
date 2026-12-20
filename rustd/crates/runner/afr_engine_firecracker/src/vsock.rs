@@ -77,7 +77,7 @@ impl VsockRoute {
 
     /// One dial: the socket proved this jail's, then the handshake over it.
     async fn dial_once(&self) -> io::Result<UnixStream> {
-        connect(&self.socket()?, self.port).await
+        connect(&self.socket()?, self.port, self.within).await
     }
 
     /// The monitor's socket, opened as a path only: a descriptor on the
@@ -119,18 +119,25 @@ impl AgentRoute for VsockRoute {
     }
 
     async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
-        let stream = connect(&self.socket()?, port).await?;
+        let stream = connect(&self.socket()?, port, self.within).await?;
         Ok(Box::new(stream))
     }
 }
 
 /// Dials the monitor whose socket `socket` holds and asks it for guest
-/// `port`. The dial names the descriptor, so it reaches the inode that was
-/// checked, whatever its name in the jail says by now.
+/// `port`, bounded by `within`. The dial names the descriptor, so it reaches
+/// the inode that was checked, whatever its name in the jail says by now.
 ///
 /// # Errors
-/// The socket refuses, or the monitor answers anything but its acceptance.
-async fn connect(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
+/// The socket refuses, the handshake times out, or the monitor answers
+/// anything but a newline-terminated acceptance.
+async fn connect(socket: &OwnedFd, port: u32, within: Duration) -> io::Result<UnixStream> {
+    tokio::time::timeout(within, connect_inner(socket, port))
+        .await
+        .map_err(|_elapsed| io::Error::new(io::ErrorKind::TimedOut, "vsock handshake timed out"))?
+}
+
+async fn connect_inner(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
     let held = Path::new(SELF_DESCRIPTORS).join(socket.as_raw_fd().to_string());
     let mut stream = UnixStream::connect(held).await?;
     stream
@@ -138,9 +145,13 @@ async fn connect(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
         .await?;
     // One byte at a time: what follows the newline is the guest agent's.
     let mut reply = Vec::with_capacity(REPLY_BYTES_MAX);
+    let mut newline = false;
     while reply.len() < REPLY_BYTES_MAX {
         match stream.read_u8().await {
-            Ok(b'\n') => break,
+            Ok(b'\n') => {
+                newline = true;
+                break;
+            }
             Ok(byte) => reply.push(byte),
             Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => {
                 return Err(io::Error::new(io::ErrorKind::ConnectionRefused, UNANSWERED));
@@ -149,7 +160,10 @@ async fn connect(socket: &OwnedFd, port: u32) -> io::Result<UnixStream> {
         }
     }
     let reply = String::from_utf8_lossy(&reply);
-    match reply.strip_prefix(ACCEPTED).map(str::parse::<u32>) {
+    match newline
+        .then(|| reply.strip_prefix(ACCEPTED).map(str::parse::<u32>))
+        .flatten()
+    {
         Some(Ok(_host_port)) => Ok(stream),
         _refused => Err(io::Error::new(
             io::ErrorKind::ConnectionRefused,

@@ -162,9 +162,10 @@ impl Catalog {
         full.trim = self.trim;
         full.cache_trimmed = self.cache_trimmed;
         full.bundle_files.clone_from(&self.bundle_files);
-        let full_pages = full.pages(None, ceiling)?.len();
+        let full_pages = full.page_count;
         self.add_history(history);
         let delta_pages = self.pages(None, ceiling)?.len();
+        self.page_count = delta_pages;
         let chain_pages = lineage.delta_pages + delta_pages;
         let mut chosen = if lineage.base_walk_only || chain_pages > full_pages {
             full

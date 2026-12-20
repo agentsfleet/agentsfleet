@@ -158,6 +158,7 @@ impl PlatformApp {
             .list(admin)
             .await?
             .into_iter()
+            .filter(|secret| secret.kind() == Some(afd_vault::Kind::PlatformKey))
             .map(|secret| secret.name)
             .collect();
 

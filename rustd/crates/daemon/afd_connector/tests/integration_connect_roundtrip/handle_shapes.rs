@@ -157,6 +157,21 @@ async fn the_landed_webhook_key_takes_precedence_over_the_workspace_fallback() {
         .expect("read fallback")
         .expect("fallback key");
     assert_eq!(fallback.expose(), b"fallback");
+    sqlx::query(
+        "UPDATE vault.secrets SET meta_kind = 'custom_secret' \
+         WHERE workspace_id = $1 AND key_name = 'jira-webhook-secret'",
+    )
+    .bind(workspace)
+    .execute(&mut *round.database.acquire().await.expect("conn"))
+    .await
+    .expect("reclassify kind");
+    assert!(
+        grants
+            .workspace_webhook_secret(workspace, provider)
+            .await
+            .expect("wrong kind ignored")
+            .is_none()
+    );
     assert!(
         grants
             .workspace_webhook_secret(workspace, Provider::Zoho)

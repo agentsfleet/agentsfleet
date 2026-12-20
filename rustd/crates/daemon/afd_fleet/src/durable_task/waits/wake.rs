@@ -88,14 +88,20 @@ pub(in crate::durable_task) async fn on_check(
     tasks: &DurableTasks,
     check: &DurableTaskCheck<'_>,
 ) -> Result<usize> {
+    let repository_id =
+        positive_pg_id(check.repository_id, "repository_id exceeds supported range")?;
+    let installation_id = positive_pg_id(
+        check.installation_id,
+        "installation_id exceeds supported range",
+    )?;
     let waiting: Vec<Waiting> = super::super::fetch::rows(
         tasks.runs.pool(),
         sqlx::query_as(include_str!("sql/waiting_on_head.sql"))
             .bind(check.workspace_id)
             .bind(check.head)
             .bind(HEARING.as_slice())
-            .bind(i64::try_from(check.repository_id).unwrap_or(i64::MAX))
-            .bind(i64::try_from(check.installation_id).unwrap_or(i64::MAX)),
+            .bind(repository_id)
+            .bind(installation_id),
         CONTEXT,
     )
     .await?;
@@ -256,16 +262,14 @@ async fn transition(
         return Ok(Outcome::StillWaiting);
     }
     if let Some(delivered) = check.check {
-        let existing: Option<Option<Json<Vec<StoredCheck>>>> = sqlx::query_scalar(
-            "SELECT wait_state->'checks' FROM fleet.tasks \
-             WHERE id = $1 AND wait_head = $2 \
-               AND wait_head IS NOT NULL AND wait_cancelled_at IS NULL",
-        )
-        .bind(id)
-        .bind(check.head)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(query(CONTEXT))?;
+        let existing: Option<Option<Json<Vec<StoredCheck>>>> =
+            sqlx::query_scalar(include_str!("sql/read_checks.sql"))
+                .bind(id)
+                .bind(check.head)
+                .bind(&scope.workspace_id)
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(query(CONTEXT))?;
         let Some(existing) = existing else {
             return Ok(Outcome::StillWaiting);
         };
@@ -291,4 +295,19 @@ async fn transition(
         .await
         .map_err(query(CONTEXT))?;
     Ok(woken.map_or(Outcome::StillWaiting, Outcome::Woke))
+}
+
+fn positive_pg_id(value: u64, detail: &'static str) -> Result<i64> {
+    i64::try_from(value).map_err(|_overflow| crate::error::rejected(detail))
+}
+
+#[cfg(test)]
+mod pg_id_tests {
+    use super::positive_pg_id;
+
+    #[test]
+    fn refuses_u64_values_past_i64_max() {
+        assert_eq!(positive_pg_id(42, "repository_id").ok(), Some(42));
+        assert!(positive_pg_id(u64::MAX, "repository_id").err().is_some());
+    }
 }

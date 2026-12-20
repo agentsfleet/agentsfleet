@@ -35,7 +35,7 @@ pub struct StoreSecretRequest<'a> {
     pub replaces: Option<Cow<'a, str>>,
 }
 
-/// `PUT /v1/workspaces/{workspace_id}/secrets/{secret_name}` — replace the body.
+/// `PUT /v1/workspaces/{workspace_id}/secrets/{name}` — replace the body.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]

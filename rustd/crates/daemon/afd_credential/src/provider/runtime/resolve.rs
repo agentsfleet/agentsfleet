@@ -91,12 +91,20 @@ impl Providers {
         let observed = registration.observed.clone();
         let (workspace, name) = (registration.workspace_id, registration.key_name);
         let model = project(registration.model).ok_or_else(provider_secret_missing)?;
-        let body = self
+        let opened = self
             .vault()
-            .find_on(&mut tx, &workspace, &name)
+            .find_on_with_kind(&mut tx, &workspace, &name)
             .await?
+            .filter(|opened| {
+                matches!(
+                    opened.kind,
+                    afd_vault::Kind::ProviderKey
+                        | afd_vault::Kind::CustomEndpoint
+                        | afd_vault::Kind::PlatformKey
+                )
+            })
             .ok_or_else(provider_secret_missing)?;
-        let credential = vetted::vet(body.expose())?;
+        let credential = vetted::vet(opened.bytes.expose())?;
         let api_key = managed::bearer(credential.api_key)?;
         tx.commit().await.map_err(query(CONTEXT))?;
         let endpoint = Some(super::super::Dialled {

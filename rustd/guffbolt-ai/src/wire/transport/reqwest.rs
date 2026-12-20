@@ -33,11 +33,13 @@ impl Reqwest {
     /// The client cannot be built.
     #[expect(
         clippy::disallowed_methods,
-        reason = "guffbolt-ai links no agentsfleet crate, so its default client is built here and names its one bound: no redirect"
+        reason = "standalone provider crate builds its own client with no redirect, no implicit HTTP/2 retries, and a bounded connect timeout"
     )]
     pub fn new() -> reqwest::Result<Self> {
         let client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .connect_timeout(std::time::Duration::from_secs(30))
             .build()?;
         Ok(Self::with_client(client))
     }

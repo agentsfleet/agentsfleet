@@ -1,34 +1,66 @@
 WITH owner AS MATERIALIZED (
-    SELECT id FROM runner.runners WHERE id = $1
-), matched AS MATERIALIZED (
-    SELECT h.id, h.runner_id, h.event_type, h.created_at, h.metadata::text AS metadata
-    FROM owner o
-    JOIN runner.history h ON h.runner_id = o.id
-    WHERE ($2::text[] IS NULL OR h.event_type = ANY($2::text[]))
-      AND ($3::timestamptz IS NULL OR h.created_at >= $3::timestamptz)
-      AND ($4::timestamptz IS NULL OR h.created_at <= $4::timestamptz)
-    UNION ALL
-    SELECT l.id, l.runner_id, $6::text AS event_type, l.created_at,
-           jsonb_build_object('run_id', l.id, 'fleet_id', l.fleet_id, 'turn_id', l.turn_id)::text AS metadata
-    FROM owner o
-    JOIN loops.runs l ON l.runner_id = o.id
-    WHERE ($2::text[] IS NULL OR $6::text = ANY($2::text[]))
-      AND ($3::timestamptz IS NULL OR l.created_at >= $3::timestamptz)
-      AND ($4::timestamptz IS NULL OR l.created_at <= $4::timestamptz)
-    UNION ALL
-    SELECT l.id, l.runner_id, $7::text AS event_type, l.settled_at AS created_at,
-           jsonb_build_object('run_id', l.id, 'fleet_id', l.fleet_id, 'turn_id', l.turn_id)::text AS metadata
-    FROM owner o
-    JOIN loops.runs l ON l.runner_id = o.id
-    WHERE l.settled_at IS NOT NULL
-      AND ($2::text[] IS NULL OR $7::text = ANY($2::text[]))
-      AND ($3::timestamptz IS NULL OR l.settled_at >= $3::timestamptz)
-      AND ($4::timestamptz IS NULL OR l.settled_at <= $4::timestamptz)
+    SELECT id FROM runner.runners
+    WHERE id = $1 AND ($9::boolean OR tenant_id = $8::uuid)
 ), total AS (
-    SELECT count(*) AS total FROM matched
+    SELECT (
+        (SELECT count(*) FROM owner o
+         JOIN runner.history h ON h.runner_id = o.id
+         WHERE ($2::text[] IS NULL OR h.event_type = ANY($2::text[]))
+           AND ($3::timestamptz IS NULL OR h.created_at >= $3::timestamptz)
+           AND ($4::timestamptz IS NULL OR h.created_at <= $4::timestamptz))
+        +
+        (SELECT count(*) FROM owner o
+         JOIN loops.runs l ON l.runner_id = o.id
+         WHERE ($2::text[] IS NULL OR $6::text = ANY($2::text[]))
+           AND ($3::timestamptz IS NULL OR l.created_at >= $3::timestamptz)
+           AND ($4::timestamptz IS NULL OR l.created_at <= $4::timestamptz))
+        +
+        (SELECT count(*) FROM owner o
+         JOIN loops.runs l ON l.runner_id = o.id
+         WHERE l.settled_at IS NOT NULL
+           AND ($2::text[] IS NULL OR $7::text = ANY($2::text[]))
+           AND ($3::timestamptz IS NULL OR l.settled_at >= $3::timestamptz)
+           AND ($4::timestamptz IS NULL OR l.settled_at <= $4::timestamptz))
+    ) AS total
 ), page AS (
     SELECT m.*
-    FROM matched m
+    FROM (
+        (
+            SELECT h.id, h.runner_id, h.event_type, h.created_at, h.metadata::text AS metadata
+            FROM owner o
+            JOIN runner.history h ON h.runner_id = o.id
+            WHERE ($2::text[] IS NULL OR h.event_type = ANY($2::text[]))
+              AND ($3::timestamptz IS NULL OR h.created_at >= $3::timestamptz)
+              AND ($4::timestamptz IS NULL OR h.created_at <= $4::timestamptz)
+            ORDER BY h.created_at DESC, h.id DESC, h.event_type DESC
+            LIMIT $5::bigint
+        )
+        UNION ALL
+        (
+            SELECT l.id, l.runner_id, $6::text AS event_type, l.created_at,
+                   jsonb_build_object('run_id', l.id, 'fleet_id', l.fleet_id, 'turn_id', l.turn_id)::text AS metadata
+            FROM owner o
+            JOIN loops.runs l ON l.runner_id = o.id
+            WHERE ($2::text[] IS NULL OR $6::text = ANY($2::text[]))
+              AND ($3::timestamptz IS NULL OR l.created_at >= $3::timestamptz)
+              AND ($4::timestamptz IS NULL OR l.created_at <= $4::timestamptz)
+            ORDER BY l.created_at DESC, l.id DESC
+            LIMIT $5::bigint
+        )
+        UNION ALL
+        (
+            SELECT l.id, l.runner_id, $7::text AS event_type, l.settled_at AS created_at,
+                   jsonb_build_object('run_id', l.id, 'fleet_id', l.fleet_id, 'turn_id', l.turn_id)::text AS metadata
+            FROM owner o
+            JOIN loops.runs l ON l.runner_id = o.id
+            WHERE l.settled_at IS NOT NULL
+              AND ($2::text[] IS NULL OR $7::text = ANY($2::text[]))
+              AND ($3::timestamptz IS NULL OR l.settled_at >= $3::timestamptz)
+              AND ($4::timestamptz IS NULL OR l.settled_at <= $4::timestamptz)
+            ORDER BY l.settled_at DESC, l.id DESC
+            LIMIT $5::bigint
+        )
+    ) m
     ORDER BY m.created_at DESC, m.id DESC, m.event_type DESC
     LIMIT $5::bigint
 )

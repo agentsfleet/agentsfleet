@@ -160,7 +160,7 @@ Select **Try again** to repeat the lookup.
 The [approval summary](../../ui/packages/app/components/domain/approvals/FleetApprovalSummary.tsx) stays open and clears the notice when the API confirms the list is empty.
 
 Changing the model in the header sends one `PATCH F` with `model_ref`.
-**Allow all** and **Packages** both start off.
+New fleets start with **Allow all** on and **Packages** off.
 Changing either switch sends one `PATCH F`.
 
 ### The chat stream in the browser

@@ -210,8 +210,14 @@ impl Events {
     /// meanwhile waits in the bounded store, so a caller that reads only at
     /// the end holds a process's edges, never all it said.
     pub async fn finished(&self) {
-        while !self.is_finished() {
-            self.shared.changed.notified().await;
+        loop {
+            let changed = self.shared.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if self.is_finished() {
+                return;
+            }
+            changed.await;
             // Ready output notifications must yield to deadlines and cancellation.
             tokio::task::consume_budget().await;
         }
@@ -252,7 +258,7 @@ impl From<Next> for ProcessEvent {
 impl Drop for Feed {
     fn drop(&mut self) {
         self.shared.state().finished = true;
-        self.shared.changed.notify_one();
+        self.shared.changed.notify_waiters();
     }
 }
 

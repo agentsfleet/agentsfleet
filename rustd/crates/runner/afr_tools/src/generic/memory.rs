@@ -29,6 +29,7 @@ use tokio::sync::RwLock;
 #[derive(Debug)]
 pub struct RunMemory<'run> {
     loaded: RwLock<Loaded<'run>>,
+    mask: Option<af_egress::TextMask>,
 }
 
 impl<'run> RunMemory<'run> {
@@ -37,7 +38,15 @@ impl<'run> RunMemory<'run> {
     pub fn new(loaded: Loaded<'run>) -> Self {
         Self {
             loaded: RwLock::new(loaded),
+            mask: None,
         }
+    }
+
+    /// Attaches a lock-free secret masker so stored entries are scrubbed before entering memory.
+    #[must_use]
+    pub(crate) fn with_mask(mut self, mask: af_egress::TextMask) -> Self {
+        self.mask = Some(mask);
+        self
     }
 
     /// The entries the final push would carry, as they stand: what a mid-run
@@ -113,8 +122,13 @@ fn delta(memory: Memory) -> MemoryDelta<'static> {
 }
 
 impl MemoryStore for RunMemory<'_> {
-    fn store(&self, memory: Memory) -> MemoryFuture<'_, ()> {
+    fn store(&self, mut memory: Memory) -> MemoryFuture<'_, ()> {
         Box::pin(async move {
+            if let Some(mask) = &self.mask {
+                memory.key = mask.mask_owned(memory.key);
+                memory.content = mask.mask_owned(memory.content);
+                memory.category = mask.mask_owned(memory.category);
+            }
             let stored = self.loaded.write().await.store(delta(memory));
             stored.map_err(|failure| refused(&failure))
         })
@@ -147,3 +161,7 @@ impl MemoryStore for RunMemory<'_> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod tests;

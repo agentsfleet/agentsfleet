@@ -91,6 +91,15 @@ impl Signals {
                 self.slow.store(true, Ordering::Release);
                 self.wake.notify_one();
             }
+            Event::LameDuckMode => {
+                let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+                tracing::warn!(event = "bus_lame_duck_mode", error_code);
+            }
+            Event::ClientError(error) => {
+                let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+                let reason = error.to_string();
+                tracing::warn!(event = "bus_client_error", error_code, reason);
+            }
             _ => {}
         }
     }

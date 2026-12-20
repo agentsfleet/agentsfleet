@@ -113,9 +113,6 @@ pub(crate) struct Runner {
 
 /// Reads the configuration from `env` and opens its storage home.
 ///
-/// The binary boots with it before it builds an engine, so a misinstalled
-/// host fails before anything runs.
-///
 /// # Errors
 /// A configuration that is missing or malformed, or a storage root that
 /// cannot be made.
@@ -125,16 +122,24 @@ pub fn boot(env: &impl EnvSource) -> Result<(Config, StorageHome)> {
     Ok((config, home))
 }
 
-/// Runs the supervisor against the configured daemon until `shutdown`, or
-/// until the daemon says stop.
-///
-/// Caller shutdown retains accepted work and memory-only delivery for
-/// 35 seconds, then stops remaining work. Process exit
-/// after that grace can lose reports or usage that the daemon has not acknowledged.
+/// Reads the configuration from `env` and prepares storage directories without
+/// sweeping staging (call [`StorageHome::sweep_staging`] after acquiring host ownership).
 ///
 /// # Errors
-/// A client that cannot be built, or a daemon that refused this runner's
-/// token, which stops it.
+/// A configuration that is missing or malformed, or a storage root that
+/// cannot be made.
+pub fn boot_without_sweep(env: &impl EnvSource) -> Result<(Config, StorageHome)> {
+    let config = Config::from_env(env)?;
+    let home = StorageHome::prepare(config.storage_home())?;
+    Ok((config, home))
+}
+
+/// Runs the supervisor against the configured daemon until `shutdown` or stop.
+///
+/// Retains accepted work and memory-only delivery for 35 seconds on shutdown.
+///
+/// # Errors
+/// A client that cannot be built, or a daemon that refused this runner's token.
 pub async fn run(
     config: &Config,
     home: StorageHome,
@@ -296,12 +301,7 @@ async fn serve_composed(
         &lessee.parks,
         sandboxes,
     )
-    .with_sandboxes_max(
-        lessee
-            .engine
-            .admission_bound()
-            .map(|bound| bound.sandboxes_max),
-    )
+    .with_sandboxes_max(lessee.engine.admission_bound().map(|b| b.sandboxes_max))
     .keep_beating(&assignment, &lessee.halt);
     let pool = worker_pool::serve(Arc::clone(&lessee), watching, assignments);
     let duties = shutdown::finish(&lessee.halt, async {

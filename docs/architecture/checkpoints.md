@@ -227,9 +227,9 @@ The [kernel test](../../rustd/crates/runner/main/examples/kernel_lane/snapshot_k
 For a chat turn with recovery enabled, the daemon and replacement runner follow these steps.
 
 ```text
-runner A dies          its renewals stop
+runner A dies          its host heartbeats stop
 heartbeat deadline passes  the turn becomes assignable
-runner B assigned      the turn's fence rises from N to N+1; B starts renewing
+runner B assigned      the turn's fence rises from N to N+1; B sends host heartbeats
 B restores             the exact checkpoint, checked against turn, generation, root, toolbox and sandbox
 B adopts               the folded messages the checkpoint covers, under fence N+1
 B runs                 the first resumed model call; one fenced settlement at the end
@@ -242,7 +242,7 @@ B runs                 the first resumed model call; one fenced settlement at th
 | Ready, but its workspace key is missing, will not open or did not seal it | Logs `checkpoint_key_unusable`, retires the workspace's checkpoints and starts from the original message |
 | Invalid root or file | Stops before any model call or tool |
 
-A required restore waits for a transfer slot while the runner keeps renewing its lease.
+A required restore waits for a transfer slot while the host keeps sending heartbeats.
 The supervisor [writes the files](../../rustd/crates/runner/afr_supervisor/src/recovery/turn/restore.rs) to a temporary host directory using checked directory descriptors.
 
 The guest agent imports the [staged files](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs) into an empty sandbox workspace.
@@ -398,9 +398,9 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 - [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. They can save files while chat recovery is off.
 - Without `[checkpoint.storage]`, the daemon can save only conversation history.
 - A replacement restores files through the temporary host directory. `Snapshots::restore` cannot read a daemon checkpoint directly.
-- The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) runs every five minutes, which also sets the retry delay for bucket deletes.
-  It removes expired and superseded generations but keeps any parent a remaining delta needs.
-  After `orphan_after_minutes`, it deletes objects that no generation, base or pin references and requests deletion from the bucket.
+- The [`checkpoint_maintenance` worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs) sleeps with zero idle polling on `af.checkpoint.maintenance.wake` and the next due deadline.
+  Failed bucket deletes retry after five minutes.
+  It removes expired generations and unreferenced objects after `orphan_after_minutes`, keeping any parent a live delta needs.
 - Each save has an upload limit. The workspace has no total storage quota.
 - Signed links stay valid until expiry. Stopping a run blocks publication, and the sandbox never receives a link or key.
 - The daemon has no master-key rotation command. Workspace key rotation deletes existing checkpoints.
@@ -411,5 +411,5 @@ The [development notes](../development.md#recovery-bench-on-a-rig) show the comm
 - [Reassigning a turn after a runner fails](runner_fleet.md)
 - [Durable task lifecycle and publication checks](durable_tasks.md)
 - [Keeping a sandbox between runs](runner_execution.md)
-- [Configuration for `[checkpoint] cipher`, `[checkpoint.storage]`, `[turns.checkpoints]` and `[durable_tasks.checkpoints]`](config_reference.md)
+- [Configuration for `[checkpoint] cipher`, `[checkpoint.storage]`, `[fleet.turns.checkpoints]` and `[durable_tasks.checkpoints]`](config_reference.md)
 - [Sandbox storage design study](../reviews/space-sandbox/sandbox_evaluation.md)

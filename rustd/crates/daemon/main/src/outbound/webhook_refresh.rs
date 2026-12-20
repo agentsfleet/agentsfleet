@@ -81,11 +81,12 @@ async fn refresh_provider_webhooks<T: TokenSource>(
 ) -> usize {
     let cutoff = before(now, age);
     let lease_cutoff = before(now, SWEEP_INTERVAL);
-    let stale = match ctx
-        .grants
-        .claim_stale_webhooks(provider, cutoff, lease_cutoff, now, CLAIM_BATCH_LIMIT)
-        .await
-    {
+    let claimed = tokio::select! {
+        biased;
+        () = ctx.shutdown.cancelled() => return 0,
+        res = ctx.grants.claim_stale_webhooks(provider, cutoff, lease_cutoff, now, CLAIM_BATCH_LIMIT) => res,
+    };
+    let stale = match claimed {
         Ok(rows) => rows,
         Err(fault) => {
             let (provider, error_code, event) = (

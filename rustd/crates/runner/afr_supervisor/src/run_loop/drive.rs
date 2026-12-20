@@ -134,7 +134,8 @@ impl Run<'_> {
         self.timeline.ran(timing);
         drop(sink);
         let mut ending = self.ended(output, first_chunk);
-        if let Some(browser) = browser.as_ref()
+        if !self.interrupt.is_cancelled()
+            && let Some(browser) = browser.as_ref()
             && !browser.close().await
         {
             if let Some(output) = ending.output_mut() {

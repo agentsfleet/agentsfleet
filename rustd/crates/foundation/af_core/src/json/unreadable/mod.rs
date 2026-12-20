@@ -208,7 +208,8 @@ fn expected_after_backtick(message: &str, require_quoted_list: bool) -> Option<&
 /// may contain the separator itself; serde's own comes after the value.
 fn expected(message: &str) -> Option<&str> {
     let (_, clause) = message.rsplit_once(EXPECTED)?;
-    (clause.chars().count() <= EXPECTED_MAX_CHARS).then_some(clause)
+    (!clause.chars().any(char::is_control) && clause.chars().count() <= EXPECTED_MAX_CHARS)
+        .then_some(clause)
 }
 
 fn with_expected(head: &str, expected: Option<&str>) -> Box<str> {

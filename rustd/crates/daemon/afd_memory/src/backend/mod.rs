@@ -125,8 +125,8 @@ impl ScrubbedTurn {
     }
 
     pub(crate) fn from_persisted_json(raw: &str) -> Result<Self, BackendError> {
-        let parsed: PersistedTurn = serde_json::from_str(raw)
-            .map_err(|err| BackendError::BadResponse(format!("corrupt ingest payload: {err}")))?;
+        let parsed: PersistedTurn =
+            serde_json::from_str(raw).map_err(|err| BackendError::Decode(Arc::new(err)))?;
         let turn_id = Uuid7::parse(&parsed.turn_id)
             .map_err(|err| BackendError::BadResponse(format!("corrupt ingest turn_id: {err}")))?;
         // Pass through an empty scrub so NUL bytes are still guaranteed absent

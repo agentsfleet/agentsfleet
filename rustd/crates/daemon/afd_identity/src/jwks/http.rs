@@ -9,6 +9,7 @@
 //! could test a different endpoint than the daemon fetched — the issuer/key-set
 //! drift bug class. [`jwks_url`] is the single resolver for that reason.
 
+use af_core::error_code;
 use afd_auth::verifier::VerifyError;
 
 use crate::Result;
@@ -64,9 +65,6 @@ impl HttpKeySet {
     ///
     /// # Errors
     /// [`VerifyError::KeySetUnavailable`] when a client cannot be constructed.
-    /// The provider is not among the reasons: this crate selects ring at
-    /// compile time (see the `reqwest` note in the workspace manifest), so
-    /// there is no process-default to be missing.
     pub fn new(
         url: impl Into<String>,
         timeout: std::time::Duration,
@@ -91,40 +89,31 @@ impl HttpKeySet {
 
 impl KeySetSource for HttpKeySet {
     async fn fetch(&self) -> Result<Vec<u8>, VerifyError> {
-        let response = self
-            .client
-            .get(&self.url)
-            .send()
-            .await
-            .inspect_err(|failure| {
-                // Hoisted out of the macro: `tracing`'s `log` feature is on
-                // across this workspace, so a call inside an event field
-                // compiles twice and llvm-cov reports the dead copy.
-                let cause = failure.to_string();
-                let url = self.url.clone();
-                tracing::warn!(url, cause, event = "jwks_fetch_failed");
-            })
-            // `inspect_err` observes, `map_err` maps. Splitting them is what
-            // keeps the cause out of the error VALUE: this error carries no
-            // source, so stringifying into it would have dropped the chain
-            // (RULE ERR-RS). Logged here, discarded there, deliberately.
-            .map_err(|_logged| VerifyError::KeySetUnavailable)?;
+        let response = self.client.get(&self.url).send().await.map_err(|failure| {
+            // Hoisted out of the macro: `tracing`'s `log` feature is on
+            // across this workspace, so a call inside an event field
+            // compiles twice and llvm-cov reports the dead copy.
+            let cause = failure.without_url().to_string();
+            let url = self.url.clone();
+            let error_code = error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(url, cause, error_code, event = "jwks_fetch_failed");
+            VerifyError::KeySetUnavailable
+        })?;
         let status = response.status();
         if !status.is_success() {
             let code = status.as_u16();
             let url = self.url.clone();
-            tracing::warn!(url, code, event = "jwks_fetch_rejected");
+            let error_code = error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(url, code, error_code, event = "jwks_fetch_rejected");
             return Err(VerifyError::KeySetUnavailable);
         }
-        let body = response
-            .bytes()
-            .await
-            .inspect_err(|failure| {
-                let cause = failure.to_string();
-                let url = self.url.clone();
-                tracing::warn!(url, cause, event = "jwks_fetch_failed");
-            })
-            .map_err(|_logged| VerifyError::KeySetUnavailable)?;
+        let body = response.bytes().await.map_err(|failure| {
+            let cause = failure.without_url().to_string();
+            let url = self.url.clone();
+            let error_code = error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(url, cause, error_code, event = "jwks_fetch_failed");
+            VerifyError::KeySetUnavailable
+        })?;
         Ok(body.to_vec())
     }
 }

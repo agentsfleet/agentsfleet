@@ -26,8 +26,7 @@ Before adding a task, identify its owner, its stop signal and its [lock order](#
 
 ### The five rules
 
-1. **C1. Use one sender and one receiver. The receiver owns the channel.**
-   Broadcasts reach all readers and report how many messages each slow reader missed.
+1. **C1. Use one sender and one receiver.** The receiver owns the channel, and broadcasts report missed messages to slow readers.
 2. **C2. Stop, join, then release.** Ask the task to stop and wait for it to finish before freeing shared state.
 3. **C3. Release locks before blocking.** Never write to a socket while holding a lock the reader needs.
 4. **C4. Use one lock per group of shared values.** Document what the lock protects and when to acquire it.
@@ -51,7 +50,8 @@ Use `std::sync::Mutex` for a short map update that completes before the task wai
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
 
-The daemon runs no idle polling loops. Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection, or cancellation.
+Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection or cancellation.
+Only `connector:webhook_refresh` runs an hourly sweep to renew expiring Jira dynamic webhooks.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
@@ -59,6 +59,8 @@ The daemon runs no idle polling loops. Long-lived workers wait on a socket, a NA
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
 | `connector:outbound` | `outbound::spawn` | Lane heads of `loops.done_connector_turns`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
+| `connector:webhook_refresh` | `serve::start_workers`, after `connector:outbound` | Hourly sweep (starting 5 minutes after boot) renewing Jira dynamic webhooks older than 15 days | `select!` on the token and interval timer, then joined |
+| `connector_webhook_drain` | `serve::start_workers` | Bounded in-flight webhook dispatch queue during graceful shutdown | Drains in-flight webhook handlers on cancellation, then joined |
 | `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
@@ -175,7 +177,7 @@ Lane operations lock `loops.threads` → `loops.active_turns` → `loops.runs` (
 | Checkpoint commit (normal) | Advisory `identity.lock_thread_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Decision reservation | Workspace, fleet `KEY SHARE`, then `loops.threads`, `loops.runs`, `fleet.tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
-| Memory capture, grant change | Fleet `FOR NO KEY UPDATE` | `afd_fleet`'s `run/fence/lock_memory_fleet.sql`, `afd_memory`'s `lock_capture.sql`, `lock_access.sql` |
+| Memory capture, grant change | Fleet `FOR NO KEY UPDATE` | `afd_fleet`'s `run/sql/lock_fleet.sql`, `afd_memory`'s `src/sql/lock_capture.sql`, `src/sql/lock_access.sql` |
 | Schedule create or edit | Fleet `KEY SHARE`, then an advisory lock on `uuid_hash(fleet_id)` | `afd_cron`'s `lock_fleet.sql`, `lock_fleet_in_workspace.sql` |
 | Retire a revoked runner | Locks the runner row. Foreign keys remove its connections and parks and clear the runner ID on its attempts. | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
@@ -209,7 +211,7 @@ Callers report temporary unavailability so the client can retry.
 
 - A task that exceeded its shutdown deadline can still hold resources when the process exits.
 - We have no measurements for two replicas processing the same expiry or for lock waits that time out.
-- Each concurrent spending reservation can exceed its allowance by the cost of one call.
+- Concurrent runs on the same wallet can exceed its balance by the cost of one in-flight call.
 
 ## Related
 

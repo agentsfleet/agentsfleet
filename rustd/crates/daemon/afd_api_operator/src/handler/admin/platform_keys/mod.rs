@@ -165,6 +165,7 @@ fn set_ok(
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = PlatformKeyDeactivateResponse<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         afd_http::openapi::GuardedFailures,
     ),
 ))]

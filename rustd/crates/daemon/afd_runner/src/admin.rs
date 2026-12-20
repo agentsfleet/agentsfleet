@@ -53,6 +53,7 @@ struct Transitioned {
 #[derive(Debug, sqlx::FromRow)]
 struct Retired {
     changed: bool,
+    revoked: bool,
     held: bool,
 }
 
@@ -140,10 +141,10 @@ impl RunnerScope<'_> {
             .await
             .map_err(query(CONTEXT_DELETE))?
             .ok_or_else(runner_not_found)?;
-        match (row.changed, row.held) {
-            (true, _) => Ok(()),
-            (false, true) => Err(runner_still_running()),
-            (false, false) => Err(runner_not_revoked()),
+        match (row.changed, row.revoked, row.held) {
+            (true, _, _) => Ok(()),
+            (false, true, true) => Err(runner_still_running()),
+            (false, false, _) | (false, true, false) => Err(runner_not_revoked()),
         }
     }
 

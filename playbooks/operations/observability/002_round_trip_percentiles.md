@@ -1,7 +1,7 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-20
 executable: false
 ---
 
@@ -11,10 +11,9 @@ executable: false
 
 These are the panel queries for a chat's round trip, per environment.
 [Set up Grafana observability](001_playbook.md) owns the dashboards and alerts.
-🦉 Aiwa runs them; 🤠 Indy grants Grafana access.
 
 `agentsfleetd` records one `fleet.delivery` span per settled report, on the daemon's clock.
-It runs from event creation to the `event_complete` publish.
+It runs from turn creation to the `turn_complete` publish.
 `gen_ai.agent.id` is the fleet, and each segment is a millisecond attribute.
 
 | Attribute | Measured by | From → to |
@@ -25,7 +24,7 @@ It runs from event creation to the `event_complete` publish.
 | `agentsfleet.delivery.tools_ms` | runner | the tools those turns called |
 | `agentsfleet.delivery.sandbox_wait_ms` | runner | sandbox calls delayed by preparation |
 | `agentsfleet.delivery.settle_ms` | runner | hold-or-destroy → start of the report post |
-| `agentsfleet.delivery.complete_ms` | daemon | report received → `event_complete` published |
+| `agentsfleet.delivery.complete_ms` | daemon | report received → `turn_complete` published |
 
 Segments overlap: sandbox wait runs beside model time, so never sum their percentiles.
 A missing attribute has no sample; it is not zero.
@@ -76,12 +75,13 @@ histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_sta
 histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
 ```
 
-`stage` is `event_to_run`, `run_to_first_chunk`, `event_to_first_chunk`, `run_to_first_chunk`, `event_to_complete`, `run_to_report` or `report_to_complete`.
+`stage` is `event_to_run`, `run_to_first_chunk`, `event_to_first_chunk`, `event_to_complete`, `run_to_report` or `report_to_complete`.
 
 ## Options
 
 The Chat latency dashboard has a `tempo` datasource selector and a `fleet_id` textbox.
 Its round-trip panels use plain search, `select` for segment attributes, span table output, and Reduce p95 and p99.
+
 `duration` is in nanoseconds; each `agentsfleet.delivery.*_ms` field is in milliseconds.
 Each panel reads at most 1,000 matching spans in the time range, and the percentiles describe only those.
 Narrow the range when a search reaches the limit.
@@ -89,11 +89,4 @@ Narrow the range when a search reaches the limit.
 ## Errors
 
 To verify, send ten chats to one fleet, then run the first query in Grafana Explore against Tempo.
-Record which per-fleet query answered, plus a screenshot path, in the milestone spec's Discovery.
 If neither answers, check the daemon's OTLP export settings ([setup step 1](001_playbook.md#before-you-begin)) and that a report settled after the deploy.
-
-On Nov 04, 2026, plain search returned all ten development probes while metrics queries returned no series.
-Generator local-blocks state was unreadable through the Grafana proxy.
-Grafana also rejected the collector's delta metrics, blocking the fleet-wide queries.
-`docs/v2/done/M238_001_P1_API_DOCS_INFRA_OBS_CHAT_ROUND_TRIP_DROPS_THREE_WAITS.md` records the values and diagnosis.
-Rendered-row verification remains open.

@@ -117,7 +117,12 @@ pub async fn quiesce_paused<V: WorkspaceVolume + ?Sized>(
 ) -> Result<Resumed<V::Quiesce>> {
     volume.pause().await?;
     let quiesced = volume.quiesce_under(&Paused(()), parent).await;
-    volume.resume().await?;
+    if let Err(resume_err) = volume.resume().await {
+        if let Ok(held) = quiesced {
+            let _released = volume.release(Resumed(held), None).await;
+        }
+        return Err(resume_err);
+    }
     quiesced.map(Resumed)
 }
 
@@ -230,3 +235,7 @@ impl<V: WorkspaceVolume + ?Sized> WorkspaceVolume for &V {
         (**self).release(quiesce, committed).await
     }
 }
+
+#[cfg(test)]
+#[path = "volume_tests.rs"]
+mod tests;

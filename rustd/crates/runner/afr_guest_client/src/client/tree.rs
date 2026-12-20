@@ -125,10 +125,17 @@ impl Client {
             }
         });
 
+        let stop_feeder = tokio_util::sync::CancellationToken::new();
+        let feeder_stop = stop_feeder.clone();
         let feeder = async {
             let mut buf = vec![0_u8; TAR_READ_BYTES];
             loop {
-                match tree.read(&mut buf).await {
+                let read = tokio::select! {
+                    biased;
+                    () = feeder_stop.cancelled() => break,
+                    res = tree.read(&mut buf) => res,
+                };
+                match read {
                     Ok(0) => break,
                     Ok(read) => {
                         let chunk = Bytes::copy_from_slice(buf.get(..read).unwrap_or_default());
@@ -147,25 +154,30 @@ impl Client {
 
         let sender = async {
             let mut item_rx = item_rx;
-            while let Some(item) = item_rx.recv().await {
-                match item? {
-                    TarStreamItem::Entry { path, mode, entry } => {
-                        self.import_stream_entry(transfer_id, &path, mode, entry)
-                            .await?;
-                    }
-                    TarStreamItem::Chunk(data) => {
-                        self.import_stream_chunk(transfer_id, data).await?;
-                    }
-                    TarStreamItem::Hole(bytes) => {
-                        self.import_stream_hole(transfer_id, bytes).await?;
+            let outcome = async {
+                while let Some(item) = item_rx.recv().await {
+                    match item? {
+                        TarStreamItem::Entry { path, mode, entry } => {
+                            self.import_stream_entry(transfer_id, &path, mode, entry)
+                                .await?;
+                        }
+                        TarStreamItem::Chunk(data) => {
+                            self.import_stream_chunk(transfer_id, data).await?;
+                        }
+                        TarStreamItem::Hole(bytes) => {
+                            self.import_stream_hole(transfer_id, bytes).await?;
+                        }
                     }
                 }
+                Ok::<(), af_guest_wire::Error>(())
             }
-            Ok::<(), af_guest_wire::Error>(())
+            .await;
+            stop_feeder.cancel();
+            outcome
         };
 
         let ((), sent) = tokio::join!(feeder, sender);
-        let _joined = parser.await;
+        let _done = parser.await;
         sent
     }
 

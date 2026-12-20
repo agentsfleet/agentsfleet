@@ -20,11 +20,15 @@ SELECT r.id AS id, r.host_id, r.sandbox_tier, r.status,
        r.selftest->>'network_policy' AS selftest_network_policy
 FROM runner.runners r
 LEFT JOIN (
-  SELECT runner_id, COUNT(*)::bigint AS active_count,
-         COUNT(DISTINCT fleet_id)::bigint AS active_fleets
-  FROM loops.runs
-  WHERE runner_id = $1 AND status = $2::text
-    AND run_expires_at > statement_timestamp()
-  GROUP BY runner_id
+  SELECT l.runner_id, COUNT(*)::bigint AS active_count,
+         COUNT(DISTINCT l.fleet_id)::bigint AS active_fleets
+  FROM loops.runs l
+  LEFT JOIN runner.connections c ON c.id = l.active_connection_id
+  WHERE l.runner_id = $1 AND l.status = $2::text
+    AND (
+      (l.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
+      OR (l.active_connection_id IS NULL AND l.run_expires_at > statement_timestamp())
+    )
+  GROUP BY l.runner_id
 ) s ON s.runner_id = r.id
 WHERE r.id = $1 AND ($4::boolean OR r.tenant_id = $3::uuid)

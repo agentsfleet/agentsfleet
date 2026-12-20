@@ -76,7 +76,8 @@ pub(crate) async fn handle<D: RunnerPlane>(
 ) -> Response {
     // Borrowed out of `body`: the run id and the integration name both go
     // straight into a statement's parameters, so neither needs owning.
-    let Ok(request) = afd_http::handler::read_body::<MintCredentialRequest<'_>>(&body) else {
+    let Ok(request) = afd_http::handler::read_strict_body::<MintCredentialRequest<'_>>(&body)
+    else {
         return malformed(DETAIL_MALFORMED);
     };
     // Parsed here, so the run lookup's `::uuid` cast never decides the
@@ -93,11 +94,14 @@ pub(crate) async fn handle<D: RunnerPlane>(
         // The ONE place the token is written, and it is written into a response
         // body — never a log line, never a frame (RULE VLT). `Minted` zeroes it
         // when this borrow ends.
-        Ok(minted) => Json(MintCredentialResponse {
-            token: minted.token.as_str().into(),
-            expires_at: minted.expires_at,
-        })
-        .into_response(),
+        Ok(minted) => (
+            [(http::header::CACHE_CONTROL, "no-store")],
+            Json(MintCredentialResponse {
+                token: minted.token.as_str().into(),
+                expires_at: minted.expires_at,
+            }),
+        )
+            .into_response(),
         // Every refusal carries its own registry code and sentence. The one
         // conflict also names the state that refuses it, as a 409 must.
         Err(error) => Refusal::conflict_or_at(EVENT, conflict_state)(error).into_response(),

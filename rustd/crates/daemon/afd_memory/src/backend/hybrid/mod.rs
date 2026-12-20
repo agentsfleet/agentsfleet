@@ -3,6 +3,7 @@
 //! Fusion + single-call fact extraction/reconciliation).
 
 mod keys;
+mod mutations;
 mod openai;
 #[cfg(test)]
 mod openai_tests;

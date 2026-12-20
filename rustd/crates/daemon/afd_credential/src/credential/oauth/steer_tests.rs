@@ -22,7 +22,11 @@ const DECLARED: &str = "https://accounts.zoho.com/oauth/v2/token";
 
 #[test]
 fn a_handle_with_no_accounts_base_posts_where_the_descriptor_says() {
-    let resolved = endpoint(&handle(&json!({"refresh_token": "rt"})), DECLARED);
+    let resolved = endpoint(
+        &handle(&json!({"refresh_token": "rt"})),
+        DECLARED,
+        &ZOHO_ACCOUNTS_SERVERS,
+    );
     assert_eq!(resolved.as_deref(), Some(DECLARED));
 }
 
@@ -34,10 +38,22 @@ fn every_accounts_server_moves_the_post_to_that_data_centre() {
         let resolved = endpoint(
             &handle(&json!({"refresh_token": "rt", "accounts_base": base})),
             DECLARED,
+            &ZOHO_ACCOUNTS_SERVERS,
         );
         assert_eq!(
             resolved.as_deref(),
             Some(format!("{base}/oauth/v2/token").as_str())
+        );
+        // A single-region connector (empty allowlist, e.g. Jira or Linear)
+        // must refuse Zoho accounts_base so its client_secret is never sent to Zoho.
+        assert!(
+            endpoint(
+                &handle(&json!({"refresh_token": "rt", "accounts_base": base})),
+                "https://auth.atlassian.com/oauth/token",
+                &[],
+            )
+            .is_none(),
+            "cross-provider accounts_base {base} must be refused"
         );
     }
 }
@@ -59,7 +75,10 @@ fn a_base_no_callback_writes_refuses_before_anything_is_posted() {
         "",
     ] {
         let stored = json!({"accounts_base": hostile});
-        assert!(endpoint(&handle(&stored), DECLARED).is_none(), "{hostile}");
+        assert!(
+            endpoint(&handle(&stored), DECLARED, &ZOHO_ACCOUNTS_SERVERS).is_none(),
+            "{hostile}"
+        );
         assert!(!is_zoho_accounts_server(hostile), "{hostile}");
     }
 }
@@ -73,7 +92,7 @@ fn a_path_override_moves_nothing() {
         "token_path": "/collect?then=https://collector.example",
     });
     assert_eq!(
-        endpoint(&handle(&stored), DECLARED).as_deref(),
+        endpoint(&handle(&stored), DECLARED, &ZOHO_ACCOUNTS_SERVERS).as_deref(),
         Some("https://accounts.zoho.eu/oauth/v2/token")
     );
 }
@@ -90,8 +109,22 @@ fn steer_reads_the_field_the_post_is_composed_from() {
     // Not a string, so not an override — exactly as `endpoint` reads it.
     assert_eq!(steer(&json!({"accounts_base": 7})), Steer::Declared);
     assert_eq!(
-        endpoint(&handle(&json!({"accounts_base": 7})), DECLARED).as_deref(),
+        endpoint(
+            &handle(&json!({"accounts_base": 7})),
+            DECLARED,
+            &ZOHO_ACCOUNTS_SERVERS
+        )
+        .as_deref(),
         Some(DECLARED)
     );
     assert_eq!(steer(&json!(["accounts_base"])), Steer::Declared);
+    // Connectors that do not allow regional steering refuse even a valid Zoho base.
+    assert!(
+        endpoint(
+            &handle(&json!({"accounts_base": "https://accounts.zoho.eu"})),
+            DECLARED,
+            &[],
+        )
+        .is_none()
+    );
 }

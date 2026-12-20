@@ -110,12 +110,14 @@ impl Runs {
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_ISSUE))?;
         if !crate::durable_task::run::parents(&mut transaction, acquired).await? {
+            let _rolled_back = transaction.rollback().await;
             return Ok(Err(Refused::Scope));
         }
         let Some(host) = self
             .lock_host(&mut transaction, runner_id, billed.tenant_id)
             .await?
         else {
+            let _rolled_back = transaction.rollback().await;
             return Ok(Err(Refused::HostUnproven));
         };
         let decision = match self
@@ -123,7 +125,10 @@ impl Runs {
             .await?
         {
             Ok(decision) => decision,
-            Err(refused) => return Ok(Err(refused)),
+            Err(refused) => {
+                let _rolled_back = transaction.rollback().await;
+                return Ok(Err(refused));
+            }
         };
         let row = run_row(
             (runner_id, acquired, &billed),
@@ -136,6 +141,7 @@ impl Runs {
             let refused = self
                 .refused_insert(&mut transaction, runner_id, acquired, billed.tenant_id)
                 .await?;
+            let _rolled_back = transaction.rollback().await;
             return Ok(Err(refused));
         };
         let Some((task, expires_at)) = crate::durable_task::run::attach(
@@ -146,6 +152,7 @@ impl Runs {
         )
         .await?
         else {
+            let _rolled_back = transaction.rollback().await;
             return Ok(Err(Refused::Task));
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;

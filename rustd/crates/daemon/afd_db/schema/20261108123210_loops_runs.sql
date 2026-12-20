@@ -45,6 +45,10 @@ CREATE INDEX idx_runs_fleet_id_status_fencing_token
 CREATE INDEX idx_runs_runner_id_created_at_id
     ON loops.runs (runner_id, created_at DESC, id DESC);
 
+-- Serves workspace-filtered operator run pages (`afd_fleet_ops/src/sql/select_runner_run_page.sql`).
+CREATE INDEX idx_runs_runner_id_workspace_id_created_at_id
+    ON loops.runs (runner_id, workspace_id, created_at DESC, id DESC);
+
 CREATE INDEX idx_runs_runner_id_status
     ON loops.runs (runner_id, status);
 

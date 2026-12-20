@@ -71,6 +71,8 @@ pub(super) fn statement<'a>(
     event_types: Option<Vec<String>>,
     cursor: Option<&'a KeysetCursor>,
     limit: u32,
+    tenant: Option<&'a Uuid7>,
+    platform: bool,
 ) -> HistoryPage<'a> {
     let since = filter.since().map(Timestamp::to_sqlx);
     let until = filter.until().map(Timestamp::to_sqlx);
@@ -82,7 +84,9 @@ pub(super) fn statement<'a>(
             .bind(until)
             .bind(super::store::past_page(limit))
             .bind(sql::event_type::RUN_ACQUIRED)
-            .bind(sql::event_type::RUN_RELEASED),
+            .bind(sql::event_type::RUN_RELEASED)
+            .bind(tenant)
+            .bind(platform),
         Some(boundary) => sqlx::query_as(sql::runner_view::LIST_EVENTS_AFTER)
             .bind(runner)
             .bind(event_types)
@@ -93,7 +97,9 @@ pub(super) fn statement<'a>(
             .bind(super::store::past_page(limit))
             .bind(sql::event_type::RUN_ACQUIRED)
             .bind(sql::event_type::RUN_RELEASED)
-            .bind(boundary.event_type()),
+            .bind(boundary.event_type())
+            .bind(tenant)
+            .bind(platform),
     }
 }
 

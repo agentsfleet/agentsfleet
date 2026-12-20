@@ -99,10 +99,10 @@ pub(super) struct Link {
     processes: HashMap<ProcessId, Feed>,
     /// What each process's events keep unread at each edge.
     edge_bytes: usize,
-    /// Whether a chunk past one read was warned about: the first is worth a
-    /// warning, the rest a debug line, so a hostile sandbox cannot flood the
-    /// journal.
+    /// Whether a chunk past one read was warned about.
     oversized_warned: bool,
+    /// Whether a malformed frame was already warned about on this link.
+    unreadable_warned: bool,
 }
 
 impl Link {
@@ -134,6 +134,7 @@ impl Link {
             processes: HashMap::new(),
             edge_bytes: sizes.edge_bytes,
             oversized_warned: false,
+            unreadable_warned: false,
         }
     }
 
@@ -171,19 +172,29 @@ impl Link {
                     Some(kill) => self.send_unless_lost(kill, lost).await,
                     None => true,
                 },
-                Some(Err(_)) | None => false,
+                Some(Err(err)) => {
+                    let (error_code, reason, event) = (
+                        error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                        err.to_string(),
+                        "guest_link_read_failed",
+                    );
+                    tracing::warn!(error_code, reason, event);
+                    false
+                }
+                None => false,
             },
         }
     }
 
-    /// Sends one call, unless the link is given up first: a stopped guest agent
-    /// stops reading, and a send into a full socket would wait forever.
     async fn send_unless_lost(&mut self, call: Call, lost: &CancellationToken) -> bool {
         self.pending.insert(call.id, call.reply);
         tokio::select! {
             biased;
             () = lost.cancelled() => false,
-            sent = self.write.write_all(&call.line) => sent.is_ok(),
+            sent = async {
+                self.write.write_all(&call.line).await?;
+                self.write.flush().await
+            } => sent.is_ok(),
         }
     }
 
@@ -205,7 +216,7 @@ impl Link {
             }
         });
         routed.unwrap_or_else(|failure| {
-            unreadable(&failure);
+            self.unreadable(&failure);
             None
         })
     }
@@ -277,24 +288,20 @@ impl Link {
         Ok(())
     }
 
-    /// Logs a chunk of output longer than one read, dropped unread: the first
-    /// at warn, the rest at debug.
     fn oversized(&mut self, process: u64, bytes: usize) {
         let event = EVENT_OUTPUT_OVERSIZED;
+        let process_id = &process;
         if std::mem::replace(&mut self.oversized_warned, true) {
-            {
-                let (process_id, message) = (&process, format_args!("another oversized chunk"));
-                tracing::debug!(message, event, process_id, bytes);
-            };
+            tracing::debug!(event, process_id, bytes, "another oversized chunk");
         } else {
             let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-            {
-                let (process_id, message) = (
-                    &process,
-                    format_args!("a chunk of output is longer than one read"),
-                );
-                tracing::warn!(message, event, error_code, process_id, bytes);
-            };
+            tracing::warn!(
+                event,
+                error_code,
+                process_id,
+                bytes,
+                "a chunk of output is longer than one read"
+            );
         }
     }
 
@@ -320,27 +327,22 @@ impl Link {
         } else {
             let event = EVENT_LINK_FAILED;
             let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-            {
-                let (message,) = (format_args!(
-                    "the guest agent connection closed under open work"
-                ),);
-                tracing::warn!(message, event, error_code, calls, processes);
-            };
+            let message = format_args!("the guest agent connection closed under open work");
+            tracing::warn!(message, event, error_code, calls, processes);
         }
     }
-}
-
-/// Logs a message that did not decode: where it failed, never the decoder's
-/// sentence, which can quote the value it refused — and the guest agent shares
-/// its sandbox with tenant code.
-fn unreadable(failure: &serde_json::Error) {
-    let event = EVENT_MESSAGE_UNREADABLE;
-    let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
-    let (line, column) = (failure.line(), failure.column());
-    {
-        let message = format_args!("a message from the guest agent did not decode");
-        tracing::warn!(message, event, error_code, line, column);
-    };
+    fn unreadable(&mut self, failure: &serde_json::Error) {
+        let event = EVENT_MESSAGE_UNREADABLE;
+        let (line, column) = (failure.line(), failure.column());
+        if self.unreadable_warned {
+            tracing::debug!(event, line, column);
+        } else {
+            self.unreadable_warned = true;
+            let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let message = format_args!("a message from the guest agent did not decode");
+            tracing::warn!(message, event, error_code, line, column);
+        }
+    }
 }
 
 #[cfg(test)]
