@@ -10,6 +10,7 @@ import type { MessageRole } from "@/lib/turns/turn-summary";
 import type { FleetFacts } from "@/lib/turns/run-summary";
 import type { Entry } from "./fleet-stream-entry";
 import type { FleetTurn } from "./fleet-stream-row";
+import { waitForRetry } from "./fleet-stream-reconnect";
 import { mergeBackfill } from "./fleet-stream-frames";
 import { applyFinalReply, applyReplyGone } from "./fleet-stream-reply-frames";
 
@@ -83,9 +84,10 @@ async function readUntilAnswered(
   onRead: (detail: TurnDetail) => void,
   onGone?: () => void,
 ): Promise<void> {
+  const {signal} = entry.savedReads;
   for (let attempt = 0; isCurrent(); attempt += 1) {
     let retryMs: number = FINAL_REPLY_RETRY_MS[attempt] ?? TRANSIENT_MAX_RETRY_MS;
-    const result = await read(entry.workspaceId, fleetId, turnId, entry.savedReads.signal).catch(() => null);
+    const result = await read(entry.workspaceId, fleetId, turnId, signal).catch(() => null);
     if (!isCurrent()) return;
     if (result !== null) {
       if (result.ok) {
@@ -98,7 +100,7 @@ async function readUntilAnswered(
       }
       if (result.status !== undefined && PERMANENT_DETAIL_STATUSES.has(result.status)) retryMs = PERMANENT_DETAIL_RETRY_MS;
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, retryMs));
+    await waitForRetry(signal, retryMs);
   }
 }
 

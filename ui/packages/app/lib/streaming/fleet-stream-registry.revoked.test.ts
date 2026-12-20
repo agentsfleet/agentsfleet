@@ -39,6 +39,21 @@ describe("fleet-stream-registry — access revoked", () => {
     setTurnDetailReader(null);
   });
 
+  it("cancels the pending saved reply retry when access ends", async () => {
+    const read = vi.fn().mockResolvedValue({ok: false, status: 401});
+    setTurnDetailReader(read);
+    const release = subscribe(WS, Z_A, NO_SEED, () => {});
+    const source = sourceAt(0);
+    source.open();
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: "waiting", status: "processed"});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    source.revokeAccess();
+    expect(vi.getTimerCount()).toBe(0);
+    release();
+    setTurnDetailReader(null);
+  });
+
   it("should close the stream, never reconnect, and report that access is gone", async () => {
     const release = subscribe(WS, Z_A, NO_SEED, () => {});
     const source = sourceAt(0);

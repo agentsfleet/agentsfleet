@@ -152,7 +152,7 @@ CLI steering ended `sleeping` in both attempts.
 
 A completion can arrive without a final answer or a preceding chunk. The browser then reads the saved reply over HTTP. If the stream reported revoked access before that read finished, the response could still change the cached conversation.
 
-The stream now cancels outstanding saved reply and trace requests on revocation or teardown. The result handler checks the original signal and run attempt before applying a response. This also covers a fleet that reopens while the old request is still pending.
+The stream now cancels pending turn detail requests and retry timers on revocation or teardown. The result handler checks the original signal and run attempt before applying a response. This also covers a fleet that reopens while the old request is still pending.
 
 [Revocation and reopen test](../../ui/packages/app/lib/streaming/fleet-stream-registry.revoked.test.ts) · [Final reply recovery](../../ui/packages/app/lib/streaming/fleet-stream-detail-recovery.ts)
 

@@ -61,7 +61,7 @@ export type Entry = {
   completedReplies: Set<string>;
   replyStreams: Map<string, ReplyStream>;
   replyGaps: Set<string>;
-  /** Revocation can leave the entry cached while a saved reply or trace is in flight. */
+  /** Revocation can leave the entry cached while a turn detail read is in flight. */
   savedReads: AbortController;
   replyRecoveries: Set<string>;
   /** Per running turn, when this tab last heard a frame for it. */

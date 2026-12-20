@@ -314,7 +314,7 @@ async function settleFromDetail(
 }
 
 async function readRunningDetail(
-  entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean, signal?: AbortSignal,
+  entry: Entry, fleetId: string, turnId: string, apply: ApplyTurns, isCurrent: () => boolean, signal = entry.savedReads.signal,
 ): Promise<void> {
   const shown = entry.snapshot.turns.find((turn) => turn.id === turnId);
   if (shown?.status !== AGENTSFLEET_TURN_STATUS.RECEIVED) {
@@ -323,7 +323,7 @@ async function readRunningDetail(
   }
   const read = readTurnDetail;
   if (read === null) return;
-  const pending = signal ? read(entry.workspaceId, fleetId, turnId, signal) : read(entry.workspaceId, fleetId, turnId);
+  const pending = read(entry.workspaceId, fleetId, turnId, signal);
   const result = await pending.catch(() => null);
   if (!isCurrent()) return;
   if (!result?.ok) {
