@@ -1,22 +1,10 @@
 //! The in-sandbox end: one connection, every process it starts, every file call.
 //!
-//! The session task owns the socket's read half, the table of running
-//! processes and the tasks serving calls; the socket's write half belongs to a
-//! writer task fed by two queues. Answers go unbounded and first, so a spawn's
-//! answer reaches the supervisor before the process's first output. Output
-//! and each process's exit go through one bounded queue, so they arrive in the
-//! order they were said, and a process that writes faster than the supervisor
-//! reads waits on its own full pipe. Nothing here is shared behind a lock: a
-//! process is reached through its input queue and its stop token, and the
-//! workspace handle is read-only but for the flag its connection's end sets.
-//!
-//! A guest hands in everything its agent serves with ([`guest`]). A suite
-//! serves one in-process instead, behind the `test-util` feature: it binds a
-//! socket, which needs no runtime and no workspace, so it holds its link
-//! before any request is read, and hands in only the parts it tests.
-//!
-//! The guest has no thaw timer: the host owns the VM, and a frozen leaf thaws
-//! on `env/thaw` or when the connection ends.
+//! The session task owns the socket's read half, running processes and call
+//! tasks; a writer task owns the write half, prioritizing unbounded answers over
+//! bounded process output (`OUTPUT_LINES_IN_FLIGHT`). A guest supplies its
+//! components via [`guest`]; tests bind an in-process socket under `test-util`.
+//! A frozen leaf thaws on `env/thaw` or when the connection ends.
 
 mod files;
 mod launch;
