@@ -102,9 +102,11 @@ fn field_errors_identify_the_path_without_echoing_values() -> TestResult {
             .build::<Application>();
         let failure = result.err().ok_or("invalid field must refuse loading")?;
         let message = failure.to_string();
+        let told = failure.told();
         assert!(message.contains("application.toml"));
         assert!(message.contains("server"));
         assert!(!message.contains("private-value"));
+        assert!(!told.contains("private-value"));
     }
     Ok(())
 }
@@ -124,6 +126,7 @@ fn syntax_and_guard_failures_keep_the_file_location() -> TestResult {
             .err()
             .ok_or("invalid syntax or range must refuse loading")?;
         assert!(failure.to_string().contains("application.toml"));
+        assert!(!failure.to_string().contains('\n'));
         assert_eq!(failure.code(), af_core::error_code::STARTUP_ENV_CHECK);
     }
     Ok(())

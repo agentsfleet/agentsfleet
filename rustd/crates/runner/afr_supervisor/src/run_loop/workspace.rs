@@ -244,7 +244,7 @@ impl Run<'_> {
     /// parked sandbox could never be resumed, only wait out its idle window in
     /// a worker's park slot.
     fn release_park(&self) {
-        if self.payload.durable_task.is_none() {
+        if self.payload.durable_task.is_none() && self.payload.subagent.is_none() {
             self.lessee
                 .parks
                 .release(self.ids.fleet.clone(), Release::Mismatch);

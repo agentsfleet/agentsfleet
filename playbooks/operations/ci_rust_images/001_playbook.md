@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-20
 executable: false
 ---
 
@@ -86,7 +86,7 @@ Raise `IMAGE_REVISION` once a merged commit names the tag; overwrite only a tag 
 4. Run `./build_and_push.sh`.
    It refuses when steps 1 to 3 disagree.
 5. Edit `BUILDER_IMAGE` in `make/build.mk` only if the tag shape changed.
-6. Update the Rust version in `README.md`.
+6. Update the Rust version in `rustd/guffbolt/README.md`.
    Write other mentions as "the pin", not a number.
 7. Confirm both architectures are on the new tag.
 

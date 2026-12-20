@@ -14,7 +14,7 @@ use http::header;
 
 use crate::auth::WorkspaceContext;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
-use crate::services::TenantPlane;
+use crate::services::{TenantPlane, WorkspaceFleets as _};
 
 const EVENT_READ: &str = "fleet_subagents_read_failed";
 
@@ -40,6 +40,12 @@ pub(crate) async fn list<D: TenantPlane>(
     Path(FleetPath { fleet_id }): Path<FleetPath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
+    services
+        .fleets()
+        .ingress_status(&owned.workspace, &fleet)
+        .await
+        .map_err(Refusal::at(EVENT_READ))?
+        .ok_or_else(crate::handler::fleet_not_found)?;
     let rows = services
         .subagents()
         .list_fleet_subagents(&owned.workspace, &fleet)

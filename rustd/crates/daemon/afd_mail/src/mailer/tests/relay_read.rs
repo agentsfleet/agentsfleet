@@ -209,3 +209,22 @@ async fn should_fail_at_deadline_when_relay_never_greets() {
     assert_eq!(relay.connections(), 1);
     assert_eq!(relay.received(), [] as [String; 0]);
 }
+
+#[tokio::test]
+async fn should_fail_at_deadline_when_no_budget_remains_after_read() {
+    let relay = FakeRelay::start(vec![]).await;
+    let id = id();
+    let events = captured(
+        send_within(
+            read(Ok(Ok(relay.relay()))),
+            connect,
+            &invite(&id),
+            Duration::ZERO,
+        ),
+        InviteEmailOutcome::Failed { reply: None },
+    )
+    .await;
+    let failed = the_one(&events, |event| field(event, "event") == Some(EVENT_FAILED));
+    assert_eq!(field(failed, "reason"), Some(REASON_DEADLINE), "{failed:?}");
+    assert_eq!(relay.connections(), 0);
+}

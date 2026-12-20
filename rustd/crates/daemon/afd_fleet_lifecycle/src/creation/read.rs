@@ -57,7 +57,8 @@ impl Creations {
             let mut connection = self.database.acquire().await?;
             person::unlocked(&mut connection, access).await?;
             let row = stored(&mut connection, access.workspace, fleet).await?;
-            let triggers = afd_ingress::trigger::list(&mut connection, fleet).await?;
+            let triggers =
+                afd_ingress::trigger::list(&mut connection, access.workspace, fleet).await?;
             (row, triggers)
         };
         // Read after the fleet's connection went back: the grant store takes

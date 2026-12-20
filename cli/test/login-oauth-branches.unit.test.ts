@@ -179,7 +179,7 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
           throw new Error("EADDRINUSE");
         },
       ).pipe(
-        Effect.provide(Layer.mergeAll(browserClosed, makeConfig({ noOpen: false }), outputLayer(rec))),
+        Effect.provide(Layer.mergeAll(browserClosed, makeConfig({ deviceAuth: false }), outputLayer(rec))),
       ),
     );
     expect(errOf(listenerFail)).toBeInstanceOf(SessionAbortedError);
@@ -193,7 +193,7 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
           throw new Error("tty fail");
         },
       ).pipe(
-        Effect.provide(Layer.mergeAll(browserClosed, makeConfig({ noOpen: false }), outputLayer(rec))),
+        Effect.provide(Layer.mergeAll(browserClosed, makeConfig({ deviceAuth: false }), outputLayer(rec))),
       ),
     );
     expect(errOf(controlsFail)).toBeInstanceOf(SessionAbortedError);
@@ -217,7 +217,7 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
         },
       ).pipe(
         Effect.provide(
-          Layer.mergeAll(cancelBrowser, makeConfig({ noOpen: false }), outputLayer(cancelRec)),
+          Layer.mergeAll(cancelBrowser, makeConfig({ deviceAuth: false }), outputLayer(cancelRec)),
         ),
       ),
     );

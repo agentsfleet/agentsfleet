@@ -142,6 +142,10 @@ impl RunService {
             ),
         };
         let _last_event = Uuid7::parse(request.checkpoint.last_turn_id.as_ref())?;
+        // Defense-in-depth: mask workspace secrets before committing terminal report output.
+        let scrub = self.workspace_scrubber(&run.workspace_id).await?;
+        let scrubbed_response = scrub.text(request.response_text.as_ref());
+        let scrubbed_failure = scrub.text(request.failure_detail.as_ref());
         let mut report = terminal(
             Subject {
                 id: run_id,
@@ -151,6 +155,8 @@ impl RunService {
             },
             &pricing,
             request,
+            &scrubbed_response,
+            &scrubbed_failure,
             tool_calls.as_deref(),
             now,
         );

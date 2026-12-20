@@ -61,12 +61,20 @@ impl Providers {
         let (workspace, name) = (registration.workspace_id, registration.key_name);
         // `read` took this secret `FOR SHARE` in the caller's transaction, so
         // the row it named is still there to open.
-        let body = self
+        let opened = self
             .vault()
-            .find_on(connection, &workspace, &name)
+            .find_on_with_kind(connection, &workspace, &name)
             .await?
+            .filter(|opened| {
+                matches!(
+                    opened.kind,
+                    afd_vault::Kind::ProviderKey
+                        | afd_vault::Kind::CustomEndpoint
+                        | afd_vault::Kind::PlatformKey
+                )
+            })
             .ok_or_else(provider_secret_missing)?;
-        let key: Key = credential(body.expose(), FIELD_API_KEY)?;
+        let key: Key = credential(opened.bytes.expose(), FIELD_API_KEY)?;
         if key.api_key.is_empty() {
             return Err(provider_malformed(FIELD_API_KEY));
         }

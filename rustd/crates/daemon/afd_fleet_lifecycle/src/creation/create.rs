@@ -66,6 +66,7 @@ impl Creations {
         request: &garde::Valid<CreateFleetRequest>,
         now: Timestamp,
     ) -> Result<CreatedFleet> {
+        self.refuse_system_workspace(access.workspace)?;
         if let Some(name) = &request.name {
             FleetName::parse(name)?;
         }
@@ -165,6 +166,7 @@ impl Creations {
         )
         .await?;
         if !inserted {
+            tx.rollback().await.map_err(query(CONTEXT))?;
             return match create.request.name {
                 Some(_) => Err(ErrorKind::NameExists.into()),
                 None => Ok(Attempt::DerivedNameTaken),
@@ -204,7 +206,13 @@ impl Creations {
     async fn replayed(&self, create: &Create<'_>, fleet: &Uuid7) -> Result<CreatedFleet> {
         let turn = {
             let mut connection = self.database.acquire().await?;
-            first_turn(&mut connection, fleet, &turn_key(fleet, &create.operation)).await?
+            first_turn(
+                &mut connection,
+                create.access.workspace,
+                fleet,
+                &turn_key(fleet, &create.operation),
+            )
+            .await?
         };
         let fleet = self
             .read(create.access, fleet)
@@ -282,11 +290,17 @@ pub(super) async fn insert(
     Ok(thread.is_some())
 }
 
-async fn first_turn(connection: &mut PgConnection, fleet: &Uuid7, key: &str) -> Result<Uuid7> {
+async fn first_turn(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+    key: &str,
+) -> Result<Uuid7> {
     let turn: Option<Uuid7> = sqlx::query_scalar(sql::FIRST_TURN)
         .bind(fleet)
         .bind(Producer::Steer.as_str())
         .bind(key)
+        .bind(workspace)
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?;

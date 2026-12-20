@@ -102,16 +102,20 @@ async fn closed_wake_subscription_is_logged_and_dropped() {
         .expect("subscribe");
     bus.shutdown().await.expect("shutdown bus");
     let mut wake = Some(sub);
+    let mut wake_lost = false;
 
-    let closed = tokio::time::timeout(Duration::from_millis(50), pinged(&mut wake)).await;
+    let closed =
+        tokio::time::timeout(Duration::from_millis(50), pinged(&mut wake, &mut wake_lost)).await;
     assert!(closed.is_ok(), "closed subscription wakes loop once");
     assert!(wake.is_none(), "closed subscription is dropped");
+    assert!(wake_lost, "wake loss enables bounded fallback poll ceiling");
     assert!(
         capture
             .events()
             .iter()
             .any(|event| event.field("event") == Some("memory_ingest_wake_closed"))
     );
-    let idle = tokio::time::timeout(Duration::from_millis(50), pinged(&mut wake)).await;
+    let idle =
+        tokio::time::timeout(Duration::from_millis(50), pinged(&mut wake, &mut wake_lost)).await;
     assert!(idle.is_err(), "dropped wake stays pending");
 }

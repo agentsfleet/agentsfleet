@@ -21,20 +21,10 @@ pub(crate) enum ErrorKind {
         source: std::io::Error,
     },
     #[error("configuration {} requires valid TOML at line {line}", path.display())]
-    Syntax {
-        path: PathBuf,
-        line: usize,
-        #[source]
-        source: toml::de::Error,
-    },
+    Syntax { path: PathBuf, line: usize },
     #[error("configuration {} has an invalid setting at {field}", path.display())]
-    Field {
-        path: PathBuf,
-        field: String,
-        #[source]
-        source: toml::de::Error,
-    },
-    #[error("configuration {} failed validation ({source})", path.display())]
+    Field { path: PathBuf, field: String },
+    #[error("configuration {} failed validation", path.display())]
     Validation {
         path: PathBuf,
         #[source]

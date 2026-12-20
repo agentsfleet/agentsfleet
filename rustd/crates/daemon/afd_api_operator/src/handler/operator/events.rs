@@ -60,6 +60,7 @@ pub(crate) async fn list<D: OperatorPlane>(
     };
     match services
         .runners()
+        .platform()
         .runner_history(&runner, &query.filter, query.cursor.as_ref(), query.limit)
         .await
     {

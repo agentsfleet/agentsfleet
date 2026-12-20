@@ -183,23 +183,43 @@ impl Broker {
         if let Some(cached) = self.cache.get(&key).await {
             if cached.is_live(ask.now) {
                 return Outcome::Ok(Minted {
-                    token: cached.token.clone(),
+                    token: cached.token,
                     expires_at: cached.expires_at,
                     // A hit performed no exchange, so it rotated nothing.
                     rotated_refresh_token: None,
                 });
             }
-            // Within the skew of its expiry. Dropped so the next step mints
-            // rather than being handed a token that dies mid-call.
-            self.cache.invalidate(&key).await;
+            // Evict only if the entry is still stale under Moka's per-key lock so
+            // concurrent callers never invalidate a fresh replacement inserted by
+            // a winning peer.
+            self.cache
+                .entry_by_ref(&key)
+                .and_compute_with(|entry| {
+                    let op = match entry {
+                        Some(held) if !held.value().is_live(ask.now) => {
+                            moka::ops::compute::Op::Remove
+                        }
+                        _ => moka::ops::compute::Op::Nop,
+                    };
+                    std::future::ready(op)
+                })
+                .await;
         }
 
-        let minted = self
+        // Single-flight through `try_get_with`: concurrent misses (including
+        // refusals) coalesce into one upstream exchange, refusals are never
+        // cached, and any rotated refresh token is captured locally so only the
+        // leader receives it and `Cached` never holds refresh secrets.
+        let mut rotated = None;
+        let result = self
             .cache
-            .entry_by_ref(&key)
-            .or_try_insert_with(async {
+            .try_get_with(key, async {
                 match self.vendors.exchange(connector, ask).await {
-                    Outcome::Ok(minted) => Ok(Cached::new(minted, ask.now)),
+                    Outcome::Ok(minted) => {
+                        let (cached, rotation) = Cached::from_minted(minted, ask.now);
+                        rotated = rotation;
+                        Ok(cached)
+                    }
                     Outcome::ReconnectRequired => Err(Refused::Reconnect),
                     Outcome::MintFailed(retry) => Err(Refused::Failed(retry)),
                     Outcome::UnknownIntegration => Err(Refused::Unknown),
@@ -208,29 +228,12 @@ impl Broker {
             })
             .await;
 
-        match minted {
-            Ok(entry) => {
-                // `is_fresh` is true for the ONE caller whose future ran, and
-                // false for every waiter it served — which is exactly the
-                // caller that owes the vault a write-back.
-                let fresh = entry.is_fresh();
-                let cached = entry.into_value();
-                let rotated = if fresh {
-                    cached.rotated_refresh_token.clone()
-                } else {
-                    None
-                };
-                if rotated.is_some() {
-                    // Taken out of the cache now that its one reader has it.
-                    self.cache.insert(key, cached.without_rotation()).await;
-                }
-                Outcome::Ok(Minted {
-                    token: cached.token,
-                    expires_at: cached.expires_at,
-                    rotated_refresh_token: rotated,
-                })
-            }
-            // Handed to every waiter, cached by none.
+        match result {
+            Ok(cached) => Outcome::Ok(Minted {
+                token: cached.token,
+                expires_at: cached.expires_at,
+                rotated_refresh_token: rotated,
+            }),
             Err(refused) => (*refused).into(),
         }
     }

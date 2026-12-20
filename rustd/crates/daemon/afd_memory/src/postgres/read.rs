@@ -122,7 +122,8 @@ impl PgStore {
             let own = sqlx::query(sql::SEARCH_OWN)
                 .bind(owner.fleet)
                 .bind(pattern.as_str())
-                .bind(limit);
+                .bind(limit)
+                .bind(owner.workspace);
             let mut rows = fetch(connection, own, failure).await?;
             if reads {
                 let shared = sqlx::query(sql::SEARCH_SHARED)

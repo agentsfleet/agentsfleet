@@ -36,7 +36,11 @@ type Failed = (Option<Uuid7>, crate::Error);
 /// each kind `assigned`.
 pub(super) async fn keep(
     inner: Arc<dyn Engine>,
-    (mut claims, mut assigned): (mpsc::Receiver<Claim>, watch::Receiver<Option<NetworkKind>>),
+    (mut claims, mut assigned, mut stopping): (
+        mpsc::Receiver<Claim>,
+        watch::Receiver<Option<NetworkKind>>,
+        watch::Receiver<bool>,
+    ),
     slots: usize,
     limits: Limits,
 ) {
@@ -49,7 +53,16 @@ pub(super) async fn keep(
     };
     let mut current = None;
     loop {
+        if *stopping.borrow() {
+            break;
+        }
         tokio::select! {
+            biased;
+            changed = stopping.changed() => {
+                if changed.is_err() || *stopping.borrow_and_update() {
+                    break;
+                }
+            }
             claim = claims.recv() => {
                 let Some(claim) = claim else { break };
                 answer(claim, current, &mut waiting, &mut work, refill);

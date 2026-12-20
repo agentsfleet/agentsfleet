@@ -55,8 +55,8 @@ impl<'b, 'run> Fenced<'b, 'run> {
     }
 
     /// `text`, masked for every token the run minted.
-    async fn masked(self, text: &str) -> String {
-        egress::masked(self.run, text.to_owned()).await
+    fn masked(self, text: &str) -> String {
+        egress::masked(self.run, text.to_owned())
     }
 
     /// The number the run's ledger gave `call`, which names its item.
@@ -81,11 +81,8 @@ impl<'b, 'run> Fenced<'b, 'run> {
         priority: af_wire::notify::NotifyPriority,
     ) -> Result<bool, Refusal> {
         let call_number = self.number(call)?;
-        let message = self.masked(message).await;
-        let title = match title {
-            Some(text) => Some(self.masked(text).await),
-            None => None,
-        };
+        let message = self.masked(message);
+        let title = title.map(|text| self.masked(text));
         self.run
             .verbs
             .notify(call_number, &message, title.as_deref(), priority)
@@ -125,7 +122,7 @@ impl Scheduler for Fenced<'_, '_> {
                     DETAIL_SENDER_ID,
                 ));
             }
-            let prompt = self.masked(request.prompt).await;
+            let prompt = self.masked(request.prompt);
             let call = ScheduleCall::Create {
                 call_number,
                 prompt: &prompt,
@@ -159,7 +156,7 @@ impl Channel for Fenced<'_, '_> {
     fn post<'a>(&'a self, call: &'a CallRef, text: &'a str) -> ChannelFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
-            let text = self.masked(text).await;
+            let text = self.masked(text);
             match self.run.verbs.message(call_number, &text).await {
                 Ok(true) => Ok(Posted::Delivered),
                 Ok(false) => Ok(Posted::NotTaken),
@@ -194,13 +191,14 @@ impl SubagentBackend for Fenced<'_, '_> {
     ) -> SubagentFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
-            let description = self.masked(request.description).await;
-            let system_prompt = self.masked(request.system_prompt).await;
+            let name = self.masked(request.name);
+            let description = self.masked(request.description);
+            let system_prompt = self.masked(request.system_prompt);
             self.run
                 .verbs
                 .subagents(SubagentCall::Define {
                     call_number,
-                    name: request.name,
+                    name: &name,
                     description: &description,
                     system_prompt: &system_prompt,
                     write_tools: request.write_tools,
@@ -219,13 +217,14 @@ impl SubagentBackend for Fenced<'_, '_> {
     ) -> SubagentFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
-            let prompt = self.masked(request.prompt).await;
+            let role = self.masked(request.role);
+            let prompt = self.masked(request.prompt);
             self.run
                 .verbs
                 .subagents(SubagentCall::Invoke {
                     call_number,
                     type_name: request.type_name,
-                    role: request.role,
+                    role: &role,
                     prompt: &prompt,
                     model: request.model,
                     workspace: wire_workspace(request.workspace),
@@ -243,7 +242,7 @@ impl SubagentBackend for Fenced<'_, '_> {
         Box::pin(async move {
             let call_number = self.number(call)?;
             let recipient = parse_conversation_id(request.recipient)?;
-            let message = self.masked(request.message).await;
+            let message = self.masked(request.message);
             self.run
                 .verbs
                 .subagents(SubagentCall::SendMessage {
@@ -292,8 +291,16 @@ impl SubagentBackend for Fenced<'_, '_> {
                     .subagents(SubagentCall::Kill { child_id })
                     .await
                     .map_err(refusal)?;
-                if let Ok(resp) = serde_json::from_str::<SubagentKillResponse>(&body) {
-                    cancelled_ids.extend(resp.cancelled_ids);
+                match serde_json::from_str::<SubagentKillResponse>(&body) {
+                    Ok(resp) => cancelled_ids.extend(resp.cancelled_ids),
+                    Err(err) => {
+                        let (error_code, reason, event) = (
+                            af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                            err.to_string(),
+                            "subagent_kill_response_unreadable",
+                        );
+                        tracing::warn!(event, error_code, reason);
+                    }
                 }
             }
             let summary = SubagentKillResponse {

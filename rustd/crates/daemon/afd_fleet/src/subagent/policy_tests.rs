@@ -51,13 +51,15 @@ fn verifier_builtin_intersect_narrow_refusals_and_row_helpers() {
     assert!(on_share.iter().any(|t| t == "run_command"));
     assert!(!on_share.iter().any(|t| t == "file_edit"));
 
-    // narrow_policy forces Read repo access, removes mcp__ tools, and adds send_message.
+    // narrow_policy forces Read repo access, removes mcp__ tools, and retains
+    // send_message only when both parent policy and spec allow it.
     let mut policy = ExecutionPolicy {
         network_policy: NetworkPolicy::default(),
         tools: vec![
             Cow::Borrowed("mcp__slack"),
             Cow::Borrowed("tool_search"),
             Cow::Borrowed("read_file"),
+            Cow::Borrowed("send_message"),
         ],
         secrets_map: None,
         mintable: Vec::new(),

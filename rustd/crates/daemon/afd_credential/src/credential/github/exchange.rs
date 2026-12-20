@@ -108,6 +108,7 @@ pub(super) async fn request_token(
         // check is what an operator needs to tell a new ambient grant from a
         // mis-scoped installation.
         {
+            let error_code = af_core::error_code::GH_MINT_FAILED.as_str();
             let (granted, event, message) = (
                 &granted.permissions,
                 &"github_mint_overreach",
@@ -115,14 +116,24 @@ pub(super) async fn request_token(
                     "discarding a GitHub token whose reach does not match the fleet's binding"
                 ),
             );
-            tracing::warn!(message, ?overreach, ?granted, ?requested, event);
+            tracing::warn!(message, error_code, ?overreach, ?granted, ?requested, event);
         };
         return Outcome::MintFailed(Retry::Permanent);
     }
 
+    if granted.token.is_empty() {
+        return Outcome::MintFailed(Retry::Permanent);
+    }
+    let fallback_expiry = af_core::clock::after(now, token_ttl);
+    let expires_at = granted
+        .expires_at
+        .as_deref()
+        .and_then(|raw| raw.parse::<Timestamp>().ok())
+        .map_or(fallback_expiry, |stated| stated.min(fallback_expiry));
+
     Outcome::Ok(Minted {
-        token: granted.token.into(),
-        expires_at: af_core::clock::after(now, token_ttl),
+        token: granted.token,
+        expires_at,
         rotated_refresh_token: None,
     })
 }

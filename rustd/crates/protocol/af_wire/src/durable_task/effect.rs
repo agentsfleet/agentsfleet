@@ -148,18 +148,19 @@ const fn default_limit() -> u32 {
 }
 
 fn file_path<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
-    let parts: Vec<_> = value.split('/').collect();
-    if parts.len() > 32
-        || value.contains('\\')
-        || value.chars().any(char::is_control)
-        || parts
-            .iter()
-            .any(|part| matches!(*part, "" | "." | "..") || part.eq_ignore_ascii_case(".git"))
-        || parts
-            .first()
-            .is_some_and(|part| part.eq_ignore_ascii_case(".gitmodules"))
-    {
+    if value.contains('\\') || value.chars().any(char::is_control) {
         return Err(garde::Error::new("unsupported publication path"));
+    }
+    let mut depth = 0_usize;
+    for part in value.split('/') {
+        depth += 1;
+        if depth > 32
+            || matches!(part, "" | "." | "..")
+            || part.eq_ignore_ascii_case(".git")
+            || part.eq_ignore_ascii_case(".gitmodules")
+        {
+            return Err(garde::Error::new("unsupported publication path"));
+        }
     }
     Ok(())
 }

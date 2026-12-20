@@ -1,67 +1,108 @@
-//! Refresh a hosted grant in the existing vault. A row lock serializes rotating
-//! refresh tokens across replicas and prevents a disconnect from being undone.
+//! Refresh a hosted grant in the existing vault without holding a PostgreSQL
+//! connection or row lock across external OAuth HTTP I/O.
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
+
 use af_core::id::Uuid7;
-use afd_db::Db;
-use afd_vault::{SecretBody, SecretName, Vault};
+use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
 use serde_json::Value;
 
 use crate::{
     app::PlatformApp,
-    error::{Result, query, raise},
+    error::{Result, raise},
     provider::Provider,
     registry::Archetype,
 };
+
+type RefreshGate = Arc<tokio::sync::Mutex<()>>;
+type RefreshGates = Arc<Mutex<HashMap<(Uuid7, &'static str), Weak<tokio::sync::Mutex<()>>>>>;
 
 #[derive(Debug, Clone)]
 pub(crate) struct HostedRefresh {
     pub admin: Uuid7,
     pub client: reqwest::Client,
     pub(super) endpoint_override: Option<String>,
+    inflight: RefreshGates,
 }
 
 impl HostedRefresh {
+    pub(super) fn new(
+        admin: Uuid7,
+        client: reqwest::Client,
+        endpoint_override: Option<String>,
+    ) -> Self {
+        Self {
+            admin,
+            client,
+            endpoint_override,
+            inflight: Arc::new(Mutex::new(HashMap::new())),
+        }
+    }
+
     pub(super) async fn ensure(
         &self,
-        db: &Db,
         vault: &Vault,
         workspace: &Uuid7,
         provider: Provider,
         now: Timestamp,
     ) -> Result<()> {
         let name = SecretName::parse(provider.grant_key())?;
-        let current = vault
-            .load(workspace, &name)
-            .await?
-            .ok_or_else(raise::mcp_secret_not_found)?;
-        if !expired(&serde_json::from_slice(current.expose())?, now) {
+        let current = load_connection_grant(vault, workspace, &name).await?;
+        if !expired(&current, now) {
             return Ok(());
         }
+        // Single-flight concurrent refreshes for the same (workspace, provider)
+        // in memory so rotating single-use refresh tokens are exchanged once
+        // without holding a Postgres connection or row lock across HTTP I/O.
+        let gate = self.acquire_gate(workspace, provider);
+        let _guard = gate.lock().await;
+        let latest = load_connection_grant(vault, workspace, &name).await?;
+        if !expired(&latest, now) {
+            return Ok(());
+        }
+        let refresh = latest
+            .get("refresh_token")
+            .and_then(Value::as_str)
+            .ok_or_else(reconnect)?;
+        let renewed = self.exchange(vault, provider, refresh, now).await?;
+        let raw = serde_json::value::to_raw_value(&renewed)?;
+        let body = SecretBody::parse(&raw, Kind::Connection)?;
+        let outcome = vault
+            .rewrite(workspace, &name, |locked_bytes| {
+                let stored: Value = serde_json::from_slice(locked_bytes.expose())?;
+                Ok::<_, crate::Error>(expired(&stored, now).then_some(body))
+            })
+            .await??;
+        if matches!(outcome, afd_vault::Rewritten::Absent) {
+            return Err(raise::mcp_secret_not_found());
+        }
+        Ok(())
+    }
+
+    fn acquire_gate(&self, workspace: &Uuid7, provider: Provider) -> RefreshGate {
+        let key = (workspace.clone(), provider.id());
+        let mut gates = self.inflight.lock().unwrap_or_else(PoisonError::into_inner);
+        gates.retain(|_, weak| weak.strong_count() > 0);
+        if let Some(existing) = gates.get(&key).and_then(Weak::upgrade) {
+            return existing;
+        }
+        let fresh = Arc::new(tokio::sync::Mutex::new(()));
+        gates.insert(key, Arc::downgrade(&fresh));
+        fresh
+    }
+
+    async fn exchange(
+        &self,
+        vault: &Vault,
+        provider: Provider,
+        refresh: &str,
+        now: Timestamp,
+    ) -> Result<serde_json::Map<String, Value>> {
         let app = PlatformApp::new(vault.clone())
             .credentials(&self.admin, provider)
             .await?
             .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
-        let mut tx = sqlx::Transaction::begin(db.acquire().await?, None)
-            .await
-            .map_err(query("lock MCP grant"))?;
-        sqlx::query(include_str!("sql/lock_grant.sql"))
-            .bind(workspace)
-            .bind(name.as_str())
-            .execute(&mut *tx)
-            .await
-            .map_err(query("lock MCP grant"))?;
-        let bytes = vault
-            .load_on(&mut tx, workspace, &name)
-            .await?
-            .ok_or_else(raise::mcp_secret_not_found)?;
-        let current: Value = serde_json::from_slice(bytes.expose())?;
-        if !expired(&current, now) {
-            return Ok(());
-        }
-        let refresh = current
-            .get("refresh_token")
-            .and_then(Value::as_str)
-            .ok_or_else(reconnect)?;
         let Archetype::Oauth2(flow) = provider.archetype() else {
             return Err(reconnect());
         };
@@ -95,15 +136,21 @@ impl HostedRefresh {
             .handle
             .entry("refresh_token")
             .or_insert_with(|| refresh.into());
-        let raw = serde_json::value::to_raw_value(&renewed.handle)?;
-        let body = SecretBody::parse(&raw, afd_vault::Kind::Connection)?;
-        let notice = vault.replace_in(&mut tx, workspace, &name, &body).await?;
-        vault
-            .commit_activity(tx, notice)
-            .await
-            .map_err(query("commit refreshed MCP grant"))?;
-        Ok(())
+        Ok(renewed.handle)
     }
+}
+
+async fn load_connection_grant(
+    vault: &Vault,
+    workspace: &Uuid7,
+    name: &SecretName,
+) -> Result<Value> {
+    let opened = vault
+        .load_with_kind(workspace, name)
+        .await?
+        .filter(|opened| opened.kind == Kind::Connection)
+        .ok_or_else(raise::mcp_secret_not_found)?;
+    Ok(serde_json::from_slice(opened.bytes.expose())?)
 }
 
 fn expired(handle: &Value, now: Timestamp) -> bool {

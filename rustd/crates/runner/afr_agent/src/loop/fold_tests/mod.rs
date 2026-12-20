@@ -70,6 +70,7 @@ async fn a_message_sent_while_tools_run_is_read_by_the_next_call() -> crate::Res
     let payload = payload(&[HTTP_REQUEST.name()], unbounded());
     let inbox = Arriving::default();
     inbox.on_assignment(1, 9, "and tag it");
+    inbox.on_assignment(1, 8, "first check it");
     let output = run_with(&script, &payload, &inbox, &CancellationToken::new()).await?;
     assert!(
         !users(&script, 0).iter().any(|said| said.contains("tag it")),

@@ -110,7 +110,7 @@ const configLayer = (
     dashboardUrl: "https://dash.test.local",
     accessToken: envToken === null ? Option.none() : Option.some(Redacted.make(envToken)),
     jsonMode,
-    noOpen: false,
+    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   } as unknown as CliConfig);

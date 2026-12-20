@@ -196,7 +196,7 @@ The daemon builds the request from the task's statements, the task state and a `
 It also includes the part of the person's message that describes the objective.
 
 The runner first sends the entire group of completed actions.
-If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before reserving any funds.
+If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before checking funds.
 The runner then sends one summary of that group.
 
 The summary cannot prove that GitHub accepted a change or that the branch still points to the expected commit.
@@ -251,9 +251,9 @@ The key stays out of the sandbox, conversation and checkpoints.
 
 ### Paying for a decision call
 
-Before a goal call, the daemon checks that the payer has USD 0.02 (`CALL_NANOS`) without reserving funds.
-Each provider call creates one `decision` usage line under the issuing run's work identifier at the decision model's rates.
-A receipt can arrive directly, with a renewal or in the final report, and the daemon charges it only once.
+Before a goal call, `Accounts::estimate_on` prices the headroom and `LedgerBiller::check` checks that `balance_nanos > 0`.
+Each provider call creates one `decision` usage line under the issuing run's work ID at the decision model's rates.
+A receipt can arrive directly or in the final report, and the daemon charges it only once.
 
 The [provider settings](./config_reference.md) under `[provider]` allow three seconds to connect and 12 seconds for each request.
 A decision has 30 seconds in total and allows one retry after HTTP 429 or 529 (`durable_task/decision/mod.rs`, `attempt.rs`).
@@ -300,7 +300,7 @@ When linking a task to a pull request, the daemon reads the request, branch and 
 The fleet's write token includes `workflows: write`.
 GitHub runs the repository's workflows on commits the fleet pushes, with any secrets those workflows load.
 
-The repository owner accepts that risk by granting write access (M261_001), just as for a person with push access.
+The repository owner accepts that risk by granting write access, just as for a person with push access.
 
 Only ordinary files with mode `100644` can change.
 Symlinks, submodule changes and other file modes block publication.
@@ -372,7 +372,7 @@ The ten-minute limit applies to each attempt.
 A task has no deadline or limit on total running time, runs, publications or decision calls.
 The fleet has no separate budget, so the payer's balance is the only spending limit.
 
-If the balance cannot cover the next period of work, renewal fails with `UZ-RUN-012`.
+If mid-run usage drains the balance, `Up::UsageReport` fails with `UZ-RUN-012` and the daemon sends `Down::Cancel`.
 The daemon cancels the run and its subagents.
 
 For reporting, the task tracks model spending, running time, runs, publications and decision calls.

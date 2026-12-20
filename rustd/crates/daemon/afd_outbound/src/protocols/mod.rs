@@ -53,7 +53,10 @@ impl CommentProtocol for GitHubProtocol {
     type Destination = GitHubDestination;
 
     fn validate_destination(dest: &Self::Destination) -> bool {
-        !dest.repository.trim().is_empty() && dest.number > 0
+        let Some((owner, repo)) = dest.repository.split_once('/') else {
+            return false;
+        };
+        !repo.contains('/') && is_safe_segment(owner) && is_safe_segment(repo) && dest.number > 0
     }
 
     fn token_scope(dest: &Self::Destination) -> Option<&str> {
@@ -220,13 +223,39 @@ impl CommentProtocol for LinearProtocol {
     }
 
     fn check_post_body(body: &str) -> Option<(&'static str, Verdict)> {
-        let parsed = serde_json::from_str::<Value>(body).ok()?;
-        let has_errors = parsed
-            .get("errors")
-            .and_then(Value::as_array)
-            .is_some_and(|errors| !errors.is_empty());
-        has_errors.then_some(("linear_graphql_error", Verdict::Permanent))
+        let Ok(parsed) = serde_json::from_str::<Value>(body) else {
+            return Some(("linear_post_unreadable", Verdict::Retryable));
+        };
+        if let Some(errors) = parsed.get("errors").and_then(Value::as_array)
+            && !errors.is_empty()
+        {
+            let retryable = errors.iter().any(|entry| {
+                matches!(
+                    entry.pointer("/extensions/code").and_then(Value::as_str),
+                    Some("RATELIMITED" | "INTERNAL_SERVER_ERROR")
+                )
+            });
+            return Some((
+                "linear_graphql_error",
+                if retryable {
+                    Verdict::Retryable
+                } else {
+                    Verdict::Permanent
+                },
+            ));
+        }
+        let succeeded = parsed.pointer("/data/commentCreate/success") == Some(&Value::Bool(true));
+        (!succeeded).then_some(("linear_post_rejected", Verdict::Permanent))
     }
+}
+
+pub(super) fn is_safe_segment(segment: &str) -> bool {
+    !segment.is_empty()
+        && segment != "."
+        && segment != ".."
+        && segment
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 impl<T: TokenSource> LinearPoster<T> {
@@ -250,7 +279,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn protocol_scanners_and_headers_handle_malformed_and_empty_pages() {
+    fn github_and_linear_scanners_handle_malformed_empty_and_post_bodies() {
         let turn =
             Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").unwrap_or_else(|_| unreachable!());
         let gh = GitHubProtocol {
@@ -277,23 +306,55 @@ mod tests {
             PageScan::Failed("linear_check_unreadable", Verdict::Retryable)
         ));
         assert_eq!(
+            LinearProtocol::check_post_body(r#"{"data":{"commentCreate":{"success":true}}}"#),
+            None
+        );
+        assert_eq!(
+            LinearProtocol::check_post_body(r#"{"data":{"commentCreate":{"success":false}}}"#),
+            Some(("linear_post_rejected", Verdict::Permanent))
+        );
+        assert_eq!(
+            LinearProtocol::check_post_body("not json"),
+            Some(("linear_post_unreadable", Verdict::Retryable))
+        );
+        assert_eq!(
             LinearProtocol::check_post_body(r#"{"errors":[{"message":"boom"}]}"#),
             Some(("linear_graphql_error", Verdict::Permanent))
         );
+        assert_eq!(
+            LinearProtocol::check_post_body(
+                r#"{"errors":[{"extensions":{"code":"RATELIMITED"}}]}"#
+            ),
+            Some(("linear_graphql_error", Verdict::Retryable))
+        );
+    }
 
+    #[test]
+    fn jira_and_zoho_scanners_and_destination_guards_reject_injection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let turn = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01")?;
         let jira = JiraProtocol::for_test(JIRA_API_BASE);
         assert!(matches!(
             jira.scan_check_page(None, &turn, 0),
             PageScan::Failed("jira_check_unreadable", Verdict::Retryable)
         ));
         assert!(matches!(
-            jira.scan_check_page(Some(&json!({})), &turn, 0),
+            jira.scan_check_page(Some(&json!({"comments":[]})), &turn, 0),
             PageScan::Failed("jira_check_unreadable", Verdict::Retryable)
         ));
         assert!(matches!(
             jira.scan_check_page(Some(&json!({"comments":[],"total":0})), &turn, 0),
             PageScan::Absent
         ));
+
+        assert!(!GitHubProtocol::validate_destination(&GitHubDestination {
+            repository: "org/../admin".into(),
+            number: 1,
+        }));
+        assert!(GitHubProtocol::validate_destination(&GitHubDestination {
+            repository: "acme/app-1.0".into(),
+            number: 7,
+        }));
 
         let zoho = ZohoProtocol::for_test();
         let auth = OutboundAuth {
@@ -302,19 +363,62 @@ mod tests {
             org_id: None,
             api_base: None,
         };
-        let dest: ZohoDestination =
-            serde_json::from_str(r#"{"ticket_id":"42"}"#).unwrap_or_else(|_| unreachable!());
+        let dest: ZohoDestination = serde_json::from_str(r#"{"ticket_id":"42"}"#)?;
         #[expect(
             clippy::disallowed_methods,
             reason = "unit test inspects a built request without sending"
         )]
         let client = reqwest::Client::new();
-        let _req = zoho
-            .build_check_page(&client, &dest, &auth, 0)
-            .unwrap_or_else(|_| unreachable!());
+        assert!(
+            zoho.build_check_page(&client, &dest, &auth, 0)
+                .err()
+                .is_none()
+        );
         assert!(matches!(
             zoho.scan_check_page(Some(&json!({"data":[{"content":"other"}]})), &turn, 0),
             PageScan::Absent
         ));
+        let make_auth =
+            |api_base: Option<&str>, org_id: Option<&str>, cloud_id: Option<&str>| OutboundAuth {
+                token: SecretString::new("t".into()),
+                api_base: api_base.map(str::to_owned),
+                org_id: org_id.map(str::to_owned),
+                cloud_id: cloud_id.map(str::to_owned),
+            };
+        let evil_auth = make_auth(Some("https://evil.example"), None, None);
+        assert_eq!(
+            zoho.build_check_page(&client, &dest, &evil_auth, 0).err(),
+            Some("zoho_api_base_untrusted")
+        );
+        let trusted_auth = make_auth(Some("https://desk.zoho.com/"), Some("bad org"), None);
+        assert_eq!(
+            zoho.build_check_page(&client, &dest, &trusted_auth, 0)
+                .err(),
+            Some("zoho_org_id_invalid")
+        );
+        let jdest: JiraDestination =
+            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "cid-a"}))?;
+        let mismatch = make_auth(None, None, Some("cid-b"));
+        assert_eq!(
+            jira.build_check_page(&client, &jdest, &mismatch, 0).err(),
+            Some("jira_cloud_id_mismatch")
+        );
+        assert!(
+            jira.build_check_page(&client, &jdest, &auth, 0)
+                .err()
+                .is_none()
+        );
+        let no_cid: JiraDestination = serde_json::from_value(json!({"issue_key": "ENG-1"}))?;
+        assert_eq!(
+            jira.build_check_page(&client, &no_cid, &auth, 0).err(),
+            Some("jira_cloud_id_missing")
+        );
+        let bad_cid: JiraDestination =
+            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "../bad"}))?;
+        assert_eq!(
+            jira.build_check_page(&client, &bad_cid, &auth, 0).err(),
+            Some("jira_cloud_id_invalid")
+        );
+        Ok(())
     }
 }

@@ -101,10 +101,18 @@ impl BatchDrops {
 /// exporter. Temporality especially — it is how the SDK decides whether a
 /// family reports a running total or a window, so a wrapper that answered for
 /// itself would silently rewrite every family flowing through it.
-#[derive(Debug)]
 pub struct CountingMetricExporter<E> {
     inner: E,
     drops: BatchDrops,
+}
+
+impl<E> Debug for CountingMetricExporter<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CountingMetricExporter")
+            .field("failed", &self.drops.failed())
+            .field("consecutive", &self.drops.consecutive())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<E: PushMetricExporter> CountingMetricExporter<E> {
@@ -136,12 +144,10 @@ impl<E: PushMetricExporter> PushMetricExporter for CountingMetricExporter<E> {
         // Hoisted before the macro: the `log` bridge compiles a second copy of
         // every field expression, and llvm-cov scores the copy that never runs.
         let run = self.drops.lost();
-        crate::producers::http::export_discarded(
-            Signal::Metrics,
-            crate::export::discard_reason(failure),
-            1,
-        );
-        let reason = failure.to_string();
+        let discard = crate::export::discard_reason(failure);
+        crate::producers::http::export_discarded(Signal::Metrics, discard, 1);
+        let reason = discard.as_str();
+        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
         let total = self.drops.failed();
         {
             let (consecutive, event, message) = (
@@ -151,7 +157,7 @@ impl<E: PushMetricExporter> PushMetricExporter for CountingMetricExporter<E> {
                     "metric export failed — a collection cycle was lost, recording unaffected"
                 ),
             );
-            tracing::warn!(message, reason, consecutive, total, event);
+            tracing::warn!(message, error_code, reason, consecutive, total, event);
         };
         outcome
     }

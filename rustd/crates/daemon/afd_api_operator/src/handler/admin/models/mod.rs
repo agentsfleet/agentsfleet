@@ -104,6 +104,7 @@ pub(crate) async fn list<D: OperatorPlane>(
     request_body = AdminModelCreate<'_>,
     responses(
         (status = 201, description = afd_http::openapi::CREATED, body = AdminModelCreated<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
@@ -165,6 +166,7 @@ pub(crate) async fn create<D: OperatorPlane>(
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = AdminModelUpdated<'_>),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         afd_http::openapi::GuardedFailures,
@@ -230,6 +232,7 @@ pub(crate) async fn update<D: OperatorPlane>(
     ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
+        (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         afd_http::openapi::GuardedFailures,

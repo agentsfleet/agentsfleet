@@ -15,23 +15,19 @@ use aho_corasick::AhoCorasick;
 use garde::Validate as _;
 
 use crate::error::{self, Result};
+use crate::recovery::CountingWriter;
 use crate::seed::{RECALL_MISS_CAP, Recalled, Seed};
 use crate::{Forgotten, MemoryRecovery};
 
-/// A recall asked `agentsfleetd` past the window and could not get an answer.
 const EVENT_MISS_FAILED: &str = "memory_recall_miss_failed";
-
-/// A push's fields beside its entries, at their widest: a 36-character run id
-/// and a `u64` fencing token of 20 digits.
 const PUSH_ENVELOPE_BYTES: usize = r#"{"run_id":"","fencing_token":,"memory":[]}"#.len() + 36 + 20;
-
-/// What the entries of one push may take: the runner frame its route accepts
-/// (`af_wire::protocol::MESSAGE_BYTES_MAX`), less the push's other fields.
 pub(crate) const PUSH_BUDGET_BYTES: usize = MESSAGE_BYTES_MAX - PUSH_ENVELOPE_BYTES;
 
-/// What `delta` charges against one push: its JSON, and the comma after it.
+/// What `delta` charges against one push: its JSON bytes plus the trailing comma.
 pub(crate) fn push_bytes(delta: &MemoryDelta<'_>) -> usize {
-    serde_json::to_string(delta).map_or(usize::MAX, |json| json.len() + 1)
+    let mut counter = CountingWriter::default();
+    serde_json::to_writer(&mut counter, delta)
+        .map_or(usize::MAX, |()| counter.bytes.saturating_add(1))
 }
 
 /// One remembered entry, and whether the push still has to carry it.
@@ -44,24 +40,15 @@ struct Entry<'run> {
 /// The loaded window, the workspace's shared entries, and the run's stores.
 #[derive(Debug, Default)]
 pub struct Loaded<'run> {
-    /// The fleet's own entries, oldest first.
     entries: Vec<Entry<'run>>,
-    /// What `agentsfleetd` loaded beside them, read and never written.
     seed: Seed<'run>,
-    /// What the pending entries charge against one push, as [`push_bytes`]
-    /// counts them, kept as they come and go so a store never re-sums them.
     pending_bytes: usize,
-    /// Keys this run stored or forgot. `agentsfleetd`'s copy under each is
-    /// stale or forgotten, so an ask past the window never brings one back.
     superseded: HashSet<String>,
-    /// Asks past the window so far. An atomic, because a recall takes
-    /// `&self` and counting is the one thing it changes.
     misses: AtomicUsize,
 }
 
 impl<'run> Loaded<'run> {
-    /// The memory a run begins with, viewing `seed`'s window, which
-    /// `agentsfleetd` sends newest first.
+    /// The memory a run begins with, viewing `seed`'s window (newest first).
     #[must_use]
     pub fn new(seed: Seed<'run>) -> Self {
         let entries = seed
@@ -102,7 +89,11 @@ impl<'run> Loaded<'run> {
         let mut memory = Self::new(seed);
         for key in saved.superseded {
             let key = scrub.text(&key).into_owned();
-            if !memory.superseded.insert(key.clone()) {
+            if key.is_empty()
+                || key.len() > INDEXED_TEXT_MAX_BYTES
+                || key.contains('\0')
+                || !memory.superseded.insert(key.clone())
+            {
                 return Err(error::recovery_invalid());
             }
             memory.remove(&key);
@@ -184,8 +175,13 @@ impl<'run> Loaded<'run> {
     /// seam to ask through and asks left; `None` answers from the window.
     async fn ask(&self, query: &str, limit: usize) -> Option<Vec<Recalled<'static>>> {
         let recall = self.seed.recall?;
-        let asked = self.misses.fetch_add(1, Ordering::Relaxed);
-        if asked >= RECALL_MISS_CAP {
+        if self
+            .misses
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |asked| {
+                (asked < RECALL_MISS_CAP).then_some(asked + 1)
+            })
+            .is_err()
+        {
             return None;
         }
         match recall.recall(query, limit).await {
@@ -298,13 +294,9 @@ impl Loaded<'_> {
     /// Forgets this fleet's entry under `key`; another fleet's shared entry
     /// under the same key is never touched.
     pub fn forget(&mut self, key: &str) -> Forgotten {
-        // A key past the wire bound was never stored, because the daemon
-        // refuses one, so there is no durable copy to hide and nothing to hold.
-        if key.len() > INDEXED_TEXT_MAX_BYTES {
+        if key.is_empty() || key.len() > INDEXED_TEXT_MAX_BYTES || key.contains('\0') {
             return Forgotten::Unknown;
         }
-        // Recorded even when the window held nothing under the key: the
-        // durable copy can sit past the window, and the run asked it gone.
         self.superseded.insert(key.to_owned());
         self.remove(key)
             .map_or(Forgotten::Unknown, |_| Forgotten::ForThisRun)

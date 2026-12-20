@@ -63,7 +63,7 @@ const makeConfigLayer = (jsonMode = false): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.some(Redacted.make("header.payload.sig")),
     jsonMode,
-    noOpen: true,
+    deviceAuth: true,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });

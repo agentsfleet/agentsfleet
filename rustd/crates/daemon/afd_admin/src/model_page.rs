@@ -75,7 +75,7 @@ impl Models {
         let mut connection = self.database.acquire().await?;
         let mut transaction = connection
             .as_mut()
-            .begin_with(sql::BEGIN_MODEL_SNAPSHOT)
+            .begin_with(afd_db::statement::BEGIN_REPEATABLE_READ_ONLY)
             .await
             .map_err(query(CONTEXT_LIST))?;
         let version: i64 = sqlx::query_scalar(include_str!("sql/read_catalogue_version.sql"))

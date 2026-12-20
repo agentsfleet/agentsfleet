@@ -21,7 +21,7 @@ use rustix::process::Pid;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixStream;
 
-use super::{Stopped, Vm, ended, resolve, sync_deadline, synced};
+use super::{Stopped, Vm, ended, open_pidfd, resolve, sync_deadline, synced};
 use crate::config::{
     Binaries, DISK_OVERCOMMIT, FIRST_JAIL_ID, FirecrackerTuning, MEMORY_OVERCOMMIT,
     MONITOR_OVERHEAD_BYTES, WRITE_CACHE_BYTES,
@@ -243,22 +243,27 @@ async fn ending_a_running_process_kills_it_and_returns_once_it_has_ended() {
         .unwrap();
     let pid = Pid::from_raw(i32::try_from(child.id()).unwrap()).unwrap();
 
-    ended(pid).await.unwrap();
+    let held = open_pidfd(pid).unwrap().unwrap();
+    ended(held).await.unwrap();
 
     assert_eq!(child.wait().unwrap().signal(), Some(libc::SIGKILL));
 }
 
 /// A process already gone needs no ending: no process holds the greatest
 /// number a process identifier can be written as.
-#[tokio::test]
-async fn ending_a_process_that_is_already_gone_succeeds() {
-    ended(Pid::from_raw(i32::MAX).unwrap()).await.unwrap();
+#[test]
+fn ending_a_process_that_is_already_gone_succeeds() {
+    assert!(
+        open_pidfd(Pid::from_raw(i32::MAX).unwrap())
+            .unwrap()
+            .is_none()
+    );
 }
 
 /// A number that names a thread is no process the kernel gives a descriptor
 /// for: that refusal is the error, and is never read as the process being gone.
-#[tokio::test]
-async fn ending_a_thread_fails_with_the_kernels_refusal() {
+#[test]
+fn ending_a_thread_fails_with_the_kernels_refusal() {
     let (named, tid) = std::sync::mpsc::channel();
     let (release, held) = std::sync::mpsc::channel::<()>();
     let thread = std::thread::spawn(move || {
@@ -266,7 +271,7 @@ async fn ending_a_thread_fails_with_the_kernels_refusal() {
         held.recv()
     });
 
-    let refused = ended(tid.recv().unwrap()).await.unwrap_err();
+    let refused = open_pidfd(tid.recv().unwrap()).unwrap_err();
 
     release.send(()).unwrap();
     thread.join().unwrap().unwrap();

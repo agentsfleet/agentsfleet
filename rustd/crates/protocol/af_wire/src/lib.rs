@@ -48,6 +48,7 @@
 // offsetting benefit, and an unused-but-linked runtime is how this crate would
 // breach the no-runtime invariant. Gated on `not(test)` because the test build
 // links dev-dependencies into this same target.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 

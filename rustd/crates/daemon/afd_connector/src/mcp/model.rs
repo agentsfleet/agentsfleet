@@ -155,15 +155,22 @@ impl McpEndpointUrl {
     }
 }
 
+const BLOCKED_DOMAIN_SUFFIXES: &[&str] = &[
+    ".localhost",
+    ".local",
+    ".internal",
+    ".localdomain",
+    ".home.arpa",
+];
+
 fn is_blocked_domain(domain: &str) -> bool {
     let lower = domain.trim_end_matches('.').to_ascii_lowercase();
     lower.is_empty()
+        || !lower.contains('.')
         || lower == "localhost"
-        || lower.ends_with(".localhost")
-        || std::path::Path::new(&lower)
-            .extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("local"))
-        || lower.ends_with(".internal")
+        || BLOCKED_DOMAIN_SUFFIXES
+            .iter()
+            .any(|suffix| lower.ends_with(suffix))
         || lower.parse::<IpAddr>().is_ok_and(is_blocked)
 }
 

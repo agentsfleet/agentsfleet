@@ -10,7 +10,7 @@ use rig_core::message::AssistantContent;
 use rig_core::streaming::StreamEvent;
 
 use super::super::route::Api;
-use super::super::stream::StreamTurn;
+use super::super::stream::{StreamTurn, TurnFailure};
 use super::super::usage;
 use super::Connected;
 use crate::{Call, Chunk, End, Error, Replay, Request, Result, TextKind};
@@ -101,17 +101,12 @@ impl Reading {
         let result = self.stream.finish().await;
         let reported = &result.response.usage;
         let known = reported.is_reported();
-        let deadline_or_cancelled = matches!(
-            result.cause,
-            Some(crate::wire::FailureCause::Deadline | crate::wire::FailureCause::Cancelled)
-        );
         match result.failure {
             None => Step::Continue(Pass::Ending(Box::new(ending(api, result.response)))),
-            Some(failure)
+            Some(TurnFailure::Provider(failure))
                 if self.reopen
                     && !known
                     && !self.shown
-                    && !deadline_or_cancelled
                     && self.attempt < connected.retry.openings()
                     && reopens(&failure) =>
             {
@@ -120,7 +115,7 @@ impl Reading {
             }
             Some(failure) => {
                 let spent = usage::spent(api, reported, &result.response.raw);
-                let failure = Err(Error::provider(*failure));
+                let failure = Err(failure.into_error());
                 if known {
                     Step::Continue(Pass::Ending(Box::new(
                         [Ok(Chunk::Usage(spent)), failure].into_iter(),

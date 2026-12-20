@@ -45,10 +45,20 @@ impl Turns {
     /// would not run.
     pub async fn find_repeated(&self, producer: Producer, key: &str) -> Result<Option<Repeated>> {
         let mut connection = self.database.acquire().await?;
+        self.find_repeated_on(&mut connection, producer, key).await
+    }
+
+    pub(crate) async fn find_repeated_on(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        producer: Producer,
+        key: &str,
+    ) -> Result<Option<Repeated>> {
+        let _ = self;
         sqlx::query_as::<_, Repeated>(sql::SELECT_REPEATED)
             .bind(producer.as_str())
             .bind(key)
-            .fetch_optional(&mut *connection)
+            .fetch_optional(connection)
             .await
             .map_err(query(CONTEXT_FIND_REPEATED))
     }

@@ -108,8 +108,18 @@ pub(crate) async fn list<D: TenantPlane>(
     let person = identity.person();
     let query = query.unwrap_or_default();
     let ceiling = services.pages().list;
-    let page = Page::<ApiKeySort>::parse(|name| parameter(&query, name), ceiling)
-        .map_err(|refusal| afd_http::paging::refused(refusal, ceiling))?;
+    let decoded_cursor = afd_http::handler::decoded_cursor(&query)?;
+    let page = Page::<ApiKeySort>::parse(
+        |name| {
+            if name == "starting_after" {
+                decoded_cursor.as_deref()
+            } else {
+                parameter(&query, name)
+            }
+        },
+        ceiling,
+    )
+    .map_err(|refusal| afd_http::paging::refused(refusal, ceiling))?;
     let _tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
 
     let listing = services

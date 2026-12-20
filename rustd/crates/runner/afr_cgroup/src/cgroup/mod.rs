@@ -12,7 +12,8 @@
 //! the few files a run needs do not justify that.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use af_cgroup::{CGROUP_PROCS, SUBTREE_CONTROL};
@@ -56,6 +57,9 @@ const DRAIN_POLL: Duration = Duration::from_millis(5);
 /// How many retries before removal gives up: five seconds' worth.
 const DRAIN_TRIES: usize = 1_000;
 
+/// Minimum CFS quota Linux accepts for `cpu.max` (1 ms in microseconds).
+const MIN_CPU_QUOTA_MICROS: u64 = 1_000;
+
 /// Workspace-disk throughput, each way, in bytes per second.
 pub const DEFAULT_IO_BYTES_PER_SECOND: u64 = 200 * 1024 * 1024;
 
@@ -83,6 +87,16 @@ impl RunCgroup {
         limits: &Limits,
         write_cache_bytes: u64,
     ) -> Result<Self> {
+        let mut components = Path::new(name).components();
+        let valid_name =
+            matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+        if !valid_name {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cgroup name must be a single path component",
+            )
+            .into());
+        }
         let made = Self {
             dir: root.join(name),
         };
@@ -116,12 +130,8 @@ impl RunCgroup {
             let error_code = refusal.code().as_str();
             let reason = leftover.to_string();
             let event = EVENT_CGROUP_LEFT;
-            {
-                let (message,) = (format_args!(
-                    "a cgroup whose limits failed could not be removed"
-                ),);
-                tracing::warn!(message, error_code, reason, event);
-            };
+            let message = format_args!("a cgroup whose limits failed could not be removed");
+            tracing::warn!(message, error_code, reason, event);
         }
         refusal
     }
@@ -134,7 +144,9 @@ impl RunCgroup {
     /// enforces on its own tenant leaf; the monitor's threads are the
     /// engine's, so no `pids.max` is written here.
     fn limit(&self, limits: &Limits, write_cache_bytes: u64) -> Result<()> {
-        let quota = (u64::from(limits.cpu_millis) * CPU_PERIOD_MICROS).div_euclid(MILLIS_PER_CORE);
+        let quota = (u64::from(limits.cpu_millis) * CPU_PERIOD_MICROS)
+            .div_euclid(MILLIS_PER_CORE)
+            .max(MIN_CPU_QUOTA_MICROS);
         let cap = limits.memory_bytes.saturating_add(write_cache_bytes);
         self.write(MEMORY_MAX, &cap.to_string())?;
         self.write(MEMORY_HIGH, &limits.memory_bytes.to_string())?;
@@ -185,7 +197,7 @@ impl RunCgroup {
         self.kill()?;
         // `EBUSY` is the kernel saying a process has not finished dying; every
         // other refusal is final.
-        let busy = |error: &std::io::Error| error.kind() == std::io::ErrorKind::ResourceBusy;
+        let busy = |error: &io::Error| error.kind() == io::ErrorKind::ResourceBusy;
         (|| self.remove_dirs())
             .retry(
                 ConstantBuilder::default()
@@ -201,7 +213,7 @@ impl RunCgroup {
     /// Removes the leaf when it exists, then the cgroup: a cgroup with a
     /// child cannot go, and a crash between making the cgroup and its leaf
     /// leaves none.
-    fn remove_dirs(&self) -> std::io::Result<()> {
+    fn remove_dirs(&self) -> io::Result<()> {
         let leaf = self.leaf();
         if leaf.is_dir() {
             fs::remove_dir(leaf)?;

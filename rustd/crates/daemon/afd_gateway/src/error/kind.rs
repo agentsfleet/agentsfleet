@@ -24,7 +24,7 @@ pub(crate) enum ErrorKind {
     },
     #[error("Runner and daemon use different stream protocols. Update them to matching versions.")]
     UnsupportedVersion,
-    #[error("Choose a runner stream kind: control, work, reports or activity.")]
+    #[error("Choose a runner stream kind: control, work, reports or progress.")]
     UnknownStream,
     #[error("Authenticate the control kind before attaching the remaining streams.")]
     ControlBearerMissing,

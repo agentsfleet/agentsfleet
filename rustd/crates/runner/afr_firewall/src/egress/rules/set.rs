@@ -18,6 +18,9 @@ use crate::egress::slot::Slot;
 
 /// The kernel's own number for the `ipv4_addr` data type.
 const IPV4_ADDR_TYPE: u32 = 7;
+/// Maximum IPv4 elements packed into a single `NFT_MSG_NEWSETELEM` message so
+/// the nested NLA length stays well below `u16::MAX` (65,535 bytes).
+const ELEMENTS_PER_MESSAGE: usize = 256;
 
 /// The set, made in the batch that makes `table`.
 pub(super) fn new_set(table: &str) -> Message {
@@ -35,8 +38,22 @@ pub(super) fn new_set(table: &str) -> Message {
 }
 
 /// `addresses`, added to the set made earlier in the same batch.
+#[cfg(test)]
 pub(super) fn elements(table: &str, addresses: &[Ipv4Addr]) -> Message {
     added(table, addresses, Some(SET_ID))
+}
+
+/// `addresses`, chunked into bounded `NFT_MSG_NEWSETELEM` messages within the
+/// same `nf_tables` batch transaction.
+pub(super) fn elements_chunked(
+    table: &str,
+    addresses: &[Ipv4Addr],
+    set_id: Option<u32>,
+) -> Vec<Message> {
+    addresses
+        .chunks(ELEMENTS_PER_MESSAGE)
+        .map(|chunk| added(table, chunk, set_id))
+        .collect()
 }
 
 /// The batch that empties `slot`'s set and fills it with `addresses`. The
@@ -52,9 +69,7 @@ pub(super) fn refilled(slot: Slot, addresses: &[Ipv4Addr]) -> Vec<Message> {
         NfTablesMessage::DeleteSetElement(SetElementMessage { attributes }),
         0,
     )];
-    if !addresses.is_empty() {
-        messages.push(added(&table, addresses, None));
-    }
+    messages.extend(elements_chunked(&table, addresses, None));
     batch(messages)
 }
 

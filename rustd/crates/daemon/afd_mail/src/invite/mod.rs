@@ -75,23 +75,33 @@ pub(crate) fn account_label(owner_name: &str) -> String {
     format!("{owner_name}{ACCOUNT_LABEL_SUFFIX}")
 }
 
+/// Strips carriage returns, newlines, and NUL bytes from untrusted display
+/// names so they cannot forge headers or spoof lines in plain-text invite bodies.
+fn sanitize_name(raw: &str) -> String {
+    raw.chars()
+        .filter(|&ch| !matches!(ch, '\r' | '\n' | '\0'))
+        .collect()
+}
+
 /// Renders the invite's subject and both parts.
 ///
 /// # Errors
 /// Reports a template that would not render, which is this build's fault.
 pub(crate) fn render_invite(letter: &InviteLetter<'_>) -> Result<RenderedEmail> {
-    let account_name = account_label(letter.owner_name);
+    let inviter_name = sanitize_name(letter.inviter_name);
+    let owner_name = sanitize_name(letter.owner_name);
+    let account_name = account_label(&owner_name);
     let subject = format!("{SUBJECT_PREFIX}{account_name}{SUBJECT_SUFFIX}");
     let html = InviteHtml {
         subject: &subject,
-        inviter_name: letter.inviter_name,
+        inviter_name: &inviter_name,
         account_name: &account_name,
         invite_url: letter.invite_url,
         valid_days: letter.valid_days,
     }
     .render()?;
     let text = InviteText {
-        inviter_name: letter.inviter_name,
+        inviter_name: &inviter_name,
         account_name: &account_name,
         invite_url: letter.invite_url,
         valid_days: letter.valid_days,

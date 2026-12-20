@@ -81,8 +81,12 @@ impl Harness<'_, '_> {
                 .unwrap_or_default(),
             super::durable_task::AssessedMark::ResetOnNextStep => self.transcript.group(),
         };
-        serde_json::json!({ "answer": answer,
-            "completed_group": completed_group(group) })
+        let answer = self.shared.mask(answer);
+        let completed = self
+            .shared
+            .mask_json(serde_json::Value::Array(completed_group(group)));
+        serde_json::json!({ "answer": answer.as_ref(),
+            "completed_group": completed })
     }
 
     /// A semantic summary of the completed group, carrying the whole group's
@@ -97,7 +101,7 @@ impl Harness<'_, '_> {
         // instructions and meters its work. Never cut the tail of tool output
         // and silently call the remainder a complete action group.
         let mut messages = self.preflight().await?.messages;
-        messages.push(Message::user(self.shared.scrub.text(answer).into_owned()));
+        messages.push(Message::user(self.shared.mask(answer).into_owned()));
         let instructions = format!("{}\n\n{INSTRUCTIONS}", self.shared.instructions);
         let tokens = self.shared.output_tokens.min(2048);
         let request = Request {
@@ -120,7 +124,7 @@ impl Harness<'_, '_> {
             result = tokio::time::timeout(std::time::Duration::from_secs(30),
                 collect(self.shared.provider, request, self.shared.meter)) => result.map_err(|source| crate::decision::boundary("task decision input or deadline", source))??,
         };
-        let summary = self.shared.scrub.clean(summary).into_inner();
+        let summary = self.shared.mask_owned(summary);
         if summary.trim().is_empty() {
             return Err(unavailable());
         }

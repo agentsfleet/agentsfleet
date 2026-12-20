@@ -178,7 +178,7 @@ fn reject_unreadable_cert_files(knob: &'static str, url: &Url) -> Result<()> {
             continue;
         }
 
-        std::fs::read(value.as_ref()).map_err(|source| {
+        probe_readable_file(value.as_ref()).map_err(|source| {
             Error::new(ErrorKind::TlsCertFileUnreadable {
                 knob,
                 param: canonical,
@@ -187,6 +187,25 @@ fn reject_unreadable_cert_files(knob: &'static str, url: &Url) -> Result<()> {
             })
         })?;
     }
+    Ok(())
+}
+
+/// Checks readability without loading TLS private key bytes onto the heap.
+fn probe_readable_file(path: &str) -> std::io::Result<()> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path)?;
+    let metadata = file.metadata()?;
+    if metadata.is_dir() {
+        return Err(std::io::Error::from(std::io::ErrorKind::IsADirectory));
+    }
+    if !metadata.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "path is not a regular file",
+        ));
+    }
+    let mut byte = [0_u8; 1];
+    let _read = file.read(&mut byte)?;
     Ok(())
 }
 
@@ -214,5 +233,13 @@ pub(super) const fn ssl_mode_tag(mode: PgSslMode) -> &'static str {
         PgSslMode::Require => "require",
         PgSslMode::VerifyCa => "verify-ca",
         PgSslMode::VerifyFull => "verify-full",
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    #[test]
+    fn probe_readable_file_refuses_character_device() {
+        assert!(super::probe_readable_file("/dev/null").err().is_some());
     }
 }

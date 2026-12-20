@@ -34,7 +34,7 @@ const DETAIL_ADVANCED: &str = "advanced must be true or false";
 /// a run of spaces the normalization collapses is not the caller's length.
 #[derive(Debug, garde::Validate)]
 struct ProviderFilter {
-    #[garde(length(bytes, max = PROVIDER_MAX_BYTES))]
+    #[garde(length(bytes, max = PROVIDER_MAX_BYTES), custom(af_validate::rules::nul_free))]
     normalized: String,
 }
 

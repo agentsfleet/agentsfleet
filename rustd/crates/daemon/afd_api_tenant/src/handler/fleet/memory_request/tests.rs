@@ -307,4 +307,6 @@ fn should_refuse_an_empty_key() {
 #[test]
 fn should_refuse_a_key_that_is_not_text() {
     memory_key(&item("%FF%FE")).unwrap_err();
+    memory_key(&item("foo%00bar")).unwrap_err();
+    assert!(Read::parse("query=foo%00bar", CEILING).err().is_some());
 }

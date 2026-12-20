@@ -41,12 +41,35 @@ impl StorageHome {
     /// # Errors
     /// A directory that cannot be made, or staging that cannot be emptied.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
+        let home = Self::prepare(root)?;
+        home.sweep_staging()?;
+        Ok(home)
+    }
+
+    /// Creates missing storage subdirectories without sweeping `staging/`.
+    /// Call [`Self::sweep_staging`] only after proving exclusive host ownership.
+    ///
+    /// # Errors
+    /// A directory that cannot be made.
+    pub fn prepare(root: impl Into<PathBuf>) -> Result<Self> {
         let home = Self { root: root.into() };
-        for directory in [home.sandboxes(), home.mirrors(), home.toolbox()] {
+        for directory in [
+            home.sandboxes(),
+            home.mirrors(),
+            home.toolbox(),
+            home.root.join(STAGING),
+        ] {
             fs::create_dir_all(directory)?;
         }
-        Staging::sweep(&home.root.join(STAGING))?;
         Ok(home)
+    }
+
+    /// Empties `<home>/staging/` after exclusive host ownership is acquired.
+    ///
+    /// # Errors
+    /// Staging could not be swept.
+    pub fn sweep_staging(&self) -> Result<()> {
+        Staging::sweep(&self.root.join(STAGING)).map(drop)
     }
 
     /// Where run sandboxes live: the base every engine is built with, so its

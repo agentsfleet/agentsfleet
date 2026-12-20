@@ -55,7 +55,7 @@ async fn a_vault_outage_prevents_memory_ingestion_without_masking() {
             .map(|e| e.code()),
         Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
     );
-    assert_eq!(service.load_turn_prompt(&id(1)).await, "");
+    assert_eq!(service.load_turn_prompt(&id(3), &id(2), &id(5)).await, "");
     let reported = Reported {
         lane_id: id(1),
         lane_type: "chat".into(),

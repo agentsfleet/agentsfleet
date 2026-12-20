@@ -48,7 +48,7 @@ describe("failure modes — login surface", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["login", "--no-open", "--no-input"],
+          ["login", "--device-auth", "--no-input"],
           { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).toBe(1);

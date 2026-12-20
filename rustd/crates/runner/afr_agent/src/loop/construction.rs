@@ -54,7 +54,8 @@ impl<'s, 'run> Harness<'s, 'run> {
             router: Router::new(offer::tools(selection, &shared.backed))
                 .with_deferred(shared.backed.deferred()),
 
-            live: Live::new(shared.events, shared.scrub, shared.started),
+            live: Live::new(shared.events, shared.scrub, shared.started)
+                .with_minted(&shared.run.minted_mask),
             checkpoints: Checkpoints::new(shared.context),
             context: context::State::new(
                 if shared.recovered_durable_task.is_some() || shared.recovered_turn.is_some() {

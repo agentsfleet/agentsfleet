@@ -156,6 +156,14 @@ impl<'q> Params<'q> {
         if present(query, QUERY_ACTOR) && present(query, QUERY_ACTOR_PREFIX) {
             return Err(Refusal::malformed(DETAIL_ACTOR_AMBIGUOUS));
         }
+        for value in [params.actor.as_deref(), params.actor_prefix.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            if value.contains('\0') {
+                return Err(Refusal::malformed("actor filter must not contain NUL"));
+            }
+        }
         Ok(params)
     }
 
@@ -223,4 +231,20 @@ fn requested_limit(raw: Option<&str>, ceiling: Ceiling) -> Result<i64, Refusal> 
     Limit::parse(raw, ceiling).map(i64::from).map_err(|_break| {
         Refusal::malformed_sentence(afd_http::paging::limit_sentence("limit must be", ceiling))
     })
+}
+
+#[cfg(test)]
+mod nul_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_nul_byte_in_actor_filter() {
+        let ceiling = af_core::paging::CEILING;
+        assert!(Params::read("actor=alice%00bob", ceiling).err().is_some());
+        assert!(
+            Params::read("actor_prefix=alice%00", ceiling)
+                .err()
+                .is_some()
+        );
+    }
 }

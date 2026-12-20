@@ -6,7 +6,6 @@
 //! and the refusal's code and log line are the guard's, so they live here once,
 //! and an MCP connection is admitted by the same policy.
 
-use std::borrow::Cow;
 use std::pin::Pin;
 use std::sync::Arc;
 
@@ -104,7 +103,7 @@ impl Outbound for Egressed<'_, '_> {
     }
 
     fn mask(&self, text: String) -> Pin<Box<dyn Future<Output = String> + Send + '_>> {
-        Box::pin(masked(self.run, text))
+        Box::pin(std::future::ready(masked(self.run, text)))
     }
 
     fn connect<'a>(&'a self, tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
@@ -156,7 +155,7 @@ async fn send(
         .send(outbound)
         .await
         .map_err(|failure| refused(tool, run.run_id, &failure))?;
-    mask_response(run, &mut inbound).await;
+    mask_response(run, &mut inbound);
     Ok(inbound)
 }
 
@@ -212,7 +211,7 @@ async fn get_chain(
             .next(&mut inbound)
             .map_err(|reason| stopped(reason, &chain, &inbound))?;
         let Some(draft) = next else {
-            mask_response(run, &mut inbound).await;
+            mask_response(run, &mut inbound);
             chain.finish();
             let final_origin = chain.started().then(|| chain.origin());
             return Ok((inbound, final_origin));
@@ -272,22 +271,21 @@ fn redirect_refused(tool: &str, run: &Run<'_>, chain: &Chain, failure: &Error) -
     )
 }
 
-async fn mask_response(run: &Run<'_>, inbound: &mut Inbound) {
-    inbound.body = masked(run, std::mem::take(&mut inbound.body)).await;
+fn mask_response(run: &Run<'_>, inbound: &mut Inbound) {
+    inbound.body = masked(run, std::mem::take(&mut inbound.body));
     if let Some(content_type) = inbound.content_type.take() {
-        inbound.content_type = Some(masked(run, content_type).await);
+        inbound.content_type = Some(masked(run, content_type));
+    }
+    if let Some(location) = inbound.location.take() {
+        inbound.location = Some(masked(run, location));
     }
 }
 
 /// `text` with every declared and minted secret masked; `text` itself when none
-/// is in it.
-pub(crate) async fn masked(run: &Run<'_>, text: String) -> String {
-    let mask = run.egress.lock().await.mask(&text);
-    let changed = match mask {
-        Cow::Owned(masked) => Some(masked),
-        Cow::Borrowed(_) => None,
-    };
-    changed.unwrap_or(text)
+/// is in it. Uses the lock-free `TextMask` so concurrent credential mints never
+/// stall response or payload masking.
+pub(crate) fn masked(run: &Run<'_>, text: String) -> String {
+    run.text_mask.mask_owned(text)
 }
 
 /// A refusal as the model reads it, its code first and its sentence after,

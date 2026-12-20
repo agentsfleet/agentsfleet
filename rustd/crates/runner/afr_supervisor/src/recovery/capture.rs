@@ -214,12 +214,8 @@ impl Capture<'_> {
             format_version: CHECKPOINT_FORMAT,
             toolbox_digest: self.taken.toolbox.clone(),
             sandbox: self.taken.sandbox.clone(),
-            page_count: u32::try_from(
-                catalog
-                    .pages(None, af_wire::durable_task::CHECKPOINT_PAGE_BYTES)?
-                    .len(),
-            )
-            .map_err(|source| error::boundary("checkpoint count overflow", source))?,
+            page_count: u32::try_from(catalog.page_count)
+                .map_err(|source| error::boundary("checkpoint count overflow", source))?,
             new_bytes: catalog.upload_bytes(),
             logical_bytes: catalog.logical_bytes,
             entry_count: catalog.entry_count,

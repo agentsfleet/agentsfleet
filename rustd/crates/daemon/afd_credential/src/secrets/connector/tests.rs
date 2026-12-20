@@ -64,6 +64,7 @@ fn a_test_registry_answers_where_the_shipped_one_does_not() {
         "acme",
         Exchange::OAuthRefresh {
             token_url: "https://accounts.example.test/oauth/token",
+            allowed_accounts_bases: &[],
         },
         &["api.acme.example"],
         super::Scope::None,
@@ -136,7 +137,7 @@ fn no_two_connectors_share_a_token_endpoint() {
     let endpoints: Vec<&str> = DECLARED
         .iter()
         .filter_map(|declared| match declared.exchange() {
-            Exchange::OAuthRefresh { token_url } => Some(token_url),
+            Exchange::OAuthRefresh { token_url, .. } => Some(token_url),
             Exchange::Stored | Exchange::GithubApp => None,
         })
         .collect();

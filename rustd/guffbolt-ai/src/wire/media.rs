@@ -25,8 +25,23 @@ pub(crate) enum Encoded {
 impl Encoded {
     /// Encodes `media` once into its matching `rig-core` base64 payload.
     pub(crate) fn from_media(media: &Media) -> Self {
-        let data = DocumentSourceKind::Base64(BASE64_STANDARD.encode(&media.data));
-        match media.media_type {
+        Self::with_data(
+            media.media_type,
+            DocumentSourceKind::Base64(BASE64_STANDARD.encode(&media.data)),
+        )
+    }
+
+    /// Lightweight probe payload carrying [`PROBE_BASE64`] instead of encoding
+    /// potentially multi-megabyte media bytes before wire support is checked.
+    pub(crate) fn probe(media_type: MediaType) -> Self {
+        Self::with_data(
+            media_type,
+            DocumentSourceKind::Base64(PROBE_BASE64.to_owned()),
+        )
+    }
+
+    fn with_data(media_type: MediaType, data: DocumentSourceKind) -> Self {
+        match media_type {
             MediaType::Png => Self::image(data, ImageMediaType::PNG),
             MediaType::Jpeg => Self::image(data, ImageMediaType::JPEG),
             MediaType::Gif => Self::image(data, ImageMediaType::GIF),
@@ -95,13 +110,35 @@ impl Encoded {
     }
 }
 
+fn image_media_type(media_type: MediaType) -> Option<ImageMediaType> {
+    match media_type {
+        MediaType::Png => Some(ImageMediaType::PNG),
+        MediaType::Jpeg => Some(ImageMediaType::JPEG),
+        MediaType::Gif => Some(ImageMediaType::GIF),
+        MediaType::Webp => Some(ImageMediaType::WEBP),
+        _ => None,
+    }
+}
+
 /// Extracts an image payload for a tool result; non-image media returns `None`
 /// because `rig-core` tool results carry only text and pictures.
 pub(crate) fn tool_image(media: &Media) -> Option<Image> {
-    match Encoded::from_media(media) {
-        Encoded::Image(image) => Some(image),
-        Encoded::Document(_) | Encoded::Audio(_) | Encoded::Video(_) => None,
-    }
+    let media_type = image_media_type(media.media_type)?;
+    Some(Image {
+        data: DocumentSourceKind::Base64(BASE64_STANDARD.encode(&media.data)),
+        media_type: Some(media_type),
+        ..Image::default()
+    })
+}
+
+/// Lightweight image probe for tool-result capability checks before base64 encoding.
+pub(crate) fn probe_tool_image(media: &Media) -> Option<Image> {
+    let media_type = image_media_type(media.media_type)?;
+    Some(Image {
+        data: DocumentSourceKind::Base64(PROBE_BASE64.to_owned()),
+        media_type: Some(media_type),
+        ..Image::default()
+    })
 }
 
 /// Deterministic not-sent text line substituted when a connection or model
@@ -184,4 +221,34 @@ pub(crate) fn replay_encodes_tool_image(
         Place::User
     };
     target.encodes(model, RigMedia::Image(image, place))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn probe_tool_image_maps_all_image_types_and_skips_non_images() {
+        for media_type in [
+            MediaType::Png,
+            MediaType::Jpeg,
+            MediaType::Gif,
+            MediaType::Webp,
+        ] {
+            let media = Media {
+                media_type,
+                data: vec![1, 2, 3].into(),
+                name: None,
+            };
+            assert!(probe_tool_image(&media).is_some());
+            assert!(tool_image(&media).is_some());
+        }
+        let pdf = Media {
+            media_type: MediaType::Pdf,
+            data: vec![1].into(),
+            name: None,
+        };
+        assert!(probe_tool_image(&pdf).is_none());
+        assert!(tool_image(&pdf).is_none());
+    }
 }

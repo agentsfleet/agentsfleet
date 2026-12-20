@@ -96,17 +96,18 @@ impl Signups {
         tenant_name: &str,
         now: Timestamp,
     ) -> Result<Bootstrapped> {
-        if let Some(existing) = self.existing(account.oidc_subject).await? {
-            return self.replay(existing).await;
+        let mut connection = self.database.acquire().await?;
+        if let Some(existing) = Self::existing(&mut connection, account.oidc_subject).await? {
+            return Self::replay(&mut connection, existing).await;
         }
 
-        match self.open(account, tenant_name, now).await {
+        match self.open(&mut connection, account, tenant_name, now).await {
             Ok(opened) => Ok(opened),
             Err(raised) => {
                 // The pre-read ran outside the transaction, so a concurrent
                 // delivery may have committed since. Ask again: if the account
                 // is there now, the index did its job and this is a replay.
-                match self.existing(account.oidc_subject).await? {
+                match Self::existing(&mut connection, account.oidc_subject).await? {
                     Some(existing) => {
                         {
                             let (event, message) = (
@@ -115,7 +116,7 @@ impl Signups {
                             );
                             tracing::info!(message, event);
                         };
-                        self.replay(existing).await
+                        Self::replay(&mut connection, existing).await
                     }
                     // Nothing committed, so the failure was real. The original
                     // error is returned rather than a fresh one, keeping the
@@ -127,12 +128,14 @@ impl Signups {
     }
 
     /// The account this subject already owns, if it owns one.
-    async fn existing(&self, oidc_subject: &str) -> Result<Option<Bootstrapped>> {
-        let mut connection = self.database.acquire().await?;
+    async fn existing(
+        connection: &mut sqlx::PgConnection,
+        oidc_subject: &str,
+    ) -> Result<Option<Bootstrapped>> {
         let row: Option<ExistingRow> = sqlx::query_as(sql::SELECT_EXISTING)
             .bind(oidc_subject)
             .bind(ROLE_OWNER)
-            .fetch_optional(connection.as_mut())
+            .fetch_optional(connection)
             .await
             .map_err(error::query(CONTEXT_EXISTING))?;
 
@@ -146,12 +149,14 @@ impl Signups {
     }
 
     /// Answers an already-provisioned account, healing its wallet on the way.
-    async fn replay(&self, existing: Bootstrapped) -> Result<Bootstrapped> {
-        let mut connection = self.database.acquire().await?;
+    async fn replay(
+        connection: &mut sqlx::PgConnection,
+        existing: Bootstrapped,
+    ) -> Result<Bootstrapped> {
         let healed = sqlx::query(sql::INSERT_WALLET)
             .bind(&existing.tenant_id)
             .bind(STARTER_CREDIT_NANOS)
-            .execute(connection.as_mut())
+            .execute(connection)
             .await
             .map_err(error::query(CONTEXT_EXISTING))?;
 
@@ -178,6 +183,7 @@ impl Signups {
     /// The five inserts, in one transaction.
     async fn open(
         &self,
+        connection: &mut sqlx::PgConnection,
         account: NewAccount<'_>,
         tenant_name: &str,
         now: Timestamp,
@@ -191,10 +197,7 @@ impl Signups {
         // on an explicit `commit()` and rolls back when dropped, so an early
         // return cannot leave a half-opened account behind.
         let raise = error::query(CONTEXT_OPEN);
-        let mut connection = self.database.acquire().await?;
-        let mut transaction = sqlx::Acquire::begin(&mut *connection)
-            .await
-            .map_err(&raise)?;
+        let mut transaction = sqlx::Acquire::begin(connection).await.map_err(&raise)?;
 
         sqlx::query(sql::INSERT_TENANT)
             .bind(&tenant_id)

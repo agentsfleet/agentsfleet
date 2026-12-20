@@ -34,6 +34,8 @@ pub(super) fn terminal<'a>(
     run: Subject<'a>,
     pricing: &'a Pricing,
     request: &'a ReportRequest<'a>,
+    response_text: &'a str,
+    failure_detail: &'a str,
     tool_calls: Option<&'a str>,
     now: Timestamp,
 ) -> TerminalReport<'a> {
@@ -45,12 +47,8 @@ pub(super) fn terminal<'a>(
         requests: &request.requests.0,
         pricing,
         outcome: Terminal {
-            verdict: Verdict::of(
-                request.outcome,
-                request.failure_reason,
-                request.failure_detail.as_ref(),
-            ),
-            response_text: request.response_text.as_ref(),
+            verdict: Verdict::of(request.outcome, request.failure_reason, failure_detail),
+            response_text,
             tokens: i64::try_from(request.tokens).unwrap_or(i64::MAX),
             wall_ms: i64::try_from(request.telemetry.wall_ms).unwrap_or(i64::MAX),
             tool_calls,

@@ -7,6 +7,7 @@
 
 use std::sync::Arc;
 
+use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
@@ -88,7 +89,7 @@ impl TokenSource for BrokerTokens {
                 if let (Some(posted), Some(replacement)) = (
                     handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
                     minted.rotated_refresh_token.as_deref(),
-                ) && afd_credential::secrets::rotate_refresh_token(
+                ) && let Err(error) = afd_credential::secrets::rotate_refresh_token(
                     &self.vault,
                     workspace,
                     provider.grant_key(),
@@ -96,14 +97,14 @@ impl TokenSource for BrokerTokens {
                     replacement,
                 )
                 .await
-                .is_err()
                 {
+                    let Logged { error_code, reason } = error.logged();
                     let (workspace_id, provider, event) = (
                         workspace.as_str(),
                         provider.id(),
                         "outbound_refresh_rotation_failed",
                     );
-                    tracing::warn!(event, workspace_id, provider);
+                    tracing::warn!(event, workspace_id, error_code, reason, provider);
                 }
                 TokenLookup::Ready(OutboundAuth {
                     token: SecretString::new((*minted.token).clone()),

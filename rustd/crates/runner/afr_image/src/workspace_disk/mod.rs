@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::os::unix::fs::OpenOptionsExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::error::Result;
 use crate::host::HostTools;
@@ -51,13 +51,33 @@ pub async fn format_image(
     bytes: u64,
     owner: (u32, u32),
 ) -> Result<()> {
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(IMAGE_MODE)
-        .open(image)?
-        .set_len(bytes)?;
-    tools.format_ext4(image, owner).await
+    let path = image.to_owned();
+    let mut guard = RemoveOnDrop(None);
+    let created = tokio::task::spawn_blocking(move || -> std::io::Result<PathBuf> {
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(IMAGE_MODE)
+            .open(&path)?;
+        file.set_len(bytes)?;
+        Ok(path)
+    })
+    .await??;
+    guard.0 = Some(created);
+    tools.format_ext4(image, owner).await?;
+    guard.0 = None;
+    Ok(())
+}
+
+/// Removes a partially formatted image if formatting fails or is cancelled.
+struct RemoveOnDrop(Option<PathBuf>);
+
+impl Drop for RemoveOnDrop {
+    fn drop(&mut self) {
+        if let Some(path) = self.0.take() {
+            let _removed = fs::remove_file(path);
+        }
+    }
 }
 
 #[cfg(test)]

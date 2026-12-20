@@ -87,10 +87,8 @@ impl McpServers {
         client: reqwest::Client,
         endpoint_override: Option<&str>,
     ) -> Self {
-        self.hosted = admin.map(|admin| super::refresh::HostedRefresh {
-            admin,
-            client,
-            endpoint_override: endpoint_override.map(str::to_owned),
+        self.hosted = admin.map(|admin| {
+            super::refresh::HostedRefresh::new(admin, client, endpoint_override.map(str::to_owned))
         });
         self
     }

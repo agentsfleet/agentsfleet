@@ -17,7 +17,6 @@ use crate::{Result, error};
 const STEER_ACTOR_LIKE: &str = "steer:%";
 
 const CONTEXT_SIGNALS: &str = "onboarding.signals";
-const CONTEXT_PLATFORM_MODEL: &str = "onboarding.platform_default_model";
 
 /// The five signals a workspace's onboarding checklist is derived from.
 ///
@@ -79,21 +78,12 @@ impl Onboarding {
             .await
             .map_err(error::query(CONTEXT_SIGNALS))?;
 
-        let model_configured = if row.tenant_model {
-            true
-        } else {
-            sqlx::query_scalar(sql::SELECT_PLATFORM_DEFAULT_MODEL)
-                .fetch_one(&mut *connection)
-                .await
-                .map_err(error::query(CONTEXT_PLATFORM_MODEL))?
-        };
-
         Ok(Signals {
             has_fleet: row.has_fleet,
             has_secret: row.has_secret,
             has_processed_event: row.has_event,
             has_steer_event: row.has_steer,
-            model_configured,
+            model_configured: row.tenant_model || row.platform_model,
         })
     }
 }
@@ -110,4 +100,5 @@ struct SignalsRow {
     has_event: bool,
     has_steer: bool,
     tenant_model: bool,
+    platform_model: bool,
 }

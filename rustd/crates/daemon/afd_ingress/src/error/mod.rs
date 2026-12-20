@@ -145,8 +145,12 @@ impl Error {
             // constants in `af_core::error` exist to prevent. It carries the
             // 503-versus-500 distinction the dashboard's retry turns on.
             ErrorKind::TurnWrite { source } => (source.code(), source.detail()),
-            // The ledger decided which of its failures is an outage; the
-            // sentence follows the code it chose.
+            // The vault and delivery ledgers decide which of their failures are
+            // datastore outages; the sentence follows the code they chose.
+            ErrorKind::Vault { source } if source.is_datastore_unavailable() => (
+                error_code::INTERNAL_DB_UNAVAILABLE,
+                detail::DATABASE_UNAVAILABLE,
+            ),
             ErrorKind::Delivery { source } if source.is_datastore_unavailable() => (
                 error_code::INTERNAL_DB_UNAVAILABLE,
                 detail::DATABASE_UNAVAILABLE,
@@ -193,6 +197,7 @@ impl Error {
     pub fn is_datastore_unavailable(&self) -> bool {
         match self.kind() {
             ErrorKind::Datastore { .. } => true,
+            ErrorKind::Vault { source } => source.is_datastore_unavailable(),
             ErrorKind::TurnWrite { source } => source.is_datastore_unavailable(),
             ErrorKind::Delivery { source } => source.is_datastore_unavailable(),
             _reachable => false,

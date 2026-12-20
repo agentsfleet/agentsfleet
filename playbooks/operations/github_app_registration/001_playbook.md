@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-20
 executable: false
 ---
 
@@ -29,29 +29,24 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
    - Callback URL: `https://<APP_HOST>/api/connectors/github/callback`.
    - **Request user authorization during installation**: on. The callback uses the one-time `code` and the signed-in person to verify or discover an installation.
    - Webhook: active, URL `<API_BASE>/v1/ingress/github`, a new high-entropy secret, Secure Sockets Layer (SSL) verification on.
-   - Events: **Pull request**, **Workflow run**, **Check run**, **Deployment status**.
-   - Repository permissions: Metadata read-only; Contents, Pull requests and Workflows read and write; Actions, Checks and Deployments read-only.
+   - Events: **Pull request**, **Issue comment**, **Workflow run**, **Check run**.
+   - Repository permissions: Metadata read-only; Contents, Pull requests, Issues and Workflows read and write; Actions and Checks read-only.
 
    Add a permission only when a shipped fleet needs it.
    See [Registering a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) and [Choosing permissions](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/choosing-permissions-for-a-github-app).
-2. Indy accepts changed permissions on every existing installation before the incident drill, development first.
-   A pending request stops the fleet reading checks or opening a draft fix.
+2. Indy accepts changed permissions on every existing installation before testing, development first.
+   A pending request stops the fleet from reading checks or opening a draft fix.
    The agent confirms the saved declaration matches step 1:
 
    ```bash
    gh api apps/<APP_SLUG> --jq '{events, permissions}'
    ```
 
-   On Nov 30, 2026, `agentsfleet-dev` declared only `pull_request` and three permissions.
-   No check result could wake a durable task until it matched step 1.
-3. Indy names the expected deployment integration for each mapped repository.
-4. Indy stores the `github-app` fields: `app_id` is the App ID, `app_slug` comes from `github.com/apps/<app_slug>`, and `private_key_pem` is the full Privacy-Enhanced Mail (PEM) key.
-5. Indy moves the downloaded key file to Trash and empties it.
-6. The agent syncs `app-github` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
+3. Indy stores the `github-app` fields: `app_id` is the App ID, `app_slug` comes from `github.com/apps/<app_slug>`, and `private_key_pem` is the full Privacy-Enhanced Mail (PEM) key.
+4. Indy moves the downloaded key file to Trash and empties it.
+5. The agent syncs `app-github` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
 
-Any identity that can push can create a deployment status.
-The handler accepts any signed status from the mapped installation and checks neither its creator nor App identity.
-That is GitHub-origin proof, not Vercel attestation.
+The webhook handler routes `pull_request`, `issue_comment`, `workflow_run` and `check_run` events after checking the GitHub HMAC signature. It ignores unsupported GitHub event types such as `deployment_status`.
 
 ## Verify it works
 
@@ -60,12 +55,12 @@ That is GitHub-origin proof, not Vercel attestation.
 2. The agent confirms the connector reads connected and the installation belongs to the expected tenant.
 3. Indy opens a test pull request.
    The agent confirms exactly one intended fleet gets the delivery and posts a review with a short-lived installation token.
-4. Indy uses the expected integration to create a completed production deployment status on the merged test commit.
-   The agent confirms the signed delivery reaches `/v1/ingress/github` with the repository, commit, deployment, deployment-status, delivery and creator identifiers GitHub shows.
-5. The agent replays each delivery identifier and confirms no second fleet event, review or production result.
+4. Indy posts a comment on the test pull request.
+   The agent confirms the signed `issue_comment` delivery reaches `/v1/ingress/github` with the repository, pull request and delivery identifiers GitHub shows.
+5. The agent replays each delivery identifier and confirms no second fleet event or review.
 6. Indy selects **Disconnect**; the dashboard reads **Not connected** while the App stays installed.
 7. Indy selects **Connect** again; the dashboard reads **Connected**.
 
-Record in the Pull Request (PR) Session Notes: environment, repository, PR URL, fleet identifier, expected integration, received creator, deployment, deployment-status and delivery identifiers.
+Record in the Pull Request (PR) Session Notes: environment, repository, PR URL, fleet identifier and delivery identifiers.
 Record no credential values.
 The record is an audit trail, not an enforced single-writer rule.

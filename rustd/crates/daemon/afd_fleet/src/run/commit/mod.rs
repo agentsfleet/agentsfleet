@@ -146,7 +146,10 @@ impl Runs {
                         steps::Conn::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
                     };
                 }
-                Step::AlreadySettled => return Ok(Committed::AlreadySettled),
+                Step::AlreadySettled => {
+                    conn.release().await?;
+                    return Ok(Committed::AlreadySettled);
+                }
                 Step::Reprice(held) => {
                     let posture = Pricing::posture_of(&held.posture)?;
                     conn.release().await?;

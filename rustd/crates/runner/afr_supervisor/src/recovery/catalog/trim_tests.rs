@@ -264,6 +264,8 @@ async fn repack_kept_cache_rejects_cancelled_out_of_order_and_incomplete_chunks(
         .await
         .unwrap();
     assert_ne!(small_cat.bundle_files.len(), 0);
+    super::close_repacked_file(&mut Some(("empty".into(), 0, 0))).unwrap();
+    super::close_repacked_file(&mut Some(("short".into(), 100, 0))).unwrap_err();
 }
 
 struct ShortChunkSource;

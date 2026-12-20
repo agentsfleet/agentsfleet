@@ -68,6 +68,10 @@ pub fn reject(
     let error_code = code.as_str();
     let request_id_field = request_id.as_str();
     let route = meta.template;
-    tracing::debug!(error_code, request_id = request_id_field, route, event);
+    if af_core::problem::Problem::of(code).status() >= 500 {
+        tracing::warn!(error_code, request_id = request_id_field, route, event);
+    } else {
+        tracing::debug!(error_code, request_id = request_id_field, route, event);
+    }
     ProblemResponse::new(code, detail, request_id).into_response()
 }

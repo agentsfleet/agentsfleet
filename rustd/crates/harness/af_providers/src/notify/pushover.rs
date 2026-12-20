@@ -80,6 +80,8 @@ impl Pushover {
             reason = "the notify client uses the shared guarded DNS and redirect policy"
         )]
         let client = af_egress::guarded(Client::builder())
+            .https_only(true)
+            .connect_timeout(crate::settings::Timeouts::DEFAULT.connect())
             .retry(reqwest::retry::never())
             .build()
             .map_err(raise::client)?;
@@ -110,7 +112,7 @@ impl Pushover {
             priority: priority_value(notification.priority),
         };
         let encoded = encode_json(&payload)?;
-        let Ok(response) = self
+        let response = match self
             .client
             .post(self.messages_url.clone())
             .timeout(timeout)
@@ -118,8 +120,12 @@ impl Pushover {
             .body(encoded)
             .send()
             .await
-        else {
-            return Err(NotifyFailure::DeadlineExceeded);
+        {
+            Ok(response) => response,
+            Err(source) => {
+                log_transport_fault("pushover_send_failed", source);
+                return Err(NotifyFailure::DeadlineExceeded);
+            }
         };
         let status = response.status().as_u16();
         let bytes = read_bounded(response).await?;
@@ -150,7 +156,7 @@ impl Pushover {
             user: user_key.expose(),
         };
         let encoded = encode_json(&payload)?;
-        let Ok(response) = self
+        let response = match self
             .client
             .post(self.validate_url.clone())
             .timeout(timeout)
@@ -158,8 +164,12 @@ impl Pushover {
             .body(encoded)
             .send()
             .await
-        else {
-            return Err(NotifyFailure::DeadlineExceeded);
+        {
+            Ok(response) => response,
+            Err(source) => {
+                log_transport_fault("pushover_validate_failed", source);
+                return Err(NotifyFailure::DeadlineExceeded);
+            }
         };
         let status = response.status().as_u16();
         let bytes = read_bounded(response).await?;
@@ -168,6 +178,9 @@ impl Pushover {
                 return Err(NotifyFailure::DeadlineExceeded);
             };
             return Ok(parsed.status == 1);
+        }
+        if status == 429 {
+            return Err(NotifyFailure::AllowanceExhausted);
         }
         if (400..500).contains(&status) {
             return Ok(false);
@@ -220,6 +233,14 @@ async fn read_bounded(response: reqwest::Response) -> std::result::Result<Vec<u8
     Ok(bytes)
 }
 
+fn log_transport_fault(event: &'static str, source: reqwest::Error) {
+    let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+    let blocked = af_egress::blocked_address(&source);
+    let timed_out = source.is_timeout();
+    let reason = source.without_url().to_string();
+    tracing::warn!(event, error_code, blocked, timed_out, reason);
+}
+
 fn masked_error_detail(bytes: &[u8], token: &SecretString, user_key: &SecretString) -> String {
     let raw = serde_json::from_slice::<PushoverReply>(bytes)
         .ok()
@@ -228,21 +249,22 @@ fn masked_error_detail(bytes: &[u8], token: &SecretString, user_key: &SecretStri
             || String::from_utf8_lossy(bytes).trim().to_owned(),
             |reply| reply.errors.join("; "),
         );
-    let scrubbed = raw
-        .replace(token.expose(), "[masked]")
-        .replace(user_key.expose(), "[masked]");
+    let mut secrets = [token.expose(), user_key.expose()];
+    if secrets[1].len() > secrets[0].len() {
+        secrets.swap(0, 1);
+    }
+    let mut scrubbed = raw;
+    for secret in secrets {
+        if !secret.is_empty() {
+            scrubbed = scrubbed.replace(secret, "[masked]");
+        }
+    }
     let trimmed = scrubbed.trim();
     if trimmed.is_empty() {
         return "request refused by Pushover".to_owned();
     }
-    let mut out = String::new();
-    for ch in trimmed.chars() {
-        if out.len() + ch.len_utf8() > MAX_DETAIL_BYTES {
-            break;
-        }
-        out.push(ch);
-    }
-    out
+    let cut = trimmed.floor_char_boundary(MAX_DETAIL_BYTES.min(trimmed.len()));
+    trimmed.get(..cut).unwrap_or_default().to_owned()
 }
 
 #[cfg(test)]

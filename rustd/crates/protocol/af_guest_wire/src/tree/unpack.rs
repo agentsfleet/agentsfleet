@@ -1,11 +1,13 @@
 //! A tar stream checked whole, then unpacked under a directory handle.
 
+use std::collections::BTreeMap;
 use std::io::{self, Read, Seek, SeekFrom, Write as _};
 use std::path::{Component, Path, PathBuf};
 
 use cap_std::fs::{Dir, OpenOptions, Permissions, PermissionsExt as _};
 use tar::{Archive, Entry, EntryType};
 
+use super::stream_io::depth;
 use super::{PERMISSION_BITS, Parents, confined, regular};
 use crate::Imported;
 use crate::error::{self, Result};
@@ -35,18 +37,19 @@ enum Planned {
 /// a pipe, a stream that is not tar, or a read or a write that failed. A
 /// refusal found by the check writes nothing.
 pub fn unpack(dir: &Dir, at: &Path, mut spool: impl Read + Seek) -> Result<Imported> {
-    let imported = checked(at, &mut spool)?;
+    let at = normalized(at)?;
+    let imported = checked(&at, &mut spool)?;
     spool.seek(SeekFrom::Start(0))?;
-    dir.create_dir_all(at).map_err(confined)?;
+    ensure_dir_chain(dir, &at, |_| {})?;
     let mut directories = Vec::new();
     for entry in Archive::new(&mut spool).entries()? {
         let entry = entry?;
-        let plan = planned(at, &entry)?;
+        let plan = planned(&at, &entry)?;
         let path = at.join(normalized(&entry.path()?)?);
         let mode = entry.header().mode()? & PERMISSION_BITS;
         match plan {
             Planned::Directory => {
-                dir.create_dir_all(&path).map_err(confined)?;
+                ensure_dir_chain(dir, &path, |_| {})?;
                 directories.push((path, mode));
             }
             Planned::File => unpack_file(dir, &path, mode, entry)?,
@@ -63,7 +66,8 @@ pub fn unpack(dir: &Dir, at: &Path, mut spool: impl Read + Seek) -> Result<Impor
     }
     // Last, deepest first: a directory without write permission would
     // refuse the entries below it.
-    for (path, mode) in directories.into_iter().rev() {
+    directories.sort_by_key(|(path, _)| std::cmp::Reverse(depth(path)));
+    for (path, mode) in directories {
         dir.set_permissions(&path, Permissions::from_mode(mode))
             .map_err(confined)?;
     }
@@ -75,7 +79,7 @@ fn unpack_file(dir: &Dir, path: &Path, mode: u32, mut entry: Entry<'_, impl Read
     clear(dir, path)?;
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true);
-    let mut file = regular(dir, path, &mut options, Parents::Make)?;
+    let mut file = regular(dir, path, &mut options, Parents::Keep)?;
     copy_keeping_holes(&mut entry, &mut file)?;
     Ok(file.set_permissions(Permissions::from_mode(mode))?)
 }
@@ -106,14 +110,36 @@ fn copy_keeping_holes(from: &mut impl Read, file: &mut cap_std::fs::File) -> io:
     }
 }
 
+/// Creates each missing component of `path` under `dir`, refusing any symlink
+/// or non-directory encountered along the chain.
+pub(super) fn ensure_dir_chain(
+    dir: &Dir,
+    path: &Path,
+    mut on_create: impl FnMut(&Path),
+) -> Result<()> {
+    let mut cursor = PathBuf::new();
+    for component in path.components() {
+        cursor.push(component);
+        match dir.symlink_metadata(&cursor) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => return Err(error::path_refused()),
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => {
+                dir.create_dir(&cursor).map_err(confined)?;
+                on_create(&cursor);
+            }
+            Err(failure) => return Err(confined(failure)),
+        }
+    }
+    Ok(())
+}
+
 /// Removes a link or file already at `path`, so what lands replaces it
 /// rather than writing through it.
 pub(super) fn clear(dir: &Dir, path: &Path) -> Result<()> {
     // Never empty: an entry's name under the unpack's root, so it has a
     // parent to make.
     path.parent()
-        .map_or(Ok(()), |parent| dir.create_dir_all(parent))
-        .map_err(confined)?;
+        .map_or(Ok(()), |parent| ensure_dir_chain(dir, parent, |_| {}))?;
     match dir.symlink_metadata(path) {
         Ok(found) if !found.is_dir() => dir.remove_file(path).map_err(confined),
         Ok(_directory) => Ok(()),
@@ -127,16 +153,40 @@ pub(super) fn clear(dir: &Dir, path: &Path) -> Result<()> {
 fn checked(at: &Path, mut spool: impl Read + Seek) -> Result<Imported> {
     spool.seek(SeekFrom::Start(0))?;
     let mut imported = Imported::default();
+    let mut symlinks: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
     for entry in Archive::new(spool).entries()? {
         let entry = entry?;
-        match planned(at, &entry)? {
+        let plan = planned(at, &entry)?;
+        if !matches!(plan, Planned::Skipped) {
+            let full = at.join(normalized(&entry.path()?)?);
+            for ancestor in full.ancestors().skip(1) {
+                if !ancestor.as_os_str().is_empty() && symlinks.contains_key(ancestor) {
+                    return Err(error::path_refused());
+                }
+            }
+            if let Planned::Symlink(ref target) = plan {
+                symlinks.insert(full, target.clone());
+            } else {
+                symlinks.remove(&full);
+            }
+        }
+        match plan {
             Planned::Skipped => {}
             Planned::File => {
-                imported.entries += 1;
-                imported.bytes += entry.size();
+                imported.entries = imported
+                    .entries
+                    .checked_add(1)
+                    .ok_or_else(error::path_refused)?;
+                imported.bytes = imported
+                    .bytes
+                    .checked_add(entry.size())
+                    .ok_or_else(error::path_refused)?;
             }
             Planned::Directory | Planned::Symlink(_) | Planned::Hardlink(_) => {
-                imported.entries += 1;
+                imported.entries = imported
+                    .entries
+                    .checked_add(1)
+                    .ok_or_else(error::path_refused)?;
             }
         }
     }

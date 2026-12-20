@@ -126,6 +126,9 @@ pub(crate) async fn send_within<M: Mailer>(
     };
     // Whatever the read spent comes out of what the relay gets.
     let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+    if remaining.is_zero() {
+        return attempt.failed(None, REASON_DEADLINE, None);
+    }
     match connect(server, remaining) {
         Ok(transport) => send_with(&transport, from, &attempt, remaining).await,
         Err(error) => attempt.failed(None, REASON_TLS_SETUP, Some(&error)),
@@ -173,7 +176,10 @@ pub fn deliverable(address: &str) -> bool {
 /// refuses a domain literal (`bob@[10.0.0.1]`) the address parser accepts, so
 /// an address has to pass both.
 fn recipient(address: &str) -> crate::Result<Mailbox> {
-    address.parse::<lettre::Address>()?;
+    let addr = address.parse::<lettre::Address>()?;
+    if addr.domain().starts_with('[') {
+        return Err(lettre::address::AddressError::InvalidDomain.into());
+    }
     Ok(address.parse()?)
 }
 

@@ -113,22 +113,24 @@ impl Exchanger for Vendors {
                     // exchange was attempted.
                     None => Outcome::Unconfigured,
                 },
-                Exchange::OAuthRefresh { token_url } => {
-                    match self.platform.oauth(connector.name()) {
-                        Some(app) => {
-                            oauth::mint(oauth::Refresh {
-                                app,
-                                handle: ask.handle,
-                                token_url,
-                                http: &self.http,
-                                now: ask.now,
-                                assumed_ttl: self.lifetimes.assumed_access,
-                            })
-                            .await
-                        }
-                        None => Outcome::Unconfigured,
+                Exchange::OAuthRefresh {
+                    token_url,
+                    allowed_accounts_bases,
+                } => match self.platform.oauth(connector.name()) {
+                    Some(app) => {
+                        oauth::mint(oauth::Refresh {
+                            app,
+                            handle: ask.handle,
+                            token_url,
+                            allowed_accounts_bases,
+                            http: &self.http,
+                            now: ask.now,
+                            assumed_ttl: self.lifetimes.assumed_access,
+                        })
+                        .await
                     }
-                }
+                    None => Outcome::Unconfigured,
+                },
             }
         })
     }
@@ -145,6 +147,7 @@ pub(super) fn stored(handle: &Value) -> Outcome {
     handle
         .get(FIELD_TOKEN)
         .and_then(Value::as_str)
+        .filter(|token| !token.is_empty())
         .map_or(Outcome::ReconnectRequired, |token| {
             Outcome::Ok(Minted {
                 token: Zeroizing::new(token.to_owned()),

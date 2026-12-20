@@ -98,6 +98,14 @@ pub(super) fn parse_basic(fields: &Map<String, Value>) -> Result<SignInKind, Ref
     if username.is_empty() || password.is_empty() {
         return Err(Refusal::EmptyValue);
     }
+    if username.contains(':')
+        || username
+            .bytes()
+            .chain(password.bytes())
+            .any(|byte| byte.is_ascii_control())
+    {
+        return Err(Refusal::InvalidHeaderValue);
+    }
     Ok(SignInKind::Basic {
         username: Zeroizing::new(username.to_owned()),
         password: Zeroizing::new(password.to_owned()),

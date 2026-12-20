@@ -173,6 +173,17 @@ pub trait FleetSchedules: Send + Sync + std::fmt::Debug + 'static {
         fleet: &Uuid7,
         timer: &Uuid7,
     ) -> impl Future<Output = CronResult<bool>> + Send;
+
+    /// Cancels an active user-visible timer owned by `fleet` under the run `guard`.
+    ///
+    /// # Errors
+    /// Propagates datastore failures. A superseded run fence returns `Ok(Err(Refused::Unheld))`.
+    fn cancel_timer_guarded(
+        &self,
+        fleet: &Uuid7,
+        timer: &Uuid7,
+        guard: &dyn Precondition,
+    ) -> impl Future<Output = CronResult<Result<bool, Refused>>> + Send;
 }
 
 mod guarded;

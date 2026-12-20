@@ -40,6 +40,8 @@ pub struct Creations {
     pub(crate) tuning: FleetTuning,
     /// The deployment's list page (`[api]`): what a model list serves.
     pub(crate) list_page: af_validate::Ceiling,
+    /// Platform system workspace, fenced against tenant fleet creation (`UZ-AGT-029`).
+    pub(crate) system_workspace: Option<Uuid7>,
 }
 
 impl Creations {
@@ -55,7 +57,19 @@ impl Creations {
             turns,
             tuning: FleetTuning::default(),
             list_page: af_core::paging::CEILING,
+            system_workspace: None,
         }
+    }
+
+    /// Fences the platform system workspace against tenant fleet creation.
+    #[must_use]
+    pub fn with_system_workspace(mut self, workspace: Option<Uuid7>) -> Self {
+        self.system_workspace = workspace;
+        self
+    }
+
+    pub(crate) fn refuse_system_workspace(&self, workspace: &Uuid7) -> Result<()> {
+        check_not_system_workspace(self.system_workspace.as_ref(), workspace)
     }
 
     /// Serves model lists under the deployment's list page.
@@ -114,12 +128,47 @@ pub(crate) async fn exists(
 }
 
 /// Marks `fleet`'s live runs cancelled on the caller's transaction, answering
-/// each `(runner, run)` to tell after the commit.
-async fn cancel_runs(connection: &mut PgConnection, fleet: &Uuid7) -> Result<Vec<(Uuid7, Uuid7)>> {
-    sqlx::query_as(sql::CANCEL_RUNS)
+/// each `(runner, run)` whose runner still exists to tell after the commit.
+async fn cancel_runs(
+    connection: &mut PgConnection,
+    workspace: &Uuid7,
+    fleet: &Uuid7,
+) -> Result<Vec<(Uuid7, Uuid7)>> {
+    let rows: Vec<(Option<Uuid7>, Uuid7)> = sqlx::query_as(sql::CANCEL_RUNS)
         .bind(fleet)
         .bind(afd_state::sql::RUN_STATUS_ACTIVE)
+        .bind(workspace)
         .fetch_all(connection)
         .await
-        .map_err(query(CONTEXT))
+        .map_err(query(CONTEXT))?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(runner, run)| runner.map(|runner| (runner, run)))
+        .collect())
+}
+
+fn check_not_system_workspace(system: Option<&Uuid7>, workspace: &Uuid7) -> Result<()> {
+    if system == Some(workspace) {
+        return Err(ErrorKind::SystemWorkspace.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod system_workspace_tests {
+    use super::*;
+
+    #[test]
+    fn refuses_matching_system_workspace() {
+        let sys =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011").unwrap_or_else(|_| unreachable!());
+        let other =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012").unwrap_or_else(|_| unreachable!());
+        assert!(check_not_system_workspace(Some(&sys), &sys).err().is_some());
+        assert_eq!(
+            check_not_system_workspace(Some(&sys), &other).ok(),
+            Some(())
+        );
+        assert_eq!(check_not_system_workspace(None, &sys).ok(), Some(()));
+    }
 }

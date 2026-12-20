@@ -66,7 +66,7 @@ const makeConfigLayer = (fetchImpl: FetchImpl): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://app.example.test",
     accessToken: Option.none(),
     jsonMode: false,
-    noOpen: true,
+    deviceAuth: true,
     telemetryPosthogKey: "",
     telemetryPosthogHost: API_URL,
     fetchImpl,

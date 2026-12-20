@@ -53,3 +53,23 @@ fn an_expression_or_zone_that_does_not_read_stores_nothing() {
         None
     );
 }
+
+#[test]
+fn dst_fall_back_never_returns_an_instant_at_or_before_after() {
+    // 2026-11-01 06:00:00Z is 01:00 EST (second pass of the fall-back fold in
+    // America/New_York). `*/15 * * * *` must advance to 01:15 EST (06:15Z),
+    // never rewind to 01:15 EDT (05:15Z).
+    let fall_back_second_pass: Timestamp = "2026-11-01T06:00:00Z".parse().unwrap_or(MAR_15_0905);
+    let expected: Timestamp = "2026-11-01T06:15:00Z".parse().unwrap_or(MAR_15_0905);
+    let next = next_fire("*/15 * * * *", "America/New_York", fall_back_second_pass);
+    assert_eq!(next, Some(expected));
+    assert!(next > Some(fall_back_second_pass));
+
+    // Spring-forward gap: 2026-03-08 02:30 does not exist in America/New_York;
+    // compatible disambiguation shifts forward to 03:30 EDT (07:30Z).
+    let before_gap: Timestamp = "2026-03-08T06:00:00Z".parse().unwrap_or(MAR_15_0905);
+    let expected_gap: Timestamp = "2026-03-08T07:30:00Z".parse().unwrap_or(MAR_15_0905);
+    let next_gap = next_fire("30 2 8 3 *", "America/New_York", before_gap);
+    assert_eq!(next_gap, Some(expected_gap));
+    assert!(next_gap > Some(before_gap));
+}

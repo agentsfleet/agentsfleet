@@ -192,9 +192,9 @@ async fn test_daemon_otlp_install_is_unchanged() {
         exports.logger().is_some(),
         "the daemon still bridges its log records, so it still builds a log pipeline"
     );
-    tokio::task::spawn_blocking(move || exports.flush())
+    tokio::task::spawn_blocking(move || exports.shutdown())
         .await
-        .expect("the flush runs to completion");
+        .expect("the shutdown runs to completion");
 }
 
 /// The resident reading is a real measurement or nothing, never a guess.
@@ -225,6 +225,12 @@ fn the_resident_reading_is_a_measurement_or_nothing() {
             "a host with no /proc reports nothing rather than a fabricated size"
         );
     }
+    assert_eq!(
+        super::resident::parse_vm_rss_bytes("Name:\tapp\nVmRSS:\t  42 kB\n"),
+        Some(42 * 1_024)
+    );
+    assert_eq!(super::resident::parse_vm_rss_bytes("VmRSS:\n"), None);
+    assert_eq!(super::resident::parse_vm_rss_bytes("VmRSS: nope\n"), None);
 }
 
 /// A freshly built pipeline has lost nothing, on any of the three signals.

@@ -26,9 +26,11 @@
 
 Browser checks open the approved HTML alongside routed React components. They compare sender alignment, cue colors and timing, sidebar selection, tool receipt layout, and Guffy’s resting pixels.
 
-The failure comparison checks the heading, recovery action, disclosure, typography, and color. Twenty screenshots cover active, completed, failed, thinking, and interrupted replies in both themes on desktop and phone.
+Both themes run at desktop and phone widths. The checks compare the sender row during admission, work, and completion. They also check the Thinking baseline, failure card typography and spacing, keyboard focus, and whether the retry action is reachable.
 
-The conversation screenshot tests fix the locale and time zone and use grayscale text rendering for captures. The original twelve snapshots passed pixel comparisons on Debian and Ubuntu. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
+The Guffy comparison reads the two rendered sprites in memory. The suite keeps no PNG baselines in Git. Playwright saves diagnostic screenshots on failure.
+
+The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
 
 [Browser comparisons](../../ui/packages/app/tests/e2e/fleet-conversation-motion.spec.ts)
 
@@ -36,7 +38,7 @@ The CLI checks compare the same approval scopes and card geometry in both themes
 
 [CLI approval checks](../../ui/packages/app/tests/e2e/oauth-facade.spec.ts) · [Route checks](../../ui/packages/app/tests/oauth-facade-routes.test.tsx)
 
-For an approved design change, update the prototype and compare the affected state with React. Review the screenshot before changing its baseline. The direct assertions run even when a screenshot changes.
+For an approved design change, update the prototype and compare the affected state with React. Add a direct assertion for the changed property or interaction. Review the two views side by side for differences outside those checks.
 
 The prototype synchronization test checks that the HTML embeds the same named scenarios, fixtures, and checkpoints used by the browser tests.
 
@@ -147,3 +149,15 @@ The retry reached the dashboard's page error after the API returned the settled 
 CLI steering ended `sleeping` in both attempts.
 
 [Deployed verification](https://github.com/agentsfleet/agentsfleet/actions/runs/50550773445)
+
+## Saved replies and access changes in 0.325.0
+
+A completion can arrive without a final answer or a preceding chunk. The browser then reads the saved reply over HTTP. If the stream reported revoked access before that read finished, the response could still change the cached conversation.
+
+The stream now cancels pending turn detail requests and retry timers on revocation or teardown. The result handler checks the original signal and run attempt before applying a response. This also covers a fleet that reopens while the old request is still pending.
+
+[Revocation and reopen test](../../ui/packages/app/lib/streaming/fleet-stream-registry.revoked.test.ts) · [Final reply recovery](../../ui/packages/app/lib/streaming/fleet-stream-detail-recovery.ts)
+
+The client serializes sends for each fleet and keeps the operation ID when delivery is uncertain. It checks stream sequence and attempt IDs, then reads saved history after gaps. A successful reconnect alone cannot establish that the model resumed work.
+
+The React store keeps settled rows stable, but replying still copies the turn array and groups the loaded history. Measure both insertion and streaming on the target device before drawing conclusions about longer conversations.

@@ -171,6 +171,15 @@ pub fn parse_fleet_id(raw: &str) -> Result<af_core::id::Uuid7, Refusal> {
     parse_id(raw, DETAIL_FLEET_ID)
 }
 
+/// Parses a `starting_after` query parameter, percent-decoding it or refusing broken escapes.
+///
+/// # Errors
+/// [`Refusal::malformed`] when the query string carries an invalid percent escape.
+pub fn decoded_cursor(query: &str) -> Result<Option<Cow<'_, str>>, Refusal> {
+    decoded_parameter(query, "starting_after")
+        .map_err(|_bad| Refusal::malformed("Invalid starting_after cursor"))
+}
+
 /// The identifier a path segment names, or the malformed refusal `detail`
 /// says for one that is not a `UUIDv7`.
 ///
@@ -210,7 +219,7 @@ mod tests {
         clippy::expect_used,
         reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
     )]
-    use super::{EVENT_UNKNOWN_FIELD, ReadOutcome, library_outcome, read_body};
+    use super::{EVENT_UNKNOWN_FIELD, ReadOutcome, decoded_cursor, library_outcome, read_body};
     use crate::handler::refusal::Refusal;
     use af_core::error_code;
     use af_core::test_util::trace::Capture;
@@ -227,6 +236,14 @@ mod tests {
         let internal = Refusal::coded(
             error_code::INTERNAL_OPERATION_FAILED,
             "the dependency did not answer",
+        );
+        assert!(decoded_cursor("starting_after=%ZZ").err().is_some());
+        assert_eq!(
+            decoded_cursor("starting_after=a%3Ab")
+                .ok()
+                .flatten()
+                .as_deref(),
+            Some("a:b")
         );
         assert_eq!(
             library_outcome(&internal),

@@ -228,6 +228,23 @@ async fn test_the_problem_schema_is_the_envelope_the_daemon_writes() {
         ))
         .await,
     );
+    sent.extend(
+        wire_keys(ProblemResponse::effect_conflict(
+            error_code::DURABLE_TASK_EFFECT_UNCERTAIN,
+            "the publication is uncertain",
+            "r",
+            af_wire::durable_task::DurableTaskEffect {
+                effect_id: "019f0000-0000-7000-8000-000000000001".to_owned(),
+                ordinal: 1,
+                state: af_wire::durable_task::DurableTaskEffectState::Unknown,
+                expected_head: "a".repeat(40),
+                tested_tree: "b".repeat(40),
+                commit: None,
+                pull_request_url: "https://github.com/acme/widgets/pull/7".to_owned(),
+            },
+        ))
+        .await,
+    );
 
     assert_eq!(required, base, "required is what every refusal carries");
     assert_eq!(

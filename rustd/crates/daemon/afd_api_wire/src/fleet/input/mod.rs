@@ -24,7 +24,7 @@ pub struct CreateFleetRequest {
     #[cfg_attr(feature = "openapi", schema(min_length = 36, max_length = 36))]
     #[garde(
         length(bytes, min = 36, max = 36),
-        pattern(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$")
+        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     )]
     pub operation_id: String,
     /// The workspace model to use; the workspace's selected model when omitted.

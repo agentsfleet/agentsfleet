@@ -122,24 +122,24 @@ impl ProviderMetadata {
             .body(payload)
             .send()
             .await
-            .inspect_err(|failure| {
+            .map_err(|failure| {
                 // Hoisted out of the macro for the reason the read hoists it:
                 // `tracing`'s `log` feature is on across this workspace, so a
                 // call inside an event field compiles twice.
                 //
                 // The URL is NOT logged: it carries the subject, and a line
                 // naming whose account was being repaired is a record of who
-                // signed up and when.
-                let cause = failure.to_string();
-                tracing::warn!(cause, event = "metadata_writeback_failed");
-            })
-            // `inspect_err` observes, `map_err` maps — split so the cause stays
-            // out of the error VALUE, which carries no source (RULE ERR-RS).
-            .map_err(|_logged| MetadataUnwritten::Unreachable)?;
+                // signed up and when. `without_url()` strips the URL from Display.
+                let cause = failure.without_url().to_string();
+                let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+                tracing::warn!(cause, error_code, event = "metadata_writeback_failed");
+                MetadataUnwritten::Unreachable
+            })?;
 
         let code = response.status().as_u16();
         if let Some(refusal) = Self::classify(code) {
-            tracing::warn!(code, event = "metadata_writeback_rejected");
+            let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(code, error_code, event = "metadata_writeback_rejected");
             return Err(refusal);
         }
         tracing::debug!(code, event = "metadata_writeback_ok");

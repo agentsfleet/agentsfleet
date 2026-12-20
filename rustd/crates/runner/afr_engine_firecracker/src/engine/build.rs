@@ -52,10 +52,8 @@ const READY_PROBE: &str = ".";
 /// Any step failed; what the boot made is released before the error returns,
 /// and the sandbox's directory and image stay for the caller.
 pub(crate) async fn boot(shared: &Arc<Shared>, kept: Kept, reservation: Reservation) -> Result<Vm> {
-    let mut parts = Parts {
-        reservation: Some(reservation),
-        ..Parts::default()
-    };
+    let mut parts = Parts::default();
+    parts.reservation = Some(reservation);
     let client = match start(shared, &kept, &mut parts).await {
         Ok(client) => client,
         Err(error) => {

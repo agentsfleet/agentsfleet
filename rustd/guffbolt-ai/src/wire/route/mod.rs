@@ -80,8 +80,14 @@ impl Route {
         context_tokens: u32,
     ) -> Result<Self> {
         let url = url::Url::parse(base_url)?;
+        if !matches!(url.scheme(), "http" | "https")
+            || !url.username().is_empty()
+            || url.password().is_some()
+        {
+            return Err(ErrorKind::Endpoint.into());
+        }
         let host = url.host_str().ok_or(ErrorKind::Endpoint)?;
-        if max_output_tokens > context_tokens {
+        if max_output_tokens == 0 || max_output_tokens > context_tokens {
             return Err(ErrorKind::OutputLimit.into());
         }
         let wire = match api {

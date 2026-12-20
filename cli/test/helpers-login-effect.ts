@@ -29,7 +29,7 @@ export const OAUTH_CLIENT_ID = "cli_client_branch_test";
 export const OAUTH_APP_URL = "https://app.branch-test.local";
 
 export const DEFAULT_FLAGS: LoginFlags = {
-  noOpen: true,
+  deviceAuth: true,
   noInput: true,
   force: false,
 };
@@ -143,14 +143,14 @@ export const deniedDeviceFetch: FetchImpl = async (url: string | URL | Request) 
 };
 
 export const makeConfig = (
-  over: Partial<{ jsonMode: boolean; noOpen: boolean; fetchImpl: FetchImpl }> = {},
+  over: Partial<{ jsonMode: boolean; deviceAuth: boolean; fetchImpl: FetchImpl }> = {},
 ): Layer.Layer<CliConfig> =>
   Layer.succeed(CliConfig, {
     apiUrl: "https://api.test.local",
     dashboardUrl: OAUTH_APP_URL,
     accessToken: Option.none(),
     jsonMode: false,
-    noOpen: true,
+    deviceAuth: true,
     fetchImpl: deniedDeviceFetch,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",

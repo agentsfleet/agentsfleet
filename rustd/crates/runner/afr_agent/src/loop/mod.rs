@@ -119,7 +119,11 @@ impl AgentEngine for Loop {
         }
         // A fresh fleet chat opens on the thread's saved summary and saves the
         // next one as its compactions cover earlier turns.
-        let mut saved = summary::saved_summary(&run, &prompt.fixed).await?;
+        let mut saved = tokio::select! {
+            biased;
+            () = run.stop.cancelled() => None,
+            saved = summary::saved_summary(&run, &prompt.fixed) => saved?,
+        };
         let opening = construction::opening(
             &scrub,
             saved.as_mut(),
@@ -151,7 +155,15 @@ impl AgentEngine for Loop {
             _ => task_source::initial_task_source(run.run),
         };
         let backends = Backends::new(&tools_run, run.agent, self.catalog.transport());
-        let backed = backends.tools_with_mcp(&names).await?;
+        let backed = if tools_run.mcp_servers.is_empty() {
+            backends.tools(&names)?
+        } else {
+            tokio::select! {
+                biased;
+                () = run.stop.cancelled() => backends.tools(&names)?,
+                backed = backends.tools_with_mcp(&names) => backed?,
+            }
+        };
         let shared = Shared::new(
             &run,
             (&selection, backed),

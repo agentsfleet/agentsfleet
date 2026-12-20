@@ -24,7 +24,7 @@ const configLayer = (): Layer.Layer<CliConfig> =>
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.none(),
     jsonMode: false,
-    noOpen: false,
+    deviceAuth: false,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });

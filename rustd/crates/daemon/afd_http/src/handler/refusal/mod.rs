@@ -99,7 +99,7 @@ impl Refusal {
     #[must_use]
     pub fn malformed_sentence(detail: String) -> Self {
         Self(Box::new(
-            ProblemResponse::new(error_code::INVALID_REQUEST, detail, RequestId::mint())
+            ProblemResponse::new(error_code::INVALID_REQUEST, detail, RequestId::current())
                 .into_response(),
         ))
     }
@@ -108,7 +108,7 @@ impl Refusal {
     #[must_use]
     pub fn coded_sentence(code: error_code::ErrorCode, detail: String) -> Self {
         Self(Box::new(
-            ProblemResponse::new(code, detail, RequestId::mint()).into_response(),
+            ProblemResponse::new(code, detail, RequestId::current()).into_response(),
         ))
     }
 

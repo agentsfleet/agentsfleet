@@ -57,14 +57,18 @@ impl FilesAs {
     }
 
     fn scoped(now: (Uid, Gid), back: (Uid, Gid)) -> Self {
-        set(now);
+        assert_eq!(set(now), now, "failed to switch thread file identity");
         Self { back }
     }
 }
 
 impl Drop for FilesAs {
     fn drop(&mut self) {
-        set(self.back);
+        assert_eq!(
+            set(self.back),
+            self.back,
+            "failed to restore thread file identity"
+        );
     }
 }
 

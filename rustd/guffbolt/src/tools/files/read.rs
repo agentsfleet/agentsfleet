@@ -138,7 +138,8 @@ impl Page {
     /// whole budget is cut on a character boundary, so every read moves on.
     #[must_use]
     pub fn of(text: &str, first: usize, limit: usize, budget: usize) -> Option<Self> {
-        let mut lines = text.split_inclusive('\n').skip(first - 1).peekable();
+        let skip = first.checked_sub(1)?;
+        let mut lines = text.split_inclusive('\n').skip(skip).peekable();
         if lines.peek().is_none() && first > 1 {
             return None;
         }
@@ -189,5 +190,15 @@ impl Page {
                 None => said,
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Page;
+
+    #[test]
+    fn page_of_zero_offset_returns_none_instead_of_panicking() {
+        assert!(Page::of("alpha\nbeta\n", 0, 10, 1024).is_none());
     }
 }

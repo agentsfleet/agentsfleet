@@ -69,7 +69,12 @@ pub(super) fn spawn(
                 serving.await
             }
         };
-        finished(&result, "listener", &accepting, &failed);
+        let stop = if abort.is_cancelled() {
+            &abort
+        } else {
+            &accepting
+        };
+        finished(&result, "listener", stop, &failed);
     });
 }
 

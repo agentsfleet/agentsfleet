@@ -318,7 +318,7 @@ fn a_slot_is_found_freed_and_reused() {
         "its root counted one; the limit admits a second"
     );
     assert!(!slot.reserve(2));
-    slot.unreserve();
+    slot.unreserve(9);
     assert!(slot.reserve(2));
 }
 

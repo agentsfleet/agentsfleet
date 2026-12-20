@@ -1,12 +1,12 @@
 WITH vec AS (
     SELECT id,
-           row_number() OVER (ORDER BY embedding <=> $4::text::public.vector, id) AS r
+           row_number() OVER (ORDER BY embedding <=> $4::text::public.vector) AS r
       FROM memory.entries
      WHERE fleet_id = $1
        AND workspace_id = $2
        AND category = $3
        AND embedding IS NOT NULL
-     ORDER BY embedding <=> $4::text::public.vector, id
+     ORDER BY embedding <=> $4::text::public.vector
      LIMIT $6
 ),
 fts AS (

@@ -65,7 +65,7 @@ export const makeLayer = (
       dashboardUrl: DASHBOARD_URL,
       accessToken: Option.none(),
       jsonMode,
-      noOpen: false,
+      deviceAuth: false,
       telemetryPosthogKey: "phc_test",
       telemetryPosthogHost: "https://us.i.posthog.com",
     }),

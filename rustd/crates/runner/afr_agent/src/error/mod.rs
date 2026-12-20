@@ -54,7 +54,7 @@ pub(crate) enum ErrorKind {
         source: Box<dyn std::error::Error + Send + Sync>,
     },
     /// The existing native verb already retains its refusal code.
-    #[error("native task request was not answered: {reason:?}")]
+    #[error("native task request was not answered")]
     DurableTaskNative {
         reason: afr_tools::verbs::Unanswered,
     },

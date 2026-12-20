@@ -132,6 +132,7 @@ impl Fixture {
     async fn history(&self, runner: &Uuid7) -> Vec<RunnerEventItem<'static>> {
         let unfiltered = RunnerHistoryFilter::new(Vec::new(), None, None).expect("an open filter");
         self.runners
+            .platform()
             .runner_history(runner, &unfiltered, None, HISTORY_PAGE)
             .await
             .expect("the history reads")

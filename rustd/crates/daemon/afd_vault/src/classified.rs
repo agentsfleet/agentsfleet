@@ -150,14 +150,11 @@ impl Classified {
         raw_shape: Option<&str>,
     ) -> Self {
         let Some(kind) = stored.and_then(Kind::parse) else {
-            let (column, stored, event) = (
-                COLUMN_KIND,
-                stored.unwrap_or_default(),
-                "secret_kind_unplaceable",
-            );
+            let (column, event) = (COLUMN_KIND, "secret_kind_unplaceable");
             tracing::debug!(column, stored, name, event);
             return Self::Unplaceable;
         };
+        let provider = provider.filter(|p| !p.is_empty());
         match (kind, provider) {
             (Kind::ProviderKey, Some(provider)) => Self::ProviderKey {
                 provider: provider.into_boxed_str(),

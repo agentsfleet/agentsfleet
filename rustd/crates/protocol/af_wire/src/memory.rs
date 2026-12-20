@@ -201,17 +201,8 @@ pub struct MemoryLoadResponse<'a> {
     pub shared: Vec<SharedMemory<'a>>,
     /// Whether this fleet may store an entry the workspace reads; left off
     /// the wire when it may not.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub publish: bool,
-}
-
-/// Whether a grant is withheld, so the reply leaves it off the wire.
-#[expect(
-    clippy::trivially_copy_pass_by_ref,
-    reason = "serde hands skip_serializing_if a reference"
-)]
-const fn is_false(granted: &bool) -> bool {
-    !*granted
 }
 
 /// `POST /v1/runners/me/runs/{run_id}/memory/recall` request.

@@ -199,12 +199,13 @@ impl Steer {
         };
         if admitted.replayed {
             // The insert met a row already under this key: a retry, or a send
-            // with the same id that won the race to the insert. Its event is
-            // this caller's answer only if the row holds this caller's payload.
-            let run = self.run_facts(fleet, &admitted.stored.id).await;
-            let placed = disposition::of(&run, actor, admitted.stored.id.as_str());
-            return answer_repeat(&turn, admitted.stored)
-                .map(|turn_id| Steered::repeat(turn_id, placed));
+            // with the same id that won the race to the insert. Validate before
+            // spending a follow-up query on run_facts.
+            let stored_id = admitted.stored.id.clone();
+            let turn_id = answer_repeat(&turn, admitted.stored)?;
+            let run = self.run_facts(fleet, &stored_id).await;
+            let placed = disposition::of(&run, actor, stored_id.as_str());
+            return Ok(Steered::repeat(turn_id, placed));
         }
 
         // Hoisted rather than spelled inside the macro: the log bridge

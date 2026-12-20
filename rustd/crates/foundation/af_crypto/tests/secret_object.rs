@@ -17,8 +17,13 @@ fn rotation_preserves_nested_provider_metadata_and_canonical_order() {
 
 #[test]
 fn invalid_secret_objects_are_refused() {
-    for raw in ["[]", "null", "42", "\"secret\"", "{\"secret\":"] {
-        SecretObject::parse(raw.as_bytes()).expect_err("a non-object secret is refused");
+    for raw in ["[]", "null", "42", "\"sk-live-secret\"", "{\"secret\":"] {
+        let error =
+            SecretObject::parse(raw.as_bytes()).expect_err("a non-object secret is refused");
+        assert!(
+            !error.to_string().contains("sk-live-secret"),
+            "parse error must redact secret values: {error}"
+        );
     }
 }
 

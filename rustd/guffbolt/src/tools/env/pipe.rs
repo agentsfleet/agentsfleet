@@ -254,7 +254,7 @@ impl Feed {
             return;
         }
         self.shared.state().unread.push(Chunk { stream, data });
-        self.shared.changed.notify_one();
+        self.shared.changed.notify_waiters();
     }
 
     /// Hands on how the process ended and whether its output was still open,
@@ -269,7 +269,7 @@ impl Feed {
 impl Drop for Feed {
     fn drop(&mut self) {
         self.shared.state().finished = true;
-        self.shared.changed.notify_one();
+        self.shared.changed.notify_waiters();
     }
 }
 
@@ -304,10 +304,13 @@ impl Events for Piped {
     fn recv(&mut self) -> Pin<Box<dyn Future<Output = Option<ProcessEvent>> + Send + '_>> {
         Box::pin(async move {
             loop {
+                let notified = self.shared.changed.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
                 match self.try_next() {
                     Ok(event) => return Some(event),
                     Err(true) => return None,
-                    Err(false) => self.shared.changed.notified().await,
+                    Err(false) => notified.await,
                 }
             }
         })
@@ -332,8 +335,14 @@ impl Events for Piped {
 
     fn finished(&self) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
         Box::pin(async move {
-            while !self.is_finished() {
-                self.shared.changed.notified().await;
+            loop {
+                let notified = self.shared.changed.notified();
+                tokio::pin!(notified);
+                notified.as_mut().enable();
+                if self.is_finished() {
+                    return;
+                }
+                notified.await;
                 // Ready output notifications must yield to deadlines.
                 tokio::task::consume_budget().await;
             }

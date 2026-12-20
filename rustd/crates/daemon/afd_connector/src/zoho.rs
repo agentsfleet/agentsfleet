@@ -103,16 +103,19 @@ pub fn desk_base(location: Option<&str>) -> &'static str {
 ///
 /// Live Zoho OAuth returns `https://www.zohoapis.<tld>` in `api_domain`,
 /// whereas Zoho Desk serves `/api/v1/{organizations,webhooks}` on
-/// `https://desk.zoho.<tld>` (`desk.zohocloud.ca` for Canada). An explicit Desk
-/// or test host is kept unchanged.
+/// `https://desk.zoho.<tld>` (`desk.zohocloud.ca` for Canada). Only one of
+/// Zoho's seven canonical regional Desk origins (`DESK_BASES`) is accepted;
+/// any other or untrusted origin falls back to [`desk_base(location)`] so
+/// OAuth access tokens can never be steered to an arbitrary host.
 #[must_use]
 pub fn resolve_desk_base<'a>(api_domain: Option<&'a str>, location: Option<&str>) -> &'a str {
     api_domain
-        .filter(|domain| {
-            reqwest::Url::parse(domain)
-                .ok()
-                .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-                .is_some_and(|host| !host.starts_with("www.zohoapis."))
+        .map(|raw| raw.trim().trim_end_matches('/'))
+        .and_then(|candidate| {
+            DESK_BASES
+                .iter()
+                .copied()
+                .find(|known| known.eq_ignore_ascii_case(candidate))
         })
         .unwrap_or_else(|| desk_base(location))
 }
@@ -185,7 +188,11 @@ mod tests {
         );
         assert_eq!(
             resolve_desk_base(Some("http://127.0.0.1:41234"), Some("us")),
-            "http://127.0.0.1:41234"
+            "https://desk.zoho.com"
+        );
+        assert_eq!(
+            resolve_desk_base(Some("https://evil.example"), Some("eu")),
+            "https://desk.zoho.eu"
         );
         assert_eq!(resolve_desk_base(None, Some("eu")), "https://desk.zoho.eu");
         assert_eq!(

@@ -125,8 +125,9 @@ async fn record_security(
             crate::telemetry::security(crate::Transport::H3, peer, group);
             return;
         }
+        // If the connection closed before completing TLS, there is no negotiated
+        // group to classify as a key-exchange policy failure.
         if security.changed().await.is_err() {
-            crate::telemetry::security(crate::Transport::H3, peer, crate::tls::KeyExchange::Other);
             return;
         }
     }

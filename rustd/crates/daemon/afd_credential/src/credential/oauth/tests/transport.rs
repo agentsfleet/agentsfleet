@@ -87,6 +87,7 @@ async fn exchange(endpoint: Endpoint) -> Outcome {
         app: &app,
         handle: &json!({"refresh_token": "old-refresh"}),
         token_url: &endpoint.url,
+        allowed_accounts_bases: &[],
         http: &reqwest::Client::new(),
         now: NOW,
         assumed_ttl: crate::credential::oauth::DEFAULT_ACCESS_TTL,

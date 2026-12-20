@@ -61,6 +61,10 @@ async fn should_refuse_a_segment_that_is_not_an_identifier_with_the_routes_sente
     let (status, body) = answer("/things/not-an-id").await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(body.contains(DETAIL_THING), "{body}");
+
+    let (utf8_status, utf8_body) = answer("/things/%FF").await;
+    assert_eq!(utf8_status, StatusCode::BAD_REQUEST);
+    assert!(utf8_body.contains(DETAIL_THING), "{utf8_body}");
 }
 
 /// A route naming two segments cannot hand over one identifier: axum's own

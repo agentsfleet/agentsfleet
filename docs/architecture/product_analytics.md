@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-14
+verified: 2026-12-20
 executable: false
 ---
 
@@ -64,7 +64,7 @@ The daemon attributes `fleet_completed` to the workspace and sends it even when 
 Read `exit_status` for the run's outcome.
 For work that spans several runs, check the [task's state](./durable_tasks.md) to see whether the fleet finished.
 
-Scheduler activity, logs, spans, heartbeats, renewals and activity frames stay out of PostHog.
+Scheduler activity, logs, spans, heartbeats and activity frames stay out of PostHog.
 For a trigger change, look for `trigger_changed` in the [operator logs](./observability.md#the-chat-paths-signals).
 
 ### Dashboard events
@@ -134,7 +134,7 @@ Set `VITE_WAITLIST_URL` to change the default waitlist address, `https://account
 
 ## Limits
 
-- **What a click proves.** The site cannot see whether someone submits the hosted form. Use confirmed submissions from the form provider to count early-access requests. The daemon's `agentsfleet_signup_bootstrapped_total` counts new personal accounts, a separate step.
+- **What a click proves.** The site cannot see whether someone submits the hosted form. Use confirmed submissions from the form provider for early-access counts, and `agentsfleet_signup_bootstrapped_total` for new personal accounts.
 - **One free-text property.** `api_error` carries the error's `message`, so an error sentence must never hold private input.
 - **Identity after clearing storage.** Clearing local storage while keeping cookies can leave a PostHog identity without the `uz_analytics_identified` marker.
 

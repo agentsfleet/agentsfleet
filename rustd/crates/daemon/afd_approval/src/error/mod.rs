@@ -45,14 +45,6 @@ pub(crate) enum ErrorKind {
         source: sqlx::Error,
     },
 
-    /// A row came back in a shape this build cannot read.
-    #[error("fleet.approvals.{column} is not readable")]
-    RowMalformed {
-        column: &'static str,
-        #[source]
-        source: sqlx::Error,
-    },
-
     /// The pool would not give a connection.
     #[error("the approval store's datastore is unavailable")]
     Datastore {
@@ -92,9 +84,7 @@ impl Error {
     /// The code and the sentence, decided together — see the module note.
     fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
-            ErrorKind::Query { .. }
-            | ErrorKind::RowMalformed { .. }
-            | ErrorKind::Entropy { .. } => (
+            ErrorKind::Query { .. } | ErrorKind::Entropy { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 DETAIL_OPERATION_FAILED,
             ),
@@ -136,9 +126,7 @@ impl Error {
             ErrorKind::Datastore { .. } => true,
             ErrorKind::TurnWrite { source } => source.is_datastore_unavailable(),
             ErrorKind::Timer { source } => source.is_datastore_unavailable(),
-            ErrorKind::Query { .. }
-            | ErrorKind::RowMalformed { .. }
-            | ErrorKind::Entropy { .. } => false,
+            ErrorKind::Query { .. } | ErrorKind::Entropy { .. } => false,
         }
     }
 }

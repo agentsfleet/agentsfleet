@@ -35,8 +35,9 @@ new_inbox_message AS (
     SELECT $1, COALESCE($17::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, now(), now()
     WHERE $13::text IS NULL
       AND NOT EXISTS (SELECT 1 FROM already_sent)
-    ON CONFLICT ON CONSTRAINT uq_active_turns_thread_id_producer_producer_key DO NOTHING
-    RETURNING id
+    ON CONFLICT ON CONSTRAINT uq_active_turns_thread_id_producer_producer_key
+    DO UPDATE SET updated_at = loops.active_turns.updated_at
+    RETURNING (xmax = 0) AS inserted, id
 ),
 new_settled_message AS (
     INSERT INTO loops.done_turns
@@ -58,15 +59,15 @@ ready_lane AS (
                         THEN COALESCE(l.ready_at, now())
                         ELSE l.ready_at END,
         updated_at = now()
-    WHERE EXISTS (SELECT 1 FROM new_inbox_message)
+    WHERE EXISTS (SELECT 1 FROM new_inbox_message WHERE inserted)
       AND l.id = COALESCE($17::uuid, $2)
     RETURNING l.id
 ),
 cancelled_timers AS (
     UPDATE loops.timers t
-    SET cancelled_at = statement_timestamp(),
-        updated_at = statement_timestamp()
-    WHERE EXISTS (SELECT 1 FROM new_inbox_message)
+    SET cancelled_at = now(),
+        updated_at = now()
+    WHERE EXISTS (SELECT 1 FROM new_inbox_message WHERE inserted)
       AND t.thread_id = COALESCE($17::uuid, $2)
       AND t.cancelled_at IS NULL
       AND t.fired_at IS NULL
@@ -81,7 +82,7 @@ cancelled_timers AS (
     RETURNING t.cancel_condition
 )
 SELECT COALESCE(
-           (SELECT id FROM new_inbox_message),
+           (SELECT id FROM new_inbox_message WHERE inserted),
            (SELECT id FROM new_settled_message)
        ) AS inserted_id,
        COALESCE(

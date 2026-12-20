@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-20
 executable: false
 ---
 
@@ -96,7 +96,7 @@ A region cannot change once a branch exists; moving one is [`database_region_mov
 | `migrator-connection-string` | `5432` | Postgres directly; the migrator holds a session advisory lock |
 
 Read the cluster's `max_connections` under **Clusters → Parameters** before sizing.
-Every replica's `DATABASE_POOL_SIZE_API` (set in `fly.toml`), the migrator during a release, operator sessions and PgBouncer's `default_pool_size` (default 20) must fit inside it.
+Every replica's `[database.api] max_connections` (`128` in `deploy/fly/agentsfleetd-{dev,prod}/agentsfleetd.toml`), the migrator during a release, operator sessions and PgBouncer's `default_pool_size` (default 20) must fit inside it.
 Past that ceiling Postgres refuses with `53300 too_many_connections`.
 
 The daemon then reports a stall, `UZ-INTERNAL-001` (`the pool held <N> of <M>`), not an outage.

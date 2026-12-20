@@ -2,6 +2,7 @@ use super::*;
 
 const REFRESH: Exchange = Exchange::OAuthRefresh {
     token_url: "https://accounts.zoho.com/oauth/v2/token",
+    allowed_accounts_bases: &af_core::credential::ZOHO_ACCOUNTS_SERVERS,
 };
 
 #[test]

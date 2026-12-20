@@ -1,6 +1,6 @@
 /**
  * Tiny local HTTP server for tests that need a backend "shape" but not a
- * real one — `agentsfleet login` SIGINT semantics, --no-open behavior, etc.
+ * real one — `agentsfleet login` SIGINT semantics, --device-auth behavior, etc.
  *
  * Responds to:
  *   GET  /v1/auth/cli-config            → { issuer, client_id, app_url }

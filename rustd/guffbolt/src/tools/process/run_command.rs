@@ -135,6 +135,7 @@ impl Handler for RunCommand<'_> {
             arguments
                 .notification_timeout_ms
                 .map_or(DEFAULT_NOTIFICATION_TIMEOUT, Duration::from_millis)
+                .min(oneshot::TIMEOUT_MAX)
         });
         let initial_bytes = collected.raw_bytes();
         self.sessions

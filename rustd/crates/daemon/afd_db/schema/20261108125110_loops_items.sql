@@ -56,4 +56,9 @@ CREATE INDEX idx_items_turn_id ON loops.items (turn_id);
 -- A replacement run finds what a dead run of the turn asked the same way.
 CREATE INDEX idx_items_idempotency_key ON loops.items (idempotency_key) WHERE idempotency_key IS NOT NULL;
 
+-- Serves purged-run tool call lookups (`afd_turns/src/view/history/select_tool_call.sql`).
+CREATE INDEX idx_items_fleet_fence_sequence_unlinked
+    ON loops.items (fleet_id, fencing_token, sequence)
+    WHERE run_id IS NULL;
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON loops.items TO api_runtime;

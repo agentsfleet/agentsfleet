@@ -63,10 +63,17 @@ impl LogDrops {
 /// Transparent otherwise: shutdown reaches the real exporter, because a
 /// wrapper that swallowed it would turn a clean shutdown into a silent loss of
 /// whatever was still buffered.
-#[derive(Debug)]
 pub struct CountingLogExporter<E> {
     inner: E,
     drops: LogDrops,
+}
+
+impl<E> std::fmt::Debug for CountingLogExporter<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CountingLogExporter")
+            .field("drops", &self.drops.count())
+            .finish_non_exhaustive()
+    }
 }
 
 impl<E: LogExporter> CountingLogExporter<E> {
@@ -115,5 +122,19 @@ impl<E: LogExporter> LogExporter for CountingLogExporter<E> {
 
     fn set_resource(&mut self, resource: &Resource) {
         self.inner.set_resource(resource);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_formats_drop_count_without_exposing_inner_exporter() {
+        let exporter = CountingLogExporter {
+            inner: (),
+            drops: LogDrops::new(),
+        };
+        assert!(format!("{exporter:?}").contains("CountingLogExporter"));
     }
 }

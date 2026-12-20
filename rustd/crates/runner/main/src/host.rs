@@ -204,8 +204,8 @@ pub(crate) fn pooled(
 /// go of the engine, and before the toolbox every guest boots from is
 /// unmounted.
 pub(crate) async fn retire(pool: Option<Arc<WarmSlots>>) {
-    if let Some(pool) = pool.and_then(Arc::into_inner) {
-        pool.shutdown().await;
+    if let Some(pool) = pool {
+        pool.shutdown_shared().await;
     }
 }
 

@@ -162,12 +162,13 @@ fn exporting(env: &impl EnvSource, max_run_spans: u32) -> Result<Option<Telemetr
 /// # Errors
 /// The failure, already logged under `run_failed`, as the exit status.
 fn supervise(args: RunArgs, settings: &config::Settings) -> Result<ExitCode, ExitCode> {
-    let (config, home) = afr_supervisor::boot(&ProcessEnv).or_exit()?;
+    let (config, home) = afr_supervisor::boot_without_sweep(&ProcessEnv).or_exit()?;
     let config = config
         .with_runtime(settings.supervisor)
         .with_tuning(settings.tuning)
         .with_build_cache(settings.build_cache.clone());
     let host = args.engine.boot(&home, settings)?;
+    home.sweep_staging().or_exit()?;
     serve_host(host, &config, home, settings)
 }
 

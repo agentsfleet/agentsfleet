@@ -211,7 +211,14 @@ async fn a_hard_deadline_ends_a_silent_provider_without_resending() {
     let result = turn.finish().await;
     assert_eq!(result.cause, Some(FailureCause::Deadline));
     assert_eq!(result.response.usage.input_tokens, None);
-    assert!(result.failure.unwrap().to_string().contains("deadline"));
+    assert!(
+        result
+            .failure
+            .unwrap()
+            .into_error()
+            .to_string()
+            .contains("deadline")
+    );
     assert_eq!(physical.sends.load(Ordering::Relaxed), 1);
 }
 

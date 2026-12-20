@@ -80,6 +80,7 @@ pub(super) struct Catalog {
     pub(super) cache_overflowed: bool,
     pub(super) logical_bytes: u64,
     pub(super) entry_count: u32,
+    pub(super) page_count: usize,
     pub(super) parent: Option<Uuid7>,
     pub(super) chain_pages: usize,
     pub(super) view: View,
@@ -163,7 +164,7 @@ impl Catalog {
             }
         }
         self.add_history(history);
-        self.pages(None, ceiling)?;
+        self.page_count = self.pages(None, ceiling)?.len();
         Ok(self)
     }
 
@@ -199,21 +200,25 @@ impl Catalog {
         }
     }
 
-    /// The tier of `path` when the save packed it into a bundle; `None` when
-    /// chunked, trimmed, or absent.
-    pub(super) fn packed_tier(&self, path: &str) -> Option<CheckpointTier> {
-        if !matches!(self.files.get(path), Some(CheckpointContent::Packed { .. })) {
+    /// The tier and bundle key of `path` when the save packed it into a bundle;
+    /// `None` when chunked, trimmed, or absent.
+    pub(super) fn packed_entry(&self, path: &str) -> Option<(CheckpointTier, &str)> {
+        let Some(CheckpointContent::Packed {
+            bundle_object_id, ..
+        }) = self.files.get(path)
+        else {
             return None;
-        }
-        match self.entries.get(path) {
-            Some(CheckpointEntry::File(file)) => Some(file.tier),
-            _ => Some(CheckpointTier::Required),
-        }
+        };
+        let tier = match self.entries.get(path) {
+            Some(CheckpointEntry::File(file)) => file.tier,
+            _ => CheckpointTier::Required,
+        };
+        Some((tier, bundle_object_id.as_str()))
     }
 
     #[cfg(test)]
     pub(super) fn packed(&self, path: &str) -> bool {
-        self.packed_tier(path).is_some()
+        self.packed_entry(path).is_some()
     }
 }
 

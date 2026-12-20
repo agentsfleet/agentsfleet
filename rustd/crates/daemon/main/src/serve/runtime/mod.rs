@@ -78,6 +78,7 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
         live,
         storage_client: clients.storage,
         vendor_client: clients.plane,
+        memory_client: clients.memory,
     });
     #[cfg(feature = "test-util")]
     let plane = plane
@@ -97,14 +98,14 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
 
 /// Open HTTP client pools before sockets or database connections open.
 fn open_clients(config: &BootConfig) -> Result<Clients, BootFailure> {
-    let clients = Clients::open()?;
+    let mem = &config.runtime.operations.hybrid_memory;
+    let memory_timeout = mem.ingest_timeout().max(mem.recall_timeout());
+    let clients = Clients::open(memory_timeout)?;
     #[cfg(feature = "test-util")]
     let clients = Clients {
         storage: config.github_client.clone().unwrap_or(clients.storage),
         ..clients
     };
-    #[cfg(not(feature = "test-util"))]
-    let _ = config;
     Ok(clients)
 }
 

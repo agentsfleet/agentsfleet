@@ -139,6 +139,10 @@ pub enum Exchange {
         /// Where the grant is posted. The only thing separating these
         /// providers from one another.
         token_url: &'static str,
+        /// Exact `accounts_base` origins a handle may steer refreshes to; empty
+        /// for single-region providers so cross-provider handles cannot divert
+        /// platform client secrets.
+        allowed_accounts_bases: &'static [&'static str],
     },
 }
 
@@ -249,6 +253,7 @@ const DECLARED: &[Descriptor] = &[
         "zoho",
         Exchange::OAuthRefresh {
             token_url: ZOHO_TOKEN_URL,
+            allowed_accounts_bases: &af_core::credential::ZOHO_ACCOUNTS_SERVERS,
         },
         ZOHO_API_HOSTS,
         Scope::None,
@@ -257,6 +262,7 @@ const DECLARED: &[Descriptor] = &[
         "jira",
         Exchange::OAuthRefresh {
             token_url: JIRA_TOKEN_URL,
+            allowed_accounts_bases: &[],
         },
         JIRA_API_HOSTS,
         Scope::None,
@@ -265,6 +271,7 @@ const DECLARED: &[Descriptor] = &[
         "linear",
         Exchange::OAuthRefresh {
             token_url: LINEAR_TOKEN_URL,
+            allowed_accounts_bases: &[],
         },
         LINEAR_API_HOSTS,
         Scope::None,

@@ -254,6 +254,7 @@ async fn finalize_kill(
     if !orphaned_checkpoints.is_empty() {
         sqlx::query(sql::GC_SUBAGENT_CHECKPOINTS)
             .bind(&orphaned_checkpoints)
+            .bind(&standing.workspace_id)
             .execute(&mut *tx)
             .await
             .map_err(query(CONTEXT_KILL))?;

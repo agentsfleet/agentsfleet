@@ -34,6 +34,7 @@ impl Schedules {
         now: Timestamp,
         guard: Option<&dyn Precondition>,
     ) -> Result<core::result::Result<Schedule, Refused>> {
+        crate::validate::check_max_iterations(new.max_iterations)?;
         let schedule_id = match keyed {
             Some(id) => id.clone(),
             None => self.mint(now)?,
