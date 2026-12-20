@@ -255,7 +255,7 @@ async fn an_early_confirmed_exit_still_authorizes_final_capture_and_relaunch() {
     assert_eq!(refused.code, code::BROWSER_UNAVAILABLE);
     assert_eq!(refused.detail, "The browser closed before it was ready.");
     assert!(browser.close().await);
-    assert!(fixture.guest.processes.killed().is_empty());
+    assert_eq!(fixture.guest.processes.killed(), []);
 
     let (client, server) =
         scripted_peer(startup().into_iter().chain(open_page(FIRST, "Recovered")));
