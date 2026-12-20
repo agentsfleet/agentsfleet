@@ -106,7 +106,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   await expect(reply).toContainText("Run started");
   await send("tool_call_started", {name: "run_command", call_id: "1", args_redacted: {command_line: "pnpm test -- title-regression"}});
   await expect(sprite).toHaveAttribute("data-motion", "active");
-  await expect(reply).toContainText("pnpm test -- title-regression");
+  await expect(reply.getByText("pnpm test -- title-regression", {exact: true})).toBeVisible();
   await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Running command");
   await checkReply("active");
   for (const surface of [page, ref]) await surface.emulateMedia({reducedMotion: "no-preference"});
@@ -143,6 +143,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   expect(referencePixels.length).toBeGreaterThan(18);
   expect(await spritePixels(sprite)).toEqual(referencePixels);
   await checkReply("settled");
+  await expect(reply.getByText(answer, {exact: true})).toBeVisible();
   await expect(page.getByRole("region", {name: "Result", exact: true})).toBeVisible();
   await expect(draft).toHaveValue("A draft kept through the entire run.");
   await page.reload();
