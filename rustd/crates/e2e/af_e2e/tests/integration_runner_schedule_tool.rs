@@ -69,8 +69,8 @@ async fn a_fleet_runs_schedule_tool_creates_its_timer() {
     offered.sort_unstable();
     assert_eq!(
         offered,
-        offered_catalog(false),
-        "the restricted fleet receives its full tool offer"
+        offered_catalog(settled.browser_installed),
+        "the fleet receives its full tool offer"
     );
     let result = &asked[1].results[0];
     assert!(result.contains("timer_id"), "{result}");

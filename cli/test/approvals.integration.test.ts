@@ -49,10 +49,24 @@ const daemonLike = (all: ReadonlyArray<Record<string, unknown>>): MockRoutes => 
   },
 });
 
+const run = (routes: MockRoutes, args: ReadonlyArray<string>) =>
+  authedScope(() =>
+    withMockApi(routes, async (apiUrl, calls) => {
+      const out = bufferStream();
+      const err = bufferStream();
+      const code = await runCli([...args], {
+        stdout: out.stream,
+        stderr: err.stream,
+        env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+      });
+      return { code, out: out.read(), err: err.read(), calls };
+    }),
+  );
+
 describe("approvals commands", () => {
   test("approvals list renders every gate with its kind and status", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
+    const { code, out, calls } = await run(
+      {
         [`GET ${APPROVALS}`]: () =>
           jsonResponse(200, {
             items: [
@@ -60,335 +74,199 @@ describe("approvals commands", () => {
               gate({ gate_id: OTHER_GATE_ID, status: "approved", gate_type: "integration_grant" }),
             ],
           }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "list"], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain(GATE_ID);
-        expect(text).toContain(OTHER_GATE_ID);
-        expect(text).toContain("destructive_action");
-        expect(text).toContain("integration_grant");
-        expect(text).toContain("pending");
-        expect(text).toContain("approved");
-        // A pending gate earns the line naming the command that clears it.
-        expect(text).toContain("agentsfleet fleet approvals approve");
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${APPROVALS}`]);
-      });
-    });
+      },
+      ["fleet", "approvals", "list"],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(GATE_ID);
+    expect(out).toContain(OTHER_GATE_ID);
+    expect(out).toContain("destructive_action");
+    expect(out).toContain("integration_grant");
+    expect(out).toContain("pending");
+    expect(out).toContain("approved");
+    // A pending gate earns the line naming the command that clears it.
+    expect(out).toContain("agentsfleet fleet approvals approve");
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([`GET ${APPROVALS}`]);
   });
 
   test("approvals list --fleet shows only that Fleet's gates", async () => {
-    await authedScope(async () => {
-      // The daemon narrows, not the client: `fleet_id` is its own query
-      // parameter. A client-side filter would only ever see what the first
-      // page happened to carry.
-      const routes: MockRoutes = daemonLike([
+    // The daemon narrows, not the client: `fleet_id` is its own query
+    // parameter. A client-side filter would only ever see what the first
+    // page happened to carry.
+    const { code, out, calls } = await run(
+      daemonLike([
         gate(),
         gate({ gate_id: OTHER_GATE_ID, fleet_id: OTHER_FLEET_ID, fleet_name: "other" }),
-      ]);
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "list", "--fleet", FLEET_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain(GATE_ID);
-        expect(text).not.toContain(OTHER_GATE_ID);
-        expect(calls[0]?.search).toContain(`fleet_id=${FLEET_ID}`);
-      });
-    });
+      ]),
+      ["fleet", "approvals", "list", "--fleet", FLEET_ID],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(GATE_ID);
+    expect(out).not.toContain(OTHER_GATE_ID);
+    expect(calls[0]?.search).toContain(`fleet_id=${FLEET_ID}`);
   });
 
   test("approvals list on an empty inbox says so and prints no table", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}`]: () => jsonResponse(200, { items: [] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "list"], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain("No approval gates in this workspace.");
-        expect(text).not.toContain("GATE");
-      });
-    });
+    const { code, out } = await run(
+      { [`GET ${APPROVALS}`]: () => jsonResponse(200, { items: [] }) },
+      ["fleet", "approvals", "list"],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain("No approval gates in this workspace.");
+    expect(out).not.toContain("GATE");
   });
 
   test("approvals show prints the blast radius in full", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}/${GATE_ID}`]: () => jsonResponse(200, gate()),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "show", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        // Untruncated: a person decides on this sentence, so a column width
-        // must never be what removes half of it.
-        expect(out.read()).toContain(BLAST);
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-          `GET ${APPROVALS}/${GATE_ID}`,
-        ]);
-      });
-    });
+    const { code, out, calls } = await run(
+      { [`GET ${APPROVALS}/${GATE_ID}`]: () => jsonResponse(200, gate()) },
+      ["fleet", "approvals", "show", GATE_ID],
+    );
+    expect(code).toBe(0);
+    // Untruncated: a person decides on this sentence, so a column width
+    // must never be what removes half of it.
+    expect(out).toContain(BLAST);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      `GET ${APPROVALS}/${GATE_ID}`,
+    ]);
   });
 
-  test("approvals approve POSTs to the approve segment", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`POST ${APPROVALS}/${GATE_ID}/approve`]: () =>
-          jsonResponse(200, { gate_id: GATE_ID, outcome: "approved" }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "approve", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        expect(out.read()).toContain("approved");
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-          `POST ${APPROVALS}/${GATE_ID}/approve`,
-        ]);
-      });
-    });
-  });
-
-  test("approvals deny POSTs to the deny segment", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`POST ${APPROVALS}/${GATE_ID}/deny`]: () =>
-          jsonResponse(200, { gate_id: GATE_ID, outcome: "denied" }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "deny", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        expect(out.read()).toContain("denied");
-        expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
-          `POST ${APPROVALS}/${GATE_ID}/deny`,
-        ]);
-      });
-    });
-  });
-
-  test("a second decision reports the outcome that stands", async () => {
-    await authedScope(async () => {
+  test.each([
+    {
+      label: "approvals approve POSTs to the approve segment",
+      verb: "approve",
+      outcome: "approved",
+      absent: null,
+    },
+    {
+      label: "approvals deny POSTs to the deny segment",
+      verb: "deny",
+      outcome: "denied",
+      absent: null,
+    },
+    {
       // The gate was denied by someone else first. Approving it again must not
       // print "approved" — the daemon answers with the decision in force, and
       // that is what the operator is told.
-      const routes: MockRoutes = {
-        [`POST ${APPROVALS}/${GATE_ID}/approve`]: () =>
-          jsonResponse(200, { gate_id: GATE_ID, outcome: "denied" }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "approve", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain("denied");
-        expect(text).not.toContain("approved");
-      });
-    });
+      label: "a second decision reports the outcome that stands",
+      verb: "approve",
+      outcome: "denied",
+      absent: "approved",
+    },
+  ])("$label", async ({ verb, outcome, absent }) => {
+    const route = `POST ${APPROVALS}/${GATE_ID}/${verb}`;
+    const { code, out, calls } = await run(
+      { [route]: () => jsonResponse(200, { gate_id: GATE_ID, outcome }) },
+      ["fleet", "approvals", verb, GATE_ID],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(outcome);
+    if (absent !== null) expect(out).not.toContain(absent);
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([route]);
   });
 
   test("a refused decision renders the daemon's own sentence and exits 3", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
+    const { code, err } = await run(
+      {
         [`POST ${APPROVALS}/${GATE_ID}/approve`]: () =>
           jsonResponse(409, {
             error_code: "UZ-APPROVAL-002",
             detail: "gate already resolved",
             user_message: "That gate was already decided. Run `agentsfleet fleet approvals show` to see who decided it.",
           }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "approve", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(3);
-        // The human sentence, not the log-shaped `detail`.
-        expect(err.read()).toContain("That gate was already decided.");
-      });
-    });
+      },
+      ["fleet", "approvals", "approve", GATE_ID],
+    );
+    expect(code).toBe(3);
+    // The human sentence, not the log-shaped `detail`.
+    expect(err).toContain("That gate was already decided.");
   });
 });
 
 describe("approvals — machine surface", () => {
-  test("approvals list --json emits the gates under items", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}`]: () => jsonResponse(200, { items: [gate()] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "list", "--json"], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const parsed = JSON.parse(out.read()) as { items: Array<{ gate_id: string }> };
-        expect(parsed.items[0]?.gate_id).toBe(GATE_ID);
-      });
-    });
-  });
-
-  test("approvals list --json --fleet narrows the emitted set", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = daemonLike([
+  test.each([
+    {
+      label: "approvals list --json emits the gates under items",
+      routes: { [`GET ${APPROVALS}`]: () => jsonResponse(200, { items: [gate()] }) } as MockRoutes,
+      args: ["fleet", "approvals", "list", "--json"],
+      check: (parsed: Record<string, unknown>) => {
+        const items = parsed.items as Array<{ gate_id: string }>;
+        expect(items[0]?.gate_id).toBe(GATE_ID);
+      },
+    },
+    {
+      label: "approvals list --json --fleet narrows the emitted set",
+      routes: daemonLike([
         gate(),
         gate({ gate_id: OTHER_GATE_ID, fleet_id: OTHER_FLEET_ID }),
-      ]);
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        await runCli(["fleet", "approvals", "list", "--json", "--fleet", FLEET_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        const parsed = JSON.parse(out.read()) as { items: unknown[] };
-        expect(parsed.items).toHaveLength(1);
-      });
-    });
-  });
-
-  test("approvals show --json emits the gate verbatim", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}/${GATE_ID}`]: () => jsonResponse(200, gate()),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "show", "--json", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const parsed = JSON.parse(out.read()) as { blast_radius: string };
+      ]),
+      args: ["fleet", "approvals", "list", "--json", "--fleet", FLEET_ID],
+      check: (parsed: Record<string, unknown>) => {
+        expect(parsed.items as unknown[]).toHaveLength(1);
+      },
+    },
+    {
+      label: "approvals show --json emits the gate verbatim",
+      routes: { [`GET ${APPROVALS}/${GATE_ID}`]: () => jsonResponse(200, gate()) } as MockRoutes,
+      args: ["fleet", "approvals", "show", "--json", GATE_ID],
+      check: (parsed: Record<string, unknown>) => {
         expect(parsed.blast_radius).toBe(BLAST);
-      });
-    });
-  });
-
-  test("approvals approve --json emits the resolution the daemon returned", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
+      },
+    },
+    {
+      label: "approvals approve --json emits the resolution the daemon returned",
+      routes: {
         [`POST ${APPROVALS}/${GATE_ID}/approve`]: () =>
           jsonResponse(200, { gate_id: GATE_ID, outcome: "approved", resolved_by: "user_1" }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "approve", "--json", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const parsed = JSON.parse(out.read()) as { outcome: string; resolved_by: string };
+      } as MockRoutes,
+      args: ["fleet", "approvals", "approve", "--json", GATE_ID],
+      check: (parsed: Record<string, unknown>) => {
         expect(parsed.outcome).toBe("approved");
         expect(parsed.resolved_by).toBe("user_1");
-      });
-    });
+      },
+    },
+  ])("$label", async ({ routes, args, check }) => {
+    const { code, out } = await run(routes, args);
+    expect(code).toBe(0);
+    check(JSON.parse(out) as Record<string, unknown>);
   });
 });
 
 describe("approvals — degraded daemon answers", () => {
   test("a gate missing optional fields renders placeholders, never 'undefined'", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
+    const { code, out } = await run(
+      {
         [`GET ${APPROVALS}/${GATE_ID}`]: () =>
           jsonResponse(200, { gate_id: GATE_ID, status: "pending" }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "show", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain("—");
-        expect(text).not.toContain("undefined");
-        expect(text).not.toContain("null");
-      });
-    });
+      },
+      ["fleet", "approvals", "show", GATE_ID],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain("—");
+    expect(out).not.toContain("undefined");
+    expect(out).not.toContain("null");
   });
 
   test("a list row missing a fleet name falls back to its identifier", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
+    const { out } = await run(
+      {
         [`GET ${APPROVALS}`]: () =>
           jsonResponse(200, { items: [gate({ fleet_name: null })] }),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        await runCli(["fleet", "approvals", "list"], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(out.read()).toContain(FLEET_ID);
-      });
-    });
+      },
+      ["fleet", "approvals", "list"],
+    );
+    expect(out).toContain(FLEET_ID);
   });
 });
 
 describe("approvals — a gate past the first page", () => {
   test("list follows next_cursor, so page two is not silently dropped", async () => {
-    await authedScope(async () => {
-      // The failure this prevents: a workspace with more gates than one page
-      // reports "nothing waiting" for a Fleet whose gate sits on page two,
-      // which reads exactly like a healthy Fleet.
-      const SECOND_PAGE_GATE = "01900000-0000-7000-8000-000000099b01";
-      const CURSOR = "cursor-page-2";
-      const routes: MockRoutes = {
+    // The failure this prevents: a workspace with more gates than one page
+    // reports "nothing waiting" for a Fleet whose gate sits on page two,
+    // which reads exactly like a healthy Fleet.
+    const SECOND_PAGE_GATE = "01900000-0000-7000-8000-000000099b01";
+    const CURSOR = "cursor-page-2";
+    const { code, out, calls } = await run(
+      {
         [`GET ${APPROVALS}`]: (_req, url) =>
           url.searchParams.get("cursor") === CURSOR
             ? jsonResponse(200, {
@@ -396,93 +274,51 @@ describe("approvals — a gate past the first page", () => {
                 next_cursor: null,
               })
             : jsonResponse(200, { items: [gate()], next_cursor: CURSOR }),
-      };
-      await withMockApi(routes, async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "list"], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain(GATE_ID);
-        expect(text).toContain(SECOND_PAGE_GATE);
-        expect(calls).toHaveLength(2);
-        expect(calls[1]?.search).toContain(`cursor=${CURSOR}`);
-      });
-    });
+      },
+      ["fleet", "approvals", "list"],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(GATE_ID);
+    expect(out).toContain(SECOND_PAGE_GATE);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.search).toContain(`cursor=${CURSOR}`);
   });
 });
 
 describe("approvals show — who decided it", () => {
-  test("falls back to the subject when the daemon has no display name", async () => {
-    await authedScope(async () => {
+  test.each([
+    {
       // api-dev answers `resolved_by_name: ""` with a populated `resolved_by`.
       // Rendering only the display name showed `—` for a gate a person had
       // demonstrably decided.
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}/${GATE_ID}`]: () =>
-          jsonResponse(200, gate({
-            status: "approved",
-            resolved_by_name: "",
-            resolved_by: "user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu",
-          })),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli(["fleet", "approvals", "show", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        const text = out.read();
-        expect(text).toContain("user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu");
-        expect(text).not.toMatch(/resolved_by\s+·\s+—/);
-      });
-    });
-  });
-
-  test("prefers the display name when the daemon has one", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}/${GATE_ID}`]: () =>
-          jsonResponse(200, gate({ resolved_by_name: "Indy", resolved_by: "user_x" })),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        await runCli(["fleet", "approvals", "show", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        const text = out.read();
-        expect(text).toContain("Indy");
-        expect(text).not.toContain("user_x");
-      });
-    });
-  });
-
-  test("an undecided gate still shows the em dash, not an empty cell", async () => {
-    await authedScope(async () => {
-      const routes: MockRoutes = {
-        [`GET ${APPROVALS}/${GATE_ID}`]: () =>
-          jsonResponse(200, gate({ resolved_by_name: "", resolved_by: "" })),
-      };
-      await withMockApi(routes, async (apiUrl) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        await runCli(["fleet", "approvals", "show", GATE_ID], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(out.read()).toContain("—");
-      });
-    });
+      label: "falls back to the subject when the daemon has no display name",
+      overrides: {
+        status: "approved",
+        resolved_by_name: "",
+        resolved_by: "user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu",
+      },
+      expected: "user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu",
+      absent: /resolved_by\s+·\s+—/,
+    },
+    {
+      label: "prefers the display name when the daemon has one",
+      overrides: { resolved_by_name: "Indy", resolved_by: "user_x" },
+      expected: "Indy",
+      absent: /user_x/,
+    },
+    {
+      label: "an undecided gate still shows the em dash, not an empty cell",
+      overrides: { resolved_by_name: "", resolved_by: "" },
+      expected: "—",
+      absent: null,
+    },
+  ])("$label", async ({ overrides, expected, absent }) => {
+    const { code, out } = await run(
+      { [`GET ${APPROVALS}/${GATE_ID}`]: () => jsonResponse(200, gate(overrides)) },
+      ["fleet", "approvals", "show", GATE_ID],
+    );
+    expect(code).toBe(0);
+    expect(out).toContain(expected);
+    if (absent !== null) expect(out).not.toMatch(absent);
   });
 });

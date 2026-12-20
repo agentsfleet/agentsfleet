@@ -1,29 +1,34 @@
 import { ev, mockStream, renderThread } from "./harness";
 import { describe, expect, it } from "vitest";
-import { act, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import { OUTCOME, outcomeFor } from "@/lib/turns/turn-summary";
-import { FleetThread } from "@/components/domain/conversation/thread/FleetThread";
+
+function githubPrEvent(id: string, action: string, number: number, text: string, url?: string) {
+  const payloadUrl = url ?? `https://github.com/agentsfleet/agentsfleet/pull/${number}`;
+  return ev({
+    id,
+    role: "system",
+    actor: "webhook:github",
+    text,
+    reply: "",
+    status: "processed",
+    custom: {
+      requestJson: JSON.stringify({
+        action,
+        repo: "agentsfleet/agentsfleet",
+        number,
+        url: payloadUrl,
+      }),
+    },
+  });
+}
 
 describe("FleetThread — role rendering: links and guidance", () => {
   it("links the repository reference out when the payload carries a URL", () => {
-    mockStream([
-      ev({
-        role: "system",
-        actor: "webhook:github",
-        text: "opened · agentsfleet/agentsfleet#541",
-        reply: "",
-        status: "processed",
-        custom: {
-          requestJson:
-            '{"action":"opened","repo":"agentsfleet/agentsfleet","number":541,"url":"https://github.com/agentsfleet/agentsfleet/pull/541"}',
-        },
-      }),
-    ]);
+    mockStream([githubPrEvent("link_1", "opened", 541, "opened · agentsfleet/agentsfleet#541")]);
     const { container } = renderThread();
 
-    expect(
-      screen.getByRole("link", { name: "agentsfleet/agentsfleet#541" }),
-    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "agentsfleet/agentsfleet#541" })).toBeTruthy();
     expect(screen.getByText("opened")).toBeTruthy();
     const link = container.querySelector('a[href^="https://github.com"]');
     expect(link).toBeTruthy();
@@ -33,79 +38,22 @@ describe("FleetThread — role rendering: links and guidance", () => {
   });
 
   it("keeps an activity headline readable when its linked source reference is removed", () => {
-    mockStream([
-      ev({
-        id: "headline_1",
-        role: "system",
-        actor: "webhook:github",
-        text: "opened agentsfleet/agentsfleet#541 — Fix routing",
-        reply: "",
-        status: "processed",
-        custom: {
-          requestJson:
-            '{"action":"opened","repo":"agentsfleet/agentsfleet","number":541,"url":"https://github.com/agentsfleet/agentsfleet/pull/541"}',
-        },
-      }),
-      ev({
-        id: "headline_2",
-        role: "system",
-        actor: "webhook:github",
-        text: "edited · agentsfleet/agentsfleet#542 — Add evidence",
-        reply: "",
-        status: "processed",
-        custom: {
-          requestJson:
-            '{"action":"edited","repo":"agentsfleet/agentsfleet","number":542,"url":"https://github.com/agentsfleet/agentsfleet/pull/542"}',
-        },
-      }),
-      ev({
-        id: "headline_3",
-        role: "system",
-        actor: "webhook:github",
-        text: "closed agentsfleet/agentsfleet#543 after review",
-        reply: "",
-        status: "processed",
-        custom: {
-          requestJson:
-            '{"action":"closed","repo":"agentsfleet/agentsfleet","number":543,"url":"https://github.com/agentsfleet/agentsfleet/pull/543"}',
-        },
-      }),
-      ev({
-        id: "headline_4",
-        role: "system",
-        actor: "webhook:github",
-        text: "synchronized agentsfleet/agentsfleet#544",
-        reply: "",
-        status: "processed",
-        custom: {
-          requestJson:
-            '{"action":"synchronized","repo":"agentsfleet/agentsfleet","number":544,"url":"https://github.com/agentsfleet/agentsfleet/pull/544"}',
-        },
-      }),
-    ]);
+    const cases = [
+      ["headline_1", "opened", 541, "opened agentsfleet/agentsfleet#541 — Fix routing", "opened · Fix routing"],
+      ["headline_2", "edited", 542, "edited · agentsfleet/agentsfleet#542 — Add evidence", "edited · Add evidence"],
+      ["headline_3", "closed", 543, "closed agentsfleet/agentsfleet#543 after review", "closed after review"],
+      ["headline_4", "synchronized", 544, "synchronized agentsfleet/agentsfleet#544", "synchronized"],
+    ] as const;
+    mockStream(cases.map(([id, action, num, text]) => githubPrEvent(id, action, num, text)));
     renderThread();
 
-    expect(screen.getByText("opened · Fix routing")).toBeTruthy();
-    expect(screen.getByText("edited · Add evidence")).toBeTruthy();
-    expect(screen.getByText("closed after review")).toBeTruthy();
-    expect(screen.getByText("synchronized")).toBeTruthy();
+    for (const [, , , , expected] of cases) {
+      expect(screen.getByText(expected)).toBeTruthy();
+    }
   });
 
   it("retains an activity headline that does not repeat its linked reference", () => {
-    mockStream([
-      ev({
-        id: "reference_absent",
-        role: "system",
-        actor: "webhook:github",
-        text: "GitHub delivery received",
-        reply: "",
-        status: "processed",
-        custom: {
-          requestJson:
-            '{"action":"opened","repo":"agentsfleet/agentsfleet","number":541,"url":"https://github.com/agentsfleet/agentsfleet/pull/541"}',
-        },
-      }),
-    ]);
+    mockStream([githubPrEvent("reference_absent", "opened", 541, "GitHub delivery received")]);
     renderThread();
 
     expect(screen.getByText("GitHub delivery received")).toBeTruthy();
@@ -113,31 +61,30 @@ describe("FleetThread — role rendering: links and guidance", () => {
 
   it("renders no link for a payload whose URL is not an absolute http(s) address", () => {
     mockStream([
-      ev({
-        role: "system",
-        actor: "webhook:github",
-        text: "opened · agentsfleet/agentsfleet#541",
-        reply: "",
-        status: "processed",
-        // A script URL and a relative path are both refused: one executes,
-        // the other resolves against the console's own origin.
-        custom: {
-          requestJson:
-            '{"action":"opened","repo":"agentsfleet/agentsfleet","number":541,"url":"javascript:alert(1)"}',
-        },
-      }),
+      githubPrEvent("script_url", "opened", 541, "opened · agentsfleet/agentsfleet#541", "javascript:alert(1)"),
     ]);
     const { container } = renderThread();
 
-    expect(
-      screen.getByText("opened · agentsfleet/agentsfleet#541"),
-    ).toBeTruthy();
+    expect(screen.getByText("opened · agentsfleet/agentsfleet#541")).toBeTruthy();
     expect(container.querySelector("a[href]")).toBeNull();
   });
 
-  it("names the failing check and what to do about it on a startup failure", () => {
-    const cause =
-      "startup check 'instructions' failed: no instructions configured";
+  it.each([
+    {
+      label: "startup failure shows the failing check cause without repeating repair guidance",
+      failureLabel: "startup_posture",
+      failureDetail: "startup check 'instructions' failed: no instructions configured",
+      expectedText: /startup check 'instructions' failed: no instructions configured/,
+      forbiddenText: null,
+    },
+    {
+      label: "non-actionable failure class renders no guidance",
+      failureLabel: "oom_kill",
+      failureDetail: null,
+      expectedText: null,
+      forbiddenText: "Tell the fleet what to do in its instructions, then retry.",
+    },
+  ])("failure outcome: $label", ({ failureLabel, failureDetail, expectedText, forbiddenText }) => {
     mockStream([
       ev({
         role: "system",
@@ -147,41 +94,15 @@ describe("FleetThread — role rendering: links and guidance", () => {
         status: "fleet_error",
         outcome: outcomeFor({
           status: "fleet_error",
-          failure_label: "startup_posture",
-          failure_detail: cause,
+          failure_label: failureLabel,
+          failure_detail: failureDetail,
         }),
-        failureLabel: "startup_posture",
+        failureLabel,
       }),
     ]);
     renderThread();
-    // The cause reaches the row, not just the class sentence ...
-    expect(screen.getByText(new RegExp(cause))).toBeTruthy();
-    // ... without repeating repair guidance in the transcript.
-    expect(screen.queryByTestId("failure-guidance")).toBeNull();
-  });
-
-  it("offers no guidance for a failure class the operator cannot act on", () => {
-    mockStream([
-      ev({
-        role: "system",
-        actor: "webhook:github",
-        text: "edited agentsfleet/agentsfleet#541",
-        reply: "",
-        status: "fleet_error",
-        outcome: outcomeFor({
-          status: "fleet_error",
-          failure_label: "oom_kill",
-          failure_detail: null,
-        }),
-        failureLabel: "oom_kill",
-      }),
-    ]);
-    renderThread();
-    expect(
-      screen.queryByText(
-        "Tell the fleet what to do in its instructions, then retry.",
-      ),
-    ).toBeNull();
+    if (expectedText) expect(screen.getByText(expectedText)).toBeTruthy();
+    if (forbiddenText) expect(screen.queryByText(forbiddenText)).toBeNull();
     expect(screen.queryByTestId("failure-guidance")).toBeNull();
   });
 

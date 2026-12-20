@@ -9,7 +9,10 @@ type Outcome = Result<(), Box<dyn std::error::Error>>;
 
 #[test]
 fn restricted_fleet_blocks_all_public_hosts_and_packages() {
-    let policy = network(Network::default());
+    let policy = network(Network {
+        http_egress: Stored::Restricted,
+        package_domains: false,
+    });
 
     assert_eq!(policy.http_egress, HttpEgress::Restricted);
     assert!(!policy.package_manager_domains);
@@ -28,10 +31,7 @@ fn packages_posture_keeps_restricted_and_enables_packages() {
 
 #[test]
 fn allow_all_posture_opens_public_egress() {
-    let policy = network(Network {
-        http_egress: Stored::Public,
-        package_domains: false,
-    });
+    let policy = network(Network::default());
 
     assert_eq!(policy.http_egress, HttpEgress::Public);
     assert!(!policy.package_manager_domains);

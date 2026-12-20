@@ -155,3 +155,51 @@ async fn schedule_create_and_patch_refuse_zero_max_iterations() {
         )
     );
 }
+
+/// Malformed create/patch bodies, invalid patch fields, unknown `override`
+/// keys, and retired sync/callback routes refuse before touching the store.
+#[tokio::test]
+async fn schedule_malformed_bodies_patch_fields_and_retired_routes_refuse_before_store() {
+    let router = Fleet::new()
+        .with_person(
+            TENANT_KEY,
+            SUBJECT,
+            ScopeSet::from_scopes(&[Scope::ScheduleWrite]),
+        )
+        .router();
+    let collection = format!("/v1/workspaces/{OWNED_WORKSPACE}/fleets/{FLEET}/schedules");
+    let member = format!("{collection}/{FLEET}");
+
+    for body in ["", "{", "[]", r#"{"message":"no cron"}"#] {
+        let resp = harness::send(&router, Method::POST, &collection, Some(TENANT_KEY), body).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "create `{body}`");
+        let doc = harness::json_body(resp).await;
+        assert_eq!(refusal(&doc).0, error_code::INVALID_REQUEST.as_str());
+    }
+
+    for body in [
+        r#"{"cron":"not an expression"}"#,
+        r#"{"timezone":"Mars/Olympus"}"#,
+        r#"{"message":""}"#,
+        r#"{"override":{"cron":"0 4 * * *"}}"#,
+    ] {
+        let resp = harness::send(&router, Method::PATCH, &member, Some(TENANT_KEY), body).await;
+        assert_eq!(resp.status(), StatusCode::BAD_REQUEST, "patch `{body}`");
+        let doc = harness::json_body(resp).await;
+        assert_eq!(refusal(&doc).0, error_code::INVALID_REQUEST.as_str());
+    }
+
+    let sync = harness::send(
+        &router,
+        Method::POST,
+        &format!("{member}/sync"),
+        Some(TENANT_KEY),
+        "",
+    )
+    .await;
+    assert_eq!(sync.status(), StatusCode::NOT_FOUND);
+
+    let retired = concat!("/v1/ingress/", "q", "stash", "/schedules");
+    let callback = harness::send(&router, Method::POST, retired, None, "{}").await;
+    assert_eq!(callback.status(), StatusCode::NOT_FOUND);
+}

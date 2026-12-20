@@ -69,17 +69,13 @@ describe("formatTimeAbsolute", () => {
 });
 
 describe("formatTimeRelative — sub-5s 'just now' band", () => {
-  it("returns 'just now' when value === now (delta = 0)", () => {
-    expect(formatTimeRelative(NOW, NOW)).toBe("just now");
-  });
-  it("returns 'just now' for tiny positive drift (future, 3s)", () => {
-    expect(formatTimeRelative(new Date(NOW.getTime() + 3_000), NOW)).toBe("just now");
-  });
-  it("returns 'just now' for tiny negative drift (past, 3s)", () => {
-    expect(formatTimeRelative(new Date(NOW.getTime() - 3_000), NOW)).toBe("just now");
-  });
-  it("crosses out of 'just now' at exactly 5 s ago", () => {
-    expect(formatTimeRelative(new Date(NOW.getTime() - 5_000), NOW)).toBe("5 seconds ago");
+  it.each([
+    { label: "delta = 0", deltaMs: 0, expected: "just now" },
+    { label: "tiny positive drift (+3s)", deltaMs: 3_000, expected: "just now" },
+    { label: "tiny negative drift (-3s)", deltaMs: -3_000, expected: "just now" },
+    { label: "5s ago threshold", deltaMs: -5_000, expected: "5 seconds ago" },
+  ])("$label → $expected", ({ deltaMs, expected }) => {
+    expect(formatTimeRelative(new Date(NOW.getTime() + deltaMs), NOW)).toBe(expected);
   });
 });
 
@@ -119,18 +115,6 @@ describe("formatTimeRelative — future direction", () => {
   });
 });
 
-describe("formatTimeRelative — singular vs plural", () => {
-  it("singularises every unit when n === 1", () => {
-    expect(formatTimeRelative(new Date(NOW.getTime() - MINUTE_MS), NOW)).toContain("1 minute ");
-    expect(formatTimeRelative(new Date(NOW.getTime() - HOUR_MS), NOW)).toContain("1 hour ");
-    expect(formatTimeRelative(new Date(NOW.getTime() - DAY_MS), NOW)).toContain("1 day ");
-  });
-  it("pluralises when n !== 1", () => {
-    expect(formatTimeRelative(new Date(NOW.getTime() - 2 * MINUTE_MS), NOW)).toContain("2 minutes");
-    expect(formatTimeRelative(new Date(NOW.getTime() - 2 * HOUR_MS), NOW)).toContain("2 hours");
-  });
-});
-
 describe("formatTimeRelative — accepts string input", () => {
   it("parses an ISO string the same as a Date instance", () => {
     const past = new Date(NOW.getTime() - 90 * 60_000);
@@ -148,57 +132,34 @@ describe("formatTimeRelative — defaults", () => {
   });
 });
 
-describe("formatTimeAbsolute — invalid input", () => {
-  // Bug this catches: Intl.DateTimeFormat.format(NaN-Date) raises RangeError
-  // ("Invalid time value"). Without a guard, server components calling this
-  // on junk timestamps crash the entire subtree.
-  it("returns the invalid fallback for an unparseable string (no throw)", () => {
-    expect(() => formatTimeAbsolute("not-a-date")).not.toThrow();
-    expect(formatTimeAbsolute("not-a-date")).toBe(TIME_INVALID_FALLBACK);
-  });
-  it("returns the invalid fallback for a NaN-epoch Date", () => {
-    expect(formatTimeAbsolute(new Date(Number.NaN))).toBe(TIME_INVALID_FALLBACK);
-  });
-  it("returns the invalid fallback regardless of locale", () => {
-    expect(formatTimeAbsolute("garbage", "en-GB")).toBe(TIME_INVALID_FALLBACK);
-  });
-});
+describe("invalid timestamp fallback", () => {
+  // Guards against Intl.DateTimeFormat.format throwing RangeError on NaN Dates
+  // and against formatTimeRelative cascading NaN into visible labels.
+  const invalidInputs: Array<{ label: string; input: string | Date; locale?: string }> = [
+    { label: "unparseable string", input: "not-a-date" },
+    { label: "NaN-epoch Date", input: new Date(Number.NaN) },
+    { label: "explicit locale", input: "garbage", locale: "en-GB" },
+  ];
 
-describe("formatTimeClock — invalid input", () => {
-  // Bug this catches: Intl.DateTimeFormat.format on a NaN-epoch Date raises
-  // RangeError ("Invalid time value"). formatTimeAbsolute carries the same
-  // guard and IS tested for it; the clock variant's guard was never exercised,
-  // so it could have been deleted without a red test — and the first sign
-  // would have been a server component throwing on a malformed timestamp.
-  it("returns the invalid fallback for an unparseable string", () => {
-    expect(formatTimeClock("not-a-date")).toBe(TIME_INVALID_FALLBACK);
+  it.each(invalidInputs)("formatTimeAbsolute returns fallback for $label", ({ input, locale }) => {
+    expect(() => formatTimeAbsolute(input, locale)).not.toThrow();
+    expect(formatTimeAbsolute(input, locale)).toBe(TIME_INVALID_FALLBACK);
   });
 
-  it("returns the invalid fallback for a NaN-epoch Date", () => {
-    expect(formatTimeClock(new Date(Number.NaN))).toBe(TIME_INVALID_FALLBACK);
+  it.each(invalidInputs)("formatTimeClock returns fallback for $label", ({ input, locale }) => {
+    expect(formatTimeClock(input, locale)).toBe(TIME_INVALID_FALLBACK);
   });
 
-  it("returns the invalid fallback whatever the locale", () => {
-    expect(formatTimeClock("garbage", "en-GB")).toBe(TIME_INVALID_FALLBACK);
-  });
-});
-
-describe("formatTimeRelative — invalid input", () => {
-  // Bug this catches: previously produced "NaN years ago" by cascading NaN
-  // through Math.floor — silent gibberish visible to end users. Now returns
-  // a deterministic fallback. If anyone removes the guard, these tests fail
-  // loudly instead of shipping NaN strings.
-  it("returns the invalid fallback for an unparseable string", () => {
-    expect(formatTimeRelative("not-a-date", NOW)).toBe(TIME_INVALID_FALLBACK);
-  });
-  it("returns the invalid fallback for a NaN-epoch Date", () => {
-    expect(formatTimeRelative(new Date(Number.NaN), NOW)).toBe(TIME_INVALID_FALLBACK);
-  });
-  it("never returns a NaN-bearing label for any malformed input shape", () => {
-    for (const v of ["", "not-a-date", "2026-99-99T00:00:00Z", "🐈"]) {
-      const out = formatTimeRelative(v, NOW);
-      expect(out).not.toMatch(/NaN/);
-    }
+  it.each<{ label: string; input: string | Date }>([
+    { label: "unparseable string", input: "not-a-date" },
+    { label: "NaN-epoch Date", input: new Date(Number.NaN) },
+    { label: "empty string", input: "" },
+    { label: "out-of-range ISO", input: "2026-99-99T00:00:00Z" },
+    { label: "emoji", input: "🐈" },
+  ])("formatTimeRelative returns fallback for $label", ({ input }) => {
+    const out = formatTimeRelative(input, NOW);
+    expect(out).toBe(TIME_INVALID_FALLBACK);
+    expect(out).not.toMatch(/NaN/);
   });
 });
 

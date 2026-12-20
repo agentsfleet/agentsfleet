@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe("CopyButton", () => {
-  it("writes the value to the clipboard and flips to Copied", async () => {
+  it("writes the value to the clipboard, flips to Copied, and reverts after the reset window", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     stubClipboard(writeText);
     render(<CopyButton value={VALUE} label={LABEL} />);
@@ -30,16 +30,8 @@ describe("CopyButton", () => {
 
     expect(writeText).toHaveBeenCalledWith(VALUE);
     await screen.findByRole("button", { name: "Copied" });
-  });
 
-  it("reverts the accessible name after the reset window", async () => {
-    stubClipboard(vi.fn().mockResolvedValue(undefined));
-    render(<CopyButton value={VALUE} label={LABEL} />);
-
-    fireEvent.click(screen.getByRole("button", { name: LABEL }));
-    await screen.findByRole("button", { name: "Copied" });
-
-    vi.advanceTimersByTime(2_000); // pin test: literal is the contract
+    vi.advanceTimersByTime(2_000); // pin test: literal matches the 2s reset window
     await waitFor(() => {
       expect(screen.getByRole("button", { name: LABEL })).toBeTruthy();
     });
@@ -49,7 +41,7 @@ describe("CopyButton", () => {
   // runner enrollment token — shown once, unrecoverable. A copy that silently did
   // nothing, on a button that looked like it worked, costs the user that value
   // permanently. So a rejection is REPORTED, not swallowed.
-  it("reports a failed clipboard write instead of swallowing it", async () => {
+  it("reports a failed clipboard write in a live region and reverts to idle after the reset window", async () => {
     stubClipboard(vi.fn().mockRejectedValue(new Error("denied")));
     render(<CopyButton value={VALUE} label={LABEL} />);
 
@@ -59,26 +51,10 @@ describe("CopyButton", () => {
     expect(failed.getAttribute("data-outcome")).toBe("failed");
     // Never the success flash: that is the lie this branch exists to prevent.
     expect(screen.queryByRole("button", { name: "Copied" })).toBeNull();
-  });
-
-  it("announces the failure in a live region, not by an icon swap alone", async () => {
-    stubClipboard(vi.fn().mockRejectedValue(new Error("denied")));
-    render(<CopyButton value={VALUE} label={LABEL} />);
-
-    fireEvent.click(screen.getByRole("button", { name: LABEL }));
-
     const status = await screen.findByRole("status");
     expect(status.textContent).toMatch(/copy failed/i);
-  });
 
-  it("reverts from failed to idle after the reset window", async () => {
-    stubClipboard(vi.fn().mockRejectedValue(new Error("denied")));
-    render(<CopyButton value={VALUE} label={LABEL} />);
-
-    fireEvent.click(screen.getByRole("button", { name: LABEL }));
-    await screen.findByRole("button", { name: /copy failed/i });
-
-    vi.advanceTimersByTime(2_000); // pin test: literal is the contract
+    vi.advanceTimersByTime(2_000); // pin test: literal matches the 2s reset window
     await waitFor(() => {
       expect(screen.getByRole("button", { name: LABEL })).toBeTruthy();
     });

@@ -25,53 +25,50 @@ const detail = "thing broke";
 const suggestion = "try again";
 
 describe("CliError variants", () => {
-  test("AuthError carries _tag, code, and renders detail + suggestion in message", () => {
-    const err = new AuthError({ detail, suggestion, code: "UZ-AUTH-001" });
-    expect(err._tag).toBe("AuthError");
-    expect(err.code).toBe("UZ-AUTH-001");
+  test.each([
+    {
+      tag: "AuthError" as const,
+      build: () => new AuthError({ detail, suggestion, code: "UZ-AUTH-001" }),
+      fields: { code: "UZ-AUTH-001" },
+    },
+    {
+      tag: "NetworkError" as const,
+      build: () => new NetworkError({ detail, suggestion, url: "https://x.test" }),
+      fields: { url: "https://x.test" },
+    },
+    {
+      tag: "ServerError" as const,
+      build: () =>
+        new ServerError({
+          detail,
+          suggestion,
+          code: "UZ-AUTH-002",
+          status: 401,
+          requestId: "req-1",
+        }),
+      fields: { code: "UZ-AUTH-002", status: 401, requestId: "req-1" },
+    },
+    {
+      tag: "ValidationError" as const,
+      build: () => new ValidationError({ detail, suggestion }),
+      fields: {},
+    },
+    {
+      tag: "ConfigError" as const,
+      build: () => new ConfigError({ detail, suggestion }),
+      fields: {},
+    },
+    {
+      tag: "UnexpectedError" as const,
+      build: () => new UnexpectedError({ detail, suggestion }),
+      fields: {},
+    },
+  ])("$tag carries _tag, fields, and renders detail + suggestion via message getter", ({ tag, build, fields }) => {
+    const err = build();
+    expect(err._tag).toBe(tag);
+    expect(err).toMatchObject(fields);
     expect(err.message).toContain(detail);
-    expect(err.message).toContain(suggestion);
-  });
-  test("NetworkError carries url + tag", () => {
-    const err = new NetworkError({ detail, suggestion, url: "https://x.test" });
-    expect(err._tag).toBe("NetworkError");
-    expect(err.url).toBe("https://x.test");
-    expect(err.message).toContain("Suggestion:");
-  });
-  test("ServerError carries code/status/requestId", () => {
-    const err = new ServerError({
-      detail,
-      suggestion,
-      code: "UZ-AUTH-002",
-      status: 401,
-      requestId: "req-1",
-    });
-    expect(err._tag).toBe("ServerError");
-    expect(err.status).toBe(401);
-    expect(err.requestId).toBe("req-1");
-    // Hits ServerError's `override get message()` getter (errors/index.ts
-    // lines 48-49) — the existing assertions only read scalar fields.
-    expect(err.message).toContain(detail);
-    expect(err.message).toContain("Suggestion: " + suggestion);
-  });
-  test("ValidationError shape", () => {
-    const err = new ValidationError({ detail, suggestion });
-    expect(err._tag).toBe("ValidationError");
-    expect(err.message).toContain(detail);
-  });
-  test("ConfigError shape", () => {
-    const err = new ConfigError({ detail, suggestion });
-    expect(err._tag).toBe("ConfigError");
-    // Hits ConfigError's message getter (errors/index.ts lines 66-67).
-    expect(err.message).toContain(detail);
-    expect(err.message).toContain("Suggestion: " + suggestion);
-  });
-  test("UnexpectedError shape", () => {
-    const err = new UnexpectedError({ detail, suggestion });
-    expect(err._tag).toBe("UnexpectedError");
-    // Hits UnexpectedError's message getter (errors/index.ts lines 75-76).
-    expect(err.message).toContain(detail);
-    expect(err.message).toContain("Suggestion: " + suggestion);
+    expect(err.message).toContain(`Suggestion: ${suggestion}`);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   HttpClient,
   httpClientLayer,
   resolveToken,
+  type HttpRequestInput,
 } from "../src/services/http-client.ts";
 
 const configLayer = (apiUrl: string): Layer.Layer<CliConfig> =>
@@ -26,6 +27,28 @@ const configLayer = (apiUrl: string): Layer.Layer<CliConfig> =>
 
 const SUITE_LAYER = (apiUrl: string): Layer.Layer<HttpClient> =>
   Layer.provide(httpClientLayer, configLayer(apiUrl));
+
+const runRequest = <T = unknown>(input: HttpRequestInput) =>
+  Effect.runPromise(
+    Effect.provide(
+      Effect.gen(function* () {
+        const http = yield* HttpClient;
+        return yield* http.request<T>(input);
+      }),
+      SUITE_LAYER("https://api.test.local"),
+    ),
+  );
+
+const runRequestExit = (input: HttpRequestInput) =>
+  Effect.runPromiseExit(
+    Effect.provide(
+      Effect.gen(function* () {
+        const http = yield* HttpClient;
+        return yield* http.request(input);
+      }),
+      SUITE_LAYER("https://api.test.local"),
+    ),
+  );
 
 let originalFetch: typeof globalThis.fetch;
 
@@ -49,119 +72,65 @@ describe("HttpClient", () => {
           status: 200,
         })) as unknown as typeof globalThis.fetch,
     );
-    const result = await Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request<{ ok: boolean }>({ path: "/v1/x" });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
+    const result = await runRequest<{ ok: boolean }>({ path: "/v1/x" });
     expect(result.ok).toBe(true);
   });
-  test("ServerError with login hint when fetch returns 401", async () => {
-    setFetch(
-      (async () =>
+
+  test.each([
+    {
+      label: "ServerError with login hint when fetch returns 401",
+      path: "/v1/x",
+      fetchImpl: async () =>
         new Response(
-          JSON.stringify({
-            error_code: "UZ-AUTH-002", detail: "unauthorized",
-          }),
-          {
-            status: 401,
-          },
-        )) as unknown as typeof globalThis.fetch,
-    );
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const cause = exit.cause;
-      const fail = Option.getOrNull(Cause.findErrorOption(cause));
-      expect(fail?._tag).toBe("ServerError");
-      expect(fail?.message).toContain("re-authenticate");
-      // A 401 is as likely a wrong target server as a bad credential — the
-      // suggestion must name the API URL knobs, not only re-login.
-      expect(fail?.message).toContain("AGENTSFLEET_API_URL");
-    }
-  });
-  test("ServerError carries 5xx hint", async () => {
-    setFetch(
-      (async () =>
+          JSON.stringify({ error_code: "UZ-AUTH-002", detail: "unauthorized" }),
+          { status: 401 },
+        ),
+      check: (fail: { _tag: string; message?: string }) => {
+        expect(fail._tag).toBe("ServerError");
+        expect(fail.message).toContain("re-authenticate");
+        // A 401 is as likely a wrong target server as a bad credential — the
+        // suggestion must name the API URL knobs, not only re-login.
+        expect(fail.message).toContain("AGENTSFLEET_API_URL");
+      },
+    },
+    {
+      label: "ServerError carries 5xx hint",
+      path: "/v1/x",
+      fetchImpl: async () =>
         new Response(
-          JSON.stringify({
-            error_code: "UZ-INTERNAL-001", detail: "db down",
-          }),
-          {
-            status: 500,
-          },
-        )) as unknown as typeof globalThis.fetch,
-    );
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const fail = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(fail?._tag).toBe("ServerError");
-      expect(fail?.message).toContain("retry");
-    }
-  });
-  test("ServerError preserves the draft refusal and request identity", async () => {
-    setFetch(
-      (async () =>
+          JSON.stringify({ error_code: "UZ-INTERNAL-001", detail: "db down" }),
+          { status: 500 },
+        ),
+      check: (fail: { _tag: string; message?: string }) => {
+        expect(fail._tag).toBe("ServerError");
+        expect(fail.message).toContain("retry");
+      },
+    },
+    {
+      label: "ServerError preserves the draft refusal and request identity",
+      path: "/v1/x",
+      fetchImpl: async () =>
         new Response(
           JSON.stringify({
             error_code: "UZ-FLEET-001",
-            detail:
-              "Review this draft before saving",
+            detail: "Review this draft before saving",
             request_id: "req_review",
           }),
           { status: 424 },
-        )) as unknown as typeof globalThis.fetch,
-    );
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const fail = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(fail).toMatchObject({
-        _tag: "ServerError",
-        code: "UZ-FLEET-001",
-        requestId: "req_review",
-        suggestion: "verify the request payload and retry",
-      });
-    }
-  });
-  test("workspace conflict suggests a distinct name", async () => {
-    setFetch(
-      (async () =>
+        ),
+      check: (fail: unknown) => {
+        expect(fail).toMatchObject({
+          _tag: "ServerError",
+          code: "UZ-FLEET-001",
+          requestId: "req_review",
+          suggestion: "verify the request payload and retry",
+        });
+      },
+    },
+    {
+      label: "workspace conflict suggests a distinct name",
+      path: "/v1/workspaces",
+      fetchImpl: async () =>
         new Response(
           JSON.stringify({
             error_code: "UZ-WORKSPACE-001",
@@ -169,103 +138,62 @@ describe("HttpClient", () => {
             request_id: "req_workspace",
           }),
           { status: 409 },
-        )) as unknown as typeof globalThis.fetch,
-    );
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/workspaces",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
+        ),
+      check: (fail: { message?: string }) => {
+        expect(fail).toMatchObject({
+          _tag: "ServerError",
+          code: "UZ-WORKSPACE-001",
+          requestId: "req_workspace",
+          suggestion:
+            "run `agentsfleet workspace list`, then `agentsfleet workspace use <workspace_id>`, or choose another name",
+        });
+        expect(fail.message).not.toContain("retry");
+      },
+    },
+    {
+      label: "NetworkError when fetch throws fetch-failed",
+      path: "/v1/x",
+      fetchImpl: async () => {
+        throw new TypeError("fetch failed");
+      },
+      check: (fail: { _tag: string }) => {
+        expect(fail._tag).toBe("NetworkError");
+      },
+    },
+    {
+      label: "NetworkError (generic branch) when fetch throws a non-fetch-failed error",
+      path: "/v1/x",
+      fetchImpl: async () => {
+        throw new Error("socket hang up");
+      },
+      check: (fail: { _tag: string; message?: string }) => {
+        expect(fail._tag).toBe("NetworkError");
+        expect(fail.message).toContain("socket hang up");
+      },
+    },
+    {
+      label: "NetworkError (generic branch) coerces a non-Error throw via String()",
+      path: "/v1/x",
+      fetchImpl: async () => {
+        // oxlint-disable-next-line no-throw-literal -- fixture: non-Error throw exercises the String(cause) arm
+        throw "plain-string-failure";
+      },
+      check: (fail: { _tag: string; message?: string }) => {
+        expect(fail._tag).toBe("NetworkError");
+        expect(fail.message).toContain("plain-string-failure");
+      },
+    },
+  ])("$label", async ({ path, fetchImpl, check }) => {
+    setFetch(fetchImpl as unknown as typeof globalThis.fetch);
+    const exit = await runRequestExit({ path });
     expect(Exit.isFailure(exit)).toBe(true);
     if (Exit.isFailure(exit)) {
       const fail = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(fail).toMatchObject({
-        _tag: "ServerError",
-        code: "UZ-WORKSPACE-001",
-        requestId: "req_workspace",
-        suggestion:
-          "run `agentsfleet workspace list`, then `agentsfleet workspace use <workspace_id>`, or choose another name",
-      });
-      expect(fail?.message).not.toContain("retry");
+      expect(fail).not.toBeNull();
+      if (fail !== null) check(fail);
     }
   });
-  test("NetworkError when fetch throws fetch-failed", async () => {
-    setFetch((async () => {
-      throw new TypeError("fetch failed");
-    }) as unknown as unknown as typeof globalThis.fetch);
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const fail = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(fail?._tag).toBe("NetworkError");
-    }
-  });
-  test("NetworkError (generic branch) when fetch throws a non-fetch-failed error", async () => {
-    // A plain Error that is neither an ApiError nor a TypeError carrying
-    // "fetch failed" falls through to the final generic NetworkError
-    // branch (http-client.ts:78-82), embedding the raw message.
-    setFetch((async () => {
-      throw new Error("socket hang up");
-    }) as unknown as unknown as typeof globalThis.fetch);
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const fail = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(fail?._tag).toBe("NetworkError");
-      expect(fail?.message).toContain("socket hang up");
-    }
-  });
-  test("NetworkError (generic branch) coerces a non-Error throw via String()", async () => {
-    // Hits the `String(cause)` arm of the generic branch when the thrown
-    // value isn't an Error instance.
-    setFetch((async () => {
-      // oxlint-disable-next-line no-throw-literal -- fixture: non-Error throw exercises the String(cause) arm
-      throw "plain-string-failure";
-    }) as unknown as unknown as typeof globalThis.fetch);
-    const exit = await Effect.runPromiseExit(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
-    expect(Exit.isFailure(exit)).toBe(true);
-    if (Exit.isFailure(exit)) {
-      const fail = Option.getOrNull(Cause.findErrorOption(exit.cause));
-      expect(fail?._tag).toBe("NetworkError");
-      expect(fail?.message).toContain("plain-string-failure");
-    }
-  });
+
   test("buildHeaders includes Bearer when token provided", async () => {
     const captured: { auth?: string } = {};
     setFetch((async (_url: unknown, init: RequestInit | undefined) => {
@@ -276,39 +204,24 @@ describe("HttpClient", () => {
       }
       return new Response("{}", { status: 200 });
     }) as unknown as typeof globalThis.fetch);
-    await Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/x",
-            token: Redacted.make("secret-token-1"),
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
+    await runRequest({
+      path: "/v1/x",
+      token: Redacted.make("secret-token-1"),
+    });
     expect(captured.auth).toBe("Bearer secret-token-1");
   });
+
   test("request POST with body serializes object", async () => {
     const captured: { body?: string } = {};
     setFetch((async (_url: unknown, init: RequestInit | undefined) => {
       if (typeof init?.body === "string") captured.body = init.body;
       return new Response("{}", { status: 200 });
     }) as unknown as typeof globalThis.fetch);
-    await Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          const http = yield* HttpClient;
-          return yield* http.request({
-            path: "/v1/y",
-            method: "POST",
-            body: { hello: "world" },
-          });
-        }),
-        SUITE_LAYER("https://api.test.local"),
-      ),
-    );
+    await runRequest({
+      path: "/v1/y",
+      method: "POST",
+      body: { hello: "world" },
+    });
     expect(captured.body).toContain('"hello"');
   });
 });

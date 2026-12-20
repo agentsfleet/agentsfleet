@@ -92,10 +92,7 @@ function listRoutes(...wsIds: ReadonlyArray<string>): MockRoutes {
   return routes;
 }
 
-// Seed credentials.json with an explicit api_url. withAuthedStateDir seeds a
-// token + workspace; this overwrites the credential so a test can pin the
-// api_url rung deterministically.
-async function seedCreds(apiUrl: string | null, _label: string): Promise<void> {
+async function seedCreds(apiUrl: string | null): Promise<void> {
   await saveCredentials(process.env, {
     token: DISK_TOKEN,
     refresh_token: null,
@@ -107,128 +104,81 @@ async function seedCreds(apiUrl: string | null, _label: string): Promise<void> {
   });
 }
 
+const runList = (opts: {
+  wsIds?: ReadonlyArray<string>;
+  buildArgs?: (apiUrl: string) => string[];
+  buildEnv?: (apiUrl: string) => NodeJS.ProcessEnv;
+  credsApiUrl?: (apiUrl: string) => string | null;
+}) =>
+  withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, () =>
+    withMockApi(listRoutes(...(opts.wsIds ?? [WS_PERSISTED])), async (apiUrl, calls) => {
+      if (opts.credsApiUrl !== undefined) await seedCreds(opts.credsApiUrl(apiUrl));
+      const out = bufferStream();
+      const err = bufferStream();
+      const code = await runCli(opts.buildArgs ? opts.buildArgs(apiUrl) : [FLEET, LIST], {
+        stdout: out.stream,
+        stderr: err.stream,
+        env: cliEnv(opts.buildEnv ? opts.buildEnv(apiUrl) : { AGENTSFLEET_API_URL: apiUrl }),
+      });
+      return { code, apiUrl, calls };
+    }),
+  );
+
 describe("config precedence — API URL at the wire (authed list)", () => {
-  test("creds.api_url drives the request host when no --api flag and no env override", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        // Persist the mock's URL as creds.api_url, then invoke with an empty
-        // env so the only API-URL source is the on-disk credential.
-        await seedCreds(apiUrl, "sess_creds_url");
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli([FLEET, LIST], { stdout: out.stream, stderr: err.stream, env: cliEnv() });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.headers[HOST_HEADER]).toBe(new URL(apiUrl).host);
-        expect(calls[0]?.path).toBe(fleetsPath(WS_PERSISTED));
-      });
-    });
-  });
-
-  test("AGENTSFLEET_API_URL env beats a stale creds.api_url at the wire", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        // creds.api_url is unroutable; AGENTSFLEET_API_URL points at the live
-        // mock. Proves the env rung sits above the persisted credential.
-        await seedCreds(UNROUTABLE_CREDS_URL, "sess_apiurl_env");
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli([FLEET, LIST], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.headers[HOST_HEADER]).toBe(new URL(apiUrl).host);
-        expect(calls[0]?.path).toBe(fleetsPath(WS_PERSISTED));
-      });
-    });
-  });
-
-  test("AGENTSFLEET_API_URL env beats API_URL env at the wire", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        // Both env vars present: AGENTSFLEET_API_URL = live mock, API_URL =
-        // unroutable. resolveGlobalApiUrl reads AGENTSFLEET_API_URL before
-        // API_URL, so the mock must be the one that answers.
-        await seedCreds(UNROUTABLE_CREDS_URL, "sess_zenv_over_aenv");
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli([FLEET, LIST], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl, API_URL: UNROUTABLE_ENV_URL }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.headers[HOST_HEADER]).toBe(new URL(apiUrl).host);
-        expect(calls[0]?.path).toBe(fleetsPath(WS_PERSISTED));
-      });
-    });
-  });
-
-  test("--api flag beats both env vars and a stale creds.api_url at the wire", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        // Every lower rung points somewhere unroutable; only the --api flag
-        // points at the live mock. If precedence is wrong the request never
-        // lands and `calls` is empty.
-        await seedCreds(UNROUTABLE_CREDS_URL, "sess_flag_url");
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli([FLAG_API, apiUrl, FLEET, LIST], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: UNROUTABLE_ENV_URL, API_URL: UNROUTABLE_ENV_URL }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.headers[HOST_HEADER]).toBe(new URL(apiUrl).host);
-        expect(calls[0]?.path).toBe(fleetsPath(WS_PERSISTED));
-      });
-    });
+  test.each([
+    {
+      label: "creds.api_url drives the request host when no --api flag and no env override",
+      credsApiUrl: (apiUrl: string) => apiUrl,
+      buildArgs: () => [FLEET, LIST],
+      buildEnv: () => ({}),
+    },
+    {
+      label: "AGENTSFLEET_API_URL env beats a stale creds.api_url at the wire",
+      credsApiUrl: () => UNROUTABLE_CREDS_URL,
+      buildArgs: () => [FLEET, LIST],
+      buildEnv: (apiUrl: string) => ({ AGENTSFLEET_API_URL: apiUrl }),
+    },
+    {
+      label: "AGENTSFLEET_API_URL env beats API_URL env at the wire",
+      credsApiUrl: () => UNROUTABLE_CREDS_URL,
+      buildArgs: () => [FLEET, LIST],
+      buildEnv: (apiUrl: string) => ({ AGENTSFLEET_API_URL: apiUrl, API_URL: UNROUTABLE_ENV_URL }),
+    },
+    {
+      label: "--api flag beats both env vars and a stale creds.api_url at the wire",
+      credsApiUrl: () => UNROUTABLE_CREDS_URL,
+      buildArgs: (apiUrl: string) => [FLAG_API, apiUrl, FLEET, LIST],
+      buildEnv: () => ({ AGENTSFLEET_API_URL: UNROUTABLE_ENV_URL, API_URL: UNROUTABLE_ENV_URL }),
+    },
+  ])("$label", async ({ credsApiUrl, buildArgs, buildEnv }) => {
+    const { code, apiUrl, calls } = await runList({ credsApiUrl, buildArgs, buildEnv });
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers[HOST_HEADER]).toBe(new URL(apiUrl).host);
+    expect(calls[0]?.path).toBe(fleetsPath(WS_PERSISTED));
   });
 });
 
 describe("config precedence — auth token Bearer at the wire (authed list)", () => {
   test("env AGENTSFLEET_API_KEY WINS over the on-disk login token at the wire", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        // Both credentials present: a stored login JWT on disk (seeded) plus an
-        // exported service API key. resolveToken's env-first precedence sends
-        // the API key as the wire Bearer, overriding the on-disk login.
-        const code = await runCli([FLEET, LIST], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_API_KEY: ENV_API_KEY }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.headers[AUTH_HEADER]).toBe(bearer(ENV_API_KEY));
-        expect(calls[0]?.headers[AUTH_HEADER]).not.toBe(bearer(DISK_TOKEN));
-      });
+    // Both credentials present: a stored login JWT on disk (seeded) plus an
+    // exported service API key. resolveToken's env-first precedence sends
+    // the API key as the wire Bearer, overriding the on-disk login.
+    const { code, calls } = await runList({
+      buildEnv: (apiUrl) => ({ AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_API_KEY: ENV_API_KEY }),
     });
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers[AUTH_HEADER]).toBe(bearer(ENV_API_KEY));
+    expect(calls[0]?.headers[AUTH_HEADER]).not.toBe(bearer(DISK_TOKEN));
   });
 
   test("the on-disk login token reaches the wire when no API key is set", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        // Env slot empty → resolveToken falls through to the file-slot login.
-        const code = await runCli([FLEET, LIST], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.headers[AUTH_HEADER]).toBe(bearer(DISK_TOKEN));
-      });
-    });
+    // Env slot empty → resolveToken falls through to the file-slot login.
+    const { code, calls } = await runList({});
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers[AUTH_HEADER]).toBe(bearer(DISK_TOKEN));
   });
 
   test("AGENTSFLEET_API_KEY authenticates the wire with no on-disk login (machine path)", async () => {
@@ -257,41 +207,17 @@ describe("config precedence — auth token Bearer at the wire (authed list)", ()
 });
 
 describe("config precedence — active workspace in the request path (authed list)", () => {
-  test("persisted current_workspace_id drives the path when no --workspace flag", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      await withMockApi(listRoutes(WS_PERSISTED), async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli([FLEET, LIST], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.path).toBe(fleetsPath(WS_PERSISTED));
-      });
-    });
-  });
-
   test("--workspace flag overrides the persisted current_workspace_id in the path", async () => {
-    await withAuthedStateDir({ workspaceId: WS_PERSISTED, token: DISK_TOKEN }, async () => {
-      // Mock both ids so a wrong-precedence call still resolves (200) and
-      // the assertion — not a 404 — is what fails on regression.
-      await withMockApi(listRoutes(WS_PERSISTED, WS_OVERRIDE), async (apiUrl, calls) => {
-        const out = bufferStream();
-        const err = bufferStream();
-        const code = await runCli([FLEET, LIST, FLAG_WORKSPACE, WS_OVERRIDE], {
-          stdout: out.stream,
-          stderr: err.stream,
-          env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
-        });
-        expect(code).toBe(0);
-        expect(calls).toHaveLength(1);
-        expect(calls[0]?.path).toBe(fleetsPath(WS_OVERRIDE));
-        // The persisted id must NOT have been used.
-        expect(calls.every((c) => c.path !== fleetsPath(WS_PERSISTED))).toBe(true);
-      });
+    // Mock both ids so a wrong-precedence call still resolves (200) and
+    // the assertion — not a 404 — is what fails on regression.
+    const { code, calls } = await runList({
+      wsIds: [WS_PERSISTED, WS_OVERRIDE],
+      buildArgs: () => [FLEET, LIST, FLAG_WORKSPACE, WS_OVERRIDE],
     });
+    expect(code).toBe(0);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.path).toBe(fleetsPath(WS_OVERRIDE));
+    // The persisted id must NOT have been used.
+    expect(calls.every((c) => c.path !== fleetsPath(WS_PERSISTED))).toBe(true);
   });
 });

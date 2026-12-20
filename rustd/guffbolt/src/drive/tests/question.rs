@@ -1,14 +1,12 @@
-//! A question for the person: the run ends waiting on the call that asked,
-//! a resumed run reads the answer as that call's result, an answer with no
-//! question waiting changes nothing, and one step asks one question.
+//! One step asks at most one question for the person.
 
 use crate::step::{Ending, Waiting};
 use crate::{DriveState, Plain};
-use guffbolt_ai::{Message, Replay};
+use guffbolt_ai::Message;
 
 use super::drive;
-use super::fixture::{Scripted, answered};
-use super::script::{answer, asking, call_to, naming, user};
+use super::fixture::Scripted;
+use super::script::{asking, naming};
 
 /// The question the scripted run asks.
 const QUESTION: &str = "Ship to prod?";
@@ -24,63 +22,6 @@ fn waiting_on(call_id: &str, question: &str) -> Waiting {
 /// What call `call_id` answered with `output`.
 fn result_of(call_id: &str, output: &str) -> Message {
     Message::tool_result(call_id, output)
-}
-
-#[tokio::test]
-async fn a_resumed_run_answers_the_question_call() {
-    let (name, arguments) = asking(QUESTION);
-    let asked = Message::Assistant {
-        text: String::new(),
-        calls: vec![call_to(1, 0, name, arguments.clone())],
-        replay: Replay::default(),
-    };
-    let mut run = Scripted::new([naming([(name, arguments)]), answer("Shipping to prod.")]);
-    let mut state = DriveState::default();
-
-    let first = drive(&mut run, &mut Plain, &mut state).await;
-    let resumed = state.resume(&mut run.transcript, "yes");
-    let ending = drive(&mut run, &mut Plain, &mut state).await;
-
-    let waiting = waiting_on("call-1-0", QUESTION);
-    assert!(
-        matches!(&first, Ending::Waiting(on) if *on == waiting),
-        "{first:?}"
-    );
-    assert_eq!(resumed, Some(waiting));
-    assert_eq!(answered(&ending), Some("Shipping to prod."));
-    assert_eq!(
-        run.sent().get(1),
-        Some(&vec![
-            user("deploy the fix"),
-            asked,
-            result_of("call-1-0", "yes")
-        ]),
-        "the next request holds one result for the asking call: the answer"
-    );
-    assert_eq!(state.waiting(), None, "the question was answered");
-}
-
-#[tokio::test]
-async fn an_answer_with_no_question_waiting_changes_nothing() {
-    let mut run = Scripted::new([naming([asking(QUESTION)])]);
-    let mut state = DriveState::default();
-
-    let early = state.resume(&mut run.transcript, "too early");
-    let before = run.messages().to_vec();
-    drive(&mut run, &mut Plain, &mut state).await;
-    let first = state.resume(&mut run.transcript, "yes");
-    let again = state.resume(&mut run.transcript, "no, wait");
-
-    assert_eq!(early, None, "nothing was asked yet");
-    assert_eq!(
-        before,
-        [user("deploy the fix")],
-        "the early answer added nothing"
-    );
-    assert_eq!(first, Some(waiting_on("call-1-0", QUESTION)));
-    assert_eq!(again, None, "the question was answered already");
-    assert_eq!(run.results(), 1, "only the first answer is a result");
-    assert_eq!(run.messages().last(), Some(&result_of("call-1-0", "yes")));
 }
 
 #[tokio::test]

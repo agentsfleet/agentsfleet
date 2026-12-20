@@ -144,7 +144,12 @@ async fn only_a_temporary_reader_outage_authorizes_one_local_read() {
 async fn ambiguous_reader_failures_never_grant_local_access_or_a_retry_time() {
     let cases = [
         (
-            (|| Failure::InvalidUrl.into()) as fn() -> afd_fleet::Error,
+            (|| Failure::Restricted.into()) as fn() -> afd_fleet::Error,
+            StatusCode::FORBIDDEN,
+            error_code::WEB_NETWORK_RESTRICTED,
+        ),
+        (
+            || Failure::InvalidUrl.into(),
             StatusCode::BAD_REQUEST,
             error_code::WEB_INVALID_URL,
         ),
@@ -203,4 +208,58 @@ async fn exhausted_search_vendors_report_each_status_without_a_local_read() {
         )
     );
     assert!(problem.get("local_read_permitted").is_none());
+}
+
+#[tokio::test]
+async fn malformed_web_bodies_and_non_web_refusals_never_grant_local_access() {
+    let router = plane()
+        .with_run_refusal(afd_fleet::Error::stale_fence)
+        .router();
+    for (suffix, body, status, code) in [
+        (
+            "searches",
+            r#"{"fencing_token":7,"call_number":3,"query":"guide","api_key":"forbidden"}"#,
+            StatusCode::BAD_REQUEST,
+            error_code::INVALID_REQUEST,
+        ),
+        (
+            "searches",
+            r#"{"fencing_token":7,"call_number":3,"query":" \t"}"#,
+            StatusCode::BAD_REQUEST,
+            error_code::INVALID_REQUEST,
+        ),
+        (
+            "extracts",
+            r#"{"fencing_token":7,"call_number":4,"url":"https://example.org/guide","local_read_permitted":true}"#,
+            StatusCode::BAD_REQUEST,
+            error_code::INVALID_REQUEST,
+        ),
+        (
+            "extracts",
+            r#"{"fencing_token":7,"call_number":0,"url":"https://example.org/guide"}"#,
+            StatusCode::BAD_REQUEST,
+            error_code::INVALID_REQUEST,
+        ),
+        (
+            SEARCH.0,
+            SEARCH.1,
+            StatusCode::CONFLICT,
+            error_code::RUN_STALE_FENCING_TOKEN,
+        ),
+        (
+            EXTRACT.0,
+            EXTRACT.1,
+            StatusCode::CONFLICT,
+            error_code::RUN_STALE_FENCING_TOKEN,
+        ),
+    ] {
+        assert_refusal(
+            call(&router, (suffix, body)).await,
+            status,
+            code,
+            None,
+            None,
+        )
+        .await;
+    }
 }

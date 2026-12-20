@@ -10,7 +10,7 @@
 //! `status` is an argument rather than a default because its spellings live
 //! above this crate, in `afd_state::sql`. This crate owns the table's columns,
 //! not the values the product compares against; the two defaults it does bind
-//! — a model and a restricted network — are pinned against their owners in
+//! — a model and a public network — are pinned against their owners in
 //! this crate's suite.
 
 use af_core::id::Uuid7;
@@ -33,10 +33,10 @@ const CONTEXT: &str = "seed a fleet";
 /// default, which `afd_credential` names and `afd_fleet`'s suite pins.
 pub const FIXTURE_MODEL_REF: &str = "platform-default";
 
-/// The network a fresh fleet takes: HTTP tools restricted to the hosts of its
-/// approved access, as `af_fleet_runtime::config::HttpEgress::Restricted`
-/// spells it.
-pub const FIXTURE_HTTP_EGRESS: &str = "restricted";
+/// The network a fresh fleet takes: public HTTPS destinations open while
+/// retaining address, credential and request restrictions, as
+/// `af_fleet_runtime::config::HttpEgress::Public` spells it.
+pub const FIXTURE_HTTP_EGRESS: &str = "public";
 
 /// The placement tag a seeded fleet requires until its seed names its own,
 /// and that no fixture runner carries.
@@ -71,7 +71,7 @@ pub struct FleetSeed<'a> {
 impl<'a> FleetSeed<'a> {
     /// A fleet named after its own id, which keeps the name unique within its
     /// workspace without the caller minting one. The fixture model, a
-    /// restricted network with no package registries, the [`UNPLACED`] tag,
+    /// public network with no package registries, the [`UNPLACED`] tag,
     /// no memory grants, stamped by the database's `now()`.
     pub fn new(
         id: &'a Uuid7,

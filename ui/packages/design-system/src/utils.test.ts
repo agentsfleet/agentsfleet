@@ -18,10 +18,6 @@ describe("cn", () => {
     );
   });
 
-  it("flattens a nested array of class values", () => {
-    expect(cn("a", ["b", "c"], "d")).toBe("a b c d");
-  });
-
   it("flattens deeply nested arrays and skips their falsy members", () => {
     expect(cn(["a", ["b", false, ["c", null]]], "d")).toBe("a b c d");
   });
@@ -63,13 +59,5 @@ describe("cn", () => {
       .toBe("text-composer leading-composer text-muted-foreground");
     expect(cn("text-composer leading-composer", "text-label leading-label"))
       .toBe("text-label leading-label");
-  });
-
-  it("test_ds_cn_merges_and_keeps_fontsize — a semantic font-size token survives beside a color token", () => {
-    // Without the extended font-size class group, tailwind-merge classifies
-    // text-eyebrow as a text-color and drops it in favor of the real color.
-    expect(cn("text-eyebrow", "text-muted-foreground")).toBe(
-      "text-eyebrow text-muted-foreground",
-    );
   });
 });

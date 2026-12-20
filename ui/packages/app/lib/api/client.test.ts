@@ -13,20 +13,13 @@ afterEach(() => {
 });
 
 describe("parseRetryAfterHeaderValue", () => {
-  it("converts a numeric delta-seconds string to milliseconds", () => {
-    expect(parseRetryAfterHeaderValue("3")).toBe(3000);
-  });
-
-  it("returns null for a non-numeric string", () => {
-    expect(parseRetryAfterHeaderValue("abc")).toBeNull();
-  });
-
-  it("returns null for a negative number string", () => {
-    expect(parseRetryAfterHeaderValue("-5")).toBeNull();
-  });
-
-  it("returns null for a null header (missing header)", () => {
-    expect(parseRetryAfterHeaderValue(null)).toBeNull();
+  it.each([
+    ["numeric delta-seconds string", "3", 3000],
+    ["non-numeric string", "abc", null],
+    ["negative number string", "-5", null],
+    ["missing header (null)", null, null],
+  ] as const)("parses %s (%j) -> %j", (_label, input, expected) => {
+    expect(parseRetryAfterHeaderValue(input)).toBe(expected);
   });
 });
 
@@ -109,71 +102,80 @@ describe("request", () => {
     });
   });
 
-  it("maps the RFC 7807 error body (detail, error_code, request_id) onto ApiError", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 409,
-      json: async () => ({
-        docs_uri: "https://docs.agentsfleet.net/error-codes#UZ-AGT-020",
-        title: "Fleet archived",
-        detail: "fleet is archived",
-        error_code: "UZ-AGT-020",
-        request_id: "req_1",
-      }),
-    });
-    const err = await request("/v1/test", { method: "DELETE" }, "tok").catch((e) => e) as ApiError;
+  it.each([
+    {
+      label: "maps full RFC 7807 body (detail, error_code, request_id)",
+      method: "DELETE",
+      response: {
+        ok: false,
+        status: 409,
+        json: async () => ({
+          docs_uri: "https://docs.agentsfleet.net/error-codes#UZ-AGT-020",
+          title: "Fleet archived",
+          detail: "fleet is archived",
+          error_code: "UZ-AGT-020",
+          request_id: "req_1",
+        }),
+      },
+      expected: { status: 409, code: "UZ-AGT-020", message: "fleet is archived", requestId: "req_1" },
+    },
+    {
+      label: "prefers user_message over detail when curated override is present",
+      method: "PUT",
+      response: {
+        ok: false,
+        status: 400,
+        json: async () => ({
+          detail: "The effective model is not present in model.platform_models.",
+          error_code: "UZ-PROVIDER-004",
+          user_message: "That model isn't in our catalogue yet. Pick a listed model, or ask us to add support for it.",
+        }),
+      },
+      expected: {
+        status: 400,
+        code: "UZ-PROVIDER-004",
+        message: "That model isn't in our catalogue yet. Pick a listed model, or ask us to add support for it.",
+      },
+    },
+    {
+      label: "falls back to title when error body omits detail",
+      method: "GET",
+      response: {
+        ok: false,
+        status: 403,
+        json: async () => ({ title: "Operator access required", error_code: "UZ-AUTH-001" }),
+      },
+      expected: { status: 403, code: "UZ-AUTH-001", message: "Operator access required" },
+    },
+    {
+      label: "falls back to UZ-UNKNOWN when error_code is absent",
+      method: "GET",
+      response: {
+        ok: false,
+        status: 500,
+        json: async () => ({ detail: "internal error" }),
+      },
+      expected: { status: 500, code: "UZ-UNKNOWN", message: "internal error" },
+    },
+    {
+      label: "falls back to statusText when a non-JSON body throws SyntaxError",
+      method: "GET",
+      response: {
+        ok: false,
+        status: 500,
+        statusText: "Server Error",
+        // What `Response.json()` throws for a non-JSON body (e.g. proxy HTML 502).
+        json: async () => {
+          throw new SyntaxError("bad json");
+        },
+      },
+      expected: { status: 500, code: "UZ-UNKNOWN", message: "Server Error" },
+    },
+  ])("RFC 7807 error mapping: $label", async ({ method, response, expected }) => {
+    fetchMock.mockResolvedValue(response);
+    const err = (await request("/v1/test", { method }, "tok").catch((e) => e)) as ApiError;
     expect(err).toBeInstanceOf(ApiError);
-    expect(err.status).toBe(409);
-    expect(err.code).toBe("UZ-AGT-020");
-    expect(err.message).toBe("fleet is archived");
-    expect(err.requestId).toBe("req_1");
-  });
-
-  it("prefers user_message over detail when the error body carries a curated override", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 400,
-      json: async () => ({
-        detail: "The effective model is not present in model.platform_models.",
-        error_code: "UZ-PROVIDER-004",
-        user_message: "That model isn't in our catalogue yet. Pick a listed model, or ask us to add support for it.",
-      }),
-    });
-    const err = await request("/v1/test", { method: "PUT" }, "tok").catch((e) => e) as ApiError;
-    expect(err.message).toBe("That model isn't in our catalogue yet. Pick a listed model, or ask us to add support for it.");
-    expect(err.code).toBe("UZ-PROVIDER-004");
-  });
-
-  it("falls back to detail when the error body has no user_message", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 409,
-      json: async () => ({ detail: "fleet is archived", error_code: "UZ-AGT-020" }),
-    });
-    const err = await request("/v1/test", { method: "DELETE" }, "tok").catch((e) => e) as ApiError;
-    expect(err.message).toBe("fleet is archived");
-  });
-
-  it("falls back to the title when the error body omits detail", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 403,
-      json: async () => ({ title: "Operator access required", error_code: "UZ-AUTH-001" }),
-    });
-    const err = await request("/v1/test", { method: "GET" }, "tok").catch((e) => e) as ApiError;
-    expect(err.message).toBe("Operator access required");
-    expect(err.code).toBe("UZ-AUTH-001");
-  });
-
-  it("falls back to UZ-UNKNOWN code when error body has no error_code field", async () => {
-    fetchMock.mockResolvedValue({
-      ok: false,
-      status: 500,
-      json: async () => ({ detail: "internal error" }),
-    });
-    const err = await request("/v1/test", { method: "GET" }, "tok").catch((e) => e) as ApiError;
-    expect(err).toBeInstanceOf(ApiError);
-    expect(err.code).toBe("UZ-UNKNOWN");
+    expect(err).toMatchObject(expected);
   });
 });
 
@@ -188,7 +190,7 @@ function sentTraceparent(callIndex: number): string {
 }
 
 describe("test_library_next_cancel_case — a navigation abort", () => {
-  it("surfaces as RequestCancelledError, not an unhandled DOMException", async () => {
+  it("surfaces as RequestCancelledError naming the path, not an unhandled DOMException", async () => {
     // What `fetch` does when an AbortSignal fires mid-flight.
     const abortError = new Error("The operation was aborted.");
     abortError.name = "AbortError";
@@ -197,19 +199,9 @@ describe("test_library_next_cancel_case — a navigation abort", () => {
     const controller = new AbortController();
     controller.abort();
 
-    await expect(
-      request("/v1/tenants/me/models", { signal: controller.signal }, "tok"),
-    ).rejects.toBeInstanceOf(RequestCancelledError);
-  });
-
-  it("names the path so a cancelled request is attributable without a status", async () => {
-    const abortError = new Error("aborted");
-    abortError.name = "AbortError";
-    fetchMock.mockRejectedValue(abortError);
-
-    await expect(
-      request("/v1/models", {}, "tok"),
-    ).rejects.toThrow("/v1/models");
+    const err = await request("/v1/tenants/me/models", { signal: controller.signal }, "tok").catch((e) => e);
+    expect(err).toBeInstanceOf(RequestCancelledError);
+    expect((err as Error).message).toContain("/v1/tenants/me/models");
   });
 
   it("leaves a real transport failure alone", async () => {

@@ -1,5 +1,4 @@
 import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
 
 /*
  * Design-system smoke spec.
@@ -133,11 +132,6 @@ test.describe("Terminal — computed styles", () => {
       .locator(`[data-testid="${testid}"] pre`)
       .evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
   }
-  async function terminalWrapperStyle(page: Page, testid: string, prop: string) {
-    return page
-      .locator(`[data-testid="${testid}"]`)
-      .evaluate((el, p) => getComputedStyle(el).getPropertyValue(p), prop);
-  }
 
   test("green terminal uses the success color (different from info)", async ({ page }) => {
     const green = await terminalPreStyle(page, "terminal-green", "color");
@@ -148,7 +142,7 @@ test.describe("Terminal — computed styles", () => {
   test("terminal has surface-terminal background", async ({ page }) => {
     // Background lives on the outer wrapper now (bg-surface-deep).
     // The <pre> is transparent so it inherits the wrapper colour.
-    const bg = await terminalWrapperStyle(page, "terminal-default", "background-color");
+    const bg = await computed(page, "terminal-default", "background-color");
     expect(bg).not.toBe("rgba(0, 0, 0, 0)");
   });
 });

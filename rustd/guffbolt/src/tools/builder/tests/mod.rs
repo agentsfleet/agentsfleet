@@ -12,10 +12,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::tools::fake::Fake;
 use crate::tools::mcp::tool_name;
 use crate::tools::outbound::Allowlist;
-use crate::tools::{Backend, Context, ContextTool, Handler, Local, ToolsConfig, Typed, code};
+use crate::tools::{Context, ContextTool, Handler, Local, ToolsConfig, Typed, code};
 use crate::{CallRef, Describe, Tool, ToolFuture, ToolOutput, ToolSpec, Tools};
 
 mod added;

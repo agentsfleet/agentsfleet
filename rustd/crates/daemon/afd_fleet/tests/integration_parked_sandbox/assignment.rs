@@ -14,33 +14,6 @@ use crate::support::Fixtures;
 use afd_runner::timing::{RUN_TTL, RUNNER_OFFLINE_AFTER, SANDBOX_PARK_IDLE};
 
 #[tokio::test]
-async fn test_keeper_is_assigned_its_parked_fleet() {
-    let fixtures = Fixtures::create().await;
-    let Seeded {
-        runners: [keeper, _other],
-        fleet,
-        ..
-    } = seeded::<2>(&fixtures).await;
-    let runs = fixtures.runs();
-    live(&fixtures, &keeper).await;
-    park(
-        &runs,
-        &fixtures,
-        &fleet,
-        &keeper,
-        fixtures.after(SANDBOX_PARK_IDLE),
-    )
-    .await;
-
-    let acquired = seed::select_fleet(&runs, &keeper, &fleet)
-        .await
-        .expect("the keeper runs its parked fleet");
-
-    assert_eq!(acquired.fleet_id, fleet);
-    fixtures.cleanup().await;
-}
-
-#[tokio::test]
 async fn test_other_runner_skips_parked_fleet() {
     let fixtures = Fixtures::create_isolated().await;
     let Seeded {
@@ -71,7 +44,10 @@ async fn test_other_runner_skips_parked_fleet() {
         "another runner's poll passes a parked fleet by"
     );
     assert!(refused.is_none(), "and its assignment loses");
-    assert!(parked.is_some(), "while the keeper still runs it");
+    assert_eq!(
+        parked.expect("the keeper runs its parked fleet").fleet_id,
+        fleet
+    );
     fixtures.cleanup().await;
 }
 

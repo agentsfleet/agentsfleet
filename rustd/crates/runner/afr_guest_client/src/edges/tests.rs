@@ -76,23 +76,87 @@ fn test_agent_output_keeps_head_and_tail() {
     );
 }
 
+/// Unread edge cases across short, mid-window, full-chunk drop, multibyte
+/// boundary and binary inputs.
 #[test]
-fn output_under_the_head_is_read_whole_and_nothing_is_omitted() {
-    let (head, tail, omitted) = run(16, b"short", 2);
+fn unread_keeps_edges_and_counts_omitted_bytes() {
+    struct Case<'a> {
+        label: &'static str,
+        edge: usize,
+        input: &'a [u8],
+        piece: usize,
+        head: &'a [u8],
+        tail: &'a [u8],
+        omitted: u64,
+    }
+    let between: Vec<u8> = (0..24).collect();
+    let binary = [0xff; 8];
+    let non_text = [&b"abcd"[..], &[0xff; 5], b"z"].concat();
+    let non_text_tail = [&[0xff; 3][..], b"z"].concat();
+    let cases = [
+        Case {
+            label: "under head",
+            edge: 16,
+            input: b"short",
+            piece: 2,
+            head: b"short",
+            tail: b"",
+            omitted: 0,
+        },
+        Case {
+            label: "between edges",
+            edge: 16,
+            input: &between,
+            piece: 5,
+            head: &between,
+            tail: b"",
+            omitted: 0,
+        },
+        Case {
+            label: "tail dropped",
+            edge: 4,
+            input: b"aaaabbbbccccdddd",
+            piece: 4,
+            head: b"aaaa",
+            tail: b"dddd",
+            omitted: 8,
+        },
+        Case {
+            label: "complete char",
+            edge: 4,
+            input: "a€".as_bytes(),
+            piece: 4,
+            head: "a€".as_bytes(),
+            tail: b"",
+            omitted: 0,
+        },
+        Case {
+            label: "binary cap",
+            edge: 3,
+            input: &binary,
+            piece: 8,
+            head: &binary[..3],
+            tail: &binary[..3],
+            omitted: 2,
+        },
+        Case {
+            label: "non-text tail",
+            edge: 4,
+            input: &non_text,
+            piece: 4,
+            head: b"abcd",
+            tail: &non_text_tail,
+            omitted: 2,
+        },
+    ];
 
-    assert_eq!(head, b"short");
-    assert_eq!(tail, [] as [u8; 0]);
-    assert_eq!(omitted, 0);
-}
+    for case in cases {
+        let (head, tail, omitted) = run(case.edge, case.input, case.piece);
 
-#[test]
-fn output_between_the_edges_keeps_every_byte() {
-    let input: Vec<u8> = (0..24).collect();
-    let (read, after, omitted) = run(16, &input, 5);
-
-    assert_eq!(read, input);
-    assert_eq!(after, [] as [u8; 0]);
-    assert_eq!(omitted, 0);
+        assert_eq!(head, case.head, "{}: head", case.label);
+        assert_eq!(tail, case.tail, "{}: tail", case.label);
+        assert_eq!(omitted, case.omitted, "{}: omitted", case.label);
+    }
 }
 
 #[test]
@@ -116,15 +180,6 @@ fn a_chunk_that_starts_inside_a_character_never_queues_an_empty_head() {
         ],
         "the character that no longer fits either edge is counted"
     );
-}
-
-#[test]
-fn a_tail_chunk_dropped_whole_leaves_the_next_one_first() {
-    let (head, tail, omitted) = run(4, b"aaaabbbbccccdddd", 4);
-
-    assert_eq!(head, b"aaaa");
-    assert_eq!(tail, b"dddd");
-    assert_eq!(omitted, 8);
 }
 
 #[test]
@@ -154,26 +209,6 @@ fn a_head_filled_by_a_whole_chunk_still_ends_on_a_character() {
         3,
         "the head, then the tail, and nothing fell between"
     );
-}
-
-#[test]
-fn a_chunk_ending_on_a_complete_character_is_kept_whole_in_the_head() {
-    let input = "a€".as_bytes();
-    let (head, tail, omitted) = run(4, input, 4);
-
-    assert_eq!(head, input);
-    assert_eq!(tail, [] as [u8; 0]);
-    assert_eq!(omitted, 0);
-}
-
-#[test]
-fn binary_output_is_cut_where_the_cap_falls() {
-    let input = [0xff_u8; 8];
-    let (head, tail, omitted) = run(3, &input, 8);
-
-    assert_eq!(head, [0xff; 3]);
-    assert_eq!(tail, [0xff; 3]);
-    assert_eq!(omitted, 2);
 }
 
 #[test]
@@ -223,18 +258,6 @@ fn every_short_head_against_stray_continuations_is_cut_in_range() {
             "head of {left}"
         );
     }
-}
-
-#[test]
-fn a_tail_opening_with_bytes_that_are_not_text_keeps_them() {
-    // Undecodable bytes past one character's continuation are not a cut
-    // character, so the tail keeps them.
-    let input = [&b"abcd"[..], &[0xff; 5], b"z"].concat();
-    let (head, tail, omitted) = run(4, &input, 4);
-
-    assert_eq!(head, b"abcd");
-    assert_eq!(tail, [&[0xff; 3][..], b"z"].concat());
-    assert_eq!(omitted, 2, "only what the tail's cap dropped");
 }
 
 #[test]

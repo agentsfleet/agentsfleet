@@ -167,3 +167,79 @@ describe("workspace turn query parameters", () => {
     expect(url).toContain("/v1/workspaces/ws_1/turns");
   });
 });
+
+describe("getFleetTurn", () => {
+  it("sends GET with bearer and returns the body the list omits", async () => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ turn_id: "ev_1", request_json: "{\"a\":1}", response_text: "done" }),
+    });
+    const { getFleetTurn } = await import("./turns");
+    const res = await getFleetTurn("ws_1", "zom_1", "ev_1", "tkn");
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/v1/workspaces/ws_1/fleets/zom_1/turns/ev_1"),
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
+      }),
+    );
+    expect(res.response_text).toBe("done");
+  });
+
+  it("percent-encodes an identifier that would otherwise open a path segment", async () => {
+    fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => ({ turn_id: "x" }) });
+    const { getFleetTurn } = await import("./turns");
+    await getFleetTurn("ws_1", "zom_1", "ev/../admin", "tkn");
+    const url = String(fetchMock.mock.calls[0]?.[0]);
+    expect(url).toContain("ev%2F..%2Fadmin");
+    expect(url).not.toContain("ev/../admin");
+  });
+});
+
+describe("listFleetMessages", () => {
+  it.each([
+    {
+      label: "no options omits query string",
+      opts: undefined,
+      include: ["/v1/workspaces/ws_1/fleets/zom_1/messages"],
+      exclude: ["?"],
+    },
+    {
+      label: "limit alone",
+      opts: { limit: 20 },
+      include: ["?limit=20"],
+      exclude: ["starting_after"],
+    },
+    {
+      label: "starting_after alone",
+      opts: { starting_after: "cur_1" },
+      include: ["starting_after=cur_1"],
+      exclude: ["limit="],
+    },
+    {
+      label: "both starting_after and limit",
+      opts: { starting_after: "cur_1", limit: 5 },
+      include: ["starting_after=cur_1", "limit=5"],
+      exclude: [],
+    },
+  ])("$label with GET and bearer auth", async ({ opts, include, exclude }) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: [], total: null, next_cursor: null }),
+    });
+    const { listFleetMessages } = await import("./turns");
+    await listFleetMessages("ws_1", "zom_1", "tkn", opts);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining("/messages"),
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Authorization: "Bearer tkn" }),
+      }),
+    );
+    const url = String(fetchMock.mock.calls[0]?.[0] ?? "");
+    for (const part of include) expect(url).toContain(part);
+    for (const part of exclude) expect(url).not.toContain(part);
+  });
+});

@@ -6,6 +6,7 @@ import { Effect, Layer } from "effect";
 import {
   Output,
   outputFromStreamsLayer,
+  type OutputShape,
 } from "../src/services/output.ts";
 import { cliConfigFromValuesLayer } from "../src/services/config.ts";
 
@@ -38,188 +39,153 @@ const makeStreams = (
   return { stdout, stderr, layer };
 };
 
-const provideEffect = async <A>(
-  effect: Effect.Effect<A, never, Output>,
-  layer: Layer.Layer<Output>,
-): Promise<A> => Effect.runPromise(Effect.provide(effect, layer));
+const runOutput = async (
+  fn: (o: OutputShape) => Effect.Effect<void>,
+  opts: { jsonMode?: boolean; env?: NodeJS.ProcessEnv; stdoutTty?: boolean; stderrTty?: boolean } = {},
+) => {
+  const { stdout, stderr, layer } = makeStreams(opts.jsonMode ?? false, opts.env ?? process.env);
+  if (opts.stdoutTty !== undefined) stdout.isTTY = opts.stdoutTty;
+  if (opts.stderrTty !== undefined) stderr.isTTY = opts.stderrTty;
+  await Effect.runPromise(
+    Effect.provide(
+      Effect.gen(function* () {
+        const o = yield* Output;
+        yield* fn(o);
+      }),
+      layer,
+    ),
+  );
+  return { stdout: stdout.toString(), stderr: stderr.toString() };
+};
 
 describe("Output service", () => {
-  test("intro writes to stdout with leading newline", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.intro("hello");
-      }),
-      layer,
-    );
-    expect(stdout.toString()).toContain("hello");
-    expect(stdout.toString()).toMatch(/^\n/);
+  test.each([
+    {
+      label: "intro writes to stdout with leading newline",
+      invoke: (o: OutputShape) => o.intro("hello"),
+      stream: "stdout" as const,
+      expected: ["hello"],
+      pattern: /^\n/ as RegExp | null,
+    },
+    {
+      label: "info writes plain line to stdout",
+      invoke: (o: OutputShape) => o.info("info-msg"),
+      stream: "stdout" as const,
+      expected: ["info-msg"],
+      pattern: null,
+    },
+    {
+      label: "success writes to stdout",
+      invoke: (o: OutputShape) => o.success("done"),
+      stream: "stdout" as const,
+      expected: ["done"],
+      pattern: null,
+    },
+    {
+      label: "warn writes to stderr",
+      invoke: (o: OutputShape) => o.warn("careful"),
+      stream: "stderr" as const,
+      expected: ["careful"],
+      pattern: null,
+    },
+    {
+      label: "error writes to stderr with 'error:' prefix",
+      invoke: (o: OutputShape) => o.error("boom"),
+      stream: "stderr" as const,
+      expected: ["error:", "boom"],
+      pattern: null,
+    },
+    {
+      label: "outro writes to stdout",
+      invoke: (o: OutputShape) => o.outro("bye"),
+      stream: "stdout" as const,
+      expected: ["bye"],
+      pattern: null,
+    },
+    {
+      label: "printJson emits JSON to stdout",
+      invoke: (o: OutputShape) => o.printJson({ ok: true, n: 42 }),
+      stream: "stdout" as const,
+      expected: ['"ok": true', '"n": 42'],
+      pattern: null,
+    },
+    {
+      label: "printJsonErr emits JSON to stderr",
+      invoke: (o: OutputShape) => o.printJsonErr({ error: "x" }),
+      stream: "stderr" as const,
+      expected: ['"error": "x"'],
+      pattern: null,
+    },
+    {
+      label: "printKeyValue formats aligned key/value pairs",
+      invoke: (o: OutputShape) => o.printKeyValue({ short: "x", longer_key: "y" }),
+      stream: "stdout" as const,
+      expected: ["short", "longer_key", "x", "y"],
+      pattern: null,
+    },
+    {
+      label: "printSection writes a section header",
+      invoke: (o: OutputShape) => o.printSection("Authentication"),
+      stream: "stdout" as const,
+      expected: ["Authentication"],
+      pattern: null,
+    },
+  ])("$label", async ({ invoke, stream, expected, pattern }) => {
+    const out = await runOutput(invoke);
+    const text = out[stream];
+    for (const piece of expected) expect(text).toContain(piece);
+    if (pattern !== null) expect(text).toMatch(pattern);
   });
-  test("info writes plain line to stdout", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.info("info-msg");
-      }),
-      layer,
-    );
-    expect(stdout.toString()).toContain("info-msg");
-  });
-  test("success writes to stdout", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.success("done");
-      }),
-      layer,
-    );
-    expect(stdout.toString()).toContain("done");
-  });
-  test("warn writes to stderr", async () => {
-    const { stderr, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.warn("careful");
-      }),
-      layer,
-    );
-    expect(stderr.toString()).toContain("careful");
-  });
-  test("error writes to stderr with 'error:' prefix", async () => {
-    const { stderr, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.error("boom");
-      }),
-      layer,
-    );
-    expect(stderr.toString()).toContain("error:");
-    expect(stderr.toString()).toContain("boom");
-  });
+
   test.each([[true, false], [false, true]] as const)("uses each stream's terminal colors (%s, %s)", async (stdoutTty, stderrTty) => {
-    const {stdout, stderr, layer} = makeStreams(false, {TERM: "xterm-256color"});
-    stdout.isTTY = stdoutTty;
-    stderr.isTTY = stderrTty;
-    await provideEffect(Effect.gen(function* () {
-      const output = yield* Output;
-      yield* output.success("Done");
-      yield* output.warn("Check the runner");
-      yield* output.error("Runner unreachable", {fields: {suggestion: "Check the connection"}});
-    }), layer);
-    expect(stdout.toString()).toBe(stdoutTty ? "\u001b[38;5;78m✓\u001b[0m Done\n" : "✓ Done\n");
-    const [warning, error, suggestion] = stderr.toString().trimEnd().split("\n");
+    const { stdout, stderr } = await runOutput(
+      (output) =>
+        Effect.gen(function* () {
+          yield* output.success("Done");
+          yield* output.warn("Check the runner");
+          yield* output.error("Runner unreachable", { fields: { suggestion: "Check the connection" } });
+        }),
+      { env: { TERM: "xterm-256color" }, stdoutTty, stderrTty },
+    );
+    expect(stdout).toBe(stdoutTty ? "\u001b[38;5;78m✓\u001b[0m Done\n" : "✓ Done\n");
+    const [warning, error, suggestion] = stderr.trimEnd().split("\n");
     expect(warning).toContain("Check the runner");
     expect(error).toContain("error: Runner unreachable");
     expect(suggestion).toContain("Check the connection");
     for (const line of [warning, error, suggestion]) expect(line?.includes("\u001b[")).toBe(stderrTty);
   });
-  test("outro writes to stdout", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.outro("bye");
-      }),
-      layer,
-    );
-    expect(stdout.toString()).toContain("bye");
-  });
-  test("printJson emits JSON to stdout", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.printJson({ ok: true, n: 42 });
-      }),
-      layer,
-    );
-    expect(stdout.toString()).toContain("\"ok\": true");
-    expect(stdout.toString()).toContain("\"n\": 42");
-  });
-  test("printJsonErr emits JSON to stderr", async () => {
-    const { stderr, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.printJsonErr({ error: "x" });
-      }),
-      layer,
-    );
-    expect(stderr.toString()).toContain("\"error\": \"x\"");
-  });
-  test("printKeyValue formats aligned key/value pairs", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.printKeyValue({ short: "x", longer_key: "y" });
-      }),
-      layer,
-    );
-    const text = stdout.toString();
-    expect(text).toContain("short");
-    expect(text).toContain("longer_key");
-    expect(text).toContain("x");
-    expect(text).toContain("y");
-  });
+
   test("printKeyValue strips terminal controls on the command-facing path", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.printKeyValue({
-          workspace_id: "ws-safe",
-          name: "line\nbreak\u001b[31m\u0085",
-        });
+    const { stdout } = await runOutput((o) =>
+      o.printKeyValue({
+        workspace_id: "ws-safe",
+        name: "line\nbreak\u001b[31m\u0085",
       }),
-      layer,
     );
-    const text = stdout.toString();
-    expect(text).not.toContain("\u001b");
-    expect(text).not.toContain("\u0085");
-    expect(text).toContain("line break [31m ");
+    expect(stdout).not.toContain("\u001b");
+    expect(stdout).not.toContain("\u0085");
+    expect(stdout).toContain("line break [31m ");
   });
-  test("printSection writes a section header", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.printSection("Authentication");
-      }),
-      layer,
-    );
-    expect(stdout.toString()).toContain("Authentication");
-  });
+
   // printTable's live closure (output.ts:83-86) is otherwise only reached
   // through stubbed Output layers in the command tests — every dispatcher
   // test swaps in `printTable: () => Effect.void`. Drive it through the
   // real makeStdioOutput shape so the renderer closure is counted.
   test("printTable renders columns and rows to stdout", async () => {
-    const { stdout, layer } = makeStreams();
-    await provideEffect(
-      Effect.gen(function* () {
-        const o = yield* Output;
-        yield* o.printTable(
-          [
-            { label: "Name", key: "name" },
-            { label: "ID", key: "id" },
-          ],
-          [
-            { name: "alpha", id: "ws-1" },
-            { name: "beta", id: "ws-2" },
-          ],
-        );
-      }),
-      layer,
+    const { stdout } = await runOutput((o) =>
+      o.printTable(
+        [
+          { label: "Name", key: "name" },
+          { label: "ID", key: "id" },
+        ],
+        [
+          { name: "alpha", id: "ws-1" },
+          { name: "beta", id: "ws-2" },
+        ],
+      ),
     );
-    const text = stdout.toString();
-    expect(text).toContain("Name");
-    expect(text).toContain("alpha");
-    expect(text).toContain("ws-2");
+    expect(stdout).toContain("Name");
+    expect(stdout).toContain("alpha");
+    expect(stdout).toContain("ws-2");
   });
 });

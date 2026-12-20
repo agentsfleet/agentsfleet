@@ -132,82 +132,24 @@ async fn test_answer_streams_as_chunks() {
 }
 
 #[tokio::test]
-async fn a_call_whose_process_exits_non_zero_ends_failed() {
-    let script = Script::new([
-        vec![call("a", UPDATE_PLAN.name(), serde_json::json!({}))],
-        vec![say("done")],
-    ]);
-    let engine = engine(vec![Exits::boxed(&UPDATE_PLAN, 2)], &script);
+async fn a_calls_status_follows_its_process_exit_code() {
+    for (code, status) in [(2, ToolCallStatus::Failed), (0, ToolCallStatus::Succeeded)] {
+        let script = Script::new([
+            vec![call("a", UPDATE_PLAN.name(), serde_json::json!({}))],
+            vec![say("done")],
+        ]);
+        let engine = engine(vec![Exits::boxed(&UPDATE_PLAN, code)], &script);
 
-    let (output, frames) = drive(
-        &engine,
-        &payload(&[UPDATE_PLAN.name()], unbounded()),
-        &CancellationToken::new(),
-    )
-    .await;
+        let (output, frames) = drive(
+            &engine,
+            &payload(&[UPDATE_PLAN.name()], unbounded()),
+            &CancellationToken::new(),
+        )
+        .await;
 
-    assert_eq!(
-        completions(&frames),
-        [("1".to_owned(), ToolCallStatus::Failed)]
-    );
-    assert_eq!(output.trace.unwrap().calls[0].exit_code, Some(2));
-}
-
-#[tokio::test]
-async fn a_call_whose_process_exits_zero_ends_succeeded() {
-    let script = Script::new([
-        vec![call("a", UPDATE_PLAN.name(), serde_json::json!({}))],
-        vec![say("done")],
-    ]);
-    let engine = engine(vec![Exits::boxed(&UPDATE_PLAN, 0)], &script);
-
-    let (_output, frames) = drive(
-        &engine,
-        &payload(&[UPDATE_PLAN.name()], unbounded()),
-        &CancellationToken::new(),
-    )
-    .await;
-
-    assert_eq!(
-        completions(&frames),
-        [("1".to_owned(), ToolCallStatus::Succeeded)]
-    );
-}
-
-#[tokio::test]
-async fn every_turn_and_every_call_logs_its_start_and_its_end_once() {
-    let capture = Capture::install();
-    let script = Script::new([
-        vec![call("a", UPDATE_PLAN.name(), serde_json::json!({}))],
-        vec![say("4")],
-    ]);
-    let engine = engine(vec![Canned::boxed(&UPDATE_PLAN, "4")], &script);
-
-    let (_output, _frames) = drive(
-        &engine,
-        &payload(&[UPDATE_PLAN.name()], unbounded()),
-        &CancellationToken::new(),
-    )
-    .await;
-
-    let events = capture.events();
-    let count = |name: &str| {
-        let named = events
-            .iter()
-            .filter(|event| event.field("event") == Some(name));
-        named.count()
-    };
-    assert_eq!(count(EVENT_TURN_STARTED), 2);
-    assert_eq!(count(EVENT_TURN_COMPLETED), 2);
-    assert_eq!(count(EVENT_CALL_STARTED), 1);
-    let ended = capture.only(EVENT_CALL_COMPLETED);
-    assert_eq!(
-        ended.level,
-        tracing::Level::DEBUG,
-        "a per-pass line is debug"
-    );
-    assert_eq!(ended.field("call_id"), Some("1"));
-    assert_eq!(ended.field("status"), Some("Succeeded"));
+        assert_eq!(completions(&frames), [("1".to_owned(), status)]);
+        assert_eq!(output.trace.unwrap().calls[0].exit_code, Some(code));
+    }
 }
 
 /// A credential minted for a call is logged under the run the loop was
@@ -301,6 +243,28 @@ async fn a_run_is_traced_as_turns_and_calls_inside_one_invocation() {
     assert_eq!(tool.parent, Some(OPERATION_INVOKE_AGENT));
     assert_eq!(tool.field(ATTR_TOOL_NAME), Some(UPDATE_PLAN.name()));
     assert_eq!(tool.field(ATTR_TOOL_CALL_ID), Some("1"));
+    assert_run_events(&capture);
+}
+
+fn assert_run_events(capture: &Capture) {
+    let events = capture.events();
+    let count = |name: &str| {
+        events
+            .iter()
+            .filter(|event| event.field("event") == Some(name))
+            .count()
+    };
+    assert_eq!(count(EVENT_TURN_STARTED), 2);
+    assert_eq!(count(EVENT_TURN_COMPLETED), 2);
+    assert_eq!(count(EVENT_CALL_STARTED), 1);
+    let ended = capture.only(EVENT_CALL_COMPLETED);
+    assert_eq!(
+        ended.level,
+        tracing::Level::DEBUG,
+        "a per-pass line is debug"
+    );
+    assert_eq!(ended.field("call_id"), Some("1"));
+    assert_eq!(ended.field("status"), Some("Succeeded"));
 }
 
 fn assert_minted_under_run(capture: &Capture, frames: &Frames, run: &str) {

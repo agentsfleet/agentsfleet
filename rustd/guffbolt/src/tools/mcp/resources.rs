@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use futures_util::{StreamExt as _, stream};
+use futures_util::future::try_join_all;
 use rmcp::model::{ReadResourceRequestParams, ResourceContents};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -128,9 +128,6 @@ impl ReadMcpResource {
     }
 }
 
-/// Maximum MCP servers queried concurrently when listing resources or templates.
-const MAX_CONCURRENT_MCP: usize = 8;
-
 /// Queries `servers` concurrently in deterministic order under [`CALL_TIMEOUT`].
 async fn collect_from_servers<'s, T, F, Fut>(
     servers: Vec<&'s Server>,
@@ -140,27 +137,20 @@ where
     F: Fn(&'s Server) -> Fut,
     Fut: Future<Output = Result<Vec<T>, rmcp::ServiceError>>,
 {
-    let tasks: Vec<_> = servers
-        .into_iter()
-        .map(|server| {
-            let name = server.name();
-            let fut = fetch(server);
-            async move {
-                match tokio::time::timeout(CALL_TIMEOUT, fut).await {
-                    Ok(Ok(items)) => Ok((name, items)),
-                    Ok(Err(failure)) => {
-                        Err(ToolOutput::failed(code::MCP_FAILED, &failure.to_string()))
-                    }
-                    Err(elapsed) => Err(ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string())),
-                }
+    let tasks = servers.into_iter().map(|server| {
+        let name = server.name();
+        let fut = fetch(server);
+        async move {
+            match tokio::time::timeout(CALL_TIMEOUT, fut).await {
+                Ok(Ok(items)) => Ok((name, items)),
+                Ok(Err(failure)) => Err(ToolOutput::failed(code::MCP_FAILED, &failure.to_string())),
+                Err(elapsed) => Err(ToolOutput::failed(code::MCP_FAILED, &elapsed.to_string())),
             }
-        })
-        .collect();
-    let mut results = stream::iter(tasks).buffered(MAX_CONCURRENT_MCP);
+        }
+    });
 
     let mut found = Vec::new();
-    while let Some(step) = results.next().await {
-        let (name, items) = step?;
+    for (name, items) in try_join_all(tasks).await? {
         found.extend(items.into_iter().map(|item| (name, item)));
     }
     Ok(found)

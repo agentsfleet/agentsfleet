@@ -261,3 +261,39 @@ fn test_shared_refusals_keep_their_shared_sentences() {
     }
     assert!(drifted.is_empty(), "shared refusals reworded: {drifted:#?}");
 }
+
+#[test]
+fn test_every_path_parameter_appears_in_its_path_template() {
+    let document = document();
+    let paths = document
+        .get("paths")
+        .and_then(serde_json::Value::as_object)
+        .expect("the document has paths");
+    let mut misplaced = Vec::new();
+    for (path, item) in paths {
+        for (method, operation) in item.as_object().expect("a path item is an object") {
+            if !METHODS.contains(&method.as_str()) {
+                continue;
+            }
+            for param in operation
+                .get("parameters")
+                .and_then(serde_json::Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                let location = param.get("in").and_then(serde_json::Value::as_str);
+                let name = param.get("name").and_then(serde_json::Value::as_str);
+                if location == Some("path")
+                    && let Some(name) = name
+                    && !path.contains(&format!("{{{name}}}"))
+                {
+                    misplaced.push(format!("{method} {path}: {name}"));
+                }
+            }
+        }
+    }
+    assert!(
+        misplaced.is_empty(),
+        "parameters declared in=path absent from path template: {misplaced:#?}"
+    );
+}

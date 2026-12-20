@@ -106,8 +106,6 @@ pub(super) struct Scripted {
     pub(super) stop_after_calls: Option<usize>,
     /// Stops after the observer receives the answer for this call index.
     pub(super) stop_after_answered_index: Option<u64>,
-    /// Fitting the conversation to the window fails.
-    pub(super) window_fails: bool,
     /// Each call's window keeps only the last this many messages.
     pub(super) fitted: Option<usize>,
     /// Every tool call runs until something drops it.
@@ -260,8 +258,6 @@ impl Conversation for Scripted {
         let messages = self.transcript.messages();
         ready(if self.stop.is_cancelled() {
             Fitted::Stopped
-        } else if self.window_fails {
-            Fitted::Failed(Failure::Window)
         } else if let Some(last) = self.fitted {
             let kept = messages.get(messages.len().saturating_sub(last)..);
             Fitted::Ready(Window {

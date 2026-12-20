@@ -90,6 +90,7 @@ async fn deadline_has_exactly_one_failed_terminal() {
 async fn dropping_an_unfinished_turn_emits_one_cancelled_terminal() {
     let captured = Recorder::new();
     let (turn, physical) = open(Box::pin(stream::pending()), observing(&captured));
+    assert!(format!("{:?}", observing(&captured)).contains("TurnControl"));
     drop(turn);
     assert_eq!(
         captured
@@ -175,15 +176,6 @@ async fn a_call_without_text_has_no_first_token_sample() {
     let ended = only(captured.ended());
     assert_eq!(ended.cause, None);
     assert_eq!(ended.first_text, None);
-}
-
-#[tokio::test]
-async fn dropping_a_pending_call_notifies_cancellation_once() {
-    let captured = Recorder::new();
-    let (turn, _) = open(Box::pin(stream::pending()), observing(&captured));
-    assert!(format!("{:?}", observing(&captured)).contains("TurnControl"));
-    drop(turn);
-    assert_eq!(only(captured.ended()).cause, Some(FailureCause::Cancelled));
 }
 
 #[tokio::test(start_paused = true)]

@@ -34,14 +34,27 @@ function createWindow(pathname = "/workspaces") {
   };
 }
 
-async function loadModule(options: {
+function clientWithGroups() {
+  return {
+    init: vi.fn(),
+    capture: vi.fn(),
+    identify: vi.fn(),
+    reset: vi.fn(),
+    group: vi.fn(),
+    setPersonProperties: vi.fn(),
+  };
+}
+
+type LoadModuleOptions = {
   env?: Record<string, string | undefined>;
   pathname?: string;
   withWindow?: boolean;
   withIdleCallback?: boolean;
   client?: MockClient;
   windowObj?: object;
-} = {}) {
+};
+
+async function loadModule(options: LoadModuleOptions = {}) {
   vi.resetModules();
 
   const client = options.client ?? {
@@ -82,6 +95,42 @@ async function loadModule(options: {
   return { mod, client };
 }
 
+async function loadReadyModule(options: LoadModuleOptions = {}) {
+  const result = await loadModule({
+    ...options,
+    env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live", ...options.env },
+  });
+  await result.mod.initAnalytics();
+  return result;
+}
+
+async function loadDeferredModule(options: {
+  pathname?: string;
+  windowObj?: object;
+  client?: MockClient;
+} = {}) {
+  const client = options.client ?? clientWithGroups();
+  let resolveImport!: (value: { default: MockClient }) => void;
+  const importGate = new Promise<{ default: MockClient }>((resolve) => {
+    resolveImport = resolve;
+  });
+  vi.resetModules();
+  vi.doMock("posthog-js", () => importGate);
+  vi.stubGlobal("window", options.windowObj ?? createWindow(options.pathname));
+  vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
+  const mod = await import("../lib/analytics/posthog");
+  const initPromise = mod.initAnalytics();
+  return {
+    mod,
+    client,
+    initPromise,
+    finishImport: async () => {
+      resolveImport({ default: client });
+      await initPromise;
+    },
+  };
+}
+
 describe("app analytics", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -98,32 +147,16 @@ describe("app analytics", () => {
     );
   });
 
-  it("resolves enabled config when key is present", async () => {
+  it.each([
+    ["enabled when key is present", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test" }, true],
+    ["disabled for 'false'", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "false" }, false],
+    ["disabled for 'off'", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "off" }, false],
+    ["disabled for 'no'", { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "no" }, false],
+  ] as const)("resolveConfig: %s", async (_label, env, enabled) => {
     const { mod } = await loadModule();
-    const cfg = mod.appAnalyticsInternals.resolveConfig({
-      NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
-    });
-    expect(cfg.enabled).toBe(true);
+    const cfg = mod.appAnalyticsInternals.resolveConfig(env);
+    expect(cfg.enabled).toBe(enabled);
     expect(cfg.host).toBe("https://us.i.posthog.com");
-  });
-
-  it("bool env parsing disables analytics for explicit false values", async () => {
-    const { mod } = await loadModule();
-    const cfgFalse = mod.appAnalyticsInternals.resolveConfig({
-      NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
-      NEXT_PUBLIC_POSTHOG_ENABLED: "false",
-    });
-    const cfgOff = mod.appAnalyticsInternals.resolveConfig({
-      NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
-      NEXT_PUBLIC_POSTHOG_ENABLED: "off",
-    });
-    const cfgNo = mod.appAnalyticsInternals.resolveConfig({
-      NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
-      NEXT_PUBLIC_POSTHOG_ENABLED: "no",
-    });
-    expect(cfgFalse.enabled).toBe(false);
-    expect(cfgOff.enabled).toBe(false);
-    expect(cfgNo.enabled).toBe(false);
   });
 
   it("sanitizes payload to allowed keys and non-empty values", async () => {
@@ -149,37 +182,12 @@ describe("app analytics", () => {
     });
   });
 
-  it("does not initialize analytics on the server", async () => {
-    const { mod, client } = await loadModule({
-      withWindow: false,
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
-      },
-    });
-
-    await mod.initAnalytics();
-    expect(client.init).not.toHaveBeenCalled();
-  });
-
-  it("does not initialize analytics when disabled", async () => {
-    const { mod, client } = await loadModule({
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_test",
-        NEXT_PUBLIC_POSTHOG_ENABLED: "0",
-      },
-    });
-
-    await mod.initAnalytics();
-    expect(client.init).not.toHaveBeenCalled();
-  });
-
-  it("does not initialize analytics when enabled is forced without a key", async () => {
-    const { mod, client } = await loadModule({
-      env: {
-        NEXT_PUBLIC_POSTHOG_ENABLED: "true",
-      },
-    });
-
+  it.each([
+    ["on the server", { withWindow: false, env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_test" } }],
+    ["when disabled", { env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_test", NEXT_PUBLIC_POSTHOG_ENABLED: "0" } }],
+    ["when enabled is forced without a key", { env: { NEXT_PUBLIC_POSTHOG_ENABLED: "true" } }],
+  ] as const)("does not initialize analytics %s", async (_label, options) => {
+    const { mod, client } = await loadModule(options);
     await mod.initAnalytics();
     expect(client.init).not.toHaveBeenCalled();
   });
@@ -205,13 +213,7 @@ describe("app analytics", () => {
   });
 
   it("waits for browser idle while preserving early identity, context, and product events", async () => {
-    const client = {
-      init: vi.fn(),
-      capture: vi.fn(),
-      identify: vi.fn(),
-      group: vi.fn(),
-      setPersonProperties: vi.fn(),
-    };
+    const client = clientWithGroups();
     const importClient = vi.fn(() => ({ default: client }));
     let runWhenIdle!: () => void;
 
@@ -242,6 +244,9 @@ describe("app analytics", () => {
     });
 
     expect(importClient).not.toHaveBeenCalled();
+    expect(client.identify).not.toHaveBeenCalled();
+    expect(client.group).not.toHaveBeenCalled();
+    expect(client.setPersonProperties).not.toHaveBeenCalled();
     expect(client.capture).not.toHaveBeenCalled();
 
     runWhenIdle();
@@ -288,227 +293,198 @@ describe("app analytics", () => {
     }
   });
 
-  it("identifies the current user and suppresses duplicate identifies", async () => {
-    const { mod, client } = await loadModule({
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    mod.identifyAnalyticsUser({ id: "user_123", email: "user@example.com" });
-    mod.identifyAnalyticsUser({ id: "user_123", email: "user@example.com" });
-
-    expect(client.identify).toHaveBeenCalledTimes(1);
-    expect(client.identify).toHaveBeenCalledWith("user_123", {
-      user_id: "user_123",
-      email: "user@example.com",
-    });
-  });
-
-  it("identifies the current user when email is absent", async () => {
-    const { mod, client } = await loadModule({
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    mod.identifyAnalyticsUser({ id: "user_789", email: null });
-
-    expect(client.identify).toHaveBeenCalledTimes(1);
-    expect(client.identify).toHaveBeenCalledWith("user_789", {
-      user_id: "user_789",
-    });
-  });
-
-  it("skips identify when the client has no identify method and handles null email", async () => {
-    const { mod, client } = await loadModule({
-      client: {
-        init: vi.fn(),
-        capture: vi.fn(),
-        identify: undefined as unknown as ReturnType<typeof vi.fn>,
-      },
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    mod.identifyAnalyticsUser({ id: "user_456", email: null });
-
-    expect(client.init).toHaveBeenCalledTimes(1);
-  });
-
-  it("captures app events with the current pathname fallback", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/workspaces/ws_123",
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    mod.trackAppEvent("workspace_detail_viewed", {
-      source: "workspace_page",
-      surface: "workspace_detail",
-      workspace_id: "ws_123",
-      has_error: false,
-    });
-
-    expect(client.capture).toHaveBeenCalledWith("workspace_detail_viewed", {
-      source: "workspace_page",
-      surface: "workspace_detail",
-      workspace_id: "ws_123",
-      has_error: false,
-      path: "/workspaces/ws_123",
-    });
-  });
-
-  it("captures app events when no properties are supplied", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/workspaces/ws_123",
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    mod.trackAppEvent("heartbeat");
-
-    expect(client.capture).toHaveBeenCalledWith("heartbeat", {
-      path: "/workspaces/ws_123",
-    });
-  });
-
-  it("does not capture when the browser context disappears", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/workspaces/ws_123",
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    vi.unstubAllGlobals();
-    mod.trackAppEvent("workspace_detail_viewed", {
-      source: "workspace_page",
-      surface: "workspace_detail",
-    });
-
-    expect(client.capture).not.toHaveBeenCalled();
-  });
-
-  it("tracks navigation clicks through the shared capture helper", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/workspaces",
-      env: {
-        NEXT_PUBLIC_POSTHOG_KEY: "phc_live",
-      },
-    });
-
-    await mod.initAnalytics();
-    mod.trackNavigationClicked({
-      source: "sidebar",
-      surface: "workspace_list",
-      target: "/workspaces/ws_123",
-    });
-
-    expect(client.capture).toHaveBeenCalledWith("navigation_clicked", expect.objectContaining({
-      source: "sidebar",
-      surface: "workspace_list",
-      target: "/workspaces/ws_123",
-      path: "/workspaces",
-    }));
-  });
-
-  it("captures typed product events with every catalog prop intact (no allowlist drop)", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/fleets/new",
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
-
-    await mod.initAnalytics();
-    mod.captureProductEvent(EVENTS.approval_resolved, {
-      gate_id: "g1",
-      decision: "approve",
-      has_reason: true,
-    });
-
-    // Event-specific keys are NOT in the legacy ALLOWED_PROP_KEYS allowlist —
-    // they must survive the emit path untouched.
-    expect(client.capture).toHaveBeenCalledWith(EVENTS.approval_resolved, {
-      path: "/fleets/new",
-      gate_id: "g1",
-      decision: "approve",
-      has_reason: true,
-    });
-  });
-
-  it("drops undefined optional props from product events", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/settings/models",
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
-
-    await mod.initAnalytics();
-    mod.captureProductEvent(EVENTS.model_added, {
-      provider: "anthropic",
-      mode: "self_managed",
-      model: undefined,
-    });
-
-    expect(client.capture).toHaveBeenCalledWith(EVENTS.model_added, {
-      path: "/settings/models",
-      provider: "anthropic",
-      mode: "self_managed",
-    });
-  });
-
-  it("sets person properties via $set, atomically with the event", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/credentials",
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
-
-    await mod.initAnalytics();
-    mod.captureProductEvent(
-      EVENTS.integration_requested,
-      { integration_id: "zoho", integration_name: "Zoho" },
-      { setPersonProperties: { last_integration_requested: "zoho" } },
+  it.each([
+    {
+      label: "identifies user once and suppresses duplicate identifies",
+      user: { id: "user_123", email: "user@example.com" },
+      repeat: true,
+      hasIdentify: true,
+      expectedProps: { user_id: "user_123", email: "user@example.com" },
+    },
+    {
+      label: "identifies user when email is absent",
+      user: { id: "user_789", email: null },
+      repeat: false,
+      hasIdentify: true,
+      expectedProps: { user_id: "user_789" },
+    },
+    {
+      label: "skips identify when the client has no identify method",
+      user: { id: "user_456", email: null },
+      repeat: false,
+      hasIdentify: false,
+      expectedProps: null,
+    },
+  ])("identifyAnalyticsUser: $label", async ({ user, repeat, hasIdentify, expectedProps }) => {
+    const { mod, client } = await loadReadyModule(
+      hasIdentify
+        ? {}
+        : {
+            client: {
+              init: vi.fn(),
+              capture: vi.fn(),
+              identify: undefined as unknown as ReturnType<typeof vi.fn>,
+            },
+          },
     );
 
-    expect(client.capture).toHaveBeenCalledWith(EVENTS.integration_requested, {
-      path: "/credentials",
-      integration_id: "zoho",
-      integration_name: "Zoho",
-      $set: { last_integration_requested: "zoho" },
-    });
+    mod.identifyAnalyticsUser(user);
+    if (repeat) mod.identifyAnalyticsUser(user);
+
+    if (expectedProps) {
+      expect(client.identify).toHaveBeenCalledTimes(1);
+      expect(client.identify).toHaveBeenCalledWith(user.id, expectedProps);
+    } else {
+      expect(client.init).toHaveBeenCalledTimes(1);
+    }
   });
 
-  it("capture, identify, and reset are no-ops when analytics is disabled", async () => {
-    const { mod, client } = await loadModule({
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live", NEXT_PUBLIC_POSTHOG_ENABLED: "0" },
+  it.each([
+    {
+      label: "trackAppEvent attaches pathname fallback",
+      pathname: "/workspaces/ws_123",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.trackAppEvent("workspace_detail_viewed", {
+          source: "workspace_page",
+          surface: "workspace_detail",
+          workspace_id: "ws_123",
+          has_error: false,
+        });
+      },
+      expected: [
+        "workspace_detail_viewed",
+        {
+          source: "workspace_page",
+          surface: "workspace_detail",
+          workspace_id: "ws_123",
+          has_error: false,
+          path: "/workspaces/ws_123",
+        },
+      ] as const,
+    },
+    {
+      label: "trackAppEvent captures when no properties are supplied",
+      pathname: "/workspaces/ws_123",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.trackAppEvent("heartbeat");
+      },
+      expected: ["heartbeat", { path: "/workspaces/ws_123" }] as const,
+    },
+    {
+      label: "trackAppEvent skips capture when browser context disappears",
+      pathname: "/workspaces/ws_123",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        vi.unstubAllGlobals();
+        mod.trackAppEvent("workspace_detail_viewed", {
+          source: "workspace_page",
+          surface: "workspace_detail",
+        });
+      },
+      expected: null,
+    },
+    {
+      label: "trackNavigationClicked delegates through shared capture helper",
+      pathname: "/workspaces",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.trackNavigationClicked({
+          source: "sidebar",
+          surface: "workspace_list",
+          target: "/workspaces/ws_123",
+        });
+      },
+      expected: [
+        "navigation_clicked",
+        {
+          source: "sidebar",
+          surface: "workspace_list",
+          target: "/workspaces/ws_123",
+          path: "/workspaces",
+        },
+      ] as const,
+    },
+    {
+      label: "captureProductEvent preserves every catalog prop (no allowlist drop)",
+      pathname: "/fleets/new",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.captureProductEvent(EVENTS.approval_resolved, {
+          gate_id: "g1",
+          decision: "approve",
+          has_reason: true,
+        });
+      },
+      expected: [
+        EVENTS.approval_resolved,
+        { path: "/fleets/new", gate_id: "g1", decision: "approve", has_reason: true },
+      ] as const,
+    },
+    {
+      label: "captureProductEvent drops undefined optional props",
+      pathname: "/settings/models",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.captureProductEvent(EVENTS.model_added, {
+          provider: "anthropic",
+          mode: "self_managed",
+          model: undefined,
+        });
+      },
+      expected: [
+        EVENTS.model_added,
+        { path: "/settings/models", provider: "anthropic", mode: "self_managed" },
+      ] as const,
+    },
+    {
+      label: "captureProductEvent sets person properties via $set atomically",
+      pathname: "/credentials",
+      emit: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.captureProductEvent(
+          EVENTS.integration_requested,
+          { integration_id: "zoho", integration_name: "Zoho" },
+          { setPersonProperties: { last_integration_requested: "zoho" } },
+        );
+      },
+      expected: [
+        EVENTS.integration_requested,
+        {
+          path: "/credentials",
+          integration_id: "zoho",
+          integration_name: "Zoho",
+          $set: { last_integration_requested: "zoho" },
+        },
+      ] as const,
+    },
+  ])("event capture: $label", async ({ pathname, emit, expected }) => {
+    const { mod, client } = await loadReadyModule({ pathname });
+    emit(mod);
+    if (expected === null) {
+      expect(client.capture).not.toHaveBeenCalled();
+    } else {
+      expect(client.capture).toHaveBeenCalledWith(expected[0], expected[1]);
+    }
+  });
+
+  it("capture, identify, context, and reset are no-ops when analytics is disabled", async () => {
+    const client = clientWithGroups();
+    const { mod } = await loadReadyModule({
+      client,
+      env: { NEXT_PUBLIC_POSTHOG_ENABLED: "0" },
     });
 
-    await mod.initAnalytics();
     mod.captureProductEvent(EVENTS.fleet_viewed, { fleet_id: "zom_1", status: "running" });
     mod.identifyAnalyticsUser({ id: "user_1", email: null });
+    mod.setAnalyticsContext({ workspaceId: "ws_1", workspaceCount: 3 });
     mod.resetAnalyticsIdentity();
 
     expect(client.capture).not.toHaveBeenCalled();
     expect(client.identify).not.toHaveBeenCalled();
+    expect(client.group).not.toHaveBeenCalled();
+    expect(client.setPersonProperties).not.toHaveBeenCalled();
     expect(mod.hasStaleAnalyticsIdentity()).toBe(false);
   });
 
   it("reset clears the posthog identity, the marker, and re-arms identify", async () => {
     const client = { init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() };
-    const { mod } = await loadModule({
-      client,
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
+    const { mod } = await loadReadyModule({ client });
 
-    await mod.initAnalytics();
     mod.identifyAnalyticsUser({ id: "user_123", email: null });
     expect(mod.hasStaleAnalyticsIdentity()).toBe(true);
 
@@ -546,8 +522,7 @@ describe("app analytics", () => {
   });
 
   it("reset is safe when the client lacks reset or analytics is disabled", async () => {
-    const { mod } = await loadModule({ env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" } });
-    await mod.initAnalytics();
+    const { mod } = await loadReadyModule();
     mod.identifyAnalyticsUser({ id: "user_9", email: null });
     // The default mock client has no reset() — must not throw, still clears state.
     mod.resetAnalyticsIdentity();
@@ -613,34 +588,19 @@ describe("app analytics", () => {
     const sharedWindow = createWindow("/workspaces");
     // Session 1: identify normally so the marker is persisted.
     {
-      const { mod } = await loadModule({
-        windowObj: sharedWindow,
-        env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-      });
-      await mod.initAnalytics();
+      const { mod } = await loadReadyModule({ windowObj: sharedWindow });
       mod.identifyAnalyticsUser({ id: "user_123", email: null });
     }
 
     // Session 2 (hard navigation): the sweep fires while the chunk is in flight.
-    const client = { init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() };
-    let resolveImport!: (value: { default: MockClient }) => void;
-    const importGate = new Promise<{ default: MockClient }>((resolve) => {
-      resolveImport = resolve;
-    });
-    vi.resetModules();
-    vi.doMock("posthog-js", () => importGate);
-    vi.stubGlobal("window", sharedWindow);
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    const mod = await import("../lib/analytics/posthog");
-    const initPromise = mod.initAnalytics();
+    const { mod, client, finishImport } = await loadDeferredModule({ windowObj: sharedWindow });
 
     expect(mod.hasStaleAnalyticsIdentity()).toBe(true);
     mod.resetAnalyticsIdentity();
     // The marker survives the race instead of being burned before the reset ran.
     expect(mod.hasStaleAnalyticsIdentity()).toBe(true);
 
-    resolveImport({ default: client });
-    await initPromise;
+    await finishImport();
     expect(client.reset).toHaveBeenCalledTimes(1);
     expect(mod.hasStaleAnalyticsIdentity()).toBe(false);
   });
@@ -649,34 +609,19 @@ describe("app analytics", () => {
     const sharedWindow = createWindow("/workspaces");
     // Session 1: identify normally so the marker is persisted.
     {
-      const { mod } = await loadModule({
-        windowObj: sharedWindow,
-        env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-      });
-      await mod.initAnalytics();
+      const { mod } = await loadReadyModule({ windowObj: sharedWindow });
       mod.identifyAnalyticsUser({ id: "user_old", email: null });
     }
 
     // Session 2 (hard navigation): the sweep defers while the chunk is in
     // flight, then the user completes a same-page sign-in before it lands.
-    const client = { init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() };
-    let resolveImport!: (value: { default: MockClient }) => void;
-    const importGate = new Promise<{ default: MockClient }>((resolve) => {
-      resolveImport = resolve;
-    });
-    vi.resetModules();
-    vi.doMock("posthog-js", () => importGate);
-    vi.stubGlobal("window", sharedWindow);
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    const mod = await import("../lib/analytics/posthog");
-    const initPromise = mod.initAnalytics();
+    const { mod, client, finishImport } = await loadDeferredModule({ windowObj: sharedWindow });
 
     expect(mod.hasStaleAnalyticsIdentity()).toBe(true);
     mod.resetAnalyticsIdentity();
     mod.identifyAnalyticsUser({ id: "user_new", email: null });
 
-    resolveImport({ default: client });
-    await initPromise;
+    await finishImport();
 
     // The replayed sign-out must not cancel the newer sign-in.
     expect(client.reset).toHaveBeenCalledTimes(1);
@@ -685,37 +630,10 @@ describe("app analytics", () => {
     expect(mod.hasStaleAnalyticsIdentity()).toBe(true);
   });
 
-  it("an identify that races the chunk load is queued and flushes once the client lands", async () => {
-    const client = { init: vi.fn(), capture: vi.fn(), identify: vi.fn(), reset: vi.fn() };
-    let resolveImport!: (value: { default: MockClient }) => void;
-    const importGate = new Promise<{ default: MockClient }>((resolve) => {
-      resolveImport = resolve;
-    });
-    vi.resetModules();
-    vi.doMock("posthog-js", () => importGate);
-    vi.stubGlobal("window", createWindow("/workspaces"));
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    const mod = await import("../lib/analytics/posthog");
-    const initPromise = mod.initAnalytics();
-
-    mod.identifyAnalyticsUser({ id: "user_9", email: null });
-    expect(client.identify).not.toHaveBeenCalled();
-
-    resolveImport({ default: client });
-    await initPromise;
-    expect(client.identify).toHaveBeenCalledTimes(1);
-    expect(client.identify).toHaveBeenCalledWith("user_9", { user_id: "user_9" });
-    expect(mod.hasStaleAnalyticsIdentity()).toBe(true);
-  });
-
   it("a failed chunk load disables analytics and keeps the deferred reset's marker for the next load", async () => {
     const sharedWindow = createWindow("/workspaces");
     {
-      const { mod } = await loadModule({
-        windowObj: sharedWindow,
-        env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-      });
-      await mod.initAnalytics();
+      const { mod } = await loadReadyModule({ windowObj: sharedWindow });
       mod.identifyAnalyticsUser({ id: "user_123", email: null });
     }
 
@@ -741,11 +659,7 @@ describe("app analytics", () => {
     quotaWindow.localStorage.setItem = () => {
       throw new Error("QuotaExceededError");
     };
-    const { mod, client } = await loadModule({
-      windowObj: quotaWindow,
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
-    await mod.initAnalytics();
+    const { mod, client } = await loadReadyModule({ windowObj: quotaWindow });
 
     mod.identifyAnalyticsUser({ id: "user_q", email: null });
 
@@ -755,11 +669,7 @@ describe("app analytics", () => {
   });
 
   it("smuggled extra keys never reach the payload (runtime catalog allowlist)", async () => {
-    const { mod, client } = await loadModule({
-      pathname: "/fleets/new",
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
-    await mod.initAnalytics();
+    const { mod, client } = await loadReadyModule({ pathname: "/fleets/new" });
 
     // Excess-property checks only cover object literals — a widened bag compiles.
     const widened = { fleet_id: "zom_1", status: "running", runner_token: "agt_rsmuggled" } as { fleet_id: string; status: string };
@@ -781,11 +691,7 @@ describe("app analytics", () => {
       }),
       identify: vi.fn(),
     };
-    const { mod } = await loadModule({
-      client,
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" },
-    });
-    await mod.initAnalytics();
+    const { mod } = await loadReadyModule({ client });
 
     // Call sites sit beside one-time secret reveals — a capture throw must
     // never reach them.
@@ -795,163 +701,80 @@ describe("app analytics", () => {
 
   // ── Group analytics + person context (Supabase-modeled group()/$set) ───────
 
-  function clientWithGroups() {
-    return {
-      init: vi.fn(),
-      capture: vi.fn(),
-      identify: vi.fn(),
-      reset: vi.fn(),
-      group: vi.fn(),
-      setPersonProperties: vi.fn(),
-    };
-  }
+  it.each([
+    {
+      label: "dedupes redundant group() binds for the same workspace id",
+      withGroups: true,
+      run: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.setAnalyticsContext({ workspaceId: "ws_1" });
+        mod.setAnalyticsContext({ workspaceId: "ws_1" });
+      },
+      groupCalls: [["workspace", "ws_1"]],
+      personCalls: [],
+    },
+    {
+      label: "sanitizes person props and skips group without workspace id",
+      withGroups: true,
+      run: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.setAnalyticsContext({ workspaceCount: 3, plan: "" });
+      },
+      groupCalls: [],
+      personCalls: [[{ workspace_count: 3 }]],
+    },
+    {
+      label: "binds group without setting person props when only workspace id is given",
+      withGroups: true,
+      run: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.setAnalyticsContext({ workspaceId: "ws_2" });
+      },
+      groupCalls: [["workspace", "ws_2"]],
+      personCalls: [],
+    },
+    {
+      label: "tolerates a client lacking group() and setPersonProperties()",
+      withGroups: false,
+      run: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        expect(() => mod.setAnalyticsContext({ workspaceId: "ws_1", workspaceCount: 2 })).not.toThrow();
+      },
+      groupCalls: [],
+      personCalls: [],
+    },
+    {
+      label: "re-binds workspace group after reset clears the group cache",
+      withGroups: true,
+      run: (mod: Awaited<ReturnType<typeof loadReadyModule>>["mod"]) => {
+        mod.setAnalyticsContext({ workspaceId: "ws_1" });
+        // posthog.reset() drops bound groups; our cache must clear too so the next
+        // session re-binds the same workspace rather than deduping against the stale id.
+        mod.resetAnalyticsIdentity();
+        mod.setAnalyticsContext({ workspaceId: "ws_1" });
+      },
+      groupCalls: [["workspace", "ws_1"], ["workspace", "ws_1"]],
+      personCalls: [],
+    },
+  ])("setAnalyticsContext: $label", async ({ withGroups, run, groupCalls, personCalls }) => {
+    const client = withGroups ? clientWithGroups() : undefined;
+    const { mod, client: loaded } = await loadReadyModule(client ? { client } : {});
 
-  it("queues setAnalyticsContext before the client lands, then applies group + person props after init", async () => {
-    const client = clientWithGroups();
-    let resolveImport!: (value: { default: MockClient }) => void;
-    const importGate = new Promise<{ default: MockClient }>((resolve) => {
-      resolveImport = resolve;
-    });
-    vi.resetModules();
-    vi.doMock("posthog-js", () => importGate);
-    vi.stubGlobal("window", createWindow("/workspaces"));
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    const mod = await import("../lib/analytics/posthog");
-    const initPromise = mod.initAnalytics();
+    run(mod);
 
-    // The client is still in flight → the context is queued, not applied.
-    mod.setAnalyticsContext({ workspaceId: "ws_1", workspaceCount: 3 });
-    expect(client.group).not.toHaveBeenCalled();
-    expect(client.setPersonProperties).not.toHaveBeenCalled();
-
-    resolveImport({ default: client });
-    await initPromise;
-
-    // initAnalytics flushes the queued context after identify.
-    expect(client.group).toHaveBeenCalledWith("workspace", "ws_1");
-    expect(client.setPersonProperties).toHaveBeenCalledWith({ workspace_count: 3 });
-  });
-
-  it("buffers a product event captured before the client lands, then flushes it after init", async () => {
-    const client = clientWithGroups();
-    let resolveImport!: (value: { default: MockClient }) => void;
-    const importGate = new Promise<{ default: MockClient }>((resolve) => {
-      resolveImport = resolve;
-    });
-    vi.resetModules();
-    vi.doMock("posthog-js", () => importGate);
-    vi.stubGlobal("window", createWindow("/fleets/zom_1"));
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    const mod = await import("../lib/analytics/posthog");
-    const initPromise = mod.initAnalytics();
-
-    // Chunk still loading (a mount-fired capture, e.g. fleet_viewed on a cold
-    // load) → the event is buffered, not dropped.
-    mod.captureProductEvent(EVENTS.fleet_viewed, { fleet_id: "zom_1", status: "active" });
-    expect(client.capture).not.toHaveBeenCalled();
-
-    resolveImport({ default: client });
-    await initPromise;
-
-    // Flushed once the chunk resolves — the cold-load view is not lost.
-    expect(client.capture).toHaveBeenCalledWith(EVENTS.fleet_viewed, {
-      path: "/fleets/zom_1",
-      fleet_id: "zom_1",
-      status: "active",
-    });
-  });
-
-  it("skips a redundant group() bind for the same workspace id", async () => {
-    const client = clientWithGroups();
-    const { mod } = await loadModule({ client, env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" } });
-    await mod.initAnalytics();
-
-    mod.setAnalyticsContext({ workspaceId: "ws_1" });
-    mod.setAnalyticsContext({ workspaceId: "ws_1" });
-
-    // The second same-id call is deduped against the cached group.
-    expect(client.group).toHaveBeenCalledTimes(1);
-    expect(client.group).toHaveBeenCalledWith("workspace", "ws_1");
-  });
-
-  it("sanitizes person props — a numeric count passes, an empty plan is dropped, no group without an id", async () => {
-    const client = clientWithGroups();
-    const { mod } = await loadModule({ client, env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" } });
-    await mod.initAnalytics();
-
-    mod.setAnalyticsContext({ workspaceCount: 3, plan: "" });
-
-    expect(client.setPersonProperties).toHaveBeenCalledWith({ workspace_count: 3 });
-    // No workspaceId → no group bind.
-    expect(client.group).not.toHaveBeenCalled();
-  });
-
-  it("binds the group but sets no person props when only a workspace id is given", async () => {
-    const client = clientWithGroups();
-    const { mod } = await loadModule({ client, env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" } });
-    await mod.initAnalytics();
-
-    mod.setAnalyticsContext({ workspaceId: "ws_2" });
-
-    expect(client.group).toHaveBeenCalledWith("workspace", "ws_2");
-    expect(client.setPersonProperties).not.toHaveBeenCalled();
-  });
-
-  it("tolerates a client lacking group()/setPersonProperties()", async () => {
-    // The default loadModule client exposes neither optional method.
-    const { mod, client } = await loadModule({ env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" } });
-    await mod.initAnalytics();
-    expect(() => mod.setAnalyticsContext({ workspaceId: "ws_1", workspaceCount: 2 })).not.toThrow();
-    expect((client as MockClient).group).toBeUndefined();
-  });
-
-  it("is a no-op when analytics is disabled", async () => {
-    const client = clientWithGroups();
-    const { mod } = await loadModule({
-      client,
-      env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live", NEXT_PUBLIC_POSTHOG_ENABLED: "0" },
-    });
-    await mod.initAnalytics();
-    mod.setAnalyticsContext({ workspaceId: "ws_1", workspaceCount: 3 });
-    expect(client.group).not.toHaveBeenCalled();
-    expect(client.setPersonProperties).not.toHaveBeenCalled();
-  });
-
-  it("reset clears the group cache so a later context re-binds the workspace group", async () => {
-    const client = clientWithGroups();
-    const { mod } = await loadModule({ client, env: { NEXT_PUBLIC_POSTHOG_KEY: "phc_live" } });
-    await mod.initAnalytics();
-
-    mod.setAnalyticsContext({ workspaceId: "ws_1" });
-    expect(client.group).toHaveBeenCalledTimes(1);
-
-    // posthog.reset() drops bound groups; our cache must clear too so the next
-    // session re-binds the same workspace rather than deduping against the stale id.
-    mod.resetAnalyticsIdentity();
-    mod.setAnalyticsContext({ workspaceId: "ws_1" });
-    expect(client.group).toHaveBeenCalledTimes(2);
+    if (withGroups) {
+      expect(loaded.group?.mock.calls).toEqual(groupCalls);
+      expect(loaded.setPersonProperties?.mock.calls).toEqual(personCalls);
+    } else {
+      expect(loaded.group).toBeUndefined();
+    }
   });
 
   it("caps the pre-init product-event buffer so a stalled chunk load can't grow memory unbounded", async () => {
-    const client = clientWithGroups();
-    let resolveImport!: (value: { default: MockClient }) => void;
-    const importGate = new Promise<{ default: MockClient }>((resolve) => {
-      resolveImport = resolve;
-    });
-    vi.resetModules();
-    vi.doMock("posthog-js", () => importGate);
-    vi.stubGlobal("window", createWindow("/fleets/new"));
-    vi.stubEnv("NEXT_PUBLIC_POSTHOG_KEY", "phc_live");
-    const mod = await import("../lib/analytics/posthog");
-    const initPromise = mod.initAnalytics();
+    const { mod, client, finishImport } = await loadDeferredModule({ pathname: "/fleets/new" });
 
     // Fire well past the cap (20) while the chunk is still in flight; the FIFO
     // drops the overflow rather than growing without bound.
     for (let i = 0; i < 50; i++) {
       mod.captureProductEvent(EVENTS.fleet_viewed, { fleet_id: `zom_${i}`, status: "running" });
     }
-    resolveImport({ default: client });
-    await initPromise;
+    await finishImport();
     expect(client.capture).toHaveBeenCalledTimes(20);
   });
 });

@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-30
+verified: 2026-12-20
 executable: false
 ---
 
@@ -20,7 +20,7 @@ Never claim development and production isolation; see [observability limits](../
 
 ## Before you begin
 
-🤠 Indy does these per environment.
+The operator completes these per environment.
 
 1. Set `OTEL_EXPORTER_OTLP_ENDPOINT` and `OTEL_EXPORTER_OTLP_HEADERS` for `agentsfleetd`.
    The daemon pushes metrics through its Fly collector; nothing scrapes it.
@@ -51,7 +51,7 @@ Run each command for `dev`, then repeat with `prod`.
    PASS: observability check completed for dev
    ```
 
-2. 🤠 Indy authorizes the Grafana changes.
+2. The operator authorizes the Grafana changes.
 3. 🦉 The agent applies them.
 
    ```bash
@@ -98,6 +98,63 @@ Check collector logs for downstream and metrics-ingest refusals, plus SDK export
   A restart or expired stream starts a new cumulative window.
 - The exporter queue is also in memory.
 
-## Related pages
+## Round-trip percentiles (p95 and p99, per fleet)
 
-- [Read a chat's round trip at p95 and p99](002_round_trip_percentiles.md)
+`agentsfleetd` records one `fleet.delivery` span per settled report on the daemon's clock, running from turn creation to the `turn_complete` publish. `gen_ai.agent.id` identifies the fleet, and each segment is a millisecond attribute:
+
+| Attribute | Measured by | From → to |
+|---|---|---|
+| `agentsfleet.delivery.queue_wait_ms` | daemon | event created → run issued |
+| `agentsfleet.delivery.memory_ms` | runner | memory read, only for a run without a memory window |
+| `agentsfleet.delivery.model_ms` | runner | the model's turns |
+| `agentsfleet.delivery.tools_ms` | runner | the tools those turns called |
+| `agentsfleet.delivery.sandbox_wait_ms` | runner | sandbox calls delayed by preparation |
+| `agentsfleet.delivery.settle_ms` | runner | hold-or-destroy → start of the report post |
+| `agentsfleet.delivery.complete_ms` | daemon | report received → `turn_complete` published |
+
+Segments overlap (sandbox wait runs beside model time), so never sum their percentiles. A missing attribute has no sample and is not zero.
+
+Whole round trip per fleet, with Tempo's metrics generator and local blocks:
+
+```traceql
+{ name = "fleet.delivery" && span."gen_ai.agent.id" = "$fleet_id" } | quantile_over_time(duration, .95, .99)
+```
+
+Without the generator, run plain search and set the panel transformation to **Reduce → Calculations: 95th %, 99th %** over `Duration`:
+
+```traceql
+{ name = "fleet.delivery" && span."gen_ai.agent.id" = "$fleet_id" }
+```
+
+One segment per fleet (swap in any attribute from the table above):
+
+```traceql
+{ name = "fleet.delivery" && span."gen_ai.agent.id" = "$fleet_id" } | quantile_over_time(span."agentsfleet.delivery.model_ms", .95, .99)
+```
+
+Every span left by one chat across daemon and runner, by turn identifier:
+
+```traceql
+{ span."agentsfleet.turn.id" = "$turn_id" }
+```
+
+Fallback `fleet.load` or `fleet.capture` spans carry no turn identifier; filter by fleet within the assignment-to-report window:
+
+```traceql
+{ name =~ "fleet.load|fleet.capture" && span."gen_ai.agent.id" = "$fleet_id" }
+```
+
+One daemon stage per fleet (`agentsfleet.<verb>.<stage>_ms`):
+
+```traceql
+{ name = "fleet.report" && span."gen_ai.agent.id" = "$fleet_id" } | quantile_over_time(span."agentsfleet.report.commit_ms", .95, .99)
+```
+
+Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_run`, `run_to_first_chunk`, `event_to_first_chunk`, `event_to_complete`, `run_to_report`, or `report_to_complete`):
+
+```promql
+histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
+histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
+```
+
+`duration` is in nanoseconds and each `agentsfleet.delivery.*_ms` attribute is in milliseconds. Each Tempo panel reads at most 1,000 matching spans in the selected range; narrow the time window when a search reaches that limit. To verify, send ten chats to one fleet and run the first query in Grafana Explore against Tempo. If empty, check the daemon's OpenTelemetry Protocol (OTLP) export settings in [Before you begin](#before-you-begin) and confirm a report settled.

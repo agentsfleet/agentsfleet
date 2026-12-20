@@ -52,86 +52,45 @@ fn refused(asked: afd_fleet::Result<Requested>) -> Option<error_code::ErrorCode>
     asked.err().map(|refusal| refusal.code())
 }
 
-// Value: protects=a name the workspace's vault does not hold is refused and
-// nothing is written; fails_when=a grant or card is written for a name no
-// run could ever use; seam=`RunService::request_access` over live Postgres.
+// Value: protects=unresolvable secrets, unconnected integrations, missing or
+// malformed GitHub scopes, hostless secrets and workspace model keys are
+// refused without writing a grant or card; fails_when=any invalid request
+// writes a grant or card; seam=`RunService::request_access` over live Postgres.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_request_for_a_secret_the_workspace_lacks_is_refused() {
+async fn integration_request_access_refuses_invalid_targets_without_writes() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
 
-    let asked = live.ask(&fixtures, SENTRY, None).await;
-
+    // 1. Secret the workspace vault does not hold.
+    let no_secret = live.ask(&fixtures, SENTRY, None).await;
     assert_eq!(
-        refused(asked),
+        refused(no_secret),
         Some(error_code::FLEET_ACCESS_NAME_NOT_FOUND)
     );
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
-    fixtures.cleanup().await;
-}
 
-// Value: protects=an integration the workspace never connected is refused and
-// nothing is written; fails_when=the request raises a card for a provider no
-// run can mint from; seam=`RunService::request_access` over live Postgres.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_request_for_an_unconnected_integration_is_refused() {
-    let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
-
-    let asked = live.ask(&fixtures, GITHUB, Some(app_scope("read"))).await;
-
+    // 2. Integration the workspace never connected.
+    let unconnected = live.ask(&fixtures, GITHUB, Some(app_scope("read"))).await;
     assert_eq!(
-        refused(asked),
+        refused(unconnected),
         Some(error_code::FLEET_PROVIDER_NOT_CONNECTED)
     );
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
-    fixtures.cleanup().await;
-}
 
-// Value: protects=a GitHub request names its repositories and reach, read by
-// the one scope parser; fails_when=a request with no scope, or one the parser
-// refuses, raises a card; seam=`RunService::request_access` over live Postgres.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_github_request_without_a_scope_is_refused() {
-    let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
+    // 3. Connected GitHub with a missing or malformed scope.
     fixtures.connect_github(&live.workspace).await;
-
-    let missing = live.ask(&fixtures, GITHUB, None).await;
-    let unreadable = live
+    let no_scope = live.ask(&fixtures, GITHUB, None).await;
+    let bad_scope = live
         .ask(&fixtures, GITHUB, Some(json!({"repositories": "org/app"})))
         .await;
+    assert_eq!(refused(no_scope), Some(error_code::INVALID_REQUEST));
+    assert_eq!(refused(bad_scope), Some(error_code::INVALID_REQUEST));
 
-    assert_eq!(refused(missing), Some(error_code::INVALID_REQUEST));
-    assert_eq!(refused(unreadable), Some(error_code::INVALID_REQUEST));
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
-    fixtures.cleanup().await;
-}
-
-// Value: protects=a secret without a host cannot be requested via request_access;
-// fails_when=a host-less secret writes a grant or card;
-// seam=`RunService::request_access` over live Postgres.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_secret_with_an_unreadable_host_cannot_be_requested() {
-    let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
+    // 4. Secret stored without a readable host.
     let body = json!({"token": "fixture"});
     fixtures.store_secret(&live.workspace, SENTRY, &body).await;
+    let hostless = live.ask(&fixtures, SENTRY, None).await;
+    assert_eq!(refused(hostless), Some(error_code::INVALID_REQUEST));
 
-    let asked = live.ask(&fixtures, SENTRY, None).await;
-
-    assert_eq!(refused(asked), Some(error_code::INVALID_REQUEST));
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
-    fixtures.cleanup().await;
-}
-
-// Value: protects=a workspace model key cannot be requested via request_access;
-// fails_when=a provider_key writes a grant or card;
-// seam=`RunService::request_access` over live Postgres.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_request_access_refuses_a_model_key() {
-    let fixtures = Fixtures::create().await;
-    let live = Live::issue(&fixtures).await;
+    // 5. Workspace model key (`provider_key`).
     fixtures
         .store_secret_kind(
             &live.workspace,
@@ -140,13 +99,12 @@ async fn integration_request_access_refuses_a_model_key() {
             &json!({"provider": "openai", "api_key": "sk-openai-fixture"}),
         )
         .await;
-
-    let asked = live.ask(&fixtures, "openai", None).await;
-
+    let model_key = live.ask(&fixtures, "openai", None).await;
     assert!(
-        asked.is_err(),
+        model_key.is_err(),
         "request_access must refuse a provider_key model secret"
     );
+
     assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
     fixtures.cleanup().await;
 }

@@ -64,228 +64,141 @@ fn reported(fields: Fields<'_>) -> Vec<String> {
         })
 }
 
-/// A long expression passes the bound and is judged by the parser: the
-/// refusal is the parser's, never a length check's.
+/// Field bounds run before field readers: oversized timezones never reach the
+/// filesystem lookup, while a long expression inside the bound is judged by the
+/// parser rather than a length check.
 #[test]
-fn a_long_cron_expression_is_judged_by_the_parser() {
-    let long = "0".repeat(200);
-    let fields = Fields {
-        expression: Some(&long),
-        ..Fields::default()
-    };
-    assert_eq!(
-        reported(fields),
-        Vec::<String>::new(),
-        "no field breaks a bound"
-    );
-    assert_eq!(fields.check(), Err(Invalid::Cron));
-}
+fn garde_bounds_gate_the_field_readers() {
+    let long_expr = "0".repeat(200);
+    let over_zone = "A".repeat(MAX_TIMEZONE_LEN + 1);
+    let over_msg = "m".repeat(MAX_MESSAGE_LEN + 1);
 
-/// The zone lookup reads the filesystem by name; a name past the bound never
-/// becomes a `Valid` value, so the lookup is never asked.
-#[test]
-fn test_oversized_timezone_never_reaches_the_lookup() {
-    let over = "A".repeat(MAX_TIMEZONE_LEN + 1);
-    let fields = Fields {
-        timezone: Some(&over),
-        ..Fields::default()
-    };
-    assert_eq!(reported(fields), vec!["timezone".to_owned()]);
-    assert_eq!(fields.check(), Err(Invalid::Timezone));
-    timezone("Asia/Kolkata").expect("a zone inside the bound still resolves");
-}
-
-#[test]
-fn an_ordinary_five_field_expression_is_registered() {
-    cron(EVERY_MINUTE).expect("a bare five-field expression is what this daemon takes");
-    cron("0 9 * * 1").expect("an hour-and-weekday expression is ordinary");
-    cron("*/15 * * * *").expect("a step inside its field is ordinary");
-    cron("0 0 1-15 * *").expect("a forward range is ordinary");
-}
-
-#[test]
-fn an_empty_expression_is_refused_before_the_parser_sees_it() {
-    assert_eq!(cron(""), Err(Invalid::Cron));
-}
-
-/// `@daily` and friends parse in the crate and are not what this daemon
-/// registers upstream, so they are refused where an author can see it.
-#[test]
-fn an_alias_is_refused_even_though_the_parser_reads_it() {
-    for alias in ["@daily", "@hourly", "@weekly", "@monthly", "@yearly"] {
-        assert_eq!(
-            cron(alias),
+    let cases = [
+        (
+            "long cron expression",
+            Fields {
+                expression: Some(&long_expr),
+                ..Fields::default()
+            },
+            vec![],
             Err(Invalid::Cron),
-            "`{alias}` is an alias this daemon does not register"
-        );
-    }
-}
-
-/// `MON` parses and would silently never fire, which is the failure this guard
-/// exists to turn into a create-time refusal.
-#[test]
-fn a_named_field_is_refused_rather_than_registered_to_never_fire() {
-    for named in ["0 0 * * MON", "0 0 * JAN *", "0 0 * * SUN-SAT"] {
-        assert_eq!(
-            cron(named),
+        ),
+        (
+            "empty cron expression",
+            Fields {
+                expression: Some(""),
+                ..Fields::default()
+            },
+            vec!["expression".to_owned()],
             Err(Invalid::Cron),
-            "`{named}` names a field in words this daemon does not register"
-        );
-    }
-}
-
-/// A schedule route and the fleet runtime's cron check reach one verdict,
-/// because the route's check is the fleet runtime's: the same expressions are
-/// admitted and refused on both sides, minute 61 among them.
-#[test]
-fn a_schedule_route_refuses_what_the_fleet_runtime_refuses() {
-    for (expression, admitted) in [
-        ("0 9 * * *", true),
-        ("*/60 * * * *", true),
-        ("0 0 5-5 * *", true),
-        ("61 * * * *", false),
-        ("@daily", false),
-        ("0 0 * * MON", false),
-        ("*/61 * * * *", false),
-        ("0 0 15-1 * *", false),
-    ] {
-        let proved = garde::Unvalidated::new(CronSchedule { expression })
-            .validate()
-            .expect("every expression here is inside the bound");
-        assert_eq!(
-            check_schedule(&proved).is_ok(),
-            admitted,
-            "the fleet runtime's verdict on `{expression}`"
-        );
-        assert_eq!(
-            cron(expression).is_ok(),
-            admitted,
-            "the schedule route's verdict on `{expression}`"
-        );
-    }
-}
-
-/// A zero step never advances, so it is a schedule that cannot fire.
-#[test]
-fn a_zero_step_is_refused() {
-    assert_eq!(cron("*/0 * * * *"), Err(Invalid::Cron));
-}
-
-/// A step wider than its own field fires once and never again, which reads as
-/// a working schedule and is not one.
-#[test]
-fn a_step_wider_than_its_field_is_refused() {
-    assert_eq!(
-        cron("*/61 * * * *"),
-        Err(Invalid::Cron),
-        "a minute field spans 60, so a step of 61 can never come round"
-    );
-    assert_eq!(
-        cron("* */25 * * *"),
-        Err(Invalid::Cron),
-        "an hour field spans 24"
-    );
-    cron("*/60 * * * *").expect("a step exactly at its field's span is admissible");
-}
-
-/// A backwards range is an author's transposition, not an intent.
-#[test]
-fn a_backwards_range_is_refused() {
-    assert_eq!(cron("0 0 15-1 * *"), Err(Invalid::Cron));
-    cron("0 0 1-15 * *").expect("the same range the right way round is fine");
-}
-
-#[test]
-fn an_equal_ended_range_is_a_single_value_and_admissible() {
-    cron("0 0 5-5 * *").expect("a range whose ends meet names one value");
-}
-
-#[test]
-fn a_zone_the_database_defines_is_accepted() {
-    for zone in ["UTC", "America/New_York", "Europe/London", "Asia/Kolkata"] {
-        assert!(
-            timezone(zone).is_ok(),
-            "`{zone}` is a name the timezone database defines"
-        );
-    }
-}
-
-#[test]
-fn a_zone_the_database_does_not_define_is_refused() {
-    assert_eq!(
-        timezone("Foo/Bar"),
-        Err(Invalid::Timezone),
-        "a name with the right SHAPE is still not a zone, which is why this \
-         resolves rather than pattern-matches"
-    );
-    assert_eq!(timezone(""), Err(Invalid::Timezone));
-}
-
-/// The lookup is a filesystem read keyed on the name, so a traversal is refused
-/// in front of it rather than handed to the resolver.
-#[test]
-fn a_zone_name_carrying_a_traversal_is_refused_before_the_lookup() {
-    for traversal in ["../etc/passwd", "America/../../etc/passwd", ".."] {
-        assert_eq!(
-            timezone(traversal),
+        ),
+        (
+            "oversized timezone",
+            Fields {
+                timezone: Some(&over_zone),
+                ..Fields::default()
+            },
+            vec!["timezone".to_owned()],
             Err(Invalid::Timezone),
-            "`{traversal}` must not reach the resolver"
-        );
+        ),
+        (
+            "oversized message",
+            Fields {
+                message: Some(&over_msg),
+                ..Fields::default()
+            },
+            vec!["message".to_owned()],
+            Err(Invalid::MessageTooLong),
+        ),
+    ];
+
+    for (label, fields, paths, verdict) in cases {
+        assert_eq!(reported(fields), paths, "{label}");
+        assert_eq!(fields.check(), verdict, "{label}");
     }
 }
 
+/// Ordinary five-field expressions are admitted; aliases, named fields, zero or
+/// oversized steps, backwards ranges and empty/invalid strings are refused,
+/// matching the fleet runtime's own `check_schedule` on every non-empty input.
 #[test]
-fn a_zone_name_over_the_length_bound_is_refused() {
-    let over = "A".repeat(MAX_TIMEZONE_LEN + 1);
-    assert_eq!(timezone(&over), Err(Invalid::Timezone));
-}
+fn cron_expressions_match_fleet_runtime_and_refuse_unregistered_shapes() {
+    let cases = [
+        (EVERY_MINUTE, Ok(())),
+        ("0 9 * * *", Ok(())),
+        ("0 9 * * 1", Ok(())),
+        ("*/15 * * * *", Ok(())),
+        ("*/60 * * * *", Ok(())),
+        ("0 0 1-15 * *", Ok(())),
+        ("0 0 5-5 * *", Ok(())),
+        ("", Err(Invalid::Cron)),
+        ("nonsense", Err(Invalid::Cron)),
+        ("61 * * * *", Err(Invalid::Cron)),
+        ("@daily", Err(Invalid::Cron)),
+        ("@hourly", Err(Invalid::Cron)),
+        ("@weekly", Err(Invalid::Cron)),
+        ("@monthly", Err(Invalid::Cron)),
+        ("@yearly", Err(Invalid::Cron)),
+        ("0 0 * * MON", Err(Invalid::Cron)),
+        ("0 0 * JAN *", Err(Invalid::Cron)),
+        ("0 0 * * SUN-SAT", Err(Invalid::Cron)),
+        ("*/0 * * * *", Err(Invalid::Cron)),
+        ("*/61 * * * *", Err(Invalid::Cron)),
+        ("* */25 * * *", Err(Invalid::Cron)),
+        ("0 0 15-1 * *", Err(Invalid::Cron)),
+    ];
 
-#[test]
-fn a_message_with_something_in_it_is_accepted() {
-    message("Check the deploy.").expect("an ordinary message is what a schedule carries");
-}
-
-#[test]
-fn an_empty_or_whitespace_message_is_refused() {
-    assert_eq!(message(""), Err(Invalid::Message));
-    for blank in ["   ", "\t", "\n", " \t\n "] {
-        assert_eq!(
-            message(blank),
-            Err(Invalid::Message),
-            "a fleet woken with nothing to do spends a model deciding it has \
-             nothing to do"
-        );
+    for (expression, expected) in cases {
+        assert_eq!(cron(expression), expected, "`{expression}`");
+        if !expression.is_empty() {
+            let proved = garde::Unvalidated::new(CronSchedule { expression })
+                .validate()
+                .expect("every non-empty expression here is inside the bound");
+            assert_eq!(
+                check_schedule(&proved).is_ok(),
+                expected.is_ok(),
+                "fleet runtime parity on `{expression}`"
+            );
+        }
     }
 }
 
+/// Zones defined by the system timezone database are accepted; unknown names,
+/// empty strings and path traversals are refused before lookup.
 #[test]
-fn a_message_over_the_length_bound_is_refused_at_the_boundary() {
+fn timezones_resolve_against_database_and_block_traversals() {
+    for (zone, expected) in [
+        ("UTC", Ok(())),
+        ("America/New_York", Ok(())),
+        ("Europe/London", Ok(())),
+        ("Asia/Kolkata", Ok(())),
+        ("Foo/Bar", Err(Invalid::Timezone)),
+        ("", Err(Invalid::Timezone)),
+        ("../etc/passwd", Err(Invalid::Timezone)),
+        ("America/../../etc/passwd", Err(Invalid::Timezone)),
+        ("..", Err(Invalid::Timezone)),
+    ] {
+        assert_eq!(timezone(zone), expected, "`{zone}`");
+    }
+}
+
+/// Messages must carry non-whitespace text and fit inside `MAX_MESSAGE_LEN`,
+/// with over-cap text reporting `Invalid::MessageTooLong` rather than empty.
+#[test]
+fn messages_require_content_and_enforce_the_length_cap() {
     let at_cap = "m".repeat(MAX_MESSAGE_LEN);
-    message(&at_cap).expect("the cap itself is admissible");
-
     let over = "m".repeat(MAX_MESSAGE_LEN + 1);
-    assert_eq!(
-        message(&over),
-        Err(Invalid::MessageTooLong),
-        "one character past the cap is refused, as a different repair from an empty one"
-    );
-}
 
-/// The three refusals are distinct values, because the route renders each to
-/// its own sentence and a person fixing a schedule needs to know which field
-/// they got wrong.
-#[test]
-fn each_field_refuses_under_its_own_name() {
-    assert_eq!(
-        cron("nonsense").expect_err("`nonsense` is not an expression"),
-        Invalid::Cron
-    );
-    assert_eq!(
-        timezone("Foo/Bar").expect_err("`Foo/Bar` is not a zone"),
-        Invalid::Timezone
-    );
-    assert_eq!(
-        message("").expect_err("an empty message is refused"),
-        Invalid::Message
-    );
+    for (label, text, expected) in [
+        ("ordinary", "Check the deploy.", Ok(())),
+        ("at cap", at_cap.as_str(), Ok(())),
+        ("empty", "", Err(Invalid::Message)),
+        ("spaces", "   ", Err(Invalid::Message)),
+        ("tab", "\t", Err(Invalid::Message)),
+        ("newline", "\n", Err(Invalid::Message)),
+        ("mixed whitespace", " \t\n ", Err(Invalid::Message)),
+        ("one past cap", over.as_str(), Err(Invalid::MessageTooLong)),
+    ] {
+        assert_eq!(message(text), expected, "{label}");
+    }
 }

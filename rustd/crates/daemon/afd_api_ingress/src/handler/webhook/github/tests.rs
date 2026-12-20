@@ -62,8 +62,17 @@ fn a_failed_run_becomes_the_digest_a_fleet_reasons_over() {
 
     let digest: serde_json::Value =
         serde_json::from_str(&accepted(ingest)).expect("the digest is JSON");
+    let object = digest.as_object().expect("an object");
 
-    // Field NAMES are the contract a fleet's prose reads.
+    // A digest that grew a field would be an eighty-field payload leaking into
+    // a prompt one release at a time. The count is the guard.
+    assert_eq!(
+        object.len(),
+        9,
+        "keys: {:?}",
+        object.keys().collect::<Vec<_>>()
+    );
+    // Field NAMES are what a fleet's prose reads.
     assert_eq!(digest["conclusion"], "failure");
     assert_eq!(digest["repo"], "example/platform");
     assert_eq!(digest["head_branch"], "main");
@@ -73,73 +82,72 @@ fn a_failed_run_becomes_the_digest_a_fleet_reasons_over() {
     assert!(digest.get("workflow_name").is_some());
     assert!(digest.get("run_id").is_some());
     assert!(digest.get("attempt").is_some());
+    // A run with no stated attempt defaults to the first (1, not 0).
+    assert_eq!(super::payload::one(), 1);
 }
 
 #[test]
-fn the_run_digest_carries_nine_fields_and_no_more() {
-    // A digest that grew a field would be an eighty-field payload leaking into
-    // a prompt one release at a time. The count is the guard.
-    let ingest = classify(
-        Policy::Manual,
-        EVENT_WORKFLOW_RUN,
-        RUN_FAILURE.as_bytes(),
-        RECEIVED_AT,
-    )
-    .expect("readable");
-    let digest: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(&accepted(ingest)).expect("an object");
+fn ignored_deliveries_report_their_reason() {
+    const MANUAL_ONLY: &[Policy] = &[Policy::Manual];
+    const BOTH_POLICIES: &[Policy] = &[Policy::Manual, Policy::AppIngress];
 
-    assert_eq!(
-        digest.len(),
-        9,
-        "keys: {:?}",
-        digest.keys().collect::<Vec<_>>()
-    );
-}
+    // Ordering matters: a failed run on a repair branch reports the loop before
+    // its conclusion is read, and a delivery naming no repository is dropped
+    // before any per-event branch runs.
+    let repair_run = RUN_FAILURE.replace("\"main\"", "\"agentsfleet-repair/run-1\"");
+    let in_progress_run = RUN_FAILURE.replace("\"completed\"", "\"in_progress\"");
+    let repair_pr =
+        pull_request_body("opened").replace("\"feature\"", "\"agentsfleet-repair/run-1\"");
+    let mut without_repo: serde_json::Value =
+        serde_json::from_str(RUN_FAILURE).expect("the fixture is JSON");
+    without_repo
+        .as_object_mut()
+        .expect("a delivery is an object")
+        .remove("repository");
+    let missing_repo = serde_json::to_vec(&without_repo).expect("the edited delivery encodes");
 
-#[test]
-fn a_green_run_is_dropped_rather_than_woken_on() {
-    let ingest = classify(
-        Policy::Manual,
-        EVENT_WORKFLOW_RUN,
-        RUN_SUCCESS.as_bytes(),
-        RECEIVED_AT,
-    )
-    .expect("readable");
-
-    assert_eq!(ignored(ingest), "non_failure_conclusion");
-}
-
-#[test]
-fn a_run_on_the_repairers_own_branch_is_dropped_before_its_conclusion_is_read() {
-    // Ordering is the point: a failed run on a repair branch reports the LOOP,
-    // not the failure, or the fleet investigates what it just wrote.
-    let body = RUN_FAILURE.replace("\"main\"", "\"agentsfleet-repair/run-1\"");
-
-    let ingest = classify(
-        Policy::Manual,
-        EVENT_WORKFLOW_RUN,
-        body.as_bytes(),
-        RECEIVED_AT,
-    )
-    .expect("readable");
-
-    assert_eq!(ignored(ingest), "repair_branch");
-}
-
-#[test]
-fn an_in_progress_run_is_dropped_as_an_action_rather_than_a_conclusion() {
-    let body = RUN_FAILURE.replace("\"completed\"", "\"in_progress\"");
-
-    let ingest = classify(
-        Policy::Manual,
-        EVENT_WORKFLOW_RUN,
-        body.as_bytes(),
-        RECEIVED_AT,
-    )
-    .expect("readable");
-
-    assert_eq!(ignored(ingest), "non_completed_action");
+    for (label, policies, event, body, reason) in [
+        (
+            "green workflow run",
+            MANUAL_ONLY,
+            EVENT_WORKFLOW_RUN,
+            RUN_SUCCESS.as_bytes(),
+            "non_failure_conclusion",
+        ),
+        (
+            "repair branch workflow run",
+            MANUAL_ONLY,
+            EVENT_WORKFLOW_RUN,
+            repair_run.as_bytes(),
+            "repair_branch",
+        ),
+        (
+            "in-progress workflow run",
+            MANUAL_ONLY,
+            EVENT_WORKFLOW_RUN,
+            in_progress_run.as_bytes(),
+            "non_completed_action",
+        ),
+        (
+            "repair branch pull request",
+            BOTH_POLICIES,
+            EVENT_PULL_REQUEST,
+            repair_pr.as_bytes(),
+            "repair_branch",
+        ),
+        (
+            "delivery naming no repository",
+            BOTH_POLICIES,
+            EVENT_WORKFLOW_RUN,
+            missing_repo.as_slice(),
+            REASON_MISSING_REPOSITORY,
+        ),
+    ] {
+        for &policy in policies {
+            let ingest = classify(policy, event, body, RECEIVED_AT).expect("readable");
+            assert_eq!(ignored(ingest), reason, "{label} ({policy:?})");
+        }
+    }
 }
 
 #[test]
@@ -206,17 +214,6 @@ fn the_two_policies_differ_only_on_the_pull_request_action() {
 }
 
 #[test]
-fn both_policies_drop_a_pull_request_from_the_repairers_own_branch() {
-    let body = pull_request_body("opened").replace("\"feature\"", "\"agentsfleet-repair/run-1\"");
-
-    for policy in [Policy::Manual, Policy::AppIngress] {
-        let ingest =
-            classify(policy, EVENT_PULL_REQUEST, body.as_bytes(), RECEIVED_AT).expect("readable");
-        assert_eq!(ignored(ingest), "repair_branch", "{policy:?}");
-    }
-}
-
-#[test]
 fn an_opened_pull_request_carries_the_twelve_field_digest() {
     let ingest = classify(
         Policy::Manual,
@@ -258,20 +255,6 @@ fn pull_request_body(action: &str) -> String {
 }
 
 #[test]
-fn a_delivery_shaped_as_github_sends_it_deserializes() {
-    // The claim this fixture exists to settle: the full eighty-field payload
-    // reads through types declaring only the fields a decision uses.
-    let ingest = classify(
-        Policy::Manual,
-        EVENT_PULL_REQUEST,
-        pull_request_body("opened").as_bytes(),
-        RECEIVED_AT,
-    );
-
-    assert!(ingest.is_ok(), "a real delivery must read: {ingest:?}");
-}
-
-#[test]
 fn an_actor_missing_a_field_no_reader_declares_still_reads() {
     // The retired risk. The SDK this replaced typed the actor with nine
     // required `*_url` fields, so a correctly-signed delivery omitting ONE
@@ -294,34 +277,6 @@ fn an_actor_missing_a_field_no_reader_declares_still_reads() {
         serde_json::from_str(&accepted(ingest)).expect("the digest is JSON");
 
     assert_eq!(digest["author"], "octocat");
-}
-
-/// A run with no stated attempt is its first.
-///
-/// The serde default behind `run_attempt`. One rather than zero because GitHub
-/// numbers attempts from one, so a zero here would make the first delivery of a
-/// workflow run look like a retry of something that never ran.
-#[test]
-fn an_unstated_run_attempt_defaults_to_the_first() {
-    assert_eq!(super::payload::one(), 1);
-}
-
-#[test]
-fn a_delivery_naming_no_repository_is_ignored_under_either_policy() {
-    // A subscription is keyed on the repository and a digest names it, so a
-    // run that names none has nothing to route or to reason over.
-    let mut body: serde_json::Value =
-        serde_json::from_str(RUN_FAILURE).expect("the fixture is JSON");
-    body.as_object_mut()
-        .expect("a delivery is an object")
-        .remove("repository");
-    let bytes = serde_json::to_vec(&body).expect("the edited delivery encodes");
-
-    for policy in [Policy::Manual, Policy::AppIngress] {
-        let ingest = classify(policy, EVENT_WORKFLOW_RUN, &bytes, RECEIVED_AT)
-            .expect("a delivery that still reads");
-        assert_eq!(ignored(ingest), REASON_MISSING_REPOSITORY, "{policy:?}");
-    }
 }
 
 #[test]

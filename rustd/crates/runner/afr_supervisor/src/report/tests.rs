@@ -50,7 +50,7 @@ fn a_completed_run_reports_its_answer_tokens_and_timings() {
     let report = report(
         &run,
         &ending,
-        &spent(3, 1, 4),
+        &spent(100, 50, 25),
         Duration::from_secs(2),
         None,
         None,
@@ -61,166 +61,6 @@ fn a_completed_run_reports_its_answer_tokens_and_timings() {
     assert_eq!(report.fencing_token, FENCING);
     assert_eq!(report.response_text, "done");
     assert_eq!(report.checkpoint.last_turn_id, run.event.turn_id);
-    assert_eq!(report.tokens, 8, "the result's total, for the history");
-    assert_eq!(
-        requests(&report),
-        [(3, 1, 4)],
-        "the meter's one request line"
-    );
-    assert_eq!(report.telemetry.time_to_first_token_ms, 120);
-    assert_eq!(report.telemetry.wall_ms, 2_000);
-}
-
-#[test]
-fn a_fleet_failure_inside_a_finished_run_reports_its_class() {
-    let run = payload(RUN_ID, FLEET_ID);
-    let mut output = answer();
-    output.result = ExecutionResult {
-        outcome: ResultOutcome::Failed(Failure {
-            class: Some(FailureClass::PolicyDeny),
-            detail: "denied".into(),
-        }),
-        ..output.result
-    };
-    let ending = Ending::Ran {
-        output: Box::new(output),
-        first_chunk: None,
-    };
-
-    let report = report(&run, &ending, &Meter::default(), Duration::ZERO, None, None);
-
-    assert_eq!(report.outcome, Outcome::FleetError);
-    assert_eq!(report.failure_reason, Some(FailureClass::PolicyDeny));
-    assert_eq!(report.failure_detail, "denied");
-    assert_eq!(report.telemetry.time_to_first_token_ms, 0);
-}
-
-/// A run that asked the person reports `waiting` with its question, not a
-/// failure.
-#[test]
-fn a_waiting_run_reports_waiting() {
-    let run = payload(RUN_ID, FLEET_ID);
-    let mut output = answer();
-    output.result = ExecutionResult {
-        outcome: ResultOutcome::Waiting,
-        content: "Ship it?".into(),
-        ..output.result
-    };
-    let ending = Ending::Ran {
-        output: Box::new(output),
-        first_chunk: None,
-    };
-
-    let report = report(&run, &ending, &Meter::default(), Duration::ZERO, None, None);
-
-    assert_eq!(report.outcome, Outcome::Waiting);
-    assert_eq!(report.failure_reason, None);
-    assert_eq!(report.failure_detail, "");
-    assert_eq!(report.response_text, "Ship it?");
-    assert!(!ending.parkable(), "a waiting run parks no sandbox");
-}
-
-#[test]
-fn a_sleeping_run_reports_sleeping_and_remains_parkable() {
-    let run = payload(RUN_ID, FLEET_ID);
-    let mut output = answer();
-    output.result = ExecutionResult {
-        outcome: ResultOutcome::Sleeping,
-        content: "".into(),
-        ..output.result
-    };
-    let ending = Ending::Ran {
-        output: Box::new(output),
-        first_chunk: None,
-    };
-
-    let report = report(&run, &ending, &Meter::default(), Duration::ZERO, None, None);
-
-    assert_eq!(report.outcome, Outcome::Sleeping);
-    assert_eq!(report.failure_reason, None);
-    assert_eq!(report.failure_detail, "");
-    assert_eq!(report.response_text, "");
-    assert!(
-        ending.parkable(),
-        "a sleeping run may park its warm sandbox"
-    );
-}
-
-#[test]
-fn a_run_that_never_finished_still_reports_what_it_spent() {
-    let run = payload(RUN_ID, FLEET_ID);
-    let ending = Ending::Failed {
-        class: FailureClass::RunnerCrash,
-        detail: "the engine broke mid-run",
-    };
-
-    let report = report(
-        &run,
-        &ending,
-        &spent(7, 2, 3),
-        Duration::from_millis(5),
-        None,
-        None,
-    );
-
-    assert_eq!(report.outcome, Outcome::FleetError);
-    assert_eq!(report.failure_reason, Some(FailureClass::RunnerCrash));
-    assert_eq!(report.failure_detail, "the engine broke mid-run");
-    assert_eq!(report.response_text, "");
-    assert_eq!(report.tokens, 12);
-    assert_eq!(
-        requests(&report),
-        [(7, 2, 3)],
-        "the turns the meter counted before the break are billed"
-    );
-}
-
-#[test]
-fn a_run_that_never_started_reports_zero_usage() {
-    let run = payload(RUN_ID, FLEET_ID);
-    let ending = Ending::Failed {
-        class: FailureClass::StartupPosture,
-        detail: "no sandbox",
-    };
-
-    let report = report(
-        &run,
-        &ending,
-        &Meter::default(),
-        Duration::from_millis(5),
-        None,
-        None,
-    );
-
-    assert_eq!(report.outcome, Outcome::FleetError);
-    assert_eq!(report.failure_reason, Some(FailureClass::StartupPosture));
-    assert_eq!(report.failure_detail, "no sandbox");
-    assert_eq!((report.tokens, report.response_text.as_ref()), (0, ""));
-}
-
-#[test]
-fn a_count_past_the_wire_width_saturates() {
-    assert_eq!(narrow(u64::MAX), u32::MAX);
-    assert_eq!(narrow(9), 9);
-}
-
-#[test]
-fn a_finished_run_bills_its_requests_and_reports_its_result_total() {
-    let run = payload(RUN_ID, FLEET_ID);
-    let ending = Ending::Ran {
-        output: Box::new(answer()),
-        first_chunk: None,
-    };
-
-    let report = report(
-        &run,
-        &ending,
-        &spent(100, 50, 25),
-        Duration::ZERO,
-        None,
-        None,
-    );
-
     assert_eq!(
         report.tokens, 8,
         "the history shows what the engine handed back"
@@ -230,6 +70,106 @@ fn a_finished_run_bills_its_requests_and_reports_its_result_total() {
         [(100, 50, 25)],
         "billing charges each request the meter saw, never the result's sum"
     );
+    assert_eq!(report.telemetry.time_to_first_token_ms, 120);
+    assert_eq!(report.telemetry.wall_ms, 2_000);
+}
+
+/// A finished run maps its non-completed outcomes to their report outcome,
+/// failure fields, response text and parkability.
+#[test]
+fn finished_run_outcomes_report_their_fields_and_parkability() {
+    let run = payload(RUN_ID, FLEET_ID);
+    let cases = [
+        (
+            ResultOutcome::Failed(Failure {
+                class: Some(FailureClass::PolicyDeny),
+                detail: "denied".into(),
+            }),
+            "done",
+            Outcome::FleetError,
+            Some(FailureClass::PolicyDeny),
+            "denied",
+            false,
+        ),
+        (
+            ResultOutcome::Waiting,
+            "Ship it?",
+            Outcome::Waiting,
+            None,
+            "",
+            false,
+        ),
+        (
+            ResultOutcome::Sleeping,
+            "",
+            Outcome::Sleeping,
+            None,
+            "",
+            true,
+        ),
+    ];
+
+    for (result_outcome, content, outcome, failure_reason, failure_detail, parkable) in cases {
+        let mut output = answer();
+        output.result = ExecutionResult {
+            outcome: result_outcome,
+            content: content.into(),
+            ..output.result
+        };
+        let ending = Ending::Ran {
+            output: Box::new(output),
+            first_chunk: None,
+        };
+
+        let report = report(&run, &ending, &Meter::default(), Duration::ZERO, None, None);
+
+        assert_eq!(report.outcome, outcome);
+        assert_eq!(report.failure_reason, failure_reason);
+        assert_eq!(report.failure_detail, failure_detail);
+        assert_eq!(report.response_text, content);
+        assert_eq!(report.telemetry.time_to_first_token_ms, 0);
+        assert_eq!(ending.parkable(), parkable);
+    }
+}
+
+#[test]
+fn a_failed_run_reports_its_class_detail_and_meter_usage() {
+    let run = payload(RUN_ID, FLEET_ID);
+    let cases = [
+        (
+            FailureClass::RunnerCrash,
+            "the engine broke mid-run",
+            spent(7, 2, 3),
+            12,
+            vec![(7, 2, 3)],
+        ),
+        (
+            FailureClass::StartupPosture,
+            "no sandbox",
+            Meter::default(),
+            0,
+            Vec::new(),
+        ),
+    ];
+
+    for (class, detail, meter, tokens, expected_requests) in cases {
+        let ending = Ending::Failed { class, detail };
+
+        let report = report(&run, &ending, &meter, Duration::from_millis(5), None, None);
+
+        assert_eq!(report.outcome, Outcome::FleetError);
+        assert_eq!(report.failure_reason, Some(class));
+        assert_eq!(report.failure_detail, detail);
+        assert_eq!(report.response_text, "");
+        assert_eq!(report.tokens, tokens);
+        assert_eq!(requests(&report), expected_requests);
+    }
+}
+
+#[test]
+fn a_count_past_the_wire_width_saturates() {
+    assert_eq!(narrow(u64::MAX), u32::MAX);
+    assert_eq!(narrow(9), 9);
 }
 
 /// A run the engine finished, having read messages up to `sequence`.
@@ -256,41 +196,41 @@ fn folded_through(ending: &Ending) -> Option<i64> {
 }
 
 #[test]
-fn a_processed_run_reports_the_last_message_it_read() {
-    assert_eq!(folded_through(&ran_through(7)), Some(7));
-}
-
-#[test]
-fn a_run_cut_after_reading_a_message_reports_none_so_the_message_runs_next() {
-    let cut = ran_through(7).cut(FailureClass::RenewalTerminate, "renewal refused");
-
-    assert_eq!(folded_through(&cut), None);
-}
-
-#[test]
-fn a_fleet_failure_after_reading_a_message_reports_none() {
-    let mut output = answer();
-    output.folded_through_sequence = Some(7);
-    output.result.outcome = ResultOutcome::Failed(Failure {
+fn only_a_processed_run_reports_the_last_message_it_read() {
+    let mut fleet_failed = answer();
+    fleet_failed.folded_through_sequence = Some(7);
+    fleet_failed.result.outcome = ResultOutcome::Failed(Failure {
         class: Some(FailureClass::PolicyDeny),
         detail: "denied".into(),
     });
-    let failed = Ending::Ran {
-        output: Box::new(output),
-        first_chunk: None,
-    };
+    let cases = [
+        ("processed", ran_through(7), Some(7)),
+        (
+            "cut",
+            ran_through(7).cut(FailureClass::RenewalTerminate, "renewal refused"),
+            None,
+        ),
+        (
+            "fleet failure",
+            Ending::Ran {
+                output: Box::new(fleet_failed),
+                first_chunk: None,
+            },
+            None,
+        ),
+        (
+            "never finished",
+            Ending::Failed {
+                class: FailureClass::RunnerCrash,
+                detail: "the engine broke mid-run",
+            },
+            None,
+        ),
+    ];
 
-    assert_eq!(folded_through(&failed), None);
-}
-
-#[test]
-fn a_run_that_never_finished_reports_no_message_read() {
-    let never = Ending::Failed {
-        class: FailureClass::RunnerCrash,
-        detail: "the engine broke mid-run",
-    };
-
-    assert_eq!(folded_through(&never), None);
+    for (label, ending, expected) in cases {
+        assert_eq!(folded_through(&ending), expected, "{label}");
+    }
 }
 
 #[test]

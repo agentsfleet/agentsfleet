@@ -108,7 +108,7 @@ fn a_fleet_is_unplaced_until_its_seed_names_tags() -> af_core::error::Result<()>
 }
 
 #[test]
-fn a_fresh_seed_runs_the_fixture_model_on_a_restricted_network() -> af_core::error::Result<()> {
+fn a_fresh_seed_runs_the_fixture_model_on_a_public_network() -> af_core::error::Result<()> {
     let (id, workspace, tenant) = ids()?;
     let fresh = FleetSeed::new(&id, &workspace, &tenant, STATUS);
     assert_eq!(
@@ -120,14 +120,14 @@ fn a_fresh_seed_runs_the_fixture_model_on_a_restricted_network() -> af_core::err
         (None, super::FIXTURE_HTTP_EGRESS, false)
     );
 
-    let opened = fresh.model(Some(&id)).network("public", true);
+    let narrowed = fresh.model(Some(&id)).network("restricted", true);
     assert_eq!(
         (
-            opened.tenant_model_id,
-            opened.http_egress,
-            opened.package_domains
+            narrowed.tenant_model_id,
+            narrowed.http_egress,
+            narrowed.package_domains
         ),
-        (Some(&id), "public", true)
+        (Some(&id), "restricted", true)
     );
     Ok(())
 }

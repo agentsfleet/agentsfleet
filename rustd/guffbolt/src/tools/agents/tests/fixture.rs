@@ -14,10 +14,8 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agents::{Agents, Raise, SPAWN_AGENT, Seat, TOOLS};
 use crate::conversation::Conversation;
-use crate::drive::{DriveState, Input};
-use crate::extension::Extension;
+use crate::drive::Input;
 use crate::observe::Unobserved;
-use crate::step::Ending;
 use crate::tool::{ToolFuture, Tools};
 use crate::tools::{Context, ContextTool, ToolsConfig};
 use crate::transcript::{CallRef, Transcript};
@@ -60,21 +58,12 @@ impl fmt::Display for Exhausted {
     }
 }
 
-/// One request a loop sent: its key, its messages and the tools it offered.
-#[derive(Debug, Clone)]
-pub(super) struct Sent {
-    pub(super) key: String,
-    pub(super) instructions: String,
-    pub(super) messages: Vec<Message>,
-    pub(super) tools: Vec<String>,
-}
-
-/// A model that plays each loop's script and keeps every request, and the
-/// place of every call a loop lent its tools.
+/// A model that plays each loop's script and keeps the place of every call a
+/// loop lent its tools.
 #[derive(Debug, Default)]
 pub(super) struct Puppet {
     plays: Mutex<HashMap<String, VecDeque<Play>>>,
-    sent: Mutex<Vec<Sent>>,
+    sent: Mutex<HashMap<String, usize>>,
     lent: Mutex<Vec<(String, CallRef)>>,
 }
 
@@ -98,15 +87,6 @@ impl Puppet {
             .map(|(_, call_ref)| call_ref.clone())
             .collect()
     }
-
-    /// Every request the loop keyed `key` sent, in order.
-    pub(super) fn sent_by(&self, key: &str) -> Vec<Sent> {
-        lock(&self.sent)
-            .iter()
-            .filter(|sent| sent.key == key)
-            .cloned()
-            .collect()
-    }
 }
 
 impl Model for Puppet {
@@ -120,17 +100,9 @@ impl Model for Puppet {
         let key = request.cache_key.to_owned();
         let number = {
             let mut sent = lock(&self.sent);
-            sent.push(Sent {
-                key: key.clone(),
-                instructions: request.instructions.to_owned(),
-                messages: request.messages.to_vec(),
-                tools: request
-                    .tools
-                    .iter()
-                    .map(|tool| tool.name.to_owned())
-                    .collect(),
-            });
-            sent.iter().filter(|sent| sent.key == key).count()
+            let count = sent.entry(key.clone()).or_insert(0);
+            *count += 1;
+            *count
         };
         let play = lock(&self.plays)
             .get_mut(&key)
@@ -291,48 +263,6 @@ impl<'t> Raise for Family<'t> {
     }
 }
 
-/// The root's extension that saves the run's children into a copy of its
-/// state before model call `at`, under a pause, as an embedder's checkpoint
-/// does.
-pub(super) struct Saving<'a> {
-    pub(super) agents: &'a Agents,
-    pub(super) at: u64,
-    pub(super) saved: Option<DriveState>,
-}
-
-impl<'f, 't> Extension<Chat<'f, 't>> for Saving<'_> {
-    async fn before_model(
-        &mut self,
-        _root: &mut Chat<'f, 't>,
-        number: u64,
-        state: &DriveState,
-    ) -> Option<Ending<Exhausted>> {
-        if number != self.at {
-            return None;
-        }
-        let pause = self.agents.pause().await?;
-        let mut saved = state.clone();
-        if self.agents.save(&pause, &mut saved) {
-            self.saved = Some(saved);
-        }
-        None
-    }
-}
-
-/// Every tool result `messages` holds, in order.
-pub(super) fn results(messages: &[Message]) -> Vec<String> {
-    messages
-        .iter()
-        .filter_map(|message| match message {
-            Message::ToolResult { parts, .. } => parts
-                .iter()
-                .find_map(guffbolt_ai::Part::as_text)
-                .map(str::to_owned),
-            Message::User { .. } | Message::Assistant { .. } => None,
-        })
-        .collect()
-}
-
-pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }

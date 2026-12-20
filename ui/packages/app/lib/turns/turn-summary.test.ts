@@ -23,212 +23,118 @@ const UNFINISHED_REPLY = "This fleet couldn’t complete the reply.";
 const SENDER_FLEET_ID = "0199a801-1000-7000-8000-0000000000c0";
 
 describe("roleFor", () => {
-  it("splits operator steers, fleet replies, and everything else", () => {
-    expect(roleFor(`${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`)).toBe("user");
-    expect(roleFor(ACTOR.FLEET)).toBe("assistant");
-    expect(roleFor(PLATFORM_IDENTITY)).toBe("system");
-    expect(roleFor("")).toBe("system");
-  });
-
-  it("unwraps a continuation to the turn it resumed", () => {
-    expect(roleFor(`continuation:${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`)).toBe("user");
-    expect(roleFor(`continuation:${ACTOR.FLEET}`)).toBe("assistant");
-    expect(roleFor(`continuation:${PLATFORM_IDENTITY}`)).toBe("system");
+  it.each([
+    [`${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`, "user"],
+    [ACTOR.FLEET, "assistant"],
+    [PLATFORM_IDENTITY, "system"],
+    ["", "system"],
+    [`continuation:${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`, "user"],
+    [`continuation:${ACTOR.FLEET}`, "assistant"],
+    [`continuation:${PLATFORM_IDENTITY}`, "system"],
+    [`${ACTOR.FLEET_STEER_PREFIX}${SENDER_FLEET_ID}`, "user"],
+    [`continuation:${ACTOR.FLEET_STEER_PREFIX}${SENDER_FLEET_ID}`, "user"],
+  ] as const)("maps %j to %s", (actor, expected) => {
+    expect(roleFor(actor)).toBe(expected);
   });
 });
 
 describe("isSteerBy", () => {
   const own = `${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`;
 
-  it("claims the viewer's own steer and a send not yet named", () => {
-    expect(isSteerBy(own, ACCOUNT_ID)).toBe(true);
-    expect(isSteerBy(ACTOR.PENDING_STEER, ACCOUNT_ID)).toBe(true);
-    expect(isSteerBy(ACTOR.PENDING_STEER, null)).toBe(true);
-  });
-
-  it("disowns another operator, the API, a webhook, and any steer while signed out", () => {
-    expect(isSteerBy(`${ACTOR.STEER_PREFIX}user_teammate`, ACCOUNT_ID)).toBe(false);
+  it.each([
+    [own, ACCOUNT_ID, true],
+    [ACTOR.PENDING_STEER, ACCOUNT_ID, true],
+    [ACTOR.PENDING_STEER, null, true],
+    [`${ACTOR.STEER_PREFIX}user_teammate`, ACCOUNT_ID, false],
     // A subject that is a prefix of another's must not claim theirs.
-    expect(isSteerBy(`${own}x`, ACCOUNT_ID)).toBe(false);
-    expect(isSteerBy(ACTOR.API_STEER, ACCOUNT_ID)).toBe(false);
-    expect(isSteerBy(PLATFORM_IDENTITY, ACCOUNT_ID)).toBe(false);
-    expect(isSteerBy(own, null)).toBe(false);
+    [`${own}x`, ACCOUNT_ID, false],
+    [ACTOR.API_STEER, ACCOUNT_ID, false],
+    [PLATFORM_IDENTITY, ACCOUNT_ID, false],
+    [own, null, false],
+  ] as const)("isSteerBy(%j, %j) -> %s", (actor, subject, expected) => {
+    expect(isSteerBy(actor, subject)).toBe(expected);
   });
 });
 
 describe("senderLabelFor", () => {
-  it("renders a word for an operator steer, never the account identifier", () => {
-    const label = senderLabelFor(`${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`);
-    expect(label).toBe(SENDER.OPERATOR);
+  const fleetSteer = `${ACTOR.FLEET_STEER_PREFIX}${SENDER_FLEET_ID}`;
+
+  it.each([
+    [`${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`, undefined, SENDER.OPERATOR],
+    [`continuation:${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`, undefined, SENDER.OPERATOR],
+    [ACTOR.API_STEER, undefined, SENDER.API],
+    [ACTOR.FLEET, FLEET_NAME, FLEET_NAME],
+    [ACTOR.FLEET, undefined, SENDER.FLEET_FALLBACK],
+    [ACTOR.FLEET, "", SENDER.FLEET_FALLBACK],
+    [`${ACTOR.WEBHOOK_PREFIX}slack`, undefined, "Slack"],
+    [ACTOR.CRON, undefined, SENDER.SCHEDULE],
+    [`${ACTOR.CRON}:nightly`, undefined, SENDER.SCHEDULE],
+    [ACTOR.CONTINUATION, undefined, SENDER.CONTINUATION],
+    [ACTOR.CONFIG_RELOAD, undefined, SENDER.CONFIG_RELOAD],
+    [ACTOR.GATE_BLOCKED, undefined, SENDER.APPROVAL_GATE],
+    [PLATFORM_IDENTITY, undefined, SENDER.GITHUB_APP],
+    ["", undefined, SENDER.UNKNOWN],
+    // Never leaks an opaque account/session/member identifier (Invariant 2).
+    [ACCOUNT_ID, undefined, SENDER.UNKNOWN],
+    ["sess_3GkbgXzXU5iLaYCt", undefined, SENDER.UNKNOWN],
+    ["slack:U08ABCXYZ", undefined, "Slack"],
+    [fleetSteer, FLEET_NAME, SENDER.ANOTHER_FLEET],
+    [`continuation:${fleetSteer}`, undefined, SENDER.ANOTHER_FLEET],
+  ] as const)("labels %j (fleet=%j) as %j without leaking opaque ids", (actor, fleetName, expected) => {
+    const label = senderLabelFor(actor, fleetName);
+    expect(label).toBe(expected);
     expect(label).not.toContain(ACCOUNT_ID);
+    expect(label).not.toContain("U08ABCXYZ");
+    expect(label).not.toContain("sess_3GkbgXzXU5iLaYCt");
   });
 
-  it("distinguishes a programmatic steer from a human one", () => {
-    expect(senderLabelFor(ACTOR.API_STEER)).toBe(SENDER.API);
-  });
-
-  it("labels the fleet with its own name, falling back when none is known", () => {
-    expect(senderLabelFor(ACTOR.FLEET, FLEET_NAME)).toBe(FLEET_NAME);
-    expect(senderLabelFor(ACTOR.FLEET)).toBe(SENDER.FLEET_FALLBACK);
-    expect(senderLabelFor(ACTOR.FLEET, "")).toBe(SENDER.FLEET_FALLBACK);
-  });
-
-  it("names the source behind a prefixed webhook actor", () => {
-    expect(senderLabelFor(`${ACTOR.WEBHOOK_PREFIX}slack`)).toBe("Slack");
-  });
-
-  it("translates the runtime's own actors", () => {
-    expect(senderLabelFor(ACTOR.CRON)).toBe(SENDER.SCHEDULE);
-    expect(senderLabelFor(`${ACTOR.CRON}:nightly`)).toBe(SENDER.SCHEDULE);
-    expect(senderLabelFor(ACTOR.CONTINUATION)).toBe(SENDER.CONTINUATION);
-    expect(senderLabelFor(ACTOR.CONFIG_RELOAD)).toBe(SENDER.CONFIG_RELOAD);
-    expect(senderLabelFor(ACTOR.GATE_BLOCKED)).toBe(SENDER.APPROVAL_GATE);
-  });
-
-  it("renders the GitHub platform identity readably, and an empty actor as a word", () => {
-    expect(senderLabelFor(PLATFORM_IDENTITY)).toBe(SENDER.GITHUB_APP);
-    expect(senderLabelFor("")).toBe(SENDER.UNKNOWN);
-  });
-
-  it("never leaks a raw account or member identifier for an unrecognised actor", () => {
-    // A steer prefix an exact match missed, a continuation chain, a connector
-    // actor: none may render the opaque id (Invariant 2).
-    expect(senderLabelFor(`${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`)).toBe(SENDER.OPERATOR);
-    expect(senderLabelFor(`continuation:${ACTOR.STEER_PREFIX}${ACCOUNT_ID}`)).toBe(SENDER.OPERATOR);
-    expect(senderLabelFor(ACCOUNT_ID)).toBe(SENDER.UNKNOWN);
-    expect(senderLabelFor("sess_3GkbgXzXU5iLaYCt")).toBe(SENDER.UNKNOWN);
-  });
-
-  it("names the source of a connector actor and drops its member id", () => {
-    expect(senderLabelFor("slack:U08ABCXYZ")).toBe("Slack");
-  });
-});
-
-describe("another fleet's steer", () => {
-  it("event_summary_labels_a_fleet_steer_as_another_fleet", () => {
-    const steer = `${ACTOR.FLEET_STEER_PREFIX}${SENDER_FLEET_ID}`;
+  it("distinguishes another fleet's steer from teammates and own replies in sender-names", () => {
     const names = senderNamesFrom(ACCOUNT_ID, []);
-    expect(roleFor(steer)).toBe("user");
-    expect(senderLabelFor(steer, FLEET_NAME)).toBe("Another fleet");
-    expect(nameSender(steer, FLEET_NAME, names)).toBe("Another fleet");
-    expect(isNamedTeammate(steer, names)).toBe(true);
-    // A run that resumed the steer is still that fleet's turn.
-    expect(roleFor(`continuation:${steer}`)).toBe("user");
-    expect(senderLabelFor(`continuation:${steer}`)).toBe("Another fleet");
-    // A person's steer and this fleet's own reply read as they did.
     const person = `${ACTOR.STEER_PREFIX}user_teammate`;
-    expect(roleFor(person)).toBe("user");
-    expect(senderLabelFor(person, FLEET_NAME)).toBe(SENDER.OPERATOR);
+    expect(nameSender(fleetSteer, FLEET_NAME, names)).toBe(SENDER.ANOTHER_FLEET);
+    expect(isNamedTeammate(fleetSteer, names)).toBe(true);
     expect(isNamedTeammate(person, names)).toBe(false);
-    expect(roleFor(ACTOR.FLEET)).toBe("assistant");
-    expect(senderLabelFor(ACTOR.FLEET, FLEET_NAME)).toBe(FLEET_NAME);
     expect(isNamedTeammate(ACTOR.FLEET, names)).toBe(false);
   });
 });
 
-
-
-describe("failureSentenceFor", () => {
-  it("renders a sentence for a known runner failure", () => {
-    expect(failureSentenceFor("startup_posture")).toBe("Failed a startup safety check");
+describe("failurePresentationFor / failureSentenceFor / guidanceFor", () => {
+  it.each([
+    ["startup_posture", "Failed a startup safety check", "startup", GUIDANCE.STARTUP],
+    ["policy_deny", "Blocked by fleet policy", null, null],
+    ["oom_kill", "Ran out of memory", null, null],
+    ["frame_too_large", "Too large for a run to carry", null, null],
+    ["brand_new_class", "brand_new_class", null, null],
+  ] as const)("presents %s with sentence and guidance", (tag, label, guidance, guidanceText) => {
+    expect(failureSentenceFor(tag)).toBe(label);
+    expect(failurePresentationFor(tag)).toEqual({ label, guidance });
+    expect(guidanceFor(tag)).toBe(guidanceText);
   });
 
-  it("renders the raw tag for a failure class the vocabulary has not caught up to", () => {
-    expect(failureSentenceFor("brand_new_class")).toBe("brand_new_class");
-    expect(failurePresentationFor("brand_new_class")).toEqual({
-      label: "brand_new_class",
-      guidance: null,
-    });
-  });
-
-  it("names a run the daemon failed for its frame in plain words", () => {
-    expect(failurePresentationFor("frame_too_large")).toEqual({label: "Too large for a run to carry", guidance: null});
-  });
-
-  it("only attaches startup guidance to the startup safety failure", () => {
-    expect(failurePresentationFor("startup_posture").guidance).toBe("startup");
-    expect(failurePresentationFor("policy_deny").guidance).toBeNull();
+  it.each([null, undefined, ""] as const)("guidanceFor(%j) returns null", (tag) => {
+    expect(guidanceFor(tag)).toBeNull();
   });
 });
 
-describe("guidanceFor", () => {
-  it("turns the startup guidance token into the line the operator can act on", () => {
-    expect(guidanceFor("startup_posture")).toBe(GUIDANCE.STARTUP);
+describe("outcomeFor / outcomeForStatus", () => {
+  it.each([
+    ["received", { status: TURN_STATUS.RECEIVED }, OUTCOME.WORKING],
+    ["queued", { status: THREAD_STATUS.QUEUED }, OUTCOME.WORKING],
+    ["gate_blocked", { status: TURN_STATUS.GATE_BLOCKED }, OUTCOME.WAITING_APPROVAL],
+    ["fleet_error", { status: TURN_STATUS.FLEET_ERROR }, OUTCOME.FAILED],
+    ["processed", { status: TURN_STATUS.PROCESSED }, OUTCOME.COMPLETED],
+    ["cancelled", { status: TURN_STATUS.CANCELLED }, OUTCOME.STOPPED],
+    ["failure sentence overrides generic failed", { status: TURN_STATUS.FLEET_ERROR, failure_label: "timeout_kill" }, "Timed out"],
+    ["runner_crash hides NoResponseContent", { status: TURN_STATUS.FLEET_ERROR, failure_label: "runner_crash", failure_detail: "NoResponseContent" }, UNFINISHED_REPLY],
+    ["runner_crash hides compound detail", { status: TURN_STATUS.FLEET_ERROR, failure_label: "runner_crash", failure_detail: "NoResponseContent: empty after retry" }, UNFINISHED_REPLY],
+    ["runner_crash hides SegmentationFault", { status: TURN_STATUS.FLEET_ERROR, failure_label: "runner_crash", failure_detail: "SegmentationFault" }, UNFINISHED_REPLY],
+    ["appends distinct cause line", { status: TURN_STATUS.FLEET_ERROR, failure_label: "startup_posture", failure_detail: "fleet has no instructions configured" }, "Failed a startup safety check — fleet has no instructions configured"],
+    ["omits cause that restates sentence", { status: TURN_STATUS.FLEET_ERROR, failure_label: "startup_posture", failure_detail: "Failed a startup safety check" }, "Failed a startup safety check"],
+  ] as const)("outcomeFor: %s", (_label, overrides, expected) => {
+    expect(outcomeFor(row(overrides))).toBe(expected);
   });
 
-  it("stays silent for classes with nothing actionable, and for no failure at all", () => {
-    // A guidance line the operator cannot follow is noise, so these render none.
-    expect(guidanceFor("oom_kill")).toBeNull();
-    expect(guidanceFor("brand_new_class")).toBeNull();
-    expect(guidanceFor(null)).toBeNull();
-    expect(guidanceFor(undefined)).toBeNull();
-    expect(guidanceFor("")).toBeNull();
-  });
-});
-
-describe("outcomeFor", () => {
-  it("states in-progress, approval-blocked, failed, stopped, and reply-less completion", () => {
-    expect(outcomeFor(row({ status: TURN_STATUS.RECEIVED }))).toBe(OUTCOME.WORKING);
-    expect(outcomeFor(row({ status: TURN_STATUS.GATE_BLOCKED }))).toBe(OUTCOME.WAITING_APPROVAL);
-    expect(outcomeFor(row({ status: TURN_STATUS.FLEET_ERROR }))).toBe(OUTCOME.FAILED);
-    expect(outcomeFor(row({ status: TURN_STATUS.PROCESSED }))).toBe(OUTCOME.COMPLETED);
-    // A person's Stop: no answer, and no failure either.
-    expect(outcomeFor(row({ status: TURN_STATUS.CANCELLED }))).toBe(OUTCOME.STOPPED);
-  });
-
-  it("should read a queued row as working when the message waits for a runner", () => {
-    expect(outcomeFor(row({ status: THREAD_STATUS.QUEUED }))).toBe(OUTCOME.WORKING);
-  });
-
-  it("prefers the failure sentence over the generic failed line", () => {
-    expect(
-      outcomeFor(row({ status: TURN_STATUS.FLEET_ERROR, failure_label: "timeout_kill" })),
-    ).toBe("Timed out");
-  });
-
-  it("keeps runner details out of the user-facing outcome", () => {
-    expect(outcomeFor(row({
-      status: TURN_STATUS.FLEET_ERROR,
-      failure_label: "runner_crash",
-      failure_detail: "NoResponseContent",
-    }))).toBe(UNFINISHED_REPLY);
-    expect(outcomeFor(row({
-      status: TURN_STATUS.FLEET_ERROR,
-      failure_label: "runner_crash",
-      failure_detail: "NoResponseContent: empty after retry",
-    }))).toBe(UNFINISHED_REPLY);
-    expect(outcomeFor(row({
-      status: TURN_STATUS.FLEET_ERROR,
-      failure_label: "runner_crash",
-      failure_detail: "SegmentationFault",
-    }))).toBe(UNFINISHED_REPLY);
-  });
-
-  it("appends the recorded cause line after the failure sentence", () => {
-    expect(
-      outcomeFor(
-        row({
-          status: TURN_STATUS.FLEET_ERROR,
-          failure_label: "startup_posture",
-          failure_detail: "fleet has no instructions configured",
-        }),
-      ),
-    ).toBe("Failed a startup safety check — fleet has no instructions configured");
-  });
-
-  it("does not repeat a cause that merely restates the sentence", () => {
-    expect(
-      outcomeFor(
-        row({
-          status: TURN_STATUS.FLEET_ERROR,
-          failure_label: "startup_posture",
-          failure_detail: "Failed a startup safety check",
-        }),
-      ),
-    ).toBe("Failed a startup safety check");
-  });
-
-  it("never returns an empty string for any status", () => {
+  it("outcomeForStatus never returns an empty string for any status", () => {
     for (const status of ["received", "processed", "fleet_error", "gate_blocked", "invented"]) {
       expect(outcomeForStatus(status).length).toBeGreaterThan(0);
     }

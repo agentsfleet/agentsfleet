@@ -72,9 +72,9 @@ For catalogue overrides and decision model pricing, use [Model catalogue priming
 
 ## Configure inference
 
-The platform default is BlazeInfer's Qwen4 35B A3B: set `AF_PROVIDER=blazeinfer` and `AF_MODEL=qwen/qwen4-35b-a3b`. Another catalogue model with tool support works the same way: set `AF_PROVIDER` to its provider ID and `AF_MODEL` to its exact model identifier. Check `agentsfleet secrets show "model-$AF_PROVIDER"` and `agentsfleet platform models default list --json`.
+The platform default is BlazeInfer's DeepSeek V4.1 Flash: set `AF_PROVIDER=blazeinfer` and `AF_MODEL=deepseek-ai/deepseek-v4.1-flash-1214`. Another catalogue model with tool support works the same way: set `AF_PROVIDER` to its provider ID and `AF_MODEL` to its exact model identifier. Check `agentsfleet secrets show "model-$AF_PROVIDER"` and `agentsfleet platform models default list --json`.
 
-[Sync the `model-blazeinfer` and `model-openrouter` bags](./operations/admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag) to store both keys, then flip the default between them with one command: `agentsfleet platform models default use --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$AF_ADMIN_WORKSPACE_ID"`, or the same with `--provider openrouter --model meta/muse-ember`. The steps below are the same flow for any other provider.
+[Sync the `model-blazeinfer` and `model-openrouter` bags](./operations/admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag) to store both keys, then flip the default between them with one command: `agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$AF_ADMIN_WORKSPACE_ID"`, or the same with `--provider openrouter --model meta/muse-ember`. The steps below are the same flow for any other provider.
 
 If the named secret is missing, stream its value into the selected system workspace as a `provider_key` named `model-$AF_PROVIDER`. This example reads an operator-provided 1Password reference.
 

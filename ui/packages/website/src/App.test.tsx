@@ -43,20 +43,12 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
     analytics.trackSignupStarted.mockReset();
   });
 
-  it("renders the brand name in topbar and footer", async () => {
+  it("renders the shared topbar, primary navigation, waitlist CTA, and footer chrome", async () => {
     await renderApp();
-    const brands = screen.getAllByText(/agentsfleet/i);
-    expect(brands.length).toBeGreaterThanOrEqual(2);
-  });
 
-  it("keeps the brand mark distinct from live activity", async () => {
-    await renderApp();
-    const mark = screen.getByTestId("brand-mark");
-    expect(mark).not.toHaveAttribute("data-live");
-  });
+    expect(screen.getAllByText(/agentsfleet/i).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByTestId("brand-mark")).not.toHaveAttribute("data-live");
 
-  it("renders primary navigation in topbar", async () => {
-    await renderApp();
     const nav = screen.getByRole("navigation", { name: /primary/i });
     expect(within(nav).getByRole("link", { name: "Costs" })).toHaveAttribute("href", "/#billing");
     expect(within(nav).getByRole("link", { name: /^Product$/i })).toHaveAttribute("href", "/#how-it-works");
@@ -64,10 +56,7 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
       "href",
       "https://docs.agentsfleet.net",
     );
-  });
 
-  it("routes public access to the waitlist", async () => {
-    await renderApp();
     const cta = screen.getByTestId("header-install-cta");
     expect(cta.tagName).toBe("A");
     expect(cta).not.toBeDisabled();
@@ -75,6 +64,8 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
     expect(cta).toHaveAttribute("target", "_blank");
     expect(cta).toHaveAttribute("rel", "noopener noreferrer");
     expect(cta.textContent).toContain("Try agentsfleet");
+
+    expect(await screen.findByRole("contentinfo", {}, { timeout: LAZY_ROUTE_TIMEOUT_MS })).toBeInTheDocument();
   });
 
   it("records signup intent when clicking Try agentsfleet", async () => {
@@ -98,40 +89,21 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
     });
   });
 
-  it("renders agents page at /agents", async () => {
-    await renderApp("/agents");
+  it.each<{ path: string; heading?: RegExp }>([
+    { path: "/agents" },
+    { path: "/privacy", heading: /privacy policy/i },
+    { path: "/terms", heading: /terms of service/i },
+    // Exercises the lazy() factory for the gallery chunk so App.tsx stays 100% function-covered.
+    { path: "/_design-system", heading: /design system gallery/i },
+  ])("renders the lazy route at $path", async ({ path, heading }) => {
+    await renderApp(path);
     expect(
-      await screen.findByRole("heading", { level: 1 }, { timeout: LAZY_ROUTE_TIMEOUT_MS }),
+      await screen.findByRole(
+        "heading",
+        heading ? { level: 1, name: heading } : { level: 1 },
+        { timeout: LAZY_ROUTE_TIMEOUT_MS },
+      ),
     ).toBeInTheDocument();
-  });
-
-  it("renders privacy page at /privacy", async () => {
-    await renderApp("/privacy");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: /privacy policy/i }, { timeout: LAZY_ROUTE_TIMEOUT_MS }),
-    ).toBeInTheDocument();
-  });
-
-  it("renders terms page at /terms", async () => {
-    await renderApp("/terms");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: /terms of service/i }, { timeout: LAZY_ROUTE_TIMEOUT_MS }),
-    ).toBeInTheDocument();
-  });
-
-  it("renders the design-system gallery at /_design-system", async () => {
-    // Exercises the lazy() factory for the gallery chunk — the only route
-    // whose code-split import arrow was never fired by the suite, leaving
-    // App.tsx one function short of full coverage.
-    await renderApp("/_design-system");
-    expect(
-      await screen.findByRole("heading", { level: 1, name: /design system gallery/i }, { timeout: LAZY_ROUTE_TIMEOUT_MS }),
-    ).toBeInTheDocument();
-  });
-
-  it("renders the shared footer when the route is ready", async () => {
-    await renderApp();
-    expect(await screen.findByRole("contentinfo", {}, { timeout: LAZY_ROUTE_TIMEOUT_MS })).toBeInTheDocument();
   });
 });
 

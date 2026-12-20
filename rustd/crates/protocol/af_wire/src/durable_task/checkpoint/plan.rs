@@ -274,7 +274,11 @@ pub enum CheckpointTransferPurpose {
 }
 
 /// The run fence a restore-pin release proves; the pin is in the path.
-#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(
+    feature = "openapi",
+    derive(utoipa::IntoParams),
+    into_params(parameter_in = Query)
+)]
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointPinReleaseQuery {
@@ -284,7 +288,11 @@ pub struct CheckpointPinReleaseQuery {
 }
 
 /// Current authority for bounded manifest/object reads.
-#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(
+    feature = "openapi",
+    derive(utoipa::IntoParams),
+    into_params(parameter_in = Query)
+)]
 #[derive(Debug, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointReadQuery {

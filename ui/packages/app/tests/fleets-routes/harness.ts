@@ -5,11 +5,7 @@ import { NANOS_PER_USD } from "@/lib/types";
 import {
   fetchMock,
   resetCommonMocks,
-  authMock as auth,
 } from "../helpers/dashboard-mocks";
-import {
-  listSecretsMock,
-} from "../helpers/dashboard-app-mocks";
 
 export type BillingSnapshot = {
   balance_nanos: string;
@@ -46,9 +42,6 @@ vi.mock("@agentsfleet/design-system", async (orig) => {
     ...h.designSystemTabs(),
   };
 });
-vi.mock("@/lib/api/secrets", async () =>
-  (await import("../helpers/dashboard-app-mocks")).secretsApiMock(),
-);
 
 beforeEach(() => {
   vi.clearAllMocks();

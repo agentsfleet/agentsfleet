@@ -11,7 +11,7 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 
 use super::{
     EVENT_ENGINE_BOOTED, EVENT_RUN_FAILED, EXIT_FAILED, EXIT_TOKEN_REFUSED, Host, OrExit as _,
-    booted, exit_status, io_failed, pooled, retire,
+    exit_status, io_failed, pooled, retire,
 };
 use crate::idle::{Idle, bound};
 
@@ -121,31 +121,9 @@ fn test_an_io_failure_is_logged_as_the_system_tells_it() {
     assert_eq!(status, ExitCode::from(EXIT_FAILED));
 }
 
-/// The engine a host admitted is logged once, by its name, what `/dev/kvm`
-/// allows and the sandboxes its memory and disk admit, never a worker count,
-/// which is the daemon's.
-#[test]
-fn test_the_admitted_engine_is_logged_with_its_bound() {
-    use af_wire::runner::Kvm;
-    use afr_engine_firecracker::FIRECRACKER_CAPABILITIES;
-
-    let mut probe = crate::probe::host();
-    probe.kvm = Kvm::Usable;
-    let microvms = Lines::default();
-    let journal = tracing_subscriber::registry().with(microvms.clone());
-    tracing::subscriber::with_default(journal, || {
-        booted(FIRECRACKER_CAPABILITIES, Some(bound()), &probe);
-    });
-
-    let line = microvms.only(EVENT_ENGINE_BOOTED);
-    assert_eq!(line.get("engine").map(String::as_str), Some("firecracker"));
-    assert_eq!(line.get("kvm").map(String::as_str), Some("usable"));
-    assert_eq!(line.get("sandboxes_max").map(String::as_str), Some("55"));
-    assert_eq!(line.get("worker_count"), None, "the daemon's, after boot");
-}
-
 /// A host announces the engine it holds, from the engine itself: what it
-/// states and the bound it reports, beside what this kernel allows.
+/// states and the bound it reports, beside what this kernel allows, never a
+/// worker count, which is the daemon's.
 #[test]
 fn test_a_host_announces_the_engine_it_holds() {
     let mut probe = crate::probe::host();
@@ -165,6 +143,7 @@ fn test_a_host_announces_the_engine_it_holds() {
     assert_eq!(line.get("engine").map(String::as_str), Some("firecracker"));
     assert_eq!(line.get("kvm").map(String::as_str), Some("usable"));
     assert_eq!(line.get("sandboxes_max").map(String::as_str), Some("55"));
+    assert_eq!(line.get("worker_count"), None, "the daemon's, after boot");
 }
 
 /// No pool leaves the engine as it is, and nothing to retire; a pool of

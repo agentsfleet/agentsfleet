@@ -34,7 +34,6 @@ use serde_json::{Value, json};
 mod fake_env;
 mod http_request;
 mod local_outbound;
-mod mcp_http;
 mod web_fetch;
 mod web_search;
 

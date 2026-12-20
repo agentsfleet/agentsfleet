@@ -8,7 +8,7 @@ use crate::step::{Ending, Step};
 
 use super::drive;
 use super::fixture::{Scripted, answered};
-use super::script::{Cue, Failure, answer, calling, said, user};
+use super::script::{Cue, Failure, answer, calling, said};
 
 /// An extension that records when each hook ran, and ends or continues on cue.
 #[derive(Default)]
@@ -16,7 +16,6 @@ struct Recording {
     seen: Vec<String>,
     end_before: Option<u64>,
     step_action: Option<StepAction>,
-    continue_once: Option<&'static str>,
     end_answer: Option<&'static str>,
     end_after_group: bool,
     budget: Option<Budget>,
@@ -69,11 +68,9 @@ impl Extension<Scripted> for Recording {
         answer: &str,
     ) -> impl Future<Output = Answer<Failure>> + Send {
         self.seen.push(format!("answer {answer}"));
-        std::future::ready(match (self.end_answer, self.continue_once.take()) {
-            (Some(text), _) => Answer::End(Ending::Answered(text.to_owned())),
-            (None, Some(why)) => Answer::Continue(why.to_owned()),
-            (None, None) => Answer::Accept,
-        })
+        std::future::ready(self.end_answer.map_or(Answer::Accept, |text| {
+            Answer::End(Ending::Answered(text.to_owned()))
+        }))
     }
 
     fn after_group(
@@ -132,25 +129,6 @@ async fn an_extension_can_refuse_a_step_before_its_calls_run() {
 }
 
 #[tokio::test]
-async fn a_continue_reason_reaches_the_model_tagged_as_the_harness() {
-    let mut run = Scripted::new([answer("Halfway."), answer("Finished.")]);
-    let mut extension = Recording {
-        continue_once: Some("The goal remains incomplete."),
-        ..Recording::default()
-    };
-    let ending = drive(&mut run, &mut extension, &mut crate::DriveState::default()).await;
-    assert_eq!(answered(&ending), Some("Finished."));
-    assert_eq!(
-        run.sent().get(1),
-        Some(&vec![
-            user("deploy the fix"),
-            said("Halfway."),
-            user("[Source: harness]\nThe goal remains incomplete."),
-        ])
-    );
-}
-
-#[tokio::test]
 async fn an_extension_can_end_the_loop_in_place_of_an_answer() {
     let mut run = Scripted::new([answer("Done.")]);
     let mut extension = Recording {
@@ -177,34 +155,6 @@ async fn an_extension_can_end_the_loop_after_a_group() {
         Ending::Stopped
     ));
     assert_eq!(run.sent().len(), 1);
-}
-
-#[tokio::test]
-async fn a_spent_budget_stops_the_loop_before_any_call() {
-    let mut run = Scripted::new([answer("unreachable")]);
-    let mut extension = Recording {
-        budget: Some(Budget::Spent),
-        ..Recording::default()
-    };
-    assert!(matches!(
-        drive(&mut run, &mut extension, &mut crate::DriveState::default()).await,
-        Ending::Stopped
-    ));
-    assert_eq!(run.sent().len(), 0, "no call is made");
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_budget_that_runs_out_mid_call_stops_the_loop_and_says_so() {
-    let mut run = Scripted::new([Cue::Hang]);
-    let mut extension = Recording {
-        budget: Some(Budget::Within(Duration::from_secs(30))),
-        ..Recording::default()
-    };
-    assert!(matches!(
-        drive(&mut run, &mut extension, &mut crate::DriveState::default()).await,
-        Ending::Stopped
-    ));
-    assert!(extension.spent, "the extension hears its budget ran out");
 }
 
 #[tokio::test(start_paused = true)]

@@ -3,8 +3,8 @@
 use afd_auth::directory::Liveness;
 use http::{Method, StatusCode};
 
-use super::{RUN_ID, RUNNER_TOKEN, code_of};
-use crate::harness::{Fleet, json_body, runner_id, send};
+use super::{FLEET_ID, RUN_ID, RUNNER_TOKEN, code_of};
+use crate::harness::{Fleet, detail_of, json_body, runner_id, send};
 
 #[tokio::test]
 async fn runner_run_satellite_routes_parse_and_render() {
@@ -212,5 +212,143 @@ async fn run_routes_refuse_a_path_id_that_is_not_an_identifier() {
         let refused = send(&router, Method::POST, &path, Some(RUNNER_TOKEN), body).await;
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{suffix}");
         assert_eq!(code_of(refused).await, "UZ-REQ-001", "{suffix}");
+    }
+}
+
+/// Runner fleets and turns reads refuse bad bounds, cursors, and a missing fence before the store.
+#[tokio::test]
+async fn fleets_reads_refuse_bad_bounds_cursors_and_missing_fence() {
+    let router = Fleet::new()
+        .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
+        .router();
+    let fleets = format!("/v1/runners/me/runs/{RUN_ID}/fleets");
+    let turns = format!("{fleets}/{FLEET_ID}/turns");
+
+    for (base, query, sentence) in [
+        (
+            turns.as_str(),
+            "?fencing_token=1&limit=0",
+            "limit must be between 1 and 100",
+        ),
+        (
+            turns.as_str(),
+            "?fencing_token=1&limit=101",
+            "limit must be between 1 and 100",
+        ),
+        (
+            turns.as_str(),
+            "?fencing_token=1&starting_after=garbage",
+            "The cursor is not valid",
+        ),
+        (
+            fleets.as_str(),
+            "?fencing_token=1&starting_after=garbage",
+            "The cursor is not valid",
+        ),
+        (
+            fleets.as_str(),
+            "?fencing_token=1&starting_after=%zz",
+            "The cursor is not valid",
+        ),
+        (
+            turns.as_str(),
+            "?fencing_token=1&starting_after=%zz",
+            "The cursor is not valid",
+        ),
+        (
+            fleets.as_str(),
+            "?fencing_token=1&limit=0",
+            "limit must be between 1 and 100",
+        ),
+    ] {
+        let path = format!("{base}{query}");
+        let refused = send(&router, Method::GET, &path, Some(RUNNER_TOKEN), "").await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{path}");
+        assert_eq!(detail_of(refused).await, sentence, "{path}");
+    }
+
+    let unfenced = send(&router, Method::GET, &fleets, Some(RUNNER_TOKEN), "").await;
+    assert_eq!(unfenced.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(code_of(unfenced).await, "UZ-REQ-001");
+}
+
+/// Access requests with unknown fields, invalid names, hosts, evidence, or run ids refuse early.
+#[tokio::test]
+async fn runner_access_refuses_malformed_bodies_hosts_and_run_ids() {
+    let router = Fleet::new()
+        .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
+        .router();
+    let path = format!("/v1/runners/me/runs/{RUN_ID}/access");
+    let foreign = format!(r#"{{"fencing_token":1,"name":"sentry","fleet_id":"{FLEET_ID}"}}"#);
+    for (target, body) in [
+        (path.as_str(), foreign.as_str()),
+        (path.as_str(), r#"{"fencing_token":1,"name":""}"#),
+        (
+            "/v1/runners/me/runs/not-a-run/access",
+            r#"{"fencing_token":1,"name":"sentry"}"#,
+        ),
+        (path.as_str(), r#"{"fencing_token":1,"host":"10.0.0.5"}"#),
+        (path.as_str(), r#"{"fencing_token":1,"host":"localhost"}"#),
+        (
+            path.as_str(),
+            r#"{"fencing_token":1,"host":"169.254.169.254"}"#,
+        ),
+        (
+            path.as_str(),
+            r#"{"fencing_token":1,"host":"https://docs.example/private"}"#,
+        ),
+        (
+            path.as_str(),
+            r#"{"fencing_token":1,"host":"docs.example","evidence":{"tool":"web_fetch","from_host":"app.example","to_host":"elsewhere.example"}}"#,
+        ),
+    ] {
+        let refused = send(&router, Method::POST, target, Some(RUNNER_TOKEN), body).await;
+        assert_eq!(
+            refused.status(),
+            StatusCode::BAD_REQUEST,
+            "{target}: {body}"
+        );
+        assert_eq!(code_of(refused).await, "UZ-REQ-001", "{target}: {body}");
+    }
+}
+
+/// Fleet steers refuse bad target ids, empty or NUL text, unknown keys, and missing fences early.
+#[tokio::test]
+async fn fleet_steer_refuses_bad_bodies_with_the_route_sentences() {
+    let router = Fleet::new()
+        .with_runner(RUNNER_TOKEN, &runner_id(), Liveness::Live)
+        .router();
+    let path = format!("/v1/runners/me/runs/{RUN_ID}/steers");
+    let cases = [
+        (
+            r#"{"fencing_token":1,"fleet_id":"docs-bot","text":"hi"}"#.to_owned(),
+            "fleet_id must be a valid UUIDv7",
+        ),
+        (
+            r#"{"fencing_token":1,"fleet_id":"zzzzzzzz-zzzz-7zzz-8zzz-zzzzzzzzzzzz","text":"hi"}"#
+                .to_owned(),
+            "fleet_id must be a valid UUIDv7",
+        ),
+        (
+            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":""}}"#),
+            "text must be 1 to 1048576 characters with no NUL",
+        ),
+        (
+            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":"a\u0000b"}}"#),
+            "text must be 1 to 1048576 characters with no NUL",
+        ),
+        (
+            format!(r#"{{"fencing_token":1,"fleet_id":"{FLEET_ID}","text":"hi","extra":1}}"#),
+            "Malformed steer body",
+        ),
+        (
+            format!(r#"{{"fleet_id":"{FLEET_ID}","text":"hi"}}"#),
+            "Malformed steer body",
+        ),
+    ];
+    for (body, sentence) in cases {
+        let refused = send(&router, Method::POST, &path, Some(RUNNER_TOKEN), &body).await;
+        assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(detail_of(refused).await, sentence, "{body}");
     }
 }

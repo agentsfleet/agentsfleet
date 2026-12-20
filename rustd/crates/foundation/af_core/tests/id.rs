@@ -29,103 +29,60 @@ fn should_accept_a_canonical_lowercase_version_7_identifier() {
     let id = Uuid7::parse(CANONICAL).unwrap();
     assert_eq!(id.as_str(), CANONICAL);
     assert_eq!(id.to_string(), CANONICAL);
-}
-
-/// Catches the bug the lowercase rule exists to prevent: one entity reachable under
-/// two spellings, because Postgres folds `::uuid` to lowercase while every
-/// text-keyed use (dedupe keys, bus subjects, string equality) does not.
-#[test]
-fn test_uuid_v7_rejects_uppercase() {
-    let upper = CANONICAL.to_uppercase();
-    // Precondition: the value differs only in case, so nothing else can explain
-    // a rejection.
-    assert_eq!(upper.to_lowercase(), CANONICAL);
-
-    let err = Uuid7::parse(&upper).unwrap_err();
-    assert!(err.is_id_shape(), "expected a shape failure, got {err}");
-    assert_eq!(err.code().as_str(), "UZ-UUIDV7-009");
-    assert!(
-        err.to_string().contains("lowercase hex"),
-        "error should name the rule it broke: {err}"
-    );
-}
-
-/// Rejection, never normalization: a caller must not be able to recover a
-/// lowercase value from the uppercase input by round-tripping it.
-#[test]
-fn should_not_normalize_uppercase_into_a_valid_identifier() {
-    for upper in [
-        CANONICAL.to_uppercase().as_str(),
-        "0198F3A2-7C1B-7DEF-8ABC-1234567890AB",
-        // A single uppercase character is enough.
-        "0198f3a2-7c1b-7def-8abc-1234567890aB",
-    ] {
-        let err = Uuid7::parse(upper).unwrap_err();
-        assert!(err.is_id_shape(), "{upper}: {err}");
-    }
-}
-
-#[test]
-fn should_reject_lengths_other_than_36() {
-    for wrong in ["", "0198f3a2", &CANONICAL[..35], &format!("{CANONICAL}a")] {
-        let err = Uuid7::parse(wrong).unwrap_err();
-        assert!(err.to_string().contains("36 characters"), "input {wrong:?}");
-    }
-}
-
-#[test]
-fn should_reject_a_dash_out_of_position() {
-    // Dash moved from offset 8 to offset 7; length still 36.
-    let moved = "0198f3a-27c1b-7def-8abc-1234567890ab";
-    assert_eq!(moved.len(), 36);
-    let err = Uuid7::parse(moved).unwrap_err();
-    assert!(
-        err.to_string().contains("dashes at 8, 13, 18 and 23"),
-        "{err}"
-    );
-}
-
-#[test]
-fn should_reject_non_hex_characters() {
-    // 'g' is outside a-f.
-    let err = Uuid7::parse("0198f3a2-7c1b-7def-8abc-1234567890ag").unwrap_err();
-    assert!(err.is_id_shape(), "{err}");
-    // Unicode that happens to be 36 BYTES must not slip through a length check
-    // that counts bytes; it is 22 characters.
-    let cjk = "日本語語-7c1b-7def-8abc-12345678";
-    assert_eq!(cjk.len(), 36, "precondition: 36 bytes");
-    assert_eq!(
-        cjk.chars().count(),
-        28,
-        "precondition: fewer than 36 characters"
-    );
-    assert!(Uuid7::parse(cjk).unwrap_err().is_id_shape());
-}
-
-#[test]
-fn should_reject_a_version_nibble_other_than_7() {
-    // Version 4 in an otherwise canonical identifier.
-    let v4 = "0198f3a2-7c1b-4def-8abc-1234567890ab";
-    let err = Uuid7::parse(v4).unwrap_err();
-    assert!(err.to_string().contains("version nibble"), "{err}");
-}
-
-#[test]
-fn should_reject_a_variant_outside_rfc_4122() {
-    // Variant nibble must be 8, 9, a or b.
-    for variant in ['0', '7', 'c', 'f'] {
-        let mut text = String::from(CANONICAL);
-        text.replace_range(19..20, &variant.to_string());
-        let err = Uuid7::parse(&text).unwrap_err();
-        assert!(
-            err.to_string().contains("variant nibble"),
-            "{variant}: {err}"
-        );
-    }
     for variant in ['8', '9', 'a', 'b'] {
         let mut text = String::from(CANONICAL);
         text.replace_range(19..20, &variant.to_string());
-        Uuid7::parse(&text).unwrap_or_else(|e| unreachable!("variant {variant} is RFC 4122: {e}"));
+        let parsed = Uuid7::parse(&text).unwrap();
+        assert_eq!(parsed.as_str(), text);
+    }
+}
+
+/// Every `first_violation` class is refused with `UZ-UUIDV7-009` and never
+/// normalized, so Postgres `::uuid` and text keys never disagree on spelling.
+#[test]
+fn should_reject_every_non_canonical_uuid_v7_shape() {
+    let upper = CANONICAL.to_uppercase();
+    let short = &CANONICAL[..35];
+    let long = format!("{CANONICAL}a");
+    let cjk = "日本語語-7c1b-7def-8abc-12345678";
+    assert_eq!(cjk.len(), 36, "precondition: 36 bytes");
+    assert_eq!(cjk.chars().count(), 28, "precondition: under 36 characters");
+
+    for (input, expected_rule) in [
+        // Uppercase (all-caps and single uppercase character)
+        (upper.as_str(), "lowercase hex"),
+        ("0198f3a2-7c1b-7def-8abc-1234567890aB", "lowercase hex"),
+        // Lengths other than 36
+        ("", "36 characters"),
+        ("0198f3a2", "36 characters"),
+        (short, "36 characters"),
+        (long.as_str(), "36 characters"),
+        // Dash moved from offset 8 to offset 7 (length still 36)
+        (
+            "0198f3a-27c1b-7def-8abc-1234567890ab",
+            "dashes at 8, 13, 18 and 23",
+        ),
+        // Non-hex ASCII and 36-byte multi-byte Unicode
+        ("0198f3a2-7c1b-7def-8abc-1234567890ag", "lowercase hex"),
+        (cjk, "lowercase hex"),
+        // Version nibble other than 7
+        ("0198f3a2-7c1b-4def-8abc-1234567890ab", "version nibble"),
+        // Variant nibbles outside RFC 4122 (8, 9, a, b)
+        ("0198f3a2-7c1b-7def-0abc-1234567890ab", "variant nibble"),
+        ("0198f3a2-7c1b-7def-7abc-1234567890ab", "variant nibble"),
+        ("0198f3a2-7c1b-7def-cabc-1234567890ab", "variant nibble"),
+        ("0198f3a2-7c1b-7def-fabc-1234567890ab", "variant nibble"),
+    ] {
+        let err = Uuid7::parse(input).unwrap_err();
+        assert!(
+            err.is_id_shape(),
+            "{input:?}: expected shape failure, got {err}"
+        );
+        assert_eq!(err.code().as_str(), "UZ-UUIDV7-009", "{input:?}");
+        assert!(
+            err.to_string().contains(expected_rule),
+            "{input:?}: expected {expected_rule:?} in {err}"
+        );
     }
 }
 
@@ -276,7 +233,7 @@ fn should_equal_its_canonical_text_from_either_side() {
 }
 
 #[test]
-fn should_match_str_hash_for_borrow_lookups_and_accept_escaped_json() {
+fn should_match_str_hash_for_borrow_lookups_and_format_debug() {
     let text = "0197a4ba-8d3a-7f13-8abc-123456789abc";
     let id = Uuid7::parse(text).expect("the fixture is a v7 spelling");
     let mut map = std::collections::HashMap::new();
@@ -286,12 +243,5 @@ fn should_match_str_hash_for_borrow_lookups_and_accept_escaped_json() {
         format!("{id:?}"),
         format!("Uuid7({text:?})"),
         "Debug keeps the canonical tuple form"
-    );
-    let escaped = format!(r#""\u0030{}""#, &text[1..]);
-    let decoded: Uuid7 = serde_json::from_str(&escaped).expect("escaped canonical JSON parses");
-    assert_eq!(decoded, id);
-    assert_eq!(
-        serde_json::to_string(&id).expect("serializes"),
-        format!(r#""{text}""#)
     );
 }

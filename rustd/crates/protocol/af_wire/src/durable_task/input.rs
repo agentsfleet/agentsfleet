@@ -4,7 +4,11 @@ use garde::Validate;
 use serde::{Deserialize, Serialize};
 
 /// Read a bounded page of human inputs using the current run and recovery cursor.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema, utoipa::IntoParams))]
+#[cfg_attr(
+    feature = "openapi",
+    derive(utoipa::ToSchema, utoipa::IntoParams),
+    into_params(parameter_in = Query)
+)]
 #[derive(Debug, Clone, Deserialize, Serialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct DurableTaskInputsQuery {

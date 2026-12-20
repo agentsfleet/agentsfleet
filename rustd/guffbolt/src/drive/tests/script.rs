@@ -22,8 +22,6 @@ pub(super) const ASK_USER: &str = "ask_user";
 pub(super) enum Failure {
     /// The script failed the model call.
     Model,
-    /// The script failed to fit the conversation to the window.
-    Window,
     /// The model answered nothing.
     Silent,
 }
@@ -41,8 +39,6 @@ pub(super) enum Cue {
     Fail,
     /// The loop is stopped during the call.
     Stop,
-    /// Never answers.
-    Hang,
 }
 
 pub(super) fn answer(text: &'static str) -> Cue {
@@ -97,7 +93,7 @@ fn call(number: usize, index: usize) -> Call {
 }
 
 /// Call `index` of model call `number`, to `name` with `arguments`.
-pub(super) fn call_to(number: usize, index: usize, name: &str, arguments: Value) -> Call {
+fn call_to(number: usize, index: usize, name: &str, arguments: Value) -> Call {
     Call {
         id: format!("call-{number}-{index}"),
         name: name.to_owned(),
@@ -173,7 +169,6 @@ impl Model for Script {
                 self.stop.cancel();
                 stream::pending().boxed()
             }
-            Some(Cue::Hang) => stream::pending().boxed(),
         }
     }
 

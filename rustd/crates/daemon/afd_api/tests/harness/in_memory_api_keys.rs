@@ -34,7 +34,6 @@ struct State {
     entries: Vec<Entry>,
     next_seq: u64,
     crud_unavailable: bool,
-    verify_unavailable: bool,
 }
 
 /// Shared in-memory provider API-key backend for router unit & integration suites.
@@ -77,19 +76,6 @@ impl InMemoryApiKeys {
         });
         id
     }
-
-    /// Marks any registered key matching `raw` as revoked.
-    pub(crate) fn revoke_raw(&self, raw: &str) {
-        let mut st = self.state.lock().expect("lock");
-        if let Some(entry) = st.entries.iter_mut().find(|e| e.secret == raw) {
-            entry.revoked_at = Some(Timestamp::constant(1_760_000_060, 0));
-        }
-    }
-
-    /// Controls whether verification reports provider outage.
-    pub(crate) fn set_verify_unavailable(&self, unavailable: bool) {
-        self.state.lock().expect("lock").verify_unavailable = unavailable;
-    }
 }
 
 impl ApiKeyVerifier for InMemoryApiKeys {
@@ -99,21 +85,21 @@ impl ApiKeyVerifier for InMemoryApiKeys {
     ) -> impl Future<Output = Result<VerifiedApiKey, ApiKeyVerifyError>> + Send {
         let answer = {
             let st = self.state.lock().expect("lock");
-            if st.verify_unavailable {
-                Err(ApiKeyVerifyError::Unavailable)
-            } else if let Some(entry) = st.entries.iter().find(|e| e.secret == presented.expose()) {
-                if entry.revoked_at.is_some() {
-                    Err(ApiKeyVerifyError::Revoked)
-                } else {
-                    Ok(VerifiedApiKey {
-                        id: entry.id.clone().into_boxed_str(),
-                        subject: entry.subject.clone(),
-                        name: entry.name.clone().into_boxed_str(),
-                    })
-                }
-            } else {
-                Err(ApiKeyVerifyError::Invalid)
-            }
+            st.entries
+                .iter()
+                .find(|e| e.secret == presented.expose())
+                .ok_or(ApiKeyVerifyError::Invalid)
+                .and_then(|entry| {
+                    if entry.revoked_at.is_some() {
+                        Err(ApiKeyVerifyError::Revoked)
+                    } else {
+                        Ok(VerifiedApiKey {
+                            id: entry.id.clone().into_boxed_str(),
+                            subject: entry.subject.clone(),
+                            name: entry.name.clone().into_boxed_str(),
+                        })
+                    }
+                })
         };
         std::future::ready(answer)
     }

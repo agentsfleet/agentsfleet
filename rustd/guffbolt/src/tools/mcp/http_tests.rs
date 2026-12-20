@@ -253,6 +253,16 @@ async fn mcp_http_failure_names_its_kind_and_keeps_its_cause() {
     assert_eq!(failure.http_status(), None);
     assert_eq!(failure.to_string(), "the admitted URL is not one");
     assert_eq!(cause.as_deref(), Some("relative URL without a base"));
+
+    let off_list = LocalOutbound::resolving(
+        Allowlist::Hosts(vec!["docs.test".to_owned()]),
+        Arc::new(FixedLookup::default()),
+    )
+    .expect("the client builds");
+    assert_eq!(
+        refusal("https://mcp.test/mcp", &off_list).await.as_deref(),
+        Some("[host_not_allowed] mcp.test is not an allowed host")
+    );
 }
 
 #[tokio::test]

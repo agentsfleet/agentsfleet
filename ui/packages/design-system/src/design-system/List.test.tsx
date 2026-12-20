@@ -1,42 +1,27 @@
 import { describe, it, expect } from "vitest";
 import { render } from "@testing-library/react";
-import { List, ListItem } from "./List";
+import { List, ListItem, type ListItemBullet, type ListVariant } from "./List";
 
 describe("List", () => {
-  it("defaults to <ul> with disc + pl-5", () => {
+  it.each<{
+    label: string;
+    variant?: ListVariant;
+    tagName: "UL" | "OL";
+    expectedClasses: string[];
+  }>([
+    { label: "default (unordered)", variant: undefined, tagName: "UL", expectedClasses: ["list-disc", "pl-5"] },
+    { label: "ordered", variant: "ordered", tagName: "OL", expectedClasses: ["list-decimal"] },
+    { label: "plain", variant: "plain", tagName: "UL", expectedClasses: ["list-none", "pl-0"] },
+  ])("renders $tagName with expected classes for variant=$label", ({ variant, tagName, expectedClasses }) => {
     const { container } = render(
-      <List>
+      <List variant={variant}>
         <ListItem>one</ListItem>
         <ListItem>two</ListItem>
       </List>,
     );
     const el = container.firstChild as HTMLElement;
-    expect(el.tagName).toBe("UL");
-    expect(el.className).toContain("list-disc");
-    expect(el.className).toContain("pl-5");
-  });
-
-  it("renders <ol> with list-decimal when variant='ordered'", () => {
-    const { container } = render(
-      <List variant="ordered">
-        <ListItem>one</ListItem>
-      </List>,
-    );
-    const el = container.firstChild as HTMLElement;
-    expect(el.tagName).toBe("OL");
-    expect(el.className).toContain("list-decimal");
-  });
-
-  it("renders <ul> with list-none + pl-0 for variant='plain'", () => {
-    const { container } = render(
-      <List variant="plain">
-        <ListItem>one</ListItem>
-      </List>,
-    );
-    const el = container.firstChild as HTMLElement;
-    expect(el.tagName).toBe("UL");
-    expect(el.className).toContain("list-none");
-    expect(el.className).toContain("pl-0");
+    expect(el.tagName).toBe(tagName);
+    for (const cls of expectedClasses) expect(el.className).toContain(cls);
   });
 
   it("applies a border on non-last items when divided is set", () => {
@@ -136,37 +121,28 @@ describe("List", () => {
       expect(li?.textContent).toBe("just text");
     });
 
-    it("bullet='arrow' → renders the ↳ glyph in --text-subtle with aria-hidden", () => {
-      const { container } = render(
-        <ul>
-          <ListItem bullet="arrow">stage one</ListItem>
-        </ul>,
-      );
-      const li = container.querySelector("li");
-      const span = li?.querySelector("span[aria-hidden=\"true\"]");
-      expect(span).not.toBeNull();
-      expect(span?.textContent).toBe("↳");
-      // Bullet is muted (text-subtle) and has the canonical 8px gap (mr-md).
-      expect(span?.className).toContain("text-text-subtle");
-      expect(span?.className).toContain("mr-md");
-      // User content is preserved alongside the bullet span.
-      expect(li?.textContent).toContain("stage one");
-    });
-
-    it("bullet='dot' → renders the · glyph in --text-subtle with aria-hidden", () => {
-      const { container } = render(
-        <ul>
-          <ListItem bullet="dot">priority support</ListItem>
-        </ul>,
-      );
-      const li = container.querySelector("li");
-      const span = li?.querySelector("span[aria-hidden=\"true\"]");
-      expect(span).not.toBeNull();
-      expect(span?.textContent).toBe("·");
-      expect(span?.className).toContain("text-text-subtle");
-      expect(span?.className).toContain("mr-md");
-      expect(li?.textContent).toContain("priority support");
-    });
+    it.each<{ bullet: ListItemBullet; glyph: string; text: string }>([
+      { bullet: "arrow", glyph: "↳", text: "stage one" },
+      { bullet: "dot", glyph: "·", text: "priority support" },
+    ])(
+      "bullet='$bullet' → renders the $glyph glyph in --text-subtle with aria-hidden",
+      ({ bullet, glyph, text }) => {
+        const { container } = render(
+          <ul>
+            <ListItem bullet={bullet}>{text}</ListItem>
+          </ul>,
+        );
+        const li = container.querySelector("li");
+        const span = li?.querySelector('span[aria-hidden="true"]');
+        expect(span).not.toBeNull();
+        expect(span?.textContent).toBe(glyph);
+        // Bullet is muted (text-subtle) and has the canonical 8px gap (mr-md).
+        expect(span?.className).toContain("text-text-subtle");
+        expect(span?.className).toContain("mr-md");
+        // User content is preserved alongside the bullet span.
+        expect(li?.textContent).toContain(text);
+      },
+    );
 
     it("merges consumer className alongside the bullet span", () => {
       // Catches a regression where the bullet branch dropped className.

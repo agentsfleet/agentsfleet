@@ -5,92 +5,39 @@
 // first, so its stub must succeed for execution to reach the id guard.
 
 import { describe, test, expect } from "bun:test";
-import { Cause, Effect, Exit, Layer, Option } from "effect";
+import { Effect, Layer } from "effect";
 
 import { archiveEffectFromId, deleteEffectFromId } from "../src/commands/fleet/fleet.ts";
-import { CliConfig } from "../src/services/config.ts";
 import { HttpClient } from "../src/services/http-client.ts";
-import { Output } from "../src/services/output.ts";
-import { outputDouble } from "./helpers-output-double.ts";
-import { Workspaces } from "../src/services/workspaces.ts";
-import { Credentials } from "../src/services/credentials.ts";
-import { ValidationError, type CliError } from "../src/errors/index.ts";
+import { ValidationError } from "../src/errors/index.ts";
+import {
+  failureOf,
+  newCapture,
+  runWith,
+  workspacesLayer,
+} from "./helpers-memory-layers.ts";
 
 const WS_ID = "01900000-0000-7000-8000-0000000000ws";
 
-const configLayer = (): Layer.Layer<CliConfig> =>
-  Layer.succeed(CliConfig, {
-    apiUrl: "https://api.test.local",
-    dashboardUrl: "https://dash.test.local",
-    accessToken: Option.none(),
-    jsonMode: false,
-    deviceAuth: false,
-    telemetryPosthogKey: "phc_test",
-    telemetryPosthogHost: "https://us.i.posthog.com",
-  });
+const unusedHttp = Layer.succeed(HttpClient, {
+  request: () => Effect.die("should not be called — guard fails first"),
+});
 
-const outputLayer = (): Layer.Layer<Output> =>
-  Layer.succeed(Output, {
-  ...outputDouble(),
-  });
-
-const httpClientLayer = (): Layer.Layer<HttpClient> =>
-  Layer.succeed(HttpClient, {
-    request: () => Effect.die("should not be called — guard fails first"),
-  });
-
-// The workspace guard runs before the id guard, so load must succeed.
-const workspacesLayer = (): Layer.Layer<Workspaces> =>
-  Layer.succeed(Workspaces, {
-    load: Effect.succeed({ current_workspace_id: WS_ID, items: [] }),
-    save: () => Effect.void,
-  });
-
-const unusedCredentialsLayer = (): Layer.Layer<Credentials> =>
-  Layer.succeed(Credentials, {
-    getAccessToken: Effect.die("should not be called — guard fails first"),
-    snapshot: Effect.succeed({ accessToken: Option.none(), refreshToken: Option.none(), expiresAt: null, issuer: null, clientId: null, savedAt: null, apiUrl: null }),
-    saveAccessToken: () => Effect.die("should not be called"),
-    clearAccessToken: Effect.die("should not be called"),
-  });
-
-const runWith = <E extends CliError>(
-  effect: Effect.Effect<void, E, CliConfig | Output | HttpClient | Workspaces | Credentials>,
-): Promise<Exit.Exit<void, E>> =>
-  Effect.runPromiseExit(
-    effect.pipe(
-      Effect.provide(configLayer()),
-      Effect.provide(outputLayer()),
-      Effect.provide(httpClientLayer()),
-      Effect.provide(workspacesLayer()),
-      Effect.provide(unusedCredentialsLayer()),
-    ),
-  );
-
-const expectRequiredIdFailure = async (
-  effect: Effect.Effect<void, CliError, CliConfig | Output | HttpClient | Workspaces | Credentials>,
-): Promise<void> => {
-  const exit = await runWith(effect);
-  expect(Exit.isFailure(exit)).toBe(true);
-  if (Exit.isFailure(exit)) {
-    const err = Option.getOrNull(Cause.findErrorOption(exit.cause));
+describe("fleet mutation guards — requireFleetId", () => {
+  test.each([
+    { label: "deleteEffectFromId when id is undefined", effect: () => deleteEffectFromId(undefined) },
+    { label: "deleteEffectFromId when id is empty string", effect: () => deleteEffectFromId("") },
+    { label: "archiveEffectFromId when id is undefined", effect: () => archiveEffectFromId(undefined) },
+  ])("$label fails with ValidationError", async ({ effect }) => {
+    const exit = await runWith(effect(), {
+      http: unusedHttp,
+      workspaces: workspacesLayer(WS_ID),
+      cap: newCapture(),
+    });
+    const err = failureOf(exit);
     expect(err).toBeInstanceOf(ValidationError);
     if (err instanceof ValidationError) {
       expect(err.detail).toMatch(/fleet_id is required/i);
     }
-  }
-};
-
-describe("fleet mutation guards — requireFleetId", () => {
-  test("deleteEffectFromId fails with ValidationError when id is undefined", async () => {
-    await expectRequiredIdFailure(deleteEffectFromId(undefined));
-  });
-
-  test("deleteEffectFromId fails with ValidationError when id is empty string", async () => {
-    await expectRequiredIdFailure(deleteEffectFromId(""));
-  });
-
-  test("archiveEffectFromId fails with ValidationError when id is undefined", async () => {
-    await expectRequiredIdFailure(archiveEffectFromId(undefined));
   });
 });

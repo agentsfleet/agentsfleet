@@ -3,15 +3,6 @@ import { test, expect } from "@playwright/test";
 /** Footer links reach current pages; removed routes show the recovery page. */
 
 test.describe("Footer navigation", () => {
-  test("handoff guide link navigates to /agents", async ({ page }) => {
-    await page.goto("/");
-    await page.getByRole("link", { name: "How to send work through the API" }).click();
-    await expect(page).toHaveURL(/\/agents/);
-    await expect(page.getByRole("heading", { level: 1 })).toContainText(
-      "Connect another AI agent to your fleet",
-    );
-  });
-
   test("footer access link matches the waitlist destination", async ({ page }) => {
     await page.goto("/privacy");
     const header = page.getByTestId("header-install-cta");

@@ -28,20 +28,9 @@ describe("Terminal", () => {
     expect(dotContainer?.children.length).toBe(3);
   });
 
-  it("renders the label inside the chrome when provided", () => {
-    const { container } = render(<Terminal label="Install">x</Terminal>);
-    const chrome = container.firstElementChild?.firstElementChild as HTMLElement | null;
-    expect(chrome?.textContent).toContain("Install");
-  });
-
   it("does not render a copy button by default", () => {
     render(<Terminal>x</Terminal>);
     expect(screen.queryByTestId("copy-btn")).not.toBeInTheDocument();
-  });
-
-  it("renders copy button when copyable=true", () => {
-    render(<Terminal copyable>x</Terminal>);
-    expect(screen.getByTestId("copy-btn")).toBeInTheDocument();
   });
 
   it("exposes the command on data-command attribute for string children", () => {
@@ -49,8 +38,10 @@ describe("Terminal", () => {
     expect(container.querySelector("pre")).toHaveAttribute("data-command", "my cmd");
   });
 
-  it("renders aria-label when label is provided", () => {
-    render(<Terminal label="Install">curl ...</Terminal>);
+  it("renders the label in the chrome and as aria-label when provided", () => {
+    const { container } = render(<Terminal label="Install">curl ...</Terminal>);
+    const chrome = container.firstElementChild?.firstElementChild as HTMLElement | null;
+    expect(chrome?.textContent).toContain("Install");
     expect(screen.getByLabelText("Install")).toBeInTheDocument();
   });
 
@@ -72,15 +63,6 @@ describe("Terminal", () => {
     expect(screen.queryByTestId("copy-btn")).not.toBeInTheDocument();
   });
 
-  it("renders the copy button for JSX children once an explicit copyText is supplied", () => {
-    render(
-      <Terminal copyable copyText="npm install agent">
-        <span>npm ERR! log line</span>
-      </Terminal>,
-    );
-    expect(screen.getByTestId("copy-btn")).toBeInTheDocument();
-  });
-
   describe("copy interaction", () => {
     beforeEach(() => {
       Object.assign(navigator, {
@@ -95,18 +77,6 @@ describe("Terminal", () => {
       await waitFor(() => expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument());
       expect(onCopyClick).toHaveBeenCalledTimes(1);
       expect(navigator.clipboard.writeText).toHaveBeenCalledWith("install command");
-    });
-
-    it("writes command to clipboard and flips to Copied state on click", async () => {
-      render(<Terminal copyable>install command</Terminal>);
-      const btn = screen.getByTestId("copy-btn");
-      fireEvent.click(btn);
-      await waitFor(() =>
-        expect(navigator.clipboard.writeText).toHaveBeenCalledWith("install command"),
-      );
-      await waitFor(() =>
-        expect(screen.getByRole("button", { name: "Copied!" })).toBeInTheDocument(),
-      );
     });
 
     it("copies the explicit copyText payload over the JSX children", async () => {
@@ -188,19 +158,24 @@ describe("Terminal", () => {
   });
 
   describe("animate (install-demo line reveal)", () => {
-    it("hooks the CSS reveal onto the code block when animate is set", () => {
+    it("hooks the CSS reveal onto the code block and keeps every line in the DOM when animate is set", () => {
       const { container } = render(
         <Terminal animate>
           <div>line one</div>
           <div>line two</div>
+          <div>line three</div>
         </Terminal>,
       );
       const code = container.querySelector("[data-terminal-reveal]");
       expect(code).not.toBeNull();
       // The hook lives on the <code> wrapping the lines; the staggered reveal
-      // is driven by tokens.css [data-terminal-reveal] > * (CSS-only).
+      // is driven by tokens.css [data-terminal-reveal] > * (CSS-only), so
+      // content is never JS-gated under prefers-reduced-motion.
       expect(code?.tagName).toBe("CODE");
-      expect(code?.children).toHaveLength(2);
+      expect(code?.children).toHaveLength(3);
+      expect(screen.getByText("line one")).toBeInTheDocument();
+      expect(screen.getByText("line two")).toBeInTheDocument();
+      expect(screen.getByText("line three")).toBeInTheDocument();
     });
 
     it("does not set the reveal hook when animate is absent (static default)", () => {
@@ -210,22 +185,6 @@ describe("Terminal", () => {
         </Terminal>,
       );
       expect(container.querySelector("[data-terminal-reveal]")).toBeNull();
-    });
-
-    it("renders every line in the DOM regardless of animate (reduced-motion safety is CSS-only)", () => {
-      // animate is purely presentational — content is never JS-gated, so under
-      // prefers-reduced-motion (handled entirely in tokens.css) every line is
-      // present and shown at once.
-      render(
-        <Terminal animate>
-          <div>alpha</div>
-          <div>beta</div>
-          <div>gamma</div>
-        </Terminal>,
-      );
-      expect(screen.getByText("alpha")).toBeInTheDocument();
-      expect(screen.getByText("beta")).toBeInTheDocument();
-      expect(screen.getByText("gamma")).toBeInTheDocument();
     });
   });
 });

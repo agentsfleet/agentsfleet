@@ -4089,7 +4089,7 @@
           },
           {
             "name": "fencing_token",
-            "in": "path",
+            "in": "query",
             "description": "Current run fence.",
             "required": true,
             "schema": {
@@ -4100,7 +4100,7 @@
           },
           {
             "name": "pin_id",
-            "in": "path",
+            "in": "query",
             "description": "Current restore pin.",
             "required": true,
             "schema": {
@@ -4109,14 +4109,11 @@
           },
           {
             "name": "starting_after",
-            "in": "path",
+            "in": "query",
             "description": "Ordered object cursor.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           }
         ],
@@ -4412,7 +4409,7 @@
           },
           {
             "name": "fencing_token",
-            "in": "path",
+            "in": "query",
             "description": "Current run fence.",
             "required": true,
             "schema": {
@@ -4423,7 +4420,7 @@
           },
           {
             "name": "pin_id",
-            "in": "path",
+            "in": "query",
             "description": "Current restore pin.",
             "required": true,
             "schema": {
@@ -4432,14 +4429,11 @@
           },
           {
             "name": "starting_after",
-            "in": "path",
+            "in": "query",
             "description": "Ordered object cursor.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           }
         ],
@@ -4744,7 +4738,7 @@
           },
           {
             "name": "fencing_token",
-            "in": "path",
+            "in": "query",
             "description": "Current run fence.",
             "required": true,
             "schema": {
@@ -5462,7 +5456,7 @@
           },
           {
             "name": "fencing_token",
-            "in": "path",
+            "in": "query",
             "description": "Current run fence.",
             "required": true,
             "schema": {
@@ -5473,7 +5467,7 @@
           },
           {
             "name": "durable_task_id",
-            "in": "path",
+            "in": "query",
             "description": "Selected current task.",
             "required": true,
             "schema": {
@@ -5482,9 +5476,9 @@
           },
           {
             "name": "ordinal_after",
-            "in": "path",
+            "in": "query",
             "description": "Checkpoint's last confirmed effect.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -5493,21 +5487,18 @@
           },
           {
             "name": "starting_after",
-            "in": "path",
+            "in": "query",
             "description": "Last native ordinal returned by the preceding page.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "Maximum effects in one response.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",
@@ -5789,7 +5780,7 @@
           },
           {
             "name": "fencing_token",
-            "in": "path",
+            "in": "query",
             "description": "Current fleet-thread fence.",
             "required": true,
             "schema": {
@@ -6066,7 +6057,7 @@
           },
           {
             "name": "fencing_token",
-            "in": "path",
+            "in": "query",
             "description": "Current native run fence.",
             "required": true,
             "schema": {
@@ -6077,35 +6068,29 @@
           },
           {
             "name": "starting_after",
-            "in": "path",
+            "in": "query",
             "description": "Opaque ascending boundary returned by the previous input page.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "string",
-                "null"
-              ]
+              "type": "string"
             }
           },
           {
             "name": "after_input_sequence",
-            "in": "path",
+            "in": "query",
             "description": "Task-local position already present in this worker's recovered/current history.",
-            "required": true,
+            "required": false,
             "schema": {
-              "type": [
-                "integer",
-                "null"
-              ],
+              "type": "integer",
               "format": "int64",
               "minimum": 0
             }
           },
           {
             "name": "limit",
-            "in": "path",
+            "in": "query",
             "description": "Complete messages per safe boundary; the daemon serves at most its\npolicy's input batch.",
-            "required": true,
+            "required": false,
             "schema": {
               "type": "integer",
               "format": "int32",

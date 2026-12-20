@@ -63,7 +63,8 @@ if (!isLive) {
         { webhook_secret: crypto.randomBytes(24).toString("hex") },
         "webhook_secret",
       );
-      const worker = await primeFleet(session, peer, `Today's word is ${peerWord}.`);
+      const worker = await primeFleet(session, peer,
+        `Today's word is ${peerWord}. When asked for today's word, state ${peerWord} directly in your reply text.`);
       peerId = worker.fleet_id;
       const created = await primeFleet(session, fixture);
       fleetId = created.fleet_id;
@@ -91,10 +92,11 @@ if (!isLive) {
     }, STEP_TIMEOUT_MS);
 
     it("steers research-chat with fleet identity and reports its word back", async () => {
-      await steer(session, fleetId, said(steerAsk, `${peer.name}'s fleet_id is ${peerId}.`));
+      await steer(session, fleetId, said(steerAsk,
+        `${peer.name}'s fleet_id is ${peerId}. Call fleet_steer once and reply immediately without calling schedule, sleep, or setting a timer.`));
       await awaitTurn(session, peerId, processed((t) => t.actor === `fleet:${fleetId}`), "turn sent by release-scout");
       const reply = await steerForReply(session, `@${fixture.name}`,
-        said(steerAsk, `${peer.name}'s fleet_id is ${peerId}. Read its chat with fleet_activity and repeat the word it said.`));
+        said(steerAsk, `${peer.name}'s fleet_id is ${peerId}. Read its chat with fleet_activity and repeat the word it said. Do not call schedule, sleep, or set a timer.`));
       assert.ok(reply.includes(peerWord), `did not report peer word (${peerWord}): ${reply}`);
 
       const refused = await session.run(["fleet", "steer", `@${peer.name}-missing`, steerAsk, "--json"]);

@@ -47,7 +47,12 @@ describe("website analytics", () => {
 
     expect(mockedPosthog.init).toHaveBeenCalledTimes(1);
     expect(mockedPosthog.init).toHaveBeenCalledWith("phc_test_key", expect.objectContaining({
-      advanced_disable_flags: true, autocapture: true, capture_pageview: "history_change", capture_pageleave: true,
+      api_host: "https://us.i.posthog.com",
+      advanced_disable_flags: true,
+      autocapture: true,
+      capture_pageview: "history_change",
+      capture_pageleave: true,
+      persistence: "localStorage",
     }));
     expect(mockedPosthog.capture).toHaveBeenCalledTimes(1);
     expect(mockedPosthog.capture).toHaveBeenCalledWith(
@@ -99,7 +104,7 @@ describe("website analytics", () => {
         $set: { $current_url: window.location.href }, $set_once: { $initial_referrer: "private-referrer" },
       });
       expect(filtered).toEqual({ uuid: "synthetic-event", event, properties: { ...identity, source: "header_nav_docs", surface: "header", path: "/agents" } });
-      expect(hook(null)).toBeNull();
+      expect(hook(null as unknown as Parameters<typeof hook>[0])).toBeNull();
     } finally {
       window.history.replaceState({}, "", "/");
     }
@@ -210,5 +215,61 @@ describe("website analytics", () => {
     expect(() => trackSignupStarted({ source: "hero_signup" })).not.toThrow();
     trackNavigationClicked({ source: "cli_install_guide" });
     expect(mockedPosthog.capture).toHaveBeenLastCalledWith(EVENT_NAVIGATION_CLICKED, expect.objectContaining({ source: "cli_install_guide" }));
+  });
+
+  it("falls back to import.meta.env when no global config is present", async () => {
+    delete (globalThis as { __UZ_ANALYTICS_CONFIG__?: unknown }).__UZ_ANALYTICS_CONFIG__;
+    initAnalytics();
+    await flushAnalyticsForTests();
+    expect(mockedPosthog.init).not.toHaveBeenCalled();
+  });
+
+  it("recovers from an init failure without rejecting and retries on the next event", async () => {
+    mockedPosthog.init.mockImplementationOnce(() => {
+      throw new Error("posthog-js chunk blocked");
+    });
+    (globalThis as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback = (cb) => {
+      cb();
+      return 1;
+    };
+    try {
+      initAnalytics();
+      await expect(flushAnalyticsForTests()).resolves.toBeUndefined();
+      expect(mockedPosthog.init).toHaveBeenCalledTimes(1);
+      expect(mockedPosthog.capture).not.toHaveBeenCalled();
+
+      trackNavigationClicked({ source: "hero" });
+      await flushAnalyticsForTests();
+      expect(mockedPosthog.init).toHaveBeenCalledTimes(2);
+      expect(mockedPosthog.capture).toHaveBeenCalledTimes(1);
+      expect(mockedPosthog.capture).toHaveBeenCalledWith(
+        EVENT_NAVIGATION_CLICKED,
+        expect.objectContaining({ source: "hero" }),
+      );
+    } finally {
+      delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback;
+    }
+  });
+
+  it("caps queued pre-load events at twenty entries", async () => {
+    const idleCallbacks: Array<() => void> = [];
+    (globalThis as { requestIdleCallback?: (cb: () => void) => number }).requestIdleCallback = (cb) => {
+      idleCallbacks.push(cb);
+      return idleCallbacks.length;
+    };
+    try {
+      initAnalytics();
+      for (let i = 0; i < 25; i += 1) {
+        trackNavigationClicked({ source: `btn-${i}` });
+      }
+      expect(idleCallbacks).toHaveLength(1);
+      for (const cb of idleCallbacks) {
+        cb();
+      }
+      await flushAnalyticsForTests();
+      expect(mockedPosthog.capture).toHaveBeenCalledTimes(20);
+    } finally {
+      delete (globalThis as { requestIdleCallback?: unknown }).requestIdleCallback;
+    }
   });
 });

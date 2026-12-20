@@ -141,4 +141,6 @@ async fn delete_fleet_and_verify_cascade(router: &axum::Router, fixture: &Fixtur
             .expect("count timers");
     assert_eq!(remaining_schedules, 0, "schedules cascaded on fleet delete");
     assert_eq!(remaining_timers, 0, "timers cascaded on fleet delete");
+    let gone = send(router, Method::GET, &fleet_url, Some(&fixture.token), "").await;
+    assert_eq!(gone.status(), StatusCode::NOT_FOUND, "the fleet is gone");
 }

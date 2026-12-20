@@ -89,8 +89,7 @@ pub const SEEDED_AT: jiff::Timestamp = jiff::Timestamp::constant(0, 1_000_000);
 const LANE_KNOB: &str = "TEST_DATABASE_URL";
 
 /// The environment knob naming the lane's API login: a member of
-/// `api_runtime` and nothing else, as production's `DATABASE_URL_API` is
-/// (`playbooks/operations/database_region_move/001_playbook.md`).
+/// `api_runtime` and nothing else, matching production's `DATABASE_URL_API`.
 const API_KNOB: &str = "TEST_DATABASE_URL_API";
 
 /// Distinguishes databases created by one process.

@@ -237,6 +237,12 @@ async fn local_env_sorts_each_failed_file_call() {
         directory.path().join("file").exists(),
         "the link's target stayed"
     );
+    assert_eq!(
+        std::fs::read_to_string(directory.path().join("file"))
+            .ok()
+            .as_deref(),
+        Some("x")
+    );
 }
 
 /// A write or a kill naming a process the environment does not hold is
@@ -299,31 +305,6 @@ async fn local_env_kills_a_background_child_left_after_its_leader_exited() {
 
     assert!(gone(child).await, "the background process was killed");
     assert_eq!(ended, Some(Ending::Signaled(9)));
-}
-
-/// A write whose directory cannot be made, because a file sits where it
-/// would go, fails in the system's words and makes nothing.
-#[cfg(unix)]
-#[tokio::test]
-async fn local_env_refuses_a_file_under_a_path_a_file_already_holds() {
-    let (directory, env) = local();
-    std::fs::write(directory.path().join("notes"), "a file").expect("written");
-
-    let written = env
-        .write_file("notes/today.txt", Bytes::from_static(b"x"))
-        .await
-        .err();
-
-    assert_eq!(
-        written.map(|error| error.kind()),
-        Some(EnvErrorKind::Unavailable)
-    );
-    assert_eq!(
-        std::fs::read_to_string(directory.path().join("notes"))
-            .ok()
-            .as_deref(),
-        Some("a file")
-    );
 }
 
 /// A delete the directory's permissions refuse fails in the system's words

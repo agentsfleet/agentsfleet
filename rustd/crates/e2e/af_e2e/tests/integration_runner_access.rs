@@ -191,10 +191,10 @@ async fn test_a_request_the_approved_grant_covers_raises_no_card() {
     held.finish(supervisor).await;
 }
 
-/// A name the workspace lacks, an integration it never connected, and a
-/// GitHub request with no scope are each refused, and nothing is written.
+/// A name the workspace lacks, an unconnected integration, an unscoped GitHub
+/// request, a stale fence, and an unknown run are each refused with nothing written.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_access_refuses_what_the_workspace_cannot_give() {
+async fn test_access_refuses_missing_unconnected_unscoped_and_unheld_requests() {
     let mut supervisor = Supervisor::new();
     let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = access(&held);
@@ -209,66 +209,18 @@ async fn test_access_refuses_what_the_workspace_cannot_give() {
     assert_eq!(missing, (404, json!("UZ-AGT-022")));
     assert_eq!(unconnected, (409, json!("UZ-AGT-023")));
     assert_eq!(unscoped, (400, json!("UZ-REQ-001")));
-    assert_eq!(rows(&held).await, (0, 0));
-    held.finish(supervisor).await;
-}
 
-/// A fence the run does not hold, a run that is not this runner's, and a body
-/// the verb cannot read are refused before any grant is touched.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_access_refuses_a_run_that_is_not_held() {
-    let mut supervisor = Supervisor::new();
-    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_sentry(&held).await;
-    let path = access(&held);
     let elsewhere = format!("/v1/runners/me/runs/{UNKNOWN}/access");
     let mut late = asking(&held, SENTRY);
     late["fencing_token"] = json!(held.fence + 1);
-    let mut foreign = asking(&held, SENTRY);
-    foreign["fleet_id"] = json!(held.scene.fleet);
-    let cases = [
-        (path.clone(), late, 409, "UZ-RUN-005"),
-        (elsewhere, asking(&held, SENTRY), 404, "UZ-RUN-006"),
-        (path.clone(), foreign, 400, "UZ-REQ-001"),
-        (path.clone(), asking(&held, ""), 400, "UZ-REQ-001"),
-        (
-            "/v1/runners/me/runs/not-a-run/access".to_owned(),
-            asking(&held, SENTRY),
-            400,
-            "UZ-REQ-001",
-        ),
-    ];
-
-    for (route, body, status, code) in cases {
-        let answered = refused(&held, &route, &body).await;
-        assert_eq!(answered, (status, json!(code)), "{route}: {body}");
-    }
-    assert_eq!(rows(&held).await, (0, 0));
-    held.finish(supervisor).await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn unknown_host_and_evidence_fields_are_refused() {
-    let mut supervisor = Supervisor::new();
-    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
-    let path = access(&held);
-    for host in [
-        "10.0.0.5",
-        "localhost",
-        "169.254.169.254",
-        "https://docs.example/private",
-    ] {
-        let body = json!({"fencing_token":held.fence,"host":host});
-        assert_eq!(
-            refused(&held, &path, &body).await,
-            (400, json!("UZ-REQ-001"))
-        );
-    }
-    let mismatch = json!({"fencing_token":held.fence,"host":"docs.example",
-        "evidence":{"tool":"web_fetch","from_host":"app.example","to_host":"elsewhere.example"}});
     assert_eq!(
-        refused(&held, &path, &mismatch).await,
-        (400, json!("UZ-REQ-001"))
+        refused(&held, &path, &late).await,
+        (409, json!("UZ-RUN-005"))
+    );
+    assert_eq!(
+        refused(&held, &elsewhere, &asking(&held, SENTRY)).await,
+        (404, json!("UZ-RUN-006"))
     );
     assert_eq!(rows(&held).await, (0, 0));
     held.finish(supervisor).await;

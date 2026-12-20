@@ -11,37 +11,20 @@ mod fixture;
 
 use serde_json::json;
 
-use self::fixture::{Family, Play, Puppet, ROOT, Saving, agent, call, results, tools};
-use crate::agents::{
-    Agents, CLOSE_AGENT, Caps, Children, FOLLOWUP_TASK, Kind, LIST_AGENTS, SPAWN_AGENT, Status,
-    TOOLS, WAIT_AGENT,
-};
+use self::fixture::{Family, Play, Puppet, ROOT, agent, call, tools};
+use crate::agents::{Agents, Caps, Children, FOLLOWUP_TASK, LIST_AGENTS, SPAWN_AGENT, WAIT_AGENT};
 use crate::drive::{DriveState, drive};
 use crate::extension::Plain;
 use crate::step::Ending;
-use crate::tool::Tools;
-use crate::tools::{Backend, ContextTool, ToolsConfig};
-use guffbolt_ai::{Message, Replay};
+use guffbolt_ai::Message;
 
 mod call_refs;
-mod fork;
-mod held;
-mod resume;
-mod steering;
 
 /// The caps the cases run under, unless one says otherwise.
 const CAPS: Caps = Caps { depth: 2, open: 2 };
 
 fn user(text: &str) -> Message {
     Message::user(text)
-}
-
-fn said(text: &str) -> Message {
-    Message::Assistant {
-        text: text.to_owned(),
-        calls: Vec::new(),
-        replay: Replay::default(),
-    }
 }
 
 /// The text of an answered ending.

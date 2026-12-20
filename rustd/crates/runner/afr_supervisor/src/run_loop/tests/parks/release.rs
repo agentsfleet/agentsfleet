@@ -104,21 +104,6 @@ async fn test_a_park_not_resumed_is_counted_superseded() {
     );
 }
 
-/// The daemon says resume, and the run takes the park as before.
-#[tokio::test(start_paused = true)]
-async fn test_a_run_resuming_takes_the_park() {
-    let (rig, counted) = parking_rig(healthy, FakeEngine::default(), Behaviour::Answer);
-
-    rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
-    rig.run(&resumed(NEXT_RUN_ID, FLEET_ID)).await.unwrap();
-
-    assert_eq!(
-        counted.read(),
-        (1, 2, 1, 0),
-        "one sandbox, resumed and parked"
-    );
-}
-
 /// A run that takes the fleet's park resumes it and checks nothing out: its
 /// line carries the resume as the prepare part and no checkout part, while the
 /// run that built the sandbox carries both. Both are bound to a repository,

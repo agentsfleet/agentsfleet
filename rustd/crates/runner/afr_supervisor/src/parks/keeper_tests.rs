@@ -238,42 +238,24 @@ async fn test_a_take_across_a_clock_jump_back_reads_as_no_time_parked() {
     assert_eq!(taken.parked, Duration::ZERO);
 }
 
-/// A run that parked into a keeper with no room and stopped waiting before
-/// the answer came leaves nobody to end the sandbox: the keeper tears it down
-/// once, its release counted as capped.
+/// A run that parked and stopped waiting before the answer came leaves nobody
+/// to own the sandbox: the keeper tears it down once, releasing it as capped
+/// when there is no room and as superseded otherwise.
 #[tokio::test]
-async fn test_a_refused_park_nobody_waits_for_is_torn_down() {
-    let capture = Capture::install();
-    let engine = FakeEngine::default();
-    let (parks, _clock) = parks(0);
-    let parked = sandbox(&engine).await;
+async fn test_a_park_nobody_waits_for_is_torn_down() {
+    for (workers, reason) in [(0, Release::Capped), (2, Release::Superseded)] {
+        let capture = Capture::install();
+        let engine = FakeEngine::default();
+        let (parks, _clock) = parks(workers);
+        let parked = sandbox(&engine).await;
 
-    let abandoned = parks.park(key(FLEET_A), id(RUN), parked).now_or_never();
-    let left = fleets(&parks).await;
-    bounded("the keeper's shutdown", parks.shutdown()).await;
+        let abandoned = parks.park(key(FLEET_A), id(RUN), parked).now_or_never();
+        let left = fleets(&parks).await;
+        bounded("the keeper's shutdown", parks.shutdown()).await;
 
-    assert!(abandoned.is_none(), "asked, and gone before the answer");
-    assert!(left.is_empty(), "{left:?}");
-    assert_eq!(releases(&capture), [released(FLEET_A, Release::Capped)]);
-    assert_eq!(engine.destroyed.load(Ordering::SeqCst), 1);
-}
-
-/// A run that parked into a keeper with room and stopped waiting before
-/// the answer came: no report will name the park, so the keeper ends it as
-/// superseded at once and tears it down once.
-#[tokio::test]
-async fn test_a_park_nobody_waits_for_is_superseded() {
-    let capture = Capture::install();
-    let engine = FakeEngine::default();
-    let (parks, _clock) = parks(2);
-    let parked = sandbox(&engine).await;
-
-    let abandoned = parks.park(key(FLEET_A), id(RUN), parked).now_or_never();
-    let left = fleets(&parks).await;
-    bounded("the keeper's shutdown", parks.shutdown()).await;
-
-    assert!(abandoned.is_none(), "asked, and gone before the answer");
-    assert!(left.is_empty(), "{left:?}");
-    assert_eq!(releases(&capture), [released(FLEET_A, Release::Superseded)]);
-    assert_eq!(engine.destroyed.load(Ordering::SeqCst), 1);
+        assert!(abandoned.is_none(), "asked, and gone before the answer");
+        assert!(left.is_empty(), "{left:?}");
+        assert_eq!(releases(&capture), [released(FLEET_A, reason)]);
+        assert_eq!(engine.destroyed.load(Ordering::SeqCst), 1);
+    }
 }

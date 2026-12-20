@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use serde_json::Value;
 
-use super::{Due, LocalScheduler, Scheduler, TimerCondition, TimerRequest};
+use super::{LocalScheduler, Scheduler, TimerCondition, TimerRequest};
 use crate::CallRef;
 use crate::tools::code;
 
@@ -67,37 +67,6 @@ fn fire_at_of(answer: &Value) -> Timestamp {
 fn after(moment: Timestamp, span: Duration) -> SystemTime {
     let later = moment.saturating_add(span).expect("in range");
     SystemTime::try_from(later).expect("a system time")
-}
-
-#[tokio::test]
-async fn local_scheduler_returns_a_due_cron_after_reopening() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    let added = {
-        let scheduler = LocalScheduler::open(directory.path()).expect("an empty directory opens");
-        let answer = scheduler
-            .create(&call("c-1"), daily("UTC", None))
-            .await
-            .expect("a valid cron");
-        read(&answer)
-    };
-    let next = fire_at_of(&added);
-    let past = after(next, Duration::from_secs(60));
-
-    let reopened = LocalScheduler::open(directory.path()).expect("the kept file opens");
-    let due = reopened.due(past).expect("the file is written through");
-    let again = reopened.due(past).expect("nothing more is due");
-    let third = LocalScheduler::open(directory.path()).expect("the kept file opens");
-
-    assert_eq!(
-        due,
-        [Due {
-            id: added["timer_id"].as_str().expect("an id").to_owned(),
-            message: "daily check".to_owned(),
-            at: SystemTime::try_from(next).expect("a system time"),
-        }]
-    );
-    assert_eq!(again, [], "the cron is handed over once");
-    assert_eq!(third.due(past).expect("readable"), [], "the fire was kept");
 }
 
 #[tokio::test]

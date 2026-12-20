@@ -105,6 +105,8 @@ mod integration_workspace_members_cli;
 mod integration_workspace_secrets;
 #[path = "list_limits.rs"]
 mod list_limits;
+#[path = "mcp_settings_input.rs"]
+mod mcp_settings_input;
 #[path = "tenant_api_keys.rs"]
 mod tenant_api_keys;
 #[path = "tenant_billing.rs"]
@@ -121,12 +123,6 @@ mod tenant_models;
 mod tenant_provider_route;
 #[path = "tenant_runner_refusals.rs"]
 mod tenant_runner_refusals;
-#[path = "tenant_shape_parity.rs"]
-mod tenant_shape_parity;
-#[path = "tenant_shape_parity_pages.rs"]
-mod tenant_shape_parity_pages;
-#[path = "tenant_shape_parity_team.rs"]
-mod tenant_shape_parity_team;
 #[path = "tenant_workspaces.rs"]
 mod tenant_workspaces;
 #[path = "workspace_approvals.rs"]

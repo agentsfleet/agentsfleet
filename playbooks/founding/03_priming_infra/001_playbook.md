@@ -88,7 +88,7 @@ nats-<env>/api-url
 ```
 
 Create each PlanetScale Postgres database in `us-east` (AWS us-east-1), the metro of Fly `iad`.
-A region cannot change once a branch exists; moving one is [`database_region_move`](../../operations/database_region_move/001_playbook.md).
+A region cannot change once a branch exists.
 
 | Field | Port | Target |
 |---|---|---|

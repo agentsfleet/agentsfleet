@@ -125,8 +125,6 @@ mod integration_runner_frame;
 mod integration_runner_messages;
 #[path = "integration_runner_messages_fence.rs"]
 mod integration_runner_messages_fence;
-#[path = "integration_runner_retired_routes.rs"]
-mod integration_runner_retired_routes;
 #[cfg(target_os = "linux")]
 #[path = "integration_runner_schedule_tool.rs"]
 mod integration_runner_schedule_tool;
@@ -153,8 +151,6 @@ mod integration_runner_steers_refusals;
 mod integration_runner_stream;
 #[path = "integration_runner_triggers.rs"]
 mod integration_runner_triggers;
-#[path = "integration_runner_web.rs"]
-mod integration_runner_web;
 #[cfg(target_os = "linux")]
 #[path = "integration_rust_runner.rs"]
 mod integration_rust_runner;

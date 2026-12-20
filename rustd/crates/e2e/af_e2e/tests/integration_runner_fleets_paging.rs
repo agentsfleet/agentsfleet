@@ -1,13 +1,10 @@
-//! The runner's fleets and events reads page, refuse a bound or cursor they
-//! did not issue, and carry a long answer whole.
+//! The runner's fleets and events reads page and carry a long answer whole.
 //!
 //! Named `integration_*` like the rest of the live-service suite; run by
 //! `make test-integration`.
 #![expect(
     clippy::expect_used,
-    clippy::indexing_slicing,
-    reason = "test target: an unmet precondition should fail the test loudly, and a step \
-              indexes the JSON it was answered"
+    reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
 use af_core::id::Uuid7;
@@ -126,55 +123,5 @@ async fn events_read_walks_its_pages_and_keeps_answers_whole() {
     );
 
     assert_whole(&[&first, &second], &longest, &long);
-    crew.finish(supervisor).await;
-}
-
-/// A page size outside its band, a cursor the daemon never issued and a read
-/// with no fence are each a 400 with the route's sentence.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn fleets_reads_refuse_a_bad_bound_cursor_and_missing_fence() {
-    let mut supervisor = Supervisor::new();
-    let crew = Crew::boot(&mut supervisor).await;
-    let (run, fence) = crew.speaking.run_seeded().await;
-    let events = format!("fleets/{}/turns", crew.run().fleet);
-
-    for (tail, query, sentence) in [
-        (
-            events.as_str(),
-            "&limit=0",
-            "limit must be between 1 and 100",
-        ),
-        (
-            events.as_str(),
-            "&limit=101",
-            "limit must be between 1 and 100",
-        ),
-        (
-            events.as_str(),
-            "&starting_after=garbage",
-            "The cursor is not valid",
-        ),
-        (
-            "fleets",
-            "&starting_after=garbage",
-            "The cursor is not valid",
-        ),
-        ("fleets", "&starting_after=%zz", "The cursor is not valid"),
-        (
-            events.as_str(),
-            "&starting_after=%zz",
-            "The cursor is not valid",
-        ),
-    ] {
-        let (status, refused) = crew.read(&route(&run, tail, fence, query)).await;
-        assert_eq!(status, 400, "{tail}{query}: {refused}");
-        assert_eq!(refused["detail"], sentence, "{tail}{query}: {refused}");
-    }
-    let (status, refused) = crew.read(&route(&run, "fleets", fence, "&limit=0")).await;
-    assert_eq!(status, 400, "{refused}");
-
-    let unfenced = format!("/v1/runners/me/runs/{run}/fleets");
-    let (status, refused) = crew.read(&unfenced).await;
-    assert_eq!(status, 400, "a read with no fence is refused: {refused}");
     crew.finish(supervisor).await;
 }

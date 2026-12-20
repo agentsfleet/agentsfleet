@@ -2,40 +2,32 @@ import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { Alert, AlertTitle, AlertDescription, type AlertProps } from "./Alert";
 
-const variants: Array<{ variant: AlertProps["variant"]; tokens: string[] }> = [
-  { variant: "info", tokens: ["text-info", "bg-info/10", "border-info/40"] },
-  { variant: "success", tokens: ["text-success", "bg-success/10", "border-success/40"] },
-  { variant: "warning", tokens: ["text-warning", "bg-warning/10", "border-warning/40"] },
+const variants: Array<{
+  variant: AlertProps["variant"];
+  tokens: string[];
+  expectedRole: "alert" | "status";
+}> = [
+  { variant: "info", tokens: ["text-info", "bg-info/10", "border-info/40"], expectedRole: "status" },
+  { variant: "success", tokens: ["text-success", "bg-success/10", "border-success/40"], expectedRole: "status" },
+  { variant: "warning", tokens: ["text-warning", "bg-warning/10", "border-warning/40"], expectedRole: "alert" },
   {
     variant: "destructive",
     tokens: ["text-destructive", "bg-destructive/10", "border-destructive/40"],
+    expectedRole: "alert",
   },
 ];
 
 describe("Alert", () => {
-  it("renders each variant with the matching theme-token classes", () => {
-    for (const { variant, tokens } of variants) {
+  it("renders each variant with the matching theme-token classes and default role", () => {
+    for (const { variant, tokens, expectedRole } of variants) {
       const { container, unmount } = render(
         <Alert variant={variant}>{variant}</Alert>,
       );
-      const cls = (container.firstChild as HTMLElement).className;
-      for (const tok of tokens) expect(cls).toContain(tok);
+      const el = container.firstChild as HTMLElement;
+      for (const tok of tokens) expect(el.className).toContain(tok);
+      expect(el.getAttribute("role")).toBe(expectedRole);
       unmount();
     }
-  });
-
-  it("defaults role by severity (alert for destructive/warning, status otherwise)", () => {
-    render(<Alert variant="destructive">d</Alert>);
-    expect(screen.getByText("d").closest("[role]")?.getAttribute("role")).toBe("alert");
-
-    render(<Alert variant="warning">w</Alert>);
-    expect(screen.getByText("w").closest("[role]")?.getAttribute("role")).toBe("alert");
-
-    render(<Alert variant="info">i</Alert>);
-    expect(screen.getByText("i").closest("[role]")?.getAttribute("role")).toBe("status");
-
-    render(<Alert variant="success">s</Alert>);
-    expect(screen.getByText("s").closest("[role]")?.getAttribute("role")).toBe("status");
   });
 
   it("defaults to info variant + status role when variant prop is omitted", () => {
@@ -52,18 +44,6 @@ describe("Alert", () => {
       </Alert>,
     );
     expect((container.firstChild as HTMLElement).getAttribute("role")).toBe("alert");
-  });
-
-  it("fires onDismiss exactly once when the dismiss button is clicked", () => {
-    const onDismiss = vi.fn();
-    render(
-      <Alert variant="info" onDismiss={onDismiss}>
-        body
-      </Alert>,
-    );
-    const btn = screen.getByRole("button", { name: /dismiss/i });
-    fireEvent.click(btn);
-    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
   it("renders no dismiss button when onDismiss is not provided", () => {

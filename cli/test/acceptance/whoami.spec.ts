@@ -63,12 +63,19 @@ describe("agentsfleet whoami", () => {
     assert.match(result.stdout, /whoami/, "the command appears in the root help");
   });
 
-  it("names the command that fixes it when nothing is signed in", async () => {
+  it("names the command that fixes it when nothing is signed in, without dialing the API", async () => {
     const result = await runFleetctl(["whoami"], { env: loggedOutEnv() });
 
     assert.equal(result.code, EXIT_AUTH, "a logged-out read is an auth failure");
     assert.match(result.stderr, new RegExp(LOGIN_HINT.replace(" ", "\\s")));
     assert.equal(result.stdout.trim(), "", "nothing is written to stdout");
+    // The base URL is unroutable, so a request would surface here. Its absence
+    // is the assertion: the refusal is this machine's answer, not the server's.
+    assert.doesNotMatch(
+      `${result.stdout}${result.stderr}`,
+      /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed/i,
+      "a logged-out whoami must not dial the API to find out it is logged out",
+    );
   });
 
   it("refuses a stored credential that no longer loads, without asking the server", async () => {
@@ -97,18 +104,6 @@ describe("agentsfleet whoami", () => {
     } finally {
       await stale.cleanup();
     }
-  });
-
-  it("makes no request when it has nothing to send", async () => {
-    const result = await runFleetctl(["whoami"], { env: loggedOutEnv() });
-
-    // The base URL is unroutable, so a request would surface here. Its absence
-    // is the assertion: the refusal is this machine's answer, not the server's.
-    assert.doesNotMatch(
-      `${result.stdout}${result.stderr}`,
-      /ECONNREFUSED|ENOTFOUND|ETIMEDOUT|fetch failed/i,
-      "a logged-out whoami must not dial the API to find out it is logged out",
-    );
   });
 
   it("answers a machine-readable refusal when asked for JSON, logged out", async () => {

@@ -55,27 +55,24 @@ fn a_write_scope_works_with_or_without_a_base_and_round_trips() {
 }
 
 #[test]
-fn a_list_without_an_access_level_is_refused() {
-    assert!(matches!(
-        refused(r#"{"repositories": ["a/b"]}"#).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-}
-
-#[test]
-fn an_access_level_without_a_list_is_refused() {
-    assert!(matches!(
-        refused(r#"{"access": "read"}"#).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-}
-
-#[test]
-fn an_empty_scope_is_refused() {
-    assert!(matches!(
-        refused("{}").kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
+fn invalid_repository_binding_combinations_are_refused() {
+    for scope in [
+        r#"{"repositories": ["a/b"]}"#,
+        r#"{"access": "read"}"#,
+        "{}",
+        r#"{"repositories": ["a/b"], "access": "read", "base": "main"}"#,
+        r#"{"repositories": ["a/b"], "access": "read", "bases": {"a/b": "main"}}"#,
+        r#"{"repositories": ["a/b"], "access": "write", "base": "main", "bases": {"a/b": "dev"}}"#,
+        r#"{"repositories": ["a/b"], "access": "write", "bases": {"a/other": "dev"}}"#,
+    ] {
+        assert!(
+            matches!(
+                refused(scope).kind(),
+                ErrorKind::InvalidRepositoryBinding { .. }
+            ),
+            "{scope}"
+        );
+    }
 }
 
 #[test]
@@ -83,34 +80,6 @@ fn an_empty_list_is_refused_because_a_token_scoped_to_nothing_cannot_mint() {
     assert!(matches!(
         refused(r#"{"repositories": [], "access": "read"}"#).kind(),
         ErrorKind::OutOfBounds { .. }
-    ));
-}
-
-#[test]
-fn a_read_scope_that_names_a_base_or_bases_is_refused() {
-    assert!(matches!(
-        refused(r#"{"repositories": ["a/b"], "access": "read", "base": "main"}"#).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-    assert!(matches!(
-        refused(r#"{"repositories": ["a/b"], "access": "read", "bases": {"a/b": "main"}}"#).kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-}
-
-#[test]
-fn naming_both_base_and_bases_or_an_unlisted_repository_is_refused() {
-    assert!(matches!(
-        refused(
-            r#"{"repositories": ["a/b"], "access": "write", "base": "main", "bases": {"a/b": "dev"}}"#
-        )
-        .kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
-    ));
-    assert!(matches!(
-        refused(r#"{"repositories": ["a/b"], "access": "write", "bases": {"a/other": "dev"}}"#)
-            .kind(),
-        ErrorKind::InvalidRepositoryBinding { .. }
     ));
 }
 

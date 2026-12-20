@@ -19,6 +19,7 @@ async fn a_question_waits_and_the_answer_resumes_the_loop() {
     );
     let mut chat = Chat::new(script, "shop");
     let mut state = DriveState::default();
+    assert_eq!(state.resume(chat.transcript(), "too early"), None);
 
     let first = drive(&mut chat, &mut Plain, &mut state).await;
     let waiting = match first {

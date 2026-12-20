@@ -8,12 +8,11 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "snake_case")]
 pub enum HttpEgress {
     /// Only the hosts of the fleet's approved secrets, its approved GitHub
-    /// grant and, when the fleet allows them, the package registries. A new
-    /// fleet starts here.
-    #[default]
+    /// grant and, when the fleet allows them, the package registries.
     Restricted,
     /// Public destinations, while retaining address, credential and request
-    /// restrictions.
+    /// restrictions. A new fleet starts here.
+    #[default]
     Public,
 }
 
@@ -68,7 +67,7 @@ mod tests {
     }
 
     #[test]
-    fn a_new_fleet_starts_restricted() {
-        assert_eq!(HttpEgress::default(), HttpEgress::Restricted);
+    fn a_new_fleet_starts_public() {
+        assert_eq!(HttpEgress::default(), HttpEgress::Public);
     }
 }

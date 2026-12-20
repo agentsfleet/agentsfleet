@@ -109,6 +109,18 @@ fn masked_error_detail_scrubs_fallbacks_and_caps_length() {
     assert!(!detail.contains("demo-usr-key"), "{detail}");
     assert!(detail.contains("[masked]"), "{detail}");
 
+    let longer_usr = secret("demo-user-key-much-longer");
+    let swapped = masked_error_detail(
+        b"bad demo-user-key-much-longer and demo-app-tok",
+        &token,
+        &longer_usr,
+    );
+    assert!(!swapped.contains("demo-user-key-much-longer") && !swapped.contains("demo-app-tok"));
+    assert_eq!(
+        masked_error_detail(b"plain", &secret(""), &secret("")),
+        "plain"
+    );
+
     let plain_body = b"  plain text refusal for demo-usr-key  ";
     let plain = masked_error_detail(plain_body, &token, &user);
     assert_eq!(plain, "plain text refusal for [masked]");
@@ -255,6 +267,33 @@ async fn send_handles_4xx_5xx_and_unreachable() {
     );
 }
 
+fn validate_user_cases() -> [(StatusCode, &'static [u8], Result<bool, NotifyFailure>); 6] {
+    [
+        (StatusCode::OK, br#"{"status":1}"#, Ok(true)),
+        (StatusCode::OK, br#"{"status":0}"#, Ok(false)),
+        (
+            StatusCode::OK,
+            b"not-json",
+            Err(NotifyFailure::DeadlineExceeded),
+        ),
+        (
+            StatusCode::BAD_REQUEST,
+            br#"{"status":0,"errors":["user identifier is not a valid user"]}"#,
+            Ok(false),
+        ),
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            b"{}",
+            Err(NotifyFailure::AllowanceExhausted),
+        ),
+        (
+            StatusCode::BAD_GATEWAY,
+            b"bad gateway",
+            Err(NotifyFailure::DeadlineExceeded),
+        ),
+    ]
+}
+
 #[tokio::test]
 async fn validate_user_handles_valid_invalid_4xx_5xx_malformed_and_unreachable() {
     let tok = secret("demo-app-tok");
@@ -262,99 +301,30 @@ async fn validate_user_handles_valid_invalid_4xx_5xx_malformed_and_unreachable()
     let empty = secret("");
     let timeout = Duration::from_secs(5);
 
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-        status: StatusCode::OK,
-        body: br#"{"status":1}"#.to_vec(),
-    })
-    .await;
-    let vendor = client_for(msg_url, val_url);
-    assert_eq!(
-        vendor.validate_user(&tok, &empty, timeout).await,
-        Err(NotifyFailure::InvalidCredential)
-    );
-    assert_eq!(vendor.validate_user(&tok, &usr, timeout).await, Ok(true));
-    server.abort();
-
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-        status: StatusCode::OK,
-        body: br#"{"status":0}"#.to_vec(),
-    })
-    .await;
-    assert_eq!(
-        client_for(msg_url, val_url)
-            .validate_user(&tok, &usr, timeout)
-            .await,
-        Ok(false)
-    );
-    server.abort();
-
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-        status: StatusCode::OK,
-        body: b"not-json".to_vec(),
-    })
-    .await;
-    assert_eq!(
-        client_for(msg_url, val_url)
-            .validate_user(&tok, &usr, timeout)
-            .await,
-        Err(NotifyFailure::DeadlineExceeded)
-    );
-    server.abort();
-
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-        status: StatusCode::BAD_REQUEST,
-        body: br#"{"status":0,"errors":["user identifier is not a valid user"]}"#.to_vec(),
-    })
-    .await;
-    assert_eq!(
-        client_for(msg_url, val_url)
-            .validate_user(&tok, &usr, timeout)
-            .await,
-        Ok(false)
-    );
-    server.abort();
-
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-        status: StatusCode::TOO_MANY_REQUESTS,
-        body: b"{}".to_vec(),
-    })
-    .await;
-    assert_eq!(
-        client_for(msg_url, val_url)
-            .validate_user(&tok, &usr, timeout)
-            .await,
-        Err(NotifyFailure::AllowanceExhausted)
-    );
-    server.abort();
-
-    let longer_usr = secret("demo-user-key-much-longer");
-    let detail = masked_error_detail(
-        b"bad demo-user-key-much-longer and demo-app-tok",
-        &tok,
-        &longer_usr,
-    );
-    assert!(!detail.contains("demo-user-key-much-longer") && !detail.contains("demo-app-tok"));
-    assert_eq!(
-        masked_error_detail(b"plain", &secret(""), &secret("")),
-        "plain"
-    );
-
-    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
-        status: StatusCode::BAD_GATEWAY,
-        body: b"bad gateway".to_vec(),
-    })
-    .await;
-    assert_eq!(
-        client_for(msg_url, val_url)
-            .validate_user(&tok, &usr, timeout)
-            .await,
-        Err(NotifyFailure::DeadlineExceeded)
-    );
-    server.abort();
+    for (status, body, expected) in validate_user_cases() {
+        let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
+            status,
+            body: body.to_vec(),
+        })
+        .await;
+        assert_eq!(
+            client_for(msg_url, val_url)
+                .validate_user(&tok, &usr, timeout)
+                .await,
+            expected,
+            "{status}"
+        );
+        server.abort();
+    }
 
     let closed = Url::parse("http://127.0.0.1:9/users/validate.json").expect("url");
+    let unreachable = client_for(closed.clone(), closed);
     assert_eq!(
-        client_for(closed.clone(), closed)
+        unreachable.validate_user(&tok, &empty, timeout).await,
+        Err(NotifyFailure::InvalidCredential)
+    );
+    assert_eq!(
+        unreachable
             .validate_user(&tok, &usr, Duration::from_millis(200))
             .await,
         Err(NotifyFailure::DeadlineExceeded)

@@ -1,15 +1,19 @@
 // `whoami` — the render, the refusal, and the two ways a server can disappoint.
 
 import { describe, expect, test } from "bun:test";
-import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Layer, Option, Redacted } from "effect";
 import { whoamiEffect } from "../src/commands/auth/whoami.ts";
 import { USERS_ME_PATH } from "../src/lib/api-paths.ts";
-import { CliConfig } from "../src/services/config.ts";
-import { Credentials } from "../src/services/credentials.ts";
-import { HttpClient } from "../src/services/http-client.ts";
-import { Output, OUTPUT_FORMAT, type OutputFormat } from "../src/services/output.ts";
-import { outputDouble } from "./helpers-output-double.ts";
+import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
 import { AuthError, ServerError, type CliError } from "../src/errors/index.ts";
+import {
+  configLayer,
+  credentialsLayer,
+  failureOf,
+  newCapture,
+  runWith,
+  type CapturedOutput,
+} from "./helpers-memory-layers.ts";
 
 const API_URL = "https://api.test.local";
 const FILE_TOKEN = [
@@ -29,91 +33,18 @@ const IDENTITY = {
   scopes: ["fleet:read", "secret:read"],
 } as const;
 
-interface Recorder {
-  readonly stdout: string[];
-  readonly stderr: string[];
-  readonly paths: string[];
-  readonly tokens: string[];
-}
-
-const makeRecorder = (): Recorder => ({ stdout: [], stderr: [], paths: [], tokens: [] });
-
-const outputLayer = (
-  rec: Recorder,
-  format: OutputFormat = OUTPUT_FORMAT.text,
-): Layer.Layer<Output> =>
-  Layer.succeed(Output, {
-    ...outputDouble(),
-    format,
-    intro: (msg) => Effect.sync(() => rec.stdout.push(msg)),
-    info: (msg) => Effect.sync(() => rec.stdout.push(msg)),
-    success: (msg, data) =>
-      Effect.sync(() =>
-        rec.stdout.push(
-          format === OUTPUT_FORMAT.json
-            ? JSON.stringify(data ?? { message: msg })
-            : `ok: ${msg}`,
-        ),
-      ),
-    warn: (msg) => Effect.sync(() => rec.stderr.push(`warn: ${msg}`)),
-    error: (msg) => Effect.sync(() => rec.stderr.push(`error: ${msg}`)),
-    outro: (msg) => Effect.sync(() => rec.stdout.push(msg)),
-    printJson: (payload) => Effect.sync(() => rec.stdout.push(JSON.stringify(payload))),
-    printJsonErr: (payload) => Effect.sync(() => rec.stderr.push(JSON.stringify(payload))),
-    printKeyValue: (record) =>
-      Effect.sync(() => {
-        for (const [key, value] of Object.entries(record)) rec.stdout.push(`${key}: ${value}`);
-      }),
-    printSection: (title) => Effect.sync(() => rec.stdout.push(`# ${title}`)),
-    printTable: (_columns, rows) =>
-      Effect.sync(() => {
-        for (const row of rows) rec.stdout.push(JSON.stringify(row));
-      }),
-  });
-
-const credentialsLayer = (token: string | null): Layer.Layer<Credentials> =>
-  Layer.succeed(Credentials, {
-    getAccessToken: Effect.sync(() =>
-      token === null ? Option.none() : Option.some(Redacted.make(token)),
-    ),
-    snapshot: Effect.sync(() => ({
-      accessToken: token === null ? Option.none() : Option.some(Redacted.make(token)),
-      refreshToken: Option.none(),
-      expiresAt: null,
-      issuer: null,
-      clientId: null,
-      savedAt: null,
-      apiUrl: null,
-    })),
-    saveAccessToken: () => Effect.void,
-    clearAccessToken: Effect.void,
-  } as unknown as Credentials);
-
 const httpLayer = (
-  rec: Recorder,
+  paths: string[],
+  tokens: string[],
   responder: () => Effect.Effect<unknown, ServerError>,
 ): Layer.Layer<HttpClient> =>
   Layer.succeed(HttpClient, {
-    request: (input: { path: string; token?: Redacted.Redacted<string> }) => {
-      rec.paths.push(input.path);
-      if (input.token) rec.tokens.push(Redacted.value(input.token));
-      return responder() as Effect.Effect<never, ServerError>;
-    },
-  } as unknown as HttpClient);
-
-const configLayer = (
-  jsonMode: boolean,
-  envToken: string | null = null,
-): Layer.Layer<CliConfig> =>
-  Layer.succeed(CliConfig, {
-    apiUrl: API_URL,
-    dashboardUrl: "https://dash.test.local",
-    accessToken: envToken === null ? Option.none() : Option.some(Redacted.make(envToken)),
-    jsonMode,
-    deviceAuth: false,
-    telemetryPosthogKey: "phc_test",
-    telemetryPosthogHost: "https://us.i.posthog.com",
-  } as unknown as CliConfig);
+    request: ((input: HttpRequestInput) => {
+      paths.push(input.path);
+      if (input.token) tokens.push(Redacted.value(input.token));
+      return responder();
+    }) as HttpClient["request"],
+  });
 
 interface RunInput {
   readonly jsonMode?: boolean;
@@ -124,90 +55,96 @@ interface RunInput {
 
 const run = async (
   input: RunInput = {},
-): Promise<{ exit: Exit.Exit<void, CliError>; rec: Recorder }> => {
-  const rec = makeRecorder();
+): Promise<{
+  exit: Exit.Exit<void, CliError>;
+  cap: CapturedOutput;
+  paths: string[];
+  tokens: string[];
+}> => {
+  const cap = newCapture();
+  const paths: string[] = [];
+  const tokens: string[] = [];
+  const jsonMode = input.jsonMode ?? false;
   const responder = input.responder ?? (() => Effect.succeed(IDENTITY));
-  const exit = await Effect.runPromiseExit(
-    whoamiEffect.pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          outputLayer(
-            rec,
-            input.jsonMode === true ? OUTPUT_FORMAT.json : OUTPUT_FORMAT.text,
-          ),
-          credentialsLayer(input.fileToken === undefined ? FILE_TOKEN : input.fileToken),
-          httpLayer(rec, responder),
-          configLayer(input.jsonMode ?? false, input.envToken ?? null),
-        ),
-      ),
-    ) as Effect.Effect<void, CliError, never>,
-  );
-  return { exit, rec };
+  const exit = await runWith(whoamiEffect, {
+    jsonMode,
+    cap,
+    config: configLayer(jsonMode, {
+      apiUrl: API_URL,
+      accessToken:
+        input.envToken === undefined || input.envToken === null
+          ? Option.none()
+          : Option.some(Redacted.make(input.envToken)),
+    }),
+    credentials: credentialsLayer(
+      input.fileToken === undefined ? FILE_TOKEN : input.fileToken,
+    ),
+    http: httpLayer(paths, tokens, responder),
+  });
+  return { exit, cap, paths, tokens };
 };
 
-const failureOf = (exit: Exit.Exit<void, CliError>): CliError | null =>
-  Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
+const hasNoStdout = (cap: CapturedOutput): boolean =>
+  cap.sections.length === 0 &&
+  cap.keyValues.length === 0 &&
+  cap.jsons.length === 0 &&
+  cap.infos.length === 0 &&
+  cap.successes.length === 0;
 
 describe("whoamiEffect", () => {
-  test("renders the person, the tenant and the credential class", async () => {
-    const { exit, rec } = await run();
+  test("reads the identity route with the stored credential and renders person, tenant, and class", async () => {
+    const { exit, cap, paths, tokens } = await run();
 
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.stdout).toContain("# Identity");
-    expect(rec.stdout).toContain("email: ada@example.com");
-    expect(rec.stdout).toContain("name: Ada Lovelace");
-    expect(rec.stdout).toContain(
-      `tenant: Ada's Workshop (${IDENTITY.tenant_id})`,
-    );
-    expect(rec.stdout).toContain("credential: signed-in session");
-    expect(rec.stdout).toContain(`api_url: ${API_URL}`);
-    expect(rec.stdout).toContain("scopes: fleet:read, secret:read");
-  });
-
-  test("reads the identity route and sends the stored credential", async () => {
-    const { rec } = await run();
-
-    expect(rec.paths).toEqual([USERS_ME_PATH]);
-    expect(rec.tokens).toEqual([FILE_TOKEN]);
+    expect(paths).toEqual([USERS_ME_PATH]);
+    expect(tokens).toEqual([FILE_TOKEN]);
+    expect(cap.sections).toContain("Identity");
+    expect(cap.keyValues[0]).toMatchObject({
+      email: "ada@example.com",
+      name: "Ada Lovelace",
+      tenant: `Ada's Workshop (${IDENTITY.tenant_id})`,
+      credential: "signed-in session",
+      api_url: API_URL,
+      scopes: "fleet:read, secret:read",
+    });
   });
 
   test("an exported service key wins over the credential on disk", async () => {
-    const { rec } = await run({ envToken: ENV_TOKEN });
+    const { cap, tokens } = await run({ envToken: ENV_TOKEN });
 
-    expect(rec.tokens).toEqual([ENV_TOKEN]);
-    expect(rec.stdout).toContain("source: environment");
+    expect(tokens).toEqual([ENV_TOKEN]);
+    expect(cap.keyValues[0]?.source).toBe("environment");
   });
 
   test("a missing display name renders the placeholder, never a guess", async () => {
     const { display_name: _absent, ...rest } = IDENTITY;
-    const { rec } = await run({ responder: () => Effect.succeed(rest) });
+    const { cap } = await run({ responder: () => Effect.succeed(rest) });
 
-    expect(rec.stdout).toContain("name: —");
-    expect(rec.stdout.some((line) => line.startsWith("name: Ada"))).toBe(false);
+    expect(cap.keyValues[0]?.name).toBe("—");
   });
 
   test("a person holding no capability still reads their own identity", async () => {
-    const { exit, rec } = await run({
+    const { exit, cap } = await run({
       responder: () => Effect.succeed({ ...IDENTITY, scopes: [] }),
     });
 
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.stdout).toContain("scopes: none");
+    expect(cap.keyValues[0]?.scopes).toBe("none");
   });
 
   test("an unrecognised credential class renders as itself", async () => {
-    const { rec } = await run({
+    const { cap } = await run({
       responder: () => Effect.succeed({ ...IDENTITY, credential: "future_class" }),
     });
 
-    expect(rec.stdout).toContain("credential: future_class");
+    expect(cap.keyValues[0]?.credential).toBe("future_class");
   });
 
   test("--json prints the server's fields plus the resolved target", async () => {
-    const { exit, rec } = await run({ jsonMode: true });
+    const { exit, cap } = await run({ jsonMode: true });
 
     expect(Exit.isSuccess(exit)).toBe(true);
-    const payload = JSON.parse(rec.stdout[0] ?? "{}") as Record<string, unknown>;
+    const payload = (cap.jsons[0] ?? {}) as Record<string, unknown>;
     expect(payload["authenticated"]).toBe(true);
     expect(payload["email"]).toBe(IDENTITY.email);
     expect(payload["tenant_name"]).toBe(IDENTITY.tenant_name);
@@ -216,24 +153,24 @@ describe("whoamiEffect", () => {
   });
 
   test("nothing signed in refuses locally, naming login, with no request sent", async () => {
-    const { exit, rec } = await run({ fileToken: null });
+    const { exit, cap, paths } = await run({ fileToken: null });
 
     expect(failureOf(exit)).toBeInstanceOf(AuthError);
-    expect(rec.paths).toEqual([]);
-    expect(rec.stderr.join("\n")).toContain("agentsfleet login");
+    expect(paths).toEqual([]);
+    expect(cap.stderr.join("\n")).toContain("agentsfleet login");
   });
 
   test("nothing signed in answers JSON when asked for JSON", async () => {
-    const { exit, rec } = await run({ fileToken: null, jsonMode: true });
+    const { exit, cap } = await run({ fileToken: null, jsonMode: true });
 
     expect(Exit.isFailure(exit)).toBe(true);
-    const payload = JSON.parse(rec.stdout[0] ?? "{}") as Record<string, unknown>;
+    const payload = (cap.jsons[0] ?? {}) as Record<string, unknown>;
     expect(payload["authenticated"]).toBe(false);
     expect(payload["api_url"]).toBe(API_URL);
   });
 
   test("a server refusal fails rather than rendering a partial identity", async () => {
-    const { exit, rec } = await run({
+    const { exit, cap } = await run({
       responder: () =>
         Effect.fail(
           new ServerError({
@@ -247,11 +184,11 @@ describe("whoamiEffect", () => {
     });
 
     expect(Exit.isFailure(exit)).toBe(true);
-    expect(rec.stdout).toEqual([]);
+    expect(hasNoStdout(cap)).toBe(true);
   });
 
   test("a 404 travels out with the server's own code", async () => {
-    const { exit, rec } = await run({
+    const { exit, cap } = await run({
       responder: () =>
         Effect.fail(
           new ServerError({
@@ -269,13 +206,13 @@ describe("whoamiEffect", () => {
     expect(failure.code).toBe("HTTP_404");
     expect(failure.detail).toBe("not found");
     expect(failure.requestId).toBe("req_404");
-    expect(rec.stdout).toEqual([]);
+    expect(hasNoStdout(cap)).toBe(true);
   });
 
   test("a 200 carrying no readable identity renders nothing", async () => {
-    const { exit, rec } = await run({ responder: () => Effect.succeed({ email: 1 }) });
+    const { exit, cap } = await run({ responder: () => Effect.succeed({ email: 1 }) });
 
     expect(Exit.isFailure(exit)).toBe(true);
-    expect(rec.stdout).toEqual([]);
+    expect(hasNoStdout(cap)).toBe(true);
   });
 });

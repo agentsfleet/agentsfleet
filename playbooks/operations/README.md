@@ -16,7 +16,7 @@ executable: false
 | Add or replace a runner | [Hosted runner onboarding](./runner_onboarding/001_playbook.md) · [Self-hosted runner enrollment](../PRIME.md#enroll-a-runner) |
 | Configure the runner listener | [Runner TLS](./runner_stream_tls/001_playbook.md) |
 | Refresh the model catalogue and prices | [Catalogue priming](./model_catalogue/001_playbook.md) |
-| Connect Grafana and measure chat time | [Observability](./observability/001_playbook.md) · [Round-trip percentiles](./observability/002_round_trip_percentiles.md) |
+| Connect Grafana and measure chat time | [Observability](./observability/001_playbook.md) |
 
 ## Optional capabilities
 
@@ -31,7 +31,6 @@ executable: false
 | --- | --- |
 | Grant platform permissions | [Hosted administrator bootstrap](./admin_bootstrap/001_playbook.md) |
 | Rotate an exposed key | [Hosted credential rotation](./credential_rotation/001_playbook.md) |
-| Move to a new database region | [PlanetScale region move](./database_region_move/001_playbook.md) |
 | Maintain private datastore ingress | [PlanetScale allowlisting](./ip_allowlisting/001_playbook.md) |
 | Publish the install site | [Installer deployment](./installer_deploy/001_playbook.md) |
 | Publish pinned build images | [CI Rust images](./ci_rust_images/001_playbook.md) |

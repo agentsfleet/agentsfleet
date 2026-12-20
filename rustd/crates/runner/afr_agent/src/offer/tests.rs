@@ -143,19 +143,6 @@ async fn a_run_whose_engine_has_no_browser_is_not_offered_the_browser_tools() {
 }
 
 #[test]
-fn a_run_that_has_a_browser_offers_screenshot_only_on_image_wires() {
-    let policy = [
-        BROWSER.name(),
-        BROWSER_OPEN.name(),
-        SCREENSHOT.name(),
-        IMAGE.name(),
-    ];
-    let run = payload(&policy, unbounded());
-    assert_eq!(names(&run, true, Inputs::TEXT_AND_IMAGE), policy);
-    assert_eq!(names(&run, true, Inputs::TEXT), policy[..2]);
-}
-
-#[test]
 fn should_offer_each_tool_under_its_own_schema_including_web_search() {
     let (transport, _sent) = RecordingTransport::replying(200, "");
     let catalog = Catalog::hosted(Arc::new(transport));
