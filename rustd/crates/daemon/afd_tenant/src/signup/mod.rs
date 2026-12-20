@@ -101,28 +101,25 @@ impl Signups {
             return Self::replay(&mut connection, existing).await;
         }
 
-        match self
+        if let Some(opened) = self
             .open(&mut connection, account, tenant_name, now)
             .await?
         {
-            Some(opened) => Ok(opened),
-            None => {
-                // A concurrent delivery committed the same oidc_subject after
-                // the pre-read; resolve and heal the existing account.
-                let Some(existing) = Self::existing(&mut connection, account.oidc_subject).await?
-                else {
-                    return Err(error::query(CONTEXT_EXISTING)(sqlx::Error::RowNotFound));
-                };
-                {
-                    let (event, message) = (
-                        &"signup_replay_after_race",
-                        format_args!("a concurrent delivery opened this account first"),
-                    );
-                    tracing::info!(message, event);
-                };
-                Self::replay(&mut connection, existing).await
-            }
+            return Ok(opened);
         }
+        // A concurrent delivery committed the same oidc_subject after
+        // the pre-read; resolve and heal the existing account.
+        let Some(existing) = Self::existing(&mut connection, account.oidc_subject).await? else {
+            return Err(error::query(CONTEXT_EXISTING)(sqlx::Error::RowNotFound));
+        };
+        {
+            let (event, message) = (
+                &"signup_replay_after_race",
+                format_args!("a concurrent delivery opened this account first"),
+            );
+            tracing::info!(message, event);
+        };
+        Self::replay(&mut connection, existing).await
     }
 
     /// The account this subject already owns, if it owns one.

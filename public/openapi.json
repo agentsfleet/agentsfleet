@@ -1,3 +1,4 @@
+agentsfleetd 0.300.0
 {
   "openapi": "3.1.0",
   "info": {
@@ -22626,7 +22627,7 @@
       },
       "CliConfigResponse": {
         "type": "object",
-        "description": "`GET /v1/auth/cli-config` — public OAuth 2.0 parameters for `agentsfleet login`.\n\nServes only non-secret public identifiers (`issuer`, `client_id`, `app_url`).",
+        "description": "`GET /v1/auth/cli-config` — public OAuth 2.0 parameters for `agentsfleet login`.\n\nServes only non-secret public identifiers (`issuer`, `client_id`, `app_url`)\nread from `agentsfleetd.toml` (`[identity]` and `[server]`). Zero database\nqueries and zero credentials.",
         "required": [
           "issuer",
           "client_id",
@@ -22699,8 +22700,7 @@
               "string",
               "null"
             ],
-            "description": "Subscription user key returned by Pushover.",
-            "writeOnly": true
+            "description": "Subscription user key returned by Pushover."
           }
         },
         "additionalProperties": false
@@ -27649,8 +27649,7 @@
           },
           "key": {
             "type": "string",
-            "description": "The credential itself. Shown once and never stored in this shape.",
-            "x-secret-handling": "one-time-read"
+            "description": "The credential itself. Shown once and never stored in this shape."
           },
           "key_name": {
             "type": "string",
@@ -29989,8 +29988,7 @@
           },
           "runner_token": {
             "type": "string",
-            "description": "The replacement bearer token. Secret — reveal once, then discard.",
-            "x-secret-handling": "one-time-read"
+            "description": "The replacement bearer token. Secret — reveal once, then discard."
           }
         },
         "additionalProperties": false
@@ -30818,7 +30816,7 @@
       },
       "StoreSecretRequest": {
         "type": "object",
-        "description": "Stores one secret under a name you choose.\n\nEvery write states its `kind` explicitly (`custom_secret`, `provider_key`,\n`custom_endpoint`, `platform_key`, or `webhook_secret`).",
+        "description": "Stores one secret under a name you choose.\n\nUnknown fields are refused (`deny_unknown_fields`). Every write states its\n`kind` explicitly (`custom_secret`, `provider_key`, `custom_endpoint`,\n`platform_key`, or `webhook_secret`).",
         "required": [
           "name",
           "kind",

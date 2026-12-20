@@ -103,11 +103,11 @@ impl Session {
                     }
                 }
                 Transfer::Export { stream } => {
-                    if let Some(handle) = stream
+                    let handle = stream
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .take_close()
-                    {
+                        .take_close();
+                    if let Some(handle) = handle {
                         handles.push(handle);
                     }
                 }
@@ -116,7 +116,7 @@ impl Session {
         if !handles.is_empty() {
             let _joined = tokio::task::spawn_blocking(move || {
                 for handle in handles {
-                    let _ = handle.join();
+                    let _joined = handle.join();
                 }
             })
             .await;
