@@ -77,13 +77,30 @@ impl<'run> RunBrowser<'run> {
                 self.mint,
                 &af_core::clock::SystemClock,
             );
-            Session::start(peer, guard, self.resolver, agent).await
+            Session::start(peer, guard, self.resolver, agent)
+                .await
+                .map_err(guest::ConnectFailure::Running)
         };
-        let session = tokio::time::timeout(CALL_DEADLINE, ready)
+        let outcome = tokio::time::timeout(CALL_DEADLINE, ready)
             .await
             .map_err(|_elapsed| {
-                Refusal::new(code::TIMED_OUT, "The browser did not become ready.")
-            })??;
+                guest::ConnectFailure::Running(Refusal::new(
+                    code::TIMED_OUT,
+                    "The browser did not become ready.",
+                ))
+            })
+            .and_then(|res| res);
+        let session = match outcome {
+            Ok(session) => session,
+            Err(guest::ConnectFailure::Exited(refusal)) => {
+                // The guest already delivered `ProcessEvent::Ended` on this
+                // channel; drop the handle so `close()` does not block on a
+                // drained stream and fail final workspace capture.
+                held.process = None;
+                return Err(refusal);
+            }
+            Err(guest::ConnectFailure::Running(refusal)) => return Err(refusal),
+        };
         held.session = Some(session);
         Ok(())
     }
@@ -111,7 +128,11 @@ impl Held<'_> {
             // The guest can have already ended the group after the byte link closed.
             let _killed = agent.kill(process.id).await;
             while let Some(event) = process.events.recv().await {
-                if matches!(event, afr_guest_client::ProcessEvent::Ended { .. }) {
+                if matches!(
+                    event,
+                    afr_guest_client::ProcessEvent::Ended { ending, .. }
+                        if !matches!(ending, af_guest_wire::Ending::Interrupted)
+                ) {
                     return true;
                 }
             }

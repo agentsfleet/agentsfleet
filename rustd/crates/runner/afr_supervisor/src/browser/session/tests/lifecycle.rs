@@ -176,6 +176,41 @@ async fn a_missing_process_ending_cannot_authorize_final_capture() {
     assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(1)]);
 }
 
+fn process(events: Events) -> Process {
+    Process {
+        id: ProcessId::new(1),
+        events,
+    }
+}
+
+#[tokio::test]
+async fn an_interrupted_browser_launch_cannot_authorize_final_capture() {
+    let mut fixture = Fixture::new();
+    fixture.guest.processes = ScriptedGuest::new([ScriptedProcess::ends("", Ending::Interrupted)]);
+    let slot = AgentSlot::ready(&fixture.guest);
+    let browser = browser(&fixture, &slot);
+
+    let refused = browser.open(FIRST).await.unwrap_err();
+    assert_eq!(refused.code, code::BROWSER_UNAVAILABLE);
+    assert_eq!(refused.detail, "The browser closed before it was ready.");
+    assert!(!browser.close().await);
+    assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(1)]);
+}
+
+#[tokio::test]
+async fn cleanup_refuses_an_interrupted_process_ending() {
+    let guest = ScriptedGuest::default();
+    let (feed, events) = Events::channel();
+    feed.end(Ending::Interrupted, false);
+    let mut held = Held {
+        process: Some(process(events)),
+        ..Held::default()
+    };
+    assert!(!held.reap(&guest).await);
+    assert!(held.process.is_some());
+    assert_eq!(guest.killed(), [ProcessId::new(1)]);
+}
+
 #[tokio::test]
 async fn cleanup_reads_past_stdout_until_it_receives_the_process_ending() {
     let guest = ScriptedGuest::default();
@@ -183,10 +218,7 @@ async fn cleanup_reads_past_stdout_until_it_receives_the_process_ending() {
     feed.output(Stream::Stdout, Bytes::from_static(b"final output\n"));
     feed.end(Ending::Exited(0), false);
     let mut held = Held {
-        process: Some(Process {
-            id: ProcessId::new(1),
-            events,
-        }),
+        process: Some(process(events)),
         ..Held::default()
     };
     assert!(held.reap(&guest).await);
@@ -203,50 +235,92 @@ async fn the_port_announcement_accepts_stdout_chunks_and_ignores_stderr() {
     feed.output(Stream::Stderr, Bytes::from_static(b"Chromium startup\n"));
     feed.output(Stream::Stdout, Bytes::from_static(b"9223 /devtools/"));
     feed.output(Stream::Stdout, Bytes::from_static(b"browser/test\n"));
-    let mut process = Process {
-        id: ProcessId::new(1),
-        events,
-    };
+    let mut process = process(events);
     let peer = guest::connect(&fixture.guest, &mut process).await.unwrap();
     drop(peer);
     server.await.unwrap();
 }
 
 #[tokio::test]
+async fn an_early_confirmed_exit_still_authorizes_final_capture_and_relaunch() {
+    let mut fixture = Fixture::new();
+    fixture.guest.processes = ScriptedGuest::new([
+        ScriptedProcess::exits("", 133),
+        ScriptedProcess::stays_open(READY),
+    ]);
+    let slot = AgentSlot::ready(&fixture.guest);
+    let browser = browser(&fixture, &slot);
+
+    let refused = browser.open(FIRST).await.unwrap_err();
+    assert_eq!(refused.code, code::BROWSER_UNAVAILABLE);
+    assert_eq!(refused.detail, "The browser closed before it was ready.");
+    assert!(browser.close().await);
+    assert!(fixture.guest.processes.killed().is_empty());
+
+    let (client, server) =
+        scripted_peer(startup().into_iter().chain(open_page(FIRST, "Recovered")));
+    *fixture.guest.route.lock() = Some((PORT, client));
+    let opened = browser.open(FIRST).await.unwrap();
+    assert_eq!(opened.source.title.as_deref(), Some("Recovered"));
+    assert!(browser.close().await);
+    assert_eq!(fixture.guest.processes.killed(), [ProcessId::new(2)]);
+    server.await.unwrap();
+}
+
+#[tokio::test]
 async fn bad_announcements_and_an_early_exit_are_refused_before_dialing() {
     let fixture = Fixture::new();
-    for output in [
-        b"\xff\n".as_slice(),
-        b"9223\n",
-        b"none /devtools/browser/test\n",
-        b"",
+    for (output, expect_exited) in [
+        (b"\xff\n".as_slice(), false),
+        (b"9223\n", false),
+        (b"none /devtools/browser/test\n", false),
+        (b"", true),
     ] {
         let (feed, events) = Events::channel();
         feed.output(Stream::Stdout, Bytes::from_static(output));
         feed.end(Ending::Exited(1), false);
-        let mut process = Process {
-            id: ProcessId::new(1),
-            events,
-        };
-        let refusal = guest::connect(&fixture.guest, &mut process)
+        let mut process = process(events);
+        let failure = guest::connect(&fixture.guest, &mut process)
             .await
             .unwrap_err();
+        let (exited, refusal) = match failure {
+            guest::ConnectFailure::Exited(refusal) => (true, refusal),
+            guest::ConnectFailure::Running(refusal) => (false, refusal),
+        };
+        assert_eq!(exited, expect_exited, "output={output:?}");
         assert_eq!(refusal.code, code::BROWSER_UNAVAILABLE);
         assert_eq!(refusal.detail, "The browser closed before it was ready.");
     }
+    let (feed, events) = Events::channel();
+    feed.output(Stream::Stdout, Bytes::from(vec![b'x'; 5_000]));
+    let mut oversized = process(events);
+    assert!(matches!(
+        guest::connect(&fixture.guest, &mut oversized).await,
+        Err(guest::ConnectFailure::Running(refusal)) if refusal.code == code::BROWSER_UNAVAILABLE
+    ));
+
+    let (feed, events) = Events::keeping(4);
+    feed.output(Stream::Stderr, Bytes::from_static(b"1234567890abcdef"));
+    let mut omitted = process(events);
+    assert!(matches!(
+        guest::connect(&fixture.guest, &mut omitted).await,
+        Err(guest::ConnectFailure::Running(refusal)) if refusal.code == code::BROWSER_UNAVAILABLE
+    ));
 }
 
 #[tokio::test]
 async fn a_guest_without_a_port_route_refuses_the_browser_connection() {
     let (feed, events) = Events::channel();
     feed.output(Stream::Stdout, Bytes::from_static(READY.as_bytes()));
-    let mut process = Process {
-        id: ProcessId::new(1),
-        events,
-    };
-    let refusal = guest::connect(&ScriptedGuest::default(), &mut process)
+    let mut process = process(events);
+    let failure = guest::connect(&ScriptedGuest::default(), &mut process)
         .await
         .unwrap_err();
+    let (exited, refusal) = match failure {
+        guest::ConnectFailure::Exited(refusal) => (true, refusal),
+        guest::ConnectFailure::Running(refusal) => (false, refusal),
+    };
+    assert!(!exited);
     assert_eq!(refusal.code, code::BROWSER_UNAVAILABLE);
     assert_eq!(refusal.detail, "The browser connection did not open.");
 }

@@ -13,7 +13,7 @@ keywords.workspace = true
 categories.workspace = true
 
 [features]
-test-util = ["af_core/test-util", "afd_db/test-util", "afd_bus/test-util"]
+test-util = ["af_core/test-util", "af_observability/test-util", "afd_db/test-util", "afd_bus/test-util"]
 
 [dependencies]
 # A setup run's saved context crosses the wire as an opaque document; the
@@ -59,6 +59,8 @@ tracing.workspace = true
 [dev-dependencies]
 # The capture a test reads a failure's log line back through.
 af_core = { workspace = true, features = ["sqlx", "test-util"] }
+# The metrics capture a test asserts active-run gauge balance through.
+af_observability = { workspace = true, features = ["test-util"] }
 # The services a gateway composes, for a gateway built the way boot builds it.
 afd_approval.workspace = true
 afd_credential.workspace = true

@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use af_core::{
     clock::{self, FixedClock},
+    error_code,
     id::Uuid7,
     test_util::trace::Capture,
 };
@@ -176,23 +177,13 @@ async fn seed_ready_fleet(
     fleet
 }
 
-#[tokio::test]
-async fn integration_undelivered_assignment_releases_run_back_to_queue() {
-    let lane = TestDatabase::shared();
-    let database = lane.open(DbRole::Api, &[]).await;
-    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
-    let mut cleanup = OwnedRows::new(&lane);
-    let key = Arc::new(Kek::from_bytes([0x34; 32]));
-    let tag = format!("undelivered-{}", mint_id());
-    cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
-
-    let _fleet = seed_ready_fleet(&database, &key, &mut cleanup, &tag).await;
+async fn register_active_runner(database: &afd_db::Db, tag: &str) -> afd_runner::Enrolled {
     let runners = Runners::new(database.clone(), Entropy::new());
     let enrolled = runners
         .register(
             &RegisterRequest {
                 host_id: Cow::Owned(format!("undelivered-{}.test", mint_id())),
-                labels: vec![Cow::Borrowed(&tag)],
+                labels: vec![Cow::Borrowed(tag)],
                 assigned_policy: AssignedPolicy {
                     durable_tasks_enabled: false,
                     decision_model_id: None,
@@ -226,44 +217,57 @@ async fn integration_undelivered_assignment_releases_run_back_to_queue() {
         )
         .await
         .expect("activate runner");
+    enrolled
+}
 
-    let gateway = build_gateway(database.clone(), bus, &key);
-    let mut conn1 = RunnerConnection::open(
-        &gateway,
+async fn open_connection(gateway: &Gateway, enrolled: &afd_runner::Enrolled) -> RunnerConnection {
+    RunnerConnection::open(
+        gateway,
         enrolled.runner_id.clone(),
         enrolled.token.digest().clone(),
         1,
     )
     .await
-    .expect("open conn1");
-    // Drop the stream writers without cancelling `stop`: assignment claims the
-    // ready lane, fails hand_over on enqueue, and releases the run immediately.
+    .expect("open runner connection")
+}
+
+#[tokio::test]
+async fn integration_undelivered_assignment_releases_run_back_to_queue() {
+    let lane = TestDatabase::shared();
+    let database = lane.open(DbRole::Api, &[]).await;
+    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
+    let mut cleanup = OwnedRows::new(&lane);
+    let key = Arc::new(Kek::from_bytes([0x34; 32]));
+    let tag = format!("undelivered-{}", mint_id());
+    cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
+
+    let _fleet = seed_ready_fleet(&database, &key, &mut cleanup, &tag).await;
+    let enrolled = register_active_runner(&database, &tag).await;
+    let gateway = build_gateway(database.clone(), bus, &key);
+    let mut conn1 = open_connection(&gateway, &enrolled).await;
+    let metrics = af_observability::test_util::Capture::install();
     let capture = Capture::install();
-    let err = conn1.assign_without_writers().await;
-    assert!(
-        err.is_err(),
-        "stopped writers cannot deliver frame; got {err:?}, events={:?}",
-        capture.events()
-    );
+    let err = conn1
+        .assign_without_writers()
+        .await
+        .expect_err("stopped writers cannot deliver");
+    assert_eq!(err.code(), error_code::INTERNAL_OPERATION_FAILED);
+    assert_eq!(err.reason(), "closed");
     let released = capture.only("run_frame_undelivered_released");
     assert_eq!(released.field("released"), Some("true"));
     drop(capture);
 
-    let mut conn2 = RunnerConnection::open(
-        &gateway,
-        enrolled.runner_id.clone(),
-        enrolled.token.digest().clone(),
-        1,
-    )
-    .await
-    .expect("open conn2");
-    let frame = conn2
-        .assign()
-        .await
-        .expect("released lane assigns to healthy connection");
-    assert!(
-        frame.is_some(),
-        "released lane must be immediately claimable"
+    let runner_label = [("runner_id", enrolled.runner_id.as_str())];
+    assert_eq!(
+        metrics.gauge("agentsfleet_runner_active_runs", &runner_label),
+        Some(0)
+    );
+
+    let mut conn2 = open_connection(&gateway, &enrolled).await;
+    assert!(conn2.assign().await.expect("assign").is_some());
+    assert_eq!(
+        metrics.gauge("agentsfleet_runner_active_runs", &runner_label),
+        Some(1)
     );
     conn2.close().await;
     cleanup.finish().await.expect("cleanup rows");

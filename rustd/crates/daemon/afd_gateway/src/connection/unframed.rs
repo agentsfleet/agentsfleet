@@ -133,6 +133,14 @@ fn detail() -> String {
     format!("[{}] {}", code.as_str(), Problem::of(code).hint())
 }
 
+/// Balances `run_taken` when a committed run's frame never left the daemon and
+/// the release freed its active row.
+fn record_unsent_release(runner_id: &str, released: bool) {
+    if released {
+        af_observability::producers::fleet::runner::run_released(runner_id);
+    }
+}
+
 impl ConnectionServices {
     /// Gives `unsent`'s run what [`Cause::remedy`] says it is owed.
     ///
@@ -177,6 +185,7 @@ impl ConnectionServices {
             .runs
             .release_unsent(&run, &self.handle.runner, unsent.fencing_token)
             .await?;
+        record_unsent_release(self.handle.runner.as_str(), released);
         // Hoisted: see the `tracing` note in the workspace Cargo.toml.
         let (run_id, turn_id) = (unsent.run_id.as_str(), unsent.turn_id.as_str());
         let runner_id = self.handle.runner.as_str();
