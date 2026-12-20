@@ -239,3 +239,35 @@ fn should_preserve_a_client_builder_refusal_without_calling_it_transport_loss() 
             .is_some()
     );
 }
+
+/// A context preparation's failure, wrapping what it wraps.
+#[derive(Debug, thiserror::Error)]
+#[error("the context boundary could not complete")]
+struct Boundary(#[source] Box<dyn std::error::Error + Send + Sync>);
+
+#[test]
+fn should_report_a_context_that_would_not_fit_as_no_lost_connection() {
+    let unusable = Error::context(Boundary(Box::new(std::io::Error::other("cut summary"))));
+
+    assert_eq!(unusable.failure_class(), None);
+    assert_eq!(
+        unusable.detail(),
+        "the conversation could not be compacted to fit the model's context window"
+    );
+    assert!(
+        std::error::Error::source(&unusable).is_some(),
+        "the cause is kept"
+    );
+}
+
+#[test]
+fn should_keep_a_summary_calls_dropped_connection_a_transport_loss() {
+    let dropped = Error::lost(std::io::Error::other("reset"));
+    let wrapped = Error::context(Boundary(Box::new(dropped)));
+
+    assert_eq!(wrapped.failure_class(), Some(FailureClass::TransportLoss));
+    assert_eq!(
+        wrapped.detail(),
+        "the connection to the model provider was lost mid-turn"
+    );
+}

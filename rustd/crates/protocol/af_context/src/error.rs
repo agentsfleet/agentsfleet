@@ -80,6 +80,21 @@ impl Error {
         ErrorKind::Summary.into()
     }
 
+    /// Which guard refused, as a fixed name a trace may carry: never the
+    /// conversation, the summary or a provider's message.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        match self.kind() {
+            ErrorKind::Window => "window",
+            ErrorKind::Stale => "stale",
+            ErrorKind::StaleFence => "stale_fence",
+            ErrorKind::Cancelled => "cancelled",
+            ErrorKind::Summary => "summary",
+            ErrorKind::Document { .. } => "document",
+            ErrorKind::Boundary { .. } => "boundary",
+        }
+    }
+
     /// Stable classification: a superseded run's save is the run plane's
     /// stale-fence refusal, so the verb answers what a superseded report
     /// answers; every other failure is an internal context operation.

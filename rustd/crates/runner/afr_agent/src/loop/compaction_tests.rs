@@ -52,6 +52,20 @@ enum SummaryFailure {
     None,
     Invalid,
     Truncated,
+    /// The summary call's own connection drops mid-stream.
+    SummaryLost,
+    /// The fourth ordinary call's connection drops mid-stream, before any summary.
+    OrdinaryLost,
+}
+
+/// The sentence a genuine `af_providers` lost connection reports.
+const LOST_DETAIL: &str = "the connection to the model provider was lost mid-turn";
+
+fn dropped() -> af_providers::Error {
+    af_providers::Error::lost(std::io::Error::new(
+        std::io::ErrorKind::ConnectionReset,
+        "synthetic reset",
+    ))
 }
 impl Connect for Model {
     fn admit(&self, _: &ExecutionPolicy<'_>) -> af_providers::Result<()> {
@@ -82,6 +96,11 @@ impl guffbolt::Model for Model {
                 request.max_output_tokens,
                 Some(af_context::SUMMARY_OUTPUT_TOKENS)
             );
+            if self.failure == SummaryFailure::SummaryLost {
+                let partial: Vec<af_providers::Result<Chunk>> =
+                    vec![Ok(say("{\"goal\":")), Err(dropped())];
+                return futures_util::stream::iter(partial).boxed();
+            }
             let summary = summary();
             vec![
                 say(if self.failure == SummaryFailure::Invalid {
@@ -104,6 +123,11 @@ impl guffbolt::Model for Model {
                 .unwrap()
                 .push(request.messages.to_vec());
             let index = self.seen.normal.fetch_add(1, Ordering::SeqCst);
+            if self.failure == SummaryFailure::OrdinaryLost && index == 3 {
+                let partial: Vec<af_providers::Result<Chunk>> =
+                    vec![Ok(say("partial ")), Err(dropped())];
+                return futures_util::stream::iter(partial).boxed();
+            }
             if index == TURNS {
                 vec![say("all steps finished"), spent(100, 0, 1)]
             } else {
@@ -246,6 +270,82 @@ async fn unusable_summary_retains_known_charge_without_running_more_tools() {
         );
         assert!(output.records.len() < TURNS);
     }
+}
+
+/// The run's failure; none when it did not fail.
+fn failed(output: crate::RunOutput) -> Option<crate::Failure<'static>> {
+    let crate::ResultOutcome::Failed(failure) = output.result.outcome else {
+        return None;
+    };
+    Some(crate::Failure {
+        class: failure.class,
+        detail: failure.detail.into_owned().into(),
+    })
+}
+
+/// A summary the model cut at its output cap, or answered with unusable
+/// notes, never touched the transport, so the run reports no lost connection
+/// and no `transport_loss`.
+#[tokio::test]
+async fn an_unusable_summary_is_not_reported_as_a_lost_connection() {
+    for failure in [SummaryFailure::Truncated, SummaryFailure::Invalid] {
+        let (output, seen, _) = run(failure).await;
+        assert_eq!(seen.summaries.load(Ordering::SeqCst), 1, "{failure:?}");
+        let report = failed(output).unwrap();
+        assert_ne!(report.detail, LOST_DETAIL, "{failure:?}");
+        assert_ne!(
+            report.class,
+            Some(af_wire::report::FailureClass::TransportLoss),
+            "{failure:?}"
+        );
+    }
+}
+
+/// A summary whose own stream drops is a genuine transport loss,
+/// with no tools run after it and no second summary attempt.
+#[tokio::test]
+async fn a_summary_whose_connection_drops_stays_a_transport_loss() {
+    let (output, seen, _) = run(SummaryFailure::SummaryLost).await;
+    assert_eq!(seen.summaries.load(Ordering::SeqCst), 1, "single attempt");
+    let records = output.records.len();
+    let report = failed(output).unwrap();
+    assert_eq!(
+        report.class,
+        Some(af_wire::report::FailureClass::TransportLoss)
+    );
+    assert!(records < TURNS);
+}
+
+/// An ordinary call that loses its stream is a transport loss, and
+/// no compaction ran.
+#[tokio::test]
+async fn an_ordinary_call_whose_connection_drops_is_a_transport_loss() {
+    let (output, seen, _) = run(SummaryFailure::OrdinaryLost).await;
+    assert_eq!(seen.summaries.load(Ordering::SeqCst), 0);
+    let records = output.records.len();
+    let report = failed(output).unwrap();
+    assert_eq!(
+        report.class,
+        Some(af_wire::report::FailureClass::TransportLoss)
+    );
+    assert_eq!(report.detail, LOST_DETAIL);
+    assert_eq!(
+        records, 3,
+        "each completed call recorded once, none replayed"
+    );
+}
+
+/// A model row (a 1,048,576-token window with a
+/// 943,718-token output allowance) asks for compaction once the estimated
+/// input passes 52,429 tokens; the estimate counts two bytes a token.
+#[test]
+fn a_near_whole_output_allowance_compacts_past_52_429_estimated_tokens() {
+    let window = af_context::Window::new(1_048_576, 943_718)
+        .unwrap()
+        .with_operating_tokens(1_048_576)
+        .with_trigger_percent(90);
+    assert!(!window.needs_compaction(52_429));
+    assert!(window.needs_compaction(52_430));
 }
 
 fn compaction_run() -> RunPayload<'static> {

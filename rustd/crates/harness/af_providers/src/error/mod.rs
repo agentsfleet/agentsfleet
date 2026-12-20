@@ -47,6 +47,7 @@ impl Error {
             | ErrorKind::DecisionOversize
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
@@ -82,6 +83,7 @@ impl Error {
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
@@ -137,6 +139,26 @@ impl Error {
         })
     }
 
+    /// The window for the next call could not be prepared, for `source`. A
+    /// provider failure inside it, such as a summary call whose connection
+    /// dropped, keeps its own kind's class; anything else names no
+    /// connection loss.
+    #[must_use]
+    pub fn context(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&source);
+        while let Some(current) = cause {
+            if let Some(provider) = current.downcast_ref::<Self>()
+                && provider.failure_class() == Some(FailureClass::TransportLoss)
+            {
+                return Self::lost(source);
+            }
+            cause = current.source();
+        }
+        Self::from(ErrorKind::Context {
+            source: Box::new(source),
+        })
+    }
+
     /// A turn that ended with neither text nor a tool call; `cut` when the
     /// provider stopped it early rather than finishing it.
     #[must_use]
@@ -171,6 +193,7 @@ impl Error {
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
@@ -194,6 +217,7 @@ impl Error {
             | ErrorKind::DecisionOversize
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::Refused { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
             | ErrorKind::Unreadable { .. }
@@ -225,6 +249,7 @@ impl Error {
             | ErrorKind::BlockedEndpoint { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }

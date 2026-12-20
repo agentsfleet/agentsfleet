@@ -24,7 +24,7 @@ pub(super) async fn compact(
     .await;
     match &result {
         Ok(checkpoint) => trace.completed(checkpoint.generation),
-        Err(error) => trace.failed(error.code()),
+        Err(error) => trace.failed(error),
     }
     result
 }

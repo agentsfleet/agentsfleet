@@ -48,6 +48,16 @@ pub(crate) enum ErrorKind {
         source: Cause,
     },
 
+    /// The conversation could not be fitted to the model's window before a
+    /// call: a compaction's summary was cut or unusable, or what is pinned
+    /// does not fit. No connection was lost.
+    #[error("the conversation could not be compacted to fit the model's context window")]
+    Context {
+        /// The context preparation's failure.
+        #[source]
+        source: Cause,
+    },
+
     /// The provider ended the turn early with an error of its own.
     #[error("the model provider ended the turn early: {reason}")]
     Ended {

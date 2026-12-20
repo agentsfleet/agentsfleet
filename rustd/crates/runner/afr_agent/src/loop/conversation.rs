@@ -211,12 +211,13 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     /// The window `context` fits for the next call: the last compaction's
     /// notes, the groups that still fit, and the message the loop answers,
     /// which is never compacted. A fit the stop cut short ends the loop
-    /// stopped; any other failure fails the run as a turn lost mid-way.
+    /// stopped; a summary call whose connection dropped fails the run as a
+    /// transport loss, and any other failure as a context that would not fit.
     async fn window(&mut self) -> Fitted<af_providers::Error> {
         match self.preflight().await {
             Ok(window) => Fitted::Ready(window),
             Err(_) if self.stop.is_cancelled() => Fitted::Stopped,
-            Err(error) => Fitted::Failed(af_providers::Error::lost(error)),
+            Err(error) => Fitted::Failed(af_providers::Error::context(error)),
         }
     }
 
