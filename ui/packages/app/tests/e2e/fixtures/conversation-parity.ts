@@ -7,7 +7,7 @@ export async function checkWidth(target: Locator) {
   expect(content, `Horizontal overflow in ${target}`).toBeLessThanOrEqual(available);
 }
 
-export async function checkStartAndThinking(reply: Locator, sample: Locator, progress: Locator, send: Send, at: string) {
+export async function checkStartAndThinking(reply: Locator, sample: Locator, progress: Locator, send: Send, at: string, isMobile: boolean) {
   const page = reply.page();
   const expected = await sweepTiming(sample.locator(".review-run-start"));
   expect(expected.initial).not.toBe(expected.advanced);
@@ -31,6 +31,7 @@ export async function checkStartAndThinking(reply: Locator, sample: Locator, pro
   const layout = await thinkingLayout(sample.locator(".review-thought summary"));
   expect(layout.delta).toBe(0);
   expect(layout.textOverflow).toBe("ellipsis");
+  expect(layout.truncated).toBe(isMobile);
   expect(await thinkingLayout(thinking)).toEqual(layout);
   await expect(thinking.locator("[data-thought-preview]")).toBeVisible();
   await expect(thinking.locator("[data-thought-preview]")).toHaveText("Let me explore the restored entries.");
@@ -114,7 +115,8 @@ async function thinkingLayout(button: Locator) {
       return range.getBoundingClientRect().top;
     });
     const {fontSize, lineHeight, fontWeight} = getComputedStyle(label);
-    const {textOverflow} = getComputedStyle(preview);
-    return {textOverflow, delta: Math.max(...positions) - Math.min(...positions), fontSize, lineHeight, fontWeight};
+    const {textOverflow, whiteSpace, overflowX} = getComputedStyle(preview);
+    const truncated = preview.scrollWidth > preview.clientWidth;
+    return {textOverflow, whiteSpace, overflowX, truncated, delta: Math.max(...positions) - Math.min(...positions), fontSize, lineHeight, fontWeight};
   });
 }

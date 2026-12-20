@@ -179,7 +179,7 @@ for (const mode of ["light", "dark"]) test(`starting, thinking and provider inte
   await draft.fill("Save this draft.");
   await send("turn_received", {actor: row.actor, event_type: "chat", message: request, created_at: at});
   const progress = page.getByRole("region", {name: "Progress", exact: true});
-  await checkStartAndThinking(reply, sample, progress, send, at);
+  await checkStartAndThinking(reply, sample, progress, send, at, isMobile);
   const compaction = await checkCompaction(reply, progress, send);
   complete = true;
   await send("turn_complete", {...failed, final_reply: "", pending_approvals: 0, fleet_status: "active"});
