@@ -182,31 +182,36 @@ async fn a_model_change_is_one_patch() {
     fixtures.cleanup().await;
 }
 
-// Value: protects=a person's `PATCH F {http_egress:"public"}` reaches the
-// fleet's next run as a public network; fails_when=the policy build reads the
-// network from anywhere but the patched row, or the patch stores it nowhere
-// the build reads; seam=`Creations::patch` and the gate chain's delivery over
-// live Postgres and NATS.
+// Value: protects=a person's `PATCH F {http_egress:...}` transitions reach the
+// fleet's next run in both directions (`public -> restricted -> public`);
+// fails_when=the policy build reads the network from anywhere but the patched
+// row, or the patch stores it nowhere the build reads; seam=`Creations::patch`
+// and the gate chain's delivery over live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_public_fleets_next_run_holds_a_public_network() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
     let egress = "/policy/network_policy/http_egress";
-    assert_eq!(text(&live.payload, egress), Some("restricted"));
+    assert_eq!(text(&live.payload, egress), Some("public"));
     let person = Person::sign_in(&fixtures, &live).await;
 
-    let change = PatchFleetRequest {
-        http_egress: Some(af_wire::policy::HttpEgress::Public),
-        ..unchanged()
-    };
-    let (_, patched) = person.patch(&live, change).await;
-    next_message(&fixtures, &live).await;
-    let next = live
-        .next(&fixtures)
-        .await
-        .expect("the person's next message is delivered");
+    for (target, expected) in [
+        (af_wire::policy::HttpEgress::Restricted, "restricted"),
+        (af_wire::policy::HttpEgress::Public, "public"),
+    ] {
+        let change = PatchFleetRequest {
+            http_egress: Some(target),
+            ..unchanged()
+        };
+        let (_, patched) = person.patch(&live, change).await;
+        next_message(&fixtures, &live).await;
+        let next = live
+            .next(&fixtures)
+            .await
+            .expect("the person's next message is delivered");
 
-    assert_eq!(patched.http_egress, af_wire::policy::HttpEgress::Public);
-    assert_eq!(text(&next, egress), Some("public"));
+        assert_eq!(patched.http_egress, target);
+        assert_eq!(text(&next, egress), Some(expected));
+    }
     fixtures.cleanup().await;
 }

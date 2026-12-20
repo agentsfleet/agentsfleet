@@ -7,10 +7,11 @@ use super::*;
 use serde_json::Value;
 
 // Value: protects=a bare fleet's first run holds every published tool, no
-// secret, no repository binding and a restricted network that allows
-// nothing; fails_when=the policy declares a workspace secret unasked, binds a
-// repository, or opens the network by default; seam=the gate chain's delivery
-// over live Postgres and NATS.
+// secret, no repository binding and the live default network (`public`,
+// `package_manager_domains = false`, no per-host allowlist); fails_when=the
+// policy declares a workspace secret unasked, binds a repository, or drifts
+// from the fleet creation egress default; seam=the gate chain's delivery over
+// live Postgres and NATS.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_new_fleets_run_holds_the_catalog_and_no_secret() {
     let fixtures = Fixtures::create().await;
@@ -39,7 +40,13 @@ async fn a_new_fleets_run_holds_the_catalog_and_no_secret() {
         policy
             .pointer("/network_policy/http_egress")
             .and_then(Value::as_str),
-        Some("restricted")
+        Some("public")
+    );
+    assert_eq!(
+        policy
+            .pointer("/network_policy/package_manager_domains")
+            .and_then(Value::as_bool),
+        Some(false)
     );
     assert!(
         policy.pointer("/network_policy/allow").is_none(),
