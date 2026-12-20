@@ -212,16 +212,21 @@ pub async fn holds_answer(
 }
 
 /// The Slack timestamp a check of `turn_id`'s answer reads from:
-/// [`CLOCK_SKEW_SECONDS`] before the instant the id opens with.
+/// [`CLOCK_SKEW_SECONDS`] before the instant the id encodes.
 ///
-/// `None` for an id that does not open with milliseconds, which reads the
-/// whole thread — slower, never wrong.
-// M229: event-id re-key. The `{millis}-{seq}` shape this parses is being
-// re-keyed to a UUIDv7 in its own batch; only the retired `UnixMillis` read is
-// replaced here, with the same truncating division it did.
+/// Extracts the 48-bit Unix millisecond timestamp from a canonical `UUIDv7`;
+/// falls back to the legacy `{millis}-{seq}` format and returns `None` (full
+/// thread scan) for any other shape.
 fn since(turn_id: &str) -> Option<String> {
-    let (millis, _sequence) = turn_id.split_once('-')?;
-    let admitted = millis.parse::<i64>().ok()? / MILLIS_PER_SECOND;
+    let millis = if let Ok(uuid) = af_core::id::Uuid7::parse(turn_id) {
+        let [b0, b1, b2, b3, b4, b5, ..] = uuid.to_bytes();
+        let ms = u64::from_be_bytes([0, 0, b0, b1, b2, b3, b4, b5]);
+        i64::try_from(ms).ok()?
+    } else {
+        let (raw, _sequence) = turn_id.split_once('-')?;
+        raw.parse::<i64>().ok()?
+    };
+    let admitted = millis / MILLIS_PER_SECOND;
     let seconds = admitted.saturating_sub(CLOCK_SKEW_SECONDS).max(0);
     Some(format!("{seconds}.000000"))
 }

@@ -75,6 +75,7 @@ impl Entering {
         rustix::thread::set_thread_groups(&[])?;
         rustix::thread::set_thread_res_gid(gid, gid, gid)?;
         rustix::thread::set_thread_res_uid(uid, uid, uid)?;
+        rustix::thread::set_no_new_privs(true)?;
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@agentsfleet/cli",
-  "version": "0.290.0",
+  "version": "0.300.0",
   "description": "agentsfleet CLI",
   "repository": {
     "type": "git",

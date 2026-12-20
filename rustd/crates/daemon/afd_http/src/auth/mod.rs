@@ -19,7 +19,9 @@ use crate::route::Guard;
 
 pub use self::guard::{Gate, prove, reject};
 pub use self::identity::RunnerIdentity;
-pub use self::ownership::{Acting, DETAIL_NOT_YOURS, Owned, Owner, WorkspaceContext, own};
+pub use self::ownership::{
+    Acting, DETAIL_NOT_YOURS, Owned, Owner, WorkspaceContext, authorize_workspace, own,
+};
 pub use self::person::{
     AnyClass, ClassPolicy, DETAIL_SIGNED_IN_REQUIRED, PersonIdentity, Proven, SignedInClass,
     SignedInPerson,

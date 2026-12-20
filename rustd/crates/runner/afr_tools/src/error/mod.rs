@@ -2,8 +2,8 @@
 //!
 //! One error type with `pub type Result<T, E = Error>` beside it, under the
 //! `af_core::error_shell!` hull: the refusal carries the tool's name, so it
-//! takes the boxed kind, the backtrace and the `[CODE]` rendering. Nothing
-//! here wraps a cause, so there is no `error_lifts!`.
+//! takes the boxed kind, the backtrace and the `[CODE]` rendering. Upstream
+//! MCP client faults lift through `af_core::error_lifts!`.
 //!
 //! # Which code, and why none is new
 //!
@@ -60,7 +60,7 @@ pub(crate) enum ErrorKind {
     },
 
     /// Connecting to or discovering tools from a workspace MCP server failed.
-    #[error("failed connecting to MCP server: {source}")]
+    #[error("failed connecting to MCP server")]
     McpConnect {
         /// Underlying MCP client error.
         #[source]
@@ -68,11 +68,9 @@ pub(crate) enum ErrorKind {
     },
 }
 
-impl From<guffbolt::tools::mcp::McpError> for Error {
-    fn from(source: guffbolt::tools::mcp::McpError) -> Self {
-        Self::from(ErrorKind::McpConnect { source })
-    }
-}
+af_core::error_lifts!(Error, ErrorKind:
+    guffbolt::tools::mcp::McpError => McpConnect,
+);
 
 /// The one alias every signature in this crate spells.
 pub type Result<T, E = Error> = std::result::Result<T, E>;

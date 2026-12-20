@@ -54,6 +54,7 @@ impl Schedules {
         now: Timestamp,
         guard: Option<&dyn Precondition>,
     ) -> Result<core::result::Result<Option<Schedule>, Refused>> {
+        crate::validate::check_max_iterations(change.max_iterations)?;
         let scope = self.history_transaction(fleet).await?;
         let mut tx = scope.transaction;
         if let Some(guard) = guard

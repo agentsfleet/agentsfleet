@@ -42,10 +42,15 @@ impl Compaction {
     /// # Errors
     /// Source data cannot be serialized.
     pub fn input(&self) -> Result<String> {
-        Ok(serde_json::to_string(&serde_json::json!({
-            "previous_summary": self.prior_summary,
-            "conversation_groups": self.groups,
-        }))?)
+        #[derive(serde::Serialize)]
+        struct Input<'a> {
+            previous_summary: Option<&'a Summary>,
+            conversation_groups: &'a [Group],
+        }
+        Ok(serde_json::to_string(&Input {
+            previous_summary: self.prior_summary.as_ref(),
+            conversation_groups: &self.groups,
+        })?)
     }
 
     /// Consumes one prepared update and invokes its publication callback once.

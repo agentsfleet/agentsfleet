@@ -57,10 +57,10 @@ pub(crate) fn redirected(vendor: &str, pinned: Option<&str>) -> Option<String> {
 /// A backslash is rejected for the same reason browsers normalise it to `/`.
 fn origin_of(url: &str) -> Option<&str> {
     let (scheme, authority) = url.split_once(SCHEME_SEPARATOR)?;
-    if scheme.is_empty() {
+    if !matches!(scheme, "http" | "https") {
         return None;
     }
-    let host = authority.split(PATH_SEPARATOR).next()?;
+    let host = authority.split([PATH_SEPARATOR, '?', '#']).next()?;
     if host.is_empty() || host.contains(USERINFO_SEPARATOR) || host.contains(BACKSLASH) {
         return None;
     }

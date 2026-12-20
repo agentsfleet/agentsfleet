@@ -157,6 +157,19 @@ async fn token_request_failures_keep_their_retry_posture() {
         malformed.mint().await,
         Outcome::MintFailed(Retry::Permanent)
     ));
+
+    let empty_token = FakeGithub::answering(
+        (OK, HOLDS_EVERYTHING),
+        (
+            CREATED,
+            r#"{"token":"","permissions":{"contents":"read","actions":"read","checks":"read","metadata":"read"},"repositories":[{"full_name":"acme/widgets"}]}"#,
+        ),
+    )
+    .await;
+    assert!(matches!(
+        empty_token.mint().await,
+        Outcome::MintFailed(Retry::Permanent)
+    ));
 }
 
 #[tokio::test]

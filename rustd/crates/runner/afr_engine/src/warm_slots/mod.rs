@@ -67,7 +67,15 @@ pub struct WarmSlots {
     /// The kind of network the daemon assigned; none before its first
     /// assignment.
     kind: watch::Sender<Option<NetworkKind>>,
-    keeper: JoinHandle<()>,
+    /// Signals the keeper to stop even when `WarmSlots` is still behind an `Arc`.
+    stop: watch::Sender<bool>,
+    keeper: tokio::sync::Mutex<Option<JoinHandle<()>>>,
+}
+
+impl Drop for WarmSlots {
+    fn drop(&mut self) {
+        let _stopped = self.stop.send(true);
+    }
 }
 
 impl WarmSlots {
@@ -80,9 +88,10 @@ impl WarmSlots {
         });
         let (claims, requests) = mpsc::channel(1);
         let (kind, assigned) = watch::channel(None);
+        let (stop, stopping) = watch::channel(false);
         let keeper = tokio::spawn(keep(
             Arc::clone(&inner),
-            (requests, assigned),
+            (requests, assigned, stopping),
             slots,
             limits,
         ));
@@ -92,15 +101,24 @@ impl WarmSlots {
             slots,
             claims,
             kind,
-            keeper,
+            stop,
+            keeper: tokio::sync::Mutex::new(Some(keeper)),
         }
     }
 
     /// Stops refilling, waits for every start in flight, and destroys every
     /// slot no run claimed.
     pub async fn shutdown(self) {
-        drop(self.claims);
-        if let Err(stopped) = self.keeper.await {
+        self.shutdown_shared().await;
+    }
+
+    /// Stops refilling and awaits the keeper even while shared behind an `Arc`.
+    pub async fn shutdown_shared(&self) {
+        let _stopped = self.stop.send(true);
+        let handle = self.keeper.lock().await.take();
+        if let Some(keeper) = handle
+            && let Err(stopped) = keeper.await
+        {
             let reason = stopped.to_string();
             let event = EVENT_KEEPER_FAILED;
             let error_code = DIED_CODE.as_str();
@@ -156,7 +174,9 @@ impl Engine for WarmSlots {
         // engine rounds up to whole cores and pages, so a run is matched
         // against that grant, never the limits asked for.
         let slot_grant = self.inner.grant(self.limits);
-        let warm = if slot_grant.is_ok_and(|slot| slot.limits() == spec.granted.limits()) {
+        let warm = if spec.store.is_none()
+            && slot_grant.is_ok_and(|slot| slot.limits() == spec.granted.limits())
+        {
             self.claim(spec.egress.network.kind()).await
         } else {
             None

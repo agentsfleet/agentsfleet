@@ -69,6 +69,10 @@ fn a_refusal_names_its_status_and_nothing_the_provider_wrote() {
         "the model provider refused the turn with status 429"
     );
     assert!(!format!("{failure}").contains("sk-live-secret"));
+    assert!(
+        !format!("{failure:?}").contains("sk-live-secret"),
+        "Debug formatting must never echo provider response bodies"
+    );
 }
 
 #[test]
@@ -102,6 +106,10 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
     assert_eq!(ended.provider_code().as_deref(), Some("overloaded_error"));
     for (failure, kind) in [
         (ProviderError::Truncated, Failure::Lost),
+        (
+            ProviderError::Stalled(std::time::Duration::from_secs(5)),
+            Failure::Lost,
+        ),
         (ProviderError::Provider("diagnostic".into()), Failure::Ended),
         (
             ProviderError::Response("no choices".into()),
@@ -112,6 +120,14 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
         assert_eq!(failure.failure(), Some(kind));
         assert_eq!(failure.provider_code(), None);
     }
+    assert_eq!(
+        Error::from(ErrorKind::StreamDeadline).failure(),
+        Some(Failure::Lost)
+    );
+    assert_eq!(
+        Error::from(ErrorKind::StreamCancelled).failure(),
+        Some(Failure::Lost)
+    );
 }
 
 #[test]
@@ -172,4 +188,89 @@ fn an_endpoint_that_is_not_a_url_is_the_callers_request_error() {
             && !error.is_refused()
             && !error.is_reply_too_large()
     }));
+}
+
+#[test]
+fn debug_formatting_covers_every_variant_without_echoing_secrets() {
+    let json_err = || {
+        serde_json::from_str::<serde_json::Value>("{")
+            .err()
+            .unwrap_or_else(|| unreachable!())
+    };
+    let url_err = url::Url::parse("not a url")
+        .err()
+        .unwrap_or_else(|| unreachable!());
+    let empty_tool = rig_core::message::ToolName::new(String::new())
+        .err()
+        .unwrap_or_else(|| unreachable!());
+    let mut kinds = vec![
+        ErrorKind::Document { source: json_err() },
+        ErrorKind::Encode {
+            source: rig_core::error::EncodeError::request("x"),
+        },
+        ErrorKind::Request {
+            source: ProviderError::request("x"),
+        },
+        ErrorKind::Url { source: url_err },
+        ErrorKind::Endpoint,
+        ErrorKind::Dialect,
+        ErrorKind::Body,
+        ErrorKind::OutputLimit,
+        ErrorKind::ReplyTooLarge,
+        ErrorKind::StreamDeadline,
+        ErrorKind::StreamCancelled,
+        ErrorKind::Multipart,
+        ErrorKind::ContextLimit,
+        ErrorKind::Provider {
+            source: ProviderError::from_http_response(
+                http::StatusCode::BAD_REQUEST,
+                r#"{"error":{"code":"context_length_exceeded"}}"#,
+            ),
+        },
+        ErrorKind::Unsendable {
+            call_id: "c1".into(),
+        },
+        ErrorKind::Unnamed {
+            call_id: "c2".into(),
+            source: empty_tool,
+        },
+        ErrorKind::Unreadable { source: json_err() },
+    ];
+    #[cfg(feature = "reqwest")]
+    push_reqwest_kinds(&mut kinds, json_err);
+    for kind in kinds {
+        let kind_dbg = format!("{kind:?}");
+        assert_ne!(kind_dbg, "");
+        let err = Error::from(kind);
+        let err_dbg = format!("{err:?}");
+        assert!(err_dbg.contains(&kind_dbg));
+    }
+}
+
+#[cfg(feature = "reqwest")]
+fn push_reqwest_kinds(kinds: &mut Vec<ErrorKind>, json_err: fn() -> serde_json::Error) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "unit test forces a reqwest client builder error without network IO"
+    )]
+    let client_err = reqwest::Client::builder()
+        .user_agent("\n")
+        .build()
+        .err()
+        .unwrap_or_else(|| unreachable!());
+    kinds.extend([
+        ErrorKind::Unregistered {
+            provider: "p".into(),
+        },
+        ErrorKind::UnknownModel {
+            provider: "p".into(),
+            model: "m".into(),
+        },
+        ErrorKind::MissingKey { variable: "KEY" },
+        ErrorKind::Catalog {
+            provider: "p".into(),
+            source: std::sync::Arc::new(json_err()),
+        },
+        ErrorKind::Client { source: client_err },
+    ]);
 }

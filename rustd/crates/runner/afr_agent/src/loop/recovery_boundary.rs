@@ -123,7 +123,7 @@ impl<'run> Harness<'_, 'run> {
             .into_iter()
             .map(|daemon| StoppedDaemon {
                 process_id: daemon.process_id,
-                command_line: daemon.command_line,
+                command_line: self.shared.mask_owned(daemon.command_line),
             })
             .collect();
         let root = RootRecovery {

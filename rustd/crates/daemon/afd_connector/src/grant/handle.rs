@@ -121,10 +121,13 @@ impl Grants {
             return Ok(None);
         };
         let name = SecretName::parse(key)?;
-        let Some(stored) = self.vault.load(workspace, &name).await? else {
+        let Some(stored) = self.vault.load_with_kind(workspace, &name).await? else {
             return Ok(None);
         };
-        Ok(parse_secret_bytes(stored.expose()))
+        if stored.kind != afd_vault::Kind::WebhookSecret {
+            return Ok(None);
+        }
+        Ok(parse_secret_bytes(stored.bytes.expose()))
     }
 
     /// Public installation routing and webhook verification metadata for one

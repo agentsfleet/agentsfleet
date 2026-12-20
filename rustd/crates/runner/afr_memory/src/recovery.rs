@@ -54,6 +54,23 @@ fn owned_entries<'de, D: Deserializer<'de>>(
         .collect())
 }
 
+/// Zero-allocation byte counter for serialized JSON entries.
+#[derive(Default)]
+pub(crate) struct CountingWriter {
+    pub(crate) bytes: usize,
+}
+
+impl std::io::Write for CountingWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.bytes = self.bytes.saturating_add(buf.len());
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn push_budget<C: ?Sized>(entries: &[MemoryDelta<'_>], _context: &C) -> garde::Result {
     if entries
         .iter()
@@ -64,4 +81,18 @@ fn push_budget<C: ?Sized>(entries: &[MemoryDelta<'_>], _context: &C) -> garde::R
         return Err(garde::Error::new("the memory overlay exceeds one push"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod counting_writer_tests {
+    use std::io::Write as _;
+
+    use super::CountingWriter;
+
+    #[test]
+    fn counting_writer_flush_succeeds() {
+        let mut writer = CountingWriter::default();
+        assert_eq!(writer.write(b"abc").ok(), Some(3));
+        assert_eq!(writer.flush().ok(), Some(()));
+    }
 }

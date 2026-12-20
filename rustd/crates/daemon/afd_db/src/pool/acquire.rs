@@ -65,6 +65,19 @@ impl Db {
         result
     }
 
+    /// Verifies live connectivity by acquiring a connection and sending a
+    /// Postgres protocol ping.
+    ///
+    /// # Errors
+    /// Returns the same acquire classification as [`Self::acquire`] when the
+    /// pool is saturated or the backend rejects the ping.
+    pub async fn ping(&self) -> Result<()> {
+        let mut connection = self.acquire().await?;
+        sqlx::Connection::ping(&mut *connection)
+            .await
+            .map_err(|source| classify_acquire(self.role.tag(), self.acquire_timeout, source))
+    }
+
     /// One attempt, classified by the pool's own census.
     ///
     /// sqlx says `PoolTimedOut` both when every connection is busy and when it

@@ -56,12 +56,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::error_handling::HandleErrorLayer;
-use axum::extract::DefaultBodyLimit;
-use axum::extract::Request;
+use axum::extract::{DefaultBodyLimit, MatchedPath, Request};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::MethodRouter;
-use http::{Method, StatusCode, Uri};
+use http::{Method, StatusCode};
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower::load_shed::LoadShedLayer;
 use tower::util::MapRequestLayer;
@@ -140,11 +139,11 @@ pub fn build<D: Serving>(
     tracing::info!(mounted, tabled, event = "router_built", "router built");
     router
         .route_layer(from_fn(refuse_head))
-        .route_layer(from_fn(trace::record))
         .route_layer(from_fn_with_state(
             Arc::clone(&dependencies),
             crate::telemetry::record::<D>,
         ))
+        .route_layer(from_fn(trace::record))
         .with_state(dependencies)
         // Every request, matched or not: an `x-request-id` minted here, made
         // the id every refusal under it carries, and echoed on the response.
@@ -191,7 +190,7 @@ fn mounted_routes<D: Serving>(
         mounted += 1;
         match merged
             .iter_mut()
-            .find(|(known, _)| *known == (class, browser_cors, template))
+            .find(|((_, _, known_template), _)| *known_template == template)
         {
             Some((_, existing)) => {
                 let combined = std::mem::replace(existing, MethodRouter::new());
@@ -264,7 +263,10 @@ where
     router.route_layer(
         ServiceBuilder::new()
             .layer(HandleErrorLayer::new(
-                move |uri: Uri, _overloaded: BoxError| std::future::ready(shed(limit, &uri)),
+                move |matched: Option<MatchedPath>, _overloaded: BoxError| {
+                    let route = matched.as_ref().map_or("unmatched", MatchedPath::as_str);
+                    std::future::ready(shed(limit, route))
+                },
             ))
             .layer(LoadShedLayer::new())
             .layer(concurrency),

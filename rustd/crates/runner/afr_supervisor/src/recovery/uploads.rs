@@ -16,8 +16,8 @@ use af_wire::durable_task::{
     CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointObjectStatus,
     CheckpointPlaintext, CheckpointTier, CheckpointUpload,
 };
-use futures_util::{StreamExt as _, stream};
-use std::collections::BTreeMap;
+use futures_util::{StreamExt as _, TryStreamExt as _, stream};
+use std::collections::{BTreeMap, HashMap};
 use zeroize::Zeroizing;
 
 const CONCURRENT_PUTS: usize = 4;
@@ -104,8 +104,8 @@ pub(super) async fn publish(
     if !missing.is_empty() {
         let source = source.ok_or_else(|| error::config("checkpoint file has no workspace"))?;
         let mut changes = source.changes();
-        let mut required_packer = Packer::default();
-        let mut cache_packer = Packer::default();
+        let (mut req_packer, mut req_bundle) = (Packer::default(), None::<&str>);
+        let (mut cache_packer, mut cache_bundle) = (Packer::default(), None::<&str>);
         while !missing.is_empty()
             && let Some(change) = changes.next().await
         {
@@ -116,41 +116,51 @@ pub(super) async fn publish(
             else {
                 continue;
             };
-            if let Some(tier) = catalog.packed_tier(&path) {
-                let packer = match tier {
-                    CheckpointTier::Required => &mut required_packer,
-                    CheckpointTier::BuildCache => &mut cache_packer,
+            if let Some((tier, bundle_id)) = catalog.packed_entry(&path) {
+                if !missing.contains_key(bundle_id) {
+                    continue;
+                }
+                let (packer, active) = match tier {
+                    CheckpointTier::Required => (&mut req_packer, &mut req_bundle),
+                    CheckpointTier::BuildCache => (&mut cache_packer, &mut cache_bundle),
                 };
-                let finished = packer
-                    .add(path, &bytes)
-                    .map_err(|_refused| error::config("checkpoint file cannot be packed"))?;
-                if let Some(bundle) = finished {
+                let kind = tier.object_kind();
+                if active.is_some_and(|cur| cur != bundle_id)
+                    && let Some(bundle) = packer.finish()
+                {
                     pending
-                        .bundle(publisher, &mut missing, bundle, tier.object_kind())
+                        .bundle(publisher, &mut missing, bundle, kind)
+                        .await?;
+                }
+                *active = Some(bundle_id);
+                if let Some(bundle) = packer
+                    .add(path, &bytes)
+                    .map_err(|_refused| error::config("checkpoint file cannot be packed"))?
+                {
+                    pending
+                        .bundle(publisher, &mut missing, bundle, kind)
                         .await?;
                 }
                 continue;
             }
-            let object = catalog
+            if let Some(object) = catalog
                 .file_chunk(&path, index)
-                .and_then(|key| missing.remove(key));
-            if let Some(object) = object {
+                .and_then(|key| missing.remove(key))
+            {
                 pending.push(publisher, object, bytes).await?;
             }
         }
-        if !missing.is_empty()
-            && let Some(bundle) = required_packer.finish()
-        {
-            pending
-                .bundle(publisher, &mut missing, bundle, CHECKPOINT_FILE_KIND)
-                .await?;
-        }
-        if !missing.is_empty()
-            && let Some(bundle) = cache_packer.finish()
-        {
-            pending
-                .bundle(publisher, &mut missing, bundle, CHECKPOINT_BUILD_CACHE_KIND)
-                .await?;
+        for (mut packer, kind) in [
+            (req_packer, CHECKPOINT_FILE_KIND),
+            (cache_packer, CHECKPOINT_BUILD_CACHE_KIND),
+        ] {
+            if !missing.is_empty()
+                && let Some(bundle) = packer.finish()
+            {
+                pending
+                    .bundle(publisher, &mut missing, bundle, kind)
+                    .await?;
+            }
         }
     }
     if !missing.is_empty() {
@@ -301,12 +311,16 @@ impl UploadBatch {
         if objects.len() != self.descriptors.len() {
             return Err(error::config("checkpoint upload batch is incomplete"));
         }
+        let by_id: HashMap<&str, &CheckpointUpload> = self
+            .descriptors
+            .iter()
+            .map(|descriptor| (descriptor.object_id.as_str(), descriptor))
+            .collect();
         let mut sends = Vec::new();
         for object in objects {
-            let descriptor = self
-                .descriptors
-                .iter()
-                .find(|descriptor| descriptor.object_id == object.object_id)
+            let descriptor = by_id
+                .get(object.object_id.as_str())
+                .copied()
                 .ok_or_else(|| error::config("checkpoint upload names another object"))?;
             if !matches_descriptor(&object, descriptor, namespace) {
                 return Err(error::config("checkpoint ciphertext authorization differs"));
@@ -319,19 +333,17 @@ impl UploadBatch {
                 sends.push((object, bytes));
             }
         }
-        let outcomes: Vec<Result<String>> =
-            stream::iter(sends.into_iter().map(async move |(object, bytes)| {
-                let transfer = object
-                    .transfer
-                    .as_ref()
-                    .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
-                transfers.upload(transfer, bytes).await?;
-                Ok(object.object_id.clone())
-            }))
-            .buffer_unordered(CONCURRENT_PUTS)
-            .collect()
-            .await;
-        outcomes.into_iter().collect()
+        stream::iter(sends.into_iter().map(async move |(object, bytes)| {
+            let transfer = object
+                .transfer
+                .as_ref()
+                .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
+            transfers.upload(transfer, bytes).await?;
+            Ok(object.object_id.clone())
+        }))
+        .buffer_unordered(CONCURRENT_PUTS)
+        .try_collect()
+        .await
     }
 }
 

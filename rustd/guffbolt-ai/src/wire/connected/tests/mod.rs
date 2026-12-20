@@ -11,11 +11,13 @@ use bytes::Bytes;
 use futures_util::{StreamExt as _, stream};
 
 use super::Connected;
+#[cfg(feature = "reqwest")]
+use crate::Inputs;
 use crate::wire::observe::FailureCause;
 use crate::wire::recorder::{Recorder, Seen, Unwritten};
 use crate::wire::transport::{Body, SendError, Sender, Sent};
 use crate::wire::{Api, Retry, Route};
-use crate::{Chunk, Inputs, Kind, Message, Model as _, Request};
+use crate::{Chunk, Kind, Message, Model as _, Request};
 
 #[cfg(feature = "reqwest")]
 mod bounds;
@@ -259,9 +261,7 @@ fn a_measure_counts_the_routes_own_wire() {
     );
 }
 
-/// The answer text a turn streamed; only the suites over the default transport
-/// read it.
-#[cfg(feature = "reqwest")]
+/// The answer text a turn streamed.
 fn answered(chunks: &[crate::Result<Chunk>]) -> String {
     chunks
         .iter()

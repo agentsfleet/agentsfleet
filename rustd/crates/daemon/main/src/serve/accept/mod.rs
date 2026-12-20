@@ -127,6 +127,7 @@ fn spawn_connection(
 ) {
     let service = read_bounded(router.clone(), read_timeout);
     let connection_token = abort.clone();
+    let graceful = drain.accepting().clone();
     // Claimed BEFORE the spawn, deliberately: taken inside, there is a
     // window where the connection exists and is not counted, and a drain
     // landing in it would see zero and return while this request runs.
@@ -145,9 +146,19 @@ fn spawn_connection(
                 async move { tower::ServiceExt::oneshot(service, request).await }
             }),
         );
+        tokio::pin!(served);
         tokio::select! {
+            biased;
             () = connection_token.cancelled() => {}
-            result = served => drop(result),
+            result = &mut served => drop(result),
+            () = graceful.cancelled() => {
+                served.as_mut().graceful_shutdown();
+                tokio::select! {
+                    biased;
+                    () = connection_token.cancelled() => {}
+                    result = &mut served => drop(result),
+                }
+            }
         }
     });
 }

@@ -19,6 +19,7 @@ pub(super) struct Inputs<'a> {
     pub(super) live: Live,
     pub(super) storage_client: reqwest::Client,
     pub(super) vendor_client: reqwest::Client,
+    pub(super) memory_client: reqwest::Client,
 }
 
 pub(super) fn build(inputs: Inputs<'_>) -> ServingPlane {
@@ -33,6 +34,7 @@ pub(super) fn build(inputs: Inputs<'_>) -> ServingPlane {
         live,
         storage_client,
         vendor_client,
+        memory_client,
     } = inputs;
     ServingPlane::new(crate::plane::PlaneParts {
         runtime: config.runtime.clone(),
@@ -54,6 +56,7 @@ pub(super) fn build(inputs: Inputs<'_>) -> ServingPlane {
         analytics: analytics.clone(),
         slack_api_base: config.slack_api_base().to_owned(),
         vendor_client,
+        memory_client,
         login: login_config(config),
     })
 }

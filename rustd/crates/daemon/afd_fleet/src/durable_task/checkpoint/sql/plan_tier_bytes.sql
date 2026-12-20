@@ -5,7 +5,7 @@ FROM (
     SELECT checkpoint_object_id, workspace_id
     FROM runner.checkpoint_object_refs
     WHERE checkpoint_id = $1
-    UNION ALL
+    UNION
     SELECT checkpoint_object_id, workspace_id
     FROM runner.checkpoint_object_refs
     WHERE checkpoint_base_id = $2

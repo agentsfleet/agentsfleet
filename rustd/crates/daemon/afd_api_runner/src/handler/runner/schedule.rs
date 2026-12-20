@@ -243,7 +243,12 @@ pub(super) async fn standing<D: RunnerPlane>(
         .runs()
         .standing(runner, run(run_id)?, token)
         .await
-        .map_err(Refusal::at(EVENT_FAILED))
+        .map_err(Refusal::conflict_or_at(
+            EVENT_FAILED,
+            |error: &afd_fleet::Error| {
+                (error.code() == error_code::RUN_STALE_FENCING_TOKEN).then_some("superseded")
+            },
+        ))
 }
 
 /// The run a write under `run_id` proves again, on the write's own

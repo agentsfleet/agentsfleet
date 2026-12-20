@@ -123,3 +123,21 @@ fn test_a_rotated_answer_is_the_same_allowlist() {
          10.0.0.1 a.example\n10.0.0.2 a.example\n10.0.0.9 b.example\n"
     );
 }
+
+#[test]
+fn test_allowlist_rejects_empty_and_non_dns_hostnames() {
+    for bad in [
+        "",
+        "bad host\n",
+        "-leading.example",
+        "trailing-.example",
+        "a..b",
+    ] {
+        assert!(
+            Allowlist::new(vec![entry(bad, [10, 0, 0, 1])])
+                .err()
+                .is_some(),
+            "expected `{bad}` to be refused"
+        );
+    }
+}

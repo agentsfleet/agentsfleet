@@ -171,7 +171,13 @@ fn mounts(shared_memory_bytes: u64) -> [Mount; 8] {
             quiet | MountFlags::NOEXEC,
             None,
         ),
-        of("devtmpfs", "/dev", "devtmpfs", MountFlags::NOSUID, None),
+        of(
+            "devtmpfs",
+            "/dev",
+            "devtmpfs",
+            MountFlags::NOSUID | MountFlags::NOEXEC,
+            None,
+        ),
         of(
             "devpts",
             "/dev/pts",
@@ -183,7 +189,7 @@ fn mounts(shared_memory_bytes: u64) -> [Mount; 8] {
             TOOLBOX_DRIVE,
             TOOLBOX,
             "erofs",
-            MountFlags::RDONLY | MountFlags::NODEV,
+            MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID,
             None,
         ),
         of(WORKSPACE_DRIVE, DISK, "ext4", quiet, None),
@@ -191,7 +197,7 @@ fn mounts(shared_memory_bytes: u64) -> [Mount; 8] {
             "tmpfs",
             DEV_SHM,
             "tmpfs",
-            quiet,
+            quiet | MountFlags::NOEXEC,
             Some(format!("size={shared_memory_bytes},mode=1777")),
         ),
     ]

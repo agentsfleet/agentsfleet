@@ -162,7 +162,10 @@ impl HttpTransport {
             .physical
             .send(request)
             .await
-            .map_err(|failure| Box::new(failure.into_rig()))?;
+            // Pre-response retries already ran inside `Retried`, or the failure
+            // (`Refused`/`Failed`) is non-retryable. Mark permanent so the
+            // mid-stream reopening pass does not multiply `attempts * openings`.
+            .map_err(|failure| Box::new(rig_http::Error::permanent(failure)))?;
         self.status
             .store(response.status().as_u16(), Ordering::Relaxed);
         let (parts, body) = response.into_parts();

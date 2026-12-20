@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-20
 executable: false
 ---
 
@@ -103,10 +103,7 @@ Sub-second timers wake promptly without polling, and NATS reconnect delivers `Re
 ### Outbound replies
 
 The report writes a `loops.done_connector_turns` row in its transaction, then publishes `af.delivery.wake`.
-A worker claims the head row of each `(provider, workspace_id)` lane with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
-
-A delivery lane groups replies by provider and workspace.
-The worker claims the first row in each lane with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
+A delivery lane groups replies by `(provider, workspace_id)`, and the worker claims each lane's head row with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
 A claim lasts 30 seconds, and the worker renews it every 10 seconds (`afd_outbound/src/delivery/mod.rs`).
 
 The worker checks for replies at startup, on a signal and when a lane finishes.

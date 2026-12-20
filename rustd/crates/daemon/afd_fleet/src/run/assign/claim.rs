@@ -50,6 +50,7 @@ impl Runs {
             .bind(af_core::lane::lane_type::CHAT)
             .bind(af_core::lane::lane_type::TASK)
             .bind(af_core::lane::status::RUNNING)
+            .bind(af_core::lane::status::CANCELLED)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;

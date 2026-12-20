@@ -96,7 +96,13 @@ fn the_guest_mounts_each_file_system_after_the_one_it_sits_in_and_sizes_shared_m
                 quiet | MountFlags::NOEXEC,
                 None
             ),
-            table("devtmpfs", "/dev", "devtmpfs", MountFlags::NOSUID, None),
+            table(
+                "devtmpfs",
+                "/dev",
+                "devtmpfs",
+                MountFlags::NOSUID | MountFlags::NOEXEC,
+                None,
+            ),
             table(
                 "devpts",
                 "/dev/pts",
@@ -108,7 +114,7 @@ fn the_guest_mounts_each_file_system_after_the_one_it_sits_in_and_sizes_shared_m
                 "/dev/vda",
                 "/toolbox",
                 "erofs",
-                MountFlags::RDONLY | MountFlags::NODEV,
+                MountFlags::RDONLY | MountFlags::NODEV | MountFlags::NOSUID,
                 None
             ),
             table("/dev/vdb", "/disk", "ext4", quiet, None),
@@ -116,7 +122,7 @@ fn the_guest_mounts_each_file_system_after_the_one_it_sits_in_and_sizes_shared_m
                 "tmpfs",
                 "/dev/shm",
                 "tmpfs",
-                quiet,
+                quiet | MountFlags::NOEXEC,
                 Some("size=4096,mode=1777")
             ),
         ]

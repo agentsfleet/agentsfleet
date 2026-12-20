@@ -26,6 +26,8 @@ pub(super) fn guarded() -> Result<Client> {
         reason = "the web client uses the shared guarded DNS and redirect policy"
     )]
     af_egress::guarded(Client::builder())
+        .https_only(true)
+        .connect_timeout(crate::settings::Timeouts::DEFAULT.connect())
         .retry(reqwest::retry::never())
         .build()
         .map_err(raise::client)
@@ -52,7 +54,15 @@ pub(super) async fn post<T: DeserializeOwned>(
         .body(body.to_string())
         .send()
         .await
-        .map_err(|_transport| WebFailure::Transport)?;
+        .map_err(|source| {
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let blocked = af_egress::blocked_address(&source);
+            let timed_out = source.is_timeout();
+            let reason = source.without_url().to_string();
+            let event = "web_vendor_post_failed";
+            tracing::warn!(event, error_code, blocked, timed_out, reason);
+            WebFailure::Transport
+        })?;
     if !response.status().is_success() {
         return Err(WebFailure::Status {
             status: response.status().as_u16(),
@@ -71,7 +81,11 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>, WebFailure> {
     {
         return Err(WebFailure::InvalidResponse);
     }
-    let mut bytes = Vec::new();
+    let capacity = response
+        .content_length()
+        .and_then(|size| usize::try_from(size).ok())
+        .map_or(0, |size| size.min(REPLY_MAX_BYTES));
+    let mut bytes = Vec::with_capacity(capacity);
     let mut body = response.bytes_stream();
     while let Some(chunk) = body
         .try_next()
@@ -121,3 +135,7 @@ pub(super) fn results(
     }
     Ok(rows)
 }
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod tests;

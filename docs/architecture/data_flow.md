@@ -23,7 +23,7 @@ For Slack, look for the matching `loops.done_connector_turns` row to check deliv
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `loops.active_turns` row, written by one of nine producers |
+| Where does every input go? | One `loops.active_turns` row, written by one of eleven producers |
 | How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
 | How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `loops.threads` row |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
@@ -75,7 +75,7 @@ The request takes the form `POST /v1/workspaces/{workspace_id}/fleets {message, 
 `afd_fleet_lifecycle` writes four rows in order within one transaction.
 
 1. The replay receipt, keyed by `operation_id` under `<workspace>:fleet:create:<person>`. It comes first, so two callers with one key create one fleet.
-2. The `fleet.fleets` row, `active`, with its name, its resolved `model_ref` and both network toggles off.
+2. The `fleet.fleets` row, `active`, with its name, its resolved `model_ref`, `http_egress` set to `public` and `package_domains` off.
 3. The `loops.threads` row, whose ID is the fleet's ID.
 4. Turn 1, `queued`, with actor `steer:<person>` and no reply destination.
 
@@ -120,6 +120,8 @@ The reply destination on that turn tells the worker which thread should receive 
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
 | `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
 | `slack_mention` | `POST /v1/connectors/slack/events` | `slack:<team_id>:<user>` | `<team_id>:<event_id>` | The Slack thread |
+| `subagent_invoke` | Runner `invoke_subagent` verb | `subagent:<parent_run_id>` | `<parent_run_id>:<operation_id>` | Parent lane inbox |
+| `subagent_message` | Runner `send_message` verb | `subagent:<sender_lane_id>` | `<target_lane_id>:<operation_id>` | None |
 
 A turn keeps its row ID across reassignments and retries.
 The actor identifies who sent it for the fleet's instructions and history filters.
@@ -151,38 +153,28 @@ Clerk sends the sign-up events that [create tenants](../AUTH.md) to `POST /v1/au
 
 ### Schedules
 
-PostgreSQL (`loops.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with zero external scheduler dependency.
-`agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `loops.timers` row inside the same PostgreSQL transaction.
-
-- **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own through the runner schedule verbs (`source` `fleet`).
-- **A fleet edits only its own.** Configurable `[schedules]` caps default to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet, bounded by 100.
-- **Deterministic jitter and downtime skip.** When `exact_timing = false`, each cron boundary adds deterministic Blake3 jitter (`0..min(interval/4, 60s)`). After downtime, `TimerDispatcher` advances straight to the next future boundary rather than catching up missed ticks.
-- **Run now.** A person's or fleet's run-now uses the same producer (`run:<turn_id>`), so a reassigned run replays it instead of firing twice.
-- **A `once` or bounded schedule.** Retires once `fired_count >= max_iterations` (or after one fire for `once`) and stamps `fired_at` atomically. Non-daemon (`daemon = false`) timers cancel when their owning durable task ends.
-- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from `If-Match` through purge. Deleting the fleet cascades all `fleet.schedules` and `loops.timers` rows cleanly in PostgreSQL.
+PostgreSQL (`loops.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with no external scheduler.
+`agentsfleetd` creates, edits, pauses and deletes each `fleet.schedules` row and its backing `loops.timers` row in one transaction.
 
 - A person creates a schedule through the API or command line (`source` is `api`).
-  The runner's schedule operations identify fleet authors with `source` set to `fleet`.
-  A fleet can edit only its own schedules.
-- The `[schedules]` settings default to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 schedules in total (`UZ-SCHED-003`) per fleet.
-  Neither limit can exceed 100.
-- Each runner write must prove the run still owns the work.
-  A runner that lost ownership gets `UZ-RUN-005` and changes nothing.
+  A fleet creates its own schedules through runner schedule verbs (`source` is `fleet`) and can edit only its own.
+- `[schedules]` defaults to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet.
+  Neither cap can exceed 100.
+- Each runner write must prove the run still owns the lane.
+  A stale run gets `UZ-RUN-005` and changes nothing.
 
-For a recurring schedule with `exact_timing = false`, the daemon adds a small, repeatable delay to each scheduled time.
-It uses Blake3 to choose a delay in `0..min(interval/4, 60s)`.
-After downtime, `TimerDispatcher` advances to the next future occurrence without replaying every missed interval.
+When `exact_timing = false`, each cron boundary adds deterministic Blake3 jitter in `0..min(interval/4, 60s)`.
+After downtime, `TimerDispatcher` jumps to the next future boundary instead of replaying missed ticks.
 
 **Run now** uses the same producer for people and fleets.
-The key `run:<turn_id>` prevents a reassigned run from firing it twice.
+Its `run:<turn_id>` key stops a reassigned run from firing it twice.
 
-A `once` schedule ends after it fires once.
-A bounded schedule ends when `fired_count >= max_iterations`.
-The daemon sets `fired_at` as part of that update.
+A `once` schedule ends after one fire, and a bounded schedule ends when `fired_count >= max_iterations`.
+The daemon stamps `fired_at` atomically.
+When a durable task ends, the daemon cancels its non-daemon (`daemon = false`) timers.
 
-When a durable task finishes, the daemon cancels its timers with `daemon = false`.
-Deleting a fleet locks the fleet row `FOR UPDATE` from the `If-Match` check through the purge.
-Postgres removes the fleet's schedules and timers in the same transaction.
+Deleting a fleet locks the fleet row `FOR UPDATE` from `If-Match` through purge.
+Postgres cascades and deletes all `fleet.schedules` and `loops.timers` rows in the same transaction.
 
 ### Assignment and the fence
 
@@ -195,12 +187,9 @@ Postgres removes the fleet's schedules and timers in the same transaction.
 7. Build the run's policy from the fleet row and its approved grants, then insert the `loops.runs` row under the new fence.
 8. Push `Down::Run` on the runner's stream ([runner protocol](runner_protocol.md)).
 
-Only the assignment writes `fencing_token`, so at most one run holds each `loops.threads` row (chat or active task).
-A runner that disappears leaves the turn unsettled. Once its run expires, the next assignment runs the turn again under a higher fence, with the same turn and billing identities.
-
-A lane can have only one active attempt.
-If the runner disappears, the turn stays open until the run expires.
-The next assignment retries the same turn with a higher fence and keeps the same billing identifiers.
+Only assignment writes `fencing_token`, so each `loops.threads` lane (chat or active task) holds at most one active attempt.
+If a runner disappears, its turn stays open until the run expires.
+The next assignment retries the same turn under a higher fence and keeps the same billing IDs.
 
 The daemon builds a fresh policy on every assignment.
 A model change, setting or grant takes effect on the next run.
@@ -211,7 +200,7 @@ The runner reports when the run ends.
 The daemon checks ownership of the host, thread, run and turn before accepting the report.
 It then makes three changes in one transaction.
 
-- It records [usage](billing.md) that earlier renewals missed.
+- It records any [usage](billing.md) not yet settled by earlier `Up::UsageReport` frames.
 - It saves the answer, the turn's final status and the thread's `resume_context`.
 - It releases the thread and queues any reply the fleet owes.
 
@@ -325,5 +314,5 @@ The [web app](web_app.md) manages browser retries and keeps track of open stream
 - [Tables for turns, runs, items and deliveries](thread_model.md)
 - [How Postgres and NATS divide the work](datastore_scaling.md)
 - [Postgres connections and statement limits](concurrency.md)
-- [Runner streams, renewals and reconnects](runner_protocol.md)
+- [Runner streams, heartbeats and reconnects](runner_protocol.md)
 - [How durable tasks continue across runs](durable_tasks.md)

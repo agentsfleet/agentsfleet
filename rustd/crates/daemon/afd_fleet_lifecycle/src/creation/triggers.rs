@@ -21,7 +21,7 @@ impl Creations {
         let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
         person::unlocked(&mut tx, access).await?;
         crate::creation::exists(&mut tx, access.workspace, fleet).await?;
-        let rows = list(&mut tx, fleet).await?;
+        let rows = list(&mut tx, access.workspace, fleet).await?;
         tx.commit().await.map_err(query(CONTEXT))?;
         Ok(rows)
     }

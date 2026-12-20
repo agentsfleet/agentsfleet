@@ -61,6 +61,7 @@ impl DecisionClient {
             reason = "runner HTTP construction always passes through the shared DNS/redirect guard"
         )]
         let client = af_egress::guarded(reqwest::Client::builder())
+            .https_only(true)
             .connect_timeout(timeouts.connect)
             .retry(reqwest::retry::never())
             .build()
@@ -172,7 +173,11 @@ async fn read(response: reqwest::Response) -> Result<Vec<u8>> {
     {
         return Err(ErrorKind::DecisionOversize.into());
     }
-    let mut bytes = Vec::new();
+    let capacity = response
+        .content_length()
+        .and_then(|size| usize::try_from(size).ok())
+        .map_or(0, |size| size.min(REPLY_MAX_BYTES));
+    let mut bytes = Vec::with_capacity(capacity);
     let mut body = response.bytes_stream();
     while let Some(chunk) = body
         .try_next()

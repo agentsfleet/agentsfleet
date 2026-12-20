@@ -100,11 +100,19 @@ pub fn format_unplaced_line(raw_name: Option<&str>, reason: &str) -> String {
 /// Whether a workspace-relative path lies at or beneath `.agentsfleet/uploads`.
 #[must_use]
 pub fn is_uploads_relative_path(relative: &str) -> bool {
-    let trimmed = relative.trim_start_matches("./").trim_start_matches('/');
-    trimmed == UPLOADS_SUBDIR
-        || trimmed
-            .strip_prefix(UPLOADS_SUBDIR)
-            .is_some_and(|rest| rest.starts_with('/'))
+    let mut parts = std::path::Path::new(relative).components().filter(|part| {
+        !matches!(
+            part,
+            std::path::Component::CurDir | std::path::Component::RootDir
+        )
+    });
+    matches!(
+        (parts.next(), parts.next()),
+        (
+            Some(std::path::Component::Normal(first)),
+            Some(std::path::Component::Normal(second))
+        ) if first == ".agentsfleet" && second == "uploads"
+    )
 }
 
 fn display_name(raw_name: Option<&str>) -> String {

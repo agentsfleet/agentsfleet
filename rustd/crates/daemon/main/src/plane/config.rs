@@ -96,6 +96,8 @@ pub struct PlaneParts {
     /// Built by boot rather than here, so a client that will not build
     /// refuses boot before this constructor runs — see `crate::credentials`.
     pub vendor_client: reqwest::Client,
+    /// Dedicated pool for `[memory.hybrid]` `OpenAI` calls sized to configured memory timeouts.
+    pub memory_client: reqwest::Client,
 }
 
 /// Public deployment origins and OAuth 2.0 CLI discovery settings.

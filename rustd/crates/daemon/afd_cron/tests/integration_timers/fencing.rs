@@ -41,6 +41,18 @@ impl afd_cron::TimerHandler for ConcurrentArmHandler {
     }
 }
 
+#[derive(Debug)]
+struct UnheldGuard;
+
+impl afd_db::Precondition for UnheldGuard {
+    fn holds<'c>(
+        &'c self,
+        _connection: &'c mut sqlx::PgConnection,
+    ) -> std::pin::Pin<Box<dyn Future<Output = sqlx::Result<bool>> + Send + 'c>> {
+        Box::pin(async { Ok(false) })
+    }
+}
+
 /// Concurrent `ensure_system_timer` during an in-flight sweep fences `fired_count` so
 /// neither `StampFired` nor `RescheduleAt(far_future)` clobbers newly armed work.
 #[tokio::test]
@@ -91,5 +103,18 @@ async fn integration_concurrent_arm_during_sweep_is_not_clobbered() {
         assert!(fired_at.is_none(), "{kind:?} must remain active");
         assert!(scheduled_at.to_jiff() <= rearm_at, "{kind:?} must not jump");
     }
+    assert_eq!(
+        afd_cron::timer::claim::claim_batch(&fixture.database)
+            .await
+            .expect("empty claim")
+            .len(),
+        0
+    );
+    let cancel_refused = store
+        .cancel_for_fleet_guarded(&fixture.fleet, &fixture.fleet, &UnheldGuard)
+        .await
+        .expect("db")
+        .expect_err("unheld guard refuses cancel");
+    assert_eq!(cancel_refused, afd_cron::Refused::Unheld);
     fixture.cleanup().await;
 }

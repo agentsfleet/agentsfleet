@@ -43,10 +43,11 @@ impl<'a> FrameText<'a> {
     }
 }
 
-/// The bytes `character` takes inside a JSON string, as serde writes it.
-fn escaped_len(character: char) -> usize {
-    let mut utf8 = [0; 4];
-    let alone: &str = character.encode_utf8(&mut utf8);
-    // Measuring a string cannot fail; were it to, the widest escape stands in.
-    af_validate::serialized_len(alone).map_or(6, |quoted| quoted.saturating_sub(2))
+/// The bytes `character` takes inside a JSON string per RFC 8259.
+const fn escaped_len(character: char) -> usize {
+    match character {
+        '"' | '\\' | '\x08' | '\x0c' | '\n' | '\r' | '\t' => 2,
+        '\x00'..='\x1f' => 6,
+        other => other.len_utf8(),
+    }
 }

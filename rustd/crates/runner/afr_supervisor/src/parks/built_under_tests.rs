@@ -15,8 +15,9 @@ use super::BuiltUnder;
 use crate::egress::Bound;
 use crate::test_support::{FLEET_ID, RUN_ID, payload};
 
-/// A host the fixture run does not reach.
+/// A host the fixture run does not reach, and another.
 const HOST: &str = "api.github.com";
+const OTHER_HOST: &str = "api.linear.app";
 /// A repository a binding names, and another.
 const REPOSITORY: &str = "agentsfleet/agentsfleet";
 const OTHER_REPOSITORY: &str = "agentsfleet/docs";
@@ -129,5 +130,5 @@ fn an_allowlist_files_its_key_by_name_not_address() {
     };
 
     assert_eq!(reaching(&[HOST], 1), reaching(&[HOST], 2));
-    assert_ne!(reaching(&[HOST], 1), reaching(&[HOST, REPOSITORY], 1));
+    assert_ne!(reaching(&[HOST], 1), reaching(&[HOST, OTHER_HOST], 1));
 }

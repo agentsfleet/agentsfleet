@@ -13,7 +13,7 @@ use super::{ACTIVITY_BATCHES_MIN, KIB, MIB_USIZE};
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct ProviderTuning {
     /// How long connecting to a provider for a decision call may take.
-    #[garde(range(min = 1))]
+    #[garde(range(min = 1, max = self.decision_call_timeout_seconds))]
     pub decision_connect_timeout_seconds: u64,
     /// How long one decision call may take, its whole reply included.
     #[garde(range(min = 1))]

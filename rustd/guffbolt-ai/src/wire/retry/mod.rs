@@ -130,6 +130,9 @@ impl Retried {
 
 impl Sender for Retried {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
+        if self.retry.attempts <= 1 {
+            return self.inner.send(request);
+        }
         let inner = Arc::clone(&self.inner);
         let observer = self.observer.clone();
         let retry = self.retry;
@@ -208,6 +211,7 @@ async fn send(
 ) -> Result<Response<Body>, SendError> {
     let policy = ExponentialBuilder::default()
         .with_min_delay(settings.backoff)
+        .with_max_delay(settings.wait_ceiling.max(settings.backoff))
         .with_max_times(settings.attempts.saturating_sub(1))
         .with_jitter();
     let mut attempt = 0;

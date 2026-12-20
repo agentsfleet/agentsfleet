@@ -76,3 +76,8 @@ GRANT SELECT, INSERT, UPDATE ON fleet.approvals TO api_runtime;
 CREATE INDEX idx_approvals_pending_scope_deadline
     ON fleet.approvals (fleet_id, turn_id, expires_at)
     WHERE resolved_at IS NULL;
+
+-- Backs cross-fleet expiry sweeps (`afd_approval/src/sql/{sweep_expired_gates,next_expiring_gate}.sql`).
+CREATE INDEX idx_approvals_pending_expires_at_id
+    ON fleet.approvals (expires_at, id)
+    WHERE resolved_at IS NULL;

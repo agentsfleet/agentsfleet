@@ -55,7 +55,7 @@ pub(super) use self::host_chains::dropping_forward;
 #[cfg(test)]
 pub(super) use self::message::u16_of;
 pub(super) use self::message::{u8_of, u32_of};
-use self::set::{elements, new_set};
+use self::set::{elements_chunked, new_set};
 pub(super) use self::set::{enforced, refill};
 
 /// One `nf_tables` message.
@@ -136,9 +136,7 @@ pub(super) fn install_held(slot: Slot, addresses: &[Ipv4Addr], policy: Policy) -
     let link = slot.link();
     let mut messages = vec![new_table(&table, SLOT_TABLE), new_set(&table)];
     messages.extend(slot_chains(&table));
-    if !addresses.is_empty() {
-        messages.push(elements(&table, addresses));
-    }
+    messages.extend(elements_chunked(&table, addresses, Some(SET_ID)));
     // First in the chain: no accept below sees a source the slot was not given.
     let own_source = std::iter::once(from_another(&link, slot.sandbox()));
     messages.extend(

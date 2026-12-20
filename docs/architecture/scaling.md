@@ -41,7 +41,7 @@ Settlement prunes the finished row from `loops.active_turns`, appends it to `loo
 | Limit | Value | Where |
 |---|---|---|
 | NATS nodes | Two in production, two in development, three locally | [Datastores](./datastore_scaling.md#deployment) |
-| API pool per replica | Production sets `[database.api] max_connections = 100`. The role setting overrides `DATABASE_POOL_SIZE`. | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml`, [configuration precedence](./config_reference.md#precedence) |
+| API pool per replica | Production sets `[database.api] max_connections = 128`. The role setting overrides `DATABASE_POOL_SIZE`. | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml`, [configuration precedence](./config_reference.md#precedence) |
 | Postgres server | Check the server's `max_connections` before adding replicas. Leave room for migrations, monitoring and other clients. | `afd_db/src/config/sizing.rs` |
 | Pooler | The API connects through PlanetScale's PgBouncer on port 6432. Migrations use port 5432. | `playbooks/founding/02_preflight/02_credentials.sh` |
 | Region | Production Postgres runs in `us-east` near Fly `iad`. Development uses `aws-us-east-2`. | `playbooks/operations/database_region_move/` |
@@ -93,11 +93,8 @@ Because broadcast `Subject::LaneReady` wakes every replica with eligible runner 
 
 Assignment updates the claimed lane's `fencing_token` and `active_run_id`, opens an `loops.runs` row bound to the host's `active_connection_id`, and commits before pushing `Down::Run`.
 
-An index in `afd_db/schema` serves each recurring read.
-Those reads cover ready lanes, a fleet's active attempt, turn pages across `loops.active_turns` and `loops.done_turns`, fleet lists, and runner lists.
-
-The indexes in `afd_db/schema` also cover active attempts, fleet lists and runner lists.
-A page of workspace or lane history can draw on both pending turns in `loops.active_turns` and finished turns in `loops.done_turns`.
+An index in `afd_db/schema` serves each recurring read: ready lanes, active attempts, turn pages, fleet lists and runner lists.
+A workspace or lane history page can span both `loops.active_turns` and `loops.done_turns`.
 
 The full fleet memory query has no `LIMIT`.
 For that query, sorting all the results can cost less than scanning an index in order.
@@ -152,7 +149,7 @@ See [runner recovery](./runner_fleet.md#failure-recovery-model) for the timing.
 
 ## Limits
 
-- The deployment has no current capacity measurements. The old `afd_bench` baselines are gone. Only `bench-http` and `bench-recovery` remain.
+- The deployment has no current capacity measurements. Use `bench-http` and `bench-recovery` to collect fresh baselines.
 - Finding eligible work takes more effort as more fleets become active. The scheduler has no partitions.
 - We have no sizing estimates for a deployment across several regions.
 

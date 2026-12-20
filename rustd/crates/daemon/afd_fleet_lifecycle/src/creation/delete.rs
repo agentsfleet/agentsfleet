@@ -83,11 +83,12 @@ impl Creations {
         } = held;
         sqlx::query(crate::sql::LOCK_FLEET_THREADS)
             .bind(&fleet)
+            .bind(&workspace)
             .execute(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
-        let cancelled = super::cancel_runs(&mut transaction, &fleet).await?;
-        crate::delete_locked(&mut transaction, &workspace, &fleet).await?;
+        let cancelled = super::cancel_runs(&mut transaction, &workspace, &fleet).await?;
+        crate::purge::delete_after_thread_lock(&mut transaction, &workspace, &fleet).await?;
         transaction.commit().await.map_err(query(CONTEXT))?;
         let streams = self.turns.streams();
         activity::fleets_changed(&streams, &workspace).await;

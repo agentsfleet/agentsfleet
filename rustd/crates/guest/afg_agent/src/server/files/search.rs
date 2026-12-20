@@ -46,8 +46,7 @@ impl Workspace {
             .map(|pattern| line_matcher(pattern).map(|matcher| (matcher, pattern)))
             .transpose()?;
         let inside = self.inside(&search.path)?;
-        let mut files = self.files(inside, &search.path)?;
-        files.retain(|(shown, _path)| glob.as_ref().is_none_or(|glob| glob.is_match(shown)));
+        let mut files = self.files(inside, &search.path, glob.as_ref())?;
         files.sort_unstable();
         let limit = usize::try_from(search.limit).unwrap_or(usize::MAX);
         let found = if let Some((matcher, pattern)) = matcher {
@@ -61,11 +60,15 @@ impl Workspace {
     /// Every regular file at or below `inside`, by the path a hit names it by
     /// and its path inside the workspace: a file named alone keeps the name
     /// it was asked by.
-    fn files(&self, inside: &Path, asked: &str) -> Result<Vec<(String, PathBuf)>> {
+    fn files(
+        &self,
+        inside: &Path,
+        asked: &str,
+        glob: Option<&GlobSet>,
+    ) -> Result<Vec<(String, PathBuf)>> {
         let metadata = self.dir.metadata(inside).map_err(confined)?;
         if !metadata.is_dir() {
-            let alone = metadata
-                .is_file()
+            let alone = (metadata.is_file() && glob.is_none_or(|glob| glob.is_match(asked)))
                 .then(|| (asked.to_owned(), inside.to_owned()));
             return Ok(alone.into_iter().collect());
         }
@@ -73,7 +76,7 @@ impl Workspace {
         let walk = WalkBuilder::new(&top)
             .standard_filters(false)
             .hidden(false)
-            .parents(true)
+            .parents(false)
             .git_ignore(true)
             .git_exclude(true)
             .require_git(false)
@@ -88,7 +91,9 @@ impl Workspace {
             .filter(|entry| entry.metadata().is_ok_and(|metadata| metadata.is_file()))
             .filter_map(|entry| {
                 let below = entry.path().strip_prefix(&top).ok()?;
-                Some((below.to_str()?.to_owned(), inside.join(below)))
+                let shown = below.to_str()?;
+                glob.is_none_or(|glob| glob.is_match(shown))
+                    .then(|| (shown.to_owned(), inside.join(below)))
             })
             .collect())
     }

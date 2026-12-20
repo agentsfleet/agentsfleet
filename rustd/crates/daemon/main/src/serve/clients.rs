@@ -23,6 +23,8 @@ pub(super) struct Clients {
     pub(super) plane: reqwest::Client,
     /// The answer-delivery worker's vendor calls.
     pub(super) outbound: reqwest::Client,
+    /// Hybrid semantic-memory `OpenAI` calls, bounded by `[memory.hybrid]` timeouts.
+    pub(super) memory: reqwest::Client,
 }
 
 impl Clients {
@@ -30,20 +32,24 @@ impl Clients {
     ///
     /// # Errors
     /// [`BootFailure::HttpClient`] when any of them will not build.
-    pub(super) fn open() -> Result<Self, BootFailure> {
-        Self::open_with(crate::credentials::vendor_exchange_client)
+    pub(super) fn open(memory_timeout: std::time::Duration) -> Result<Self, BootFailure> {
+        Self::open_with(crate::credentials::vendor_exchange_client, || {
+            afd_identity::direct::direct(memory_timeout).build()
+        })
     }
 
-    /// [`Self::open`] over the vendor builder, so a test can hand in one that
+    /// [`Self::open`] over the vendor builders, so a test can hand in one that
     /// refuses without breaking a real TLS backend.
     fn open_with(
         vendor: impl Fn() -> reqwest::Result<reqwest::Client>,
+        memory: impl Fn() -> reqwest::Result<reqwest::Client>,
     ) -> Result<Self, BootFailure> {
         Ok(Self {
             storage: super::guarded::storage_client()?,
             broker: vendor()?,
             plane: vendor()?,
             outbound: vendor()?,
+            memory: memory()?,
         })
     }
 }
@@ -74,7 +80,7 @@ mod tests {
 
     #[test]
     fn a_vendor_client_that_cannot_build_refuses_boot() {
-        let refusal = Clients::open_with(refused)
+        let refusal = Clients::open_with(refused, refused)
             .expect_err("a vendor client that will not build refuses boot");
 
         assert!(matches!(refusal, BootFailure::HttpClient(_)), "{refusal:?}");
@@ -91,6 +97,9 @@ mod tests {
 
     #[test]
     fn the_real_builders_build_every_client() {
-        assert!(Clients::open().is_ok(), "the real builders build");
+        assert!(
+            Clients::open(std::time::Duration::from_secs(5)).is_ok(),
+            "the real builders build"
+        );
     }
 }

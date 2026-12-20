@@ -189,7 +189,10 @@ pub(crate) async fn update<D: TenantPlane>(
         .get(&owned.workspace, &id)
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
-    super::authorize_credential(&principal, auth_kind.unwrap_or(current.auth_kind))?;
+    super::authorize_credential(&principal, current.auth_kind)?;
+    if let Some(next_kind) = auth_kind {
+        super::authorize_credential(&principal, next_kind)?;
+    }
     let saved = servers
         .update(
             &owned.workspace,

@@ -17,7 +17,7 @@ pub const ANSWER_FAILED_END: &str = "]";
 
 /// One uploaded file descriptor delivered on a run payload or history turn.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunUpload {
     /// Minted upload identifier.
     pub id: String,

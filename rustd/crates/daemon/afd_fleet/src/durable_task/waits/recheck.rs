@@ -147,10 +147,7 @@ async fn settle_recheck(
 
     update_wait_checks(tasks, task_id, &target.head, &snapshot.checks).await?;
     if snapshot.wait_settled(target) {
-        let woke = on_recheck(tasks, scope, task_id, target, generation).await?;
-        if woke && let Some(t) = timer {
-            cancel_timer_once(tasks, &t.id).await?;
-        }
+        let _woke = on_recheck(tasks, scope, task_id, target, generation).await?;
         return Ok(TimerOutcome::Fired);
     }
 

@@ -81,16 +81,19 @@ fn headers<E: EnvSource + ?Sized>(env: &E, faults: &mut Vec<Fault>) -> Vec<(Stri
         .map(str::trim)
         .filter(|pair| !pair.is_empty())
     {
-        let Some((name, value)) = pair.split_once('=') else {
+        let Some((name, value)) = pair
+            .split_once('=')
+            .map(|(n, v)| (n.trim(), v.trim()))
+            .filter(|(n, _)| !n.is_empty())
+        else {
             faults.push(Fault::Invalid {
                 knob: OTEL_HEADERS_KNOB,
                 why: WHY_HEADERS.to_owned(),
             });
             continue;
         };
-        let name = name.trim().to_owned();
-        headers.retain(|(existing, _value)| !existing.eq_ignore_ascii_case(&name));
-        headers.push((name, value.trim().to_owned()));
+        headers.retain(|(existing, _value)| !existing.eq_ignore_ascii_case(name));
+        headers.push((name.to_owned(), value.to_owned()));
     }
     headers
 }

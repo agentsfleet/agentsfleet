@@ -31,9 +31,21 @@ pub const fn input_tokens(text: &str) -> usize {
 /// # Errors
 /// A call names no tool, or a result answers no call before it.
 pub fn estimate(request: Request<'_>) -> Result<u64> {
+    struct ByteCounter(usize);
+    impl std::io::Write for ByteCounter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            self.0 = self.0.saturating_add(buf.len());
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
     let body = without_media_bytes(&super::request::canonical(&request)?);
-    let text = serde_json::to_string(&body).map_err(crate::Error::unreadable)?;
-    Ok(widen(input_tokens(&text)))
+    let mut counter = ByteCounter(0);
+    serde_json::to_writer(&mut counter, &body).map_err(crate::Error::unreadable)?;
+    let _flushed = std::io::Write::flush(&mut counter);
+    Ok(widen(counter.0.div_ceil(BYTES_PER_TOKEN)))
 }
 
 fn widen(tokens: usize) -> u64 {

@@ -255,7 +255,7 @@ pub fn edge_fits(edge: &str) -> bool {
 /// they are checked.
 #[must_use]
 pub fn encoded_len<T: Serialize>(value: &T) -> usize {
-    serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
+    af_validate::serialized_len(value).unwrap_or(usize::MAX)
 }
 
 mod source;

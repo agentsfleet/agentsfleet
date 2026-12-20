@@ -40,9 +40,15 @@ pub fn grant(limits: Limits) -> Result<Granted> {
     if vcpus > MAX_VCPUS {
         return Err(unsupported(SandboxEngine::Firecracker, "limit cpu"));
     }
+    let memory_bytes = limits
+        .memory_bytes
+        .div_ceil(MIB)
+        .max(1)
+        .checked_mul(MIB)
+        .ok_or_else(|| unsupported(SandboxEngine::Firecracker, "limit memory"))?;
     CAPABILITIES.grant(Limits {
         cpu_millis: vcpus * MILLIS_PER_VCPU,
-        memory_bytes: limits.memory_bytes.div_ceil(MIB).max(1) * MIB,
+        memory_bytes,
         ..limits
     })
 }
@@ -139,5 +145,11 @@ mod tests {
         })
         .unwrap_err();
         assert_eq!(too_many.unsupported_operation(), Some("limit cpu"));
+        let too_much_mem = grant(Limits {
+            memory_bytes: u64::MAX,
+            ..Limits::DEFAULT
+        })
+        .unwrap_err();
+        assert_eq!(too_much_mem.unsupported_operation(), Some("limit memory"));
     }
 }

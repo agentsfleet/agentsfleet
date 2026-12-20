@@ -19,14 +19,18 @@ impl Error {
             ErrorKind::Datastore { .. }
             | ErrorKind::DurableTaskReadTimeout { .. }
             | ErrorKind::DurableTaskStatementCancelled { .. } => true,
-            ErrorKind::DurableTaskControlTurn { ref source, .. } => {
-                source.is_datastore_unavailable()
-            }
+            ErrorKind::DurableTaskControlTurn { ref source, .. }
+            | ErrorKind::TurnWrite { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Runner { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Triggers { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Cron { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Memory { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Approval { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Credential { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Billing { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Outbound { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Events { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Query { ref source, .. } => afd_db::error::is_connection_lost(source),
             ErrorKind::DurableTaskStorageSigning { .. }
             | ErrorKind::DurableTaskStorageSigningParameters { .. }
             | ErrorKind::DurableTaskStorageRequest { .. }
@@ -36,7 +40,6 @@ impl Error {
             | ErrorKind::DurableTaskRemoteCooldown { .. }
             | ErrorKind::DecisionRequest { .. }
             | ErrorKind::DecisionDeadline { .. }
-            | ErrorKind::TurnWrite { .. }
             | ErrorKind::DurableTaskDocument { .. }
             | ErrorKind::DurableTaskState { .. }
             | ErrorKind::UsageCount { .. }
@@ -50,12 +53,7 @@ impl Error {
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
-            | ErrorKind::Credential { .. }
-            | ErrorKind::Billing { .. }
-            | ErrorKind::Query { .. }
             | ErrorKind::RowMalformed { .. }
-            | ErrorKind::Events { .. }
-            | ErrorKind::Outbound { .. }
             | ErrorKind::Rejected { .. }
             | ErrorKind::Mint { .. }
             | ErrorKind::Entropy { .. }

@@ -91,7 +91,7 @@ Use positive counts, sizes and timeouts unless the table explicitly allows `0`.
 | `api_url` | `API_URL` | The public API address changes |
 | `app_url` | `APP_URL` | The public app address changes |
 | `max_in_flight_requests` | 256 | Raise it for `429 UZ-API-001` when the host has spare capacity. Lower it if requests get slower. |
-| `max_sse_streams` | 256 | Raise it for `503 UZ-API-002` on dashboard streams. Lower it if streams take too much memory. |
+| `max_sse_streams` | `SSE_MAX_STREAMS`, then 256 | Raise it for `503 UZ-API-002` on dashboard streams. Lower it if streams take too much memory. |
 | `drain_timeout_seconds` | 15 | Shutdown cuts off requests that were close to done |
 | `background_task_join_timeout_seconds` | 10 | Shutdown logs background tasks that did not stop in time |
 | `max_live_activity_notices` | 16 | Live activity on dashboards lags behind runs |
@@ -147,7 +147,7 @@ Each pool key overrides `[database]` and the environment for that role only. `[d
 |---|---|---|
 | `max_message_mib` | 32 | You want runners to frame smaller messages; it cannot go above 32 |
 | `max_control_message_mib` | 2 | You want runners to frame smaller control messages; it cannot go above 2 |
-| `control.max_buffered_bytes` | 16 MiB | Heartbeats and renewals queue behind each other under many runners |
+| `control.max_buffered_bytes` | 16 MiB | Host heartbeats and control frames queue behind each other under many runners |
 | `data.max_buffered_bytes` | 64 MiB | Work offers and reports queue under many busy runners |
 
 The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
@@ -337,6 +337,18 @@ OpenTelemetry Protocol (OTLP) is the export format for traces, logs and metrics.
 | `log_queue_capacity` | 2,048 | Log records are dropped under load |
 | `log_batch_size` | 512 | The collector refuses large batches |
 
+#### `[memory.hybrid]`
+
+Configures hybrid memory extraction (`memory:ingest`) and vector recall (`memory_recall`) over Postgres `pgvector` and full-text search.
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `openai_base_url` | `https://api.openai.com/v1` | You point memory extraction and embeddings at an OpenAI-compatible proxy |
+| `llm_model` | `gpt-5.4-nano` | You switch the extraction model used by `memory:ingest` |
+| `embed_model` | `text-embedding-3-small` | You switch the embedding model (must match the stored vector dimension) |
+| `recall_timeout_ms` | `3000` (range `100..=60000`) | Hybrid vector recall needs more or less time before falling back to lexical search |
+| `ingest_timeout_ms` | `15000` (range `500..=120000`) | Background fact extraction times out on large settled turns |
+
 #### `[checkpoint]` and `[checkpoint.storage]`
 
 `cipher` selects how the daemon encrypts new checkpoints with the workspace key.
@@ -352,20 +364,18 @@ It rejects every save over the limit.
 The daemon notifies the fleet owner once when saves start failing for this reason.
 It sends another notice when a save fits again.
 
-Indy set these limits on Nov 28, 2026.
-
 | Key | Default | Change it when… |
 |---|---|---|
 | `turn_save_ceiling_bytes` | 17,179,869,184 | A turn's workspace grows past 16 GiB of new bytes in one save |
 | `task_base_save_ceiling_bytes` | 17,179,869,184 | A task's retained base grows past 16 GiB |
 | `task_increment_save_ceiling_bytes` | 1,073,741,824 | A task changes more than 1 GiB between saves |
 
-To save task checkpoints, configure `[checkpoint.storage]` with an S3-compatible service such as Cloudflare R2 or Tigris.
+To save task checkpoints, configure `[checkpoint.storage]` with an S3-compatible bucket such as Cloudflare R2.
 Without this section, the daemon saves no task checkpoints.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `endpoint` | none | Use an `https://` origin with a hostname, such as your `r2.cloudflarestorage.com` account address or `https://t3.storage.dev`. |
+| `endpoint` | none | Use an `https://` origin with a hostname, such as your `r2.cloudflarestorage.com` account address. |
 | `bucket` | none | You turn on checkpoint storage |
 | `credential_name` | none | Vault `platform_key` row in the system workspace holding the bucket's access key pair; must follow `storage-<slug>` (for example `storage-r2`) |
 

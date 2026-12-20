@@ -15,6 +15,10 @@ use sqlx::query::Query;
 /// sibling crate to borrow the spelling.
 pub type Bound<'q> = Query<'q, sqlx::Postgres, PgArguments>;
 
+/// Opens a `REPEATABLE READ, READ ONLY` transaction via `Connection::begin_with`
+/// so multi-query read projections see one consistent Postgres snapshot.
+pub const BEGIN_REPEATABLE_READ_ONLY: &str = include_str!("sql/begin_repeatable_read_only.sql");
+
 /// The escape character a `LIKE` pattern built by [`like_escape`] relies on,
 /// which is Postgres's default and what a statement's `ESCAPE` clause names.
 pub const LIKE_ESCAPE: char = '\\';

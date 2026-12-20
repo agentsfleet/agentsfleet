@@ -113,7 +113,6 @@ impl<'a> ConfigBuilder<'a> {
             serde_path_to_error::deserialize(merged).map_err(|source| ErrorKind::Field {
                 path: path.to_owned(),
                 field: source.path().to_string(),
-                source: source.into_inner(),
             })?;
         Ok(Unvalidated::new(typed)
             .validate()
@@ -137,7 +136,6 @@ fn parse(contents: &str, path: &Path) -> Result<toml::Value> {
         ErrorKind::Syntax {
             path: path.to_owned(),
             line,
-            source,
         }
     })?)
 }

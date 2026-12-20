@@ -23,7 +23,9 @@ impl RunService {
         if answer.trim().is_empty() || !backend.can_ingest().await {
             return;
         }
-        let user_message = self.load_turn_prompt(&run.turn_id).await;
+        let user_message = self
+            .load_turn_prompt(&run.workspace_id, &run.fleet_id, &run.turn_id)
+            .await;
         let Ok(scrub) = self.workspace_scrubber(&run.workspace_id).await else {
             let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
             tracing::warn!(fleet_id, turn_id, event = "memory_ingest_scrub_failed");
@@ -53,12 +55,19 @@ impl RunService {
         }
     }
 
-    async fn load_turn_prompt(&self, turn_id: &af_core::id::Uuid7) -> String {
+    async fn load_turn_prompt(
+        &self,
+        workspace_id: &af_core::id::Uuid7,
+        fleet_id: &af_core::id::Uuid7,
+        turn_id: &af_core::id::Uuid7,
+    ) -> String {
         let Ok(mut conn) = self.runs.pool().acquire().await else {
             return String::new();
         };
         let raw: Option<String> = sqlx::query_scalar(SELECT_TURN_REQUEST)
             .bind(turn_id)
+            .bind(fleet_id)
+            .bind(workspace_id)
             .fetch_optional(&mut *conn)
             .await
             .ok()

@@ -15,6 +15,14 @@ fn a_custom_endpoint_is_logged_by_its_host_alone() {
         &*logged("custom:https://user:s3cret@vllm.corp/v1?key=k3y"),
         "custom:vllm.corp"
     );
+    assert_eq!(
+        &*logged("custom:https://user:s3cret@bad host/v1?key=k3y"),
+        "custom:<invalid>"
+    );
+    assert_eq!(
+        &*logged("https://user:s3cret@vllm.corp/v1?key=k3y"),
+        "custom:vllm.corp"
+    );
     assert_eq!(&*logged("anthropic"), "anthropic");
 }
 

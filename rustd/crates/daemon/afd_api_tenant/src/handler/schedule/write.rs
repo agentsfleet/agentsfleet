@@ -139,7 +139,7 @@ pub(crate) async fn patch<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
-    let schedule = parse_fleet_id(&schedule_id)?;
+    let schedule = afd_http::handler::parse_id(&schedule_id, "schedule_id must be a valid UUIDv7")?;
     let input: Patch = crate::handler::input::body(&body)?;
     if input.max_iterations.is_some_and(|max| max < 1) {
         return Err(Refusal::coded(
@@ -201,7 +201,7 @@ pub(crate) async fn purge<D: TenantPlane>(
     }): Path<SchedulePath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
-    let schedule = parse_fleet_id(&schedule_id)?;
+    let schedule = afd_http::handler::parse_id(&schedule_id, "schedule_id must be a valid UUIDv7")?;
 
     let removed = services
         .schedules()

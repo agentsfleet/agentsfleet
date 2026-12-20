@@ -24,15 +24,37 @@ where
     F: Future<Output = ()> + Send,
 {
     let server = config.runtime.operations.tuning.server;
-    let (supervisor, booted) = boot_supervised(config, port, server.task_join_timeout).await?;
+    // Arm the shutdown signal future immediately before boot begins so a SIGTERM
+    // or SIGINT arriving during startup registers its OS handler on tick 1 and
+    // transitions cleanly into graceful shutdown once boot finishes.
+    tokio::pin!(signal);
+    let mut signaled_during_boot = false;
+    let (supervisor, booted) = {
+        let boot = boot_supervised(config, port, server.task_join_timeout);
+        tokio::pin!(boot);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut boot => break result?,
+                () = &mut signal, if !signaled_during_boot => {
+                    signaled_during_boot = true;
+                }
+            }
+        }
+    };
     show_banner(&booted);
 
     // A failed native listener must stop the process rather than leave a healthy public API
     // advertising a runner service that no longer has a listener or scheduler.
+    let shutdown = async move {
+        if !signaled_during_boot {
+            signal.await;
+        }
+    };
     let outcome = Daemon::new(supervisor)
         .with_drain_timeout(server.drain_timeout)
         .draining(booted.drain.clone())
-        .run(booted.serving_failed.cancelled(), signal)
+        .run(booted.serving_failed.cancelled(), shutdown)
         .await;
 
     // C2, as two statements the compiler will not let you swap: the pools are

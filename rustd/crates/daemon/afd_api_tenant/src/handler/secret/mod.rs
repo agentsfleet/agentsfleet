@@ -216,17 +216,12 @@ pub(crate) async fn list<D: TenantPlane>(
         .person()
         .scopes()
         .satisfies_any(&[afd_auth::Scope::FleetRead]);
-    let held = async {
-        services
-            .secrets()
-            .list(&owned.workspace)
-            .await
-            .map_err(Refusal::at(EVENT_LIST))
-    };
-    let access = async {
-        if !reads_fleets {
-            return None;
-        }
+    // Sequential awaits prevent holding two simultaneous Postgres connections
+    // inside one HTTP request (`CNX` pool-deadlock defense). Run the optional
+    // fleet-access read before propagating a secrets-list error so operators
+    // still observe an access-store outage on fleet-reader calls.
+    let listed = services.secrets().list(&owned.workspace).await;
+    let access = if reads_fleets {
         match services.fleets().secret_access(&owned.workspace).await {
             Ok(access) => Some(access),
             Err(fault) => {
@@ -240,9 +235,10 @@ pub(crate) async fn list<D: TenantPlane>(
                 None
             }
         }
+    } else {
+        None
     };
-    let (held, access) = tokio::join!(held, access);
-    let held = held?;
+    let held = listed.map_err(Refusal::at(EVENT_LIST))?;
     Ok(Json(SecretsResponse {
         secrets: held.iter().map(|s| summary(s, access.as_ref())).collect(),
     })

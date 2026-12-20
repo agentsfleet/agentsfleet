@@ -11,8 +11,8 @@ use super::{CPU_MILLICORES_MAX, MIB, PIDS_MAX_MAX};
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct SandboxTuning {
-    /// Memory one run may use.
-    #[garde(range(min = 1))]
+    /// Memory one run may use (capped at 1 TiB to prevent byte-conversion overflow).
+    #[garde(range(min = 1, max = 1_048_576))]
     pub memory_mib: u64,
     /// Disk one run may use.
     #[garde(range(min = 1))]

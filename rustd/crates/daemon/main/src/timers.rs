@@ -46,7 +46,7 @@ struct DaemonTimerHandler {
 
 impl DaemonTimerHandler {
     async fn handle_expiry_reaper(&self) -> TimerOutcome {
-        let mut wake_gateway = false;
+        let mut wake_fleets = std::collections::BTreeSet::new();
         let mut had_error = false;
         match self
             .runners
@@ -54,10 +54,7 @@ impl DaemonTimerHandler {
             .await
         {
             Ok(outcome) => {
-                for fleet_id in outcome.fleets {
-                    afd_bus::wake::publish(&self.bus, fleet_id).await;
-                    wake_gateway = true;
-                }
+                wake_fleets.extend(outcome.fleets);
             }
             Err(error) => {
                 had_error = true;
@@ -66,15 +63,16 @@ impl DaemonTimerHandler {
         }
         match self.runs.reap_expired_runs().await {
             Ok(fleets) => {
-                for fleet_id in fleets {
-                    afd_bus::wake::publish(&self.bus, fleet_id).await;
-                    wake_gateway = true;
-                }
+                wake_fleets.extend(fleets);
             }
             Err(error) => {
                 had_error = true;
                 warn_timer_err("timer_expiry_reaper_failed", &error);
             }
+        }
+        let wake_gateway = !wake_fleets.is_empty();
+        for fleet_id in wake_fleets {
+            afd_bus::wake::publish(&self.bus, fleet_id).await;
         }
         if wake_gateway {
             self.gateway.recheck();
@@ -308,11 +306,17 @@ async fn arm_or_retry_at_boot(
         let mut attempt: u64 = 0;
         loop {
             tokio::select! {
+                biased;
                 () = token.cancelled() => return,
                 () = tokio::time::sleep(SYSTEM_RETRY_BACKOFF) => {}
             }
             attempt = attempt.saturating_add(1);
-            match retry_store.ensure_system_timer(kind, target).await {
+            let res = tokio::select! {
+                biased;
+                () = token.cancelled() => return,
+                res = retry_store.ensure_system_timer(kind, target) => res,
+            };
+            match res {
                 Ok(()) => {
                     let event = "timer_boot_arm_recovered";
                     tracing::info!(event, timer_type, attempt);

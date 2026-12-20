@@ -10,9 +10,9 @@ use std::collections::{BTreeMap, VecDeque};
 pub fn checkpoint_links<'a>(links: impl Iterator<Item = (&'a str, &'a str)>) -> garde::Result {
     let mut map = BTreeMap::new();
     for (path, target) in links {
-        if path.is_empty() || path.starts_with('/') || path.contains('\0') {
+        if !is_canonical_link_path(path) {
             return Err(garde::Error::new(
-                "checkpoint link path must be a relative NUL-free path",
+                "checkpoint link path must be a canonical relative NUL-free path",
             ));
         }
         if target.is_empty() || target.starts_with('/') || target.contains('\0') {
@@ -24,10 +24,30 @@ pub fn checkpoint_links<'a>(links: impl Iterator<Item = (&'a str, &'a str)>) -> 
             return Err(garde::Error::new("duplicate checkpoint link path"));
         }
     }
+    for &path in map.keys() {
+        for (slash, _) in path.match_indices('/') {
+            if let Some(prefix) = path.get(..slash)
+                && map.contains_key(prefix)
+            {
+                return Err(garde::Error::new(
+                    "checkpoint link path traverses another link",
+                ));
+            }
+        }
+    }
     for (&path, &target) in &map {
         resolve(path, target, &map)?;
     }
     Ok(())
+}
+
+fn is_canonical_link_path(path: &str) -> bool {
+    !path.is_empty()
+        && !path.starts_with('/')
+        && !path.contains('\0')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
 }
 
 fn resolve<'a>(
@@ -35,9 +55,17 @@ fn resolve<'a>(
     target: &'a str,
     links: &BTreeMap<&'a str, &'a str>,
 ) -> garde::Result {
-    let mut resolved: Vec<_> = path
-        .rsplit_once('/')
-        .map_or(Vec::new(), |(parent, _)| parent.split('/').collect());
+    let mut resolved = String::new();
+    let mut cuts = Vec::new();
+    if let Some((parent, _)) = path.rsplit_once('/') {
+        for part in parent.split('/') {
+            cuts.push(resolved.len());
+            if !resolved.is_empty() {
+                resolved.push('/');
+            }
+            resolved.push_str(part);
+        }
+    }
     let mut pending: VecDeque<_> = target.split('/').collect();
     let mut followed = 0;
     let mut components = 0;
@@ -51,25 +79,30 @@ fn resolve<'a>(
         match part {
             "" | "." => {}
             ".." => {
-                if resolved.pop().is_none() {
+                let Some(previous) = cuts.pop() else {
                     return Err(garde::Error::new(
                         "checkpoint link chain escapes its workspace",
                     ));
-                }
+                };
+                resolved.truncate(previous);
             }
             part => {
-                resolved.push(part);
-                if let Some(target) = links.get(resolved.join("/").as_str()) {
+                cuts.push(resolved.len());
+                if !resolved.is_empty() {
+                    resolved.push('/');
+                }
+                resolved.push_str(part);
+                if let Some(&next_target) = links.get(resolved.as_str()) {
                     followed += 1;
                     if followed > 40 {
                         return Err(garde::Error::new(
                             "checkpoint link chain is cyclic or too deep",
                         ));
                     }
-                    resolved.pop();
-                    let mut next: VecDeque<_> = target.split('/').collect();
-                    next.append(&mut pending);
-                    pending = next;
+                    resolved.truncate(cuts.pop().unwrap_or(0));
+                    for segment in next_target.rsplit('/') {
+                        pending.push_front(segment);
+                    }
                 }
             }
         }
@@ -92,7 +125,7 @@ mod tests {
     }
 
     #[test]
-    fn refuses_absolute_empty_nul_and_duplicate_links() {
+    fn refuses_absolute_empty_nul_non_canonical_and_duplicate_links() {
         for bad in [
             vec![("a", "/etc/passwd")],
             vec![("/etc/a", "b")],
@@ -101,16 +134,25 @@ mod tests {
             vec![("a\0b", "c")],
             vec![("a", "b\0c")],
             vec![("a", "b"), ("a", "c")],
+            vec![("../escape", "b")],
+            vec![("a/../b", "c")],
+            vec![("./a", "b")],
+            vec![("a//b", "c")],
+            vec![("a/", "b")],
         ] {
             assert!(checkpoint_links(bad.iter().copied()).is_err(), "{bad:?}");
         }
     }
 
     #[test]
-    fn refuses_root_escape_direct_and_through_chains() {
+    fn refuses_root_escape_direct_and_through_chains_and_ancestors() {
         assert!(checkpoint_links([("a", "../outside")].into_iter()).is_err());
         assert!(checkpoint_links([("sub/a", "../../outside")].into_iter()).is_err());
         assert!(checkpoint_links([("sub/a", "../b"), ("b", "../outside")].into_iter()).is_err());
+        assert!(
+            checkpoint_links([("a/b/dir", "../.."), ("a/b/dir/link", "../outside")].into_iter())
+                .is_err()
+        );
     }
 
     #[test]

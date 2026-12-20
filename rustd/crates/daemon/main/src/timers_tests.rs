@@ -218,8 +218,8 @@ async fn boot_arm_retry_logs_attempt_and_stops_cleanly_on_shutdown() {
         {
             break;
         }
+        tokio::time::advance(std::time::Duration::from_millis(20)).await;
         tokio::task::yield_now().await;
-        std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let report = supervisor.shutdown().await;
     assert!(report.is_clean(), "expected clean shutdown, got {report:?}");

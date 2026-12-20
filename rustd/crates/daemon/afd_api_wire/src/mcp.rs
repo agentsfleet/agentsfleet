@@ -35,6 +35,20 @@ impl NullablePatch {
     }
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "garde custom validator signature takes &Context"
+)]
+fn bounded_nullable_patch(value: &NullablePatch, &(): &()) -> garde::Result {
+    if let NullablePatch::Set(text) = value {
+        if text.is_empty() || text.len() > 128 {
+            return Err(garde::Error::new("must be 1 to 128 bytes"));
+        }
+        af_validate::rules::nul_free(text, &())?;
+    }
+    Ok(())
+}
+
 impl<'de> Deserialize<'de> for NullablePatch {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -95,23 +109,23 @@ pub struct McpServersResponse<'a> {
 #[serde(deny_unknown_fields)]
 pub struct CreateMcpServerRequest {
     /// Workspace-unique lowercase slug (`[a-z0-9-]`, 1–32 chars).
-    #[garde(length(min = 1, max = 32))]
+    #[garde(length(min = 1, max = 32), custom(af_validate::rules::nul_free))]
     pub slug: String,
     /// Human-readable server display name (1–128 chars).
-    #[garde(length(min = 1, max = 128))]
+    #[garde(length(min = 1, max = 128), custom(af_validate::rules::nul_free))]
     pub display_name: String,
     /// Remote public `https://` endpoint URL.
-    #[garde(length(min = 8, max = 2_048))]
+    #[garde(length(min = 8, max = 2_048), custom(af_validate::rules::nul_free))]
     pub endpoint_url: String,
     /// Authentication mode (`none`, `bearer_secret`, or `header_secret`).
     #[serde(default = "default_auth_kind")]
-    #[garde(length(min = 4, max = 32))]
+    #[garde(length(min = 4, max = 32), custom(af_validate::rules::nul_free))]
     pub auth_kind: String,
     /// Existing workspace vault secret name (required for `bearer_secret` / `header_secret`).
-    #[garde(length(min = 1, max = 128))]
+    #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
     pub secret_name: Option<String>,
     /// Custom HTTP header name (required only for `header_secret`).
-    #[garde(length(min = 1, max = 128))]
+    #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
     pub auth_header: Option<String>,
     /// Whether this server starts enabled (defaults to `true`).
     #[serde(default = "default_enabled")]
@@ -125,23 +139,23 @@ pub struct CreateMcpServerRequest {
 #[serde(deny_unknown_fields)]
 pub struct PatchMcpServerRequest {
     /// Replacement display name.
-    #[garde(length(min = 1, max = 128))]
+    #[garde(inner(length(min = 1, max = 128), custom(af_validate::rules::nul_free)))]
     pub display_name: Option<String>,
     /// Replacement public `https://` endpoint URL.
-    #[garde(length(min = 8, max = 2_048))]
+    #[garde(inner(length(min = 8, max = 2_048), custom(af_validate::rules::nul_free)))]
     pub endpoint_url: Option<String>,
     /// Replacement authentication mode (`none`, `bearer_secret`, `header_secret`).
-    #[garde(length(min = 4, max = 32))]
+    #[garde(inner(length(min = 4, max = 32), custom(af_validate::rules::nul_free)))]
     pub auth_kind: Option<String>,
     /// Replacement vault secret name, or explicit `null` to clear.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[serde(default)]
-    #[garde(skip)]
+    #[garde(custom(bounded_nullable_patch))]
     pub secret_name: NullablePatch,
     /// Replacement custom HTTP auth header name, or explicit `null` to clear.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[serde(default)]
-    #[garde(skip)]
+    #[garde(custom(bounded_nullable_patch))]
     pub auth_header: NullablePatch,
     /// Toggle whether workspace fleets receive this server.
     #[garde(skip)]
@@ -234,6 +248,8 @@ mod tests {
         let cleared: PatchMcpServerRequest =
             serde_json::from_str(r#"{"auth_kind":"none","secret_name":null,"auth_header":null}"#)?;
         assert_eq!(cleared.secret_name, NullablePatch::Clear);
+        let bad_patch: PatchMcpServerRequest = serde_json::from_str(r#"{"secret_name":""}"#)?;
+        assert!(garde::Validate::validate(&bad_patch).err().is_some());
         assert_eq!(cleared.auth_header, NullablePatch::Clear);
         assert!(cleared.secret_name.is_present());
 

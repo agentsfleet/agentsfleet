@@ -73,6 +73,9 @@ impl Error {
             ErrorKind::Events { ref source } => source.code(),
             ErrorKind::Outbound { ref source } => source.code(),
             ErrorKind::Memory { ref source } => source.code(),
+            ErrorKind::Query { ref source, .. } if afd_db::error::is_connection_lost(source) => {
+                error_code::INTERNAL_DB_UNAVAILABLE
+            }
             ErrorKind::Query { .. }
             | ErrorKind::RowMalformed { .. }
             | ErrorKind::UsageCount { .. }

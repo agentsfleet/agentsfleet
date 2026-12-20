@@ -16,12 +16,12 @@ pub(super) async fn read(
     length: io::Result<u64>,
     max_bytes: u64,
 ) -> Result<FileContent> {
-    let length = length.map_err(|failure| failed(&failure))?;
+    let length = length.map_err(failed)?;
     let mut data = Vec::new();
     file.take(max_bytes)
         .read_to_end(&mut data)
         .await
-        .map_err(|failure| failed(&failure))?;
+        .map_err(failed)?;
     Ok(FileContent {
         data: Bytes::from(data),
         truncated: length > max_bytes,
@@ -31,14 +31,10 @@ pub(super) async fn read(
 pub(super) async fn list(entries: impl Stream<Item = io::Result<DirEntry>>) -> Result<Listing> {
     let mut entries = std::pin::pin!(entries);
     let mut listing = Listing::default();
-    while let Some(entry) = entries
-        .try_next()
-        .await
-        .map_err(|failure| failed(&failure))?
-    {
+    while let Some(entry) = entries.try_next().await.map_err(failed)? {
         let metadata = tokio::fs::symlink_metadata(entry.path())
             .await
-            .map_err(|failure| failed(&failure))?;
+            .map_err(failed)?;
         let kind = if metadata.is_symlink() {
             EntryKind::Symlink
         } else if metadata.is_dir() {

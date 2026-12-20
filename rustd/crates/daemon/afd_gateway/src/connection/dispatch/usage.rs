@@ -1,5 +1,5 @@
 //! Mid-run usage reports (`Up::UsageReport`) record completed model requests
-//! idempotently without modifying `thread.runs` or `thread.threads`.
+//! idempotently without modifying `loops.runs` or `loops.threads`.
 
 use std::borrow::Cow;
 use std::num::NonZeroU64;
@@ -52,25 +52,24 @@ impl ConnectionServices {
                     .await?)
             })
             .await;
-        let mut cancel_exhausted = false;
-        let reply: Answer<'_, UsageAckResponse> = match outcome {
-            Ok(recorded_through) => Answer::Ok {
-                response: UsageAckResponse { recorded_through },
-            },
+        let (reply, cancel_exhausted): (Answer<'_, UsageAckResponse>, bool) = match outcome {
+            Ok(recorded_through) => (
+                Answer::Ok {
+                    response: UsageAckResponse { recorded_through },
+                },
+                false,
+            ),
             Err(error) => {
-                crate::Gateway::observe(&error, Operation::Renewal);
-                if error.code() == af_core::error_code::RUN_RENEWAL_NO_CREDITS {
-                    cancel_exhausted = true;
-                }
+                let exhausted = error.code() == af_core::error_code::RUN_RENEWAL_NO_CREDITS;
                 if !error.retryable() {
                     self.cache.forget(&id);
                 }
-                answer(Err(error))
+                (answer(Err(error)), exhausted)
             }
         };
         self.send(&Message::UsageAck {
             request_id,
-            attempt_id: attempt_id.clone(),
+            attempt_id: attempt_id.as_ref().into(),
             answer: reply,
         })
         .await?;

@@ -47,14 +47,14 @@ impl Handle<'_> {
         }
         match exchange {
             Some(Exchange::GithubApp) => self.connection_id().is_some(),
-            Some(Exchange::OAuthRefresh { .. }) => {
+            Some(Exchange::OAuthRefresh {
+                allowed_accounts_bases,
+                ..
+            }) => {
                 self.has_refresh_token()
                     && match oauth::steer(&self.metadata()) {
                         oauth::Steer::Declared => true,
-                        oauth::Steer::To(base) => {
-                            self.integration().as_deref() == Some("zoho")
-                                && oauth::is_zoho_accounts_server(base)
-                        }
+                        oauth::Steer::To(base) => allowed_accounts_bases.contains(&base),
                     }
             }
             _ => true,

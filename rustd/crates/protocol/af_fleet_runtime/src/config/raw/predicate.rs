@@ -46,18 +46,31 @@ pub(super) fn is_not_reserved_source(source: &String, (): &()) -> garde::Result 
 
 /// Refuses an entry that is not an `owner/name` repository.
 ///
-/// Exactly one separator with a non-empty side on each — `owner/`, `/name` and
-/// `owner/name/extra` are all refused.
+/// Exactly one separator with valid slug segments on each side: `owner/`,
+/// `/name`, `owner/name/extra`, path traversal (`..`), and URL/control
+/// metacharacters are all refused.
 pub(super) fn is_repository(entry: &String, (): &()) -> garde::Result {
     match entry.split_once('/') {
         Some((owner, name)) if !owner.is_empty() && !name.is_empty() && !name.contains('/') => {
             if carries_whitespace(entry) {
                 return Err(garde::Error::new(REASON_WHITESPACE));
             }
-            Ok(())
+            if is_repo_segment(owner) && is_repo_segment(name) {
+                Ok(())
+            } else {
+                Err(garde::Error::new(REASON_NOT_REPOSITORY))
+            }
         }
         _ => Err(garde::Error::new(REASON_NOT_REPOSITORY)),
     }
+}
+
+fn is_repo_segment(segment: &str) -> bool {
+    segment != "."
+        && segment != ".."
+        && segment
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
 /// Whether `entry` carries whitespace anywhere.
@@ -84,6 +97,7 @@ const REASON_NOT_BRANCH: &str = "it is not a git branch name";
 /// to something other than the branch an operator authorised.
 pub(super) fn is_branch_name(base: &String, (): &()) -> garde::Result {
     let ends_cleanly = !base.starts_with('/')
+        && !base.starts_with('-')
         && !base.ends_with('/')
         && !base.ends_with('.')
         && !base.ends_with(FORBIDDEN_REF_SUFFIX);
@@ -102,7 +116,7 @@ pub(super) fn is_branch_name(base: &String, (): &()) -> garde::Result {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_not_reserved_source, is_token};
+    use super::{is_branch_name, is_not_reserved_source, is_repository, is_token};
 
     #[test]
     fn token_and_reserved_source_predicates_refuse_invalid_values() {
@@ -111,6 +125,27 @@ mod tests {
             is_not_reserved_source(&"approval".to_owned(), &())
                 .err()
                 .is_some()
+        );
+        for bad_repo in ["../escape", "owner/..", "owner/repo?q=1", "owner/repo#frag"] {
+            assert!(
+                is_repository(&bad_repo.to_owned(), &()).err().is_some(),
+                "must refuse {bad_repo}"
+            );
+        }
+        assert!(
+            is_repository(&"acme-org/repo.name_1".to_owned(), &())
+                .err()
+                .is_none()
+        );
+        assert!(
+            is_branch_name(&"--upload-pack=evil".to_owned(), &())
+                .err()
+                .is_some()
+        );
+        assert!(
+            is_branch_name(&"release/v1.0".to_owned(), &())
+                .err()
+                .is_none()
         );
     }
 }

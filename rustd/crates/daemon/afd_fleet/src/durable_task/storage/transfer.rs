@@ -7,7 +7,7 @@ use base64::{Engine as _, prelude::BASE64_STANDARD};
 use bytes::Bytes;
 use futures_util::StreamExt as _;
 use object_store::{
-    ObjectStore as _, ObjectStoreExt as _, PutMode, PutOptions,
+    Attribute, Attributes, ObjectStore as _, ObjectStoreExt as _, PutMode, PutOptions,
     aws::AmazonS3,
     path::Path,
     signer::{Method, Signer as _},
@@ -186,8 +186,12 @@ impl StorageSession<'_> {
         bounded::operation("put_upload", async {
             self.verify_bucket().await?;
             let path = object_path(workspace, upload_id);
+            let mut attributes = Attributes::new();
+            attributes.insert(Attribute::ContentType, "application/octet-stream".into());
+            attributes.insert(Attribute::ContentDisposition, "attachment".into());
             let opts = PutOptions {
                 mode: PutMode::Create,
+                attributes,
                 ..PutOptions::default()
             };
             match self.backend.put_opts(&path, bytes.into(), opts).await {

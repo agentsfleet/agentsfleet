@@ -63,6 +63,9 @@ impl ConnectionServices {
                     )
                 });
                 *self.handle.heartbeat_expires_at.lock() = Some(heartbeat_expires_at);
+                for id in &beat.cancel_attempts {
+                    self.cache.cancel(id);
+                }
                 self.cache.extend_all(heartbeat_expires_at);
                 self.apply_policy(&beat);
                 let cancel_attempts = beat

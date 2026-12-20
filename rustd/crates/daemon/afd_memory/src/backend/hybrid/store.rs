@@ -2,12 +2,10 @@
 //! and transactional fact reconciliation under `memory_runtime`.
 
 use af_core::id::Uuid7;
-use af_crypto::digest::sha256;
-use af_crypto::entropy::Entropy;
 use afd_db::Db;
-use jiff::Timestamp;
 use sqlx::Acquire as _;
 
+pub(super) use super::mutations::apply_mutations;
 use super::openai::ExistingFact;
 use crate::backend::{BackendError, MemoryHit, MemoryScope};
 use crate::window::SEMANTIC_CATEGORY;
@@ -17,9 +15,7 @@ const SEARCH_FTS: &str = include_str!("sql/search_fts.sql");
 const SEARCH_RELATED_FACTS: &str = include_str!("sql/search_related_facts.sql");
 const SEARCH_RELATED_FACTS_FTS: &str = include_str!("sql/search_related_facts_fts.sql");
 const LIST_FACTS: &str = include_str!("sql/list_facts.sql");
-const INSERT_FACT: &str = include_str!("sql/insert_fact.sql");
-const UPDATE_FACT: &str = include_str!("sql/update_fact.sql");
-const DELETE_FACT: &str = include_str!("sql/delete_fact.sql");
+const SET_HNSW_ITERATIVE_SCAN: &str = include_str!("sql/set_hnsw_iterative_scan.sql");
 
 #[derive(sqlx::FromRow)]
 struct SearchRow {
@@ -184,106 +180,6 @@ fn fact_rows_to_existing(rows: Vec<FactRow>) -> Vec<ExistingFact> {
         .collect()
 }
 
-/// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction.
-pub(super) async fn apply_mutations(
-    database: &Db,
-    entropy: &Entropy,
-    scope: &MemoryScope,
-    mutations: Vec<PreparedMutation>,
-    now: Timestamp,
-) -> Result<(), BackendError> {
-    if mutations.is_empty() {
-        return Ok(());
-    }
-    let mut connection = acquire(database).await?;
-    let mut tx = begin_memory_tx(&mut connection).await?;
-    let ts = jiff_sqlx::ToSqlx::to_sqlx(now);
-    for mutation in mutations {
-        match mutation {
-            PreparedMutation::Insert {
-                content,
-                embedding,
-                shared,
-            } => {
-                let id = entropy
-                    .uuid7(now)
-                    .map_err(|err| BackendError::Unavailable(err.to_string()))?;
-                let key = format!("fact:{}", id.as_str());
-                let hash = content_hash(&content);
-                let result = sqlx::query(INSERT_FACT)
-                    .bind(&id)
-                    .bind(&scope.fleet_id)
-                    .bind(&scope.workspace_id)
-                    .bind(&key)
-                    .bind(&content)
-                    .bind(SEMANTIC_CATEGORY)
-                    .bind(shared)
-                    .bind(&embedding)
-                    .bind(&hash)
-                    .bind(ts)
-                    .execute(&mut *tx)
-                    .await;
-                if let Err(err) = result {
-                    if is_foreign_key_violation(&err) {
-                        // Fleet or workspace was deleted while extraction ran; drop cleanly.
-                        return Ok(());
-                    }
-                    return Err(db_err(err));
-                }
-            }
-            PreparedMutation::Update {
-                id,
-                content,
-                embedding,
-                shared,
-            } => {
-                let hash = content_hash(&content);
-                sqlx::query(UPDATE_FACT)
-                    .bind(&id)
-                    .bind(&scope.fleet_id)
-                    .bind(&scope.workspace_id)
-                    .bind(&content)
-                    .bind(shared)
-                    .bind(&embedding)
-                    .bind(&hash)
-                    .bind(ts)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db_err)?;
-            }
-            PreparedMutation::Delete { id } => {
-                sqlx::query(DELETE_FACT)
-                    .bind(&id)
-                    .bind(&scope.fleet_id)
-                    .bind(&scope.workspace_id)
-                    .execute(&mut *tx)
-                    .await
-                    .map_err(db_err)?;
-            }
-        }
-    }
-    tx.commit().await.map_err(db_err)?;
-    Ok(())
-}
-
-fn content_hash(content: &str) -> String {
-    let digest = sha256(content.trim().as_bytes());
-    let mut hex = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        hex.push(hex_nibble(byte >> 4));
-        hex.push(hex_nibble(byte & 0x0f));
-    }
-    hex
-}
-
-fn hex_nibble(n: u8) -> char {
-    char::from(if n < 10 {
-        b'0'.saturating_add(n)
-    } else {
-        b'a'.saturating_add(n.saturating_sub(10))
-    })
-}
-
 fn row_to_hit(row: SearchRow) -> MemoryHit {
     MemoryHit {
         id: row.key,
@@ -294,7 +190,7 @@ fn row_to_hit(row: SearchRow) -> MemoryHit {
     }
 }
 
-async fn acquire(
+pub(super) async fn acquire(
     database: &Db,
 ) -> Result<sqlx::pool::PoolConnection<sqlx::Postgres>, BackendError> {
     database
@@ -303,7 +199,7 @@ async fn acquire(
         .map_err(|err| BackendError::Unavailable(err.to_string()))
 }
 
-async fn begin_memory_tx(
+pub(super) async fn begin_memory_tx(
     connection: &mut sqlx::pool::PoolConnection<sqlx::Postgres>,
 ) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, BackendError> {
     let mut tx = connection.begin().await.map_err(db_err)?;
@@ -311,13 +207,11 @@ async fn begin_memory_tx(
         .execute(&mut *tx)
         .await
         .map_err(db_err)?;
+    sqlx::query(SET_HNSW_ITERATIVE_SCAN)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
     Ok(tx)
-}
-
-fn is_foreign_key_violation(err: &sqlx::Error) -> bool {
-    err.as_database_error()
-        .and_then(sqlx::error::DatabaseError::code)
-        .is_some_and(|code| code == "23503")
 }
 
 #[expect(
@@ -325,5 +219,15 @@ fn is_foreign_key_violation(err: &sqlx::Error) -> bool {
     reason = "used directly as a `Result::map_err` adapter across every sqlx call"
 )]
 pub(super) fn db_err(err: sqlx::Error) -> BackendError {
-    BackendError::Unavailable(err.to_string())
+    let transient = afd_db::error::is_connection_lost(&err)
+        || afd_db::error::is_bound_reached(&err)
+        || err
+            .as_database_error()
+            .and_then(sqlx::error::DatabaseError::code)
+            .is_some_and(|code| code.starts_with("53") || code.starts_with("40"));
+    if transient {
+        BackendError::Unavailable(err.to_string())
+    } else {
+        BackendError::BadResponse(err.to_string())
+    }
 }

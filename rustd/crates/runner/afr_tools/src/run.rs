@@ -39,6 +39,8 @@ pub struct Run<'run> {
     pub egress: Mutex<Egress<'run>>,
     /// Current minted-token matcher for a synchronous tool observer.
     pub minted_mask: af_egress::MintedMask,
+    /// Lock-free masker covering both static policy secrets and minted tokens.
+    pub text_mask: af_egress::TextMask,
     /// The processes the run's calls keep open across calls; the run's end
     /// closes whatever is left.
     pub sessions: Sessions,
@@ -101,10 +103,12 @@ impl<'run> Run<'run> {
     /// wire that takes no image until told.
     #[must_use]
     pub fn new(memory: Loaded<'run>, egress: Egress<'run>, verbs: &'run dyn RunVerbs) -> Self {
+        let text_mask = egress.text_mask();
         Self {
             run_id: egress.run_id(),
-            memory: RunMemory::new(memory),
+            memory: RunMemory::new(memory).with_mask(text_mask.clone()),
             minted_mask: egress.minted_mask(),
+            text_mask,
             egress: Mutex::new(egress),
             sessions: Sessions::default(),
             limits: Limits::DEFAULT,

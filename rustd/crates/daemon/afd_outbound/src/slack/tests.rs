@@ -3,7 +3,7 @@ use afd_db::test_util::mint_id;
 
 /// The verdict a real response earns, through both halves of the split.
 fn verdict(status: u16, payload: &str) -> Verdict {
-    classify(status, payload).unwrap_or_else(|_event| verdict_of(status))
+    classify(status, payload).unwrap_or_else(|(_event, verdict)| verdict)
 }
 
 /// A job carrying `address`, with every other field well formed.
@@ -35,6 +35,14 @@ fn test_a_200_carrying_ok_false_is_permanent() {
         Verdict::Permanent,
         "a deleted channel refuses identically on every retry"
     );
+}
+
+#[test]
+fn test_a_200_carrying_transient_slack_error_is_retryable() {
+    for code in ["ratelimited", "service_unavailable", "internal_error"] {
+        let body = format!(r#"{{"ok":false,"error":"{code}"}}"#);
+        assert_eq!(verdict(200, &body), Verdict::Retryable, "{code}");
+    }
 }
 
 /// A 200 that is not a Slack answer at all — a proxy's error page, a

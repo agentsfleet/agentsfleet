@@ -87,11 +87,18 @@ impl Allowlist {
     /// to. A name with several addresses appears once per address.
     ///
     /// # Errors
-    /// None today: every list of entries is an allowlist. Callers on the
-    /// kernel path already carry the `Result`, so it stays.
+    /// Refuses hostnames that are not valid ASCII DNS names (rejecting NULs,
+    /// whitespace, comments, or control bytes that could corrupt `/etc/hosts`).
     pub fn new(mut entries: Vec<(String, Ipv4Addr)>) -> Result<Self> {
         let mut first_seen: HashMap<String, usize> = HashMap::new();
         for (name, _address) in &entries {
+            if !is_valid_hostname(name) {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "allowlist hostname must be a valid ASCII DNS name",
+                )
+                .into());
+            }
             let next = first_seen.len();
             first_seen.entry(name.clone()).or_insert(next);
         }
@@ -144,6 +151,22 @@ impl Allowlist {
             )
             .collect()
     }
+}
+
+/// Validates a strict ASCII DNS hostname (no NUL, whitespace, comments, or control bytes).
+fn is_valid_hostname(name: &str) -> bool {
+    if name.is_empty() || name.len() > 253 {
+        return false;
+    }
+    name.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= 63
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    })
 }
 
 #[cfg(test)]

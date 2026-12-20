@@ -41,6 +41,7 @@ impl Creations {
         request: &garde::Valid<CreateFleetRequest>,
         now: Timestamp,
     ) -> Result<(Uuid7, bool)> {
+        self.refuse_system_workspace(access.workspace)?;
         if let Some(name) = &request.name {
             FleetName::parse(name)?;
         }
@@ -78,6 +79,10 @@ impl Creations {
         message: &str,
         upload_ids: &[Uuid7],
     ) -> Result<CreatedFleet> {
+        {
+            let mut connection = self.database.acquire().await?;
+            person::unlocked(&mut connection, access).await?
+        };
         let key = turn_key(fleet_id, operation);
         let payload = if upload_ids.is_empty() {
             serde_json::json!({ "message": message }).to_string()
@@ -166,6 +171,8 @@ impl Creations {
         )
         .await?;
         if !inserted {
+            tx.rollback().await.map_err(query(CONTEXT))?;
+            drop(connection);
             return match request.name {
                 Some(_) => Err(ErrorKind::NameExists.into()),
                 None => Ok(ShellAttempt::DerivedNameTaken),

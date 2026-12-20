@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io;
+use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -110,13 +111,8 @@ pub(super) fn sync_deadline(granted: &Limits, tuning: &FirecrackerTuning) -> Dur
     Duration::from_secs(flush).saturating_add(tuning.ready_timeout)
 }
 
-/// Freezes the tenant leaf through `client`, then has the guest agent flush
-/// the guest's page cache to its drives from outside the leaf, the flush held
-/// to `within`. With every tenant process stopped none writes behind the
-/// flush, and with the workspace drive on `Writeback` a flushed write
-/// survives the monitor's end. Nothing here thaws the leaf: a park's monitor
-/// ends with it frozen, and a park refused here ends its monitor all the
-/// same.
+/// Freezes the tenant leaf through `client`, then flushes the guest page cache
+/// within `within` so writes survive the monitor's end.
 pub(super) async fn synced(client: &Client, within: Duration) -> Result<()> {
     client.freeze_tenant().await?;
     Ok(client.sync(within).await?)
@@ -195,16 +191,17 @@ impl Sandbox for Vm {
     /// Ends the monitor and waits until it has: nothing of the guest runs
     /// after it, so nothing writes to its disk.
     async fn kill(&self) -> Killed {
-        let held = self
-            .parts
-            .monitor_pid()
-            .and_then(|pid| i32::try_from(pid).ok())
-            .and_then(Pid::from_raw);
-        let Some(pid) = held else {
-            return Killed::Settled;
-        };
         self.killed.store(true, Ordering::Release);
-        match ended(pid).await {
+        let held = match self.parts.open_monitor_pidfd() {
+            Ok(Some(fd)) => fd,
+            Ok(None) => {
+                self.parts.kill_cgroup();
+                return Killed::Settled;
+            }
+            Err(unproved) => return Killed::Unsettled(unproved.into()),
+        };
+        self.parts.kill_cgroup();
+        match ended(held).await {
             Ok(()) => {
                 // Reaped here, so the next look finds no monitor to ask.
                 let _ended = self.monitor();
@@ -216,19 +213,24 @@ impl Sandbox for Vm {
 
     async fn destroy(self: Box<Self>) -> Result<()> {
         let kept = self.release().await;
-        fs::remove_dir_all(kept.layout.dir())?;
+        let dir = kept.layout.dir().to_owned();
+        tokio::task::spawn_blocking(move || fs::remove_dir_all(dir))
+            .await
+            .map_err(io::Error::other)??;
         Ok(())
     }
 }
 
-/// Kills the process `pid` names, when one still runs, and returns once it
-/// has ended. The process is held by a descriptor from the first step, so
-/// the signal and the wait are for it and never for a later process given
-/// its number.
-async fn ended(pid: Pid) -> io::Result<()> {
-    let Some(held) = unless_gone(rustix::process::pidfd_open(pid, PidfdFlags::NONBLOCK))? else {
-        return Ok(());
-    };
+/// Opens a non-blocking process descriptor for `pid`, or returns `None` when
+/// the process has already exited.
+pub(super) fn open_pidfd(pid: Pid) -> io::Result<Option<OwnedFd>> {
+    unless_gone(rustix::process::pidfd_open(pid, PidfdFlags::NONBLOCK))
+}
+
+/// Kills the process `held` refers to and returns once it has ended. Because
+/// `held` was opened while holding the child mutex, the signal and wait target
+/// that exact process with zero PID-reuse race.
+async fn ended(held: OwnedFd) -> io::Result<()> {
     unless_gone(rustix::process::pidfd_send_signal(&held, Signal::KILL))?;
     // A process descriptor reads ready once its process has ended.
     // SAFETY: `held` owns its open descriptor, which moves into the
@@ -324,7 +326,10 @@ impl Parked for Stopped {
     }
 
     async fn destroy(self: Box<Self>) -> Result<()> {
-        fs::remove_dir_all(self.kept.layout.dir())?;
+        let dir = self.kept.layout.dir().to_owned();
+        tokio::task::spawn_blocking(move || fs::remove_dir_all(dir))
+            .await
+            .map_err(io::Error::other)??;
         Ok(())
     }
 }

@@ -105,6 +105,34 @@ impl StreamWriters {
         Self::flushed(flushed, stop, deadline).await
     }
 
+    /// Reserves a bounded send slot before the caller commits local state (such as
+    /// credits or run-cache entries), making subsequent frame handoff infallible.
+    pub(super) async fn reserve(
+        &self,
+        kind: StreamKind,
+        stop: &CancellationToken,
+        deadline: Instant,
+    ) -> Result<mpsc::OwnedPermit<PendingWrite>> {
+        let sender = self.0.get(&kind).ok_or(ErrorKind::Protocol)?.clone();
+        within(stop, deadline, Operation::Write, async {
+            sender
+                .reserve_owned()
+                .await
+                .map_err(crate::error::closed_send)
+        })
+        .await
+    }
+
+    /// Delivers `frame` using a slot previously reserved by [`Self::reserve`].
+    pub(super) fn send_reserved(
+        permit: mpsc::OwnedPermit<PendingWrite>,
+        frame: OwnedFrame,
+    ) -> oneshot::Receiver<()> {
+        let (flushed, completion) = oneshot::channel();
+        permit.send(PendingWrite { frame, flushed });
+        completion
+    }
+
     /// Hands `frame` to its stream's writer. A refusal means the frame never
     /// left this connection: a queue send that did not complete sent nothing.
     /// The receiver completes once the writer has flushed it.
@@ -115,16 +143,8 @@ impl StreamWriters {
         stop: &CancellationToken,
         deadline: Instant,
     ) -> Result<oneshot::Receiver<()>> {
-        let sender = self.0.get(&kind).ok_or(ErrorKind::Protocol)?;
-        let (flushed, completion) = oneshot::channel();
-        within(stop, deadline, Operation::Write, async {
-            sender
-                .send(PendingWrite { frame, flushed })
-                .await
-                .map_err(crate::error::closed_send)
-        })
-        .await?;
-        Ok(completion)
+        let permit = self.reserve(kind, stop, deadline).await?;
+        Ok(Self::send_reserved(permit, frame))
     }
 
     /// Waits for the writer to flush a frame [`Self::enqueue`] handed it.

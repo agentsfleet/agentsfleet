@@ -87,10 +87,18 @@ async fn retain_one(tasks: &DurableTasks, task: &DurableTask) -> Result<u64> {
             .execute(&mut *tx)
             .await
             .map_err(query("abandon expired or fenced capture owners"))?;
+        // Evaluate retention delete and next cleanup deadline against one post-lock instant
+        // so pins/grace deadlines expiring between statements cannot clear `checkpoint_cleanup_at`.
+        let checked_at: jiff_sqlx::Timestamp =
+            sqlx::query_scalar(include_str!("../sql/statement_clock.sql"))
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(query("read post-lock retention clock"))?;
         let removed = sqlx::query(include_str!("../sql/retention_delete.sql"))
             .bind(&task.id)
             .bind(tasks.times().live_generations())
             .bind(tasks.times().terminal_seconds())
+            .bind(checked_at)
             .execute(&mut *tx)
             .await
             .map_err(query(
@@ -102,6 +110,7 @@ async fn retain_one(tasks: &DurableTasks, task: &DurableTask) -> Result<u64> {
             .bind(&task.id)
             .bind(tasks.times().terminal_seconds())
             .bind(&scope)
+            .bind(checked_at)
             .execute(&mut *tx)
             .await
             .map_err(query(

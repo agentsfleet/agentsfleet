@@ -81,17 +81,25 @@ impl Dek {
 
     /// Builds a DEK from an unwrapped slice, rejecting a wrong length.
     ///
+    /// Copies straight into its wiping owner so no unwiped stack copy is left behind.
+    ///
     /// # Errors
     /// Returns a malformed-envelope error when the slice is not `KEY_LEN` bytes.
     pub fn from_slice(bytes: &[u8]) -> Result<Self> {
-        let sized: [u8; KEY_LEN] = bytes.try_into().map_err(|_err| {
-            Error::from(ErrorKind::ComponentLength {
+        if bytes.len() != KEY_LEN {
+            return Err(Error::from(ErrorKind::ComponentLength {
                 component: "data encryption key",
                 expected: KEY_LEN,
                 actual: bytes.len(),
-            })
-        })?;
-        Ok(Self::from_bytes(sized))
+            }));
+        }
+        let mut key = Zeroizing::new([0_u8; KEY_LEN]);
+        key.copy_from_slice(bytes);
+        Ok(Self(key))
+    }
+
+    pub(crate) const fn from_zeroizing(bytes: Zeroizing<[u8; KEY_LEN]>) -> Self {
+        Self(bytes)
     }
 
     pub(crate) fn expose(&self) -> &[u8; KEY_LEN] {
@@ -113,6 +121,13 @@ impl SecretBytes {
     #[must_use]
     pub fn expose(&self) -> &[u8] {
         &self.0
+    }
+
+    /// Moves out the underlying wiping buffer without copying or dropping
+    /// zeroization guarantees.
+    #[must_use]
+    pub fn into_zeroizing(self) -> Zeroizing<Vec<u8>> {
+        self.0
     }
 
     /// How many bytes of plaintext were recovered.

@@ -88,14 +88,25 @@ impl<'p> EgressPolicy<'p> {
     }
 
     /// `draft`, allowed, or the first rule it breaks.
+    #[cfg(test)]
     pub(crate) fn allow(self, draft: Draft) -> Result<Allowed<'p>> {
+        let lookup = Lookup::from_policy(self.policy);
+        self.allow_with_lookup(draft, &lookup)
+    }
+
+    /// `draft`, allowed against a pre-built sign-in `lookup`.
+    pub(crate) fn allow_with_lookup(
+        self,
+        draft: Draft,
+        lookup: &Lookup<'p>,
+    ) -> Result<Allowed<'p>> {
         let method = sendable(&draft.method)?;
         let url = locate(&draft.url)?;
         let host = url.host_str().unwrap_or_default();
         check_headers(&draft.headers)?;
         self.listed(host)?;
         reachable(&url, host)?;
-        let sign_in = self.choose_sign_in(host, draft.sign_in, &draft.headers)?;
+        let sign_in = Self::choose_sign_in(lookup, host, draft.sign_in, &draft.headers)?;
         Ok(Allowed {
             method,
             url,
@@ -130,7 +141,7 @@ impl<'p> EgressPolicy<'p> {
     }
 
     fn choose_sign_in(
-        self,
+        lookup: &Lookup<'p>,
         host: &str,
         choice: SignInChoice,
         headers: &[(String, String)],
@@ -138,7 +149,6 @@ impl<'p> EgressPolicy<'p> {
         if choice == SignInChoice::Never {
             return Ok(None);
         }
-        let lookup = Lookup::from_policy(self.policy);
         let Some(chosen) = lookup.get(host).cloned() else {
             return Ok(None);
         };

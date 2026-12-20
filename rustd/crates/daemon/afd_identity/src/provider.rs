@@ -183,12 +183,13 @@ impl ProviderClaims {
             .map_err(|broke| {
                 if broke == CapBreak::TooLarge {
                     let cap = USER_MAX_RESPONSE_BYTES;
+                    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
                     {
                         let (event, message) = (
                             &"scope_response_too_large",
                             format_args!("refusing the user document"),
                         );
-                        tracing::warn!(message, cap, event);
+                        tracing::warn!(message, cap, error_code, event);
                     };
                 }
                 ClaimUnavailable::Unreachable
@@ -210,25 +211,24 @@ impl ClaimSource for ProviderClaims {
             .header(reqwest::header::ACCEPT, JSON_MEDIA_TYPE)
             .send()
             .await
-            .inspect_err(|failure| {
+            .map_err(|failure| {
                 // Hoisted out of the macro: `tracing`'s `log` feature is on
                 // across this workspace, so a call inside an event field
                 // compiles twice and llvm-cov reports the dead copy.
                 //
                 // The URL is NOT logged: it carries the subject, and a log line
                 // naming who was being resolved during an outage is a record of
-                // who was active.
-                let cause = failure.to_string();
-                tracing::warn!(cause, event = "scope_fetch_failed");
-            })
-            // `inspect_err` observes, `map_err` maps. Splitting them keeps the
-            // cause out of the error VALUE: this one carries no source, so
-            // stringifying into it would have dropped the chain (RULE ERR-RS).
-            .map_err(|_logged| ClaimUnavailable::Unreachable)?;
+                // who was active. `without_url()` strips the URL from reqwest's Display.
+                let cause = failure.without_url().to_string();
+                let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+                tracing::warn!(cause, error_code, event = "scope_fetch_failed");
+                ClaimUnavailable::Unreachable
+            })?;
 
         if let Some(refusal) = Self::classify(response.status().as_u16()) {
             let code = response.status().as_u16();
-            tracing::warn!(code, event = "scope_fetch_rejected");
+            let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+            tracing::warn!(code, error_code, event = "scope_fetch_rejected");
             return Err(refusal);
         }
         let body = Self::read_body(response).await?;

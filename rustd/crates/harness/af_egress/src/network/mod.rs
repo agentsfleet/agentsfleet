@@ -192,15 +192,16 @@ impl Transport for Network {
         } else {
             Capped::read(response, RESPONSE_MAX_BYTES)
                 .await
-                .map_err(|_unread| raise::upstream_unreachable(&host, NOT_READ))?
+                .map_err(|unread| {
+                    let reason = if unread.is_timeout() {
+                        TIMED_OUT
+                    } else {
+                        NOT_READ
+                    };
+                    raise::upstream_unreachable(&host, reason)
+                })?
         };
-        let (body, lossy) = match String::from_utf8(read.bytes) {
-            Ok(text) => (text, false),
-            Err(invalid) => (
-                String::from_utf8_lossy(invalid.as_bytes()).into_owned(),
-                true,
-            ),
-        };
+        let (body, lossy) = decode_body(read.bytes, read.truncated);
         Ok(Inbound {
             status,
             location,
@@ -323,6 +324,26 @@ impl Capped {
         self.bytes.extend_from_slice(kept);
         self.truncated = kept.len() < chunk.len();
         !self.truncated
+    }
+}
+
+/// Decodes `bytes` as UTF-8, trimming an incomplete trailing multi-byte sequence
+/// when `truncated` cut mid-character so valid UTF-8 is not falsely marked lossy.
+fn decode_body(mut bytes: Vec<u8>, truncated: bool) -> (String, bool) {
+    match String::from_utf8(bytes) {
+        Ok(text) => (text, false),
+        Err(invalid) => {
+            if truncated && invalid.utf8_error().error_len().is_none() {
+                let valid = invalid.utf8_error().valid_up_to();
+                bytes = invalid.into_bytes();
+                bytes.truncate(valid);
+                return (String::from_utf8(bytes).unwrap_or_default(), false);
+            }
+            (
+                String::from_utf8_lossy(invalid.as_bytes()).into_owned(),
+                true,
+            )
+        }
     }
 }
 

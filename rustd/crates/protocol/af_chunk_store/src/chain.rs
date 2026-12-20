@@ -72,17 +72,12 @@ impl Resolved {
         {
             self.required_entries = self.required_entries.saturating_sub(1);
         }
-        let prefix = format!("{path}/");
-        let below: Vec<_> = self
-            .entries
-            .range(prefix.clone()..)
-            .take_while(|(path, _)| path.starts_with(&prefix))
-            .map(|(path, _)| path.clone())
-            .collect();
-        for path in below {
-            if let Some(removed) = self.entries.remove(&path)
-                && is_required(&removed)
-            {
+        // `'0'` (0x30) immediately follows `'/'` (0x2F) in UTF-8, bounding the
+        // exact `{path}/...` subtree without cloning descendant keys.
+        let lower = format!("{path}/");
+        let upper = format!("{path}0");
+        for (_, removed) in self.entries.extract_if(lower..upper, |_, _| true) {
+            if is_required(&removed) {
                 self.required_entries = self.required_entries.saturating_sub(1);
             }
         }

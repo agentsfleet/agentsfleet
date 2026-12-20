@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-27
+verified: 2026-12-20
 executable: false
 ---
 
@@ -164,7 +164,7 @@ The daemon sets `worker_count` from 1 to 64 (`af_core::limits::MAX_WORKERS`). To
 The runner sets its [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) to the lowest of `worker_count`, `sandboxes_max` and the frame's run limit.
 Memory or disk limits can stop new assignments even when workers are free.
 
-If `worker_count` falls below the number of live runs, the daemon stops new assignments and refuses renewals until the count fits. See [Concurrency](concurrency.md) for lock order.
+If `worker_count` falls below the number of live runs, the daemon stops new assignments until active runs finish. See [Concurrency](concurrency.md) for lock order.
 
 A successful chat run can leave a [parked sandbox](runner_execution.md#workspace-between-runs) for the fleet's next run.
 Once the daemon accepts the report, `[runner.sandboxes] max_idle_park_seconds` limits the wait to 600 seconds by default.
@@ -244,7 +244,7 @@ In the dashboard, **Runs** shows one row per run. **Activity** shows lifecycle e
 ## Limits
 
 - The scheduler places one kind of work by label. It has no autoscaling, fairness rules, priority lanes or preemption.
-- Before maintenance, let active runs finish and confirm that the daemon accepted their results. Both cordon and drain can interrupt work because they block authentication, renewals and reports with `UZ-RUN-035`.
+- Before maintenance, let active runs finish and confirm that the daemon accepted their results. Both cordon and drain can interrupt work because they block authentication, host heartbeats and reports with `UZ-RUN-035`.
 - The runner stays alive and retries the connection at least every 30 seconds. It resumes work when the operator lifts the restriction. Revocation returns `UZ-RUN-009` and stops the runner.
 - A `draining` runner stays in that state until an operator intervenes. No automatic transition or operator action sets `drained`.
 - Operators decide which hosts to trust. A compromised runner can send a false capability report.
@@ -258,6 +258,6 @@ In the dashboard, **Runs** shows one row per run. **Activity** shows lifecycle e
 - [Checkpoints](checkpoints.md): what a replacement runner restores
 - [Data flow](data_flow.md): one turn end to end, live activity, steer, archive and delete
 - [Memory](memory.md): what a fleet remembers and how a run carries it
-- [Concurrency](concurrency.md): lock order for assignment and renewal
-- [Billing](billing.md): how renewals and reports charge the payer
+- [Concurrency](concurrency.md): lock order for assignment and heartbeats
+- [Billing](billing.md): how streaming usage and reports charge the payer
 - [Observability](observability.md): per-runner metrics and logs

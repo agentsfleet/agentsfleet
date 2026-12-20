@@ -84,6 +84,12 @@ impl std::fmt::Display for BagFault {
 
 /// One bag's schema: the document as stored, and the value it parses into.
 pub trait Bag: Sized {
+    /// Expected vault `Kind` for rows decoded into this bag.
+    ///
+    /// Platform bags default to [`crate::Kind::PlatformKey`]; workspace-owned
+    /// encryption or connection bags override this explicitly.
+    const EXPECTED_KIND: crate::Kind = crate::Kind::PlatformKey;
+
     /// The bag as stored. Every field `Option`, so an absent one is refused by
     /// its name, as an empty one is, rather than as a document that does not
     /// decode; a secret field is `Option<SecretString>`.
@@ -197,8 +203,13 @@ impl Vault {
             refused_name(name);
             return Ok(Err(BagFault::Absent));
         };
-        let stored = self.load(workspace, &secret_name).await?;
-        Ok(stored.as_ref().ok_or(BagFault::Absent).and_then(parse::<B>))
+        let stored = self.load_with_kind(workspace, &secret_name).await?;
+        Ok(stored
+            .filter(|opened| opened.kind == B::EXPECTED_KIND)
+            .map(|opened| opened.bytes)
+            .as_ref()
+            .ok_or(BagFault::Absent)
+            .and_then(parse::<B>))
     }
 
     /// As [`Self::bag`], on a connection the caller holds: the read joins the
@@ -216,8 +227,15 @@ impl Vault {
             refused_name(name);
             return Ok(Err(BagFault::Absent));
         };
-        let stored = self.load_on(connection, workspace, &secret_name).await?;
-        Ok(stored.as_ref().ok_or(BagFault::Absent).and_then(parse::<B>))
+        let stored = self
+            .load_on_with_kind(connection, workspace, &secret_name)
+            .await?;
+        Ok(stored
+            .filter(|opened| opened.kind == B::EXPECTED_KIND)
+            .map(|opened| opened.bytes)
+            .as_ref()
+            .ok_or(BagFault::Absent)
+            .and_then(parse::<B>))
     }
 }
 

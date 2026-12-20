@@ -54,7 +54,8 @@ impl Common {
             turns.clone(),
         )
         .with_tuning(create_tuning(tuning.fleet_create))
-        .with_list_page(pages(&tuning.api).list);
+        .with_list_page(pages(&tuning.api).list)
+        .with_system_workspace(parts.platform_admin_workspace.clone());
         Self {
             providers,
             github_client,

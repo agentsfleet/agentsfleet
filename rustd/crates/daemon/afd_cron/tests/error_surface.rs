@@ -9,7 +9,7 @@
 use af_core::test_util::error_surface::{Expect, grade};
 use afd_cron::error::one_of_each_kind;
 
-const RETRYABLE: &[&str] = &["datastore"];
+const RETRYABLE: &[&str] = &["datastore", "turn gone"];
 
 #[test]
 fn the_error_surface_holds() {

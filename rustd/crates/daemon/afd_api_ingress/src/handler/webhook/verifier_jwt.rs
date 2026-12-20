@@ -130,6 +130,10 @@ async fn verify_workspace_hmac<D: IngressPlane>(
     scheme: Scheme,
     request: InboundRequest<'_>,
 ) -> Result<ProvenEvent, Refusal> {
+    // Reject unsigned requests before spending any DB or vault round trip.
+    if request.headers.get(scheme.signature_header()).is_none() {
+        return Err(wall(WallRefusal::Signature));
+    }
     let account_id = request
         .account_hint
         .ok_or_else(|| wall(WallRefusal::Signature))?;

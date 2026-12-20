@@ -155,30 +155,34 @@ impl Adapter {
     /// Join the channel for `physical`, opening its native subscription and
     /// pump when this is the channel's first reader.
     async fn open(&self, physical: String, reads: Reads) -> Result<Subscription> {
-        let live = self.live.read().await;
-        let live = live.as_ref().ok_or(ErrorKind::Closed)?;
+        let (client, channels) = {
+            let live = self.live.read().await;
+            let live = live.as_ref().ok_or(ErrorKind::Closed)?;
+            (live.client.clone(), Arc::clone(&live.channels))
+        };
         let hub::Opened {
             reader,
             pump,
             mut subscribed,
-        } = live.channels.open(&physical);
+        } = channels.open(&physical);
         if let Some(pump) = pump {
-            let native = match live.client.subscribe(physical.clone()).await {
-                Ok(native) => native,
-                Err(source) => {
-                    live.channels.ended(&physical, pump.generation);
-                    return Err(source.into());
-                }
-            };
+            let generation = pump.generation;
+            let cleanup_channels = Arc::clone(&channels);
+            let cleanup_physical = physical.clone();
+            let guard = scopeguard::guard((), move |()| {
+                cleanup_channels.ended(&cleanup_physical, generation);
+            });
+            let native = client.subscribe(physical.clone()).await?;
             let task = tokio::spawn(hub::pump(
                 native,
                 pump.sender,
                 reads,
-                Arc::clone(&live.channels),
+                Arc::clone(&channels),
                 physical.clone(),
-                pump.generation,
+                generation,
             ));
-            live.channels.started(&physical, pump.generation, task);
+            channels.started(&physical, generation, task);
+            scopeguard::ScopeGuard::into_inner(guard);
             pump.subscribed.send_replace(true);
         }
         // The client writes commands in order, and `flush` returns once they
@@ -189,7 +193,7 @@ impl Adapter {
         // this returns, which is why a live stream backfills once subscribed.
         tokio::time::timeout(self.deadline, async {
             subscribed.wait_for(|queued| *queued).await?;
-            live.client.flush().await?;
+            client.flush().await?;
             Ok::<_, crate::Error>(())
         })
         .await??;
@@ -285,11 +289,32 @@ impl Bus for Adapter {
     }
 
     async fn publish_batch(&self, subject: &Subject, payloads: &[String]) -> Result<()> {
-        // A shut adapter refuses every operation, an empty batch included.
-        if self.live.read().await.is_none() {
-            return Err(ErrorKind::Closed.into());
+        let live = self.live.read().await;
+        let live = live.as_ref().ok_or(ErrorKind::Closed)?;
+        if payloads.is_empty() {
+            return Ok(());
         }
-        crate::publish_each(self, subject, payloads).await
+        let physical = self.physical(subject);
+        let mut delivered = scopeguard::guard(false, |delivered| {
+            live.signals.record(&physical, delivered, Instant::now());
+        });
+        if live.signals.blocked() {
+            return Err(ErrorKind::NatsDisconnected.into());
+        }
+        let target = async_nats::Subject::from(physical.as_str());
+        let outcome = tokio::time::timeout(self.deadline, async {
+            for payload in payloads {
+                let bytes = Bytes::copy_from_slice(payload.as_bytes());
+                live.client.publish(target.clone(), bytes).await?;
+            }
+            live.client.flush().await?;
+            Ok::<_, crate::Error>(())
+        })
+        .await
+        .map_err(crate::Error::from)
+        .and_then(|inner| inner);
+        *delivered = outcome.is_ok();
+        outcome
     }
 
     async fn subscribe(&self, subject: &Subject) -> Result<Subscription> {

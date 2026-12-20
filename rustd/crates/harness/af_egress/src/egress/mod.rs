@@ -1,6 +1,7 @@
 //! One run's outbound guard: what its tools send passes here first.
 
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use af_core::clock::Clock;
 use af_secrets::{Scrub, StaticSecrets};
@@ -10,17 +11,63 @@ use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 use crate::error::{Result, raise};
 use crate::mint::Mint;
 use crate::policy::{Draft, EgressPolicy};
-use crate::sign_in::HostSignIn;
+use crate::sign_in::{HostSignIn, Lookup};
 use crate::transport::Outbound;
 use crate::vault::Vault;
+
+/// Lock-free handle that masks both declared static secrets and runtime-minted
+/// run tokens without acquiring any egress mutex.
+#[derive(Debug, Clone)]
+pub struct TextMask {
+    static_scrub: Option<Arc<Scrub>>,
+    minted: crate::MintedMask,
+}
+
+impl TextMask {
+    /// Masks `text` against both runtime-minted tokens and static secrets.
+    #[must_use]
+    pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
+        let after_minted = self.minted.mask(text);
+        let Some(scrub) = &self.static_scrub else {
+            return after_minted;
+        };
+        match after_minted {
+            Cow::Borrowed(original) => scrub.text(original),
+            Cow::Owned(clean) => match scrub.text(&clean) {
+                Cow::Borrowed(_) => Cow::Owned(clean),
+                Cow::Owned(both) => Cow::Owned(both),
+            },
+        }
+    }
+
+    /// Masks `text` against both runtime-minted tokens and static secrets,
+    /// returning `None` only if static secret compilation failed at startup.
+    #[must_use]
+    pub fn try_mask<'t>(&self, text: &'t str) -> Option<Cow<'t, str>> {
+        let scrub = self.static_scrub.as_ref()?;
+        Some(match scrub.text(text) {
+            Cow::Borrowed(original) => self.minted.mask(original),
+            Cow::Owned(clean) => Cow::Owned(self.minted.mask(&clean).into_owned()),
+        })
+    }
+
+    /// Masks `text`, keeping the allocation unchanged when nothing matched.
+    #[must_use]
+    pub fn mask_owned(&self, text: String) -> String {
+        match self.mask(&text) {
+            Cow::Owned(masked) => masked,
+            Cow::Borrowed(_) => text,
+        }
+    }
+}
 
 /// What every call of one run sends through.
 #[derive(Debug)]
 pub struct Egress<'run> {
     run_id: &'run str,
     policy: &'run ExecutionPolicy<'run>,
-    static_scrub: Option<Scrub>,
-    vendor_scrub: Option<Scrub>,
+    static_scrub: Option<Arc<Scrub>>,
+    lookup: Lookup<'run>,
     vault: Vault<'run>,
 }
 
@@ -35,7 +82,7 @@ impl<'run> Egress<'run> {
         clock: &'run dyn Clock,
     ) -> Self {
         let static_scrub = match Scrub::new(policy) {
-            Ok(scrub) => Some(scrub),
+            Ok(scrub) => Some(Arc::new(scrub)),
             Err(err) => {
                 let reason = err.to_string();
                 let (error_code, event) = (
@@ -46,11 +93,12 @@ impl<'run> Egress<'run> {
                 None
             }
         };
+        let lookup = Lookup::from_policy(policy);
         Self {
             run_id,
             policy,
             static_scrub,
-            vendor_scrub: None,
+            lookup,
             vault: Vault::new(run_id, mint, clock),
         }
     }
@@ -62,7 +110,7 @@ impl<'run> Egress<'run> {
     /// The policy refuses the request, a caller header collides with the host's
     /// sign-in, or the daemon would not mint the connected app's bearer token.
     pub async fn prepare(&mut self, draft: Draft) -> Result<Outbound> {
-        let allowed = EgressPolicy::new(self.policy).allow(draft)?;
+        let allowed = EgressPolicy::new(self.policy).allow_with_lookup(draft, &self.lookup)?;
         let headers = self.headers(allowed.headers, allowed.sign_in).await?;
         Ok(Outbound {
             method: allowed.method,
@@ -102,6 +150,15 @@ impl<'run> Egress<'run> {
         self.vault.masker.clone()
     }
 
+    /// A lock-free handle masking both static policy secrets and runtime-minted tokens.
+    #[must_use]
+    pub fn text_mask(&self) -> TextMask {
+        TextMask {
+            static_scrub: self.static_scrub.clone(),
+            minted: self.vault.masker.clone(),
+        }
+    }
+
     /// The run's static credentials, for a tool that reads its own.
     #[must_use]
     pub fn statics(&self) -> StaticSecrets<'run> {
@@ -129,16 +186,7 @@ impl<'run> Egress<'run> {
     /// # Errors
     /// The run's secret matcher could not be built.
     pub fn web_text<'t>(&mut self, text: &'t str) -> Result<Cow<'t, str>> {
-        let scrub = match &self.vendor_scrub {
-            Some(scrub) => scrub,
-            None => self
-                .vendor_scrub
-                .insert(Scrub::new(self.policy).map_err(raise::unmaskable)?),
-        };
-        Ok(match scrub.text(text) {
-            Cow::Borrowed(original) => self.vault.mask(original),
-            Cow::Owned(clean) => Cow::Owned(self.vault.mask(&clean).into_owned()),
-        })
+        Ok(self.mask(text))
     }
 
     /// The written headers plus any chosen host sign-in headers, with every

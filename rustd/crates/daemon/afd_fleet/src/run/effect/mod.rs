@@ -255,7 +255,10 @@ impl RunService {
             key,
         };
         let output = match (stored, landed) {
-            (Some(output), _) => output,
+            (Some(output), _) => {
+                let _rolled_back = claimed.transaction.rollback().await;
+                output
+            }
             (None, Some(landed)) => claimed.repeat(landed).await?,
             (None, None) => return Ok(Claim::Fresh(Box::new(claimed))),
         };

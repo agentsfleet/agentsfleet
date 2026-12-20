@@ -179,21 +179,23 @@ impl crate::run::pull::RunService {
             .iter()
             .filter_map(ActivityFrame::durable_task_activity)
             .collect();
-        let published = if retained.is_empty() {
-            frames.to_vec()
+        let published: std::borrow::Cow<'_, [ActivityFrame<'_>]> = if retained.is_empty() {
+            std::borrow::Cow::Borrowed(frames)
         } else if target.timing_eligible {
             let history = self
                 .runs
                 .retain_durable_task_activity(target, runner_id, run_id, &retained)
                 .await?;
-            history::canonical(frames, &history.unwrap_or_default())
+            std::borrow::Cow::Owned(history::canonical(frames, &history.unwrap_or_default()))
         } else {
             // A superseded worker cannot attach unsequenced task progress to a live event.
-            frames
-                .iter()
-                .filter(|frame| frame.durable_task_activity().is_none())
-                .cloned()
-                .collect()
+            std::borrow::Cow::Owned(
+                frames
+                    .iter()
+                    .filter(|frame| frame.durable_task_activity().is_none())
+                    .cloned()
+                    .collect(),
+            )
         };
         record_first_chunk(target, frames);
         self.runs.publish_activity(target, &published).await;

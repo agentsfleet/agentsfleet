@@ -1,4 +1,5 @@
 //! Bounded framing and native duplex transports shared by daemon and runner.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 

@@ -62,8 +62,8 @@ impl LiveDependencies {
     /// a datastore that stopped answering all fail here — which is the set of
     /// reasons a request would fail too.
     async fn database_answers(&self) -> bool {
-        let acquired = tokio::time::timeout(PROBE_TIMEOUT, self.database.acquire()).await;
-        matches!(acquired, Ok(Ok(_connection)))
+        let probed = tokio::time::timeout(PROBE_TIMEOUT, self.database.ping()).await;
+        matches!(probed, Ok(Ok(())))
     }
 
     /// Whether the event bus holds a live connection right now.

@@ -14,7 +14,7 @@
 //! so an entry whose change time is at or after that tick is read again
 //! rather than trusted.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use cap_std::fs::Dir;
@@ -27,10 +27,55 @@ use crate::error::Result;
 pub(crate) struct Snapshot {
     pub(crate) tick: Tick,
     pub(crate) seen: BTreeMap<PathBuf, Seen>,
+    /// Non-directory paths indexed by inode so hardlink and inode-touch walks
+    /// resolve in O(1) per inode instead of scanning the entire workspace tree.
+    pub(crate) by_inode: HashMap<u64, BTreeSet<PathBuf>>,
+    /// Exact byte total of regular files currently in `seen`, maintained in O(delta).
+    pub(crate) total_file_bytes: u128,
     /// The files and links whose change time is at or after `tick`: the
     /// ones the tick rule has the next walk read again whatever they show,
     /// kept so a walk that reads only what was touched reads them too.
     pub(crate) racy: BTreeSet<PathBuf>,
+}
+
+impl Snapshot {
+    /// The bytes of every regular file this snapshot holds, in O(1).
+    pub(crate) fn file_bytes(&self) -> u64 {
+        u64::try_from(self.total_file_bytes).unwrap_or(u64::MAX)
+    }
+
+    pub(crate) fn index_entry(
+        by_inode: &mut HashMap<u64, BTreeSet<PathBuf>>,
+        total_file_bytes: &mut u128,
+        path: &Path,
+        seen: Seen,
+    ) {
+        if seen.kind != Kind::Directory {
+            by_inode
+                .entry(seen.identity.inode)
+                .or_default()
+                .insert(path.to_path_buf());
+        }
+        if seen.kind == Kind::File {
+            *total_file_bytes = total_file_bytes.saturating_add(u128::from(seen.identity.size));
+        }
+    }
+
+    pub(crate) fn unindex_entry(&mut self, path: &Path, old: Seen) {
+        if old.kind != Kind::Directory
+            && let Some(paths) = self.by_inode.get_mut(&old.identity.inode)
+        {
+            paths.remove(path);
+            if paths.is_empty() {
+                self.by_inode.remove(&old.identity.inode);
+            }
+        }
+        if old.kind == Kind::File {
+            self.total_file_bytes = self
+                .total_file_bytes
+                .saturating_sub(u128::from(old.identity.size));
+        }
+    }
 }
 
 /// What a walk found against an earlier snapshot.
@@ -80,9 +125,16 @@ pub(crate) fn walk_at(dir: &Dir, before: Option<&Snapshot>, tick: Tick) -> Resul
         // reads only what was touched gives too.
         found.roots.sort();
     }
+    let mut by_inode: HashMap<u64, BTreeSet<PathBuf>> = HashMap::new();
+    let mut total_file_bytes = 0_u128;
+    for (path, &seen) in &found.seen {
+        Snapshot::index_entry(&mut by_inode, &mut total_file_bytes, path, seen);
+    }
     let snapshot = Snapshot {
         tick,
         seen: found.seen,
+        by_inode,
+        total_file_bytes,
         racy: found.racy.into_iter().collect(),
     };
     Ok(Walked {

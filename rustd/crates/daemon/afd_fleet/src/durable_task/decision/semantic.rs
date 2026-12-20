@@ -86,7 +86,6 @@ async fn current(tasks: &DurableTasks, call: &Call) -> Result<bool> {
 }
 
 pub(super) async fn current_on(connection: &mut PgConnection, call: &Call) -> Result<bool> {
-    let mut tx = transaction::begin(connection).await?;
     let owner: Option<Owner> = sqlx::query_as(sql::SEMANTIC_OWNER)
         .bind(&call.id)
         .bind(crate::run::sql::RUN_STATUS_ACTIVE)
@@ -98,7 +97,7 @@ pub(super) async fn current_on(connection: &mut PgConnection, call: &Call) -> Re
         .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
         .bind(af_core::turn::status::WAITING)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *connection)
         .await
         .map_err(query("read current decision owner without financial locks"))?;
     let Some(owner) = owner else {
@@ -115,7 +114,7 @@ pub(super) async fn current_on(connection: &mut PgConnection, call: &Call) -> Re
     {
         return Ok(false);
     }
-    let execution = execution(&mut tx, call).await?;
+    let execution = execution(&mut *connection, call).await?;
     Ok(execution == saved.execution)
 }
 

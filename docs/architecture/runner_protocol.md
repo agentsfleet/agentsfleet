@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: operator
-verified: 2026-12-18
+verified: 2026-12-20
 executable: false
 ---
 
@@ -11,7 +11,7 @@ executable: false
 
 ## What it is
 
-Each runner opens one outbound connection to `agentsfleetd`. It carries work, cancellation, heartbeat renewals, progress and results for every run on that host.
+Each runner opens one outbound connection to `agentsfleetd`. It carries work, cancellation, host heartbeats, progress and results for every run on that host.
 
 The runner tries HTTP/3 first and can retry over HTTP/2 after a network failure. Only the runner opens connections, so it needs no inbound listener.
 
@@ -89,10 +89,8 @@ For [`UZ-RUN-032`](../../rustd/crates/daemon/afd_gateway/src/connection/unframed
 ### Opening and protocol version
 
 The runner opens with `Hello`, optionally carrying its prior `connection_id` within the 7-second `STREAM_RECOVERY_BUDGET`. It lists the attempts it still holds and its idle worker count.
-The daemon answers with `Welcome`, the active `connection_id`, initial host `heartbeat_expires_at`, and the runner's assigned policy.
 
-The daemon proposes a connection identifier in `Prepared`. The runner replies with `Confirm`.
-Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, `heartbeat_expires_at`, heartbeat interval and frame limits.
+The daemon proposes a connection identifier in `Prepared`, and the runner replies with `Confirm`. Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, initial `heartbeat_expires_at`, heartbeat interval, assigned policy and frame limits.
 
 For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon. Both must use `agentsfleet.runner.v11`. The daemon rejects any other version at `Hello`, before assigning work.
 
@@ -104,7 +102,8 @@ One periodic `Up::Heartbeat { connection_id, host_facts, active_attempts, parked
 That single write covers every active run on the host, with zero mid-run updates on `loops.runs` or `loops.threads`.
 The daemon replies with `Down::HeartbeatAck { heartbeat_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
 
-Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
+Mid-run model usage is separate from heartbeats. After each model call, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }`. The daemon confirms durability with `Down::UsageAck { attempt_id, recorded_through }`.
+
 When a new message arrives in `loops.active_turns` for an active thread, the daemon pushes `Down::InboxReady { lane_id }`. The runner folds that input at its next safe boundary.
 
 When a task saves a repository base, the daemon pushes `Down::BaseReady` to runners with live task runs in that workspace. Waiting captures then plan again immediately ([checkpoints](checkpoints.md)).
@@ -121,8 +120,7 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to runn
 
 [Runner timing](../../rustd/crates/daemon/afd_runner/src/timing/mod.rs) and [shared timing constants](../../rustd/crates/foundation/af_core/src/timing/mod.rs) check these relationships at compile time.
 
-Per-run renewals, `FUNDS_CHECK_TICKS`, and `[runners] fallback_renewals_in_flight` are retired.
-Credit enforcement runs through fail-closed `LedgerBiller` balance checks (`balance_nanos > 0`) at start and synchronous `billing.usage_events_settle()` debiting ([billing](./billing.md)); mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
+Credit enforcement uses fail-closed `LedgerBiller` balance checks (`balance_nanos > 0`) at start and synchronous `billing.usage_events_settle()` debiting ([billing](./billing.md)). Mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
 
 A durable task's run is never permitted past its task deadline; `Down::HeartbeatAck.cancel_attempts` cancels expired tasks promptly.
 
@@ -198,8 +196,8 @@ For repeated disconnects, check `agentsfleet_runner_stream_connect_total` and th
 ## Limits
 
 - The runner keeps pending reports only in memory. If the process dies, it can lose the report and any usage the daemon hasn't saved.
-- If the outage lasts beyond the reconnect budget, the runner stops its sandboxes before the confirmed lease expires. Another runner can then take eligible work.
-- A [cordon or drain](runner_fleet.md#limits) blocks authentication, including lease renewals.
+- If the outage lasts beyond the reconnect budget, the runner stops its sandboxes before `heartbeat_expires_at`. Another runner can then take eligible work.
+- A [cordon or drain](runner_fleet.md#limits) blocks new connections and host heartbeats.
 - Repository tests cover the protocol. After deployment, the development runner checks the Fly route through private DNS, both transports and a recent heartbeat.
 
 ## Related pages

@@ -132,11 +132,15 @@ fn contextual_errors_retain_context_and_sources() -> Result<(), &'static str> {
     rejected.rejected = true;
 
     let mut query = expected(
-        super::query("loading run")(sqlx::Error::Protocol("fixture query".into())),
+        super::query("loading run")(sqlx::Error::ColumnNotFound("fixture".into())),
         error_code::INTERNAL_DB_QUERY,
         DETAIL_DATABASE_ERROR,
     );
     query.has_source = true;
+
+    let lost_query = super::query("loading run")(sqlx::Error::Protocol("wire lost".into()));
+    assert!(lost_query.is_datastore_unavailable());
+    assert_eq!(lost_query.code(), error_code::INTERNAL_DB_UNAVAILABLE);
 
     let malformed_id = af_core::id::Uuid7::parse("not-an-id")
         .err()

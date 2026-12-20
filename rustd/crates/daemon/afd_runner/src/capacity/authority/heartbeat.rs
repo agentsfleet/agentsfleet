@@ -82,6 +82,8 @@ impl Runners {
             .bind(authority.connection())
             .bind(authority.runner())
             .bind(self.clock().ttl())
+            .bind(authority.digest().as_str())
+            .bind(crate::sql::RUNNER_STATUS_ACTIVE)
             .fetch_optional(connection)
             .await
             .map_err(query(sql::CONTEXT))?;

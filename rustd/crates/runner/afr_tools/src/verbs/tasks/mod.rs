@@ -131,16 +131,21 @@ impl Handler for TaskStart {
             Ok(turn_id) => turn_id,
             Err(refusal) => return refusal,
         };
+        let mask = &context.run.text_mask;
         let item = DurableTaskBindingItem::NewWork {
-            title: arguments.title,
-            objective: arguments.objective,
+            title: mask.mask_owned(arguments.title),
+            objective: mask.mask_owned(arguments.objective),
             target: match arguments.target {
                 Target::ApiOnly => DurableTaskRequestedTarget::ApiOnly,
                 Target::ExistingPr { repository, number } => {
                     DurableTaskRequestedTarget::ExistingPr { repository, number }
                 }
             },
-            statements: arguments.statements.into_iter().map(statement).collect(),
+            statements: arguments
+                .statements
+                .into_iter()
+                .map(|entry| statement(entry, mask))
+                .collect(),
         };
         bind(context, source_turn_id, item).await
     }
@@ -168,7 +173,7 @@ impl Handler for TaskInput {
         };
         let item = DurableTaskBindingItem::Steer {
             durable_task_id: arguments.durable_task_id,
-            text: arguments.text,
+            text: context.run.text_mask.mask_owned(arguments.text),
         };
         bind(context, source_turn_id, item).await
     }
@@ -239,32 +244,24 @@ async fn source_turn(
         })
 }
 
-/// A statement as the binding carries it.
-fn statement(statement: Statement) -> DurableTaskStatement {
+fn statement(statement: Statement, mask: &af_egress::TextMask) -> DurableTaskStatement {
     DurableTaskStatement {
         id: statement.id,
-        question: statement.question,
+        question: mask.mask_owned(statement.question),
         criteria: NoulCriteria {
-            yes: statement.yes,
-            no: statement.no,
+            yes: mask.mask_owned(statement.yes),
+            no: mask.mask_owned(statement.no),
         },
     }
 }
 
-/// Derives a deterministic RFC 9562 `UUIDv7` `operation_id` for one tool call
-/// under `source_turn_id`, preserving the turn's 48-bit timestamp prefix so
-/// index inserts stay ordered and identical retries replay cleanly.
+/// Derives a deterministic RFC 9562 `UUIDv7` `operation_id` for one tool call.
 fn call_operation_id(source_turn_id: &str, call_id: &str, call_number: u64) -> String {
     let hash =
         af_core::etag::sha256_hex(format!("{source_turn_id}:{call_id}:{call_number}").as_bytes());
-    let prefix = source_turn_id
-        .as_bytes()
-        .get(..13)
-        .filter(|bytes| bytes.get(8) == Some(&b'-'))
-        .and_then(|bytes| std::str::from_utf8(bytes).ok());
-    let head = prefix.unwrap_or(&hash[..12]);
-    let (h1, h2) = if prefix.is_some() {
-        (&head[..8], &head[9..13])
+    let valid_turn = af_core::id::Uuid7::parse(source_turn_id).is_ok();
+    let (h1, h2) = if valid_turn {
+        (&source_turn_id[..8], &source_turn_id[9..13])
     } else {
         (&hash[..8], &hash[8..12])
     };
@@ -282,13 +279,17 @@ fn call_operation_id(source_turn_id: &str, call_id: &str, call_number: u64) -> S
     )
 }
 
-/// Posts `item` under `source_turn_id` as this call's binding, once wire bounds hold.
 async fn bind(
     context: ToolContext<'_, '_>,
     source_turn_id: String,
     item: DurableTaskBindingItem,
 ) -> ToolOutput {
-    let call_number = context.run.calls.of(&context.call_ref.call_id).unwrap_or(0);
+    let Some(call_number) = context.run.calls.of(&context.call_ref.call_id) else {
+        return ToolOutput::failed(
+            ToolErrorCode::AgentsfleetdRefused,
+            "Cannot record durable task binding without an open tool call number.",
+        );
+    };
     let operation_id = call_operation_id(&source_turn_id, &context.call_ref.call_id, call_number);
     let input = match planned(source_turn_id, operation_id, item) {
         Ok(input) => input,

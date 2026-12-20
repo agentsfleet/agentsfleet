@@ -38,9 +38,10 @@ impl LocalEnv {
 }
 
 async fn search_result(worker: JoinHandle<Result<Found>>) -> Result<Found> {
-    worker
-        .await
-        .map_err(|failure| EnvError::new(EnvErrorKind::Unavailable, failure.to_string()))?
+    worker.await.map_err(|failure| {
+        let message = failure.to_string();
+        EnvError::new(EnvErrorKind::Unavailable, message).caused_by(failure)
+    })?
 }
 
 #[cfg(test)]
@@ -64,21 +65,25 @@ async fn a_cancelled_search_returns_the_worker_failure() {
 
 /// `search` over the directory or file at `full` under `root`.
 fn searched(root: &Path, full: &Path, search: &Search) -> Result<Found> {
-    let refused = |reason: String| EnvError::new(EnvErrorKind::Unavailable, reason);
     let glob = search
         .glob
         .as_deref()
         .map(glob_matcher)
         .transpose()
-        .map_err(|failure| refused(failure.to_string()))?;
+        .map_err(|failure| {
+            let message = failure.to_string();
+            EnvError::new(EnvErrorKind::Unavailable, message).caused_by(failure)
+        })?;
     let matcher = search
         .pattern
         .as_ref()
         .map(|pattern| line_matcher(pattern).map(|matcher| (matcher, pattern)))
         .transpose()
-        .map_err(|failure| refused(failure.to_string()))?;
-    let mut files = files(root, full, &search.path)?;
-    files.retain(|(shown, _path)| glob.as_ref().is_none_or(|glob| glob.is_match(shown)));
+        .map_err(|failure| {
+            let message = failure.to_string();
+            EnvError::new(EnvErrorKind::Unavailable, message).caused_by(failure)
+        })?;
+    let mut files = files(root, full, &search.path, glob.as_ref())?;
     files.sort_unstable();
     Ok(if let Some((matcher, pattern)) = matcher {
         lines(files, &matcher, search.limit, pattern)
@@ -87,13 +92,17 @@ fn searched(root: &Path, full: &Path, search: &Search) -> Result<Found> {
     })
 }
 
-/// Every regular file at or below `full`, by the path a hit names it by and
-/// its place on the host: a file named alone keeps the name it was asked by.
-fn files(root: &Path, full: &Path, asked: &str) -> Result<Vec<(String, PathBuf)>> {
-    let metadata = std::fs::metadata(full).map_err(|failure| failed(&failure))?;
+/// Every regular file at or below `full` matching `glob`, by the path a hit names
+/// it by and its place on the host.
+fn files(
+    root: &Path,
+    full: &Path,
+    asked: &str,
+    glob: Option<&globset::GlobSet>,
+) -> Result<Vec<(String, PathBuf)>> {
+    let metadata = std::fs::metadata(full).map_err(failed)?;
     if !metadata.is_dir() {
-        let alone = metadata
-            .is_file()
+        let alone = (metadata.is_file() && glob.is_none_or(|g| g.is_match(asked)))
             .then(|| (asked.to_owned(), full.to_owned()));
         return Ok(alone.into_iter().collect());
     }
@@ -124,8 +133,11 @@ fn files(root: &Path, full: &Path, asked: &str) -> Result<Vec<(String, PathBuf)>
         .filter_map(core::result::Result::ok)
         .filter(|entry| entry.metadata().is_ok_and(|metadata| metadata.is_file()))
         .filter_map(|entry| {
-            let shown = entry.path().strip_prefix(full).ok()?.to_str()?.to_owned();
-            Some((shown, entry.into_path()))
+            let shown = entry.path().strip_prefix(full).ok()?.to_str()?;
+            if !glob.is_none_or(|g| g.is_match(shown)) {
+                return None;
+            }
+            Some((shown.to_owned(), entry.into_path()))
         })
         .collect())
 }
@@ -152,11 +164,16 @@ fn lines(
     pattern: &Pattern,
 ) -> Found {
     let mut found = Found::default();
+    let mut searcher = SearcherBuilder::new()
+        .line_number(true)
+        .before_context(pattern.context)
+        .after_context(pattern.context)
+        .build();
     for (shown, path) in files {
         let Ok(file) = File::open(&path) else {
             continue;
         };
-        let Some(lines) = matched(&file, matcher, remaining, pattern) else {
+        let Some(lines) = matched(&mut searcher, &file, matcher, remaining, pattern) else {
             continue;
         };
         remaining = lines.remaining;
@@ -177,6 +194,7 @@ fn lines(
 
 /// Matching lines and their context from one file. A read error or non-text line skips the file.
 fn matched(
+    searcher: &mut Searcher,
     file: &File,
     matcher: &RegexMatcher,
     remaining: usize,
@@ -191,13 +209,7 @@ fn matched(
         limited: false,
         hits: Vec::new(),
     };
-    SearcherBuilder::new()
-        .line_number(true)
-        .before_context(context)
-        .after_context(context)
-        .build()
-        .search_file(matcher, file, &mut lines)
-        .ok()?;
+    searcher.search_file(matcher, file, &mut lines).ok()?;
     Some(lines)
 }
 

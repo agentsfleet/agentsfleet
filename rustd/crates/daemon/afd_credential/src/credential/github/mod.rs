@@ -125,11 +125,13 @@ struct Reached {
 /// What GitHub actually minted.
 ///
 /// Deserialised into this rather than a typed permission model — see the
-/// module header for why such a model cannot be used safely here.
-#[derive(Debug, Deserialize)]
+/// module header for why such a model cannot be used safely here. Manual
+/// `Debug` redacts `token` so installation tokens never leak into logs or traces.
+#[derive(Deserialize)]
 pub struct Granted {
-    /// The installation token itself.
-    pub token: String,
+    /// The installation token itself, zeroized on drop.
+    #[serde(deserialize_with = "deserialize_zeroizing")]
+    pub token: zeroize::Zeroizing<String>,
     /// When it stops working, as GitHub spells it (RFC 3339).
     pub expires_at: Option<String>,
     /// Every permission granted, INCLUDING ones this daemon does not model.
@@ -141,6 +143,24 @@ pub struct Granted {
     /// named repositories is answered with the ones it was granted, so a
     /// missing array means something happened this code does not model.
     repositories: Option<Vec<Reached>>,
+}
+
+impl std::fmt::Debug for Granted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Granted")
+            .field("token", &"[REDACTED]")
+            .field("expires_at", &self.expires_at)
+            .field("permissions", &self.permissions)
+            .field("repositories", &self.repositories)
+            .finish()
+    }
+}
+
+fn deserialize_zeroizing<'de, D>(deserializer: D) -> Result<zeroize::Zeroizing<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(zeroize::Zeroizing::new)
 }
 
 /// Why a minted token was refused after the exchange.

@@ -1,12 +1,8 @@
 //! Short-transaction `FOR UPDATE SKIP LOCKED` timer claiming and adaptive poll reads.
 
-use std::time::Duration;
-
 use af_core::id::Uuid7;
 use afd_db::Db;
-use jiff::SignedDuration;
-use jiff_sqlx::ToSqlx as _;
-use sqlx::{Connection as _, Postgres, Transaction};
+use sqlx::Connection as _;
 
 use super::jitter::next_cron_fire;
 use super::model::{ClaimedTimer, TimerType};
@@ -21,12 +17,12 @@ pub const CLAIM_BATCH_LIMIT: i64 = 64;
 /// executes its handler before committing `fired_at` or its next fire instant.
 /// If the replica crashes mid-dispatch, another replica reclaims the row after
 /// this claim hold expires and turn admission deduplicates on `timer:{id}:{fired_count}`.
-const DISPATCH_CLAIM_HOLD: Duration = Duration::from_secs(30);
+const DISPATCH_CLAIM_HOLD_SECS: f64 = 30.0;
 
 const CONTEXT_CLAIM: &str = "claim due timers";
 
 pub(super) use super::claim_completion::{
-    complete_claim, release_failed_claim, reschedule_system_claim,
+    complete_claim, complete_claim_on, release_failed_claim, reschedule_system_claim,
 };
 pub use super::claim_completion::{mark_cancelled_race, mark_fired_before_wake, next_due_delay};
 
@@ -74,6 +70,7 @@ struct ClaimRow {
     timer_type: String,
     prompt: String,
     fire_at: jiff_sqlx::Timestamp,
+    hold_fire_at: jiff_sqlx::Timestamp,
     cron_expression: Option<String>,
     timezone: Option<String>,
     exact_timing: bool,
@@ -90,36 +87,34 @@ struct ClaimRow {
 /// Propagates datastore errors or unreadable rows without partial commits.
 pub async fn claim_batch(database: &Db) -> Result<Vec<ClaimedTimer>> {
     let pending = claim_pending_batch(database).await?;
-    for entry in &pending {
-        complete_claim(database, entry).await?;
+    if pending.is_empty() {
+        return Ok(Vec::new());
     }
+    let mut conn = database.acquire().await?;
+    let mut tx = conn.begin().await.map_err(query(CONTEXT_CLAIM))?;
+    for entry in &pending {
+        complete_claim_on(&mut tx, entry).await?;
+    }
+    tx.commit().await.map_err(query(CONTEXT_CLAIM))?;
     Ok(pending.into_iter().map(|entry| entry.timer).collect())
 }
 
 /// Claims up to [`CLAIM_BATCH_LIMIT`] due rows for [`super::TimerDispatcher`],
 /// holding a recoverable claim hold on `one_shot`, `cron`, and on-demand system
-/// rows so `fired_at` / next-schedule persistence happens only after handler delivery.
+/// rows in one atomic statement so `fired_at` / next-schedule persistence
+/// happens only after handler delivery.
 pub(super) async fn claim_pending_batch(database: &Db) -> Result<Vec<PendingClaim>> {
     let mut conn = database.acquire().await?;
-    let mut tx = conn.begin().await.map_err(query(CONTEXT_CLAIM))?;
     let rows: Vec<ClaimRow> = sqlx::query_as(queries::CLAIM_DUE_TIMERS)
         .bind(CLAIM_BATCH_LIMIT)
-        .fetch_all(&mut *tx)
+        .bind(DISPATCH_CLAIM_HOLD_SECS)
+        .fetch_all(&mut *conn)
         .await
         .map_err(query(CONTEXT_CLAIM))?;
-    if rows.is_empty() {
-        tx.commit().await.map_err(query(CONTEXT_CLAIM))?;
-        return Ok(Vec::new());
-    }
-    let mut claimed = Vec::with_capacity(rows.len());
-    for row in rows {
-        claimed.push(advance_row(&mut tx, row).await?);
-    }
-    tx.commit().await.map_err(query(CONTEXT_CLAIM))?;
-    Ok(claimed)
+    rows.into_iter().map(build_pending_claim).collect()
 }
 
-async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Result<PendingClaim> {
+fn build_pending_claim(row: ClaimRow) -> Result<PendingClaim> {
     let timer_type =
         TimerType::parse(&row.timer_type).ok_or_else(|| row_unreadable("timer_type"))?;
     let prior_count_i32 = row.fired_count;
@@ -131,8 +126,26 @@ async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Resul
         .map(|v| u32::try_from(v).map_err(|_range| row_unreadable("max_iterations")))
         .transpose()?;
     let claimed_at = row.claimed_at.to_jiff();
-    let (exhausted, completion) =
-        claim_or_advance(tx, &row, timer_type, next_count, max_iterations, claimed_at).await?;
+    let claimed_fire_at = row.hold_fire_at.to_jiff();
+    let (exhausted, completion) = match timer_type {
+        TimerType::OneShot
+        | TimerType::WaitRecheck
+        | TimerType::ExpiryReaper
+        | TimerType::ApprovalSweep
+        | TimerType::HeadRefreshRetry => (false, ClaimCompletion::StampFired { claimed_fire_at }),
+        TimerType::Cron => {
+            let (exhausted, next_at) =
+                next_cron_state(&row, next_count, max_iterations, claimed_at);
+            let completion =
+                next_at.map_or(ClaimCompletion::StampFired { claimed_fire_at }, |next_at| {
+                    ClaimCompletion::Reschedule {
+                        claimed_fire_at,
+                        next_at,
+                    }
+                });
+            (exhausted, completion)
+        }
+    };
 
     Ok(PendingClaim {
         timer: ClaimedTimer {
@@ -157,44 +170,6 @@ async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Resul
     })
 }
 
-async fn claim_or_advance(
-    tx: &mut Transaction<'_, Postgres>,
-    row: &ClaimRow,
-    timer_type: TimerType,
-    next_count: u32,
-    max_iterations: Option<u32>,
-    claimed_at: jiff::Timestamp,
-) -> Result<(bool, ClaimCompletion)> {
-    let hold_until = claimed_at
-        .checked_add(
-            SignedDuration::try_from(DISPATCH_CLAIM_HOLD).unwrap_or(SignedDuration::from_secs(30)),
-        )
-        .unwrap_or(claimed_at);
-
-    match timer_type {
-        TimerType::OneShot
-        | TimerType::WaitRecheck
-        | TimerType::ExpiryReaper
-        | TimerType::ApprovalSweep
-        | TimerType::HeadRefreshRetry => {
-            let claimed_fire_at = reschedule(tx, row, hold_until, row.fired_count).await?;
-            Ok((false, ClaimCompletion::StampFired { claimed_fire_at }))
-        }
-        TimerType::Cron => {
-            let (exhausted, next_at) = next_cron_state(row, next_count, max_iterations, claimed_at);
-            let claimed_fire_at = reschedule(tx, row, hold_until, row.fired_count).await?;
-            let completion =
-                next_at.map_or(ClaimCompletion::StampFired { claimed_fire_at }, |next_at| {
-                    ClaimCompletion::Reschedule {
-                        claimed_fire_at,
-                        next_at,
-                    }
-                });
-            Ok((exhausted, completion))
-        }
-    }
-}
-
 fn next_cron_state(
     row: &ClaimRow,
     next_count: u32,
@@ -209,22 +184,4 @@ fn next_cron_state(
         next_cron_fire(&row.id, next_count, cron, tz, claimed_at, row.exact_timing)
     });
     (next_at.is_none(), next_at)
-}
-
-async fn reschedule(
-    tx: &mut Transaction<'_, Postgres>,
-    row: &ClaimRow,
-    fire_at: jiff::Timestamp,
-    fired_count: i32,
-) -> Result<jiff::Timestamp> {
-    let stored: jiff_sqlx::Timestamp = sqlx::query_scalar(queries::RESCHEDULE_CLAIMED)
-        .bind(&row.id)
-        .bind(fire_at.to_sqlx())
-        .bind(fired_count)
-        .bind(row.fire_at)
-        .bind(row.fired_count)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(query(CONTEXT_CLAIM))?;
-    Ok(stored.to_jiff())
 }

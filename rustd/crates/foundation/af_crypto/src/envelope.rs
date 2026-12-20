@@ -95,7 +95,7 @@ impl Sealer {
     pub fn seal(&self, kek: &Kek, aad: &Aad, plaintext: &[u8]) -> Result<Envelope> {
         let mut dek_bytes = Zeroizing::new([0_u8; KEY_LEN]);
         self.entropy.fill(dek_bytes.as_mut_slice())?;
-        let dek = Dek::from_slice(dek_bytes.as_slice())?;
+        let dek = Dek::from_zeroizing(dek_bytes);
 
         let wrapped = self.encrypt(kek.expose(), aad, dek.expose().as_slice())?;
         let payload = self.encrypt(dek.expose(), aad, plaintext)?;

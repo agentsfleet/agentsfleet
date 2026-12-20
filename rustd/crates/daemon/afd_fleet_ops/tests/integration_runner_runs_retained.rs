@@ -5,7 +5,6 @@
 //! fleet and event columns read null, the outcome is no longer provable, and
 //! the destination is `fleet_deleted`. A live fleet in another account is
 //! `not_permitted`: a name alone never makes a destination.
-#![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
     reason = "integration preconditions should fail the test loudly"

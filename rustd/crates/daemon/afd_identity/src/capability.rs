@@ -139,6 +139,7 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         let floor_sink = Arc::clone(&eviction_floor);
         let evictions = moka::future::Cache::builder()
             .max_capacity(MAX_CACHED_SUBJECTS)
+            .time_to_live(ceiling)
             .eviction_policy(EvictionPolicy::lru())
             .eviction_listener(move |_key: Arc<Box<str>>, seq: u64, cause| {
                 if cause == RemovalCause::Size {
@@ -242,26 +243,24 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
                 }
                 Err(err) => match *err {
                     FetchError::Source(ClaimUnavailable::UnknownSubject) => {
+                        let error_code = af_core::error_code::AUTH_UNAUTHORIZED.as_str();
                         let (event, message) = (
                             &"scopes_subject_unknown_to_provider",
                             format_args!("resolving to no capabilities"),
                         );
-                        tracing::warn!(message, event);
+                        tracing::warn!(message, error_code, event);
                         return Ok(ScopeSet::EMPTY);
                     }
                     FetchError::Source(ClaimUnavailable::Unreachable) => {
                         let floor = self.effective_evict_seq(&key).await;
-                        return self.serve_stale_or_refuse(
-                            subject,
-                            self.stale.get(&key).await,
-                            floor,
-                        );
+                        return self.serve_stale_or_refuse(self.stale.get(&key).await, floor);
                     }
                     FetchError::Evicted => {}
                 },
             }
         }
-        tracing::warn!(event = "scopes_eviction_retry_exhausted");
+        let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+        tracing::warn!(error_code, event = "scopes_eviction_retry_exhausted");
         Err(Unavailable)
     }
 
@@ -296,31 +295,27 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
     /// The outage path: a warm-enough entry, or a refusal.
     fn serve_stale_or_refuse(
         &self,
-        subject: &Subject,
         held: Option<Cached>,
         min_epoch: u64,
     ) -> Result<ScopeSet, Unavailable> {
+        let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
         let Some(entry) =
             held.filter(|entry| entry.epoch >= min_epoch && self.within(*entry, self.ceiling))
         else {
-            let subject = subject.as_str().to_owned();
-            {
-                let (event, message) = (
-                    &"scopes_unavailable",
-                    format_args!("no warm entry and the provider is unreachable"),
-                );
-                tracing::error!(message, subject, event);
-            };
+            let (event, message) = (
+                &"scopes_unavailable",
+                format_args!("no warm entry and the provider is unreachable"),
+            );
+            tracing::error!(message, error_code, event);
             return Err(Unavailable);
         };
-        let subject = subject.as_str().to_owned();
         let ceiling_secs = self.ceiling.as_secs();
         {
             let (event, message) = (
                 &"scopes_served_stale",
                 format_args!("the provider is unreachable and the entry is within the ceiling"),
             );
-            tracing::warn!(message, subject, ceiling_secs, event);
+            tracing::warn!(message, error_code, ceiling_secs, event);
         };
         Ok(entry.scopes)
     }

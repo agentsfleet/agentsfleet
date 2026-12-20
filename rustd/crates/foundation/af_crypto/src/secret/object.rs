@@ -2,6 +2,7 @@
 //! Serde owns parsing; its temporary/error buffers are outside this guard.
 use super::SecretBytes;
 use crate::error::Result;
+use af_core::json::Unreadable;
 use serde_json::{Map, Value};
 use zeroize::Zeroize;
 
@@ -12,10 +13,15 @@ pub struct SecretObject(Map<String, Value>);
 impl SecretObject {
     /// Parses an object using Serde's map ordering and value types.
     ///
+    /// Returns [`Unreadable`] so rejected secret values cannot ride out in raw
+    /// `serde_json::Error` renderings.
+    ///
     /// # Errors
-    /// Returns Serde's error for malformed JSON or a non-object.
-    pub fn parse(raw: &[u8]) -> Result<Self, serde_json::Error> {
-        serde_json::from_slice(raw).map(Self)
+    /// Returns a redacted parse refusal for malformed JSON or a non-object.
+    pub fn parse(raw: &[u8]) -> Result<Self, Unreadable> {
+        serde_json::from_slice(raw)
+            .map(Self)
+            .map_err(Unreadable::from)
     }
 
     /// Borrows fields for validation or a non-secret metadata projection.

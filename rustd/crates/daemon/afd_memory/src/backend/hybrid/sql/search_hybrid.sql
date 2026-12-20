@@ -1,13 +1,11 @@
 WITH vec AS (
     SELECT id,
-           row_number() OVER (ORDER BY embedding <=> $4::text::public.vector, id) AS r
+           row_number() OVER (ORDER BY embedding <=> $4::text::public.vector) AS r
       FROM memory.entries
      WHERE embedding IS NOT NULL
-       AND (
-           fleet_id = $1
-           OR ($3 AND workspace_id = $2 AND workspace_visible)
-       )
-     ORDER BY embedding <=> $4::text::public.vector, id
+       AND workspace_id = $2
+       AND (fleet_id = $1 OR ($3 AND workspace_visible))
+     ORDER BY embedding <=> $4::text::public.vector
      LIMIT $5
 ),
 fts AS (
@@ -18,10 +16,8 @@ fts AS (
       FROM memory.entries
      WHERE tsv IS NOT NULL
        AND tsv @@ websearch_to_tsquery('simple', $6)
-       AND (
-           fleet_id = $1
-           OR ($3 AND workspace_id = $2 AND workspace_visible)
-       )
+       AND workspace_id = $2
+       AND (fleet_id = $1 OR ($3 AND workspace_visible))
      ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('simple', $6)) DESC, id
      LIMIT $5
 ),

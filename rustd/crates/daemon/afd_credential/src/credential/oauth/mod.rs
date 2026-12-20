@@ -139,8 +139,10 @@ pub struct Refresh<'a> {
     /// The workspace's stored handle, carrying the refresh token.
     pub handle: &'a Value,
     /// The endpoint the connector's descriptor declares. A handle's own
-    /// `accounts_base` overrides it; nothing else can.
+    /// `accounts_base` overrides it only when listed in `allowed_accounts_bases`.
     pub token_url: &'a str,
+    /// Exact `accounts_base` origins allowed for this connector.
+    pub allowed_accounts_bases: &'a [&'a str],
     /// The client the exchange is posted through. Shared and passed in, so the
     /// broker's connection pool and timeout are one decision made once.
     pub http: &'a reqwest::Client,
@@ -170,9 +172,9 @@ pub async fn mint(refresh: Refresh<'_>) -> Outcome {
         // never finished. A human reconnects it.
         return Outcome::ReconnectRequired;
     };
-    // An accounts server this daemon will not dial refuses here: nothing is
-    // sent, so the client secret never reaches a host the handle chose.
-    let Some(endpoint) = endpoint(handle, refresh.token_url) else {
+    // An accounts server this connector will not dial refuses here: nothing is
+    // sent, so the client secret never reaches a host another provider owns.
+    let Some(endpoint) = endpoint(handle, refresh.token_url, refresh.allowed_accounts_bases) else {
         return Outcome::MintFailed(Retry::Permanent);
     };
 
@@ -237,7 +239,7 @@ fn answer(
 /// A success status with no `access_token` is a malformed body, not a mint: the
 /// one field this exchange exists to obtain is the one that must be there.
 fn granted(answered: &Answered, posted: &str, now: Timestamp, assumed_ttl: Duration) -> Outcome {
-    let Some(token) = answered.access_token.as_deref() else {
+    let Some(token) = answered.access_token.as_deref().filter(|t| !t.is_empty()) else {
         return Outcome::MintFailed(Retry::Permanent);
     };
     // ABSENT is the conservative default; PRESENT and unreadable is a malformed
