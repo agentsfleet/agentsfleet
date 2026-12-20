@@ -13,18 +13,30 @@ it("announces summary progress once beside tools and a partial answer, then remo
     tools: [{name: "read_file", startedAtMs: TOOL_STARTED_AT_MS, ms: 10, done: true}]};
   mockStream([running]);
   const view = renderThread();
-  expect(screen.getAllByText("Compacting context · This can take a few minutes")).toHaveLength(1);
+  const chat = within(screen.getByRole("log", {name: "Chat"}));
+  const cue = chat.getByText("Compacting conversation context");
+  expect(cue.closest("output")?.getAttribute("aria-live")).toBe("polite");
+  expect(within(screen.getByRole("region", {name: "Progress"})).getByText("Compacting conversation context")).toBeTruthy();
+  mockStream([{...running, contextProgress: {...start, generation: 2}}]);
+  view.rerender(threadElement());
+  expect(chat.getByText("Compacting conversation context")).toBe(cue);
   expect(screen.getByText("Original partial answer")).toBeTruthy();
+  expect(chat.queryByLabelText("streaming")).toBeNull();
+  expect(view.container.querySelector(".fleet-arriving-text")).toBeNull();
   fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
   expect(screen.getByRole("list", {name: "Tool activity"})).toBeTruthy();
-  mockStream([{...running, contextProgress: end}]);
+  mockStream([{...running, contextProgress: {...end, generation: 2}}]);
   view.rerender(threadElement());
-  expect(screen.getAllByText("Context compacted · Continuing…")).toHaveLength(1);
+  expect(chat.getByText("Continuing…")).toBe(cue);
+  expect(chat.queryByLabelText("streaming")).toBeNull();
+  mockStream([{...running, contextProgressHidden: true, reply: "New evidence"}]);
+  view.rerender(threadElement());
+  expect(chat.getByLabelText("streaming")).toBeTruthy();
   mockStream([{...running, status: "processed", reply: "Durable final answer"}]);
   view.rerender(threadElement());
   expect(screen.getByText("Durable final answer")).toBeTruthy();
-  expect(screen.queryByText("Compacting context · This can take a few minutes")).toBeNull();
-  expect(screen.queryByText("Context compacted · Continuing…")).toBeNull();
+  expect(screen.queryByText("Compacting conversation context")).toBeNull();
+  expect(screen.queryByText("Continuing…")).toBeNull();
 });
 
 it("replaces the empty working indicator with one summary announcement", () => {
@@ -33,13 +45,13 @@ it("replaces the empty working indicator with one summary announcement", () => {
   const rows = document.querySelectorAll<HTMLElement>('[data-role="assistant"]');
   const reply = rows.item(rows.length - 1);
   expect(within(reply).getAllByRole("status")).toHaveLength(1);
-  expect(within(reply).getByRole("status").textContent).toContain("Compacting context · This can take a few minutes");
+  expect(within(reply).getByRole("status").textContent).toContain("Compacting conversation context");
   expect(within(reply).queryByRole("status", {name: "Working"})).toBeNull();
 });
 
 it("hides a recovered status hint and keeps the ordinary working indicator", () => {
   mockStream([{...turn(), contextProgress: start, contextProgressHidden: true}]);
   renderThread();
-  expect(screen.queryByText("Compacting context · This can take a few minutes")).toBeNull();
+  expect(screen.queryByText("Compacting conversation context")).toBeNull();
   expect(screen.getByRole("status", {name: "Working"})).toBeTruthy();
 });

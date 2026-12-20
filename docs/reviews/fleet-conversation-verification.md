@@ -26,9 +26,9 @@
 
 Browser checks open the approved HTML alongside routed React components. They compare sender alignment, cue colors and timing, sidebar selection, tool receipt layout, and Guffy’s resting pixels.
 
-The failure comparison checks the heading, recovery action, disclosure, typography, and color. Twelve screenshots cover active, completed, and failed replies in both themes on desktop and phone.
+The failure comparison checks the heading, recovery action, disclosure, typography, and color. Twenty screenshots cover active, completed, failed, thinking, and interrupted replies in both themes on desktop and phone.
 
-The conversation screenshot tests fix the locale and time zone and use grayscale text rendering for captures. The same twelve snapshots pass pixel comparisons on Debian and Ubuntu. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
+The conversation screenshot tests fix the locale and time zone and use grayscale text rendering for captures. The original twelve snapshots passed pixel comparisons on Debian and Ubuntu. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
 
 [Browser comparisons](../../ui/packages/app/tests/e2e/fleet-conversation-motion.spec.ts)
 
@@ -99,6 +99,30 @@ Each viewport ran three times. Desktop was 1440 × 1000 and the phone viewport w
 History insertion improved by 47% on desktop and 44% on phone in this workload. Streaming frame cadence held steady. The p95 gap between visible text updates rose on desktop and fell on phone.
 
 The timing test checks the mounted history and attaches raw arrival and frame samples. The refreshed production build measured 90.84 kB incremental gzipped for fleet detail against a 100.35 kB budget. The size check reads the emitted chunk lists with Next.js and applies the existing route budgets.
+
+### Stability follow-up against `697af927c9`
+
+Run started now uses the Thinking sweep immediately in Chat and Summary. Reduced motion and forced colors keep the label static.
+
+The browser compares the sweep at 0 and 180 ms, aligns the three parts of the Thinking line, and checks its ellipsis on narrow screens. Expand Thinking to read the full text.
+
+Compaction has a single status. Recovery pauses competing activity until fresh evidence arrives.
+
+An interrupted provider reply keeps partial text, offers a retry for a replayable request, and keeps the diagnostic in Technical details. Summary takes the reader to the interruption without loading older history.
+
+These changes affect presentation and recovery. Provider connectivity requires separate verification.
+
+The same 420-row workload ran six times per revision and viewport in alternating batches. The table gives the median of each run metric during development, before final focus and preview refinements.
+
+| Measurement (ms) | Desktop before | Desktop after | Phone before | Phone after |
+|---|---:|---:|---:|---:|
+| History insertion | 259.0 | 234.5 | 209.2 | 252.8 |
+| Scroll frame interval, p95 | 16.8 | 16.8 | 16.8 | 16.8 |
+| First text in the DOM | 33.4 | 31.1 | 31.9 | 35.8 |
+| Streaming frame interval, p95 | 16.8 | 16.8 | 16.8 | 16.8 |
+| Gap between visible text updates, p95 | 50.4 | 44.4 | 39.3 | 39.1 |
+
+Scroll and streaming cadence held steady. Bulk insertion took 24.5 ms less on desktop and 43.6 ms more on phone. The mobile result needs further measurement on physical devices.
 
 ## Live dev checks before deployment
 

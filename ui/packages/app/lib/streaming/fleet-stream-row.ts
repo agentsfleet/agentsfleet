@@ -255,7 +255,7 @@ export function withServedTrigger(turn: FleetTurn, row: TurnRow | TurnDetail | u
   return filled;
 }
 
-function carriesBody(json: string | null | undefined): json is string {
+export function carriesBody(json: string | null | undefined): json is string {
   return typeof json === "string" && json !== EMPTY_PAYLOAD;
 }
 

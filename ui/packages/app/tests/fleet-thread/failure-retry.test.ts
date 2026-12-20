@@ -72,6 +72,36 @@ it.each([null, "{", "{}", "null", '{"message":42}', '{"message":"  "}'])("offers
   expect(postSteerMock).not.toHaveBeenCalled();
 });
 
+const providerLoss = {failureLabel: "transport_loss", failureDetail: "the connection to the model provider was lost mid-turn"};
+it.each([
+  {actor: ACTOR, uploads: [], guidance: "Your message is saved. Retrying starts a new run.", retry: true},
+  {actor: ACTOR, uploads: ["brief"], guidance: "To retry, attach the original files again and send a new message.", retry: false},
+  {actor: "continuation", uploads: [], guidance: "Send a new message to continue.", retry: false},
+])("explains provider recovery for $actor with uploads $uploads", ({actor, uploads, guidance, retry}) => {
+  mockStream([ev({...providerLoss, actor, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: REQUEST, uploads})}})]);
+  renderThread();
+  const card = within(screen.getByRole("alert", {name: "The model connection dropped"}));
+  expect(card.getByText(guidance)).toBeTruthy();
+  expect(Boolean(card.queryByRole("button", {name: "Retry request"}))).toBe(retry);
+  expect(card.queryByText(providerLoss.failureDetail)).toBeNull();
+  fireEvent.click(card.getByRole("button", {name: "Technical details"}));
+  expect(card.getByText(providerLoss.failureDetail)).toBeTruthy();
+  expect(postSteerMock).not.toHaveBeenCalled();
+});
+
+it("keeps the provider cause alongside an interrupted operation while recovering the request", () => {
+  mockStream([ev({...providerLoss, actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
+    tools: [{name: "apply_patch", status: "interrupted", done: true, startedAtMs: 1, ms: 50}]})]);
+  renderThread();
+  const card = within(screen.getByRole("alert", {name: "The model connection dropped"}));
+  expect(card.getByText("Interrupted: editing files")).toBeTruthy();
+  expect(card.getByText("The run ended before the reply was complete.")).toBeTruthy();
+  expect(card.queryByRole("button", {name: "Retry request"})).toBeNull();
+  fireEvent.click(card.getByRole("button", {name: "Technical details"}));
+  expect(card.getByText(providerLoss.failureDetail)).toBeTruthy();
+});
+
 it("does not replay another user's request", () => {
   failed("steer:another-user");
   expect(screen.queryByRole("button", {name: RETRY})).toBeNull();

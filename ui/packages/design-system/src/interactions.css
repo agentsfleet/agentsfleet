@@ -203,7 +203,7 @@
   background-size: 250% 100%;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: chat-status-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: chat-status-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) var(--chat-loading-delay, 0s) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
