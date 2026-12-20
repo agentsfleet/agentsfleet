@@ -129,6 +129,14 @@ fn each_refusing_guard_names_itself_in_the_failure_reason() -> Result<(), Box<dy
     let cases = [
         (window, "window"),
         (af_context::Error::summary(), "summary"),
+        (
+            af_context::Error::from(
+                serde_json::from_str::<u8>("private document")
+                    .err()
+                    .ok_or("must not parse")?,
+            ),
+            "document",
+        ),
         (af_context::Error::stale(), "stale"),
         (af_context::Error::stale_fence(), "stale_fence"),
         (af_context::Error::cancelled(), "cancelled"),

@@ -370,6 +370,37 @@ async fn an_ordinary_call_whose_connection_drops_is_a_transport_loss() {
     );
 }
 
+/// Each way a fit can fail reports as what it is: a provider's own failure
+/// as itself, a boundary that is not the provider's by its guard, and a
+/// refusing guard by name, none of them a lost connection.
+#[test]
+fn a_fit_failure_reports_the_provider_failure_or_the_refusing_guard() {
+    let refused = super::conversation::reported(af_context::Error::boundary(
+        af_providers::Error::refused(400),
+    ));
+    assert_eq!(
+        refused.detail(),
+        "the model provider refused the turn with status 400"
+    );
+    assert_eq!(refused.failure_class(), None);
+
+    let other = super::conversation::reported(af_context::Error::boundary(std::io::Error::other(
+        "not a provider failure",
+    )));
+    assert_eq!(
+        other.detail(),
+        "the conversation could not be compacted to fit the model's context window: boundary"
+    );
+    assert_eq!(other.failure_class(), None);
+
+    let guard = super::conversation::reported(af_context::Error::stale());
+    assert_eq!(
+        guard.detail(),
+        "the conversation could not be compacted to fit the model's context window: stale"
+    );
+    assert_eq!(guard.failure_class(), None);
+}
+
 fn compaction_run() -> RunPayload<'static> {
     let mut run = payload(&[UPDATE_PLAN.name()], unbounded());
     run.run_id = "01900000-0000-7000-8000-000000000001".into();
