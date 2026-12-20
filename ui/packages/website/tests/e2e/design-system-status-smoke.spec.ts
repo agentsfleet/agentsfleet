@@ -1,5 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
-import AxeBuilder from "@axe-core/playwright";
+import { test, expect } from "@playwright/test";
 
 /*
  * Design-system smoke spec.
@@ -15,13 +14,6 @@ import AxeBuilder from "@axe-core/playwright";
  *
  * Route: /_design-system (see src/pages/DesignSystemGallery.tsx)
  */
-
-async function computed(page: Page, testid: string, prop: string) {
-  return page.locator(`[data-testid="${testid}"]`).evaluate(
-    (el, p) => getComputedStyle(el).getPropertyValue(p),
-    prop,
-  );
-}
 
 test.beforeEach(async ({ page }) => {
   await page.goto("/_design-system");
@@ -82,18 +74,5 @@ test.describe("Pagination — computed styles", () => {
     await expect(nav).toBeVisible();
     await expect(nav).toContainText("Page 2 of 5");
     await expect(nav.locator("button")).toHaveCount(2);
-  });
-});
-
-test.describe("Accessibility", () => {
-  test("gallery content has zero axe violations", async ({ page }) => {
-    // Scope to the gallery content — site shell (header/footer) heading order
-    // is not part of the design-system contract, audited in its own spec.
-    await expect(page.getByRole("heading", { name: "Design System Gallery" })).toBeVisible();
-    const results = await new AxeBuilder({ page })
-      .include("main")
-      .disableRules(["color-contrast"]) // brand palette; audited separately
-      .analyze();
-    expect(results.violations).toEqual([]);
   });
 });

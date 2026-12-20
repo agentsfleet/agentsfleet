@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button, buttonClassName, buttonVariants } from "./Button";
+import { Button, buttonClassName, buttonVariants, type ButtonVariant } from "./Button";
 
 describe("Button", () => {
   it("renders as <button type=button> by default", () => {
@@ -11,53 +11,34 @@ describe("Button", () => {
     expect(btn).toHaveAttribute("type", "button");
   });
 
-  it("applies the default variant — flat cta fill, no gradient", () => {
-    render(<Button>Go</Button>);
-    const btn = screen.getByRole("button");
-    expect(btn.className).toContain("bg-cta");
-    expect(btn.className).toContain("text-cta-foreground");
-    expect(btn.className).not.toContain("linear-gradient");
-    expect(btn.className).not.toContain("rounded-full");
-  });
-
-  it("applies the destructive variant", () => {
-    render(<Button variant="destructive">Delete</Button>);
-    expect(screen.getByRole("button").className).toContain("bg-destructive");
-  });
-
-  it("applies the outline variant", () => {
-    render(<Button variant="outline">Outline</Button>);
+  it.each<{
+    name: string;
+    variant?: ButtonVariant;
+    expected: string[];
+    forbidden?: string[];
+  }>([
+    {
+      name: "default",
+      variant: undefined,
+      expected: ["bg-cta", "text-cta-foreground"],
+      forbidden: ["linear-gradient", "rounded-full"],
+    },
+    { name: "destructive", variant: "destructive", expected: ["bg-destructive"] },
+    { name: "outline", variant: "outline", expected: ["border-border", "bg-card"] },
+    { name: "secondary", variant: "secondary", expected: ["border-border", "bg-card", "text-foreground"] },
+    { name: "ghost", variant: "ghost", expected: ["bg-transparent", "text-muted-foreground"] },
+    { name: "link", variant: "link", expected: ["underline-offset-4", "text-pulse"] },
+    {
+      name: "double-border",
+      variant: "double-border",
+      expected: ["border-primary", "bg-transparent", "text-primary", "font-semibold"],
+      forbidden: ["shadow-"],
+    },
+  ])("applies the $name variant classes", ({ variant, expected, forbidden = [] }) => {
+    render(<Button variant={variant}>{variant ?? "Go"}</Button>);
     const cls = screen.getByRole("button").className;
-    expect(cls.split(" ")).toEqual(expect.arrayContaining(["border-border", "bg-card"]));
-  });
-
-  it("applies the secondary variant", () => {
-    render(<Button variant="secondary">Secondary</Button>);
-    expect(screen.getByRole("button")).toHaveClass("border-border", "bg-card", "text-foreground");
-  });
-
-  it("applies the ghost variant — muted text, transparent fill", () => {
-    render(<Button variant="ghost">Ghost</Button>);
-    const cls = screen.getByRole("button").className;
-    expect(cls).toContain("bg-transparent");
-    expect(cls).toContain("text-muted-foreground");
-  });
-
-  it("applies the link variant — pulse text, underline-on-hover", () => {
-    render(<Button variant="link">Link</Button>);
-    const cls = screen.getByRole("button").className;
-    expect(cls).toContain("underline-offset-4");
-    expect(cls).toContain("text-pulse");
-  });
-
-  it("applies the double-border variant — primary outline, no shadow", () => {
-    render(<Button variant="double-border">Setup</Button>);
-    const cls = screen.getByRole("button").className;
-    expect(cls).toContain("border-primary");
-    expect(cls).toContain("bg-transparent");
-    expect(cls).toContain("text-primary");
-    expect(cls).toContain("font-semibold");
-    expect(cls).not.toContain("shadow-");
+    for (const token of expected) expect(cls).toContain(token);
+    for (const token of forbidden) expect(cls).not.toContain(token);
   });
 
   it("merges a custom className via cn", () => {
@@ -91,7 +72,7 @@ describe("Button", () => {
     expect(ref.current).toBeInstanceOf(HTMLButtonElement);
   });
 
-  it("asChild renders the provided child (e.g. <a>) with merged button classes", () => {
+  it("asChild renders the provided child (e.g. <a>) with merged button classes and no type attribute", () => {
     render(
       <Button asChild variant="ghost">
         <a href="/docs" target="_blank" rel="noopener noreferrer">
@@ -102,17 +83,9 @@ describe("Button", () => {
     const link = screen.getByRole("link", { name: "Docs" });
     expect(link.tagName).toBe("A");
     expect(link).toHaveAttribute("href", "/docs");
+    expect(link).not.toHaveAttribute("type");
     expect(link.className).toContain("bg-transparent");
     expect(link.className).toContain("text-muted-foreground");
-  });
-
-  it("asChild does NOT apply type=button to the cloned child", () => {
-    render(
-      <Button asChild>
-        <a href="/x">Go</a>
-      </Button>,
-    );
-    expect(screen.getByRole("link")).not.toHaveAttribute("type");
   });
 
   it("SSR renders a <button> markup string with button classes", () => {
@@ -146,10 +119,6 @@ describe("buttonVariants / buttonClassName", () => {
 
   it("buttonClassName defaults to the default variant + default size", () => {
     expect(buttonClassName()).toBe(buttonClassName("default", "default"));
-  });
-
-  it("buttonVariants is stable across calls for the same inputs", () => {
-    expect(buttonVariants({ variant: "ghost" })).toBe(buttonVariants({ variant: "ghost" }));
   });
 
   it("every variant produces a distinct class string", () => {

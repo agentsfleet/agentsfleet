@@ -17,29 +17,37 @@ function renderBlock(props = defaultProps) {
 }
 
 describe("InstallBlock", () => {
-  it("renders the title as an h2", () => {
-    renderBlock();
+  it("renders the bordered container, heading, and copyable terminal block", () => {
+    const { container } = renderBlock();
+    const root = container.firstElementChild as HTMLElement | null;
+    expect(root?.className).toContain("border");
+    expect(root?.className).toContain("rounded-md");
+
     expect(
       screen.getByRole("heading", { level: 2, name: "Install Agentctl" }),
     ).toBeInTheDocument();
-  });
 
-  it("renders the command in a terminal block", () => {
-    renderBlock();
     const terminal = screen.getByLabelText("Install Agentctl command");
     expect(terminal).toBeInTheDocument();
     expect(terminal).toHaveTextContent(/curl -fsSL https:\/\/agentsfleet\.dev \| bash/);
+    expect(container.querySelector("pre")).toHaveAttribute("data-command", defaultProps.command);
+    expect(screen.getByTestId("copy-btn")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /copy command/i })).toBeInTheDocument();
   });
 
-  it("renders all action links", () => {
-    renderBlock();
-    expect(screen.getByRole("link", { name: "Install now" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Read the docs" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Setup dashboard" })).toBeInTheDocument();
-  });
+  it("renders action links in a flex-wrap row with default and per-variant styles", () => {
+    const { container } = renderBlock();
+    const actionsRow = container.querySelector("[class*='flex-wrap']");
+    expect(actionsRow).toBeInTheDocument();
+    expect(actionsRow?.querySelectorAll("a")).toHaveLength(3);
 
-  it("applies per-variant utility classes to action buttons", () => {
-    renderBlock();
+    const primary = screen.getByRole("link", { name: "Install now" });
+    expect(primary).toHaveAttribute("href", "https://docs.agentsfleet.net/quickstart");
+    expect(primary).not.toHaveAttribute("target");
+    expect(primary).not.toHaveAttribute("rel");
+    expect(primary.className).toContain("text-cta-foreground");
+    expect(primary.className).not.toContain("bg-transparent");
+
     const ghost = screen.getByRole("link", { name: "Read the docs" });
     expect(ghost.className).toContain("bg-transparent");
     expect(ghost.className).toContain("text-muted-foreground");
@@ -48,39 +56,6 @@ describe("InstallBlock", () => {
     expect(double.className).toContain("border-2");
     expect(double.className).toContain("border-primary");
     expect(double.className).toContain("bg-transparent");
-  });
-
-  it("primary action uses the default primary variant", () => {
-    renderBlock();
-    const primary = screen.getByRole("link", { name: "Install now" });
-    expect(primary.className).toContain("text-cta-foreground");
-    expect(primary.className).not.toContain("bg-transparent");
-  });
-
-  it("renders a bordered card-style container", () => {
-    const { container } = renderBlock();
-    const root = container.firstElementChild as HTMLElement | null;
-    expect(root?.className).toContain("border");
-    expect(root?.className).toContain("rounded-md");
-  });
-
-  it("renders actions in a flex-wrap container with one anchor per action", () => {
-    const { container } = renderBlock();
-    const actionsRow = container.querySelector("[class*='flex-wrap']");
-    expect(actionsRow).toBeInTheDocument();
-    expect(actionsRow?.querySelectorAll("a")).toHaveLength(3);
-  });
-
-  it("shows a copy button on the terminal block", () => {
-    renderBlock();
-    expect(screen.getByTestId("copy-btn")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /copy command/i })).toBeInTheDocument();
-  });
-
-  it("exposes data-command attribute for machine readability", () => {
-    const { container } = renderBlock();
-    const pre = container.querySelector("pre");
-    expect(pre).toHaveAttribute("data-command", defaultProps.command);
   });
 
   it("external=true adds target=_blank + rel=noopener noreferrer", () => {

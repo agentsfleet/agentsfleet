@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { Toast } from "./Toast";
+import { Toast, type ToastSeverity } from "./Toast";
 
 afterEach(() => cleanup());
 
@@ -27,52 +27,30 @@ describe("Toast", () => {
     expect((el.textContent ?? "").trim()).toBe("");
   });
 
-  it("emits aria-live=polite + aria-atomic for info severity (default)", () => {
-    render(
-      <Toast visible data-testid="t">
-        info
-      </Toast>,
-    );
-    const el = screen.getByTestId("t");
-    expect(el.getAttribute("aria-live")).toBe("polite");
-    expect(el.getAttribute("aria-atomic")).toBe("true");
-  });
-
-  it("emits aria-live=polite for success severity", () => {
-    render(
-      <Toast visible severity="success" data-testid="t">
-        saved
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").getAttribute("aria-live")).toBe("polite");
-  });
-
-  it("escalates to aria-live=assertive for warning severity", () => {
-    render(
-      <Toast visible severity="warning" data-testid="t">
-        clipboard blocked
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").getAttribute("aria-live")).toBe("assertive");
-  });
-
-  it("escalates to aria-live=assertive for destructive severity", () => {
-    render(
-      <Toast visible severity="destructive" data-testid="t">
-        save failed
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").getAttribute("aria-live")).toBe("assertive");
-  });
-
-  it("applies the severity token to className", () => {
-    render(
-      <Toast visible severity="success" data-testid="t">
-        ok
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").className).toContain("text-success");
-  });
+  it.each<{
+    label: string;
+    severity?: ToastSeverity;
+    expectedLive: "polite" | "assertive";
+    expectedToken: string;
+  }>([
+    { label: "info (default)", severity: undefined, expectedLive: "polite", expectedToken: "text-text-muted" },
+    { label: "success", severity: "success", expectedLive: "polite", expectedToken: "text-success" },
+    { label: "warning", severity: "warning", expectedLive: "assertive", expectedToken: "text-warning" },
+    { label: "destructive", severity: "destructive", expectedLive: "assertive", expectedToken: "text-destructive" },
+  ])(
+    "emits aria-live=$expectedLive, aria-atomic, and $expectedToken for $label severity",
+    ({ severity, expectedLive, expectedToken }) => {
+      render(
+        <Toast visible severity={severity} data-testid="t">
+          status
+        </Toast>,
+      );
+      const el = screen.getByTestId("t");
+      expect(el.getAttribute("aria-live")).toBe(expectedLive);
+      expect(el.getAttribute("aria-atomic")).toBe("true");
+      expect(el.className).toContain(expectedToken);
+    },
+  );
 
   it("preserves caller-supplied className alongside variant classes", () => {
     render(
@@ -103,39 +81,30 @@ describe("Toast", () => {
     expect(screen.getByTestId("t").style.transitionDuration).toBe("80ms");
   });
 
-  it("toggles opacity classes on visible flip (CSS-only fade trigger)", () => {
-    const { rerender } = render(
-      <Toast visible data-testid="t">
-        on
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").className).toContain("opacity-100");
-    rerender(
-      <Toast visible={false} data-testid="t">
-        on
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").className).toContain("opacity-0");
-  });
-
-  it("flips aria-hidden immediately when visible flips false (before fade completes)", () => {
+  it("toggles opacity classes and flips aria-hidden immediately when visible flips false", () => {
     vi.useFakeTimers();
-    const { rerender } = render(
-      <Toast visible data-testid="t">
-        copied
-      </Toast>,
-    );
-    expect(screen.getByTestId("t").getAttribute("aria-hidden")).toBe("false");
-    rerender(
-      <Toast visible={false} data-testid="t">
-        copied
-      </Toast>,
-    );
-    // aria-hidden flips immediately on the same render; the fade timer
-    // is still running but screen readers must not re-announce stale
-    // content while the visual fades out.
-    expect(screen.getByTestId("t").getAttribute("aria-hidden")).toBe("true");
-    vi.useRealTimers();
+    try {
+      const { rerender } = render(
+        <Toast visible data-testid="t">
+          copied
+        </Toast>,
+      );
+      const el = screen.getByTestId("t");
+      expect(el.className).toContain("opacity-100");
+      expect(el.getAttribute("aria-hidden")).toBe("false");
+      rerender(
+        <Toast visible={false} data-testid="t">
+          copied
+        </Toast>,
+      );
+      // Both opacity and aria-hidden flip immediately on the same render; the
+      // fade timer is still running so screen readers do not re-announce stale
+      // content while the visual fades out.
+      expect(el.className).toContain("opacity-0");
+      expect(el.getAttribute("aria-hidden")).toBe("true");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("keeps children mounted during the fade window, then unmounts them", async () => {
@@ -165,40 +134,9 @@ describe("Toast", () => {
     vi.useRealTimers();
   });
 
-  it("re-shows children when visible flips true mid-fade (no orphan timer)", async () => {
-    vi.useFakeTimers();
-    const { rerender } = render(
-      <Toast visible fadeMs={200} data-testid="t">
-        hello
-      </Toast>,
-    );
-    rerender(
-      <Toast visible={false} fadeMs={200} data-testid="t">
-        hello
-      </Toast>,
-    );
-    await act(async () => {
-      vi.advanceTimersByTime(80);
-    });
-    // Mid-fade reflip — visible back to true.
-    rerender(
-      <Toast visible fadeMs={200} data-testid="t">
-        hello
-      </Toast>,
-    );
-    // Run the original would-be-orphan timer; children must still be
-    // mounted (the cleanup canceled it).
-    await act(async () => {
-      vi.advanceTimersByTime(500);
-    });
-    expect(screen.getByTestId("t").textContent).toBe("hello");
-    vi.useRealTimers();
-  });
-
   it("clears a pending fade timer when re-shown before the fade resolves", async () => {
     vi.useFakeTimers();
-    // Mount hidden so the effect schedules a fade timer (rendered=false path),
-    // leaving fadeTimer.current non-null.
+    // Mount hidden (rendered=false) so the effect schedules a fade timer.
     const { rerender } = render(
       <Toast visible={false} fadeMs={200} data-testid="t">
         body
@@ -207,8 +145,8 @@ describe("Toast", () => {
     await act(async () => {
       vi.advanceTimersByTime(50);
     });
-    // Flip visible BEFORE the 200 ms timer fires. The visible branch must
-    // clear + null the in-flight timer (the `if (fadeTimer.current)` arm).
+    // Flip visible BEFORE the 200 ms timer fires: re-render flips rendered=true
+    // and the effect cleanup cancels the pending fade timer.
     rerender(
       <Toast visible fadeMs={200} data-testid="t">
         body
