@@ -101,9 +101,19 @@ mod tests {
         };
         let a = PathBuf::from("a.txt");
         let b = PathBuf::from("b.txt");
+        let dir = PathBuf::from("sub");
+        let absent = PathBuf::from("missing.txt");
+        let dir_seen = Seen {
+            kind: Kind::Directory,
+            ..file(3, 0)
+        };
         let initial = Patch {
             tick: (0, 0),
-            upserts: BTreeMap::from([(a.clone(), file(1, 100)), (b.clone(), file(2, 200))]),
+            upserts: BTreeMap::from([
+                (a.clone(), file(1, 100)),
+                (b.clone(), file(2, 200)),
+                (dir.clone(), dir_seen),
+            ]),
             gone: BTreeSet::new(),
             racy: BTreeSet::new(),
         };
@@ -114,7 +124,7 @@ mod tests {
         let delta = Patch {
             tick: (0, 0),
             upserts: BTreeMap::from([(b, file(2, 250))]),
-            gone: BTreeSet::from([a]),
+            gone: BTreeSet::from([a, dir, absent]),
             racy: BTreeSet::new(),
         };
         assert_eq!(delta.file_bytes(&snap), 250);

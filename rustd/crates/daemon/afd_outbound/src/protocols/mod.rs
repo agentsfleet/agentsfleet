@@ -330,9 +330,9 @@ mod tests {
     }
 
     #[test]
-    fn jira_and_zoho_scanners_and_destination_guards_reject_injection() {
-        let turn =
-            Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").unwrap_or_else(|_| unreachable!());
+    fn jira_and_zoho_scanners_and_destination_guards_reject_injection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let turn = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01")?;
         let jira = JiraProtocol::for_test(JIRA_API_BASE);
         assert!(matches!(
             jira.scan_check_page(None, &turn, 0),
@@ -363,8 +363,7 @@ mod tests {
             org_id: None,
             api_base: None,
         };
-        let dest: ZohoDestination =
-            serde_json::from_str(r#"{"ticket_id":"42"}"#).unwrap_or_else(|_| unreachable!());
+        let dest: ZohoDestination = serde_json::from_str(r#"{"ticket_id":"42"}"#)?;
         #[expect(
             clippy::disallowed_methods,
             reason = "unit test inspects a built request without sending"
@@ -398,8 +397,7 @@ mod tests {
             Some("zoho_org_id_invalid")
         );
         let jdest: JiraDestination =
-            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "cid-a"}))
-                .unwrap_or_else(|_| unreachable!());
+            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "cid-a"}))?;
         let mismatch = make_auth(None, None, Some("cid-b"));
         assert_eq!(
             jira.build_check_page(&client, &jdest, &mismatch, 0).err(),
@@ -410,18 +408,17 @@ mod tests {
                 .err()
                 .is_none()
         );
-        let no_cid: JiraDestination = serde_json::from_value(json!({"issue_key": "ENG-1"}))
-            .unwrap_or_else(|_| unreachable!());
+        let no_cid: JiraDestination = serde_json::from_value(json!({"issue_key": "ENG-1"}))?;
         assert_eq!(
             jira.build_check_page(&client, &no_cid, &auth, 0).err(),
             Some("jira_cloud_id_missing")
         );
         let bad_cid: JiraDestination =
-            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "../bad"}))
-                .unwrap_or_else(|_| unreachable!());
+            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "../bad"}))?;
         assert_eq!(
             jira.build_check_page(&client, &bad_cid, &auth, 0).err(),
             Some("jira_cloud_id_invalid")
         );
+        Ok(())
     }
 }

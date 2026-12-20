@@ -161,3 +161,7 @@ impl MemoryStore for RunMemory<'_> {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "memory_tests.rs"]
+mod tests;

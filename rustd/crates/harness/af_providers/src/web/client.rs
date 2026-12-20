@@ -135,3 +135,7 @@ pub(super) fn results(
     }
     Ok(rows)
 }
+
+#[cfg(test)]
+#[path = "client_tests.rs"]
+mod tests;

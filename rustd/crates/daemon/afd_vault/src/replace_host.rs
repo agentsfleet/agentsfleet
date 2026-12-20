@@ -91,3 +91,7 @@ impl Vault {
         Ok(ReplaceHost::Replaced)
     }
 }
+
+#[cfg(test)]
+#[path = "replace_host_tests.rs"]
+mod tests;

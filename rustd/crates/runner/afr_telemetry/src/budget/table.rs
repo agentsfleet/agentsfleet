@@ -157,9 +157,11 @@ mod tests {
         assert!(!table.open(VACANT));
         assert!(!table.open(CLAIMING));
         assert!(table.open(7));
-        if let Some(slot) = table.find(7) {
-            slot.unreserve(99);
-            assert_eq!(slot.spans.load(Ordering::Acquire), 1);
+        for key in [7, 999] {
+            if let Some(slot) = table.find(key) {
+                slot.unreserve(99);
+                assert_eq!(slot.spans.load(Ordering::Acquire), 1);
+            }
         }
     }
 }

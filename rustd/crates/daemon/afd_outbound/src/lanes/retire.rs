@@ -45,9 +45,7 @@ where
         destination: &Destination,
         jobs: &mut mpsc::Receiver<Job>,
     ) {
-        if let Entry::Occupied(entry) = self.lanes.entry(destination.clone()) {
-            entry.remove();
-        }
+        self.lanes.remove(destination);
         jobs.close();
         while let Ok(rem) = jobs.try_recv() {
             self.release(&rem).await;

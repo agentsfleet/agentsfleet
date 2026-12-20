@@ -346,3 +346,28 @@ fn decode_body_trims_trailing_partial_utf8_when_truncated() {
     );
     assert!(super::decode_body(partial, false).1);
 }
+
+#[tokio::test]
+async fn stalled_response_body_reports_timeout_unreachable() {
+    let address = answering_and_holding(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhi");
+    let limits = Limits {
+        request_timeout: Duration::from_millis(50),
+        ..Limits::DEFAULT
+    };
+    let network = Network {
+        client: Client::builder()
+            .timeout(limits.request_timeout)
+            .build()
+            .unwrap(),
+        limits,
+    };
+    let outbound = Outbound {
+        method: Method::GET,
+        url: Url::parse(&format!("http://{address}/slow")).unwrap(),
+        headers: HeaderMap::new(),
+        body: None,
+        discard_redirect_body: false,
+    };
+    let refused = network.send(outbound).await.err().unwrap();
+    assert_eq!(refused.refusal(), Some(crate::Refusal::UpstreamUnreachable));
+}

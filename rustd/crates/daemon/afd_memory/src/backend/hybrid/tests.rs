@@ -209,3 +209,47 @@ async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
         BackendError::BadResponse(_)
     ));
 }
+
+#[derive(Debug)]
+struct StubDbError(&'static str);
+
+impl std::fmt::Display for StubDbError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for StubDbError {}
+
+impl sqlx::error::DatabaseError for StubDbError {
+    fn message(&self) -> &str {
+        self.0
+    }
+    fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+        Some(std::borrow::Cow::Borrowed(self.0))
+    }
+    fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+    fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+    fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+        self
+    }
+    fn kind(&self) -> sqlx::error::ErrorKind {
+        sqlx::error::ErrorKind::Other
+    }
+}
+
+#[test]
+fn db_err_classifies_sqlstate_codes() {
+    assert!(matches!(
+        super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("53300")))),
+        crate::BackendError::Unavailable(_)
+    ));
+    assert!(matches!(
+        super::store::db_err(sqlx::Error::Database(Box::new(StubDbError("22P02")))),
+        crate::BackendError::BadResponse(_)
+    ));
+}

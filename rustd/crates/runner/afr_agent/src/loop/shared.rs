@@ -268,11 +268,10 @@ mod mask_tests {
     use crate::fixture::{GITHUB_TOKEN, payload, unbounded};
 
     #[test]
-    fn mask_both_scrubs_minted_only_and_minted_plus_static() {
+    fn mask_both_scrubs_minted_only_and_minted_plus_static() -> af_secrets::Result<()> {
         let held = payload(&[], unbounded());
-        let scrub = Scrub::new(&held.policy).unwrap_or_else(|_| unreachable!());
-        let minted_scrub = Scrub::of([("github.token".to_owned(), "ghs_live_999")])
-            .unwrap_or_else(|_| unreachable!());
+        let scrub = Scrub::new(&held.policy)?;
+        let minted_scrub = Scrub::of([("github.token".to_owned(), "ghs_live_999")])?;
         let minted = af_egress::MintedMask::from_scrub(minted_scrub);
 
         let minted_only = mask_both(&minted, &scrub, "token ghs_live_999 here");
@@ -280,5 +279,6 @@ mod mask_tests {
         let raw = format!("ghs_live_999 and {GITHUB_TOKEN}");
         let both = mask_both(&minted, &scrub, &raw);
         assert!(!both.contains("ghs_live_999") && !both.contains(GITHUB_TOKEN));
+        Ok(())
     }
 }

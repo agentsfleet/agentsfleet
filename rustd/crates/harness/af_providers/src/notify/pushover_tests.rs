@@ -334,6 +334,10 @@ async fn validate_user_handles_valid_invalid_4xx_5xx_malformed_and_unreachable()
         &longer_usr,
     );
     assert!(!detail.contains("demo-user-key-much-longer") && !detail.contains("demo-app-tok"));
+    assert_eq!(
+        masked_error_detail(b"plain", &secret(""), &secret("")),
+        "plain"
+    );
 
     let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::BAD_GATEWAY,
