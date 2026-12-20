@@ -225,21 +225,6 @@ fn create_png_multipart(model: &Uuid7, op: &str) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn multipart_create_refuses_uppercase_operation_id() {
-    let f = Fixture::create().await;
-    let (router, _) = f.router_with_uploads().await;
-    let body = create_png_multipart(&f.model, &mint().as_str().to_ascii_uppercase());
-    let resp = Fixture::send_multipart(&router, &f.fleets(), &f.token, BOUNDARY, body).await;
-    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(
-        json_body(resp).await["error_code"],
-        error_code::INVALID_REQUEST.as_str()
-    );
-    assert_eq!(upload_row_count(&f).await, 0);
-    f.cleanup().await;
-}
-
-#[tokio::test]
 async fn multipart_create_and_steer_refuse_unreachable_bucket_without_residual_state() {
     let f = Fixture::create().await;
     let router = f.router_with_unreachable_uploads().await;

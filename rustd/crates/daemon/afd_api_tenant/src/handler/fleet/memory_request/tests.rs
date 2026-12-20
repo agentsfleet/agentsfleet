@@ -28,80 +28,50 @@ fn item(key: &str) -> String {
     format!("/v1/workspaces/w/fleets/f/memories/{key}")
 }
 
-/// A caller who names nothing gets the whole list, newest first.
+/// Query parsing settles view precedence, default and explicit limits,
+/// first-occurrence wins, unknown parameters, and invalid limit refusals.
 #[test]
-fn should_read_the_recent_list_when_nothing_is_named() {
-    let read = Read::parse("", CEILING).expect("an empty query names nothing");
-    assert_eq!(read.view(), View::Recent);
-    assert_eq!(read.limit, i64::from(CEILING.default_rows()));
-    assert_eq!(read.after, None);
-}
+fn query_view_limit_and_defaults() {
+    let default = i64::from(CEILING.default_rows());
 
-/// An empty value reads as absent, on the decoded text.
-#[test]
-fn should_read_an_empty_value_as_absent() {
-    for query in [
-        "query=",
-        "category=",
-        "query=&category=",
-        "limit=",
-        "starting_after=",
+    for (query, expected_view, expected_limit) in [
+        ("", View::Recent, default),
+        ("query=", View::Recent, default),
+        ("category=", View::Recent, default),
+        ("query=&category=", View::Recent, default),
+        ("limit=", View::Recent, default),
+        ("starting_after=", View::Recent, default),
+        ("query=monday", View::Search("monday"), default),
+        ("query=x", View::Search("x"), default),
+        ("category=core", View::Category("core"), default),
+        // Both named: search wins and category is ignored, never intersected.
+        (
+            "query=monday&category=core",
+            View::Search("monday"),
+            default,
+        ),
+        ("limit=25", View::Recent, 25),
+        ("limit=1", View::Recent, 1),
+        // Repeated parameter keeps its first occurrence.
+        ("limit=1&limit=2", View::Recent, 1),
+        ("query=first&query=second", View::Search("first"), default),
+        // Unread parameters are ignored rather than refused.
+        ("sort=name&page=2&limit=5", View::Recent, 5),
     ] {
-        let read = Read::parse(query, CEILING).expect("an empty value is not a malformed one");
-        assert_eq!(read.view(), View::Recent, "{query}");
-        assert_eq!(read.limit, i64::from(CEILING.default_rows()), "{query}");
+        let read = Read::parse(query, CEILING).expect("valid query parses");
+        assert_eq!(read.view(), expected_view, "{query}");
+        assert_eq!(read.limit, expected_limit, "{query}");
         assert_eq!(read.after, None, "{query}");
     }
-}
 
-/// A search and a category filter are different views, and search outranks.
-#[test]
-fn should_resolve_one_view_per_request() {
-    assert_eq!(
-        Read::parse("query=monday", CEILING).unwrap().view(),
-        View::Search("monday")
-    );
-    assert_eq!(
-        Read::parse("category=core", CEILING).unwrap().view(),
-        View::Category("core")
-    );
-    // Both named: the search wins and the category is ignored, never
-    // intersected — `parseListParams`' own precedence.
-    assert_eq!(
-        Read::parse("query=monday&category=core", CEILING)
-            .unwrap()
-            .view(),
-        View::Search("monday")
-    );
-}
-
-/// A search and a list both default to the deployment's page.
-#[test]
-fn should_size_a_search_page_like_a_list_page() {
-    let default = i64::from(CEILING.default_rows());
-    assert_eq!(Read::parse("query=x", CEILING).unwrap().limit, default);
-    assert_eq!(
-        Read::parse("category=core", CEILING).unwrap().limit,
-        default
-    );
-}
-
-/// A limit is taken as asked.
-#[test]
-fn should_take_the_limit_asked_for() {
-    assert_eq!(Read::parse("limit=25", CEILING).unwrap().limit, 25);
-    assert_eq!(Read::parse("limit=1", CEILING).unwrap().limit, 1);
-}
-
-/// A limit that is not a positive integer is refused, never coerced.
-#[test]
-fn should_refuse_a_limit_that_is_not_a_positive_integer() {
+    // Non-positive, non-integer, overflowing, or doubly-wrong limits are refused.
     for query in [
         "limit=0",
         "limit=-5",
         "limit=abc",
         "limit=1.5",
         "limit=99999999999999999999",
+        "limit=0&starting_after=not-a-cursor",
     ] {
         assert!(
             Read::parse(query, CEILING).is_err(),
@@ -110,44 +80,31 @@ fn should_refuse_a_limit_that_is_not_a_positive_integer() {
     }
 }
 
-/// A cursor this daemon issued resumes the walk; anything else is refused.
+/// Cursors issued by this walk round-trip with writer and colon-bearing keys
+/// intact; foreign or malformed continuation tokens are refused.
 #[test]
-fn should_resume_only_from_a_cursor_this_daemon_issued() {
-    let read = Read::parse(
-        &format!("starting_after=2023-11-14T22:13:20Z:{WRITER}:goal:current"),
-        CEILING,
-    )
-    .expect("a timestamp cursor is this walk's own");
-    let after = read.after.expect("the boundary was parsed");
-    assert_eq!(
-        after.created_at,
-        jiff::Timestamp::constant(1_700_000_000, 0)
-    );
-    assert_eq!(after.fleet.as_str(), WRITER);
-    // The key keeps its colons: the writer ends at the FIRST one, so a memory
-    // key containing the separator round-trips.
-    assert_eq!(after.key, "goal:current");
-}
-
-/// The row half [`row_id`] writes is the boundary [`Read::parse`] reads back:
-/// the writer travels with the key, so two fleets' entries under one key in
-/// one millisecond are two distinct boundaries.
-#[test]
-fn should_read_back_the_writer_and_key_a_cursor_was_issued_for() {
+fn cursor_round_trip_and_refusals() {
     let writer = Uuid7::parse(WRITER).unwrap();
+    let instant = jiff::Timestamp::constant(1_700_000_000, 0);
     let issued = Cursor::Timestamp {
-        at: jiff::Timestamp::constant(1_700_000_000, 0),
+        at: instant,
         id: row_id(&writer, "deploy:target"),
     };
-    let read = Read::parse(&format!("starting_after={issued}"), CEILING).unwrap();
-    let after = read.after.expect("the boundary was parsed");
-    assert_eq!(after.fleet, writer);
-    assert_eq!(after.key, "deploy:target");
-}
 
-/// A foreign or malformed continuation is refused, never read as page one.
-#[test]
-fn should_refuse_a_continuation_this_walk_did_not_issue() {
+    for (query, expected_key) in [
+        (
+            format!("starting_after=2023-11-14T22:13:20Z:{WRITER}:goal:current"),
+            "goal:current",
+        ),
+        (format!("starting_after={issued}"), "deploy:target"),
+    ] {
+        let read = Read::parse(&query, CEILING).expect("a timestamp cursor is this walk's own");
+        let after = read.after.expect("the boundary was parsed");
+        assert_eq!(after.created_at, instant, "{query}");
+        assert_eq!(after.fleet, writer, "{query}");
+        assert_eq!(after.key, expected_key, "{query}");
+    }
+
     let no_key = format!("2023-11-14T22:13:20Z:{WRITER}:");
     for token in [
         "not-a-cursor",
@@ -168,145 +125,78 @@ fn should_refuse_a_continuation_this_walk_did_not_issue() {
     }
 }
 
-/// A request wrong in both halves is refused, as is one wrong in the limit
-/// alone.
-///
-/// WHICH half a doubly-wrong request is told about is the interesting claim,
-/// and it is not made here: a `Refusal` carries a rendered response, and
-/// reading the sentence out of its body needs an async runtime this unit test
-/// does not have. `fleet_memories_input.rs` pins the precedence over HTTP,
-/// where the body is readable.
+/// Query strings form-decode `%XX` and `+` (keeping `%2B` as `+`) and refuse
+/// malformed escapes or embedded NUL bytes anywhere in the query string.
 #[test]
-fn should_refuse_a_request_wrong_in_either_half() {
-    Read::parse("limit=0&starting_after=not-a-cursor", CEILING).unwrap_err();
-    Read::parse("limit=0", CEILING).unwrap_err();
-}
+fn form_decoding_and_malformed_escapes() {
+    for (query, expected) in [
+        ("query=hello%20world", "hello world"),
+        ("query=hello+world", "hello world"),
+        // An encoded plus stays a plus: substitution runs before escape decoding.
+        ("query=a%2Bb", "a+b"),
+    ] {
+        assert_eq!(
+            Read::parse(query, CEILING).unwrap().view(),
+            View::Search(expected),
+            "{query}"
+        );
+    }
+    assert_eq!(form_decode("plain").as_deref(), Some("plain"));
 
-/// A query string this daemon cannot decode fails the whole request.
-#[test]
-fn should_refuse_a_query_string_with_a_malformed_escape() {
-    for query in ["query=100%", "query=a%2", "query=a%zz", "limit=10&junk=%2"] {
+    for query in [
+        "query=100%",
+        "query=a%2",
+        "query=a%zz",
+        "limit=10&junk=%2",
+        "query=foo%00bar",
+    ] {
         assert!(
             Read::parse(query, CEILING).is_err(),
-            "{query} does not decode"
+            "{query} must be refused"
         );
     }
 }
 
-/// Query values are form-decoded: `%XX` and a `+` for a space.
+/// Path memory keys percent-decode without turning `+` into a space, enforce
+/// the decoded byte ceiling, and refuse empty, non-UTF-8, NUL or malformed keys.
 #[test]
-fn should_form_decode_a_query_value() {
-    assert_eq!(
-        Read::parse("query=hello%20world", CEILING).unwrap().view(),
-        View::Search("hello world")
-    );
-    assert_eq!(
-        Read::parse("query=hello+world", CEILING).unwrap().view(),
-        View::Search("hello world")
-    );
-    // An ENCODED plus stays a plus — the substitution runs before the escape
-    // reader, so `%2B` never becomes a space.
-    assert_eq!(
-        Read::parse("query=a%2Bb", CEILING).unwrap().view(),
-        View::Search("a+b")
-    );
-    assert_eq!(form_decode("plain").as_deref(), Some("plain"));
-}
-
-/// A repeated parameter takes its first occurrence.
-#[test]
-fn should_take_the_first_occurrence_of_a_repeated_parameter() {
-    assert_eq!(Read::parse("limit=1&limit=2", CEILING).unwrap().limit, 1);
-    assert_eq!(
-        Read::parse("query=first&query=second", CEILING)
-            .unwrap()
-            .view(),
-        View::Search("first")
-    );
-}
-
-/// A parameter this read does not serve is ignored, not refused.
-#[test]
-fn should_ignore_a_parameter_this_read_does_not_serve() {
-    let read =
-        Read::parse("sort=name&page=2&limit=5", CEILING).expect("unread parameters are not errors");
-    assert_eq!(read.limit, 5);
-    assert_eq!(read.view(), View::Recent);
-}
-
-/// A plain key comes back as itself.
-#[test]
-fn should_read_a_plain_key_off_the_path() {
-    assert_eq!(memory_key(&item("wrong-lesson")).unwrap(), "wrong-lesson");
-}
-
-/// An encoded separator round-trips to the stored key.
-#[test]
-fn should_decode_an_encoded_separator_in_a_key() {
-    assert_eq!(memory_key(&item("style%2Fkey")).unwrap(), "style/key");
-    assert_eq!(memory_key(&item("path%20space")).unwrap(), "path space");
-}
-
-/// A raw plus in a PATH is a literal plus, never a space.
-///
-/// The one place the two decoders differ, and it is behaviour a live suite
-/// pins: `path+plus` and `path space` are seeded side by side, and forgetting
-/// the first must leave the second alone.
-#[test]
-fn should_keep_a_raw_plus_literal_in_a_path() {
-    assert_eq!(memory_key(&item("path+plus")).unwrap(), "path+plus");
-}
-
-/// A malformed escape never reaches the database lookup.
-#[test]
-fn should_refuse_a_key_with_a_malformed_escape() {
-    for key in ["bad%2", "bad%", "bad%zz", "%", "%+a", "%-a"] {
-        assert!(memory_key(&item(key)).is_err(), "{key} does not decode");
+fn memory_key_decoding_and_bounds() {
+    for (raw, expected) in [
+        ("wrong-lesson", "wrong-lesson"),
+        ("style%2Fkey", "style/key"),
+        ("path%20space", "path space"),
+        // A raw plus in a path is literal, unlike form-decoded query strings.
+        ("path+plus", "path+plus"),
+        ("100%25", "100%"),
+    ] {
+        assert_eq!(memory_key(&item(raw)).unwrap(), expected, "{raw}");
     }
-}
 
-/// An encoded percent is a percent, not a malformed escape.
-#[test]
-fn should_decode_an_encoded_percent_in_a_key() {
-    assert_eq!(memory_key(&item("100%25")).unwrap(), "100%");
-}
-
-/// A key outside 1..=2,668 decoded bytes is refused before a statement.
-#[test]
-fn should_bound_a_key_by_its_decoded_length() {
+    // The bound is on decoded bytes, whether raw or percent-encoded.
     let at_cap = "k".repeat(INDEXED_TEXT_MAX_BYTES);
-    assert_eq!(
-        memory_key(&item(&at_cap)).unwrap().len(),
-        INDEXED_TEXT_MAX_BYTES
-    );
+    let encoded_cap = "%41".repeat(INDEXED_TEXT_MAX_BYTES);
+    for raw in [&at_cap, &encoded_cap] {
+        assert_eq!(
+            memory_key(&item(raw)).unwrap().len(),
+            INDEXED_TEXT_MAX_BYTES
+        );
+    }
 
     let over = "k".repeat(INDEXED_TEXT_MAX_BYTES + 1);
-    assert!(
-        memory_key(&item(&over)).is_err(),
-        "one byte past the index row is over the bound"
-    );
-
-    // The bound is on the DECODED bytes: one three-character escape per byte
-    // is three times the path and exactly one stored key's worth of bytes.
-    let encoded = "%41".repeat(INDEXED_TEXT_MAX_BYTES);
-    assert_eq!(
-        memory_key(&item(&encoded)).unwrap().len(),
-        INDEXED_TEXT_MAX_BYTES
-    );
     let encoded_over = "%41".repeat(INDEXED_TEXT_MAX_BYTES + 1);
-    memory_key(&item(&encoded_over)).unwrap_err();
-}
-
-/// An empty key names no row and is refused.
-#[test]
-fn should_refuse_an_empty_key() {
-    memory_key(&item("")).unwrap_err();
-}
-
-/// Bytes that are not text cannot be a stored key.
-#[test]
-fn should_refuse_a_key_that_is_not_text() {
-    memory_key(&item("%FF%FE")).unwrap_err();
-    memory_key(&item("foo%00bar")).unwrap_err();
-    assert!(Read::parse("query=foo%00bar", CEILING).err().is_some());
+    for raw in [
+        "",
+        "bad%2",
+        "bad%",
+        "bad%zz",
+        "%",
+        "%+a",
+        "%-a",
+        "%FF%FE",
+        "foo%00bar",
+        over.as_str(),
+        encoded_over.as_str(),
+    ] {
+        assert!(memory_key(&item(raw)).is_err(), "{raw} must be refused");
+    }
 }

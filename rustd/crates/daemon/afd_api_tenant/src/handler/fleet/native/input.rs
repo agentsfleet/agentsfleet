@@ -102,5 +102,8 @@ mod tests {
 
         let bad_op = br#"{"operation_id":"","message":"ok"}"#;
         assert!(create_allowing_empty(bad_op).err().is_some());
+
+        let upper_op = br#"{"operation_id":"0199A0B0-0000-7000-8000-0000000000AA","message":""}"#;
+        assert!(create_allowing_empty(upper_op).err().is_some());
     }
 }

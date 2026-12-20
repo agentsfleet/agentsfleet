@@ -70,60 +70,98 @@ fn admitted() -> TailFrame<'static> {
     }
 }
 
-/// The name is the leading field on every variant, which is the property
-/// `afd_sse` dispatches on and the one a field reorder would silently lose.
+/// Every frame leads with `kind`, flattens its counter snapshot onto the root
+/// object (except `turn_admitted`, which carries the typed message and no
+/// counters), and omits `final_reply` when absent.
 #[test]
-fn should_lead_every_frame_with_its_kind() {
-    let frames = [
-        admitted(),
-        TailFrame::TurnReceived {
-            turn_id: Cow::Borrowed("e"),
-            actor: Cow::Borrowed("cron"),
-            event_type: Cow::Borrowed("cron"),
-            created_at: jiff::Timestamp::constant(1, 0),
-            message: None,
-            message_trimmed: false,
-            counters: Some(COUNTERS),
-        },
-        TailFrame::TurnComplete {
-            event: Box::new(TailRow::from(row())),
-            final_reply: None,
-            fleet_status: Cow::Borrowed("active"),
-            pending_approvals: 0,
-            counters: Some(COUNTERS),
-        },
-        TailFrame::GateOpened {
-            gate_id: Cow::Borrowed("g"),
-            turn_id: Cow::Borrowed("e"),
-            pending_approvals: 1,
-            counters: Some(COUNTERS),
-        },
-        TailFrame::GateResolved {
-            gate_id: Cow::Borrowed("g"),
-            turn_id: Some(Cow::Borrowed("e")),
-            status: Cow::Borrowed("approved"),
-            resolved_by: Cow::Borrowed("human:x"),
-            pending_approvals: 0,
-            counters: Some(COUNTERS),
-        },
+fn every_frame_leads_with_its_kind_and_flattens_counters() {
+    let cases = [
+        ("turn_admitted", admitted(), false),
+        (
+            "turn_received",
+            TailFrame::TurnReceived {
+                turn_id: Cow::Borrowed("e"),
+                actor: Cow::Borrowed("cron"),
+                event_type: Cow::Borrowed("cron"),
+                created_at: jiff::Timestamp::constant(1, 0),
+                message: None,
+                message_trimmed: false,
+                counters: Some(COUNTERS),
+            },
+            true,
+        ),
+        (
+            "turn_complete",
+            TailFrame::TurnComplete {
+                event: Box::new(TailRow::from(row())),
+                final_reply: None,
+                fleet_status: Cow::Borrowed("active"),
+                pending_approvals: 0,
+                counters: Some(COUNTERS),
+            },
+            true,
+        ),
+        (
+            "gate_opened",
+            TailFrame::GateOpened {
+                gate_id: Cow::Borrowed("g"),
+                turn_id: Cow::Borrowed("e"),
+                pending_approvals: 1,
+                counters: Some(COUNTERS),
+            },
+            true,
+        ),
+        (
+            "gate_resolved",
+            TailFrame::GateResolved {
+                gate_id: Cow::Borrowed("g"),
+                turn_id: Some(Cow::Borrowed("e")),
+                status: Cow::Borrowed("approved"),
+                resolved_by: Cow::Borrowed("human:x"),
+                pending_approvals: 0,
+                counters: Some(COUNTERS),
+            },
+            true,
+        ),
     ];
-    let expected = [
-        "turn_admitted",
-        "turn_received",
-        "turn_complete",
-        "gate_opened",
-        "gate_resolved",
-    ];
-    for (frame, kind) in frames.iter().zip(expected) {
-        let (text, value) = rendered(frame);
+
+    for (kind, frame, has_counters) in cases {
+        let (text, value) = rendered(&frame);
+        let object = value.as_object().expect("a frame is an object");
         assert!(
             text.starts_with(&format!("{KIND_ANCHOR}{kind}\"")),
             "{kind} must lead its payload: {text}"
         );
         assert_eq!(value["kind"], json!(kind));
+        if has_counters {
+            assert!(
+                object.contains_key("events_processed") && object.contains_key("budget_used_nanos"),
+                "the counters must be the frame's own keys: {text}"
+            );
+            assert!(
+                object.get("counters").is_none(),
+                "the snapshot is flat, not nested under its field name: {text}"
+            );
+            assert_eq!(
+                value["events_processed"],
+                json!(7),
+                "{kind} dropped its event count: {text}"
+            );
+            assert_eq!(
+                value["budget_used_nanos"],
+                json!("40000000"),
+                "{kind} dropped its spend: {text}"
+            );
+        } else {
+            assert_eq!(value["turn_id"], json!("1725000000000-3"), "{text}");
+            assert_eq!(value["actor"], json!(STEER_ACTOR), "{text}");
+            assert_eq!(value["message"], json!("check the tests"), "{text}");
+            assert_eq!(value["created_at"], json!("2024-08-30T06:40:00Z"), "{text}");
+            assert!(object.get("events_processed").is_none(), "{text}");
+        }
         if kind == "turn_complete" {
             assert!(
-                value.get("final_reply").is_none(),
+                object.get("final_reply").is_none(),
                 "absent replies use detail fallback"
             );
         }
@@ -161,12 +199,12 @@ fn should_carry_the_whole_terminal_row_on_a_completion() {
     assert_eq!(value["final_reply"], json!("Done."));
 }
 
-/// A gate that held no run says so with `null`, the crate's spelling for
-/// an absent optional — never an empty string a consumer keying on the
-/// identifier would take for a real one.
+/// Optional fields follow explicit presence rules: a runless gate spells
+/// `turn_id` as `null`, unread counters are omitted rather than zeroed, and
+/// `turn_received` carries `message` only when supplied.
 #[test]
-fn should_spell_a_runless_gates_event_as_null() {
-    let (text, value) = rendered(&TailFrame::GateResolved {
+fn optional_fields_follow_absent_and_null_rules() {
+    let (resolved_text, resolved) = rendered(&TailFrame::GateResolved {
         gate_id: Cow::Borrowed("g"),
         turn_id: None,
         status: Cow::Borrowed("timed_out"),
@@ -174,143 +212,13 @@ fn should_spell_a_runless_gates_event_as_null() {
         pending_approvals: 0,
         counters: None,
     });
-    assert_eq!(value["turn_id"], Value::Null, "{text}");
-}
-
-/// Every frame that follows a counter's move carries the counters, not only
-/// the completion.
-///
-/// This is the defect the snapshot exists to close. `events_processed` moves
-/// when a turn's event opens — at receive — but a gate park returns
-/// before the completion is published, so a client hearing counters only on
-/// `turn_complete` reads short by exactly the events awaiting a human. A
-/// frame-by-frame assertion is what keeps a later variant from being added
-/// without them. `turn_admitted` is the one frame left out, and on purpose:
-/// no counter moves at intake, and reading them would put a query on every
-/// steer's path to its 202.
-#[test]
-fn should_carry_the_counters_on_every_frame_kind() {
-    let frames = [
-        TailFrame::TurnReceived {
-            turn_id: Cow::Borrowed("e"),
-            actor: Cow::Borrowed("cron"),
-            event_type: Cow::Borrowed("cron"),
-            created_at: jiff::Timestamp::constant(1, 0),
-            message: None,
-            message_trimmed: false,
-            counters: Some(COUNTERS),
-        },
-        TailFrame::TurnComplete {
-            event: Box::new(TailRow::from(row())),
-            final_reply: None,
-            fleet_status: Cow::Borrowed("active"),
-            pending_approvals: 0,
-            counters: Some(COUNTERS),
-        },
-        TailFrame::GateOpened {
-            gate_id: Cow::Borrowed("g"),
-            turn_id: Cow::Borrowed("e"),
-            pending_approvals: 1,
-            counters: Some(COUNTERS),
-        },
-        TailFrame::GateResolved {
-            gate_id: Cow::Borrowed("g"),
-            turn_id: Some(Cow::Borrowed("e")),
-            status: Cow::Borrowed("approved"),
-            resolved_by: Cow::Borrowed("human:x"),
-            pending_approvals: 0,
-            counters: Some(COUNTERS),
-        },
-    ];
-    for frame in &frames {
-        let (text, value) = rendered(frame);
-        let kind = value["kind"].as_str().expect("a frame names its kind");
-        assert_eq!(
-            value["events_processed"],
-            json!(7),
-            "{kind} dropped its event count: {text}"
-        );
-        assert_eq!(
-            value["budget_used_nanos"],
-            json!("40000000"),
-            "{kind} dropped its spend: {text}"
-        );
-    }
-}
-
-/// The snapshot rides FLAT, beside `pending_approvals` rather than nested
-/// under a key of its own.
-///
-/// The client reads these off the same block it already reads `fleet_status`
-/// and `pending_approvals` from, and a nested object would make the wall's
-/// decoder reach one level deeper for two of the four figures it renders.
-#[test]
-fn should_write_the_counters_flat_beside_the_approvals_count() {
-    let (text, value) = rendered(&TailFrame::GateOpened {
-        gate_id: Cow::Borrowed("g"),
-        turn_id: Cow::Borrowed("e"),
-        pending_approvals: 1,
-        counters: Some(COUNTERS),
-    });
-    let object = value.as_object().expect("a frame is an object");
+    assert_eq!(resolved["turn_id"], Value::Null, "{resolved_text}");
     assert!(
-        object.contains_key("events_processed") && object.contains_key("budget_used_nanos"),
-        "the counters must be the frame's own keys: {text}"
+        resolved.get("events_processed").is_none() && resolved.get("budget_used_nanos").is_none(),
+        "unread counters must be absent, not zero: {resolved_text}"
     );
-    assert!(
-        object.get("counters").is_none(),
-        "the snapshot is flat, not nested under its field name: {text}"
-    );
-}
 
-/// A counter the daemon could not read is ABSENT, never zero.
-///
-/// Publishing is best-effort, so a read that did not answer has to leave the
-/// figures off entirely — a zero would reach a tile as a fleet that has done
-/// nothing, which is a worse lie than the stale number the client already
-/// holds. Absent keys are what let the client leave its own values standing.
-#[test]
-fn should_omit_the_counters_entirely_when_none_were_read() {
-    let (text, value) = rendered(&TailFrame::TurnReceived {
-        turn_id: Cow::Borrowed("e"),
-        actor: Cow::Borrowed("cron"),
-        event_type: Cow::Borrowed("cron"),
-        created_at: jiff::Timestamp::constant(1, 0),
-        message: None,
-        message_trimmed: false,
-        counters: None,
-    });
-    let object = value.as_object().expect("a frame is an object");
-    assert!(
-        object.get("events_processed").is_none(),
-        "an unread counter must be absent, not zero: {text}"
-    );
-    assert!(
-        object.get("budget_used_nanos").is_none(),
-        "an unread counter must be absent, not zero: {text}"
-    );
-    // The frame still arrives and still names itself: an absent snapshot
-    // costs the tail its figures, never the marker.
-    assert_eq!(value["kind"], json!("turn_received"));
-}
-
-/// The admitted frame carries what a screen needs to draw the turn, and no
-/// counters: nothing is counted until a runner has it.
-#[test]
-fn should_carry_the_typed_message_on_an_admitted_frame() {
-    let (text, value) = rendered(&admitted());
-    assert_eq!(value["turn_id"], json!("1725000000000-3"), "{text}");
-    assert_eq!(value["actor"], json!(STEER_ACTOR), "{text}");
-    assert_eq!(value["message"], json!("check the tests"), "{text}");
-    assert_eq!(value["created_at"], json!("2024-08-30T06:40:00Z"), "{text}");
-    assert!(value.get("events_processed").is_none(), "{text}");
-}
-
-/// A received frame names the message only when the publisher had one: a
-/// webhook's frame carries no `message` key at all, never an empty string.
-#[test]
-fn should_carry_a_message_on_a_received_frame_only_when_given() {
-    let frame = |message: Option<&'static str>| TailFrame::TurnReceived {
+    let received = |message: Option<&'static str>| TailFrame::TurnReceived {
         turn_id: Cow::Borrowed("e"),
         actor: Cow::Borrowed(STEER_ACTOR),
         event_type: Cow::Borrowed(CHAT),
@@ -319,8 +227,19 @@ fn should_carry_a_message_on_a_received_frame_only_when_given() {
         message_trimmed: false,
         counters: None,
     };
-    let (text, value) = rendered(&frame(Some("hi")));
-    assert_eq!(value["message"], json!("hi"), "{text}");
-    let (text, value) = rendered(&frame(None));
-    assert!(value.get("message").is_none(), "{text}");
+
+    for (message, expected_message) in [(Some("hi"), Some(json!("hi"))), (None, None)] {
+        let (text, value) = rendered(&received(message));
+        let object = value.as_object().expect("a frame is an object");
+        assert_eq!(value["kind"], json!("turn_received"), "{text}");
+        assert_eq!(object.get("message"), expected_message.as_ref(), "{text}");
+        assert!(
+            object.get("events_processed").is_none(),
+            "an unread counter must be absent, not zero: {text}"
+        );
+        assert!(
+            object.get("budget_used_nanos").is_none(),
+            "an unread counter must be absent, not zero: {text}"
+        );
+    }
 }

@@ -53,15 +53,6 @@ impl Fleet {
         self
     }
 
-    /// Configures or clears the public CLI OAuth discovery payload served by `GET /v1/auth/cli-config`.
-    pub(crate) fn with_cli_oauth_config(
-        mut self,
-        config: Option<afd_api_tenant::services::CliOAuthConfig>,
-    ) -> Self {
-        self.cli_oauth_config = config;
-        self
-    }
-
     /// Runs approval decisions over `database`, notifying through `bus`.
     pub(crate) fn with_approval_queue(mut self, database: Db, bus: afd_bus::Handle) -> Self {
         let ledger = fleet::turns(&database, &bus);
@@ -120,17 +111,6 @@ impl Fleet {
             SecretVault::new(database, kek, Entropy::new()),
             ledger,
         )));
-        self
-    }
-
-    /// Admit a schedule fire to the live ledger and notify through `bus`.
-    pub(crate) fn with_live_fire(mut self, database: Db, bus: afd_bus::Handle) -> Self {
-        let ledger = afd_turns::Turns::for_tests(database.clone(), bus.clone());
-        self.schedules = SchedulePlane::new(
-            CronSchedules::new(database, Entropy::new()).with_bus(bus),
-            Fire::new(ledger),
-            Entropy::new(),
-        );
         self
     }
 
@@ -262,13 +242,6 @@ impl Fleet {
         &self.capabilities
     }
 
-    /// The run plane's poll log, shared with the router this fleet builds,
-    /// so a case taken before `router` reads what the handler handed it.
-    pub(crate) fn run_plane(&self) -> NoWork {
-        self.runs.clone()
-    }
-
-    /// The production router, over this instance.
     /// The writeback log, shared with the router this fleet builds.
     ///
     /// Taken BEFORE `router` consumes the fleet: the seam holds an `Arc`, so

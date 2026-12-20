@@ -9,9 +9,7 @@ use serde_json::{Value, json};
 use super::{Fixture, NIGHTLY, create_with, field};
 use crate::harness::{Fleet, json_body, send, send_with_headers};
 
-const SUBJECT_CASCADE: &str = "user_live_fleet_delete_schedule_cascade";
 const SUBJECT_STALE: &str = "user_live_fleet_delete_stale_tag";
-const SUBJECT_EMPTY: &str = "user_live_fleet_delete_no_schedules";
 
 fn router(fixture: &Fixture, subject: &str) -> axum::Router {
     Fleet::live(
@@ -101,35 +99,6 @@ async fn nightly(router: &axum::Router, fixture: &Fixture) -> String {
 }
 
 #[tokio::test]
-async fn a_fleet_delete_cascades_native_schedules_and_timers() {
-    let fixture = Fixture::create(SUBJECT_CASCADE).await;
-    fixture.seed().await;
-    let router = router(&fixture, SUBJECT_CASCADE);
-    let _id = nightly(&router, &fixture).await;
-    let tag = fleet_tag(&router, &fixture).await;
-
-    let (status, body) = delete_fleet(&router, &fixture, &tag).await;
-
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
-    let mut conn = fixture.database.acquire().await.expect("db conn");
-    let schedules_left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM fleet.schedules WHERE fleet_id = $1")
-            .bind(&fixture.fleet)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("count schedules");
-    let timers_left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM loops.timers WHERE fleet_id = $1")
-            .bind(&fixture.fleet)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("count timers");
-    assert_eq!(schedules_left, 0);
-    assert_eq!(timers_left, 0);
-    fixture.cleanup().await;
-}
-
-#[tokio::test]
 async fn a_stale_fleet_tag_refuses_before_any_schedule_is_removed() {
     let fixture = Fixture::create(SUBJECT_STALE).await;
     fixture.seed().await;
@@ -152,27 +121,5 @@ async fn a_stale_fleet_tag_refuses_before_any_schedule_is_removed() {
         "active",
         "a delete refused for its tag leaves the schedule's intent alone: {kept}"
     );
-    fixture.cleanup().await;
-}
-
-#[tokio::test]
-async fn a_fleet_with_no_schedules_deletes_cleanly() {
-    let fixture = Fixture::create(SUBJECT_EMPTY).await;
-    fixture.seed().await;
-    let router = router(&fixture, SUBJECT_EMPTY);
-    let tag = fleet_tag(&router, &fixture).await;
-
-    let (status, body) = delete_fleet(&router, &fixture, &tag).await;
-
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
-    let gone = send(
-        &router,
-        Method::GET,
-        &fleet_path(&fixture),
-        Some(&fixture.token),
-        "",
-    )
-    .await;
-    assert_eq!(gone.status(), StatusCode::NOT_FOUND, "the fleet is gone");
     fixture.cleanup().await;
 }

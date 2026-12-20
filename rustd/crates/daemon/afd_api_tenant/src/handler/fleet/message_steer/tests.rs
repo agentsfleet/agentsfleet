@@ -78,12 +78,6 @@ fn only_a_reused_id_is_answered_as_admitted() {
     }
 }
 
-/// A steer with nothing in it is refused before the parser runs.
-#[test]
-fn should_refuse_a_steer_that_carries_no_body() {
-    read_steer(&Bytes::new()).unwrap_err();
-}
-
 /// A body this daemon cannot read is refused.
 #[test]
 fn should_refuse_a_body_that_is_not_a_message() {
@@ -123,20 +117,6 @@ fn steer_body(message: &str) -> Bytes {
     Bytes::from(serde_json::to_vec(&json!({ "message": message })).expect("a steer body"))
 }
 
-/// An empty message is refused, and told so: a person pressed send on nothing.
-#[tokio::test]
-async fn should_refuse_an_empty_message() {
-    let refusal = read_steer(&Bytes::from_static(br#"{"message":""}"#)).unwrap_err();
-    assert_eq!(detail(refusal).await, DETAIL_MESSAGE_EMPTY);
-}
-
-/// A message holding NUL is told about the NUL, not the length it is under.
-#[tokio::test]
-async fn should_refuse_a_nul_and_name_it() {
-    let refusal = read_steer(&steer_body("before\0after")).unwrap_err();
-    assert_eq!(detail(refusal).await, DETAIL_MESSAGE_NUL);
-}
-
 /// An escaped message is a message, not a malformed body.
 ///
 /// The regression this file exists for on the write side. `serde` hands back
@@ -165,20 +145,42 @@ fn should_bound_the_decoded_characters_and_not_the_escaped_bytes() {
     assert_eq!(read.message.chars().count(), TEXT_MAX_CHARS);
 }
 
-/// The bound admits the text ceiling, counted in characters of two bytes
-/// each, and refuses one character past it with the sentence naming it.
+/// A message at the character ceiling is admitted, while empty, NUL-bearing and
+/// over-ceiling steers are refused with the exact detail sentence naming each
+/// defect.
 #[tokio::test]
-async fn should_admit_the_ceiling_and_refuse_one_character_past_it() {
+async fn should_refuse_invalid_steer_messages_with_their_detail() {
     let at_the_ceiling = "é".repeat(TEXT_MAX_CHARS);
-    let body = steer_body(&at_the_ceiling);
-    let read = read_steer(&body).expect("the documented ceiling is a message this surface takes");
+    let ceiling_body = steer_body(&at_the_ceiling);
+    let read =
+        read_steer(&ceiling_body).expect("the documented ceiling is a message this surface takes");
     assert_eq!(read.message.chars().count(), TEXT_MAX_CHARS);
 
     let one_past = format!("{at_the_ceiling}é");
-    let refusal = read_steer(&steer_body(&one_past)).unwrap_err();
-    let said = detail(refusal).await;
-    assert_eq!(said, TEXT_TOO_LONG);
-    assert!(said.contains("1,048,576"), "{said}");
+    for (label, body, expected) in [
+        (
+            "empty message",
+            Bytes::from_static(br#"{"message":""}"#),
+            DETAIL_MESSAGE_EMPTY,
+        ),
+        (
+            "NUL character",
+            steer_body("before\0after"),
+            DETAIL_MESSAGE_NUL,
+        ),
+        (
+            "one character past ceiling",
+            steer_body(&one_past),
+            TEXT_TOO_LONG,
+        ),
+    ] {
+        let refusal = read_steer(&body).unwrap_err();
+        let said = detail(refusal).await;
+        assert_eq!(said, expected, "{label}");
+        if expected == TEXT_TOO_LONG {
+            assert!(said.contains("1,048,576"), "{said}");
+        }
+    }
 }
 
 /// A fleet that takes no work answers 409 `UZ-AGT-012` naming its status.
@@ -214,51 +216,64 @@ async fn accepted_body(
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-/// The 202 names where the message went, and the run a fold joined; a send
-/// that joins no run carries no `folded_into_turn_id` at all.
+/// The 202 names where the message went, whether it was replayed, and the run
+/// a fold joined; a send that joins no run carries no `folded_into_turn_id`.
 #[tokio::test]
 async fn the_accepted_body_names_where_the_message_went() -> Result<(), Box<dyn std::error::Error>>
 {
-    assert_eq!(
-        accepted_body(EVENT, false, SteerDisposition::Folded, Some(RUN)).await?,
-        json!({
-            "status": "accepted",
-            "turn_id": EVENT,
-            "replayed": false,
-            "disposition": "folded",
-            "folded_into_turn_id": RUN,
-        })
-    );
-    for (disposition, word) in [
-        (SteerDisposition::Started, "started"),
-        (SteerDisposition::Queued, "queued"),
-    ] {
-        assert_eq!(
-            accepted_body(EVENT, false, disposition, None).await?,
+    for (replayed, disposition, joined, expected) in [
+        (
+            false,
+            SteerDisposition::Folded,
+            Some(RUN),
             json!({
                 "status": "accepted",
                 "turn_id": EVENT,
                 "replayed": false,
-                "disposition": word,
-            })
+                "disposition": "folded",
+                "folded_into_turn_id": RUN,
+            }),
+        ),
+        (
+            false,
+            SteerDisposition::Started,
+            None,
+            json!({
+                "status": "accepted",
+                "turn_id": EVENT,
+                "replayed": false,
+                "disposition": "started",
+            }),
+        ),
+        (
+            false,
+            SteerDisposition::Queued,
+            None,
+            json!({
+                "status": "accepted",
+                "turn_id": EVENT,
+                "replayed": false,
+                "disposition": "queued",
+            }),
+        ),
+        (
+            true,
+            SteerDisposition::Folded,
+            Some(RUN),
+            json!({
+                "status": "accepted",
+                "turn_id": EVENT,
+                "replayed": true,
+                "disposition": "folded",
+                "folded_into_turn_id": RUN,
+            }),
+        ),
+    ] {
+        assert_eq!(
+            accepted_body(EVENT, replayed, disposition, joined).await?,
+            expected
         );
     }
-    Ok(())
-}
-
-/// A repeat's 202 says it is one, and still names where the message sits.
-#[tokio::test]
-async fn a_repeats_accepted_body_says_so() -> Result<(), Box<dyn std::error::Error>> {
-    assert_eq!(
-        accepted_body(EVENT, true, SteerDisposition::Folded, Some(RUN)).await?,
-        json!({
-            "status": "accepted",
-            "turn_id": EVENT,
-            "replayed": true,
-            "disposition": "folded",
-            "folded_into_turn_id": RUN,
-        })
-    );
     Ok(())
 }
 

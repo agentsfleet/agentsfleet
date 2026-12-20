@@ -38,52 +38,60 @@ fn test_a_terminal_that_can_take_colour_gets_it() {
 
 // ── The five plain-path conditions, each on its own ──────────────────────
 
-#[test]
-fn test_output_that_is_not_a_terminal_is_plain() {
-    let piped = Conditions {
-        stdout_is_terminal: false,
-        ..suitable()
-    };
-    assert_eq!(Style::of(&piped, false), Style::Plain);
-}
-
-/// `NO_COLOR` set to ANY value, an empty one included.
+/// Every fallback condition alone turns a colour-capable destination plain.
 ///
-/// The convention is presence, not truthiness — `NO_COLOR=` means no colour,
-/// and a reader that parsed the value would get this exactly backwards.
+/// `NO_COLOR` follows presence, not truthiness (`NO_COLOR=` sets `no_colour`),
+/// `TERM` unset or `dumb` suppresses escapes, a service manager routes to a
+/// journal, and `--quiet` alone overrides a colour-capable terminal.
 #[test]
-fn test_no_colour_set_to_any_value_is_plain() {
-    let asked = Conditions {
-        no_colour: true,
-        ..suitable()
-    };
-    assert_eq!(Style::of(&asked, false), Style::Plain);
-}
+fn test_each_plain_condition_alone_forces_plain_style() {
+    let cases = [
+        (
+            "not a terminal",
+            Conditions {
+                stdout_is_terminal: false,
+                ..suitable()
+            },
+            false,
+        ),
+        (
+            "NO_COLOR set",
+            Conditions {
+                no_colour: true,
+                ..suitable()
+            },
+            false,
+        ),
+        (
+            "TERM unset",
+            Conditions {
+                term: None,
+                ..suitable()
+            },
+            false,
+        ),
+        (
+            "TERM=dumb",
+            Conditions {
+                term: Some("dumb".to_owned()),
+                ..suitable()
+            },
+            false,
+        ),
+        (
+            "under service manager",
+            Conditions {
+                under_service_manager: true,
+                ..suitable()
+            },
+            false,
+        ),
+        ("--quiet", suitable(), true),
+    ];
 
-#[test]
-fn test_an_unset_or_dumb_terminal_type_is_plain() {
-    for term in [None, Some("dumb".to_owned())] {
-        let unknown = Conditions {
-            term: term.clone(),
-            ..suitable()
-        };
-        assert_eq!(Style::of(&unknown, false), Style::Plain, "{term:?}");
+    for (label, conditions, quiet) in cases {
+        assert_eq!(Style::of(&conditions, quiet), Style::Plain, "{label}");
     }
-}
-
-#[test]
-fn test_running_under_a_service_manager_is_plain() {
-    let managed = Conditions {
-        under_service_manager: true,
-        ..suitable()
-    };
-    assert_eq!(Style::of(&managed, false), Style::Plain);
-}
-
-/// `--quiet` alone is enough, against a destination that could take colour.
-#[test]
-fn test_quiet_is_plain() {
-    assert_eq!(Style::of(&suitable(), true), Style::Plain);
 }
 
 // ── What each form may and may not contain ───────────────────────────────
@@ -239,14 +247,4 @@ fn test_printing_cannot_fail_the_caller() {
     agentsfleetd::nameplate::show(VERSION, &conditions, None, true, false);
     agentsfleetd::nameplate::show(VERSION, &conditions, None, false, true);
     agentsfleetd::nameplate::show(VERSION, &Conditions::default(), None, false, false);
-}
-
-/// `--no-banner` prints nothing at all, in either form.
-#[test]
-fn test_no_banner_suppresses_both_forms() {
-    // Nothing is rendered because nothing is asked for: the suppression is
-    // checked before the style is decided, so neither path can leak a byte.
-    for conditions in [suitable(), Conditions::default()] {
-        agentsfleetd::nameplate::show(VERSION, &conditions, None, false, true);
-    }
 }

@@ -115,12 +115,14 @@ async fn test_shared_memory_reaches_only_granted_fleets() {
     space.cleanup().await;
 }
 
-/// Two publishers share one key in one millisecond; a reader paging `view`
+/// Two publishers share one key in one millisecond; a reader paging each view
 /// one row at a time reaches both, because the writer is part of the keyset.
 ///
 /// Each view runs its own continuation statement, so each has its own chance
-/// to drop the writer from the seek; the tests below walk every one.
-async fn a_page_walk_past_two_tied_writers_skips_neither(view: View<'_>) {
+/// to drop the writer from the seek; this walks all three against one seeded
+/// workspace (recent, category, and search).
+#[tokio::test]
+async fn test_page_walks_past_two_writers_tied_on_instant_and_key_skip_neither() {
     let space = Workspace::create().await;
     let publish = Grants {
         publish: true,
@@ -143,48 +145,40 @@ async fn a_page_walk_past_two_tied_writers_skips_neither(view: View<'_>) {
             .expect("a publish");
     }
 
-    let mut walked: Vec<Record> = Vec::new();
-    // One page per writer, and one more that must come back empty.
-    for _page in 0..3 {
-        let boundary = walked.last().map(|row| After {
-            created_at: row.created_at,
-            key: &row.key,
-            fleet: &row.fleet,
-        });
-        let page = space
-            .memories
-            .page(&space.id, &reader, view, boundary, 1)
-            .await
-            .expect("a page");
-        walked.extend(page);
-    }
-
-    let mut writers: Vec<_> = walked.iter().map(|row| row.fleet.clone()).collect();
-    assert_eq!(writers.len(), 2, "both writers' entries, neither repeated");
-    writers.sort_unstable();
     let mut expected = vec![first, second];
     expected.sort_unstable();
-    assert_eq!(writers, expected);
+
+    for view in [
+        View::Recent,
+        View::Category(PINNED_CATEGORY),
+        View::Search(SEARCHED),
+    ] {
+        let mut walked: Vec<Record> = Vec::new();
+        // One page per writer, and one more that must come back empty.
+        for _page in 0..3 {
+            let boundary = walked.last().map(|row| After {
+                created_at: row.created_at,
+                key: &row.key,
+                fleet: &row.fleet,
+            });
+            let page = space
+                .memories
+                .page(&space.id, &reader, view, boundary, 1)
+                .await
+                .expect("a page");
+            walked.extend(page);
+        }
+
+        let mut writers: Vec<_> = walked.iter().map(|row| row.fleet.clone()).collect();
+        assert_eq!(
+            writers.len(),
+            2,
+            "both writers' entries, neither repeated ({view:?})"
+        );
+        writers.sort_unstable();
+        assert_eq!(writers, expected, "{view:?}");
+    }
     space.cleanup().await;
-}
-
-#[tokio::test]
-async fn test_a_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither() {
-    a_page_walk_past_two_tied_writers_skips_neither(View::Recent).await;
-}
-
-/// The two tied rows sit in one category, so the category walk meets the
-/// same tie the recent walk does.
-#[tokio::test]
-async fn test_a_category_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither() {
-    a_page_walk_past_two_tied_writers_skips_neither(View::Category(PINNED_CATEGORY)).await;
-}
-
-/// Both tied rows hold the searched text in their key, so the search walk
-/// meets the tie too.
-#[tokio::test]
-async fn test_a_search_page_walk_past_two_writers_tied_on_instant_and_key_skips_neither() {
-    a_page_walk_past_two_tied_writers_skips_neither(View::Search(SEARCHED)).await;
 }
 
 /// A change naming neither grant writes nothing and answers both as they are.
