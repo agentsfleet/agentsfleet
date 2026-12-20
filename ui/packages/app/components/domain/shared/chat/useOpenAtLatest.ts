@@ -39,6 +39,7 @@ export function useOpenAtLatest(viewport: RefObject<HTMLDivElement | null>, log:
       frame.addEventListener(event, stop, listenerOptions);
     }
     rows.addEventListener("focusin", stop, listenerOptions);
+    frame.querySelector(".fleet-summary")?.addEventListener("focusin", stop, listenerOptions);
     return stop;
   }, [aui, viewport, log, jumps]);
 }

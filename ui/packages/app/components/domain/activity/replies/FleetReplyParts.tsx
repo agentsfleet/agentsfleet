@@ -47,8 +47,7 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
       if (reply.held || reply.content.length > 0) return null;
       const label = reply.queued ? QUEUED_PROGRESS_LABEL : "Working";
       const activity = startActivity(reply.turnStatus);
-      return reply.contextProgress
-      ? null : <ChatReplyProgress label={label} activity={activity} />;
+      return <ChatReplyProgress label={label} activity={activity} />;
     }
     case "data": return part.name === ACTIVITY_TRACE_PART ? <FleetActivityTrace data={part.data} /> : <DefaultReplyContent data={readDefaultReplyContent(part)} />;
     default: return <DefaultReplyContent data={readDefaultReplyContent(part)} />;
@@ -66,7 +65,7 @@ function DefaultReplyContent({data}: {data: DefaultContent}) {
 
 /** Keep deferred Markdown parsing mounted through streaming and completion. */
 function ReplyText({streaming}: {streaming: boolean}) {
-  return <><FleetReplyMarkdown />
+  return <><FleetReplyMarkdown streaming={streaming} />
     {streaming ? <span className="sr-only" data-chat-loading="true" aria-label="streaming">Writing…</span> : null}</>;
 }
 

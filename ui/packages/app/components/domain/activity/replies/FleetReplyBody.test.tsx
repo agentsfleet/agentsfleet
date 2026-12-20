@@ -89,6 +89,7 @@ describe("a reply's settling", () => {
     expect(call?.textContent).toContain("Last confirmed activity");
     expect(call?.querySelector("[data-chat-loading]")?.getAttribute("data-chat-loading")).toBe("false");
     expect(screen.queryByLabelText("streaming")).toBeNull();
+    expect(view.container.querySelector(".fleet-arriving-text")).toBeNull();
 
     view.rerender(reply(false, true));
     expect(screen.getByText("Live updates restored · Waiting for the next update")).toBeTruthy();

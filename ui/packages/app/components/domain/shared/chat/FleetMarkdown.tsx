@@ -109,10 +109,10 @@ function ArrivingText({text, streaming}: {text: string; streaming: boolean}) {
 const REPLY_COMPONENTS = memoizeMarkdownComponents({...COMPONENTS, p: ReplyParagraph, CodeHeader: () => null, SyntaxHighlighter: CodeBlock});
 
 /** Keep the library's text-part renderer mounted through streaming and completion. */
-export const FleetReplyMarkdown = memo(function FleetReplyMarkdown() {
+export const FleetReplyMarkdown = memo(function FleetReplyMarkdown({streaming}: {streaming: boolean}) {
   const length = useAuiState(state => state.message.content.reduce((total, part) => total + (part.type === "text" ? part.text.length : 0), 0));
   const running = useAuiState(state => state.message.status?.type === "running");
-  return <Streaming value={running}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={running ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
+  return <Streaming value={streaming}><MessageExpansion length={length} running={running}>{display => <MarkdownTextPrimitive className={streaming ? BODY_CLASS + " fleet-arriving-text" : BODY_CLASS} components={REPLY_COMPONENTS}
     remarkPlugins={REMARK_PLUGINS} preprocess={display} smooth={false} defer />}</MessageExpansion></Streaming>;
 });
 

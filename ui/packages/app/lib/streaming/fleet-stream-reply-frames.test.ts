@@ -67,6 +67,13 @@ it("preserves the partial answer after Stop and the recovered cancelled detail",
   expect(only(saved)).toMatchObject({status: "cancelled", reply: "Partial response", replyRecovering: false});
 });
 
+it("preserves visible text on transport loss until a saved response replaces it", () => {
+  const interrupted = evt({id: TURN, reply: "Checked the workspace.", status: "fleet_error", failureLabel: "transport_loss"});
+  const shown = applyFinalReplyText([interrupted], TURN, "");
+  expect(only(shown).reply).toBe("Checked the workspace.");
+  expect(only(applyFinalReplyText(shown, TURN, "Saved partial reply")).reply).toBe("Saved partial reply");
+});
+
 describe("applyReplyDelta — reasoning span", () => {
   it("test_reasoning_span_stamped_once", () => {
     let rows = applyReplyDelta([evt({ id: TURN })], TURN, reasoning("Checking. "), REASONING_AT);

@@ -7,7 +7,7 @@ import { AGENTSFLEET_TURN_STATUS, type FleetTurn } from "./fleet-stream-row";
 /** A status hint can affect only its already-running row, never durable history. */
 export function applyContextProgress(prev: FleetTurn[], frame: Extract<LiveFrame, { kind: typeof FRAME_KIND.CONTEXT_PROGRESS }>): FleetTurn[] {
   const progress = readContextProgress({ generation: frame.generation, state: frame.state });
-  const index = prev.findIndex(turn => turn.id === frame.turn_id);
+  const index = prev.findLastIndex(turn => turn.id === frame.turn_id);
   const current = prev[index];
   if (!progress || !current || current.status !== AGENTSFLEET_TURN_STATUS.RECEIVED
     || !advancesContext(current.contextProgress, progress)) return prev;

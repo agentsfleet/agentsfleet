@@ -18,8 +18,8 @@ function status(progress: unknown = start, turn = "e0") {
 }
 
 it.each([
-  [CONTEXT_STATE.summarizing, "Compacting context · This can take a few minutes"],
-  [CONTEXT_STATE.resuming, "Context compacted · Continuing…"],
+  [CONTEXT_STATE.summarizing, "Compacting conversation context"],
+  [CONTEXT_STATE.resuming, "Continuing…"],
   [CONTEXT_STATE.interrupted, "Context compaction interrupted."],
 ])("announces %s through an accessible live status", (state, label) => {
   render(<ContextProgressStatus value={{...start, state}} />);

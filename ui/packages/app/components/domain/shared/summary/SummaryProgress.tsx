@@ -7,15 +7,17 @@ import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
 import { usePendingFleetRequest } from "@/components/domain/approvals/FleetQuestionPresentation";
 import { useFleetDurableTaskView } from "@/components/domain/tasks/FleetTaskProvider";
 import { WorkSection } from "./WorkSection";
-import { toolActivity } from "../../activity/tools/presentation/tool-call-activity";
-import { CELL_STATE } from "../../activity/tools/copy/tool-call-copy";
-import { STATUS_AGENT_ERROR } from "../../activity/messages/fleetMessageStatus";
-import { readReplyRecovering } from "../../activity/messages/fleetMessageReaders";
-import { messageOutcome } from "../../activity/messages/fleetFailureCopy";
-import { readRunProgress } from "../../activity/tools/presentation/run-progress";
-import { useFleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
-import { REPLY_ID_SUFFIX } from "../../conversation/thread/useFleetThreadEntries";
-import { startActivity } from "../../activity/replies/fleet-reply-content";
+import { toolGroupActivity } from "@/components/domain/activity/tools/presentation/tool-call-activity";
+import { RunStartLabel } from "../chat/ChatReplyProgress";
+import { THOUGHT_LIVE_LABEL } from "@/components/domain/activity/replies/FleetThought";
+import { CONTEXT_LABEL } from "@/components/domain/usage/ContextProgressStatus";
+import { STATUS_AGENT_ERROR } from "@/components/domain/activity/messages/fleetMessageStatus";
+import { readReplyRecovering } from "@/components/domain/activity/messages/fleetMessageReaders";
+import { messageOutcome, providerConnectionLost, PROVIDER_LOST_TITLE } from "@/components/domain/activity/messages/fleetFailureCopy";
+import { readRunProgress } from "@/components/domain/activity/tools/presentation/run-progress";
+import { useFleetLiveUpdates } from "@/components/domain/conversation/chrome/FleetLiveUpdates";
+import { REPLY_ID_SUFFIX } from "@/components/domain/conversation/thread/useFleetThreadEntries";
+import { replyThinking, startActivity } from "@/components/domain/activity/replies/fleet-reply-content";
 import { readContextProgress } from "@/lib/context-progress";
 import { OUTCOME, TURN_STATUS, failureSentenceFor } from "@/lib/turns/turn-summary";
 import { SummaryDisclosure } from "./SummaryDisclosure";
@@ -34,21 +36,23 @@ export function SummaryProgress({question, children}: {question: boolean; childr
   const current = progress?.currentStep;
   const completed = progress?.completedSteps ?? 0;
   const count = plan && `${completed} of ${plan.steps.length} steps`;
-  const call = reply?.status.type === "running" ? reply.content.findLast(part => part.type === "tool-call" && part.result === undefined) : undefined;
-  const active = call?.type === "tool-call" ? toolActivity(call.toolName, call.args, CELL_STATE.RUNNING) : undefined;
-  const failure = reply?.metadata.custom?.status === STATUS_AGENT_ERROR && !readReplyRecovering(reply) ? reply : null;
+  const recovering = reply && readReplyRecovering(reply);
+  const running = reply?.status.type === "running" && !recovering;
+  const context = running && !question && readContextProgress(reply.metadata.custom.contextProgress);
+  const active = running && !context && progress?.activeIndices.length
+    ? toolGroupActivity(reply.content, progress.activeIndices, true) : undefined;
+  const failure = reply?.metadata.custom?.status === STATUS_AGENT_ERROR && !recovering ? reply : null;
   const failureId = failure ? failure.id.endsWith(REPLY_ID_SUFFIX) ? failure.id.slice(0, -REPLY_ID_SUFFIX.length) : failure.id : null;
   const failureLabel = failure?.metadata.custom.failureLabel;
-  const reason = typeof failureLabel === "string" && failureLabel ? failureSentenceFor(failureLabel) : "Review the failed request";
-  const outcome = failure && messageOutcome(failure);
-  const held = connection !== "live" || Boolean(failure);
-  const running = reply?.status.type === "running";
-  const confirmed = startActivity(reply?.metadata.custom.observedStart);
-  const context = running && readContextProgress(reply.metadata.custom.contextProgress);
-  const start = running && !reply.content.length && confirmed;
-  const writing = running && reply.content.at(-1)?.type === "text";
-  const activity = context && context.state === "summarizing" ? "Compacting conversation context"
-    : active?.label ?? (writing ? "Writing reply" : start);
+  const providerLost = failure && providerConnectionLost(failure);
+  const reason = providerLost ? "Review the interrupted run" : typeof failureLabel === "string" && failureLabel ? failureSentenceFor(failureLabel) : "Review the failed request";
+  const outcome = providerLost ? PROVIDER_LOST_TITLE : failure && messageOutcome(failure);
+  const held = connection !== "live" || recovering || Boolean(failure);
+  const last = running ? reply.content.at(-1) : undefined;
+  const start = running && !last ? startActivity(reply.metadata.custom.observedStart) : undefined;
+  const thinking = running && replyThinking(reply.content);
+  const activity = context ? CONTEXT_LABEL[context.state] : active?.label ??
+    (thinking ? THOUGHT_LIVE_LABEL : last?.type === "text" ? "Writing reply" : start);
   const stopped = reply?.metadata.custom.status === TURN_STATUS.CANCELLED;
   const result = !question && !pendingRequest && !stopped && !held && !running && (plan ? completed === plan.steps.length :
     reply?.metadata.custom.status === TURN_STATUS.PROCESSED && reply.content.some(part => part.type === "text" && part.text.trim()));
@@ -69,7 +73,7 @@ export function SummaryProgress({question, children}: {question: boolean; childr
     </WorkSection>}
     {(plan || activity || result || stopped) && <WorkSection title={result ? "Result" : "Progress"}>
       {held && <p className="text-eyebrow text-text-dim">Last confirmed progress</p>}
-      {!plan && <div className="text-label">{stopped ? "Run stopped" : result ? "Reply ready for review" : activity}{active?.target && <small className="fleet-live-target">{active.target}</small>}</div>}
+      {!plan && <div className="text-label">{stopped ? "Run stopped" : result ? "Reply ready for review" : activity && <RunStartLabel activity={activity} held={held} />}{active?.target && <small className="fleet-live-target">{active.target}</small>}</div>}
       {plan && <Button type="button" variant="ghost" aria-label={current ? `${current.step} ${count} · Show plan` : `Show plan ${count}`}
         className="summary-plan grid h-auto w-full justify-stretch gap-xs rounded-sm border-0 px-0 text-label text-muted-foreground" onClick={event => {
           const plans = event.currentTarget.closest(".fleet-thread-viewport")?.querySelectorAll<HTMLDetailsElement>(".fleet-thread-log [data-run-plan]");
