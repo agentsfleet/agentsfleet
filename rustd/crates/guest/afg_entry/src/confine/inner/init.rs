@@ -95,12 +95,10 @@ impl Drop for KillOnDrop {
             return;
         };
         let _killed = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
-        loop {
-            match rustix::process::waitpid(Some(pid), WaitOptions::empty()) {
-                Err(rustix::io::Errno::INTR) => {}
-                Ok(_) | Err(_) => break,
-            }
-        }
+        while matches!(
+            rustix::process::waitpid(Some(pid), WaitOptions::empty()),
+            Err(rustix::io::Errno::INTR)
+        ) {}
     }
 }
 

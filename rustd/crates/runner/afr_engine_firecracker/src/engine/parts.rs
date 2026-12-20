@@ -145,11 +145,14 @@ impl Parts {
 
 impl Drop for Parts {
     fn drop(&mut self) {
-        let child = self.child.get_mut().unwrap_or_else(PoisonError::into_inner);
-        let Some(mut monitor) = child.take() else {
+        let Some(mut monitor) = self
+            .child
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+        else {
             return;
         };
-        drop(child);
         if let Some(cgroup) = self.cgroup.as_ref() {
             let _killed = cgroup.kill();
         }
