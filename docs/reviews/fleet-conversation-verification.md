@@ -28,7 +28,9 @@ Browser checks open the approved HTML alongside routed React components. They co
 
 Both themes run at desktop and phone widths. The checks compare the sender row during admission, work, and completion. They also check the Thinking baseline, failure card typography and spacing, keyboard focus, and whether the retry action is reachable.
 
-The Guffy comparison reads the two rendered sprites in memory. The suite keeps no PNG baselines in Git. Playwright saves diagnostic screenshots on failure. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
+The Guffy comparison reads the two rendered sprites in memory. The suite keeps no PNG baselines in Git. Playwright saves diagnostic screenshots on failure.
+
+The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
 
 [Browser comparisons](../../ui/packages/app/tests/e2e/fleet-conversation-motion.spec.ts)
 
