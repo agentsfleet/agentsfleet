@@ -285,14 +285,18 @@ fn failed(output: crate::RunOutput) -> Option<crate::Failure<'static>> {
 
 /// A summary the model cut at its output cap, or answered with unusable
 /// notes, never touched the transport, so the run reports no lost connection
-/// and no `transport_loss`.
+/// and no `transport_loss`; the record names the refusing guard instead.
 #[tokio::test]
 async fn an_unusable_summary_is_not_reported_as_a_lost_connection() {
     for failure in [SummaryFailure::Truncated, SummaryFailure::Invalid] {
         let (output, seen, _) = run(failure).await;
         assert_eq!(seen.summaries.load(Ordering::SeqCst), 1, "{failure:?}");
         let report = failed(output).unwrap();
-        assert_ne!(report.detail, LOST_DETAIL, "{failure:?}");
+        assert_eq!(
+            report.detail,
+            "the conversation could not be compacted to fit the model's context window: summary",
+            "{failure:?}: the turn's record names the guard that refused"
+        );
         assert_ne!(
             report.class,
             Some(af_wire::report::FailureClass::TransportLoss),

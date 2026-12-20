@@ -217,7 +217,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
         match self.preflight().await {
             Ok(window) => Fitted::Ready(window),
             Err(_) if self.stop.is_cancelled() => Fitted::Stopped,
-            Err(error) => Fitted::Failed(af_providers::Error::context(error)),
+            Err(error) => Fitted::Failed(af_providers::Error::context(error.reason(), error)),
         }
     }
 

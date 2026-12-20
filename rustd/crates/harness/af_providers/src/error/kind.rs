@@ -51,8 +51,11 @@ pub(crate) enum ErrorKind {
     /// The conversation could not be fitted to the model's window before a
     /// call: a compaction's summary was cut or unusable, or what is pinned
     /// does not fit. No connection was lost.
-    #[error("the conversation could not be compacted to fit the model's context window")]
+    #[error("the conversation could not be compacted to fit the model's context window: {reason}")]
     Context {
+        /// Which guard refused, as the context crate names it: a fixed word,
+        /// never conversation text, so a turn's record can carry it.
+        reason: &'static str,
         /// The context preparation's failure.
         #[source]
         source: Cause,
