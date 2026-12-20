@@ -23,7 +23,7 @@ The `af_context` crate chooses which messages to include, and the runner asks th
 | Compaction fires at | 90 percent of the window, measured on input; the model's output allowance is not held back | `af_context::window` |
 | History read in pages of | 64 complete groups | `af_context::plan` |
 | Recent groups kept verbatim | Up to 2 | `af_context::plan` |
-| Summary output | The model's output allowance the window still holds, never under 32,768 tokens unless the model allows less; at most 32,768 bytes after validation | `af_context::summary`, `af_context::plan` |
+| Summary output | The model's output allowance that still fits the physical window; no size cap beyond the protocol frame (`af_wire::protocol::MESSAGE_BYTES_MAX`) | `af_context::summary`, `af_context::plan` |
 | Saved summaries | One `loops.compactions` row per thread | `20261108123655_loops_compactions.sql` |
 | Who saves one | A fleet chat's root run, through the `context_load` and `context_save` stream verbs | `afr_agent` loop context |
 
@@ -65,7 +65,7 @@ The planner reads history from oldest to newest in pages of 64 groups.
 It selects at least one complete group for the summary and keeps up to two of the most recent groups in full.
 Only the order of messages matters here.
 
-If the summary request leaves under 32,768 tokens for the reply, the planner halves the number of selected groups until it does.
+If the summary request passes 90 percent of the model's physical window, the planner halves the number of selected groups until it does not.
 It leaves the rest intact for later compaction.
 If no complete group fits, the planner returns a window error without sending a request.
 

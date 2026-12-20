@@ -77,3 +77,15 @@ fn should_keep_physical_headroom_when_the_authored_operating_budget_is_smaller()
         29_491
     );
 }
+
+#[test]
+fn should_size_a_summary_request_on_the_physical_window_not_the_operating_allowance() {
+    let window = Window::new(32_768, 2_048)
+        .unwrap()
+        .with_operating_tokens(8_192)
+        .with_trigger_percent(50);
+    assert!(window.needs_compaction(8_000));
+    let physical = window.physical();
+    assert!(!physical.needs_compaction(8_000));
+    assert_eq!(physical.trigger_tokens(), 29_491);
+}

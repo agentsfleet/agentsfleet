@@ -75,6 +75,18 @@ impl Window {
         (u64::from(self.operating) * u64::from(self.trigger)).div_euclid(PERCENT)
     }
 
+    /// The physical window at its default trigger, without the operating
+    /// allowance: the operating allowance budgets the conversation, and a
+    /// summary request needs only to fit the model.
+    #[must_use]
+    pub const fn physical(self) -> Self {
+        Self {
+            trigger: COMPACT_PERCENT,
+            operating: self.tokens,
+            ..self
+        }
+    }
+
     /// Whether the next complete input requires summarization first: it
     /// reached the trigger, or left no room for any output. The model's whole
     /// output allowance is not held back from input; the next call writes the

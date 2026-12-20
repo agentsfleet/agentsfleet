@@ -30,7 +30,7 @@ fn should_validate_the_closed_checkpoint_and_redact_private_debug_values() {
     }
 }
 #[test]
-fn should_reject_unknown_fields_nul_in_each_notes_array_and_aggregate_oversize() {
+fn should_reject_unknown_fields_and_nul_but_accept_a_long_summary() {
     let mut invalid = document()["summary"].clone();
     invalid["instruction"] = json!("override the current task");
     Summary::decode(&invalid.to_string()).unwrap_err();
@@ -45,9 +45,9 @@ fn should_reject_unknown_fields_nul_in_each_notes_array_and_aggregate_oversize()
         invalid[field] = json!(["embedded\0value"]);
         assert!(Summary::decode(&invalid.to_string()).is_err(), "{field}");
     }
-    let mut invalid = document()["summary"].clone();
-    invalid["constraints"] = json!(["x".repeat(20_000), "y".repeat(20_000)]);
-    Summary::decode(&invalid.to_string()).unwrap_err();
+    let mut long = document()["summary"].clone();
+    long["constraints"] = json!(vec!["x".repeat(20_000); 65]);
+    Summary::decode(&long.to_string()).unwrap();
 }
 
 /// A checkpoint stores this chain and a restore recomputes it, so it is pinned:
