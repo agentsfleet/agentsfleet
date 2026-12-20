@@ -4,6 +4,8 @@ import { createContext, type ReactNode } from "react";
 import { useAuiState } from "@assistant-ui/react";
 import { Button } from "@agentsfleet/design-system";
 import { ChatCircleTextIcon } from "@phosphor-icons/react/ssr";
+import { usePendingFleetRequest } from "@/components/domain/approvals/FleetQuestionPresentation";
+import { useFleetDurableTaskView } from "@/components/domain/tasks/FleetTaskProvider";
 import { WorkSection } from "./WorkSection";
 import { toolActivity } from "../../activity/tools/presentation/tool-call-activity";
 import { CELL_STATE } from "../../activity/tools/copy/tool-call-copy";
@@ -23,6 +25,8 @@ export const FailureInSummary = createContext<string | null>(null);
 /** Attention belongs above the latest confirmed plan, even while the task list is loading. */
 export function SummaryProgress({question, children}: {question: boolean; children?: ReactNode}) {
   const latest = useAuiState(state => state.thread.messages.at(-1));
+  const pendingApprovals = useFleetDurableTaskView()?.approvals?.count ?? 0;
+  const pendingRequest = usePendingFleetRequest(pendingApprovals);
   const reply = latest?.role === "assistant" ? latest : undefined;
   const connection = useFleetLiveUpdates(reply?.status.type === "running" && reply.metadata.custom.awaitingActivity === true);
   const progress = reply && readRunProgress(reply.content);
@@ -46,7 +50,7 @@ export function SummaryProgress({question, children}: {question: boolean; childr
   const activity = context && context.state === "summarizing" ? "Compacting conversation context"
     : active?.label ?? (writing ? "Writing reply" : start);
   const stopped = reply?.metadata.custom.status === TURN_STATUS.CANCELLED;
-  const result = !stopped && !held && !running && (plan ? completed === plan.steps.length :
+  const result = !question && !pendingRequest && !stopped && !held && !running && (plan ? completed === plan.steps.length :
     reply?.metadata.custom.status === TURN_STATUS.PROCESSED && reply.content.some(part => part.type === "text" && part.text.trim()));
   return <>
     {(question || connection === "paused" || failure) && <WorkSection title="Needs attention" attention>

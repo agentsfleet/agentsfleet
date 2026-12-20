@@ -1,10 +1,10 @@
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime, type ThreadMessageLike } from "@assistant-ui/react";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import { GATE, PROPS, mocks, page } from "@/tests/helpers/fleet-approval-fixtures";
 import { renderFleetMessage } from "../activity/messages/fleetMessageRenderers";
 import { FleetApprovalSummary } from "./FleetApprovalSummary";
-import { FleetQuestionPresentation } from "./FleetQuestionPresentation";
+import { FleetQuestionPresentation, usePendingFleetRequest } from "./FleetQuestionPresentation";
 
 const PROMPT = "Keep the colon in the title?";
 const QUESTION = {...GATE, gate_type: "question", proposed_action: PROMPT};
@@ -13,13 +13,36 @@ const reply = (id: string, text: string): ThreadMessageLike => ({id, role: "assi
   content: [ASK, {type: "text", text}], status: {type: "complete", reason: "stop"}});
 const HISTORY = [reply("asking:reply", PROMPT)];
 
-function Chat({messages = HISTORY, revision = 1}: {messages?: ThreadMessageLike[]; revision?: number}) {
+function Chat({messages = HISTORY, revision = 1, count = PROPS.count}: {messages?: ThreadMessageLike[]; revision?: number; count?: number}) {
   const runtime = useExternalStoreRuntime({messages, isRunning: false, convertMessage: (message: ThreadMessageLike) => message, onNew: async () => {}});
   return <AssistantRuntimeProvider runtime={runtime}><FleetQuestionPresentation>
     <ThreadPrimitive.Messages>{renderFleetMessage}</ThreadPrimitive.Messages>
-    <FleetApprovalSummary {...PROPS} inline revision={revision} />
+    <FleetApprovalSummary {...PROPS} inline revision={revision} count={count} />
+    <PendingIndicator count={count} />
   </FleetQuestionPresentation></AssistantRuntimeProvider>;
 }
+
+function PendingIndicator({count}: {count: number}) {
+  return usePendingFleetRequest(count) ? <output>Request pending</output> : null;
+}
+
+it("keeps a second confirmed request pending while the first decision receipt stays open", async () => {
+  mocks.list.mockResolvedValue(page());
+  mocks.approve.mockResolvedValue({ok: true, data: {kind: "resolved", data: {
+    gate_id: GATE.gate_id, action_id: "publish", outcome: "approved", resolved_at: "2026-12-07T10:00:00Z", resolved_by: "operator",
+  }}});
+  const view = render(<Chat messages={[]} count={0} />);
+  fireEvent.click(await screen.findByRole("button", {name: "Approve"}));
+  const receipt = await screen.findByRole("button", {name: "Check remaining requests"});
+  expect(screen.queryByText("Request pending")).toBeNull();
+
+  const next = Promise.withResolvers();
+  mocks.list.mockReturnValue(next.promise);
+  view.rerender(<Chat messages={[]} count={0} revision={2} />);
+  await act(async () => next.resolve(page([{...GATE, gate_id: "gate-two", proposed_action: "Publish release notes"}])));
+  expect(receipt).toBe(screen.getByRole("button", {name: "Check remaining requests"}));
+  expect(screen.getByText("Request pending")).toBeTruthy();
+});
 
 it("shows one actionable question, keeps its tools and restores the reply when its gate closes", async () => {
   mocks.list.mockResolvedValueOnce(page([QUESTION])).mockResolvedValueOnce(page([]));

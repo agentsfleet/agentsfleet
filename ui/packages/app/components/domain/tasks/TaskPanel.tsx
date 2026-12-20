@@ -13,6 +13,7 @@ import type { FleetDurableTaskProps } from "./FleetTaskProvider";
 import { use, useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
 import { ArchiveBoxIcon, CaretRightIcon, StackIcon } from "@phosphor-icons/react/ssr";
+import { usePendingFleetRequest } from "@/components/domain/approvals/FleetQuestionPresentation";
 import { revealTaskCard, useTaskCardLocations } from "./TaskCardLinks";
 import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
@@ -52,6 +53,8 @@ export function DurableTaskPanel({approvalsInChat = false, lists, ...props}: Fle
 
 function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?: ReactNode}) {
   const view = useFleetDurableTaskView();
+  const pendingCount = view?.approvals?.count ?? 0;
+  const pendingRequest = usePendingFleetRequest(pendingCount);
   const reportedFailure = use(FailureInSummary);
   const turns = view?.turns ?? EMPTY_TURNS;
   const resources = useMemo(() => {
@@ -90,7 +93,7 @@ function CurrentWork({approvalsInChat, lists}: {approvalsInChat: boolean; lists?
       </SummaryDisclosure>
     </WorkSection> : null}
     {(!read || !accessLost(read.resource)) ? approvalsInChat
-      ? approvals && approvals.count > 0 ? <WorkSection title="Needs a response" count={approvals.count} attention>
+      ? pendingRequest ? <WorkSection title="Needs a response" count={pendingCount || undefined} attention>
         <a href="#fleet-approvals" className="inline-flex items-center gap-sm text-label text-pulse hover:underline">
           Review in chat<CaretRightIcon size={14} aria-hidden="true" />
         </a>

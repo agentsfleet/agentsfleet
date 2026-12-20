@@ -12,7 +12,7 @@ const SOURCES = {repositories: ["agentsfleet/agentsfleet"], access: "write" as c
 const stream = {durableTasksSeq: 0, connectionStatus: CONNECTION_STATUS.LIVE, convertTurn,
   appendOptimistic: vi.fn(), reconcileOptimistic: vi.fn(), discardOptimistic: vi.fn(), retryConnection: vi.fn(), reconcileRows: vi.fn()};
 
-afterEach(() => {cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
+afterEach(() => {cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); shell.listApprovals.mockReset();});
 
 it("keeps expanded Summary sources stable through 100 text flushes and shows new uploads and previews", async () => {
   const paint = vi.spyOn(work, "WorkSources");
@@ -90,7 +90,58 @@ it.each([false, true])("shows a stopped run in Progress with plan=%s", async pla
   expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
 });
 
-function thread(historyCursor?: string | null) {
+it("holds a saved reply out of Result while its fleet needs approval", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  shell.listApprovals.mockResolvedValue({ok: false, status: 503, error: "Unavailable"});
+  const turn = evt({role: "user", actor: `steer:${shell.user}`, status: "processed", reply: "Waiting for approval to use the workspace secret."});
+  const turns = [turn];
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
+
+  const view = render(thread(null, 1));
+  expect(await screen.findByRole("region", {name: "Needs a response"})).toBeTruthy();
+  const unavailable = await screen.findByText("Request details unavailable.");
+  expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
+
+  shell.listApprovals.mockResolvedValue({ok: true, data: {items: []}});
+  fireEvent.click(unavailable);
+  fireEvent.click(screen.getByRole("button", {name: "Try again"}));
+  expect(within(await screen.findByRole("region", {name: "Result"})).getByText("Reply ready for review")).toBeTruthy();
+  expect(screen.queryByRole("region", {name: "Needs a response"})).toBeNull();
+
+  const refresh = Promise.withResolvers();
+  shell.listApprovals.mockReturnValue(refresh.promise);
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns, approvalsSeq: 1});
+  view.rerender(thread(null, 1));
+  expect(await screen.findByRole("region", {name: "Needs a response"})).toBeTruthy();
+  expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
+  refresh.resolve({ok: true, data: {items: []}});
+  expect(await screen.findByRole("region", {name: "Result"})).toBeTruthy();
+});
+
+it("holds Result when the current approval is ahead of the pending count", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  const gate = {gate_id: "release", workspace_id: "ws_flush", fleet_id: "fleet_flush", status: "pending",
+    gate_type: "destructive_action", proposed_action: "Publish the release image", tool_name: "registry", action_name: "publish",
+    blast_radius: "Release registry"};
+  shell.listApprovals.mockResolvedValue({ok: true, data: {items: [], next_cursor: null}});
+  const turn = evt({role: "user", actor: `steer:${shell.user}`, status: "processed", reply: "The image is ready for approval."});
+  const turns = [turn];
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns});
+  const view = render(thread(null, 0));
+  expect(await screen.findByRole("region", {name: "Result"})).toBeTruthy();
+
+  shell.listApprovals.mockResolvedValue({ok: true, data: {items: [gate], next_cursor: null}});
+  shell.stream.mockReturnValue({...stream, turns, workTurns: turns, approvalsSeq: 1});
+  view.rerender(thread(null, 0));
+  const approval = within(await screen.findByRole("region", {name: "Needs your approval"}));
+  expect(approval.getByText(gate.proposed_action)).toBeTruthy();
+  expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
+  const pending = within(screen.getByRole("region", {name: "Needs a response"}));
+  expect(pending.getByRole("link", {name: "Review in chat"}).getAttribute("href")).toBe("#fleet-approvals");
+});
+
+function thread(historyCursor?: string | null, pendingApprovals?: number) {
   return <FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel="Reviewer"
-    initial={[]} historyCursor={historyCursor} viewer={shell.user} senderNames={[]} sources={SOURCES} />;
+    initial={[]} historyCursor={historyCursor} viewer={shell.user} senderNames={[]} sources={SOURCES}
+    approvals={pendingApprovals === undefined ? undefined : {count: pendingApprovals, href: "#fleet-approvals"}} />;
 }
