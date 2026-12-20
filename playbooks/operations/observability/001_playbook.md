@@ -157,4 +157,4 @@ histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_sta
 histogram_quantile(0.99, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))
 ```
 
-`duration` is in nanoseconds and each `agentsfleet.delivery.*_ms` attribute is in milliseconds. Each Tempo panel reads at most 1,000 matching spans in the selected range; narrow the time window when a search reaches that limit. To verify, send ten chats to one fleet and run the first query in Grafana Explore against Tempo; if empty, check the daemon's OpenTelemetry Protocol (OTLP) export settings in [Before you begin](#before-you-begin) and confirm a report settled after deploy.
+`duration` is in nanoseconds and each `agentsfleet.delivery.*_ms` attribute is in milliseconds. Each Tempo panel reads at most 1,000 matching spans in the selected range; narrow the time window when a search reaches that limit. To verify, send ten chats to one fleet and run the first query in Grafana Explore against Tempo. If empty, check the daemon's OpenTelemetry Protocol (OTLP) export settings in [Before you begin](#before-you-begin) and confirm a report settled.
