@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-20
 executable: false
 ---
 
@@ -15,7 +15,7 @@ Indy changes values in provider consoles and 1Password; the agent propagates and
 | Credential | 1Password item and field | Vault |
 |---|---|---|
 | NATS cluster seed on Fly's private network | `nats-<ENV>/api-url` | Environment's |
-| PostHog key | `posthog-<ENV>/credential` | Environment's |
+| PostHog key | `posthog-<ENV>/credential` (synced to system workspace bag `analytics-posthog`) | Environment's |
 | Vercel deployment protection | `vercel-bypass-app`, `vercel-bypass-agents`, `vercel-bypass-website`, each `/credential` | Production, for both environments |
 | Pipeline Fly token | `fly-api-token/credential` | Environment's |
 
@@ -50,8 +50,9 @@ Work on one environment at a time.
    <varies>
    ```
 
-5. Redeploy the API so Fly secrets reload from 1Password: run `deploy-dev.yml` for development.
-   For production, rerun the authorized Release workflow for the current tag, or use the next authorized release.
+5. If the PostHog key changed, sync `analytics-posthog` to the system workspace with `playbooks/lib/platform_secret_sync.sh` and restart the API machines.
+   For Fly-hosted secrets such as `NATS_URL` or deploy tokens, redeploy the API so Fly reloads from 1Password.
+   Run `deploy-dev.yml` for development, or rerun the authorized Release workflow for production.
 
 ## Rotate the pipeline Fly token
 

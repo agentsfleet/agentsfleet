@@ -53,8 +53,7 @@ G. Rust quality. Error standard (`error_shell!`/`error_lifts!`, no hand-written 
    (`ServingPlane::new` in `rustd/crates/agentsfleetd/src/plane` is known to be over); module layout
    (`x/mod.rs` beside its children; crate roots deny `clippy::self_named_module_files`).
 H. CLI and playbook. `agentsfleet chat --definition` (`cli/src/commands/chat/`,
-   `cli/test/chat/definition.test.ts`) and step 3.3 of
-   `playbooks/operations/slack_incident_drill/001_playbook.md`: do the documented commands, flags and
+   `cli/test/chat/definition.test.ts`): do the documented commands, flags and
    printed lines match the CLI source exactly?
 I. Tests. Does each test assert what its name claims, and would it fail if the behavior regressed?
    Compare with the coverage map. List the missing negative test for every Failure Modes row.

@@ -1,6 +1,7 @@
 ---
 type: how-to
 audience: operator
+verified: 2026-12-20
 executable: false
 ---
 
@@ -199,7 +200,7 @@ The standard hosted release and teardown procedures live in [Hosted operations](
 
 ## Verification on this revision
 
-The Compose profile was exercised on Linux x86-64 with Docker 28.4, Compose 2.40, Postgres 19 and NATS 2.15.3. A source-built daemon applied 56 migrations, passed both API probes and returned to readiness after restart. The catalogue applied 20 identities and 26 prices.
+The Compose profile was exercised on Linux x86-64 with Docker 28.4, Compose 2.40, Postgres 19 and NATS 2.15.3. A source-built daemon applied 61 migrations, passed both API probes and returned to readiness after restart. The catalogue applied 25 identities and 34 prices.
 
 A repeat diff was empty, and a fresh restore preserved the counts and migration history.
 

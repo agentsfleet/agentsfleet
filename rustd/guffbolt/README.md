@@ -179,5 +179,5 @@ fn main() -> guffbolt_ai::Result<()> {
 | Walk through all five steps in depth | [Build a release assistant](GUIDE.md) |
 | Choose a model provider and API key | [Configure `guffbolt-ai`](../guffbolt-ai/README.md#1-connect-a-model) |
 | Control files, commands, or web access | [Use built-in tools](GUIDE.md#use-built-in-tools) |
-| Save and resume after a restart | [Save and resume a session](GUIDE.md#sessions-save-and-resume) |
-| Bring your own storage or budgets | [Write a custom conversation](GUIDE.md#your-own-conversation) |
+| Save and resume after a restart | [Save and resume a session](GUIDE.md#save-and-resume-a-session) |
+| Bring your own storage or budgets | [Write a custom conversation](GUIDE.md#write-a-custom-conversation) |

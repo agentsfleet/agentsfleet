@@ -12,7 +12,7 @@ A release passes its checks. Five minutes later, customers can’t export a file
 
 Pick a path through the code.
 
-- **Building a Rust agent?** [Try Guffbolt](../../rustd/guffbolt/GUIDE.md#quick-start) with one read-only tool. Then see [how the runner uses it](runner_execution.md#crates).
+- **Building a Rust agent?** [Try Guffbolt](../../rustd/guffbolt/GUIDE.md#1-connect-a-model) with one read-only tool. Then see [how the runner uses it](runner_execution.md#crates).
 - **Following a GitHub event?** [Trace a pull request](run_flow.md) from the signed message to the reply on GitHub.
 - **Recovering a run?** [Find the last checkpoint](checkpoints.md#restore-on-a-replacement-runner) and check what work might repeat.
 

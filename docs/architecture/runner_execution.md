@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-18
+verified: 2026-12-20
 executable: false
 ---
 
@@ -43,7 +43,7 @@ agentsfleetd ◄── native runner stream (af_wire) and fenced HTTP run verbs
    ▲
 agentsfleet-runner (one binary on a VM or a bare-metal host)
  ┌ supervisor: trusted, outside every sandbox ──────────────────────────┐
- │ stream · renewals · pending reports in memory · fleet memory         │
+ │ stream · heartbeats · pending reports in memory · fleet memory       │
  │ agent loop and model providers         (model keys live only here)   │
  │ tool router · secret scrub · activity frames · git clone · minting   │
  └───────────────┬──────────────────────────────────────────────────────┘
@@ -75,7 +75,7 @@ Down::Run
   ├─ keep       park an eligible chat sandbox or stop the sandbox
   ├─ settle     tool records, then the report with memory changes and timing
   └─ release    a killed sandbox's disk, beside at most 5 s of live-activity drain
-       renewal runs alongside from the start until the report is acknowledged
+       host heartbeats run alongside until the report is acknowledged
 ```
 
 For `startup_posture`, check the requested tools, provider, fleet memory and message size before looking for model output. The runner also checks whether it can resolve the allowed destinations and prepare the requested repositories. A failed check ends the run before the turn starts.
@@ -105,7 +105,7 @@ The guest agent uses `afg_` crates in `rustd/crates/guest/`. Their external work
 | `af_providers` | Connects a run to the model provider, logs the calls and reports errors. |
 | `afr_agent` | Gives Guffbolt the prompt, chooses the history that fits and routes tool calls. It also manages checkpoints and activity updates. |
 | `afr_tools` | The tool catalog and the verbs that reach `agentsfleetd` |
-| `afr_supervisor` | The stream, worker pool, renewals, reports, holds, clones, host stages and checkpoint transfer. It reaches every engine through `afr_engine` and names no engine crate |
+| `afr_supervisor` | The stream, worker pool, heartbeats, reports, holds, clones, host stages and checkpoint transfer. It reaches every engine through `afr_engine` and names no engine crate |
 
 Check a crate's `Cargo.toml` description for its role. Use [Rust ownership](rust-ownership.md) to locate the engine and guest communication code.
 
@@ -127,7 +127,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `request_access` | Supervisor, through a fenced run verb | A new request pauses the asking turn. An existing pending request or an already approved grant lets the turn continue. |
 | `ask_user` | Supervisor | Ends the run waiting on a question; a checkpoint is saved first |
 | `trigger_add`, `trigger_list`, `trigger_remove` | Supervisor, through fenced run verbs | Needs a connected provider and a signing secret ([wakes on](user_flow.md#wakes-on)) |
-| `task_start`, `task_input` | Supervisor, through the task binding verb | Only on a task-capable runner, and only from a person's message |
+| `task_start`, `task_input`, `task_control` | Supervisor, through task verbs | Only on a task-capable runner; automated events can also start a task |
 | `propose_change` | Supervisor, inside a durable task | Validates local changes and submits them for the task's existing pull request |
 | `message`, `fleet_activity`, `fleet_steer` | Supervisor, through runner verbs | Post to the turn's thread, read the workspace's fleets, or message another fleet |
 | `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
@@ -137,6 +137,8 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
 | `image` | Sandbox file read, attached to the next model turn | Offered when the model's `inputs` list includes images; source size, shown size and pixel scale are capped |
+| `browser_open`, `browser`, `screenshot` | Sandbox Chromium, driven by the supervisor | Requires public network egress and Chromium in the toolbox; `screenshot` requires an image-capable model |
+| `tool_search` | Supervisor | Searches deferred remote MCP tool schemas on demand before calling them |
 
 Check `[tools]` in the [configuration reference](config_reference.md#tools) for tool limits.
 
@@ -436,7 +438,7 @@ Bun provides `bun`, `bunx` and `node`. The `node` command runs scripts and suppo
 
 `make toolbox-image` uses mmdebstrap and the manifest's Debian snapshots to build the toolbox. It produces an Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds from the same release record must match byte for byte. The amd64 build rejects images above 500,000,000 bytes, the limit Indy approved on Dec 18, 2026. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
+Two builds from the same release record must match byte for byte. The amd64 build rejects images above 500,000,000 bytes. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
 
 The Continuous Integration (CI) host scans the image with Syft and Grype. Any fixable Critical finding blocks signing. Cosign signs the release manifest, and the runner verifies that signature offline.
 
@@ -475,7 +477,7 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 | Copy | What happens |
 |---|---|
 | Usage lines | Kept; they name the run, never its content |
-| A live run on a runner | Stops at the Cancel or its next renewal, which finds no run |
+| A live run on a runner | Stops at the Cancel or its next host heartbeat, which carries the cancellation |
 | Logs, traces and metrics | Never hold prompts, answers or secret values |
 | Provider requests | Follow the provider's retention; a local stop cannot erase them upstream |
 | Database backups | Follow the infrastructure's backup retention |

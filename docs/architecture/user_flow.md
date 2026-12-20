@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-11
+verified: 2026-12-20
 executable: false
 ---
 
@@ -58,7 +58,7 @@ The [command-line guide](https://docs.agentsfleet.net/cli) lists the flags.
 
 Each run inherits the workspace's connected services and static secrets unless someone revoked access for that fleet. GitHub is the exception. Its grant must name the repositories and the access level.
 
-When the workspace has reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities` (`sign_ins` as `Signed in to: <host> (<name>), ...`, and `mcp_servers`). Secret values never appear in this list.
+When the workspace has reachable sign-ins or MCP servers, the run lists them under `## Workspace integrations` via `WorkspaceCapabilities`. The section lists `sign_ins` as `Signed in to: <host> (<name>), ...` plus enabled `mcp_servers`. Secret values never appear in this list.
 
 A question or a pending access request can pause the run. Revoking access on one fleet leaves the others unchanged.
 
@@ -110,7 +110,7 @@ For Slack callbacks, the daemon verifies the signature.
 Either answer starts a [new turn](data_flow.md#waiting-on-a-person) to continue the work.
 
 **What changes after a revocation.** Use `agentsfleet fleet grants revoke` or choose **Remove** under **Can access**.
-Revocation takes effect from the fleet's next run. A live run keeps credentials it already received, while the next mint and next run use the updated grant.
+Revocation takes effect on the next mint and the next run, while a live run keeps credentials it already received.
 
 The daemon records `fleet_access_changed` for each request, approval, denial and revocation. See [product analytics](product_analytics.md).
 

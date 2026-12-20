@@ -24,8 +24,8 @@ Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`,
 
 ## Why it exists
 
-One fleet owns a chat lane (`thread_type = 'chat'`), optional durable-task lanes (`thread_type = 'task'`), and cross-turn subagent lanes (`thread_type = 'subagent'`), all sharing one unified scheduler and fencing model.
-Each `loops.threads` row serializes its lane, holding at most one active attempt at once (`active_run_id`) and advertising work readiness through a nullable `ready_at` timestamp.
+One fleet owns a chat lane (`thread_type = 'chat'`), optional task lanes (`thread_type = 'task'`) and subagent lanes (`thread_type = 'subagent'`), sharing one scheduler and fencing model.
+Each `loops.threads` row holds at most one active attempt (`active_run_id`) and advertises ready work via `ready_at`.
 Separating `loops.active_turns` (pruned on settlement) from append-only `loops.done_turns` keeps scheduling scans compact while preserving work across process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
@@ -41,8 +41,9 @@ Deleting the fleet cascades to every lane through `fleet_id`.
 Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection_id`, `head_checkpoint_id`, `ready_at`, `parent_thread_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
 `required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
 
-`fencing_token` rises once per assignment. Every run mutation (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
-The scheduler indexes ready rows through the partial index `idx_threads_ready_schedule ON loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
+`fencing_token` rises once per assignment, and every run mutation (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
+The partial index `idx_threads_ready_schedule` tracks `loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL`.
+Concurrent assigners claim disjoint rows with `FOR NO KEY UPDATE SKIP LOCKED`.
 
 Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `thread_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
 When an eligible chat run finishes `processed` or `sleeping`, `agentsfleet-runner` syncs the guest filesystem and stops the Firecracker monitor.
@@ -58,7 +59,8 @@ Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_l
 
 - **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
 - **Workspace isolation.** `inherit` opens a read-only clone, and `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
-- **Transactional wakeup and recursive cancellation.** Child settlement, `Ending::Waiting`, or boot failure inserts a fenced `subagent_msg` into the parent's `loops.active_turns` while cancelling matching `loops.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` directly via `billing.usage_events_settle()` and roll up into the owning task's `used_model_nanos`.
+- **Transactional wakeup.** Child settlement, `Ending::Waiting` or boot failure inserts a fenced `subagent_message` into the parent's `loops.active_turns` and cancels matching `loops.timers`.
+- **Recursive cancellation and billing.** `manage_subagents(kill | kill_all)` walks descendants with a recursive Common Table Expression (CTE) and emits `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` via `billing.usage_events_settle()` and roll up into the task's `used_model_nanos`.
 
 ### loops.active_turns and loops.done_turns
 

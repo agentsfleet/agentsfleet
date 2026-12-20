@@ -115,7 +115,7 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 |---|---|---|
 | `fleets` | The agent a workspace talks to: name, `tenant_model_id`, `http_egress`, `package_domains` | `UNIQUE (workspace_id, name)`; `status` is `active` or `archived`; no instructions column |
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
-| `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
+| `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `schedule` |
 | `uploads` | Uploaded conversation files pointing to `[checkpoint.storage]` objects | Composite `(fleet_id, workspace_id)` foreign key (`ON DELETE CASCADE`); delete trigger queues `runner.checkpoint_purges` |
 | `approvals` | A card waiting for a person (`approval_type`, `summary`, `impact`, `resolution` JSONB) | No `DELETE` grant; goes only with its fleet |
 | `activity_counters` | Dashboard totals for event counts and budget spend | `loops.active_turns` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |
@@ -160,7 +160,7 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | `connections` | Active host-connection heartbeat (`heartbeat_expires_at`, `closed_at`) | `fillfactor = 50`; one row renewed every 15 s covers all attempts on that host |
 | `parks` | Sticky warm sandbox affinity per lane (`thread_id`, `runner_id`, `expires_at`) | `fillfactor = 70`; keeps runner affinity off `loops.threads` |
 | `history` | Append-only runner events | One row per offline episode, keyed by the heartbeat it observed |
-| `decision_calls` | A decision call's identity, `snapshot` JSONB, reservation, and `receipt` JSONB | Survives deletion of its attempt and turn |
+| `decision_calls` | A decision call's identity, `snapshot` JSONB and `receipt` JSONB | Survives deletion of its attempt and turn |
 | `decision_payloads` | Private evidence and answers for a call | Fleet deletion removes them; accounting stays |
 | `checkpoints` | A lane's capture plan (`runtime_env`, `manifest`, `task_state` JSONB) and recoverable generation | Bound directly via `thread_id NOT NULL` to `loops.threads` (`chat`, `task`, or `subagent`) |
 | `checkpoint_pages` | Immutable manifest pages | Owned by a checkpoint or a base |
@@ -225,9 +225,8 @@ The API switches to that role inside the transaction.
 ### Deletion matrix
 
 - **User.** Goes: memberships; Clerk revokes their OIDC refresh tokens and user-scoped `ak_` API keys at the identity provider. Stays: usage events.
-- **Fleet purge.** Goes: lanes, active_turns, done_turns, items, approvals, done_connector_turns, schedules, triggers, uploads, grants, channels, memory, active runs, task rows and checkpoints.
-  Stays: usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
-  Deleted uploads and unreferenced checkpoint objects queue remote deletion in `runner.checkpoint_purges`.
+- **Fleet purge.** Removes lanes, turns, items, approvals, deliveries, schedules, triggers, uploads, grants, channels, memory, active runs, tasks and checkpoints, queuing bucket removal in `runner.checkpoint_purges`.
+  Keeps usage events, settled runs, retry receipts, decision and commit receipts, and repository bases.
 - **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
   Stays: usage events, task and commit receipts, retry receipts, checkpoint purges.
 - **Tenant (account erasure).** Goes: workspaces as above, users, wallet, tenant models, invites, and runners with their connections and history.

@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-17
+verified: 2026-12-20
 executable: false
 ---
 
@@ -150,4 +150,3 @@ If Slack cannot return the thread, the worker posts again.
 - [Fleets](user_flow.md) explains how a fleet adds a `mention` row and reaches other fleets by name.
 - [Data flow](data_flow.md) follows an event from receipt to reply.
 - [Memory](memory.md) describes what a subscribed fleet keeps across threads.
-- [Slack incident drill](../../playbooks/operations/slack_incident_drill/001_playbook.md) lists the channels, apps and fleets in the live drill.
