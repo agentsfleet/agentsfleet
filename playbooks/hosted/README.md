@@ -77,7 +77,7 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 4. Sync all 19 system workspace vault bags in one command:
    `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
    Proof: all 19 bags print `✓ <BAG> created` (or `replaced`).
-5. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$AF_ADMIN_WORKSPACE_ID"`).
+5. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$AF_ADMIN_WORKSPACE_ID"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
 6. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).
    Proof: `agentsfleet platform models list` shows `typesafe`.
@@ -121,18 +121,22 @@ The suites stay strict on purpose, because a test cannot run without the connect
 | `acceptance-e2e` | `No workspace of the fixture person has connected Slack.` (and the same for GitHub) |
 | `acceptance-cli` | `no workspace of the fixture person has connected slack (<workspace id>: not_connected; ...)` (and the same for github) |
 
-The acceptance harness creates the fixture person's tenant and workspaces itself at the start of a run, and signing in creates no rows.
-After a wipe, the first lane run is therefore the one that creates them, and it fails with the messages above.
-Run it, then:
+The fixture person can read connections from any workspace they belong to, including the owner's personal workspace.
+After a wipe, choose either route:
 
-1. Sign in to the dashboard as the fixture person.
-   The harness mints its sessions through Clerk with a random password it never stores.
-   Set a new password for that user in the Clerk dashboard first.
-2. Open **Connected apps** in any workspace the fixture person belongs to.
-   Press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+**Owner workspace + autonomous invite accept (preferred; no Clerk password reset):**
 
-   Each test takes the first of the person's workspaces whose connector list shows its provider as connected.
-   One workspace for both apps is enough, and it need not be the person's own.
+1. Ensure the fixture person's database row exists (either from a `user.created` replay or the first acceptance run).
+2. Invite the fixture person with `agentsfleet members invite "$FIXTURE_EMAIL" --json`.
+   Accept the returned invite ID as `$FIXTURE_EMAIL` through a short-lived Clerk session (`POST /v1/users/me/invites/<INVITE_ID>/accept`), then revoke the session immediately.
+3. Open **Connected apps** in the owner's personal workspace, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
+4. Confirm both apps show `connected: true` for `$FIXTURE_EMAIL`, then run `deploy-dev.yml` (or rerun failed acceptance jobs).
+
+**Direct fixture sign-in (fallback):**
+
+1. Wait for the first acceptance run to create the fixture person's tenant.
+   Set a password for that user in the Clerk dashboard, then sign in to the dashboard as the fixture person.
+2. Open **Connected apps** in any workspace the fixture person belongs to, press **Connect** for Slack and for GitHub, and finish each provider's consent screen.
 3. Rerun the failed acceptance jobs.
    The two lanes pass once each app shows **Connected**.
 

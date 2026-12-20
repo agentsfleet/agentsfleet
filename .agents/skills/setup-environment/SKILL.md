@@ -5,7 +5,8 @@ description: Wipe (optional) and prime an agentsfleet hosted environment (dev or
 
 # Prime an `agentsfleet` environment (`dev` or `prod`)
 
-Automates post-wipe environment priming so the owner only handles interactive Clerk auth/login once. Never print, log, or pass any raw secret in argv.
+Automates post-wipe environment priming so the owner only signs the command-line interface (CLI) in and approves external OAuth consent screens once.
+Never print, log, or pass any raw secret in argv.
 
 ## Parameters
 
@@ -20,18 +21,19 @@ Stop and confirm with the owner before:
 - reading 1Password (`ALLOW_VAULT_READS=1`),
 - writing admin workspace secrets (`ALLOW_PLATFORM_SECRET_WRITES=1`),
 - writing model catalogue prices (`ALLOW_MODEL_CATALOGUE_WRITES=1`),
-- wiping a database (`ALLOW_DATABASE_TEARDOWN=1` — skip step 1 if the database is already rebuilt/empty).
+- wiping a database (`ALLOW_DATABASE_TEARDOWN=1` — skip step 1 if the database is already rebuilt or empty),
+- cancelling an in-progress `deploy-dev.yml` run or restarting Fly machines on `$FLY_APP`.
 
 On `dev` the approval variable is the confirmation: the teardown and the catalogue apply ask nothing, so the agent runs them once the owner approves.
 On `prod` both ask the owner to type the target (`PRODUCTION`, `prod`) in their own terminal; never pipe the word in.
 
 ## Before you begin: rebuild the CLI from the pulled `main`
 
-The daemon and the command-line interface (CLI) ship from one commit.
-An older CLI build calls endpoints the daemon no longer serves: it passes the browser step and then fails with `credential exchange failed: Not Found` (`HTTP_404`).
-`--version` cannot show it, because both builds report the same version.
+The daemon and the CLI ship from one commit.
+An older CLI build calls endpoints the daemon no longer serves and fails with `credential exchange failed: Not Found` (`HTTP_404`).
+`--version` cannot show a same-version mismatch, so always rebuild after pulling `main`.
 
-`<REPOSITORY_ROOT>` below is the root of the checkout the CLI is linked from.
+`<REPOSITORY_ROOT>` below is the root of the checkout the CLI links from.
 
 1. Confirm the checkout is on `main`, then pull it:
    ```bash
@@ -42,7 +44,7 @@ An older CLI build calls endpoints the daemon no longer serves: it passes the br
    main
    <varies>
    ```
-   Any other branch: stop and ask the owner; never switch it yourself.
+   Any other branch: stop and ask the owner; never switch branches yourself.
 2. Build the CLI. The build sets no executable bit, so `chmod` restores it after `dist/` is cleared:
    ```bash
    (cd "<REPOSITORY_ROOT>/cli" && bun install && bun run build && chmod +x dist/bin/agentsfleet.js)
@@ -64,20 +66,73 @@ An older CLI build calls endpoints the daemon no longer serves: it passes the br
 
 ### 1. Optional clean wipe
 
-Run this step only when the owner asked for a wipe, as in "wipe and setup dev". "Setup dev" and "prime dev" skip it, even when the database holds data.
+Run this step only when the owner asked for a wipe, as in "wipe and setup dev".
+"Setup dev" and "prime dev" skip it, even when the database holds data.
 
-1. Stop Fly machines (`flyctl machine list --app "$FLY_APP" --json`, stop running IDs) and for `dev` set `gh variable set DEV_RUNNER_READY --body false`.
-2. Run `ALLOW_VAULT_READS=1 ALLOW_DATABASE_TEARDOWN=1 ENV="$ENV" ./playbooks/operations/teardown/database/00_gate.sh` (uses `pgvector/pgvector:1.0.0-pg19`).
+> **Warning:** Database teardown drops every user schema, table, secret bag, runner record, and connector install in `<ENV>`.
+
+1. On `dev`, cancel any in-progress `deploy-dev.yml` run on `main` and wait until it reaches `completed`.
+   A push that edits schema slots starts `deploy-dev.yml` right after merge, which would otherwise race `teardown.sql` or fail on `migrate_refused_slot_edited`:
+   ```bash
+   for run_id in $(gh run list --workflow deploy-dev.yml --branch main --limit 5 \
+     --json databaseId,status --jq '.[] | select(.status != "completed") | .databaseId'); do
+     gh run cancel "$run_id"
+   done
+   ```
+   ```text
+   ✓ Request to cancel workflow <varies> submitted.
+   ```
+2. On `dev`, disable runner deploys during priming:
+   ```bash
+   gh variable set DEV_RUNNER_READY --body false
+   ```
+   ```text
+   ✓ Updated variable DEV_RUNNER_READY for agentsfleet/agentsfleet
+   ```
+3. Stop every running Fly machine on `$FLY_APP` and confirm every machine reports `stopped`:
+   ```bash
+   for id in $(flyctl machine list --app "$FLY_APP" --json | jq -r '.[] | select(.state != "stopped") | .id'); do
+     flyctl machine stop "$id" --app "$FLY_APP"
+   done
+   flyctl machine list --app "$FLY_APP" --json | jq '[.[] | {id, state}]'
+   ```
+   ```text
+   [{"id": "<varies>", "state": "stopped"}]
+   ```
+4. Wipe the database (uses `pgvector/pgvector:1.0.0-pg19`):
+   ```bash
+   ALLOW_VAULT_READS=1 ALLOW_DATABASE_TEARDOWN=1 ENV="$ENV" \
+     ./playbooks/operations/teardown/database/00_gate.sh
+   ```
+   ```text
+   ✅ database-teardown complete (env: <ENV>)
+   ```
 
 ### 2. Deploy and migrate
-1. Deploy the latest candidate (`gh workflow run deploy-dev.yml` on `dev`, or start stopped Fly machines if the image is current).
-   GitHub Actions stages all boot-only Fly secrets from 1Password (`DATABASE_URL_API` on `:6432`, `DATABASE_URL_MIGRATOR` on `:5432`, `NATS_URL`, `ENCRYPTION_MASTER_KEY`, runner TLS certs, Clerk keys, `OTEL_EXPORTER_OTLP_HEADERS`).
-2. Wait until `curl -fsS "$API_URL/readyz"` returns HTTP 200.
+
+1. Deploy the latest candidate (`gh workflow run deploy-dev.yml --ref main` on `dev`, or start stopped Fly machines if the image is current).
+   GitHub Actions stages boot-only Fly secrets from 1Password.
+   These cover `DATABASE_URL_API` (`:6432`), `DATABASE_URL_MIGRATOR` (`:5432`), `NATS_URL`, `ENCRYPTION_MASTER_KEY`, runner Transport Layer Security (TLS) certs, Clerk keys, and `OTEL_EXPORTER_OTLP_HEADERS`.
+   ```bash
+   gh workflow run deploy-dev.yml --ref main --repo agentsfleet/agentsfleet
+   ```
+   ```text
+   ✓ Created workflow_dispatch event for deploy-dev.yml at main
+   ```
+2. Wait until `fly / deploy-fly` and `dashboard / dashboard` finish and `/readyz` returns HTTP 200:
+   ```bash
+   curl -fsS "$API_URL/readyz"
+   ```
+   ```text
+   {"ready":true,"database":true,"queue":true}
+   ```
+   On this first post-wipe run, `verify / verify` fails at `platform_secret_sync.sh` because `platform-priming` and `platform_admin_workspace_id` were wiped.
+   Do not wait for acceptance on this run; continue to step 3 once `/readyz` returns HTTP 200.
 
 ### 3. Admin identity, `platform_admin_workspace_id`, and `platform-priming` API key
+
 1. Open the administrator's account and merge the platform scopes.
-   The agent runs `admin_identity_replay.sh`, which replays the Clerk user's signed `user.created` event to the daemon.
-   It never deletes or recreates the Clerk user, so a Google sign-in keeps working:
+   `admin_identity_replay.sh` replays the Clerk user's signed `user.created` event to the daemon without deleting the Clerk user:
    ```bash
    ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
      ./playbooks/lib/admin_identity_replay.sh
@@ -87,13 +142,9 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ✓ platform scopes present in Clerk metadata
    workspace_id=<varies>
    ```
-   The replay creates or reconciles the administrator's personal workspace; do not reuse that ID for `PLATFORM_ADMIN_WORKSPACE_ID`.
-   With no Clerk user for the `agentsfleet-admin` email, the script stops.
-   The owner signs up once at `"$APP_URL"`, then the agent runs the script again.
-
-   Never resend `user.created` from the Clerk dashboard.
-   The daemon replaces the scopes on every delivery, so a resend drops the platform scopes.
-   Run the script again instead.
+   The replay creates or reconciles the administrator's personal workspace; never reuse that identifier for `PLATFORM_ADMIN_WORKSPACE_ID`.
+   With no Clerk user for the `agentsfleet-admin` email, the owner signs up once at `"$APP_URL"`, then the agent runs the script again.
+   Never resend `user.created` from the Clerk dashboard because the daemon replaces scopes on every delivery.
 
    Once per Clerk instance, the owner enables **Configure → API Keys** and adds `offline_access` to the CLI OAuth application's scopes.
    A wipe keeps both settings.
@@ -104,24 +155,56 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    agentsfleet login --force
    ```
    ```text
-   signed in as <varies> — <varies>
+   ✓ signed in as <varies> — <varies>
    ```
-   Verify `agentsfleet whoami` lists the platform scopes, then create a dedicated fleetless `system` workspace (never reuse the administrator's personal workspace) and select it with `agentsfleet workspace use "$WS_ID"`:
+3. Verify `agentsfleet whoami` lists all six platform scopes (`runner:register`, `runner:write`, `stream:read`, `model:admin`, `platform-key:admin`, `workspace:any`).
+   Create a dedicated fleetless `system` workspace and select it:
    ```bash
    WS_ID="$(agentsfleet workspace create system --json | jq -r '.workspace_id')"
    agentsfleet workspace use "$WS_ID"
    ```
-3. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin`: export `op item get agentsfleet-admin --vault "$VAULT" --format json` to a `0600` temp file `<TEMPLATE_FILE>` (from `mktemp`), update the field, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
-4. Set `PLATFORM_ADMIN_WORKSPACE_ID` on Fly via stdin pipe (never argv) and wait for `/readyz` HTTP 200:
+   ```text
+   ✓ active workspace: <varies>
+   ```
+4. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin`.
+   Write `op item get agentsfleet-admin --vault "$VAULT" --format json` to a `0600` temp file `<TEMPLATE_FILE>` (from `mktemp`), update the field, run `op item edit agentsfleet-admin --vault "$VAULT" --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
+5. Set `PLATFORM_ADMIN_WORKSPACE_ID` on Fly via stdin pipe (never argv) and wait for `/readyz` HTTP 200:
    ```bash
    printf 'PLATFORM_ADMIN_WORKSPACE_ID=%s\n' "$WS_ID" | flyctl secrets import --app "$FLY_APP"
    ```
    ```text
-   Release v<varies> created
+   ✔ Machine <varies> [app] update succeeded
    ```
-5. Mint a fresh Clerk-managed `ak_` priming key with `agentsfleet api-keys create --name platform-priming --json`. Write the updated `agentsfleet-admin` JSON (`api-key` field) to a `0600` `<TEMPLATE_FILE>`, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
+6. Remove any stale `platform-priming` key from Clerk before minting a fresh one.
+   Clerk keeps revoked key names against uniqueness and returns `UZ-APIKEY-005` until the revoked key is deleted.
 
-### 4. Seed model catalogue, sync all 19 vault bags, select default model
+   > **Warning:** Revoking and deleting an API key turns it off permanently. Remove only stale pre-wipe keys.
+
+   ```bash
+   for id in $(agentsfleet api-keys list --json \
+     | jq -r '.items[] | select(.key_name | startswith("platform-priming")) | select(.active) | .id'); do
+     agentsfleet api-keys revoke "$id" --json
+   done
+   for id in $(agentsfleet api-keys list --json \
+     | jq -r '.items[] | select(.key_name | startswith("platform-priming")) | select(.active | not) | .id'); do
+     agentsfleet api-keys delete "$id" --json
+   done
+   ```
+   ```text
+   {"deleted": true, "id": "<varies>"}
+   ```
+7. Mint a fresh Clerk-managed `ak_` priming key directly into a `0600` temp file `<KEY_FILE>`:
+   ```bash
+   agentsfleet api-keys create --name platform-priming --json > "<KEY_FILE>"
+   ```
+   ```text
+   <varies>
+   ```
+   Merge `.key` into `agentsfleet-admin`'s `api-key` field with `jq --slurpfile` (never argv) and write `<TEMPLATE_FILE>`.
+   Run `op item edit agentsfleet-admin --vault "$VAULT" --template <TEMPLATE_FILE>`, verify the `ak_` prefix without printing the key, and delete both temp files.
+
+### 4. Seed model catalogue, sync all 19 vault bags, select default and decision models
+
 1. Apply the curated model catalogue:
    ```bash
    ACTION=apply ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_MODEL_CATALOGUE_WRITES=1 \
@@ -139,27 +222,68 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
      ./playbooks/lib/platform_secret_sync.sh all
    ```
    ```text
-   ✓ <varies> created
+   ✓ <varies> created in <ENV> admin workspace
    ```
-3. Select the default model:
+3. Select the platform default model (`blazeinfer` / `deepseek-ai/deepseek-v4.1-flash-1214`):
    ```bash
    agentsfleet platform models default use \
-     --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$WS_ID"
+     --provider blazeinfer --model deepseek-ai/deepseek-v4.1-flash-1214 --workspace "$WS_ID"
    ```
    ```text
-   provider: blazeinfer  model: qwen/qwen4-35b-a3b
+   Provider  ·  blazeinfer
+   Model     ·  deepseek-ai/deepseek-v4.1-flash-1214
+   Status    ·  Default
    ```
 4. Verify the active default model:
    ```bash
    agentsfleet platform models default list
    ```
    ```text
-   provider: blazeinfer  model: qwen/qwen4-35b-a3b
+   blazeinfer  deepseek-ai/deepseek-v4.1-flash-1214  <varies>  Default
    ```
 5. Seed the `typesafe` decision model per `playbooks/operations/model_catalogue/001_playbook.md#seed-the-decision-model` if missing from `agentsfleet platform models list --json`.
+   Save the returned row `id` as `<DECISION_MODEL_ID>`.
 
-### 5. Enroll runner and redeploy
-1. Follow `playbooks/operations/runner_onboarding/001_playbook.md` step 2–3 to register the runner host and store `runner-token` in 1Password via `op item edit --template`.
+### 5. Pre-wire fixture membership and restore connected apps (`dev`, after a wipe)
+
+Run this step before the final `deploy-dev.yml` run so acceptance passes on the first run with zero reruns.
+Skip it when no wipe occurred and `regular-fixture@e2e.agentsfleet.net` already sees connected Slack and GitHub workspaces.
+
+1. Restart the Fly machine on `$FLY_APP` and wait for `/readyz` HTTP 200.
+   This restart loads startup-read vault bags (`app-github`, `app-linear`, `app-jira`, `app-zoho`, `app-notion-mcp`, `app-sentry-mcp`, `analytics-posthog`) before any connector consent screen opens:
+   ```bash
+   for id in $(flyctl machine list --app "$FLY_APP" --json | jq -r '.[].id'); do
+     flyctl machine restart "$id" --app "$FLY_APP"
+   done
+   curl -fsS "$API_URL/readyz"
+   ```
+   ```text
+   {"ready":true,"database":true,"queue":true}
+   ```
+2. Bootstrap the fixture user's database row (`FIXTURE_EMAIL`, read from `op://$VAULT/e2e-fixtures-email/regular`, default `regular-fixture@e2e.agentsfleet.net`) without waiting for a failed acceptance run.
+   Look up `$FIXTURE_EMAIL` in Clerk (`GET https://api.clerk.com/v1/users?email_address=$FIXTURE_EMAIL`), sign a `user.created` event with `cli/test/acceptance/fixtures/svix.ts` and `op://$VAULT/clerk-dev/webhook-secret`, post it to `"$API_URL/v1/auth/identity-events/clerk"`, and wait until Clerk `public_metadata.tenant_id` is populated.
+3. Invite `$FIXTURE_EMAIL` to the owner's account and accept the invite autonomously as `$FIXTURE_EMAIL` (no Clerk password reset needed):
+   - Create the invite with the owner's signed-in CLI (`<INVITE_ID>` is `.id`):
+     ```bash
+     INVITE_ID="$(agentsfleet members invite "$FIXTURE_EMAIL" --json | jq -r '.id')"
+     ```
+     ```text
+     <varies>
+     ```
+   - Read `op://$VAULT/clerk-dev/secret-key` into a `0600` curl config file and mint a 120-second Clerk session (`POST https://api.clerk.com/v1/sessions`).
+     Mint an `api` template JSON Web Token (JWT) (`POST https://api.clerk.com/v1/sessions/<SESSION_ID>/tokens/api`) and call `POST "$API_URL/v1/users/me/invites/$INVITE_ID/accept"` (expect HTTP 200).
+     Revoke `<SESSION_ID>` immediately in an `EXIT` trap (`POST https://api.clerk.com/v1/sessions/<SESSION_ID>/revoke`).
+4. Pause once for the owner to open **Connected apps** in their personal workspace at `"$APP_URL"` (already signed in).
+   The owner finishes the provider consent screens for Slack and GitHub, plus any other connectors or Model Context Protocol (MCP) servers.
+5. Confirm `$FIXTURE_EMAIL` now sees both `slack` and `github` connected by calling `GET "$API_URL/v1/tenants/me/workspaces"` and `GET "$API_URL/v1/workspaces/<WORKSPACE_ID>/connectors"` with a temporary Clerk session revoked in an `EXIT` trap:
+   ```text
+   workspace=<varies> connected=["slack","github",...]
+   ```
+
+### 6. Enroll runner, deploy once, and verify
+
+1. Follow `playbooks/operations/runner_onboarding/001_playbook.md` steps 2–3 to register the runner host with `<DECISION_MODEL_ID>` (`worker_count: 64`, `sandbox_tier: firecracker`, `network_policy: allow_all`).
+   Store `runner-token` in 1Password via `op item edit --template` (trim trailing newlines with `jq --rawfile`) and delete all temp files.
 2. For `dev`, enable the runner pipeline variable:
    ```bash
    gh variable set DEV_RUNNER_READY --body true
@@ -167,16 +291,24 @@ Run this step only when the owner asked for a wipe, as in "wipe and setup dev". 
    ```text
    ✓ Updated variable DEV_RUNNER_READY for agentsfleet/agentsfleet
    ```
-3. Redeploy `dev` so the daemon restarts and loads startup-read vault bags (`app-github`, `analytics-posthog`):
+3. Dispatch `deploy-dev.yml` once so the runner deploys with the new token and runs the full acceptance suite against the already-connected workspace:
    ```bash
-   gh workflow run deploy-dev.yml
+   gh workflow run deploy-dev.yml --ref main --repo agentsfleet/agentsfleet
    ```
    ```text
-   ✓ Created workflow_dispatch event for deploy-dev.yml
+   ✓ Created workflow_dispatch event for deploy-dev.yml at main
    ```
-4. Verify `agentsfleet platform runners list` shows `online` and `agentsfleet secrets list` lists all 19 bags.
-
-### 6. Restore the fixture connections (`dev`)
-1. A wipe deletes every Slack and GitHub connection, and both acceptance lanes then fail on that alone.
-   The lanes read the connections from the workspaces of the fixture person, `regular-fixture@e2e.agentsfleet.net`.
-   Follow [Restore the fixture connections](../../../playbooks/hosted/README.md#restore-the-fixture-connections), then rerun the failed acceptance jobs.
+4. Verify all 19 vault bags (using active workspace `$WS_ID`; `secrets list` takes no `--workspace` flag), runner status, and zero-microVM host self-test (`<RUNNER_ID>` comes from `platform runners list`):
+   ```bash
+   agentsfleet secrets list
+   agentsfleet platform runners list
+   agentsfleet platform runners self-test "<RUNNER_ID>" --json
+   agentsfleet platform runners show "<RUNNER_ID>"
+   ```
+   ```text
+   19 shown
+   <varies>  online  active  ...  firecracker
+   Self-test  ·  Passed
+   ```
+   Confirm `deploy-dev.yml` finishes green through `verify`, `metal`, `dashboard`, `qa`, `acceptance-e2e`, `acceptance-cli`, and `qualify-release`.
+   If `regular-fixture@e2e.agentsfleet.net` missed a connection, follow [Restore the fixture connections](../../../playbooks/hosted/README.md#restore-the-fixture-connections) and run `gh run rerun <RUN_ID> --failed`.
