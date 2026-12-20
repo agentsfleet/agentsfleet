@@ -52,6 +52,27 @@ enum SummaryFailure {
     None,
     Invalid,
     Truncated,
+    /// The summary call's own connection drops mid-stream.
+    SummaryLost,
+    /// The provider refuses the summary call with a status.
+    SummaryRefused,
+    /// The fourth ordinary call's connection drops mid-stream, before any summary.
+    OrdinaryLost,
+}
+
+/// The sentence a genuine `af_providers` lost connection reports.
+const LOST_DETAIL: &str = "the connection to the model provider was lost mid-turn";
+
+/// Whether `request` is a compaction's summary call.
+fn is_summary(request: &Request<'_>) -> bool {
+    request.instructions == af_context::SUMMARY_INSTRUCTIONS
+}
+
+fn dropped() -> af_providers::Error {
+    af_providers::Error::lost(std::io::Error::new(
+        std::io::ErrorKind::ConnectionReset,
+        "synthetic reset",
+    ))
 }
 impl Connect for Model {
     fn admit(&self, _: &ExecutionPolicy<'_>) -> af_providers::Result<()> {
@@ -67,21 +88,31 @@ impl guffbolt::Model for Model {
     fn measure(&self, request: Request<'_>) -> af_providers::Result<u64> {
         // The external scripted wire's framing: deterministic pressure after
         // complete tool pairs, independent of machine speed or reported usage.
-        Ok(if request.single_attempt {
+        Ok(if is_summary(&request) {
             100
         } else {
             100 + request.messages.len() as u64 * TOKENS_PER_MESSAGE
         })
     }
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, af_providers::Result<Chunk>> {
-        let mut chunks = if request.single_attempt {
+        let mut chunks = if is_summary(&request) {
             self.seen.summaries.fetch_add(1, Ordering::SeqCst);
             assert_eq!(request.tools, &[]);
-            assert_eq!(request.instructions, af_context::SUMMARY_INSTRUCTIONS);
+            assert!(!request.single_attempt, "a summary reopens like any call");
             assert_eq!(
                 request.max_output_tokens,
-                Some(af_context::SUMMARY_OUTPUT_TOKENS)
+                Some(2_048),
+                "the model's whole allowance, which the window still holds"
             );
+            if self.failure == SummaryFailure::SummaryRefused {
+                return futures_util::stream::iter([Err(af_providers::Error::refused(400))])
+                    .boxed();
+            }
+            if self.failure == SummaryFailure::SummaryLost {
+                let partial: Vec<af_providers::Result<Chunk>> =
+                    vec![Ok(say("{\"goal\":")), Err(dropped())];
+                return futures_util::stream::iter(partial).boxed();
+            }
             let summary = summary();
             vec![
                 say(if self.failure == SummaryFailure::Invalid {
@@ -104,6 +135,11 @@ impl guffbolt::Model for Model {
                 .unwrap()
                 .push(request.messages.to_vec());
             let index = self.seen.normal.fetch_add(1, Ordering::SeqCst);
+            if self.failure == SummaryFailure::OrdinaryLost && index == 3 {
+                let partial: Vec<af_providers::Result<Chunk>> =
+                    vec![Ok(say("partial ")), Err(dropped())];
+                return futures_util::stream::iter(partial).boxed();
+            }
             if index == TURNS {
                 vec![say("all steps finished"), spent(100, 0, 1)]
             } else {
@@ -118,7 +154,7 @@ impl guffbolt::Model for Model {
             }
         };
         chunks.push(Chunk::End(End {
-            cut: request.single_attempt && self.failure == SummaryFailure::Truncated,
+            cut: is_summary(&request) && self.failure == SummaryFailure::Truncated,
             ..End::default()
         }));
         futures_util::stream::iter(chunks.into_iter().map(Ok)).boxed()
@@ -246,6 +282,92 @@ async fn unusable_summary_retains_known_charge_without_running_more_tools() {
         );
         assert!(output.records.len() < TURNS);
     }
+}
+
+/// The run's failure; none when it did not fail.
+fn failed(output: crate::RunOutput) -> Option<crate::Failure<'static>> {
+    let crate::ResultOutcome::Failed(failure) = output.result.outcome else {
+        return None;
+    };
+    Some(crate::Failure {
+        class: failure.class,
+        detail: failure.detail.into_owned().into(),
+    })
+}
+
+/// A summary the model cut at its output cap, or answered with unusable
+/// notes, never touched the transport, so the run reports no lost connection
+/// and no `transport_loss`; the record names the refusing guard instead.
+#[tokio::test]
+async fn an_unusable_summary_is_not_reported_as_a_lost_connection() {
+    for failure in [SummaryFailure::Truncated, SummaryFailure::Invalid] {
+        let (output, seen, _) = run(failure).await;
+        assert_eq!(seen.summaries.load(Ordering::SeqCst), 1, "{failure:?}");
+        let report = failed(output).unwrap();
+        assert_eq!(
+            report.detail,
+            "the conversation could not be compacted to fit the model's context window: summary",
+            "{failure:?}: the turn's record names the guard that refused"
+        );
+        assert_ne!(
+            report.class,
+            Some(af_wire::report::FailureClass::TransportLoss),
+            "{failure:?}"
+        );
+    }
+}
+
+/// A summary whose own stream drops is a genuine transport loss,
+/// with no tools run after it and no second summary attempt.
+#[tokio::test]
+async fn a_summary_whose_connection_drops_stays_a_transport_loss() {
+    let (output, seen, _) = run(SummaryFailure::SummaryLost).await;
+    assert_eq!(
+        seen.summaries.load(Ordering::SeqCst),
+        1,
+        "output was shown, so the call is not opened again"
+    );
+    let records = output.records.len();
+    let report = failed(output).unwrap();
+    assert_eq!(
+        report.class,
+        Some(af_wire::report::FailureClass::TransportLoss)
+    );
+    assert_eq!(report.detail, LOST_DETAIL);
+    assert!(records < TURNS);
+}
+
+/// A provider's refusal of the summary call is reported as that refusal, as
+/// on any call: no class, the status in its detail, and no lost connection.
+#[tokio::test]
+async fn a_refused_summary_is_reported_as_the_refusal() {
+    let (output, seen, _) = run(SummaryFailure::SummaryRefused).await;
+    assert_eq!(seen.summaries.load(Ordering::SeqCst), 1);
+    let report = failed(output).unwrap();
+    assert_eq!(report.class, None);
+    assert_eq!(
+        report.detail,
+        "the model provider refused the turn with status 400"
+    );
+}
+
+/// An ordinary call that loses its stream is a transport loss, and
+/// no compaction ran.
+#[tokio::test]
+async fn an_ordinary_call_whose_connection_drops_is_a_transport_loss() {
+    let (output, seen, _) = run(SummaryFailure::OrdinaryLost).await;
+    assert_eq!(seen.summaries.load(Ordering::SeqCst), 0);
+    let records = output.records.len();
+    let report = failed(output).unwrap();
+    assert_eq!(
+        report.class,
+        Some(af_wire::report::FailureClass::TransportLoss)
+    );
+    assert_eq!(report.detail, LOST_DETAIL);
+    assert_eq!(
+        records, 3,
+        "each completed call recorded once, none replayed"
+    );
 }
 
 fn compaction_run() -> RunPayload<'static> {

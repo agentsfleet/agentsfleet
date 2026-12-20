@@ -22,10 +22,19 @@ fn should_compact_at_the_exact_ninety_percent_boundary() {
 }
 
 #[test]
-fn should_compact_earlier_when_the_next_output_reserve_would_not_fit() {
+fn should_not_hold_back_a_large_output_allowance_from_input() {
     let window = Window::new(PHYSICAL_WINDOW_TOKENS, 20_000).unwrap();
-    assert!(!window.needs_compaction(75_000));
-    assert!(window.needs_compaction(75_001));
+    assert!(!window.needs_compaction(89_999));
+    assert!(window.needs_compaction(90_000));
+    assert_eq!(window.fit_output(89_999).unwrap(), 5_001);
+}
+
+#[test]
+fn should_compact_a_near_whole_output_allowance_window_only_at_its_trigger() {
+    let window = Window::new(1_048_576, 943_718).unwrap();
+    assert!(!window.needs_compaction(52_430));
+    assert!(!window.needs_compaction(943_717));
+    assert!(window.needs_compaction(943_718));
 }
 
 #[test]
@@ -67,4 +76,16 @@ fn should_keep_physical_headroom_when_the_authored_operating_budget_is_smaller()
         window.with_operating_tokens(u32::MAX).trigger_tokens(),
         29_491
     );
+}
+
+#[test]
+fn should_size_a_summary_request_on_the_physical_window_not_the_operating_allowance() {
+    let window = Window::new(32_768, 2_048)
+        .unwrap()
+        .with_operating_tokens(8_192)
+        .with_trigger_percent(50);
+    assert!(window.needs_compaction(8_000));
+    let physical = window.physical();
+    assert!(!physical.needs_compaction(8_000));
+    assert_eq!(physical.trigger_tokens(), 29_491);
 }

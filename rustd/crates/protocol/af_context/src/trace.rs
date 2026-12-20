@@ -65,9 +65,10 @@ impl Trace {
         });
     }
 
-    /// The registry code is retained; private error messages are never formatted.
-    pub fn failed(&mut self, code: ErrorCode) {
-        self.finish_failed(code, "operation_failed");
+    /// The registry code and the refusing guard's fixed name are retained;
+    /// private error messages are never formatted.
+    pub fn failed(&mut self, error: &crate::Error) {
+        self.finish_failed(error.code(), error.reason());
     }
 
     fn finish_failed(&mut self, code: ErrorCode, reason: &'static str) {
