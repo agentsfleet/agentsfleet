@@ -237,7 +237,6 @@ dependencies = [
  "hyper-util",
  "jiff 1.1.1",
  "rcgen",
- "regex",
  "regex-automata",
  "reqwest",
  "rustls",
