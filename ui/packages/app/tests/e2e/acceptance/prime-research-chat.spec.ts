@@ -308,14 +308,14 @@ async function postMultipartTurn(workspaceId: string, fleetId: string, form: For
   return Accepted.parse(await res.json());
 }
 
-if (process.env.LOCAL_ACCEPTANCE_STATE || process.env.BLAZEINFER_API_KEY) {
+if (process.env.LOCAL_ACCEPTANCE_STATE || process.env.BLAZE_API_KEY) {
   test.describe.serial("research-chat file_cases on blazeinfer open-weight model", () => {
     test.setTimeout(STEP_TIMEOUT_MS);
     let workspaceId = "", secretName = "", modelRef = "", fleetId = "";
 
     test.beforeAll(async () => {
-      const apiKey = process.env.BLAZEINFER_API_KEY;
-      if (!apiKey) throw new Error("BLAZEINFER_API_KEY is required for research-chat file_cases");
+      const apiKey = process.env.BLAZE_API_KEY;
+      if (!apiKey) throw new Error("BLAZE_API_KEY is required for research-chat file_cases");
       workspaceId = await getDefaultWorkspaceId(PRIME_PERSON);
       const client = clientFor(PRIME_PERSON);
       secretName = `blazeinfer-files-${uniqueTag()}`;

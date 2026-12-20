@@ -978,9 +978,9 @@ askama = { version = "0.16.1", default-features = false, features = ["derive", "
 # workspace links (see the crypto backend note above), and trust anchors come
 # from `rustls-platform-verifier`, as reqwest's do, which is why `Dockerfile`
 # installs `ca-certificates`. One message per invite needs no pool.
-# Pinned at 0.11.25: 0.11.26 accepts domain-literal recipients in Mailbox::parse,
-# which `afd_mail`'s invite-address guard tests assert are refused.
-lettre = { version = "=0.11.25", default-features = false, features = [
+# Upgraded to 0.11.26 (fixes 5 RUSTSEC advisories). `afd_mail::mailer::recipient`
+# explicitly rejects domain-literal recipients before calling `Mailbox::parse`.
+lettre = { version = "=0.11.26", default-features = false, features = [
     "builder",
     "smtp-transport",
     "tokio1",

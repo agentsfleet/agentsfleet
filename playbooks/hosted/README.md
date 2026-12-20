@@ -141,6 +141,5 @@ The [acceptance visual pass](../operations/acceptance/001_playbook.md#restore-th
 ### Recovery routes
 
 - Resolve a [failed migration](../operations/failed_migration/001_playbook.md) before priming.
-- A [region move](../operations/database_region_move/001_playbook.md) copies a database with matching schema history. It does not rebuild old rows into a new schema.
 - [Database teardown](../operations/teardown/database/001_playbook.md) deletes application data permanently and needs its own approval.
 - [Identity recovery](../operations/recovery/README.md#identity-recovery) covers missing and retained accounts.

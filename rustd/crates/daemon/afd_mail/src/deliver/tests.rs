@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use af_core::error_code;
 use lettre::address::Envelope;
-use lettre::message::Mailbox;
 use lettre::message::header::Subject;
 use lettre::transport::stub::AsyncStubTransport;
 use lettre::{AsyncTransport as _, Message};
@@ -270,22 +269,11 @@ fn should_read_back_idempotency_key_when_message_built() {
     );
 }
 
-/// The builder derives the envelope by reading the `To` header back with the
-/// mailbox parser, so a domain literal the address parser accepted cannot be
-/// built into a message. This is why `recipient` checks an address with both
-/// parsers before any invite is stored.
+/// A message-builder failure from `lettre` lifts into `ErrorKind::Message`
+/// under `INTERNAL_OPERATION_FAILED`.
 #[test]
-fn should_refuse_message_when_envelope_cannot_reread_recipient() {
-    let literal: lettre::Address = DOMAIN_LITERAL
-        .parse()
-        .expect("the address parser accepts a domain literal");
-    let refused = message(
-        FROM.parse().expect(MAILBOX),
-        Mailbox::from(literal),
-        rendered(),
-        IdempotencyKey::for_invite(INVITE, 1),
-    )
-    .expect_err("the envelope cannot re-read a domain literal");
+fn should_lift_message_builder_failure_into_internal_error() {
+    let refused = crate::Error::from(lettre::error::Error::MissingTo);
     assert_eq!(refused.code(), error_code::INTERNAL_OPERATION_FAILED);
     assert!(
         refused.to_string().contains("could not be built"),

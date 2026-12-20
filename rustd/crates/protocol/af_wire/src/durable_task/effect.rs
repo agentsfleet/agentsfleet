@@ -100,7 +100,11 @@ pub struct DurableTaskEffect {
 }
 
 /// Fenced task-local effect pagination after a saved recovery watermark.
-#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(
+    feature = "openapi",
+    derive(utoipa::IntoParams),
+    into_params(parameter_in = Query)
+)]
 #[derive(Debug, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct DurableTaskEffectsQuery {
@@ -134,7 +138,11 @@ pub struct DurableTaskEffectsPage {
 }
 
 /// Current run proof for an individual publication read.
-#[cfg_attr(feature = "openapi", derive(utoipa::IntoParams))]
+#[cfg_attr(
+    feature = "openapi",
+    derive(utoipa::IntoParams),
+    into_params(parameter_in = Query)
+)]
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub struct DurableTaskEffectQuery {

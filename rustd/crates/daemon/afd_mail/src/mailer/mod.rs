@@ -171,10 +171,8 @@ pub fn deliverable(address: &str) -> bool {
 }
 
 /// The invitee as a message can address them: a bare address, with no display
-/// name, that the message builder also carries. The builder derives the
-/// envelope by reading the `To` header back with the mailbox parser, which
-/// refuses a domain literal (`bob@[10.0.0.1]`) the address parser accepts, so
-/// an address has to pass both.
+/// name and no IP domain literal (`bob@[10.0.0.1]`), that the mailbox parser
+/// accepts.
 fn recipient(address: &str) -> crate::Result<Mailbox> {
     let addr = address.parse::<lettre::Address>()?;
     if addr.domain().starts_with('[') {
