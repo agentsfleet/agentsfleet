@@ -211,13 +211,12 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     /// The window `context` fits for the next call: the last compaction's
     /// notes, the groups that still fit, and the message the loop answers,
     /// which is never compacted. A fit the stop cut short ends the loop
-    /// stopped; a summary call whose connection dropped fails the run as a
-    /// transport loss, and any other failure as a context that would not fit.
+    /// stopped; any other failure fails the run as [`reported`] names it.
     async fn window(&mut self) -> Fitted<af_providers::Error> {
         match self.preflight().await {
             Ok(window) => Fitted::Ready(window),
             Err(_) if self.stop.is_cancelled() => Fitted::Stopped,
-            Err(error) => Fitted::Failed(af_providers::Error::context(error.reason(), error)),
+            Err(error) => Fitted::Failed(reported(error)),
         }
     }
 
@@ -345,5 +344,20 @@ impl guffbolt::Conversation for Harness<'_, '_> {
                 ))
             }
         }
+    }
+}
+
+/// A fit's failure as the run reports it. A provider failure the fit met,
+/// such as the summary call's dropped connection or refusal, is that failure,
+/// exactly as on any other call; anything else names the context guard that
+/// refused, and no connection was lost.
+fn reported(error: af_context::Error) -> af_providers::Error {
+    let reason = error.reason();
+    match error.into_boundary() {
+        Ok(source) => match source.downcast::<af_providers::Error>() {
+            Ok(provider) => *provider,
+            Err(other) => af_providers::Error::context(reason, other),
+        },
+        Err(error) => af_providers::Error::context(error.reason(), error),
     }
 }

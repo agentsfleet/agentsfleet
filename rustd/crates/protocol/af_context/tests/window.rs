@@ -22,10 +22,19 @@ fn should_compact_at_the_exact_ninety_percent_boundary() {
 }
 
 #[test]
-fn should_compact_earlier_when_the_next_output_reserve_would_not_fit() {
+fn should_not_hold_back_a_large_output_allowance_from_input() {
     let window = Window::new(PHYSICAL_WINDOW_TOKENS, 20_000).unwrap();
-    assert!(!window.needs_compaction(75_000));
-    assert!(window.needs_compaction(75_001));
+    assert!(!window.needs_compaction(89_999));
+    assert!(window.needs_compaction(90_000));
+    assert_eq!(window.fit_output(89_999).unwrap(), 5_001);
+}
+
+#[test]
+fn should_compact_a_near_whole_output_allowance_window_only_at_its_trigger() {
+    let window = Window::new(1_048_576, 943_718).unwrap();
+    assert!(!window.needs_compaction(52_430));
+    assert!(!window.needs_compaction(943_717));
+    assert!(window.needs_compaction(943_718));
 }
 
 #[test]

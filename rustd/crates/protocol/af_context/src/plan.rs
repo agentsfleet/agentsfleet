@@ -176,11 +176,18 @@ fn compact<E: TokenEstimator + ?Sized>(
             .map_or_else(String::new, |value| value.source_digest.clone()),
         prior_summary: checkpoint.map(|value| value.summary),
         groups,
-        output_tokens: crate::SUMMARY_OUTPUT_TOKENS.min(window.output_tokens()),
+        output_tokens: window.output_tokens(),
     };
+    // The summary may write whatever output the model allows and the window
+    // still holds, never less than the longest summary `decode` accepts.
+    let room_needed = u64::from(crate::SUMMARY_ROOM_TOKENS.min(window.output_tokens()));
     while !task.groups.is_empty() {
         let input = estimator.compaction(&task)?;
-        if input.saturating_add(u64::from(task.output_tokens)) <= window.safe_tokens() {
+        let room = window.safe_tokens().saturating_sub(input);
+        if room >= room_needed {
+            task.output_tokens = u32::try_from(room)
+                .unwrap_or(u32::MAX)
+                .min(window.output_tokens());
             return Ok(Plan::Compact(task));
         }
         // Geometric reduction bounds total encoded source work by twice the page.

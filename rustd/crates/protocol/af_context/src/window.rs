@@ -75,11 +75,13 @@ impl Window {
         (u64::from(self.operating) * u64::from(self.trigger)).div_euclid(PERCENT)
     }
 
-    /// Whether the next complete input requires summarization first.
+    /// Whether the next complete input requires summarization first: it
+    /// reached the trigger, or left no room for any output. The model's whole
+    /// output allowance is not held back from input; the next call writes the
+    /// output that still fits ([`Self::fit_output`]).
     #[must_use]
     pub fn needs_compaction(self, input: u64) -> bool {
-        input >= self.trigger_tokens()
-            || input.saturating_add(u64::from(self.output)) > self.safe_tokens()
+        input >= self.trigger_tokens() || input >= self.safe_tokens()
     }
 
     /// The finite output that fits after this complete input.

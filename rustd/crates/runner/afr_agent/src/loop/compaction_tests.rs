@@ -54,12 +54,19 @@ enum SummaryFailure {
     Truncated,
     /// The summary call's own connection drops mid-stream.
     SummaryLost,
+    /// The provider refuses the summary call with a status.
+    SummaryRefused,
     /// The fourth ordinary call's connection drops mid-stream, before any summary.
     OrdinaryLost,
 }
 
 /// The sentence a genuine `af_providers` lost connection reports.
 const LOST_DETAIL: &str = "the connection to the model provider was lost mid-turn";
+
+/// Whether `request` is a compaction's summary call.
+fn is_summary(request: &Request<'_>) -> bool {
+    request.instructions == af_context::SUMMARY_INSTRUCTIONS
+}
 
 fn dropped() -> af_providers::Error {
     af_providers::Error::lost(std::io::Error::new(
@@ -81,21 +88,26 @@ impl guffbolt::Model for Model {
     fn measure(&self, request: Request<'_>) -> af_providers::Result<u64> {
         // The external scripted wire's framing: deterministic pressure after
         // complete tool pairs, independent of machine speed or reported usage.
-        Ok(if request.single_attempt {
+        Ok(if is_summary(&request) {
             100
         } else {
             100 + request.messages.len() as u64 * TOKENS_PER_MESSAGE
         })
     }
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, af_providers::Result<Chunk>> {
-        let mut chunks = if request.single_attempt {
+        let mut chunks = if is_summary(&request) {
             self.seen.summaries.fetch_add(1, Ordering::SeqCst);
             assert_eq!(request.tools, &[]);
-            assert_eq!(request.instructions, af_context::SUMMARY_INSTRUCTIONS);
+            assert!(!request.single_attempt, "a summary reopens like any call");
             assert_eq!(
                 request.max_output_tokens,
-                Some(af_context::SUMMARY_OUTPUT_TOKENS)
+                Some(2_048),
+                "the model's whole allowance, which the window still holds"
             );
+            if self.failure == SummaryFailure::SummaryRefused {
+                return futures_util::stream::iter([Err(af_providers::Error::refused(400))])
+                    .boxed();
+            }
             if self.failure == SummaryFailure::SummaryLost {
                 let partial: Vec<af_providers::Result<Chunk>> =
                     vec![Ok(say("{\"goal\":")), Err(dropped())];
@@ -142,7 +154,7 @@ impl guffbolt::Model for Model {
             }
         };
         chunks.push(Chunk::End(End {
-            cut: request.single_attempt && self.failure == SummaryFailure::Truncated,
+            cut: is_summary(&request) && self.failure == SummaryFailure::Truncated,
             ..End::default()
         }));
         futures_util::stream::iter(chunks.into_iter().map(Ok)).boxed()
@@ -310,14 +322,33 @@ async fn an_unusable_summary_is_not_reported_as_a_lost_connection() {
 #[tokio::test]
 async fn a_summary_whose_connection_drops_stays_a_transport_loss() {
     let (output, seen, _) = run(SummaryFailure::SummaryLost).await;
-    assert_eq!(seen.summaries.load(Ordering::SeqCst), 1, "single attempt");
+    assert_eq!(
+        seen.summaries.load(Ordering::SeqCst),
+        1,
+        "output was shown, so the call is not opened again"
+    );
     let records = output.records.len();
     let report = failed(output).unwrap();
     assert_eq!(
         report.class,
         Some(af_wire::report::FailureClass::TransportLoss)
     );
+    assert_eq!(report.detail, LOST_DETAIL);
     assert!(records < TURNS);
+}
+
+/// A provider's refusal of the summary call is reported as that refusal, as
+/// on any call: no class, the status in its detail, and no lost connection.
+#[tokio::test]
+async fn a_refused_summary_is_reported_as_the_refusal() {
+    let (output, seen, _) = run(SummaryFailure::SummaryRefused).await;
+    assert_eq!(seen.summaries.load(Ordering::SeqCst), 1);
+    let report = failed(output).unwrap();
+    assert_eq!(report.class, None);
+    assert_eq!(
+        report.detail,
+        "the model provider refused the turn with status 400"
+    );
 }
 
 /// An ordinary call that loses its stream is a transport loss, and
@@ -337,19 +368,6 @@ async fn an_ordinary_call_whose_connection_drops_is_a_transport_loss() {
         records, 3,
         "each completed call recorded once, none replayed"
     );
-}
-
-/// A model row (a 1,048,576-token window with a
-/// 943,718-token output allowance) asks for compaction once the estimated
-/// input passes 52,429 tokens; the estimate counts two bytes a token.
-#[test]
-fn a_near_whole_output_allowance_compacts_past_52_429_estimated_tokens() {
-    let window = af_context::Window::new(1_048_576, 943_718)
-        .unwrap()
-        .with_operating_tokens(1_048_576)
-        .with_trigger_percent(90);
-    assert!(!window.needs_compaction(52_429));
-    assert!(window.needs_compaction(52_430));
 }
 
 fn compaction_run() -> RunPayload<'static> {

@@ -262,15 +262,3 @@ fn should_report_a_context_that_would_not_fit_as_no_lost_connection() {
         "the cause is kept"
     );
 }
-
-#[test]
-fn should_keep_a_summary_calls_dropped_connection_a_transport_loss() {
-    let dropped = Error::lost(std::io::Error::other("reset"));
-    let wrapped = Error::context("boundary", Boundary(Box::new(dropped)));
-
-    assert_eq!(wrapped.failure_class(), Some(FailureClass::TransportLoss));
-    assert_eq!(
-        wrapped.detail(),
-        "the connection to the model provider was lost mid-turn"
-    );
-}

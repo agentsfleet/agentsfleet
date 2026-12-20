@@ -140,27 +140,16 @@ impl Error {
     }
 
     /// The window for the next call could not be prepared, for `source`,
-    /// which the guard named `reason` refused. A
-    /// provider failure inside it, such as a summary call whose connection
-    /// dropped, keeps its own kind's class; anything else names no
-    /// connection loss.
+    /// which the context guard named `reason` refused. No connection was
+    /// lost; a provider failure met while preparing is reported as itself.
     #[must_use]
     pub fn context(
         reason: &'static str,
-        source: impl std::error::Error + Send + Sync + 'static,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
     ) -> Self {
-        let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&source);
-        while let Some(current) = cause {
-            if let Some(provider) = current.downcast_ref::<Self>()
-                && provider.failure_class() == Some(FailureClass::TransportLoss)
-            {
-                return Self::lost(source);
-            }
-            cause = current.source();
-        }
         Self::from(ErrorKind::Context {
             reason,
-            source: Box::new(source),
+            source: source.into(),
         })
     }
 

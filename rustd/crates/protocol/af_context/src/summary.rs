@@ -5,9 +5,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Result, error::ErrorKind};
 
-/// Compaction spends from the host's existing output and physical-call budgets.
-pub const SUMMARY_OUTPUT_TOKENS: u32 = 2_048;
+/// The longest summary `decode` accepts, in bytes.
 const SUMMARY_BYTES_MAX: usize = 32_768;
+/// The least output room a summary request needs.
+///
+/// Smaller only where the model's own output allowance is: a token is at
+/// least one byte, so this holds the longest summary `decode` accepts
+/// (`SUMMARY_BYTES_MAX`).
+pub const SUMMARY_ROOM_TOKENS: u32 = 32_768;
 
 #[derive(garde::Validate)]
 struct Envelope<'a> {

@@ -201,15 +201,17 @@ impl guffbolt::Model for Sized {
     type Error = af_providers::Error;
 
     fn measure(&self, request: Request<'_>) -> af_providers::Result<u64> {
-        Ok(if request.single_attempt {
-            100
-        } else {
-            100 + request.messages.len() as u64 * PER_MESSAGE
-        })
+        Ok(
+            if request.instructions == af_context::SUMMARY_INSTRUCTIONS {
+                100
+            } else {
+                100 + request.messages.len() as u64 * PER_MESSAGE
+            },
+        )
     }
 
     fn stream<'a>(&'a self, request: Request<'a>) -> BoxStream<'a, af_providers::Result<Chunk>> {
-        let mut chunks = if request.single_attempt {
+        let mut chunks = if request.instructions == af_context::SUMMARY_INSTRUCTIONS {
             self.summaries.fetch_add(1, Ordering::SeqCst);
             vec![say(&summary().to_string()), spent(100, 0, 5)]
         } else {
