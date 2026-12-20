@@ -4,7 +4,7 @@ type Send = (kind: string, data: object) => Promise<void>;
 
 export async function checkWidth(target: Locator) {
   const {content, available} = await target.evaluate(node => ({content: node.scrollWidth, available: node.clientWidth}));
-  expect(content, `Horizontal overflow in ${target}`).toBeLessThanOrEqual(available);
+  expect(content, `Horizontal overflow in ${target.toString()}`).toBeLessThanOrEqual(available);
 }
 
 export async function checkStartAndThinking(reply: Locator, sample: Locator, progress: Locator, send: Send, at: string, isMobile: boolean) {
