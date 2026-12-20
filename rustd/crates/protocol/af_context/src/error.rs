@@ -48,6 +48,22 @@ impl Error {
         .into()
     }
 
+    /// The adapter's own failure a boundary kept, handed back whole so its
+    /// host can report it as the failure it is; `Err` gives back any other
+    /// failure unchanged.
+    ///
+    /// # Errors
+    /// The failure is not a boundary's.
+    pub fn into_boundary(self) -> Result<Box<dyn std::error::Error + Send + Sync>, Self> {
+        let ErrorShellInner { kind, backtrace } = *self.inner;
+        match kind {
+            ErrorKind::Boundary { source } => Ok(source),
+            kind => Err(Self {
+                inner: Box::new(ErrorShellInner { kind, backtrace }),
+            }),
+        }
+    }
+
     /// A conditional checkpoint write lost its source or generation guard.
     #[must_use]
     pub fn stale() -> Self {
@@ -78,6 +94,21 @@ impl Error {
     #[must_use]
     pub fn summary() -> Self {
         ErrorKind::Summary.into()
+    }
+
+    /// Which guard refused, as a fixed name a trace may carry: never the
+    /// conversation, the summary or a provider's message.
+    #[must_use]
+    pub const fn reason(&self) -> &'static str {
+        match self.kind() {
+            ErrorKind::Window => "window",
+            ErrorKind::Stale => "stale",
+            ErrorKind::StaleFence => "stale_fence",
+            ErrorKind::Cancelled => "cancelled",
+            ErrorKind::Summary => "summary",
+            ErrorKind::Document { .. } => "document",
+            ErrorKind::Boundary { .. } => "boundary",
+        }
     }
 
     /// Stable classification: a superseded run's save is the run plane's

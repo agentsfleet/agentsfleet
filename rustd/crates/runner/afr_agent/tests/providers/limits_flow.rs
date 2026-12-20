@@ -130,7 +130,10 @@ fn assert_requests(fake: &mut Fake, wire: Wire) {
         wire.offered(&seen[1].body).is_empty(),
         "summary has no tools"
     );
-    assert_eq!(seen[1].body["max_tokens"], 2048);
+    assert_eq!(
+        seen[1].body["max_tokens"], 4096,
+        "the summary writes the model's whole output allowance the window holds"
+    );
     assert!(seen[1].body.to_string().contains("bounded tool result"));
     assert_eq!(wire.offered(&seen[2].body), [FILE_READ.name()]);
     assert!(

@@ -47,6 +47,7 @@ impl Error {
             | ErrorKind::DecisionOversize
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
@@ -82,6 +83,7 @@ impl Error {
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
@@ -137,6 +139,20 @@ impl Error {
         })
     }
 
+    /// The window for the next call could not be prepared, for `source`,
+    /// which the context guard named `reason` refused. No connection was
+    /// lost; a provider failure met while preparing is reported as itself.
+    #[must_use]
+    pub fn context(
+        reason: &'static str,
+        source: impl Into<Box<dyn std::error::Error + Send + Sync>>,
+    ) -> Self {
+        Self::from(ErrorKind::Context {
+            reason,
+            source: source.into(),
+        })
+    }
+
     /// A turn that ended with neither text nor a tool call; `cut` when the
     /// provider stopped it early rather than finishing it.
     #[must_use]
@@ -171,6 +187,7 @@ impl Error {
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
@@ -194,6 +211,7 @@ impl Error {
             | ErrorKind::DecisionOversize
             | ErrorKind::DecisionStatus { .. }
             | ErrorKind::Refused { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
             | ErrorKind::Unreadable { .. }
@@ -225,6 +243,7 @@ impl Error {
             | ErrorKind::BlockedEndpoint { .. }
             | ErrorKind::Refused { .. }
             | ErrorKind::Lost { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Ended { .. }
             | ErrorKind::Silent { .. }
             | ErrorKind::Oversize { .. }
