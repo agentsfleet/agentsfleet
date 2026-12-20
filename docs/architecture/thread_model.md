@@ -41,7 +41,7 @@ Deleting the fleet cascades to every lane through `fleet_id`.
 Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection_id`, `head_checkpoint_id`, `ready_at`, `parent_thread_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
 `required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
 
-`fencing_token` rises once per assignment, and every run mutation (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
+`fencing_token` rises once per assignment, and every run mutation checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
 The partial index `idx_threads_ready_schedule` tracks `loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL`.
 Concurrent assigners claim disjoint rows with `FOR NO KEY UPDATE SKIP LOCKED`.
 
