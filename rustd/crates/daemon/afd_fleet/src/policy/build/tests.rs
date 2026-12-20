@@ -30,7 +30,10 @@ fn inputs<'a>(
     provider: &'a Resolved,
 ) -> Inputs<'a> {
     Inputs {
-        network: Network::default(),
+        network: Network {
+            http_egress: Stored::Restricted,
+            package_domains: false,
+        },
         approved,
         declared,
         provider,
