@@ -30,7 +30,7 @@ export const RUN_STARTED = "Run started";
 
 /** Reasoning stays first even when a later span resumes after partial prose. */
 export function replyThinking(content: MessageState["content"]) {
-  const first = content[0];
+  const first = content.at(0);
   return first?.type === "reasoning" && first.status?.type === "running";
 }
 
