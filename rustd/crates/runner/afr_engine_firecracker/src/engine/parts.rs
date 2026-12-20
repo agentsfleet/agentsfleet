@@ -145,7 +145,7 @@ impl Parts {
 
 impl Drop for Parts {
     fn drop(&mut self) {
-        let mut child = self.child.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let child = self.child.get_mut().unwrap_or_else(PoisonError::into_inner);
         let Some(mut monitor) = child.take() else {
             return;
         };

@@ -1,7 +1,7 @@
 //! The engine: one microVM per run, built through the jailer on a host the
 //! backend admitted.
 
-use std::fs::{self, DirBuilder};
+use std::fs::DirBuilder;
 use std::io;
 use std::net::Ipv4Addr;
 use std::num::NonZeroU64;

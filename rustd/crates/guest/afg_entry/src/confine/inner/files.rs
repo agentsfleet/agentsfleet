@@ -57,26 +57,18 @@ impl FilesAs {
     }
 
     fn scoped(now: (Uid, Gid), back: (Uid, Gid)) -> Self {
-        #[expect(
-            clippy::panic,
-            reason = "failing to set fsuid breaks root-vs-tenant privilege boundary; aborting VM is fail-closed"
-        )]
-        if set(now) != now {
-            panic!("failed to switch thread file identity");
-        }
+        assert_eq!(set(now), now, "failed to switch thread file identity");
         Self { back }
     }
 }
 
 impl Drop for FilesAs {
     fn drop(&mut self) {
-        #[expect(
-            clippy::panic,
-            reason = "failing to restore guest fsuid would leave a worker thread acting on files as root; aborting VM is fail-closed"
-        )]
-        if set(self.back) != self.back {
-            panic!("failed to restore thread file identity");
-        }
+        assert_eq!(
+            set(self.back),
+            self.back,
+            "failed to restore thread file identity"
+        );
     }
 }
 
