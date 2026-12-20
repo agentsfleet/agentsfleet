@@ -108,8 +108,7 @@ pub(crate) async fn list<D: TenantPlane>(
     let person = identity.person();
     let query = query.unwrap_or_default();
     let ceiling = services.pages().list;
-    let decoded_cursor = afd_http::handler::decoded_parameter(&query, "starting_after")
-        .map_err(|_bad| Refusal::malformed("Invalid starting_after cursor"))?;
+    let decoded_cursor = afd_http::handler::decoded_cursor(&query)?;
     let page = Page::<ApiKeySort>::parse(
         |name| {
             if name == "starting_after" {

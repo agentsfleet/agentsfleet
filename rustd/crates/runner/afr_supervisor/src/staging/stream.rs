@@ -108,18 +108,6 @@ impl Walker<'_> {
     }
 
     fn children(&mut self, dir: &Dir, path: &Path) -> Result<()> {
-        self.children_at(dir, path, 0)
-    }
-
-    fn children_at(&mut self, dir: &Dir, path: &Path, depth: usize) -> Result<()> {
-        const MAX_WALK_DEPTH: usize = 256;
-        if depth >= MAX_WALK_DEPTH {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "workspace directory nesting exceeded maximum depth",
-            )
-            .into());
-        }
         let listed = if path.as_os_str().is_empty() {
             Path::new(CURRENT_DIRECTORY)
         } else {
@@ -131,12 +119,12 @@ impl Walker<'_> {
         }
         names.sort();
         for name in names {
-            self.entry(dir, &path.join(name), depth.saturating_add(1))?;
+            self.entry(dir, &path.join(name))?;
         }
         Ok(())
     }
 
-    fn entry(&mut self, dir: &Dir, path: &Path, depth: usize) -> Result<()> {
+    fn entry(&mut self, dir: &Dir, path: &Path) -> Result<()> {
         let found = dir.symlink_metadata(path).map_err(confined)?;
         let mode = found.permissions().mode() & PERMISSION_BITS;
         let path_str = utf8_path(path)?;
@@ -158,7 +146,7 @@ impl Walker<'_> {
                 mode,
                 entry: ImportEntryKind::Directory,
             })?;
-            return self.children_at(dir, path, depth);
+            return self.children(dir, path);
         }
         if kind.is_file() {
             return self.file(dir, path, path_str, mode);

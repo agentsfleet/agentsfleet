@@ -315,6 +315,27 @@ async fn validate_user_handles_valid_invalid_4xx_5xx_malformed_and_unreachable()
     server.abort();
 
     let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
+        status: StatusCode::TOO_MANY_REQUESTS,
+        body: b"{}".to_vec(),
+    })
+    .await;
+    assert_eq!(
+        client_for(msg_url, val_url)
+            .validate_user(&tok, &usr, timeout)
+            .await,
+        Err(NotifyFailure::AllowanceExhausted)
+    );
+    server.abort();
+
+    let longer_usr = secret("demo-user-key-much-longer");
+    let detail = masked_error_detail(
+        b"bad demo-user-key-much-longer and demo-app-tok",
+        &tok,
+        &longer_usr,
+    );
+    assert!(!detail.contains("demo-user-key-much-longer") && !detail.contains("demo-app-tok"));
+
+    let (msg_url, val_url, _, server) = spawn_fake(FakeReply {
         status: StatusCode::BAD_GATEWAY,
         body: b"bad gateway".to_vec(),
     })

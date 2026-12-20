@@ -199,5 +199,10 @@ mod tests {
                 "`{refused}` is a batch that is definitely gone"
             );
         }
+        let exporter = super::CountingExporter {
+            inner: (),
+            drops: super::SpanDrops::new(),
+        };
+        assert!(format!("{exporter:?}").contains("CountingExporter"));
     }
 }

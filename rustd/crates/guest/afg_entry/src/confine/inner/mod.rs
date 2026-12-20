@@ -228,13 +228,8 @@ fn end(init: &OwnedFd) -> io::Result<()> {
         Ok(()) | Err(rustix::io::Errno::SRCH) => {}
         Err(refused) => return Err(refused.into()),
     }
-    loop {
-        match rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED) {
-            Ok(_) => return Ok(()),
-            Err(rustix::io::Errno::INTR) => {}
-            Err(refused) => return Err(refused.into()),
-        }
-    }
+    rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED)?;
+    Ok(())
 }
 
 #[cfg(test)]

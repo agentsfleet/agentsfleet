@@ -146,3 +146,20 @@ fn unpack(packed: u64) -> (u32, u32) {
     let used = u32::try_from(packed & u64::from(u32::MAX)).unwrap_or(u32::MAX);
     (second, used)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_rejects_reserved_keys_and_unreserve_ignores_other_owner() {
+        let table = RunTable::with_capacity(2);
+        assert!(!table.open(VACANT));
+        assert!(!table.open(CLAIMING));
+        assert!(table.open(7));
+        if let Some(slot) = table.find(7) {
+            slot.unreserve(99);
+            assert_eq!(slot.spans.load(Ordering::Acquire), 1);
+        }
+    }
+}

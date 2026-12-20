@@ -44,9 +44,6 @@ use af_validate::Ceiling;
 /// The scoped events each verb's failures are logged under.
 const EVENT_LIST: &str = "fleet_list_failed";
 
-/// The `starting_after` parameter's name.
-const QUERY_STARTING_AFTER: &str = "starting_after";
-
 /// The `limit` parameter's name.
 const QUERY_LIMIT: &str = "limit";
 
@@ -95,8 +92,7 @@ pub(crate) async fn list<D: TenantPlane>(
         return named(&*services, &owned.workspace, &name).await;
     }
     let limit = limit_or_default(parameter(&query, QUERY_LIMIT), services.pages().list);
-    let raw_after = decoded_parameter(&query, QUERY_STARTING_AFTER)
-        .map_err(|_bad| Refusal::malformed("Invalid starting_after cursor"))?;
+    let raw_after = afd_http::handler::decoded_cursor(&query)?;
     let after = parse_cursor(raw_after.as_deref())?;
 
     let page = services

@@ -16,7 +16,7 @@ fn first_db_error() -> Result<afd_db::Error, &'static str> {
 }
 
 /// The datastore and store-backed crates' failures, lifted.
-fn lifted_stores() -> Result<[Error; 5], &'static str> {
+fn lifted_stores() -> Result<[Error; 6], &'static str> {
     let database = afd_db::error::one_of_each_kind()
         .into_iter()
         .find(|(kind, _error)| *kind == "datastore unavailable")
@@ -27,6 +27,7 @@ fn lifted_stores() -> Result<[Error; 5], &'static str> {
         Error::from(afd_credential::Error::from(first_db_error()?)),
         Error::from(afd_billing::Error::from(first_db_error()?)),
         Error::from(afd_turns::view::Error::from(first_db_error()?)),
+        Error::from(afd_turns::Error::from(first_db_error()?)),
         Error::from(afd_outbound::Error::from(first_db_error()?)),
     ])
 }
@@ -58,6 +59,7 @@ fn foreign_datastore_queue_identifier_and_config_errors_lift_with_sources()
 -> Result<(), &'static str> {
     let lifted = lifted_stores()?.into_iter().chain(lifted_inputs()?);
     for failure in lifted {
+        let _unavailable = failure.is_datastore_unavailable();
         assert!(failure.source().is_some());
         assert!(!failure.detail().is_empty(), "{:?}", failure.detail());
         assert!(

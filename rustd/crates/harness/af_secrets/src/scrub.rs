@@ -265,7 +265,9 @@ impl Carry {
     /// held whole until the next chunk settles what follows it.
     pub fn push(&mut self, scrub: &Scrub, chunk: &str) -> String {
         if !chunk.is_empty() {
-            if self.held.capacity().saturating_sub(self.held.len()) < chunk.len() {
+            if self.held.is_empty() {
+                self.held.push_str(chunk);
+            } else {
                 // Allocate fresh and drop the previous Zeroizing buffer so realloc
                 // never frees unwiped secret prefix bytes.
                 let mut grown = Zeroizing::new(String::with_capacity(
@@ -274,8 +276,6 @@ impl Carry {
                 grown.push_str(&self.held);
                 grown.push_str(chunk);
                 self.held = grown;
-            } else {
-                self.held.push_str(chunk);
             }
         }
         let cut = scrub.safe_cut(&self.held);

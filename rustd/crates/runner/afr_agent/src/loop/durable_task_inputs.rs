@@ -15,9 +15,6 @@ impl Harness<'_, '_> {
         if self.task.is_none() {
             return Ok(());
         }
-        if self.stop.is_cancelled() {
-            return Err(crate::decision::unavailable());
-        }
         let verbs = self.shared.run.verbs;
         let mut inputs = tokio::select! {
             biased;
@@ -52,31 +49,30 @@ impl Harness<'_, '_> {
                 ) => res?,
             };
         }
-        let Some(prepared) = self.task.as_mut() else {
-            return Ok(());
-        };
-        let fresh = inputs.current_durable_task.as_ref();
-        let moved_away = changed_head(prepared.inputs.current_durable_task.as_ref(), fresh)
-            .is_some()
-            && fresh.is_some_and(|task| {
-                task.confirmed_effect_watermark == self.confirmed_effect_watermark
-            });
-        preserve_committed_checkpoint(
-            prepared.inputs.current_durable_task.as_ref(),
-            inputs.current_durable_task.as_mut(),
-        );
-        prepared.execution_deadline = inputs.execution_deadline;
-        prepared.inputs = inputs;
-        if moved_away {
-            self.off_head = true;
-            return Err(crate::decision::unavailable());
-        }
-        if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
-            if self.incorporated_input_sequence < task.input_sequence {
+        if let Some(prepared) = self.task.as_mut() {
+            let fresh = inputs.current_durable_task.as_ref();
+            let moved_away = changed_head(prepared.inputs.current_durable_task.as_ref(), fresh)
+                .is_some()
+                && fresh.is_some_and(|task| {
+                    task.confirmed_effect_watermark == self.confirmed_effect_watermark
+                });
+            preserve_committed_checkpoint(
+                prepared.inputs.current_durable_task.as_ref(),
+                inputs.current_durable_task.as_mut(),
+            );
+            prepared.execution_deadline = inputs.execution_deadline;
+            prepared.inputs = inputs;
+            if moved_away {
+                self.off_head = true;
                 return Err(crate::decision::unavailable());
             }
-            task.covered_input_sequence = self.incorporated_input_sequence;
-            task.confirmed_effect_watermark = self.confirmed_effect_watermark;
+            if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
+                if self.incorporated_input_sequence < task.input_sequence {
+                    return Err(crate::decision::unavailable());
+                }
+                task.covered_input_sequence = self.incorporated_input_sequence;
+                task.confirmed_effect_watermark = self.confirmed_effect_watermark;
+            }
         }
         Ok(())
     }

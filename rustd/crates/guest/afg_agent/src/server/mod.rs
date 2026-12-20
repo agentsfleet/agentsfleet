@@ -1,10 +1,22 @@
 //! The in-sandbox end: one connection, every process it starts, every file call.
 //!
-//! The session task owns the socket's read half, running processes and call
-//! tasks; a writer task owns the write half, prioritizing unbounded answers over
-//! bounded process output (`OUTPUT_LINES_IN_FLIGHT`). A guest supplies its
-//! components via [`guest`]; tests bind an in-process socket under `test-util`.
-//! A frozen leaf thaws on `env/thaw` or when the connection ends.
+//! The session task owns the socket's read half, the table of running
+//! processes and the tasks serving calls; the socket's write half belongs to a
+//! writer task fed by two queues. Answers go unbounded and first, so a spawn's
+//! answer reaches the supervisor before the process's first output. Output
+//! and each process's exit go through one bounded queue, so they arrive in the
+//! order they were said, and a process that writes faster than the supervisor
+//! reads waits on its own full pipe. Nothing here is shared behind a lock: a
+//! process is reached through its input queue and its stop token, and the
+//! workspace handle is read-only but for the flag its connection's end sets.
+//!
+//! A guest hands in everything its agent serves with ([`guest`]). A suite
+//! serves one in-process instead, behind the `test-util` feature: it binds a
+//! socket, which needs no runtime and no workspace, so it holds its link
+//! before any request is read, and hands in only the parts it tests.
+//!
+//! The guest has no thaw timer: the host owns the VM, and a frozen leaf thaws
+//! on `env/thaw` or when the connection ends.
 
 mod files;
 mod launch;
@@ -13,14 +25,12 @@ mod session;
 
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 #[cfg(any(test, feature = "test-util"))]
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
-use tokio_util::sync::CancellationToken;
 
 use self::files::Workspace;
 #[cfg(any(test, feature = "test-util"))]
@@ -240,8 +250,7 @@ async fn accept(server: Server, root: &Path) -> Result<()> {
     });
     let (answers, answered) = mpsc::unbounded_channel();
     let (output, said) = mpsc::channel(OUTPUT_LINES_IN_FLIGHT);
-    let writer_stop = CancellationToken::new();
-    let writer = tokio::spawn(write_lines(write, answered, said, writer_stop.clone()));
+    let writer = tokio::spawn(write_lines(write, answered, said));
     Session::new(
         workspace,
         server.placement,
@@ -251,86 +260,31 @@ async fn accept(server: Server, root: &Path) -> Result<()> {
         output,
         server.sizes,
     )
-    .with_writer_stop(writer_stop)
     .run(read)
     .await;
     // The session dropped the last senders, so the writer drains and ends.
     Ok(writer.await?)
 }
 
-/// Bounded flush window for queued answers after read EOF so a reading peer
-/// receives final refusal frames while a wedged peer cannot stall teardown.
-const DRAIN_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
-
-/// Writes every queued line until both queues close, the socket fails, or the
-/// read side reaches EOF and cancels `stop` to prevent a stalled write half
-/// from wedging session teardown.
+/// Writes every queued line until both queues close or the socket does.
+/// Answers go first: one queued before a line of output is written before it.
+/// Each line is already delimited, so it goes to the socket as it is.
 async fn write_lines(
     mut write: impl AsyncWrite + Unpin,
     mut answers: mpsc::UnboundedReceiver<Bytes>,
     mut output: mpsc::Receiver<Bytes>,
-    stop: CancellationToken,
 ) {
-    let mut answers_open = true;
-    let mut output_open = true;
-    while answers_open || output_open {
+    loop {
         let line = tokio::select! {
             biased;
-            next = answers.recv(), if answers_open => {
-                let Some(line) = next else {
-                    answers_open = false;
-                    continue;
-                };
-                line
-            }
-            next = output.recv(), if output_open => {
-                let Some(line) = next else {
-                    output_open = false;
-                    continue;
-                };
-                line
-            }
-            () = stop.cancelled() => {
-                drop(output);
-                drain_answers(&mut write, &mut answers).await;
-                return;
-            }
+            Some(line) = answers.recv() => line,
+            Some(line) = output.recv() => line,
+            else => break,
         };
-        tokio::select! {
-            biased;
-            () = stop.cancelled() => {
-                drop(output);
-                if write_bounded(&mut write, &line).await {
-                    drain_answers(&mut write, &mut answers).await;
-                }
-                return;
-            }
-            res = write.write_all(&line) => {
-                if res.is_err() {
-                    return;
-                }
-            }
+        if write.write_all(&line).await.is_err() {
+            break;
         }
     }
-}
-
-async fn drain_answers(
-    write: &mut (impl AsyncWrite + Unpin),
-    answers: &mut mpsc::UnboundedReceiver<Bytes>,
-) {
-    while let Ok(pending) = answers.try_recv() {
-        if !write_bounded(write, &pending).await {
-            return;
-        }
-    }
-    let _flushed = tokio::time::timeout(DRAIN_WRITE_TIMEOUT, write.flush()).await;
-}
-
-async fn write_bounded(write: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> bool {
-    matches!(
-        tokio::time::timeout(DRAIN_WRITE_TIMEOUT, write.write_all(line)).await,
-        Ok(Ok(()))
-    )
 }
 
 #[cfg(test)]

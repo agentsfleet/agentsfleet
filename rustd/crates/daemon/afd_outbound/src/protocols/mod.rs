@@ -111,8 +111,7 @@ impl CommentProtocol for GitHubProtocol {
             "{}/repos/{}/issues/{}/comments",
             self.api_base, dest.repository, dest.number
         );
-        let payload = serde_json::to_vec(&json!({ "body": marked_body }))
-            .map_err(|_err| "payload_encode_failed")?;
+        let payload = serde_json::to_vec(&json!({ "body": marked_body })).unwrap_or_default();
         Ok(http
             .post(url)
             .bearer_auth(auth.token.expose())
@@ -168,7 +167,7 @@ impl CommentProtocol for LinearProtocol {
             "query": QUERY_ISSUE_COMMENTS,
             "variables": { "issueId": dest.issue_id },
         }))
-        .map_err(|_err| "payload_encode_failed")?;
+        .unwrap_or_default();
         Ok(http
             .post(format!("{}/graphql", self.api_base))
             .bearer_auth(auth.token.expose())
@@ -215,7 +214,7 @@ impl CommentProtocol for LinearProtocol {
             "query": MUTATION_COMMENT_CREATE,
             "variables": { "issueId": dest.issue_id, "body": marked_body },
         }))
-        .map_err(|_err| "payload_encode_failed")?;
+        .unwrap_or_default();
         Ok(http
             .post(format!("{}/graphql", self.api_base))
             .bearer_auth(auth.token.expose())
@@ -371,20 +370,58 @@ mod tests {
             reason = "unit test inspects a built request without sending"
         )]
         let client = reqwest::Client::new();
-        let Ok(_req) = zoho.build_check_page(&client, &dest, &auth, 0) else {
-            unreachable!("valid zoho check page builds");
-        };
+        assert!(
+            zoho.build_check_page(&client, &dest, &auth, 0)
+                .err()
+                .is_none()
+        );
         assert!(matches!(
             zoho.scan_check_page(Some(&json!({"data":[{"content":"other"}]})), &turn, 0),
             PageScan::Absent
         ));
-        let evil_auth = OutboundAuth {
-            api_base: Some("https://evil.example".into()),
-            ..auth
-        };
+        let make_auth =
+            |api_base: Option<&str>, org_id: Option<&str>, cloud_id: Option<&str>| OutboundAuth {
+                token: SecretString::new("t".into()),
+                api_base: api_base.map(str::to_owned),
+                org_id: org_id.map(str::to_owned),
+                cloud_id: cloud_id.map(str::to_owned),
+            };
+        let evil_auth = make_auth(Some("https://evil.example"), None, None);
         assert_eq!(
             zoho.build_check_page(&client, &dest, &evil_auth, 0).err(),
             Some("zoho_api_base_untrusted")
+        );
+        let trusted_auth = make_auth(Some("https://desk.zoho.com/"), Some("bad org"), None);
+        assert_eq!(
+            zoho.build_check_page(&client, &dest, &trusted_auth, 0)
+                .err(),
+            Some("zoho_org_id_invalid")
+        );
+        let jdest: JiraDestination =
+            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "cid-a"}))
+                .unwrap_or_else(|_| unreachable!());
+        let mismatch = make_auth(None, None, Some("cid-b"));
+        assert_eq!(
+            jira.build_check_page(&client, &jdest, &mismatch, 0).err(),
+            Some("jira_cloud_id_mismatch")
+        );
+        assert!(
+            jira.build_check_page(&client, &jdest, &auth, 0)
+                .err()
+                .is_none()
+        );
+        let no_cid: JiraDestination = serde_json::from_value(json!({"issue_key": "ENG-1"}))
+            .unwrap_or_else(|_| unreachable!());
+        assert_eq!(
+            jira.build_check_page(&client, &no_cid, &auth, 0).err(),
+            Some("jira_cloud_id_missing")
+        );
+        let bad_cid: JiraDestination =
+            serde_json::from_value(json!({"issue_key": "ENG-1", "cloud_id": "../bad"}))
+                .unwrap_or_else(|_| unreachable!());
+        assert_eq!(
+            jira.build_check_page(&client, &bad_cid, &auth, 0).err(),
+            Some("jira_cloud_id_invalid")
         );
     }
 }

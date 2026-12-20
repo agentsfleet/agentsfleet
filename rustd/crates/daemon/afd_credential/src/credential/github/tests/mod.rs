@@ -120,6 +120,9 @@ fn test_a_token_reaching_exactly_the_declaration_is_accepted() {
         json!({"contents": "read", "actions": "read", "checks": "read", "pull_requests": "read", "metadata": "read"}),
         repositories(),
     );
+    let debug = format!("{granted:?}");
+    assert!(debug.contains("Granted") && debug.contains("[REDACTED]"));
+    assert!(!debug.contains(granted.token.as_str()));
 
     assert_eq!(granted.verify(&binding, request.permissions()), Ok(()));
 }

@@ -335,3 +335,14 @@ async fn should_disable_implicit_tool_request_retries() {
         }
     }
 }
+
+#[test]
+fn decode_body_trims_trailing_partial_utf8_when_truncated() {
+    let mut partial = b"hello ".to_vec();
+    partial.extend_from_slice(&[0xE2, 0x82]);
+    assert_eq!(
+        super::decode_body(partial.clone(), true),
+        ("hello ".into(), false)
+    );
+    assert!(super::decode_body(partial, false).1);
+}

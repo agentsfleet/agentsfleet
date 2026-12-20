@@ -124,3 +124,17 @@ impl<E: LogExporter> LogExporter for CountingLogExporter<E> {
         self.inner.set_resource(resource);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_formats_drop_count_without_exposing_inner_exporter() {
+        let exporter = CountingLogExporter {
+            inner: (),
+            drops: LogDrops::new(),
+        };
+        assert!(format!("{exporter:?}").contains("CountingLogExporter"));
+    }
+}

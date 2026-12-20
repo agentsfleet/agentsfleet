@@ -99,9 +99,7 @@ fn resolve<'a>(
                             "checkpoint link chain is cyclic or too deep",
                         ));
                     }
-                    if let Some(previous) = cuts.pop() {
-                        resolved.truncate(previous);
-                    }
+                    resolved.truncate(cuts.pop().unwrap_or(0));
                     for segment in next_target.rsplit('/') {
                         pending.push_front(segment);
                     }

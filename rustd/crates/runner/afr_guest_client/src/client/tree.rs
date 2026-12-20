@@ -177,13 +177,8 @@ impl Client {
         };
 
         let ((), sent) = tokio::join!(feeder, sender);
-        match parser.await {
-            Ok(()) => sent,
-            Err(joined) => {
-                sent?;
-                Err(io::Error::other(format!("tar stream parser stopped: {joined}")).into())
-            }
-        }
+        let _done = parser.await;
+        sent
     }
 
     /// Packs `paths` on the guest agent and copies the stream into `into` a

@@ -81,8 +81,9 @@ pub(super) fn mask_values(
     let mut out = String::new();
     let mut cursor = 0;
     let mut matched_any = false;
-    while cursor < text.len() {
-        let rest = text.get(cursor..).unwrap_or_default();
+    while let Some(rest) = text.get(cursor..)
+        && let Some(ch) = rest.chars().next()
+    {
         if let Some(secret) = values.iter().find(|s| rest.starts_with(*s)) {
             if !matched_any {
                 out.reserve(text.len());
@@ -91,13 +92,11 @@ pub(super) fn mask_values(
             }
             out.push_str(MASKED);
             cursor += secret.len();
-        } else if let Some(ch) = rest.chars().next() {
+        } else {
             if matched_any {
                 out.push(ch);
             }
             cursor += ch.len_utf8();
-        } else {
-            break;
         }
     }
     if matched_any { out } else { text }
@@ -166,12 +165,7 @@ pub(super) fn sign_in_for<'a>(
     let host = canonical_host(url.host_str().unwrap_or_default());
     if let Some(port) = url.port() {
         let host_port = format!("{host}:{port}");
-        if let Some(found) = sign_ins.get(&host_port) {
-            return Some(found.as_slice());
-        }
-        if port != 443 {
-            return None;
-        }
+        return sign_ins.get(&host_port).map(Vec::as_slice);
     }
     sign_ins.get(&host).map(Vec::as_slice)
 }

@@ -215,10 +215,13 @@ impl Db {
         let mut connections = Vec::with_capacity(usize::try_from(target).unwrap_or_default());
         let mut first_error = None;
         while let Some(joined) = set.join_next().await {
-            match joined {
-                Ok(Ok(connection)) => connections.push(connection),
-                Ok(Err(source)) if first_error.is_none() => first_error = Some(source),
-                Ok(Err(_)) | Err(_) => {}
+            if let Ok(outcome) = joined {
+                match outcome {
+                    Ok(connection) => connections.push(connection),
+                    Err(source) => {
+                        first_error.get_or_insert(source);
+                    }
+                }
             }
         }
         let held = u32::try_from(connections.len()).unwrap_or(target);

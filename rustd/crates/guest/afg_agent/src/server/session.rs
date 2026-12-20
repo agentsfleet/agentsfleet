@@ -14,7 +14,6 @@ use tokio::io::AsyncRead;
 use tokio::sync::mpsc;
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::codec::{AnyDelimiterCodec, AnyDelimiterCodecError, FramedRead};
-use tokio_util::sync::CancellationToken;
 
 use super::files::Workspace;
 use super::launch::{InnerEnvironment, Placement};
@@ -67,8 +66,6 @@ pub(super) struct Session {
     quiesces: Arc<Mutex<Quiesces>>,
     /// The record of what is touched between saves, when the guest keeps one.
     tracker: Option<Arc<dyn Tracker>>,
-    /// Cancels the socket writer on read EOF so a stalled peer cannot wedge teardown.
-    writer_stop: CancellationToken,
     /// The read clamp and the frame cap its starter chose.
     sizes: Sizes,
 }
@@ -102,14 +99,8 @@ impl Session {
             next_transfer: 0,
             quiesces: Arc::default(),
             tracker,
-            writer_stop: CancellationToken::new(),
             sizes,
         }
-    }
-
-    pub(super) fn with_writer_stop(mut self, writer_stop: CancellationToken) -> Self {
-        self.writer_stop = writer_stop;
-        self
     }
 
     /// Serves calls until the connection closes, then ends every call and
@@ -146,14 +137,9 @@ impl Session {
             }
         }
         // A call on the blocking pool cannot be aborted, and the guest serves
-        // its next connection only once this one's calls and exports have ended:
-        // a search, pack or unpack stops at its next entry from here.
+        // its next connection only once this one's calls have ended: a
+        // search, a pack or an unpack stops at its next entry from here.
         self.workspace.close();
-        // Cancel the writer so a stalled half-closed peer cannot block process
-        // teardown in `lines.send().await`.
-        self.writer_stop.cancel();
-        // Drop transfer receivers and join any export threads before returning.
-        self.close_transfers().await;
         // Every call has ended once this returns, a freeze among them, so
         // none freezes the leaf behind the thaw below.
         self.calls.shutdown().await;

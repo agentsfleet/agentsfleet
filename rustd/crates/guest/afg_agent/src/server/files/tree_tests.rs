@@ -32,15 +32,9 @@ fn an_export_whose_connection_ended_stops_at_the_first_entry_it_would_write() {
     let (scratch, workspace) = fixture();
     fs::write(scratch.path().join("workspace/kept.txt"), b"kept").unwrap();
 
-    let (open_rx, open_handle) = workspace.export(&["."], CHUNK_BYTES).unwrap();
-    let open = open_rx.recv();
+    let open = workspace.export(&["."], CHUNK_BYTES).unwrap().recv();
     workspace.close();
-    drop(open_rx);
-    open_handle.join().unwrap();
-    let (closed_rx, closed_handle) = workspace.export(&["."], CHUNK_BYTES).unwrap();
-    let closed = closed_rx.recv();
-    drop(closed_rx);
-    closed_handle.join().unwrap();
+    let closed = workspace.export(&["."], CHUNK_BYTES).unwrap().recv();
 
     assert!(
         open.unwrap().is_ok_and(|chunk| !chunk.is_empty()),
@@ -93,9 +87,7 @@ fn an_export_arrives_in_chunks_of_the_size_asked_and_ends_with_the_pack() {
     let (scratch, workspace) = fixture();
     fs::write(scratch.path().join("workspace/big.txt"), vec![b'x'; 2048]).unwrap();
 
-    let (rx, handle) = workspace.export(&["."], 512).unwrap();
-    let chunks: Vec<_> = rx.into_iter().collect();
-    handle.join().unwrap();
+    let chunks: Vec<_> = workspace.export(&["."], 512).unwrap().into_iter().collect();
 
     let sizes: Vec<_> = chunks
         .iter()

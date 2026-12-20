@@ -129,9 +129,6 @@ pub(super) async fn refresh_one_webhook<T: TokenSource>(
             return false;
         }
     };
-    if ctx.shutdown.is_cancelled() {
-        return false;
-    }
     let Some(refresher) = refresher_for(provider, row.external_account_id.clone(), auth.token)
     else {
         return false;

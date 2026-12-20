@@ -296,6 +296,9 @@ mod tests {
     /// and a user freed by its microVM ending is the next one handed out.
     #[test]
     fn test_the_lowest_free_jail_user_is_handed_out_until_every_one_is_held() {
+        let overflow = JailIds::new(u32::MAX);
+        let _first = overflow.claim().unwrap();
+        assert!(overflow.claim().err().is_some());
         let ids = JailIds::new(FIRST);
 
         let mut held: Vec<_> = (0..MAX_WORKERS).map(|_| ids.claim().unwrap()).collect();

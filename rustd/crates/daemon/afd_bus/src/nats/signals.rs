@@ -203,13 +203,7 @@ pub(super) async fn pay(client: &Client, signals: &Signals, everyone: &str) -> u
     let mut paid = 0;
     let mut failed = 0_usize;
     let mut last_failure = None;
-    let mut interrupted = false;
     for subject in owed.subjects {
-        if interrupted {
-            signals.debt().failed(&subject);
-            failed += 1;
-            continue;
-        }
         match mark(client, subject.clone(), signals.deadline).await {
             Ok(()) => paid += 1,
             Err(failure) => {
@@ -217,7 +211,6 @@ pub(super) async fn pay(client: &Client, signals: &Signals, everyone: &str) -> u
                 signals.debt().failed(&subject);
                 failed += 1;
                 last_failure = Some(failure);
-                interrupted = true;
             }
         }
     }

@@ -100,3 +100,24 @@ fn the_frame_guard_stands_down_while_a_test_is_already_failing() {
     live.text(TextKind::Answer, "said and never asserted");
     std::panic::panic_any(OWN_FAILURE);
 }
+
+#[test]
+fn with_minted_masks_runtime_minted_tokens_in_streamed_text() {
+    let scrub = scrub();
+    let frames = Frames::default();
+    let sink = frames.sink();
+    let minted_scrub =
+        af_secrets::Scrub::of([("github.token".to_owned(), "ghs_minted_live_token_999")])
+            .unwrap_or_else(|_| unreachable!());
+    let minted = af_egress::MintedMask::from_scrub(minted_scrub);
+    let live = Live::new(&sink, &scrub, Instant::now()).with_minted(&minted);
+
+    live.text(TextKind::Answer, "hello ghs_minted_live_token_999 world ");
+
+    let sent = chunks(&frames.taken());
+    assert_eq!(sent.len(), 1);
+    assert!(
+        sent.first()
+            .is_some_and(|(text, _)| !text.contains("ghs_minted_live_token_999"))
+    );
+}

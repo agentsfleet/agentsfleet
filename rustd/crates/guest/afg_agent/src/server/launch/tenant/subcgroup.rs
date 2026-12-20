@@ -183,18 +183,10 @@ impl ProcessPlacement for SubCgroupGuard {
 
 impl Drop for SubCgroupGuard {
     fn drop(&mut self) {
-        let Some(sub) = self.lock_sub().take() else {
-            return;
-        };
-        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-        let cgroup = self.name.as_str();
-        if let Err(reason) = sub.kill_and_wait() {
-            let event = "agent_subcgroup_drop_kill_failed";
-            tracing::warn!(event, error_code, cgroup, %reason);
-        }
-        if let Err(reason) = self.pool.root_ops.remove_subcgroup(sub) {
-            let event = "agent_subcgroup_drop_remove_failed";
-            tracing::warn!(event, error_code, cgroup, %reason);
+        let sub = self.lock_sub().take();
+        if let Some(sub) = sub {
+            let _killed = sub.kill_and_wait();
+            let _removed = self.pool.root_ops.remove_subcgroup(sub);
         }
     }
 }

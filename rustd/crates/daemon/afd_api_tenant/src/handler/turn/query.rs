@@ -232,3 +232,19 @@ fn requested_limit(raw: Option<&str>, ceiling: Ceiling) -> Result<i64, Refusal> 
         Refusal::malformed_sentence(afd_http::paging::limit_sentence("limit must be", ceiling))
     })
 }
+
+#[cfg(test)]
+mod nul_tests {
+    use super::*;
+
+    #[test]
+    fn rejects_nul_byte_in_actor_filter() {
+        let ceiling = af_core::paging::CEILING;
+        assert!(Params::read("actor=alice%00bob", ceiling).err().is_some());
+        assert!(
+            Params::read("actor_prefix=alice%00", ceiling)
+                .err()
+                .is_some()
+        );
+    }
+}

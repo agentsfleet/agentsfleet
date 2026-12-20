@@ -67,15 +67,6 @@ pub fn fit_frame(mut payload: RunPayload<'_>) -> RunPayload<'_> {
                 break;
             }
         }
-        // Final check in case JSON escaping differences left a few bytes over.
-        while af_validate::serialized_len(&payload).is_ok_and(|cur| cur > room) {
-            let Some(call) = payload.finished_calls.get_mut(emptied) else {
-                break;
-            };
-            call.output = Cow::Borrowed(CALL_CUT);
-            call.arguments.clear();
-            emptied += 1;
-        }
     }
     if dropped > 0 || emptied > 0 {
         metrics::cut(HistoryCut::Frame);

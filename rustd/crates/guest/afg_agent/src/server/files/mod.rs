@@ -118,28 +118,17 @@ impl Workspace {
     /// Lists a directory, up to [`MAX_LIST_ENTRIES`] of it.
     pub(super) fn list(&self, path: &str) -> Result<Listing> {
         let mut entries = self.dir.read_dir(self.inside(path)?).map_err(confined)?;
-        let mut listed = Vec::new();
-        let mut truncated = false;
-        for entry in entries.by_ref() {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(missing) if missing.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.into()),
-            };
-            let item = match described(&entry) {
-                Ok(item) => item,
-                Err(missing) if missing.kind() == io::ErrorKind::NotFound => continue,
-                Err(error) => return Err(error.into()),
-            };
-            if listed.len() >= MAX_LIST_ENTRIES {
-                truncated = true;
-                break;
-            }
-            listed.push(item);
-        }
+        let listed = entries
+            .by_ref()
+            .take(MAX_LIST_ENTRIES)
+            .map(|entry| {
+                let entry = entry?;
+                described(&entry)
+            })
+            .collect::<io::Result<Vec<_>>>()?;
         Ok(Listing {
             entries: listed,
-            truncated,
+            truncated: entries.next().is_some(),
         })
     }
 

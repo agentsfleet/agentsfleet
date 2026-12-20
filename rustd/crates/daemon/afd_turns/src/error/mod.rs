@@ -17,7 +17,7 @@ mod raise;
 
 #[cfg(feature = "test-util")]
 pub use self::raise::one_of_each_kind;
-pub(crate) use self::raise::{is_transient_sql_outage, query};
+pub(crate) use self::raise::query;
 
 /// The result every fallible function in this crate returns.
 ///

@@ -119,9 +119,6 @@ pub(super) fn ensure_dir_chain(
 ) -> Result<()> {
     let mut cursor = PathBuf::new();
     for component in path.components() {
-        if component == Component::CurDir {
-            continue;
-        }
         cursor.push(component);
         match dir.symlink_metadata(&cursor) {
             Ok(meta) if meta.is_dir() => {}
@@ -141,9 +138,8 @@ pub(super) fn ensure_dir_chain(
 pub(super) fn clear(dir: &Dir, path: &Path) -> Result<()> {
     // Never empty: an entry's name under the unpack's root, so it has a
     // parent to make.
-    if let Some(parent) = path.parent() {
-        ensure_dir_chain(dir, parent, |_| {})?;
-    }
+    path.parent()
+        .map_or(Ok(()), |parent| ensure_dir_chain(dir, parent, |_| {}))?;
     match dir.symlink_metadata(path) {
         Ok(found) if !found.is_dir() => dir.remove_file(path).map_err(confined),
         Ok(_directory) => Ok(()),

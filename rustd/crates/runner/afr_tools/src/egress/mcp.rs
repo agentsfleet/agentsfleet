@@ -163,5 +163,13 @@ mod tests {
         };
         let err = format_mcp_headers("mcp", "run-1", "my-mcp", "header_secret", None, &missing);
         assert!(err.err().is_some());
+        assert!(super::urls_match(
+            "https://API.example.com:443/mcp/?a=1",
+            "https://api.example.com/mcp?a=1"
+        ));
+        assert!(!super::urls_match(
+            "https://api.example.com/mcp",
+            "not-a-url"
+        ));
     }
 }

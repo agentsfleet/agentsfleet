@@ -43,8 +43,7 @@ pub(super) fn replacement(row: &Schedule, patch: &Patch) -> Result<Replacement> 
         max_iterations: patch.max_iterations.or(row.max_iterations),
         daemon: patch.daemon.unwrap_or(row.daemon),
     };
-    validate::max_iterations(replaced.max_iterations)
-        .map_err(|invalid| ErrorKind::Invalid { invalid })?;
+    validate::check_max_iterations(replaced.max_iterations)?;
     validate::Fields {
         expression: Some(&replaced.cron),
         timezone: Some(&replaced.timezone),

@@ -83,12 +83,6 @@ impl TimerDispatcher {
     pub async fn run(self, mut wake: Option<Subscription>, token: CancellationToken) {
         let full_batch = usize::try_from(CLAIM_BATCH_LIMIT).unwrap_or(64);
         while !token.is_cancelled() {
-            if wake.is_none()
-                && let Some(bus) = &self.bus
-                && let Ok(resubscribed) = bus.subscribe(&Subject::TimersWake).await
-            {
-                wake = Some(resubscribed);
-            }
             let next_due = match self.claim_and_dispatch_once().await {
                 Ok(claimed) if claimed >= full_batch => continue,
                 Ok(claimed) => match claim::next_due_delay(&self.database).await {
@@ -104,18 +98,10 @@ impl TimerDispatcher {
                 },
                 Err(failure) => Some(retry_on_error(EVENT_CLAIM_FAILED, &failure)),
             };
-            // While the NATS wake subscription is absent on a bus-backed dispatcher,
-            // cap idle sleep so newly inserted timers cannot starve until restart.
-            let sleep_until = if wake.is_none() && self.bus.is_some() {
-                let cap = tokio::time::Instant::now() + DB_ERROR_RETRY;
-                Some(next_due.map_or(cap, |due| due.min(cap)))
-            } else {
-                next_due
-            };
             tokio::select! {
                 biased;
                 () = token.cancelled() => break,
-                () = afd_bus::sleep_until_some(sleep_until) => {}
+                () = afd_bus::sleep_until_some(next_due) => {}
                 () = pinged(&mut wake) => {
                     debounce(&mut wake, self.wake_debounce, &token).await;
                 }

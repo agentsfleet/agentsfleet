@@ -13,9 +13,6 @@ use af_guest_wire::error::Result;
 use af_guest_wire::protocol::transfer_chunk_bytes;
 use af_guest_wire::tree::{self, QuiesceWalk, Quiesces, SecondNames, StreamUnpacker, Tracker};
 
-/// A streaming tar export: its chunk receiver and the OS thread packing into it.
-pub(in crate::server) type ExportStream = (Receiver<Result<Vec<u8>>>, std::thread::JoinHandle<()>);
-
 impl Workspace {
     /// The workspace path an import unpacks under, refused before any entry
     /// arrives when it leaves the workspace.
@@ -52,14 +49,14 @@ impl Workspace {
         &self,
         paths: &[impl AsRef<str>],
         chunk_bytes: usize,
-    ) -> Result<ExportStream> {
+    ) -> Result<Receiver<Result<Vec<u8>>>> {
         let inside = paths
             .iter()
             .map(|path| self.inside(path.as_ref()).map(Path::to_owned))
             .collect::<Result<Vec<_>>>()?;
         let (sender, chunks) = sync_channel(1);
-        let packer = self.pack_into(inside, SecondNames::Linked, chunk_bytes, sender)?;
-        Ok((chunks, packer))
+        self.pack_into(inside, SecondNames::Linked, chunk_bytes, sender)?;
+        Ok(chunks)
     }
 
     /// Walks the workspace for a quiesce against `parent`, recording its
@@ -79,20 +76,20 @@ impl Workspace {
         parent: Option<&str>,
         frame_bytes: usize,
         sender: SyncSender<Result<Vec<u8>>>,
-    ) -> Result<(QuiesceWalk, std::thread::JoinHandle<()>)> {
+    ) -> Result<QuiesceWalk> {
         let mut quiesces = quiesces.lock().unwrap_or_else(PoisonError::into_inner);
         let walked = match tracker {
             Some(tracker) => quiesces.walk_tracked(&self.dir, parent, frame_bytes, tracker),
             None => quiesces.walk(&self.dir, parent, frame_bytes),
         }?;
         drop(quiesces);
-        let packer = self.pack_into(
+        self.pack_into(
             walked.roots.clone(),
             SecondNames::Whole,
             transfer_chunk_bytes(frame_bytes),
             sender,
         )?;
-        Ok((walked, packer))
+        Ok(walked)
     }
 
     /// Packs `inside`, paths already held inside the workspace, on a thread
@@ -104,10 +101,10 @@ impl Workspace {
         names: SecondNames,
         chunk_bytes: usize,
         sender: SyncSender<Result<Vec<u8>>>,
-    ) -> Result<std::thread::JoinHandle<()>> {
+    ) -> Result<()> {
         let dir = self.dir.try_clone()?;
         let closed = Arc::clone(&self.closed);
-        let handle = std::thread::Builder::new()
+        std::thread::Builder::new()
             .name(EXPORT_THREAD.to_owned())
             .spawn(move || {
                 let mut writer = Chunks {
@@ -124,7 +121,7 @@ impl Workspace {
                     let _unread = writer.sender.send(Err(failure));
                 }
             })?;
-        Ok(handle)
+        Ok(())
     }
 }
 

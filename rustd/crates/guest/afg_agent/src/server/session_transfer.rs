@@ -42,24 +42,8 @@ pub(super) enum Transfer {
 /// An export's chunks as the packer hands them over, and how far they have
 /// been read.
 pub(super) struct Exporting {
-    chunks: Option<Receiver<Result<Vec<u8>>>>,
+    chunks: Receiver<Result<Vec<u8>>>,
     offset: u64,
-    packer: Option<std::thread::JoinHandle<()>>,
-}
-
-impl Exporting {
-    fn new(chunks: Receiver<Result<Vec<u8>>>, packer: Option<std::thread::JoinHandle<()>>) -> Self {
-        Self {
-            chunks: Some(chunks),
-            offset: 0,
-            packer,
-        }
-    }
-
-    fn take_close(&mut self) -> Option<std::thread::JoinHandle<()>> {
-        self.chunks = None;
-        self.packer.take()
-    }
 }
 
 impl Session {
@@ -81,45 +65,6 @@ impl Session {
     pub(super) fn forget(&mut self, finished: Option<u64>) {
         if let Some(transfer) = finished {
             self.transfers.remove(&transfer);
-        }
-    }
-
-    /// Whether any export packer stream is still open in this session.
-    pub(super) fn has_active_exports(&self) -> bool {
-        self.transfers
-            .values()
-            .any(|transfer| matches!(transfer, Transfer::Export { .. }))
-    }
-
-    /// Closes every active transfer and joins any export packer threads before teardown.
-    pub(super) async fn close_transfers(&mut self) {
-        let mut handles = Vec::new();
-        for (_id, transfer) in std::mem::take(&mut self.transfers) {
-            match transfer {
-                Transfer::ImportStream { stream } => {
-                    let unpacker = stream.lock().unwrap_or_else(PoisonError::into_inner).take();
-                    if let Some(unpacker) = unpacker {
-                        let _aborted = tokio::task::spawn_blocking(move || unpacker.abort()).await;
-                    }
-                }
-                Transfer::Export { stream } => {
-                    let handle = stream
-                        .lock()
-                        .unwrap_or_else(PoisonError::into_inner)
-                        .take_close();
-                    if let Some(handle) = handle {
-                        handles.push(handle);
-                    }
-                }
-            }
-        }
-        if !handles.is_empty() {
-            let _joined = tokio::task::spawn_blocking(move || {
-                for handle in handles {
-                    let _joined = handle.join();
-                }
-            })
-            .await;
         }
     }
 
@@ -145,18 +90,7 @@ impl Session {
                 }
                 (Ok(()), None)
             }),
-            Ok(Transfer::Export { stream }) => {
-                let handle = stream
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .take_close();
-                if let Some(handle) = handle {
-                    drop(tokio::task::spawn_blocking(move || {
-                        let _joined = handle.join();
-                    }));
-                }
-                self.answer(id, Ok(()));
-            }
+            Ok(Transfer::Export { .. }) => self.answer(id, Ok(())),
             Err(failure) => self.answer::<()>(id, Err(failure)),
         }
     }
@@ -269,8 +203,8 @@ impl Session {
     fn open_export(&mut self, id: Id<'static>, params: Result<ExportOpenParams<'static>>) {
         let most = transfer_chunk_bytes(self.sizes.max_frame_bytes);
         let opened = params.and_then(|open| self.workspace.export(&open.paths, most));
-        let answered = opened.map(|(chunks, packer)| {
-            let stream = Arc::new(Mutex::new(Exporting::new(chunks, Some(packer))));
+        let answered = opened.map(|chunks| {
+            let stream = Arc::new(Mutex::new(Exporting { chunks, offset: 0 }));
             TransferOpened {
                 transfer_id: self.hold(Transfer::Export { stream }),
             }
@@ -289,10 +223,10 @@ impl Session {
             Ok((stream, read)) => self.blocking(id, move |_workspace| {
                 let mut stream = stream.lock().unwrap_or_else(PoisonError::into_inner);
                 let next = if read.offset == stream.offset {
-                    stream.chunks.as_ref().map_or_else(
-                        || Ok(Vec::new()),
-                        |rx| rx.recv().unwrap_or_else(|_| Ok(Vec::new())),
-                    )
+                    stream
+                        .chunks
+                        .recv()
+                        .unwrap_or_else(|_closed| Ok(Vec::new()))
                 } else {
                     Err(error::invalid_params(DETAIL_OUT_OF_ORDER))
                 };
@@ -325,10 +259,8 @@ impl Session {
             Err(failure) => return self.answer::<QuiesceWalked>(id, Err(failure)),
         };
         let (sender, chunks) = sync_channel(1);
-        let stream = Arc::new(Mutex::new(Exporting::new(chunks, None)));
-        let transfer_id = self.hold(Transfer::Export {
-            stream: Arc::clone(&stream),
-        });
+        let stream = Arc::new(Mutex::new(Exporting { chunks, offset: 0 }));
+        let transfer_id = self.hold(Transfer::Export { stream });
         let (quiesces, frame_bytes) = (Arc::clone(&self.quiesces), self.sizes.max_frame_bytes);
         let tracker = self.tracker.clone();
         self.blocking(id, move |workspace| {
@@ -336,8 +268,7 @@ impl Session {
             let walked =
                 workspace.quiesce_walk(&quiesces, tracker.as_deref(), parent, frame_bytes, sender);
             match walked {
-                Ok((walked, packer)) => {
-                    stream.lock().unwrap_or_else(PoisonError::into_inner).packer = Some(packer);
+                Ok(walked) => {
                     said(&walked);
                     (Ok(answered(walked, transfer_id)), None)
                 }

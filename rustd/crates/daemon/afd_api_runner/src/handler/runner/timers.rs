@@ -347,3 +347,34 @@ fn log_timer(run: &Standing, timer: &Uuid7, event: &'static str) {
     let agentsfleet_turn_id = run.turn_id.as_str();
     tracing::info!(fleet_id, timer_id, agentsfleet_turn_id, event);
 }
+
+#[cfg(test)]
+mod validate_cron_tests {
+    use super::*;
+
+    #[test]
+    fn cron_timer_refuses_non_never_cancel_condition() {
+        let timer_id =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011").unwrap_or_else(|_| unreachable!());
+        let request = TimerCreateRequest {
+            fencing_token: 1,
+            item_id: Cow::Borrowed("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012"),
+            call_number: 1,
+            duration_seconds: None,
+            cron_expression: Some(Cow::Borrowed("*/5 * * * *")),
+            timezone: None,
+            prompt: Cow::Borrowed("check status"),
+            timer_condition: Some(TimerCancelCondition::Any),
+            cancel_sender_id: None,
+            exact_timing: false,
+            max_iterations: None,
+            daemon: false,
+        };
+        let now = jiff::Timestamp::constant(1_773_565_470, 0);
+        assert!(
+            validate_cron(&request, &timer_id, "*/5 * * * *", now)
+                .err()
+                .is_some()
+        );
+    }
+}

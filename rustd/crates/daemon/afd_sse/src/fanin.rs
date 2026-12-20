@@ -150,56 +150,33 @@ impl FanIn {
         before - self.attached.len()
     }
 
-    /// Attaches every fleet in `wanted` that is not attached yet concurrently.
+    /// Attaches every fleet in `wanted` that is not attached yet.
     async fn attach_missing(&mut self, wanted: &BTreeSet<String>) -> usize {
-        const SUBSCRIBE_CONCURRENCY: usize = 16;
         let Some(hub) = self.hub.clone() else {
             return 0;
         };
-        let missing: Vec<(String, Uuid7)> = wanted
-            .iter()
-            .filter(|fleet_id| !self.attached.contains_key(*fleet_id))
-            .filter_map(|fleet_id| Uuid7::parse(fleet_id).ok().map(|id| (fleet_id.clone(), id)))
-            .collect();
-        if missing.is_empty() {
-            return 0;
-        }
-        let mut results = stream::iter(missing.into_iter().map(|(fleet_id, fleet)| {
-            let hub = hub.clone();
-            async move {
-                let res = hub.subscribe(&afd_bus::Subject::ThreadItems(fleet)).await;
-                (fleet_id, res)
-            }
-        }))
-        .buffer_unordered(SUBSCRIBE_CONCURRENCY);
         let mut added = 0;
-        let mut failed_count = 0_usize;
-        let mut first_error: Option<(&'static str, &'static str)> = None;
-        while let Some((fleet_id, outcome)) = results.next().await {
-            match outcome {
-                Ok(subscription) => {
-                    let token = CancellationToken::new();
-                    self.arrivals.push(
-                        arrivals(subscription, Arc::from(fleet_id.as_str()), token.clone()).boxed(),
-                    );
-                    self.attached.insert(fleet_id, token);
-                    added += 1;
-                }
-                Err(error) => {
-                    failed_count += 1;
-                    if first_error.is_none() {
-                        first_error = Some((error.code().as_str(), error.reason()));
-                    }
-                }
+        for fleet_id in wanted {
+            if self.attached.contains_key(fleet_id) {
+                continue;
             }
-        }
-        if let Some((error_code, reason)) = first_error {
-            tracing::warn!(
-                event = "sse_subscription_unavailable",
-                error_code,
-                reason,
-                failed_count
-            );
+            let token = CancellationToken::new();
+            let Ok(fleet) = Uuid7::parse(fleet_id) else {
+                continue;
+            };
+            let subscription = match hub.subscribe(&afd_bus::Subject::ThreadItems(fleet)).await {
+                Ok(subscription) => subscription,
+                Err(error) => {
+                    let error_code = error.code().as_str();
+                    let reason = error.reason();
+                    tracing::warn!(event = "sse_subscription_unavailable", error_code, reason);
+                    continue;
+                }
+            };
+            self.arrivals
+                .push(arrivals(subscription, Arc::from(fleet_id.as_str()), token.clone()).boxed());
+            self.attached.insert(fleet_id.clone(), token);
+            added += 1;
         }
         added
     }

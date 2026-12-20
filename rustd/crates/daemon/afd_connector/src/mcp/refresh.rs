@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-use af_core::error_code;
 use af_core::id::Uuid7;
 use afd_vault::{Kind, SecretBody, SecretName, Vault};
 use jiff::Timestamp;
@@ -72,17 +71,13 @@ impl HostedRefresh {
         let outcome = vault
             .rewrite(workspace, &name, |locked_bytes| {
                 let stored: Value = serde_json::from_slice(locked_bytes.expose())?;
-                if !expired(&stored, now) {
-                    return Ok::<_, crate::Error>(None);
-                }
-                Ok(Some(body))
+                Ok::<_, crate::Error>(expired(&stored, now).then_some(body))
             })
-            .await?;
-        match outcome {
-            Ok(afd_vault::Rewritten::Absent) => Err(raise::mcp_secret_not_found()),
-            Ok(afd_vault::Rewritten::Replaced | afd_vault::Rewritten::Kept) => Ok(()),
-            Err(err) => Err(err),
+            .await??;
+        if matches!(outcome, afd_vault::Rewritten::Absent) {
+            return Err(raise::mcp_secret_not_found());
         }
+        Ok(())
     }
 
     fn acquire_gate(&self, workspace: &Uuid7, provider: Provider) -> RefreshGate {
@@ -131,32 +126,8 @@ impl HostedRefresh {
             ])
             .send()
             .await
-            .map_err(|failure| {
-                let (error_code, provider, reason) = (
-                    error_code::MCP_PROBE_FAILED.as_str(),
-                    provider.id(),
-                    failure.without_url().to_string(),
-                );
-                tracing::warn!(
-                    error_code,
-                    provider,
-                    reason,
-                    event = "mcp_oauth_refresh_transport_failed"
-                );
-                raise::mcp_probe_failed("OAuth provider unavailable")
-            })?;
+            .map_err(|_transport| raise::mcp_probe_failed("OAuth provider unavailable"))?;
         if !result.status().is_success() {
-            let (error_code, provider, status) = (
-                error_code::CONNECTOR_OAUTH_EXCHANGE_FAILED.as_str(),
-                provider.id(),
-                result.status().as_u16(),
-            );
-            tracing::warn!(
-                error_code,
-                provider,
-                status,
-                event = "mcp_oauth_refresh_rejected"
-            );
             return Err(reconnect());
         }
         let answer: Value = result.json().await.map_err(|_invalid| reconnect())?;

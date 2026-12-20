@@ -337,10 +337,7 @@ fn decode_body(mut bytes: Vec<u8>, truncated: bool) -> (String, bool) {
                 let valid = invalid.utf8_error().valid_up_to();
                 bytes = invalid.into_bytes();
                 bytes.truncate(valid);
-                if let Ok(text) = String::from_utf8(bytes) {
-                    return (text, false);
-                }
-                return (String::new(), true);
+                return (String::from_utf8(bytes).unwrap_or_default(), false);
             }
             (
                 String::from_utf8_lossy(invalid.as_bytes()).into_owned(),

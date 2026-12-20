@@ -58,6 +58,10 @@ async fn clean_eof_without_a_provider_end_keeps_usage_but_refuses_completion() {
     assert_eq!(result.cause, Some(FailureCause::Provider));
     assert!(result.failure.is_some());
     assert_eq!(result.response.usage.input_tokens, Some(3));
+    assert_eq!(
+        TurnFailure::Cancelled.into_error().to_string(),
+        "the model turn was cancelled"
+    );
     assert_eq!(result.response.usage.output_tokens, Some(2));
     let calibration = only(captured.measured());
     assert_eq!(calibration.actual_input_tokens, 3);

@@ -69,3 +69,57 @@ impl Patch {
         u64::try_from(total).unwrap_or(u64::MAX)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tree::identity::Identity;
+
+    fn file(inode: u64, size: u64) -> Seen {
+        Seen {
+            kind: Kind::File,
+            links: 1,
+            identity: Identity {
+                device: 1,
+                inode,
+                mode: 0o644,
+                size,
+                modified: (1, 0),
+                changed: (1, 0),
+            },
+        }
+    }
+
+    #[test]
+    fn patch_updates_file_bytes_and_snapshot_on_delete_and_overwrite() {
+        let mut snap = Snapshot {
+            tick: (0, 0),
+            seen: BTreeMap::new(),
+            by_inode: std::collections::HashMap::new(),
+            total_file_bytes: 0,
+            racy: BTreeSet::new(),
+        };
+        let a = PathBuf::from("a.txt");
+        let b = PathBuf::from("b.txt");
+        let initial = Patch {
+            tick: (0, 0),
+            upserts: BTreeMap::from([(a.clone(), file(1, 100)), (b.clone(), file(2, 200))]),
+            gone: BTreeSet::new(),
+            racy: BTreeSet::new(),
+        };
+        assert_eq!(initial.file_bytes(&snap), 300);
+        initial.apply(&mut snap);
+        assert_eq!(snap.total_file_bytes, 300);
+
+        let delta = Patch {
+            tick: (0, 0),
+            upserts: BTreeMap::from([(b, file(2, 250))]),
+            gone: BTreeSet::from([a]),
+            racy: BTreeSet::new(),
+        };
+        assert_eq!(delta.file_bytes(&snap), 250);
+        delta.apply(&mut snap);
+        assert_eq!(snap.total_file_bytes, 250);
+        assert_eq!(snap.seen.len(), 1);
+    }
+}

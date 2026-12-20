@@ -10,12 +10,13 @@
 /// across 4 KiB, 16 KiB, and 64 KiB kernels.
 pub(crate) fn resident_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    let kib: u64 = status
+    parse_vm_rss_bytes(&status)
+}
+
+pub(super) fn parse_vm_rss_bytes(status: &str) -> Option<u64> {
+    let line = status
         .lines()
-        .find_map(|line| line.strip_prefix("VmRSS:"))?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()?;
+        .find_map(|line| line.strip_prefix("VmRSS:"))?;
+    let kib: u64 = line.split_whitespace().next()?.parse().ok()?;
     Some(kib.saturating_mul(1_024))
 }

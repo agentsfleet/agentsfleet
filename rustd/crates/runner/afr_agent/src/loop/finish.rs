@@ -185,12 +185,7 @@ impl Harness<'_, '_> {
             Some(task) => match self.capture_durable_task_root(task).await {
                 Ok(recovery) => Some(recovery),
                 Err(failure) => {
-                    let (run_id, error_code, event) = (
-                        self.shared.run_id,
-                        failure.code().as_str(),
-                        "task_history_capture_failed",
-                    );
-                    tracing::warn!(event, run_id, error_code);
+                    tracing::warn!(event = "task_history_capture_failed", error_code = %failure.code());
                     self.durable_task_report = None;
                     if matches!(*ending, Ending::Answered(_)) {
                         *ending = Ending::Answered("The task is blocked because its private history could not be saved. No continuation or completion was authorized.".to_owned());

@@ -77,7 +77,6 @@ impl Workspace {
             .standard_filters(false)
             .hidden(false)
             .parents(false)
-            .max_depth(Some(256))
             .git_ignore(true)
             .git_exclude(true)
             .require_git(false)
@@ -110,8 +109,6 @@ impl Workspace {
         frame: usize,
     ) -> Found {
         let mut found = Found::default();
-        let mut approx_bytes: usize = 0;
-        let soft_cap = frame.saturating_add(1024);
         for (shown, path) in files {
             if still_open(&self.closed).is_err() {
                 break;
@@ -125,21 +122,13 @@ impl Workspace {
                 continue;
             };
             remaining = lines.remaining;
-            for (number, text) in lines.hits {
-                approx_bytes = approx_bytes
-                    .saturating_add(shown.len())
-                    .saturating_add(text.len())
-                    .saturating_add(32);
-                found.hits.push(Hit::Line {
+            found
+                .hits
+                .extend(lines.hits.into_iter().map(|(number, text)| Hit::Line {
                     path: shown.clone(),
                     number,
                     text,
-                });
-                if approx_bytes > soft_cap {
-                    found.cut = true;
-                    return found;
-                }
-            }
+                }));
             if lines.limited {
                 found.limited = true;
                 break;
@@ -300,7 +289,7 @@ fn fitted(mut found: Found, frame: usize) -> Found {
         }
         kept += 1;
     }
-    found.cut |= kept < found.hits.len();
+    found.cut = kept < found.hits.len();
     found.hits.truncate(kept);
     found
 }

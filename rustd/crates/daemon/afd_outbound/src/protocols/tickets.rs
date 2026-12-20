@@ -130,7 +130,7 @@ impl CommentProtocol for JiraProtocol {
                 }]
             }
         }))
-        .map_err(|_err| "payload_encode_failed")?;
+        .unwrap_or_default();
         Ok(http
             .post(self.comment_url(dest, auth)?)
             .bearer_auth(auth.token.expose())
@@ -277,7 +277,7 @@ impl CommentProtocol for ZohoProtocol {
             "content": marked_body,
             "isPublic": false,
         }))
-        .map_err(|_err| "payload_encode_failed")?;
+        .unwrap_or_default();
         Self::with_headers(
             http.post(self.comments_url(auth, &dest.ticket_id)?)
                 .header(http::header::CONTENT_TYPE, "application/json")

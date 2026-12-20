@@ -44,6 +44,7 @@ pub fn estimate(request: Request<'_>) -> Result<u64> {
     let body = without_media_bytes(&super::request::canonical(&request)?);
     let mut counter = ByteCounter(0);
     serde_json::to_writer(&mut counter, &body).map_err(crate::Error::unreadable)?;
+    let _flushed = std::io::Write::flush(&mut counter);
     Ok(widen(counter.0.div_ceil(BYTES_PER_TOKEN)))
 }
 

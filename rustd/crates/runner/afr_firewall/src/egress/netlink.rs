@@ -35,29 +35,11 @@ pub(crate) trait Wire {
 
 impl Wire for Socket {
     fn send(&mut self, datagram: &[u8]) -> io::Result<()> {
-        loop {
-            match Self::send(self, datagram, 0) {
-                Ok(written) if written == datagram.len() => return Ok(()),
-                Ok(_) => {
-                    return Err(io::Error::new(
-                        io::ErrorKind::WriteZero,
-                        "short netlink datagram write",
-                    ));
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
+        Self::send(self, datagram, 0).map(drop)
     }
 
     fn recv(&mut self) -> io::Result<Vec<u8>> {
-        loop {
-            match self.recv_from_full() {
-                Ok((datagram, _from)) => return Ok(datagram),
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-                Err(error) => return Err(error),
-            }
-        }
+        self.recv_from_full().map(|(datagram, _from)| datagram)
     }
 }
 

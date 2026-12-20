@@ -39,11 +39,6 @@ pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
     }
 }
 
-/// Whether Postgres refused for want of a resource or exceeded a lock/statement bound.
-pub(crate) fn is_transient_sql_outage(source: &sqlx::Error) -> bool {
-    is_exhausted(source) || afd_db::error::is_bound_reached(source)
-}
-
 /// Whether Postgres refused for want of a resource.
 fn is_exhausted(source: &sqlx::Error) -> bool {
     source

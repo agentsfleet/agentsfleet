@@ -86,6 +86,7 @@ fn test_ipv6_is_switched_off_only_where_the_kernel_has_a_switch() {
 
     disable_ipv6(&present).unwrap();
     disable_ipv6(&absent).unwrap();
+    assert!(disable_ipv6(dir.path()).err().is_some());
 
     assert_eq!(fs::read_to_string(&present).unwrap(), "1");
     assert!(!absent.exists());

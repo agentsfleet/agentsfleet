@@ -130,6 +130,14 @@ fn should_refuse_fields_outside_a_shape() {
         ),
         (json!({"headers": 42}), Refusal::EmptyHeaders),
         (json!({"headers": {"X-Key": 42}}), Refusal::EmptyValue),
+        (
+            json!({"username": "a:b", "password": "p"}),
+            Refusal::InvalidHeaderValue,
+        ),
+        (
+            json!({"username": "u", "password": "p\n"}),
+            Refusal::InvalidHeaderValue,
+        ),
     ];
     for (body, expected) in cases {
         let err = SignIn::parse(&obj(&body)).expect_err("must refuse");

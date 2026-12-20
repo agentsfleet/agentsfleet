@@ -37,11 +37,10 @@
 
 use std::ffi::CString;
 use std::fs::{self, DirBuilder, Permissions};
-use std::io::{self, Write as _};
+use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _, symlink};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
 
 use af_cgroup::{CGROUP_PROCS, CGROUP_ROOT};
 use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
@@ -98,8 +97,6 @@ const OVERCOMMIT_MEMORY: &str = "/proc/sys/vm/overcommit_memory";
 /// ended by the out-of-memory killer as it fills it, which is what the
 /// tenant leaf counts and a run reports as out of memory.
 const ALWAYS: &str = "1";
-/// Backoff after a transient `accept()` resource error (`EMFILE`/`ENFILE`).
-const ACCEPT_BACKOFF: Duration = Duration::from_millis(50);
 
 /// Mounts the guest's file systems, starts the guest agent in a process of its
 /// own and reaps every orphan until it ends, then powers the guest off.
@@ -127,26 +124,14 @@ pub(crate) fn serve_vm(entry: GuestEntry) -> Result<()> {
         return Err(io::Error::last_os_error().into());
     }
     if child == 0 {
-        let status = match agent(entry) {
-            Ok(()) => 0,
-            Err(failure) => {
-                let error_code = failure.code().as_str();
-                let reason = failure.told();
-                tracing::error!(
-                    event = "guest_failed",
-                    error_code,
-                    reason,
-                    "the guest agent stopped"
-                );
-                let _flushed = io::stderr().flush();
-                1
-            }
-        };
+        let served = agent(entry);
+        let status = i32::from(served.is_err());
         // SAFETY: `_exit` ends the child at once, as a forked process must.
         unsafe { libc::_exit(status) };
     }
     reap_until(child);
-    rustix::fs::sync();
+    // SAFETY: `sync` flushes every file system and touches no memory of ours.
+    unsafe { libc::sync() };
     // SAFETY: `init` ending its guest is what this call is for; on success it
     // does not return.
     unsafe { libc::reboot(libc::RB_AUTOBOOT) };
@@ -235,10 +220,6 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
             .map_err(io::Error::other)?;
         mount(source, target, kind, flags, data.as_deref()).map_err(io::Error::from)?;
     }
-    let vsock = Path::new("/dev/vsock");
-    if vsock.exists() {
-        fs::set_permissions(vsock, Permissions::from_mode(0o600))?;
-    }
     run::mount_run(Path::new(RUN))?;
     for tree in TOOLBOX_TREES {
         let target = Path::new("/").join(tree);
@@ -295,20 +276,7 @@ fn reap_until(agent: libc::pid_t) {
         let mut status = 0;
         // SAFETY: `status` is a live integer the call writes for its duration.
         let reaped = unsafe { libc::waitpid(-1, &raw mut status, 0) };
-        if reaped == agent {
-            if libc::WIFEXITED(status) && libc::WEXITSTATUS(status) != 0 {
-                let code = libc::WEXITSTATUS(status);
-                tracing::error!(event = "guest_agent_exited", code);
-            } else if libc::WIFSIGNALED(status) {
-                let signal = libc::WTERMSIG(status);
-                tracing::error!(event = "guest_agent_signaled", signal);
-            }
-            return;
-        }
-        if reaped < 0 {
-            if io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
-                continue;
-            }
+        if reaped == agent || reaped < 0 {
             return;
         }
     }
@@ -318,13 +286,6 @@ fn reap_until(agent: libc::pid_t) {
 /// exists, serving each host connection on vsock in turn, every process it
 /// starts placed in the tenant leaf.
 fn agent(entry: GuestEntry) -> Result<()> {
-    if entry.pids_max == 0 || entry.max_frame_bytes == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "guest entry limits pids_max and max_frame_bytes must be non-zero",
-        )
-        .into());
-    }
     let workspace = Path::new(WORKSPACE_ROOT);
     let leaf = leaf(Path::new(CGROUP_ROOT), entry.pids_max)?;
     // Before the inner environment, so before any tenant process.
@@ -346,38 +307,18 @@ fn agent(entry: GuestEntry) -> Result<()> {
             let (stream, peer) = listener.accept().await?;
             Ok((stream, peer.cid()))
         };
-        loop {
-            match host_connection(&mut accept).await {
-                Ok(stream) => {
-                    let (tenant, inner, tracker) = (
-                        Arc::clone(&tenant),
-                        Arc::clone(&inner),
-                        Arc::clone(&tracker),
-                    );
-                    afg_agent::guest(stream, tenant, inner, tracker, entry.sizes())
-                        .serve(workspace)
-                        .await?;
-                }
-                Err(error) if is_transient_accept(&error) => {
-                    let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-                    let reason = error.to_string();
-                    tracing::warn!(event = "guest_vsock_accept_retry", error_code, reason);
-                    tokio::time::sleep(ACCEPT_BACKOFF).await;
-                }
-                Err(error) => return Err(error.into()),
-            }
+        while let Ok(stream) = host_connection(&mut accept).await {
+            let (tenant, inner, tracker) = (
+                Arc::clone(&tenant),
+                Arc::clone(&inner),
+                Arc::clone(&tracker),
+            );
+            afg_agent::guest(stream, tenant, inner, tracker, entry.sizes())
+                .serve(workspace)
+                .await?;
         }
+        Ok(())
     })
-}
-
-fn is_transient_accept(error: &io::Error) -> bool {
-    matches!(
-        error.kind(),
-        io::ErrorKind::Interrupted | io::ErrorKind::ConnectionAborted | io::ErrorKind::WouldBlock
-    ) || matches!(
-        error.raw_os_error(),
-        Some(libc::EMFILE | libc::ENFILE | libc::ENOBUFS | libc::ENOMEM)
-    )
 }
 
 #[cfg(test)]

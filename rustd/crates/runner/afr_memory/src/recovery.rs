@@ -82,3 +82,17 @@ fn push_budget<C: ?Sized>(entries: &[MemoryDelta<'_>], _context: &C) -> garde::R
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod counting_writer_tests {
+    use std::io::Write as _;
+
+    use super::CountingWriter;
+
+    #[test]
+    fn counting_writer_flush_succeeds() {
+        let mut writer = CountingWriter::default();
+        assert_eq!(writer.write(b"abc").ok(), Some(3));
+        assert_eq!(writer.flush().ok(), Some(()));
+    }
+}

@@ -52,20 +52,18 @@ pub async fn format_image(
     owner: (u32, u32),
 ) -> Result<()> {
     let path = image.to_owned();
-    tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+    let mut guard = RemoveOnDrop(None);
+    let created = tokio::task::spawn_blocking(move || -> std::io::Result<PathBuf> {
         let file = fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .mode(IMAGE_MODE)
             .open(&path)?;
-        if let Err(error) = file.set_len(bytes) {
-            let _removed = fs::remove_file(&path);
-            return Err(error);
-        }
-        Ok(())
+        file.set_len(bytes)?;
+        Ok(path)
     })
     .await??;
-    let mut guard = RemoveOnDrop(Some(image.to_owned()));
+    guard.0 = Some(created);
     tools.format_ext4(image, owner).await?;
     guard.0 = None;
     Ok(())

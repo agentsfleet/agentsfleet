@@ -75,14 +75,11 @@ impl Parts {
             *held = None;
             return Ok(None);
         }
-        let Some(pid) = child
+        child
             .id()
             .and_then(|raw| i32::try_from(raw).ok())
             .and_then(Pid::from_raw)
-        else {
-            return Ok(None);
-        };
-        super::vm::open_pidfd(pid)
+            .map_or(Ok(None), super::vm::open_pidfd)
     }
 
     /// Best-effort cgroup v2 atomic kill of all processes in this monitor's cgroup.

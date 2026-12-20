@@ -62,23 +62,11 @@ impl Pricing {
         let book = Self::read_book(database, posture, provider, model)
             .await
             .unwrap_or_else(|fault| {
-                log_tokens_unpriced(run_id, &fault);
-                PriceBook::default()
-            });
+            let Logged { error_code, reason } = fault.logged();
+            { let (event, message,) = (&EVENT_TOKENS_UNPRICED, format_args!("the catalogue could not be read; the run fee is charged and the tokens are logged unpriced"),); tracing::warn!(message, error_code, run_id, reason, event); };
+            PriceBook::default()
+        });
         Self::of(book, posture, provider, model)
-    }
-
-    /// Fallback unpriced book after a cached catalogue read already failed,
-    /// avoiding a second database hit during a datastore outage.
-    pub(crate) fn unpriced_after_fault(
-        posture: Posture,
-        provider: &str,
-        model: &str,
-        run_id: &str,
-        fault: &crate::Error,
-    ) -> Self {
-        log_tokens_unpriced(run_id, fault);
-        Self::of(PriceBook::default(), posture, provider, model)
     }
 
     /// The pricing for `posture`, `provider` and `model`, or the fault that
@@ -298,17 +286,6 @@ struct Measured {
 /// count, so the saturation never fires.
 fn count(value: i64) -> u32 {
     u32::try_from(value.max(0)).unwrap_or(u32::MAX)
-}
-
-fn log_tokens_unpriced(run_id: &str, fault: &crate::Error) {
-    let Logged { error_code, reason } = fault.logged();
-    let (event, message) = (
-        &EVENT_TOKENS_UNPRICED,
-        format_args!(
-            "the catalogue could not be read; the run fee is charged and the tokens are logged unpriced"
-        ),
-    );
-    tracing::warn!(message, error_code, run_id, reason, event);
 }
 
 #[cfg(test)]

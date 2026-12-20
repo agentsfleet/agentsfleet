@@ -206,3 +206,24 @@ pub const fn max_iterations(value: Option<i32>) -> Result<(), Invalid> {
         _ => Ok(()),
     }
 }
+
+/// Validates `max_iterations` and lifts an invalid value into [`crate::Error`].
+pub(crate) fn check_max_iterations(value: Option<i32>) -> crate::Result<()> {
+    max_iterations(value).map_err(|invalid| crate::error::ErrorKind::Invalid { invalid }.into())
+}
+
+#[cfg(test)]
+mod max_iterations_tests {
+    use super::{Invalid, check_max_iterations, max_iterations};
+
+    #[test]
+    fn rejects_non_positive_max_iterations() {
+        assert_eq!(max_iterations(Some(0)), Err(Invalid::MaxIterations));
+        assert_eq!(max_iterations(Some(-1)), Err(Invalid::MaxIterations));
+        assert_eq!(max_iterations(Some(1)), Ok(()));
+        assert_eq!(max_iterations(None), Ok(()));
+        assert!(check_max_iterations(Some(0)).err().is_some());
+        assert_eq!(check_max_iterations(Some(1)).ok(), Some(()));
+        assert_ne!(Invalid::MaxIterations.detail(), "");
+    }
+}

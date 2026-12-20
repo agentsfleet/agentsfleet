@@ -9,8 +9,6 @@ use af_wire::runner::HostFacts;
 
 /// The event a beat's refused host facts are logged under.
 const EVENT_HOST_FACTS_REFUSED: &str = "runner_host_facts_refused";
-/// Upper bound on cached refused-facts entries so ephemeral runners never grow the map unboundedly.
-const MAX_REFUSED_FACTS: usize = 4_096;
 
 /// The refused host-fact fields each runner's last beat carried, so a refusal
 /// is logged when it changes rather than on every beat.
@@ -49,9 +47,6 @@ impl HostColumns {
                 let fields = fields(&report);
                 if last.get(runner) != Some(&fields) {
                     log_refused(runner, &fields);
-                    if last.len() >= MAX_REFUSED_FACTS && !last.contains_key(runner) {
-                        last.clear();
-                    }
                     last.insert(runner.clone(), fields);
                 }
                 Self::default()

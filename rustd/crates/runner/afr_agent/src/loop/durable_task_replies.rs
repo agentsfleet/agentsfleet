@@ -27,9 +27,6 @@ impl Harness<'_, '_> {
         let mut changed = false;
         for accepted in sources {
             for item in &accepted.items {
-                if self.stop.is_cancelled() {
-                    return Err(crate::decision::unavailable());
-                }
                 if item.response_text.is_some() {
                     continue;
                 }

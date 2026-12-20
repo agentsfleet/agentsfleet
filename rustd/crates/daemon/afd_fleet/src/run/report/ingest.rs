@@ -5,7 +5,6 @@
 //! `af_secrets::Scrub` over all workspace static secrets before entering
 //! `memory.ingest_jobs`.
 
-use af_core::error_code::{Coded as _, Logged};
 use af_wire::turn::message_of;
 use afd_memory::ScrubbedTurn;
 use jiff::Timestamp;
@@ -27,20 +26,10 @@ impl RunService {
         let user_message = self
             .load_turn_prompt(&run.workspace_id, &run.fleet_id, &run.turn_id)
             .await;
-        let scrub = match self.workspace_scrubber(&run.workspace_id).await {
-            Ok(scrub) => scrub,
-            Err(err) => {
-                let Logged { error_code, reason } = err.logged();
-                let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
-                tracing::warn!(
-                    fleet_id,
-                    error_code,
-                    turn_id,
-                    reason,
-                    event = "memory_ingest_scrub_failed"
-                );
-                return;
-            }
+        let Ok(scrub) = self.workspace_scrubber(&run.workspace_id).await else {
+            let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
+            tracing::warn!(fleet_id, turn_id, event = "memory_ingest_scrub_failed");
+            return;
         };
         let shared = self.fleet_publishes_memory(&run.fleet_id).await;
         let scrubbed = ScrubbedTurn::scrub(
@@ -55,11 +44,10 @@ impl RunService {
             .enqueue_turn(&run.workspace_id, &run.fleet_id, &scrubbed, now)
             .await
         {
-            let Logged { error_code, reason } = err.logged();
-            let (fleet_id, turn_id) = (run.fleet_id.as_str(), run.turn_id.as_str());
+            let (fleet_id, turn_id, reason) =
+                (run.fleet_id.as_str(), run.turn_id.as_str(), err.to_string());
             tracing::warn!(
                 fleet_id,
-                error_code,
                 turn_id,
                 reason,
                 event = "memory_ingest_enqueue_failed"

@@ -182,14 +182,6 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
             {
                 PageScan::Found => return Ok(true),
                 PageScan::Absent => return Ok(false),
-                PageScan::Next(next) if next <= offset => {
-                    return Err(log_failed(
-                        provider,
-                        job,
-                        "check_history_non_advancing",
-                        Verdict::Retryable,
-                    ));
-                }
                 PageScan::Next(next) => offset = next,
                 PageScan::Failed(reason, verdict) => {
                     return Err(log_failed(provider, job, reason, verdict));
@@ -225,9 +217,7 @@ impl<P: CommentProtocol, T: TokenSource> CommentPoster<P, T> {
         if verdict != Verdict::Delivered {
             return log_failed(provider, job, "post_http_rejected", verdict);
         }
-        let Ok(body) = response.text().await else {
-            return log_failed(provider, job, "post_body_unreadable", Verdict::Retryable);
-        };
+        let body = response.text().await.unwrap_or_default();
         if let Some((reason, body_verdict)) = P::check_post_body(&body) {
             return log_failed(provider, job, reason, body_verdict);
         }

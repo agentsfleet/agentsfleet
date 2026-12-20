@@ -88,10 +88,12 @@ pub(in crate::durable_task) async fn on_check(
     tasks: &DurableTasks,
     check: &DurableTaskCheck<'_>,
 ) -> Result<usize> {
-    let repository_id = i64::try_from(check.repository_id)
-        .map_err(|_overflow| crate::error::rejected("repository_id exceeds supported range"))?;
-    let installation_id = i64::try_from(check.installation_id)
-        .map_err(|_overflow| crate::error::rejected("installation_id exceeds supported range"))?;
+    let repository_id =
+        positive_pg_id(check.repository_id, "repository_id exceeds supported range")?;
+    let installation_id = positive_pg_id(
+        check.installation_id,
+        "installation_id exceeds supported range",
+    )?;
     let waiting: Vec<Waiting> = super::super::fetch::rows(
         tasks.runs.pool(),
         sqlx::query_as(include_str!("sql/waiting_on_head.sql"))
@@ -293,4 +295,19 @@ async fn transition(
         .await
         .map_err(query(CONTEXT))?;
     Ok(woken.map_or(Outcome::StillWaiting, Outcome::Woke))
+}
+
+fn positive_pg_id(value: u64, detail: &'static str) -> Result<i64> {
+    i64::try_from(value).map_err(|_overflow| crate::error::rejected(detail))
+}
+
+#[cfg(test)]
+mod pg_id_tests {
+    use super::positive_pg_id;
+
+    #[test]
+    fn refuses_u64_values_past_i64_max() {
+        assert_eq!(positive_pg_id(42, "repository_id").ok(), Some(42));
+        assert!(positive_pg_id(u64::MAX, "repository_id").err().is_some());
+    }
 }

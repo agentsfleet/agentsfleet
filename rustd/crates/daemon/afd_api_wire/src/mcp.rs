@@ -248,6 +248,8 @@ mod tests {
         let cleared: PatchMcpServerRequest =
             serde_json::from_str(r#"{"auth_kind":"none","secret_name":null,"auth_header":null}"#)?;
         assert_eq!(cleared.secret_name, NullablePatch::Clear);
+        let bad_patch: PatchMcpServerRequest = serde_json::from_str(r#"{"secret_name":""}"#)?;
+        assert!(garde::Validate::validate(&bad_patch).err().is_some());
         assert_eq!(cleared.auth_header, NullablePatch::Clear);
         assert!(cleared.secret_name.is_present());
 

@@ -58,30 +58,11 @@ pub(super) async fn accept_loop<A: Acceptor>(
     // Before the first accept, so a drain landing immediately still knows to
     // wait for this loop rather than reading a count it can still join.
     drain.attach();
-    let mut backoff_ms = 5_u64;
     while let Some(accepted) = next_accepted(&listener, &drain, &abort).await {
         let stream = match accepted {
-            Ok(stream) => {
-                backoff_ms = 5;
-                if let Err(err) = stream.set_nodelay(true) {
-                    let reason = err.to_string();
-                    let event = "tcp_nodelay_failed";
-                    tracing::debug!(reason, event);
-                }
-                stream
-            }
+            Ok(stream) => stream,
             Err(error) => {
                 log_accept_failure(&error);
-                if !is_transient_connection_error(&error) {
-                    let wait = Duration::from_millis(backoff_ms);
-                    backoff_ms = backoff_ms.saturating_mul(2).min(100);
-                    tokio::select! {
-                        biased;
-                        () = drain.accepting().cancelled() => break,
-                        () = abort.cancelled() => break,
-                        () = tokio::time::sleep(wait) => {}
-                    }
-                }
                 continue;
             }
         };
@@ -119,15 +100,6 @@ async fn next_accepted<A: Acceptor>(
         () = abort.cancelled() => None,
         accepted = listener.accept() => Some(accepted),
     }
-}
-
-fn is_transient_connection_error(error: &std::io::Error) -> bool {
-    matches!(
-        error.kind(),
-        std::io::ErrorKind::ConnectionReset
-            | std::io::ErrorKind::ConnectionAborted
-            | std::io::ErrorKind::BrokenPipe
-    )
 }
 
 /// Logs one failed accept. The loop keeps serving: a failure is one client.

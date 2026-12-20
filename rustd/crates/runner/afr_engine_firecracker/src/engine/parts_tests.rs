@@ -94,4 +94,12 @@ async fn dropping_parts_kills_live_monitor_and_open_monitor_pidfd_tracks_it() {
     assert!(parts.open_monitor_pidfd().unwrap().is_some());
     drop(parts);
     assert!(cgroup.join("cgroup.kill").exists());
+
+    let bare_child = tokio::process::Command::new("sleep")
+        .arg("60")
+        .spawn()
+        .unwrap();
+    let mut bare = Parts::default();
+    bare.child = std::sync::Mutex::new(Some(bare_child));
+    drop(bare);
 }

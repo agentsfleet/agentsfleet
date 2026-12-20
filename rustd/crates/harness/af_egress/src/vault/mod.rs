@@ -36,6 +36,13 @@ const EVENT_CREDENTIAL_MINTED: &str = "credential_minted";
 pub struct MintedMask(Arc<RwLock<Option<Arc<Scrub>>>>);
 
 impl MintedMask {
+    /// Builds a masker pre-populated with `scrub`, for unit tests outside `af_egress`.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn from_scrub(scrub: Scrub) -> Self {
+        Self(Arc::new(RwLock::new(Some(Arc::new(scrub)))))
+    }
+
     /// The current matcher, including all retired credentials, or none before the first mint.
     #[must_use]
     pub fn snapshot(&self) -> Option<Arc<Scrub>> {

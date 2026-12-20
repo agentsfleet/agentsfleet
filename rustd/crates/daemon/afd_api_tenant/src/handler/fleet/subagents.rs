@@ -40,18 +40,12 @@ pub(crate) async fn list<D: TenantPlane>(
     Path(FleetPath { fleet_id }): Path<FleetPath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
-    if services
+    services
         .fleets()
         .ingress_status(&owned.workspace, &fleet)
         .await
         .map_err(Refusal::at(EVENT_READ))?
-        .is_none()
-    {
-        return Err(Refusal::coded(
-            af_core::error_code::AGENTSFLEET_NOT_FOUND,
-            "Fleet not found",
-        ));
-    }
+        .ok_or_else(crate::handler::fleet_not_found)?;
     let rows = services
         .subagents()
         .list_fleet_subagents(&owned.workspace, &fleet)

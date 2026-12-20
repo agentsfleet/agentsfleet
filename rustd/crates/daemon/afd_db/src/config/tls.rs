@@ -235,3 +235,11 @@ pub(super) const fn ssl_mode_tag(mode: PgSslMode) -> &'static str {
         PgSslMode::VerifyFull => "verify-full",
     }
 }
+
+#[cfg(test)]
+mod probe_tests {
+    #[test]
+    fn probe_readable_file_refuses_character_device() {
+        assert!(super::probe_readable_file("/dev/null").err().is_some());
+    }
+}

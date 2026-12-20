@@ -137,29 +137,17 @@ impl ProcessRun {
             }
         };
         let ending = if leader_exited && self.proc_placement.cgroup_name().is_some() {
-            wait_subcgroup_or_stop(
-                &self.proc_placement,
-                process,
-                &mut output,
-                &lines,
-                &mut unsent,
-                &stop,
-                deadline.as_mut(),
-                ending,
-            )
-            .await
+            wait_subcgroup_or_stop(&self.proc_placement, &stop, deadline.as_mut(), ending).await
         } else {
             ending
         };
         // Ended, so a write or a kill from here on finds no process — before
         // the supervisor can hear that it ended and ask.
         stop.cancel();
-        // When isolated in a per-process sub-cgroup, `cgroup.kill` ends
-        // detached `setsid` grandchildren and removes `proc-<seq>` with zero
-        // PID-reuse risk; fall back to process-group `SIGKILL` only without one.
-        if self.proc_placement.cgroup_name().is_none() {
-            group.signal(Signal::KILL);
-        }
+        // Whatever the leader left in its group goes with it, and when isolated
+        // in a per-process sub-cgroup, `cgroup.kill` ends detached `setsid`
+        // grandchildren and removes `proc-<id>` before exit is reported.
+        group.signal(Signal::KILL);
         kill_subcgroup(process, &self.proc_placement).await;
         finish_process(process, ending, &mut output, &lines, unsent, tasks).await;
         (process, ending)
@@ -233,7 +221,7 @@ async fn forward(lines: &mpsc::Sender<Bytes>, process: u64, chunk: Chunk) {
 
 /// What became of a chunk handed to the writer while a stop or a deadline
 /// could land.
-pub(super) enum Forwarded {
+enum Forwarded {
     /// The writer took it, or has ended.
     Sent,
     /// A stop landed first; the chunk is handed back for the drain.
@@ -246,7 +234,7 @@ pub(super) enum Forwarded {
 /// writer is behind: a kill or a timeout lands while the supervisor is not
 /// reading, and the chunk goes to the drain instead of being lost. The slot is
 /// reserved before the line is built, so a race lost keeps the chunk whole.
-pub(super) async fn forward_unless(
+async fn forward_unless(
     lines: &mpsc::Sender<Bytes>,
     process: u64,
     chunk: Chunk,

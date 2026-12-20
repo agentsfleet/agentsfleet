@@ -184,18 +184,27 @@ pub async fn authorize_workspace<D: Shared>(
         user,
         grant,
     } = access;
-    if role::withholds(grant, scopes.required(method)) {
-        return Err(crate::handler::Refusal::coded(
-            error_code::AUTH_OWNER_ONLY,
-            DETAIL_OWNER_ONLY,
-        ));
-    }
+    require_workspace_scope(grant, scopes, method)?;
     Ok(Owned {
         workspace: workspace.clone(),
         tenant,
         user,
         grant,
     })
+}
+
+pub(super) fn require_workspace_scope(
+    grant: Grant,
+    scopes: Scopes,
+    method: &http::Method,
+) -> Result<(), crate::handler::Refusal> {
+    if role::withholds(grant, scopes.required(method)) {
+        return Err(crate::handler::Refusal::coded(
+            error_code::AUTH_OWNER_ONLY,
+            DETAIL_OWNER_ONLY,
+        ));
+    }
+    Ok(())
 }
 
 async fn authorize<D: Shared>(

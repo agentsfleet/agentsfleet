@@ -114,19 +114,17 @@ where
         self
     }
 
-    /// Replaces how often a delivery renews its claim, clamped between 10ms and
-    /// [`delivery::CLAIM_RENEW_MAX`] so zero cannot spin-loop and a large
-    /// interval cannot let a claim lapse between two renewals.
+    /// Replaces how often a delivery renews its claim, capped at
+    /// [`delivery::CLAIM_RENEW_MAX`] so a configured interval cannot let a
+    /// claim lapse between two renewals.
     #[must_use]
     pub fn with_claim_renew(mut self, renew: Duration) -> Self {
-        self.renew = renew.clamp(Duration::from_millis(10), delivery::CLAIM_RENEW_MAX);
+        self.renew = renew.min(delivery::CLAIM_RENEW_MAX);
         self
     }
 
     /// Claims and delivers until `token` is cancelled, then drains the lanes.
     pub async fn run(self, token: CancellationToken) {
-        const ERROR_BACKOFF_MIN: Duration = Duration::from_millis(250);
-        const ERROR_BACKOFF_MAX: Duration = Duration::from_secs(5);
         let Self {
             database,
             wake,
@@ -138,7 +136,6 @@ where
         let mut wake = Some(wake);
         let lanes = Lanes::configured(posters, database.clone(), token.clone(), renew, retries);
         let mut lapse: Option<tokio::time::Instant> = None;
-        let mut error_backoff: Option<Duration> = None;
         let mut via = Via::Scan;
         while !token.is_cancelled() {
             // With no room, the next finished job rings the loop.
@@ -147,36 +144,16 @@ where
                 let claiming = tokio::time::Instant::now();
                 match claim_once(&database, &entropy, &lanes, via, room).await {
                     Ok(claimed) if claimed == room => {
-                        error_backoff = None;
                         via = Via::Scan;
                         continue;
                     }
                     Ok(_partial) => match next_lapse(&database, &lanes, claiming.elapsed()).await {
-                        Ok(next) => {
-                            error_backoff = None;
-                            lapse = next;
-                        }
-                        Err(failure) => {
-                            report(EVENT_LAPSE_UNREAD, &failure);
-                            let delay = next_error_delay(
-                                &mut error_backoff,
-                                ERROR_BACKOFF_MIN,
-                                ERROR_BACKOFF_MAX,
-                            );
-                            let retry_at = tokio::time::Instant::now() + delay;
-                            lapse = Some(lapse.map_or(retry_at, |cur| cur.min(retry_at)));
-                        }
+                        Ok(next) => lapse = next,
+                        // The lapse already known still stands; the next claim reads again.
+                        Err(failure) => report(EVENT_LAPSE_UNREAD, &failure),
                     },
-                    Err(failure) => {
-                        report(EVENT_CLAIM_FAILED, &failure);
-                        let delay = next_error_delay(
-                            &mut error_backoff,
-                            ERROR_BACKOFF_MIN,
-                            ERROR_BACKOFF_MAX,
-                        );
-                        let retry_at = tokio::time::Instant::now() + delay;
-                        lapse = Some(lapse.map_or(retry_at, |cur| cur.min(retry_at)));
-                    }
+                    // The next ping or finished delivery claims again.
+                    Err(failure) => report(EVENT_CLAIM_FAILED, &failure),
                 }
             }
             via = tokio::select! {
@@ -191,12 +168,6 @@ where
         }
         lanes.drain().await;
     }
-}
-
-fn next_error_delay(state: &mut Option<Duration>, min: Duration, max: Duration) -> Duration {
-    let delay = state.map_or(min, |prev| prev.saturating_mul(2).min(max));
-    *state = Some(delay);
-    delay
 }
 
 /// Claims at most `room` rows and dispatches them; answers how many it took.

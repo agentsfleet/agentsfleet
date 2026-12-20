@@ -146,3 +146,23 @@ impl Debug for DecisionRecorded {
             .finish_non_exhaustive()
     }
 }
+
+#[cfg(test)]
+mod run_upload_debug_tests {
+    use super::*;
+
+    #[test]
+    fn run_upload_debug_redacts_presigned_url() {
+        let upload = RunUpload {
+            id: "u1".into(),
+            name: Some("report.pdf".into()),
+            media_type: "application/pdf".into(),
+            size_bytes: 12,
+            sha256: "abc".into(),
+            url: Some("https://r2.example/bucket/secret-sig-123".into()),
+        };
+        let rendered = format!("{upload:?}");
+        assert!(rendered.contains("RunUpload"));
+        assert!(!rendered.contains("secret-sig-123"));
+    }
+}

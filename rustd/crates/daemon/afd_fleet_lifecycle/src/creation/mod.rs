@@ -69,10 +69,7 @@ impl Creations {
     }
 
     pub(crate) fn refuse_system_workspace(&self, workspace: &Uuid7) -> Result<()> {
-        if self.system_workspace.as_ref() == Some(workspace) {
-            return Err(ErrorKind::SystemWorkspace.into());
-        }
-        Ok(())
+        check_not_system_workspace(self.system_workspace.as_ref(), workspace)
     }
 
     /// Serves model lists under the deployment's list page.
@@ -148,4 +145,30 @@ async fn cancel_runs(
         .into_iter()
         .filter_map(|(runner, run)| runner.map(|runner| (runner, run)))
         .collect())
+}
+
+fn check_not_system_workspace(system: Option<&Uuid7>, workspace: &Uuid7) -> Result<()> {
+    if system == Some(workspace) {
+        return Err(ErrorKind::SystemWorkspace.into());
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod system_workspace_tests {
+    use super::*;
+
+    #[test]
+    fn refuses_matching_system_workspace() {
+        let sys =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1011").unwrap_or_else(|_| unreachable!());
+        let other =
+            Uuid7::parse("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1012").unwrap_or_else(|_| unreachable!());
+        assert!(check_not_system_workspace(Some(&sys), &sys).err().is_some());
+        assert_eq!(
+            check_not_system_workspace(Some(&sys), &other).ok(),
+            Some(())
+        );
+        assert_eq!(check_not_system_workspace(None, &sys).ok(), Some(()));
+    }
 }

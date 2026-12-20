@@ -129,13 +129,7 @@ pub(crate) struct Shared<'run> {
 impl Shared<'_> {
     /// Masks `text` against both runtime-minted tokens and static policy secrets.
     pub(crate) fn mask<'a>(&self, text: &'a str) -> std::borrow::Cow<'a, str> {
-        match self.run.minted_mask.mask(text) {
-            std::borrow::Cow::Borrowed(original) => self.scrub.text(original),
-            std::borrow::Cow::Owned(after_minted) => match self.scrub.text(&after_minted) {
-                std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Owned(after_minted),
-                std::borrow::Cow::Owned(both) => std::borrow::Cow::Owned(both),
-            },
-        }
+        mask_both(&self.run.minted_mask, self.scrub, text)
     }
 
     /// Masks `text`, preserving its allocation when nothing matched.
@@ -153,6 +147,20 @@ impl Shared<'_> {
             std::borrow::Cow::Borrowed(_) => None,
         });
         value
+    }
+}
+
+fn mask_both<'a>(
+    minted: &af_egress::MintedMask,
+    scrub: &Scrub,
+    text: &'a str,
+) -> std::borrow::Cow<'a, str> {
+    match minted.mask(text) {
+        std::borrow::Cow::Borrowed(original) => scrub.text(original),
+        std::borrow::Cow::Owned(after_minted) => match scrub.text(&after_minted) {
+            std::borrow::Cow::Borrowed(_) => std::borrow::Cow::Owned(after_minted),
+            std::borrow::Cow::Owned(both) => std::borrow::Cow::Owned(both),
+        },
     }
 }
 
@@ -251,5 +259,26 @@ impl<'run> Shared<'run> {
             started,
             touched: std::sync::atomic::AtomicBool::new(false),
         }
+    }
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::{Scrub, mask_both};
+    use crate::fixture::{GITHUB_TOKEN, payload, unbounded};
+
+    #[test]
+    fn mask_both_scrubs_minted_only_and_minted_plus_static() {
+        let held = payload(&[], unbounded());
+        let scrub = Scrub::new(&held.policy).unwrap_or_else(|_| unreachable!());
+        let minted_scrub = Scrub::of([("github.token".to_owned(), "ghs_live_999")])
+            .unwrap_or_else(|_| unreachable!());
+        let minted = af_egress::MintedMask::from_scrub(minted_scrub);
+
+        let minted_only = mask_both(&minted, &scrub, "token ghs_live_999 here");
+        assert!(!minted_only.contains("ghs_live_999"));
+        let raw = format!("ghs_live_999 and {GITHUB_TOKEN}");
+        let both = mask_both(&minted, &scrub, &raw);
+        assert!(!both.contains("ghs_live_999") && !both.contains(GITHUB_TOKEN));
     }
 }

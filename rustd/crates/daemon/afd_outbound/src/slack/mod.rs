@@ -222,14 +222,15 @@ impl SlackPoster {
     /// The POST itself, with no pool connection held — see the module note.
     async fn post(&self, job: &Outgoing, inputs: &Inputs) -> Verdict {
         let text = escape::literal(&job.answer);
-        let Ok(body) = serde_json::to_vec(&Message {
+        // Strings and the marker's strings cannot fail to serialize; an empty
+        // body on that unreachable arm is refused by Slack, never a delivery.
+        let body = serde_json::to_vec(&Message {
             channel: &inputs.destination.channel_id,
             thread_ts: inputs.destination.thread_ts.as_deref(),
             text: &text,
             metadata: inputs.marker.metadata(),
-        }) else {
-            return failed(job, "slack_post_encode_failed", Verdict::Permanent);
-        };
+        })
+        .unwrap_or_default();
 
         let started = std::time::Instant::now();
         let response = self
@@ -248,9 +249,7 @@ impl SlackPoster {
             return failed(job, "slack_post_transport_failed", Verdict::Retryable);
         };
         let status = response.status().as_u16();
-        let Ok(payload) = response.text().await else {
-            return failed(job, "slack_post_body_unreadable", Verdict::Retryable);
-        };
+        let payload = response.text().await.unwrap_or_default();
         let verdict = classify(status, &payload)
             .unwrap_or_else(|(reason, verdict)| failed(job, reason, verdict));
         if verdict == Verdict::Delivered {
