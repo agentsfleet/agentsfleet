@@ -61,7 +61,11 @@ async fn mcp_spawn_initialization_and_service_errors_retain_distinct_causes() {
         "timeout",
         Some("deadline has elapsed"),
     );
-    assert_eq!(McpError::from(bad_client).error_class(), "http_client");
+    let bad_client = McpError::from(bad_client);
+    assert_eq!(bad_client.to_string(), "the HTTP client would not build");
+    assert_eq!(bad_client.error_class(), "http_client");
+    assert_eq!(bad_client.http_status(), None);
+    assert!(std::error::Error::source(&bad_client).is_some());
     assert_error_cause(
         &McpError::from(crate::tools::env::EnvError::new(
             crate::tools::env::EnvErrorKind::Unavailable,

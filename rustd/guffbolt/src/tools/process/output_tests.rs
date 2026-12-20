@@ -30,7 +30,7 @@ fn process(output: &[&str]) -> (Process, Feed) {
 
 /// What `output` leaves collected once read to its end, which is `ending`
 /// or, for none, events that finished without one.
-async fn read(output: &[&str], ending: Option<Ending>) -> (Collected, Ending) {
+async fn read(output: &[&str], ending: Option<Ending>) -> (Collected, Option<Ending>) {
     let (mut process, feed) = process(output);
     match ending {
         Some(ending) => feed.end(ending, false),
@@ -39,62 +39,73 @@ async fn read(output: &[&str], ending: Option<Ending>) -> (Collected, Ending) {
     let mut collected = Collected::default();
     let ending = collected
         .until(&mut process, Instant::now() + Duration::from_secs(1))
-        .await
-        .unwrap_or(Ending::Interrupted);
+        .await;
     (collected, ending)
 }
 
 #[tokio::test]
-async fn should_keep_output_whole_and_in_order_when_it_fits() {
-    let (collected, ending) = read(&["one\n", "two\n"], Some(Ending::Exited(0))).await;
-
-    assert_eq!(ending, Ending::Exited(0));
-    assert_eq!(collected.text(8), "one\ntwo\n");
-}
-
-#[tokio::test]
-async fn should_cut_the_middle_and_count_what_it_dropped() {
-    let (collected, _ending) = read(&["abcdefghij"], Some(Ending::Exited(0))).await;
-
-    assert_eq!(collected.text(4), "ab\n... 6 bytes omitted ...\nij");
-}
-
-#[tokio::test]
-async fn should_cut_on_character_boundaries() {
-    // Five two-byte characters: no budget may split one.
-    let (collected, _ending) = read(&["ééééé"], Some(Ending::Exited(0))).await;
-
-    assert_eq!(collected.text(5), "é\n... 6 bytes omitted ...\né");
-}
-
-#[tokio::test]
-async fn should_count_the_bytes_dropped_unread_with_its_own() {
-    // Read only at the end, so the middle of three edges is dropped before
-    // the call sees it.
+async fn should_collect_output_and_apply_budget_and_ending_rules() {
+    // Read only at the end for the large case so the middle of three edges is
+    // dropped before the call sees it.
     let (a, b) = ("a".repeat(EDGE_BYTES), "b".repeat(2 * EDGE_BYTES));
-    let (collected, _ending) = read(&[&a, &b], Some(Ending::Exited(0))).await;
-
     let hidden = a.len() + b.len() - 4;
-    assert_eq!(
-        collected.text(4),
-        format!("aa\n... {hidden} bytes omitted ...\nbb"),
-        "every byte is shown or counted"
-    );
-}
+    let cases = [
+        (
+            "whole output in order when it fits",
+            vec!["one\n", "two\n"],
+            Some(Ending::Exited(0)),
+            Ending::Exited(0),
+            8,
+            "one\ntwo\n".to_owned(),
+        ),
+        (
+            "cuts middle and counts dropped bytes",
+            vec!["abcdefghij"],
+            Some(Ending::Exited(0)),
+            Ending::Exited(0),
+            4,
+            "ab\n... 6 bytes omitted ...\nij".to_owned(),
+        ),
+        (
+            "cuts on character boundaries",
+            vec!["ééééé"],
+            Some(Ending::Exited(0)),
+            Ending::Exited(0),
+            5,
+            "é\n... 6 bytes omitted ...\né".to_owned(),
+        ),
+        (
+            "counts bytes dropped unread with its own",
+            vec![a.as_str(), b.as_str()],
+            Some(Ending::Exited(0)),
+            Ending::Exited(0),
+            4,
+            format!("aa\n... {hidden} bytes omitted ...\nbb"),
+        ),
+        (
+            "zero budget leaves only the marker",
+            vec!["abc"],
+            Some(Ending::Exited(0)),
+            Ending::Exited(0),
+            0,
+            "... 3 bytes omitted ...".to_owned(),
+        ),
+        (
+            "events finishing without an ending end interrupted",
+            vec!["partial"],
+            None,
+            Ending::Interrupted,
+            100,
+            "partial".to_owned(),
+        ),
+    ];
 
-#[tokio::test]
-async fn should_leave_only_the_marker_for_a_zero_budget() {
-    let (collected, _ending) = read(&["abc"], Some(Ending::Exited(0))).await;
+    for (case, chunks, feed_ending, expected_ending, limit, expected_text) in cases {
+        let (collected, ending) = read(&chunks, feed_ending).await;
 
-    assert_eq!(collected.text(0), "... 3 bytes omitted ...");
-}
-
-#[tokio::test]
-async fn should_end_interrupted_when_the_events_finish_without_an_ending() {
-    let (collected, ending) = read(&["partial"], None).await;
-
-    assert_eq!(ending, Ending::Interrupted);
-    assert_eq!(collected.text(100), "partial");
+        assert_eq!(ending, Some(expected_ending), "{case}");
+        assert_eq!(collected.text(limit), expected_text, "{case}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -126,18 +137,6 @@ async fn should_answer_an_ending_before_the_deadline_without_waiting_it_out() {
     assert_eq!(ended, Some(Ending::Exited(2)));
     assert_eq!(started.elapsed(), Duration::ZERO);
     assert_eq!(collected.text(100), DONE);
-}
-
-#[tokio::test(start_paused = true)]
-async fn should_answer_interrupted_when_the_events_finish_before_the_deadline() {
-    let (mut process, feed) = process(&[]);
-    drop(feed);
-
-    let ended = Collected::default()
-        .until(&mut process, Instant::now() + Duration::from_secs(1))
-        .await;
-
-    assert_eq!(ended, Some(Ending::Interrupted));
 }
 
 #[tokio::test(start_paused = true)]

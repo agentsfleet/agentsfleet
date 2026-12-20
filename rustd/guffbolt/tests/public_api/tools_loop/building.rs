@@ -66,11 +66,15 @@ fn a_missing_backend_refuses_at_build() {
 
     let refused: Vec<(String, Backend)> = cases
         .iter()
-        .map(|(name, _)| {
+        .map(|(name, backend)| {
             let config = ToolsConfig::new([*name]).expect("a name");
             let missing = Tools::builder()
                 .build(&config)
                 .expect_err("no backend was given");
+            assert_eq!(
+                missing.to_string(),
+                format!("{name} needs a {backend} backend, and the builder was given none")
+            );
             (missing.tool().to_owned(), missing.backend())
         })
         .collect();
@@ -86,20 +90,32 @@ fn a_missing_backend_refuses_at_build() {
 fn a_missing_backend_names_the_tool_and_backend_in_words() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let env = LocalEnv::new(directory.path()).expect("the directory exists");
-    let config = ToolsConfig::new(["git", "run_command"]).expect("two names");
 
-    let missing = Tools::builder()
+    for tool in ["run_command", "manage_process"] {
+        let config = ToolsConfig::new(["git", tool]).expect("two names");
+        let missing = Tools::builder()
+            .with_env(&env)
+            .build(&config)
+            .expect_err("no sessions");
+
+        assert_eq!(
+            (missing.tool(), missing.backend()),
+            (tool, Backend::Sessions)
+        );
+        assert_eq!(
+            missing.to_string(),
+            format!("{tool} needs a sessions backend, and the builder was given none")
+        );
+    }
+    let sessions = Sessions::default();
+    let built = Tools::builder()
         .with_env(&env)
-        .build(&config)
-        .expect_err("no sessions");
-
+        .with_sessions(&sessions)
+        .build(&ToolsConfig::new(["run_command", "manage_process"]).expect("two names"))
+        .expect("env and sessions are given");
     assert_eq!(
-        (missing.tool(), missing.backend()),
-        ("run_command", Backend::Sessions)
-    );
-    assert_eq!(
-        missing.to_string(),
-        "run_command needs a sessions backend, and the builder was given none"
+        built.names().collect::<Vec<_>>(),
+        ["run_command", "manage_process"]
     );
     assert_eq!(Backend::Sessions.to_string(), "sessions");
     assert_eq!(Backend::Subagents.to_string(), "subagents");

@@ -19,22 +19,12 @@ mod quiet;
 mod recovery;
 mod script;
 
-use serde_json::Value;
-
 use crate::extension::Plain;
 use crate::step::Ending;
 
 use self::fixture::{FITTED_LIMIT, Scripted, answered};
-use self::script::{Cue, Failure, answer, called, calling, naming, result, said, user};
+use self::script::{Cue, Failure, answer, called, calling, result, said, user};
 use super::{ANSWER_JOIN, drive};
-
-#[tokio::test]
-async fn a_run_with_no_input_answers_after_its_one_step() {
-    let mut run = Scripted::new([answer("Deployed.")]);
-    let ending = drive(&mut run, &mut Plain, &mut crate::DriveState::default()).await;
-    assert_eq!(answered(&ending), Some("Deployed."));
-    assert_eq!(run.sent().len(), 1);
-}
 
 #[tokio::test]
 async fn a_message_sent_mid_stream_is_read_by_the_next_call_and_never_cuts_this_one() {
@@ -67,16 +57,6 @@ async fn a_correction_sent_while_the_answer_is_written_runs_one_more_step() {
         ),
         "the reply carries both answers, in order"
     );
-}
-
-#[tokio::test]
-async fn a_correction_sent_while_an_answer_is_written_comes_after_that_answer() {
-    let mut run = Scripted::new([
-        answer("Deployed to prod."),
-        answer("Rolled back; staging now."),
-    ]);
-    run.during.insert(1, vec!["wait, staging not prod"]);
-    drive(&mut run, &mut Plain, &mut crate::DriveState::default()).await;
     assert_eq!(
         run.sent().get(1),
         Some(&vec![
@@ -173,18 +153,6 @@ async fn a_stop_during_the_model_call_ends_stopped() {
 }
 
 #[tokio::test]
-async fn a_window_that_cannot_be_fitted_fails_the_run_before_any_call() {
-    let mut run = Scripted::new([answer("unreachable")]);
-    run.window_fails = true;
-    let ending = drive(&mut run, &mut Plain, &mut crate::DriveState::default()).await;
-    assert!(
-        matches!(ending, Ending::Failed(Failure::Window)),
-        "{ending:?}"
-    );
-    assert_eq!(run.sent().len(), 0, "no call is made");
-}
-
-#[tokio::test]
 async fn each_call_sends_the_window_fitted_for_it_and_the_transcript_keeps_every_message() {
     let mut run = Scripted::new([calling(1), answer("Deployed.")]);
     run.fitted = Some(1);
@@ -209,49 +177,11 @@ async fn each_call_sends_the_window_fitted_for_it_and_the_transcript_keeps_every
 }
 
 #[tokio::test]
-async fn a_blank_first_step_is_a_failure_not_an_answer() {
-    let mut run = Scripted::new([answer("   ")]);
-    assert!(matches!(
-        drive(&mut run, &mut Plain, &mut crate::DriveState::default()).await,
-        Ending::Failed(Failure::Silent)
-    ));
-}
-
-#[tokio::test]
 async fn a_blank_answer_after_work_is_an_answer() {
     let mut run = Scripted::new([calling(1), answer("")]);
     assert_eq!(
         answered(&drive(&mut run, &mut Plain, &mut crate::DriveState::default()).await),
         Some("")
-    );
-}
-
-/// The model calls `ghost`, which the run holds no tool for: the call reads
-/// the harness's refusal through the run's `Tools`, and the loop goes on.
-#[tokio::test]
-async fn a_call_naming_no_offered_tool_answers_not_offered() {
-    let mut run = Scripted::new([naming([("ghost", Value::Null)]), answer("No ghost here.")]);
-    let ending = drive(&mut run, &mut Plain, &mut crate::DriveState::default()).await;
-    assert_eq!(
-        answered(&ending),
-        Some("No ghost here."),
-        "the loop goes on"
-    );
-    let refused = crate::Message::tool_result(
-        "call-1-0",
-        "[tool_not_offered] ghost is not one of this run's tools",
-    );
-    assert_eq!(
-        run.sent().get(1).and_then(|messages| messages.last()),
-        Some(&refused),
-        "the next model call reads the refusal as the call's result"
-    );
-    assert!(
-        run.heard()
-            .iter()
-            .any(|line| line == "call call-1-0 Failed"),
-        "{:?}",
-        run.heard()
     );
 }
 

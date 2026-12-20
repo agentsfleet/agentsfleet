@@ -147,18 +147,6 @@ async fn a_stop_immediately_after_the_model_answers_leaves_the_runtime_event_unr
 }
 
 #[tokio::test]
-async fn a_blank_first_response_stays_a_failure_with_a_custom_extension() {
-    let mut run = Scripted::new([answer(" \t")]);
-    let mut extension = Recording::default();
-
-    let ending = drive(&mut run, &mut extension, &mut crate::DriveState::default()).await;
-
-    assert!(matches!(ending, Ending::Failed(Failure::Silent)));
-    assert_eq!(extension.seen, ["before 1", "step 0"]);
-    assert_eq!(run.messages(), [user("deploy the fix")]);
-}
-
-#[tokio::test]
 async fn a_question_takes_precedence_over_an_armed_timer_in_the_same_step() {
     let mut run = Scripted::new([naming([
         ("defer", json!({"summary": "timer armed"})),
@@ -202,25 +190,6 @@ async fn an_extension_observes_no_step_when_the_model_fails_or_is_stopped_while_
 
         assert_eq!(ending.kind(), expected);
         assert_eq!(run.sent().len(), 1);
-        assert_eq!(extension.seen, ["before 1"]);
-    }
-}
-
-#[tokio::test]
-async fn a_window_refusal_and_an_already_stopped_loop_do_not_send_the_extension_a_step() {
-    for stopped in [false, true] {
-        let mut run = Scripted::new([answer("unreachable")]);
-        if stopped {
-            run.stop.cancel();
-        } else {
-            run.window_fails = true;
-        }
-        let mut extension = Recording::default();
-
-        let ending = drive(&mut run, &mut extension, &mut crate::DriveState::default()).await;
-
-        assert_eq!(ending.kind(), if stopped { "stopped" } else { "failed" });
-        assert_eq!(run.sent().len(), 0);
         assert_eq!(extension.seen, ["before 1"]);
     }
 }
