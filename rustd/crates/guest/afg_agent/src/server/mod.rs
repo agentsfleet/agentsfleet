@@ -25,6 +25,7 @@ mod session;
 
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::io::{AsyncWrite, AsyncWriteExt as _};
@@ -269,6 +270,10 @@ async fn accept(server: Server, root: &Path) -> Result<()> {
     Ok(writer.await?)
 }
 
+/// Bounded flush window for queued answers after read EOF so a reading peer
+/// receives final refusal frames while a wedged peer cannot stall teardown.
+const DRAIN_WRITE_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Writes every queued line until both queues close, the socket fails, or the
 /// read side reaches EOF and cancels `stop` to prevent a stalled write half
 /// from wedging session teardown.
@@ -297,18 +302,47 @@ async fn write_lines(
                 };
                 line
             }
-            () = stop.cancelled() => break,
+            () = stop.cancelled() => {
+                drop(output);
+                drain_answers(&mut write, &mut answers).await;
+                return;
+            }
         };
         tokio::select! {
             biased;
-            () = stop.cancelled() => break,
+            () = stop.cancelled() => {
+                drop(output);
+                if write_bounded(&mut write, &line).await {
+                    drain_answers(&mut write, &mut answers).await;
+                }
+                return;
+            }
             res = write.write_all(&line) => {
                 if res.is_err() {
-                    break;
+                    return;
                 }
             }
         }
     }
+}
+
+async fn drain_answers(
+    write: &mut (impl AsyncWrite + Unpin),
+    answers: &mut mpsc::UnboundedReceiver<Bytes>,
+) {
+    while let Ok(pending) = answers.try_recv() {
+        if !write_bounded(write, &pending).await {
+            return;
+        }
+    }
+    let _flushed = tokio::time::timeout(DRAIN_WRITE_TIMEOUT, write.flush()).await;
+}
+
+async fn write_bounded(write: &mut (impl AsyncWrite + Unpin), line: &[u8]) -> bool {
+    matches!(
+        tokio::time::timeout(DRAIN_WRITE_TIMEOUT, write.write_all(line)).await,
+        Ok(Ok(()))
+    )
 }
 
 #[cfg(test)]

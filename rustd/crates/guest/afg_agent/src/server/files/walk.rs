@@ -38,7 +38,7 @@ pub(super) fn walk_files(
     closed: &AtomicBool,
     max_files: Option<usize>,
 ) -> Result<(Vec<(String, PathBuf)>, bool)> {
-    let metadata = root.symlink_metadata(inside).map_err(confined)?;
+    let metadata = root.metadata(inside).map_err(confined)?;
     if !metadata.is_dir() {
         let mut out = Vec::new();
         if metadata.is_file() && glob.is_none_or(|g| g.is_match(asked)) {
