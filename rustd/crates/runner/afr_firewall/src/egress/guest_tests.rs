@@ -20,24 +20,36 @@ fn test_a_namespace_names_its_path_and_holds_its_descriptor() {
     let namespace = GuestNamespace {
         path: path.clone(),
         file,
+        removed: false,
     };
 
     assert_eq!(namespace.path(), path);
     assert_eq!(namespace.fd().as_raw_fd(), held);
+    namespace.remove().unwrap();
+
+    // Dropping an unreleased namespace logs and continues when unbind fails.
+    let invalid = GuestNamespace {
+        path: dir.path().join("n".repeat(300)),
+        file: File::open("/dev/null").unwrap(),
+        removed: false,
+    };
+    drop(invalid);
 }
 
-/// A namespace that cannot be made leaves nothing at its path: whatever
-/// refused it, the file the build took is removed again.
+/// A namespace that cannot be made never clobbers a pre-existing file and
+/// leaves nothing at an uncreated path.
 #[test]
 fn test_a_namespace_that_cannot_be_made_leaves_nothing_at_its_path() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("netns");
-    fs::write(&path, b"").unwrap();
+    let existing = dir.path().join("netns");
+    fs::write(&existing, b"keep").unwrap();
 
-    let refused = GuestNamespace::create(&path);
+    GuestNamespace::create(&existing).unwrap_err();
+    assert_eq!(fs::read(&existing).unwrap(), b"keep");
 
-    refused.unwrap_err();
-    assert!(!path.exists());
+    let missing = dir.path().join("absent").join("netns");
+    GuestNamespace::create(&missing).unwrap_err();
+    assert!(!missing.exists());
 }
 
 /// A path the kernel cannot read is a refusal that is the kernel's own, and
