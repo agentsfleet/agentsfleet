@@ -46,19 +46,26 @@ export function recoverFinalReply(
   if (read === null || !isCurrent()) return;
   if (entry.replyRecoveries.has(turnId)) return;
   entry.replyRecoveries.add(turnId);
-  const attempt = entry.replyAttempts.get(turnId);
-  const owns = () => isCurrent() && entry.replyAttempts.get(turnId) === attempt;
+  const owns = savedReadOwner(entry, turnId);
   const onRead = (detail: TurnDetail) => {
     apply((prev) => applyDetail(prev, detail), {});
     entry.replyGaps.delete(turnId);
   };
   // Keep the draft unavailable once the turn is gone.
   const onGone = () => apply((prev) => applyReplyGone(prev, turnId), {});
-  void readUntilAnswered(entry, fleetId, turnId, owns, read, onRead, onGone)
+  void readUntilAnswered(entry, fleetId, turnId, () => isCurrent() && owns(), read, onRead, onGone)
     .catch(() => {})
     .finally(() => {
-      if (entry.replyAttempts.get(turnId) === attempt) entry.replyRecoveries.delete(turnId);
+      if (owns()) entry.replyRecoveries.delete(turnId);
     });
+}
+
+// A completion can arrive before any fenced output. Its undefined attempt
+// alone cannot distinguish a revoked session from a new subscription.
+function savedReadOwner(entry: Entry, turnId: string) {
+  const {signal} = entry.savedReads;
+  const attempt = entry.replyAttempts.get(turnId);
+  return () => !signal.aborted && entry.replyAttempts.get(turnId) === attempt;
 }
 
 // The read loop every recovery shares: how soon it asks again, and when it
@@ -78,7 +85,7 @@ async function readUntilAnswered(
 ): Promise<void> {
   for (let attempt = 0; isCurrent(); attempt += 1) {
     let retryMs: number = FINAL_REPLY_RETRY_MS[attempt] ?? TRANSIENT_MAX_RETRY_MS;
-    const result = await read(entry.workspaceId, fleetId, turnId).catch(() => null);
+    const result = await read(entry.workspaceId, fleetId, turnId, entry.savedReads.signal).catch(() => null);
     if (!isCurrent()) return;
     if (result !== null) {
       if (result.ok) {
@@ -142,10 +149,9 @@ export function refreshSavedTrace(
 ): void {
   if (read === null || entry.traceReads.has(turnId)) return;
   entry.traceReads.add(turnId);
-  const attempt = entry.replyAttempts.get(turnId);
-  const owns = () => isCurrent() && entry.replyAttempts.get(turnId) === attempt;
+  const owns = savedReadOwner(entry, turnId);
   const onRead = (detail: TurnDetail) => apply((prev) => mergeBackfill(prev, [detail]), {});
-  void readUntilAnswered(entry, fleetId, turnId, owns, read, onRead).catch(() => {});
+  void readUntilAnswered(entry, fleetId, turnId, () => isCurrent() && owns(), read, onRead).catch(() => {});
 }
 
 // A saved row over the live one: its status and figures, then its answer.

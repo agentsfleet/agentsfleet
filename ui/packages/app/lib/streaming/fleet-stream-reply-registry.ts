@@ -199,6 +199,8 @@ export function settleRepliesFromBackfill(
 export function disposeReplyStreams(entry: Entry): void {
   for (const decoder of entry.replyStreams.values()) decoder.dispose();
   entry.replyStreams.clear();
+  entry.savedReads.abort();
+  entry.savedReads = new AbortController();
   entry.replyAttempts.clear();
   entry.completedReplies.clear();
   entry.replyGaps.clear();
