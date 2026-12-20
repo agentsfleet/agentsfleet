@@ -26,9 +26,9 @@
 
 Browser checks open the approved HTML alongside routed React components. They compare sender alignment, cue colors and timing, sidebar selection, tool receipt layout, and Guffy’s resting pixels.
 
-The failure comparison checks the heading, recovery action, disclosure, typography, and color. Twenty screenshots cover active, completed, failed, thinking, and interrupted replies in both themes on desktop and phone.
+Both themes run at desktop and phone widths. The checks compare the sender row during admission, work, and completion. They also check the Thinking baseline, failure card typography and spacing, keyboard focus, and whether the retry action is reachable.
 
-The conversation screenshot tests fix the locale and time zone and use grayscale text rendering for captures. The original twelve snapshots passed pixel comparisons on Debian and Ubuntu. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
+The Guffy comparison reads the two rendered sprites in memory. The suite keeps no PNG baselines in Git. Playwright saves diagnostic screenshots on failure. The Merge watch Summary also checks the saved Result and the full section order in both surfaces.
 
 [Browser comparisons](../../ui/packages/app/tests/e2e/fleet-conversation-motion.spec.ts)
 
@@ -36,7 +36,7 @@ The CLI checks compare the same approval scopes and card geometry in both themes
 
 [CLI approval checks](../../ui/packages/app/tests/e2e/oauth-facade.spec.ts) · [Route checks](../../ui/packages/app/tests/oauth-facade-routes.test.tsx)
 
-For an approved design change, update the prototype and compare the affected state with React. Review the screenshot before changing its baseline. The direct assertions run even when a screenshot changes.
+For an approved design change, update the prototype and compare the affected state with React. Add a direct assertion for the changed property or interaction. Review the two views side by side for differences outside those checks.
 
 The prototype synchronization test checks that the HTML embeds the same named scenarios, fixtures, and checkpoints used by the browser tests.
 

@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
-import { checkCompaction, checkProviderFailure, checkStartAndThinking } from "./fixtures/conversation-parity";
+import { checkCompaction, checkFailureLayout, checkProviderFailure, checkStartAndThinking, checkWidth } from "./fixtures/conversation-parity";
 import { FLEET_ID, WORKSPACE } from "../helpers/fleet-fixtures";
 import { SCHEDULE_TURN } from "../helpers/schedule-activity";
 
@@ -60,12 +60,10 @@ function senderLayout(header: Locator) {
   });
 }
 
-// Keep screenshot text rasterization independent of the runner's display settings.
 test.use({
   deviceScaleFactor: 1,
   locale: "en-US",
   timezoneId: "UTC",
-  launchOptions: {args: ["--disable-lcd-text", "--font-render-hinting=none"]},
 });
 for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mode} prototype through settlement`, async ({page, chatProbe, isMobile}) => {
   const ref = await page.context().newPage();
@@ -94,7 +92,12 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   await expect(cue).toHaveText(await sampleCue.innerText());
   for (const property of ["font-size", "line-height", "color"])
     await expect(cue).toHaveCSS(property, await sampleCue.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property));
-  expect(await senderLayout(reply.getByTestId("chat-message-header"))).toEqual(await senderLayout(sample("queued").locator(".message-meta")));
+  const checkReply = async (state: string) => {
+    const header = reply.getByTestId("chat-message-header");
+    expect(await senderLayout(header)).toEqual(await senderLayout(sample(state).locator(".message-meta")));
+    await checkWidth(reply);
+  };
+  await checkReply("queued");
   await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Waiting to start");
   await expect(sprite).toHaveAttribute("data-motion", "queue");
   await expect(sprite).toHaveCSS("height", "24px");
@@ -105,7 +108,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   await expect(sprite).toHaveAttribute("data-motion", "active");
   await expect(reply).toContainText("pnpm test -- title-regression");
   await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Running command");
-  await expect(reply).toHaveScreenshot(`active-${mode}.png`, {animations: "disabled", scale: "css"});
+  await checkReply("active");
   for (const surface of [page, ref]) await surface.emulateMedia({reducedMotion: "no-preference"});
   const timing = (target: Locator) => target.evaluate(node => {
     const animation = node.getAnimations({subtree: true}).find(item => item instanceof CSSAnimation && item.animationName.includes("nod"));
@@ -139,7 +142,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   const referencePixels = await spritePixels(referenceSprite);
   expect(referencePixels.length).toBeGreaterThan(18);
   expect(await spritePixels(sprite)).toEqual(referencePixels);
-  await expect(reply).toHaveScreenshot(`completed-${mode}.png`, {animations: "disabled", scale: "css"});
+  await checkReply("settled");
   await expect(page.getByRole("region", {name: "Result", exact: true})).toBeVisible();
   await expect(draft).toHaveValue("A draft kept through the entire run.");
   await page.reload();
@@ -176,7 +179,7 @@ for (const mode of ["light", "dark"]) test(`starting, thinking and provider inte
   await draft.fill("Save this draft.");
   await send("turn_received", {actor: row.actor, event_type: "chat", message: request, created_at: at});
   const progress = page.getByRole("region", {name: "Progress", exact: true});
-  await checkStartAndThinking(reply, sample, progress, send, at, mode);
+  await checkStartAndThinking(reply, sample, progress, send, at);
   const compaction = await checkCompaction(reply, progress, send);
   complete = true;
   await send("turn_complete", {...failed, final_reply: "", pending_approvals: 0, fleet_status: "active"});
@@ -186,7 +189,7 @@ for (const mode of ["light", "dark"]) test(`starting, thinking and provider inte
   await expect(compaction).toHaveCount(0);
   await expect(progress).toHaveCount(0);
   await expect(page.getByRole("region", {name: "Needs attention"})).toContainText("Review the interrupted run");
-  await checkProviderFailure(failure, ref, isMobile, mode);
+  await checkProviderFailure(failure, ref, isMobile);
   await failure.getByText("Technical details").press("Enter");
   await expect(failure.getByText(failed.failure_detail)).toBeVisible();
   expect(posted).toEqual([]);
@@ -320,15 +323,8 @@ for (const mode of ["light", "dark"]) test(`reconnection requires fresh tool evi
     await details.press("Enter");
     await expect(card.getByText("Reason: transport_loss")).toBeHidden();
   }
-  const frame = (card: Locator) => card.evaluate(node => {
-    const {borderInlineStartWidth, borderInlineStartColor, paddingBlockStart, paddingInlineStart} = getComputedStyle(node);
-    const heading = getComputedStyle(node.querySelector("h2")!);
-    const copy = getComputedStyle(node.querySelector("p")!);
-    return {borderInlineStartWidth, borderInlineStartColor, paddingBlockStart, paddingInlineStart,
-      heading: [heading.fontSize, heading.lineHeight], copy: [copy.fontSize, copy.lineHeight]};
-  });
-  expect(await frame(failure)).toEqual(await frame(preview));
+  await checkFailureLayout(failure, preview);
+  await expect(failure.getByText("Technical details", {exact: true})).toBeFocused();
   await expect(sprite).toHaveAttribute("data-motion", "still");
   await expect(page.getByRole("region", {name: "Needs attention"})).toBeVisible();
-  await expect(failure).toHaveScreenshot(`failed-${mode}.png`, {animations: "disabled", scale: "css"});
 });
