@@ -63,12 +63,10 @@ const MIN_CPU_QUOTA_MICROS: u64 = 1_000;
 /// Workspace-disk throughput, each way, in bytes per second.
 pub const DEFAULT_IO_BYTES_PER_SECOND: u64 = 200 * 1024 * 1024;
 
-/// One run's cgroup. Removing it is the only cleanup, and dropping an
-/// unremoved handle best-effort kills and removes its directories.
+/// One run's cgroup. Removing it is the only cleanup, and it consumes it.
 #[derive(Debug)]
 pub struct RunCgroup {
     dir: PathBuf,
-    removed: bool,
 }
 
 impl RunCgroup {
@@ -101,7 +99,6 @@ impl RunCgroup {
         }
         let made = Self {
             dir: root.join(name),
-            removed: false,
         };
         fs::create_dir(&made.dir)?;
         made.configured(limits, write_cache_bytes)
@@ -123,16 +120,12 @@ impl RunCgroup {
     #[cfg(target_os = "linux")]
     #[must_use]
     pub const fn leftover(dir: PathBuf) -> Self {
-        Self {
-            dir,
-            removed: false,
-        }
+        Self { dir }
     }
 
     /// Removes a cgroup whose limits were refused, then hands the refusal back.
     /// Nothing has joined it yet, so its directories are all there is.
-    fn undo(mut self, refusal: crate::Error) -> crate::Error {
-        self.removed = true;
+    fn undo(&self, refusal: crate::Error) -> crate::Error {
         if let Err(leftover) = self.remove_dirs() {
             let error_code = refusal.code().as_str();
             let reason = leftover.to_string();
@@ -209,8 +202,7 @@ impl RunCgroup {
     /// # Errors
     /// The kill is refused, or the cgroup is still busy after five seconds, or
     /// the kernel refuses the removal for another reason.
-    pub fn remove(mut self) -> Result<()> {
-        self.removed = true;
+    pub fn remove(self) -> Result<()> {
         self.kill()?;
         // `EBUSY` is the kernel saying a process has not finished dying; every
         // other refusal is final. Re-issue `cgroup.kill` on retries in case a
@@ -250,28 +242,6 @@ impl RunCgroup {
 
     fn write(&self, file: &'static str, value: &str) -> Result<()> {
         fs::write(self.dir.join(file), value).map_err(cgroup(file))
-    }
-}
-
-impl Drop for RunCgroup {
-    fn drop(&mut self) {
-        if self.removed {
-            return;
-        }
-        let _killed = self.kill();
-        if let Err(leftover) = self.remove_dirs()
-            && leftover.kind() != io::ErrorKind::NotFound
-        {
-            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-            let reason = leftover.to_string();
-            let event = EVENT_CGROUP_LEFT;
-            tracing::warn!(
-                error_code,
-                reason,
-                event,
-                "a dropped cgroup could not be removed"
-            );
-        }
     }
 }
 

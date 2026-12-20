@@ -1,7 +1,7 @@
 //! The engine: one microVM per run, built through the jailer on a host the
 //! backend admitted.
 
-use std::fs::DirBuilder;
+use std::fs::{self, DirBuilder};
 use std::io;
 use std::net::Ipv4Addr;
 use std::num::NonZeroU64;
@@ -146,7 +146,6 @@ impl FirecrackerEngine {
                 io::ErrorKind::AlreadyExists => sandbox_exists(spec.id),
                 _other => error.into(),
             })?;
-        let mut dir_guard = build::RemoveDirOnDrop(Some(layout.dir().to_owned()));
         let disk_bytes = spec.granted.limits().disk_bytes;
         let made = afr_image::format_image(
             &self.shared.config.tools,
@@ -163,11 +162,11 @@ impl FirecrackerEngine {
             Err(refused) => Err(refused.into()),
         };
         match booted {
-            Ok(vm) => {
-                dir_guard.0 = None;
-                Ok(Box::new(vm))
+            Ok(vm) => Ok(Box::new(vm)),
+            Err(error) => {
+                let _left_for_the_sweep = fs::remove_dir_all(layout.dir());
+                Err(error)
             }
-            Err(error) => Err(error),
         }
     }
 

@@ -27,13 +27,7 @@ fn read(dir: &Path, file: &str) -> String {
 fn plain(root: &Path, name: &str) -> (RunCgroup, std::path::PathBuf) {
     let dir = root.join(name);
     fs::create_dir(&dir).unwrap();
-    (
-        RunCgroup {
-            dir: dir.clone(),
-            removed: false,
-        },
-        dir,
-    )
+    (RunCgroup { dir: dir.clone() }, dir)
 }
 
 #[test]
