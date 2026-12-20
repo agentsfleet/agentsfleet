@@ -15,14 +15,14 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "playwright-core": "1.65.1",
-    "@assistant-ui/store": "0.3.25"
+    "playwright-core": "1.66.1",
+    "@assistant-ui/store": "0.3.26"
   },
   "version": "0.28.2",
   "dependencies": {
     "decimal.js": "^10.6.0"
   },
   "patchedDependencies": {
-    "@assistant-ui/react@0.15.38": "patches/@assistant-ui%2Freact@0.15.38.patch"
+    "@assistant-ui/react@0.15.43": "patches/@assistant-ui%2Freact@0.15.43.patch"
   }
 }

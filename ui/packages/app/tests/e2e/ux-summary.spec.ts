@@ -185,7 +185,7 @@ test("the reference edits completion checks in place with the fleet title shortc
 test("Merge watch shows compact controls and discloses its goal and full checks on demand", async ({page}) => {
   await page.goto(review("scheduled"));
   const card = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+  await expect(card.getByRole("heading", {level: 2})).toHaveText(["Result", "Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
   const sources = card.getByRole("region", {name: "Sources"});
   await sources.locator("summary").click();
   const repository = sources.getByRole("link", {name: "Open agentsfleet/platform-images on GitHub"});

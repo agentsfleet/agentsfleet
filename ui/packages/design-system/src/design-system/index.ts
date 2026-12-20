@@ -243,3 +243,5 @@ export {
 export { Checkbox } from "./Checkbox";
 export { RadioGroup, RadioGroupItem } from "./RadioGroup";
 export { Collapsible, CollapsibleTrigger, CollapsibleContent } from "./Collapsible";
+
+export { PixelGuffy, type GuffyMotion } from "./PixelGuffy";

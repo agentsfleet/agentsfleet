@@ -21,7 +21,7 @@ const FLEET_CHILD = new RegExp(`^${LIVE}/fleets/([^/]+)/(schedules|triggers|inte
 const HEARTBEAT = 'event: heartbeat\ndata: {"kind":"heartbeat"}\n\n';
 
 type CreatedFleet = Awaited<ReturnType<typeof readSend>> & {name: string};
-type ProbeCtx = {appRoot: string; built: string; css: string; created: Map<string, CreatedFleet>};
+type ProbeCtx = {appRoot: string; built: string; css: string; created: Map<string, CreatedFleet>; readers: Set<http.ServerResponse>};
 type JsonReply = (body: unknown, status?: number) => void;
 
 const GAME_ASSETS = new Map([
@@ -36,7 +36,7 @@ export const test = base.extend<object, {chatProbe: string}>({
       ? await readFile(prebuilt, "utf8")
       : (await promisify(execFile)("bun", ["tests/e2e/fixtures/chat-browser-build.ts"],
           {cwd: appRoot, maxBuffer: 4_000_000, timeout: 20_000})).stdout;
-    const ctx: ProbeCtx = {appRoot, built, css: await applicationCss(appRoot), created: new Map()};
+    const ctx: ProbeCtx = {appRoot, built, css: await applicationCss(appRoot), created: new Map(), readers: new Set()};
     const server = http.createServer((request, response) => {
       void handleRequest(ctx, request, response).catch(error => {
         response.writeHead(500);
@@ -47,7 +47,7 @@ export const test = base.extend<object, {chatProbe: string}>({
     const address = server.address();
     if (!address || typeof address === "string") throw new Error(`${browserName} chat fixture did not bind a TCP port`);
     try {await provideProbe(`http://127.0.0.1:${address.port}`);}
-    finally {server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));}
+    finally {for (const reader of ctx.readers) reader.end(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));}
   }, {scope: "worker"}],
 });
 
@@ -59,6 +59,25 @@ async function handleRequest(ctx: ProbeCtx, request: http.IncomingMessage, respo
     response.writeHead(status, {"content-type": "application/json"});
     response.end(JSON.stringify(body));
   };
+  // Drive the real EventSource/fetch transport, reducer, assistant-ui runtime and routed UI.
+  if (url.pathname === "/fixture/conversation/frames") {
+    if (request.method === "DELETE") for (const reader of ctx.readers) reader.end();
+    if (request.method === "POST") {
+      const body: Buffer[] = [];
+      for await (const chunk of request) body.push(Buffer.from(chunk));
+      const frame = JSON.parse(Buffer.concat(body).toString());
+      for (const reader of ctx.readers) reader.write(`event: ${frame.kind}\ndata: ${JSON.stringify(frame)}\n\n`);
+    }
+    json({readers: ctx.readers.size});
+    return;
+  }
+  if (url.pathname.endsWith("/turns/stream") && source.searchParams.has("restoreChat")) {
+    response.writeHead(200, {"content-type": "text/event-stream", "cache-control": "no-cache"});
+    response.write(HEARTBEAT);
+    ctx.readers.add(response);
+    response.once("close", () => ctx.readers.delete(response));
+    return;
+  }
   if (serveAsset(ctx, url.pathname, response)) return;
   if (await serveApi(ctx, request, url, source, response, json)) return;
   if (request.headers["sec-fetch-dest"] === "document") ctx.created.clear();
@@ -125,6 +144,10 @@ async function serveApi(
 }
 
 function serveFleetList(created: Map<string, CreatedFleet>, source: URL, json: JsonReply): boolean {
+  if (source.searchParams.has("restoreChat")) {
+    json({items: [{...FLEET_DETAIL, name: "Restore and verify", status: "active"}], total: null, next_cursor: null});
+    return true;
+  }
   if (source.searchParams.has("research")) {
     json({items: [{...FLEET_DETAIL, id: FLEET_ID, name: RESEARCH.name, status: "active"}], total: null, next_cursor: null});
     return true;

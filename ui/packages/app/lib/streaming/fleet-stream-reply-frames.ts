@@ -5,6 +5,7 @@ import { applyLiveFrame } from "./fleet-stream-frames";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { AGENTSFLEET_TURN_STATUS, closeReasoningSpan, rowToTurn, type FleetTurn } from "./fleet-stream-row";
 import type { ReplyDelta } from "./reply-stream-decoder";
+import { startWaiting } from "./fleet-stream-admitted";
 
 /** Fold already classified text; model protocol never enters the row. */
 export function applyReplyDelta(
@@ -13,20 +14,24 @@ export function applyReplyDelta(
   delta: ReplyDelta,
   nowMs: number = Date.now(),
 ): FleetTurn[] {
-  const index = prev.findIndex((turn) => turn.id === turnId);
-  if (index < 0) {
+  const index = prev.findLastIndex((turn) => turn.id === turnId);
+  const turn = prev[index];
+  if (turn === undefined) {
     const opened = applyLiveFrame(prev, { text_kind: "answer", kind: FRAME_KIND.CHUNK, turn_id: turnId, text: delta.answer }, nowMs);
     return opened.map((turn) => turn.id === turnId
       ? stampReasoningSpan({ ...turn, reasoning: delta.reasoning, thinking: delta.thinking }, delta, nowMs)
       : turn);
   }
-  return prev.map((turn, at) => at === index ? stampReasoningSpan({
-    ...turn,
+  const next = [...prev];
+  next[index] = stampReasoningSpan({
+    ...startWaiting(turn),
+    awaitingActivity: undefined,
     reply: turn.reply + delta.answer,
     reasoning: (turn.reasoning ?? "") + delta.reasoning,
     thinking: delta.thinking,
     contextProgressHidden: turn.contextProgress ? true : undefined,
-  }, delta, nowMs) : turn);
+  }, delta, nowMs);
+  return next;
 }
 
 /** Mark a streamed draft as awaiting its durable ending. */
@@ -82,7 +87,12 @@ export function applyFinalReplyText(
   const turn = prev[index];
   if (turn === undefined) return prev;
   const next = [...prev];
-  next[index] = closeReasoningSpan({ ...turn, reply: reply.trim(), thinking: false, replyRecovering: false }, nowMs);
+  // An interrupted run can lack a saved answer even after the reader
+  // received partial text. An authoritative non-empty answer still wins.
+  const interrupted = turn.status === AGENTSFLEET_TURN_STATUS.CANCELLED || turn.failureLabel === "transport_loss";
+  const text = reply.trim();
+  next[index] = closeReasoningSpan({ ...turn, reply: interrupted && !text ? turn.reply : text,
+    thinking: false, replyRecovering: false }, nowMs);
   return next;
 }
 

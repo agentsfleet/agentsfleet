@@ -21,7 +21,6 @@ const PARTIAL = "wor";
 const ANSWER = "world";
 const REASONING = "thinking";
 const REQUEST_GO = JSON.stringify({ message: ASK });
-const SETTLED_TURNS = 100;
 // An operator turn splits into its trigger and its `:reply` message.
 const ENTRIES_PER_TURN = 2;
 
@@ -69,14 +68,14 @@ describe("useFleetThreadEntries", () => {
     }
   });
 
-  it("test_settled_entries_keep_identity_across_frames", () => {
-    const settled = Array.from({ length: SETTLED_TURNS }, (_, index) => operatorTurn(index));
+  it.each([100, 1000])("reconverts only the answer with %i settled turns", settledTurns => {
+    const settled = Array.from({ length: settledTurns }, (_, index) => operatorTurn(index));
     const streaming = evt({ id: LIVE, role: USER, actor: OPERATOR, text: ASK, reply: PARTIAL, status: RECEIVED });
-    const hook = renderHook(({ turns }) => useFleetThreadEntries(turns, convertTurn), {
+    const hook = renderHook(({ turns }) => useFleetThreadEntries(turns, renderedTrigger), {
       initialProps: { turns: [...settled, streaming] },
     });
     const before = hook.result.current.entries;
-    expect(before).toHaveLength((SETTLED_TURNS + 1) * ENTRIES_PER_TURN);
+    expect(before).toHaveLength((settledTurns + 1) * ENTRIES_PER_TURN);
     const mirror = converterMirror(hook.result.current.convertEntry);
     mirror.pass(before);
     const first = mirror.conversions;
@@ -85,7 +84,7 @@ describe("useFleetThreadEntries", () => {
     // and hands back every other one by reference.
     hook.rerender({ turns: [...settled, { ...streaming, reply: ANSWER }] });
     const after = hook.result.current.entries;
-    const settledCount = SETTLED_TURNS * ENTRIES_PER_TURN;
+    const settledCount = settledTurns * ENTRIES_PER_TURN;
     for (let index = 0; index < settledCount; index += 1) {
       expect(after[index]).toBe(before[index]);
     }
@@ -93,6 +92,11 @@ describe("useFleetThreadEntries", () => {
     mirror.pass(after);
     // Only the streaming turn's reply converts again.
     expect(mirror.conversions - first).toBe(1);
+    for (let chunk = 1; chunk <= 12; chunk += 1) {
+      hook.rerender({turns: [...settled, {...streaming, reply: ANSWER + " word".repeat(chunk)}]});
+      mirror.pass(hook.result.current.entries);
+    }
+    expect(mirror.conversions - first).toBe(13);
   });
 
   it("test_reply_delta_keeps_trigger_identity", () => {

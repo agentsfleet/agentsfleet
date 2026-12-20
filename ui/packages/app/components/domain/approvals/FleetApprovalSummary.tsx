@@ -20,8 +20,12 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const [selected, setSelected] = useState<{gate: SummaryApproval; decided: boolean} | null>(null);
   const inaccessible = read.kind === "inaccessible";
   useEffect(() => {if (inaccessible) setSelected(null);}, [inaccessible]);
-  const gate = inaccessible ? null : selected?.gate ?? (read.kind === "ready" ? read.gate : null);
-  useDisplayedGate(inline && !selected?.decided ? gate : null);
+  const readGate = read.kind === "ready" ? read.gate : null;
+  const gate = inaccessible ? null : selected?.gate ?? readGate;
+  const currentGate = selected?.decided ? null : gate;
+  const hasAnotherGate = readGate !== null && readGate.gate_id !== gate?.gate_id;
+  const pending = currentGate || hasAnotherGate ? true : read.kind === "ready" && !readGate ? false : null;
+  useDisplayedGate(currentGate, pending, inline);
   const next = () => {setSelected(null); retry();};
   if (!gate && (read.kind === "ready" || read.kind === "loading" && count === 0)) return null;
   const needsApproval = gate ? !selected?.decided : count > 0;

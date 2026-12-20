@@ -79,6 +79,34 @@ describe("a message waiting for a runner", () => {
     expect(rows[0]?.text).toBe("what the row already says");
   });
 
+  it("shows late admission as waiting when the provisional row has no run activity", () => {
+    const [opened] = fold([received("Local draft text")]);
+    const turn = {...opened!, clientTimestamp: true, observedStart: undefined};
+    const prev = [turn];
+    expect(applyLiveFrame(prev, admitted())[0]).toMatchObject({text: turn.text, status: "received", observedStart: "queued"});
+    expect(applyLiveFrame([{...turn, status: "queued"}], admitted())[0]?.observedStart).toBe("queued");
+  });
+
+  it.each<Partial<FleetTurn>>([
+    {reply: "The reply is underway."},
+    {reasoning: "Considering the request."},
+    {tools: [{name: "file_read", startedAtMs: 1, ms: null, done: false}]},
+  ])("keeps confirmed activity visible over late admission when %j exists", activity => {
+    const [opened] = fold([received(TYPED)]);
+    const turns = [{...opened!, clientTimestamp: true, observedStart: undefined, ...activity}];
+    expect(applyLiveFrame(turns, admitted())).toBe(turns);
+  });
+
+  it("clears the reconnect hold on a received frame for the same active turn", () => {
+    const [opened] = fold([received(TYPED)]);
+    const held: FleetTurn = {...opened!, observedStart: "received", awaitingActivity: true};
+    const [confirmed] = applyLiveFrame([held], received(TYPED));
+    expect(confirmed?.awaitingActivity).toBeUndefined();
+    expect(confirmed?.observedStart).toBe("received");
+    const terminal = [{...held, status: "processed" as const}];
+    expect(applyLiveFrame(terminal, received(TYPED))).toBe(terminal);
+  });
+
   it("names the typed words on a received frame that opens the row", () => {
     const rows = fold([received(TYPED)]);
     expect(rows[0]).toMatchObject({ text: TYPED, status: AGENTSFLEET_TURN_STATUS.RECEIVED });

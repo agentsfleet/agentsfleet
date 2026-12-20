@@ -19,6 +19,8 @@ const HISTORY: ThreadMessageLike[] = Array.from({length: 20}, (_, index) => [
 const REPLY_LINE = "Streamed evidence: the callback regression is still running.\n\n";
 
 /** Exercise real chat scrolling while only the incoming turn boundary is simulated. */
+const asThreadMessage = (message: ThreadMessageLike) => message;
+
 export function ChatScrollFixture() {
   const [messages, setMessages] = useState(HISTORY);
   const [running, setRunning] = useState(false);
@@ -38,7 +40,7 @@ export function ChatScrollFixture() {
     };
   }, []);
   const runtime = useExternalStoreRuntime({messages, isRunning: running,
-    convertMessage: (message: ThreadMessageLike) => message, onNew: async (message: AppendMessage) => {
+    convertMessage: asThreadMessage, onNew: async (message: AppendMessage) => {
       setMessages(previous => [...previous,
         {id: `sent-${previous.length}`, role: "user", content: fleetMessageText(message), metadata: {custom: OWNER}},
         {id: `sent-${previous.length}:reply`, role: "assistant", content: "", status: {type: "running"}}]);

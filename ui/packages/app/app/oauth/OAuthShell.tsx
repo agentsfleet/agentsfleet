@@ -1,10 +1,16 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { useId } from "react";
 import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
   BrandMark,
   Card,
+  CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   PageTitle,
 } from "@agentsfleet/design-system";
@@ -14,63 +20,123 @@ export interface OAuthScopeItem {
   readonly description: string | null;
 }
 
+export type OAuthVerification =
+  | { readonly kind: "device"; readonly code: string }
+  | { readonly kind: "callback"; readonly address: string | null };
+
+const SCOPE_DESCRIPTIONS: ReadonlyMap<string, string> = new Map([
+  ["openid", "Verify your identity"],
+  ["profile", "Read your basic profile, including your display name"],
+  ["email", "Read your email address and its verification status"],
+  ["offline_access", "Refresh the CLI session so you can stay signed in between commands"],
+]);
+
 export function OAuthShell({ children }: { readonly children: ReactNode }) {
   return (
-    <main className="ph-no-capture ph-no-record min-h-screen flex items-center justify-center bg-background p-2xl">
+    <main className="ph-no-capture ph-no-record grid min-h-dvh place-items-center bg-background px-lg py-xl sm:p-2xl">
       <div className="w-full max-w-md">{children}</div>
     </main>
   );
 }
 
-export function OAuthBrandHeader() {
+const focusNoticeHeading = (heading: HTMLHeadingElement | null) => heading?.focus();
+
+export function OAuthCard({ title, description, focusTitle = false, children }: {
+  readonly title: string;
+  readonly description?: ReactNode;
+  readonly focusTitle?: boolean;
+  readonly children?: ReactNode;
+}) {
   return (
-    <div className="flex items-center justify-center gap-sm text-body-lg font-medium">
-      <BrandMark className="size-7" />
-      <span className="text-brand-wordmark">agentsfleet</span>
-    </div>
+    <Card className="p-lg sm:p-2xl">
+      <CardHeader className="gap-md pb-lg">
+        <div className="mb-xs flex items-center justify-center gap-sm text-body-lg font-medium">
+          <BrandMark className="size-7" />
+          <span className="text-brand-wordmark">agentsfleet</span>
+        </div>
+        <PageTitle className="wrap-anywhere" ref={focusTitle ? focusNoticeHeading : undefined} tabIndex={focusTitle ? -1 : undefined}>{title}</PageTitle>
+        {description && <CardDescription className="wrap-anywhere">{description}</CardDescription>}
+      </CardHeader>
+      {children}
+    </Card>
   );
 }
 
 export function OAuthNotice({
   title,
   message,
+  focusTitle,
 }: {
   readonly title: string;
   readonly message: string;
+  readonly focusTitle?: boolean;
 }) {
   return (
     <OAuthShell>
-      <Card>
-        <CardHeader className="gap-md">
-          <OAuthBrandHeader />
-          <PageTitle>{title}</PageTitle>
-          <CardDescription>{message}</CardDescription>
-        </CardHeader>
-      </Card>
+      <OAuthCard title={title} description={message} focusTitle={focusTitle} />
     </OAuthShell>
   );
 }
 
-export function OAuthScopeList({
-  scopes,
-}: {
+export function OAuthTerminalResult({ status }: {readonly status: "approved" | "denied"}) {
+  return status === "approved"
+    ? <OAuthNotice title="Authorization granted" message="Return to your terminal to continue. You can close this tab." focusTitle />
+    : <OAuthNotice title="Authorization denied" message="You can close this tab and return to your terminal." focusTitle />;
+}
+
+export function OAuthApproval({ applicationName, userEmail, scopes, verification, errorText, children }: {
+  readonly applicationName: string;
+  readonly userEmail: string | undefined;
   readonly scopes: readonly OAuthScopeItem[];
+  readonly verification: OAuthVerification;
+  readonly errorText?: string | null;
+  readonly children: ReactNode;
 }) {
+  return (
+    <OAuthCard title={`Authorize ${applicationName}`} description={userEmail
+      ? <>Signed in as <strong className="font-medium text-foreground">{userEmail}</strong></>
+      : "Continue only if you started this sign-in."}>
+      <CardContent className="space-y-lg">
+        {verification.kind === "device" && (
+          <div className="space-y-xs border-b border-border pb-lg">
+            <p className="text-eyebrow font-medium text-muted-foreground">Device code</p>
+            <code className="inline-block max-w-full overflow-x-auto whitespace-nowrap rounded-sm bg-muted px-sm py-xs font-mono text-body-lg tracking-wider">{verification.code}</code>
+            <p className="text-body-sm text-muted-foreground">Make sure this matches the code in your terminal.</p>
+          </div>
+        )}
+        <OAuthScopeList scopes={scopes} />
+        {verification.kind === "callback" && (
+          <div className="space-y-xs text-body-sm text-muted-foreground">
+            {userEmail && <p>Continue only if you started this sign-in.</p>}
+            <p>{verification.address ? "Your browser will return to this address." : "Your browser will return to the CLI on this computer."}</p>
+            {verification.address && <code className="block wrap-anywhere font-mono text-foreground">{verification.address}</code>}
+          </div>
+        )}
+        {errorText && <Alert variant="destructive">
+          <AlertTitle>Verification failed</AlertTitle>
+          <AlertDescription>{errorText}</AlertDescription>
+        </Alert>}
+      </CardContent>
+      <CardFooter className="grid grid-cols-2 gap-sm pt-lg [&_button]:min-h-11">{children}</CardFooter>
+    </OAuthCard>
+  );
+}
+
+function OAuthScopeList({ scopes }: { readonly scopes: readonly OAuthScopeItem[] }) {
+  const label = useId();
   if (scopes.length === 0) return null;
   return (
-    <div className="space-y-xs rounded-md border border-border bg-muted/30 p-md">
-      <p className="text-eyebrow font-medium text-muted-foreground">
-        Requested access
-      </p>
-      <ul className="space-y-xs text-body-sm">
-        {scopes.map((item) => (
-          <li key={item.scope} className="flex flex-col">
-            <span className="font-medium text-foreground">
-              {item.description || item.scope}
-            </span>
-          </li>
-        ))}
+    <section aria-labelledby={label} className="rounded-md border border-border bg-muted/30 px-md pt-md">
+      <h2 id={label} className="text-eyebrow font-medium text-muted-foreground">Requested access</h2>
+      <ul className="list-disc divide-y divide-border text-body-sm marker:text-transparent">
+        {scopes.map(({scope, description}) => {
+          const summary = SCOPE_DESCRIPTIONS.get(scope) ?? description;
+          return <li key={scope} className="space-y-xs py-sm">
+            <code className="block wrap-anywhere font-mono font-medium text-foreground">{scope}</code>
+            {summary && <p className="wrap-anywhere text-muted-foreground">{summary}</p>}
+          </li>;
+        })}
       </ul>
-    </div>
+    </section>
   );
 }

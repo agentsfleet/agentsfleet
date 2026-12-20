@@ -72,9 +72,79 @@ it.each([null, "{", "{}", "null", '{"message":42}', '{"message":"  "}'])("offers
   expect(postSteerMock).not.toHaveBeenCalled();
 });
 
+const providerLoss = {failureLabel: "transport_loss", failureDetail: "the connection to the model provider was lost mid-turn"};
+it.each([
+  {actor: ACTOR, uploads: [], guidance: "Your message is saved. Retrying starts a new run.", retry: true},
+  {actor: ACTOR, uploads: ["brief"], guidance: "To retry, attach the original files again and send a new message.", retry: false},
+  {actor: "continuation", uploads: [], guidance: "Send a new message to continue.", retry: false},
+])("explains provider recovery for $actor with uploads $uploads", ({actor, uploads, guidance, retry}) => {
+  mockStream([ev({...providerLoss, actor, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: REQUEST, uploads})}})]);
+  renderThread();
+  const card = within(screen.getByRole("alert", {name: "The model connection dropped"}));
+  expect(card.getByText(guidance)).toBeTruthy();
+  expect(Boolean(card.queryByRole("button", {name: "Retry request"}))).toBe(retry);
+  expect(card.queryByText(providerLoss.failureDetail)).toBeNull();
+  fireEvent.click(card.getByRole("button", {name: "Technical details"}));
+  expect(card.getByText(providerLoss.failureDetail)).toBeTruthy();
+  expect(postSteerMock).not.toHaveBeenCalled();
+});
+
+it("keeps the provider cause alongside an interrupted operation while recovering the request", () => {
+  mockStream([ev({...providerLoss, actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
+    tools: [{name: "apply_patch", status: "interrupted", done: true, startedAtMs: 1, ms: 50}]})]);
+  renderThread();
+  const card = within(screen.getByRole("alert", {name: "The model connection dropped"}));
+  expect(card.getByText("Interrupted: editing files")).toBeTruthy();
+  expect(card.getByText("The run ended before the reply was complete.")).toBeTruthy();
+  expect(card.queryByRole("button", {name: "Retry request"})).toBeNull();
+  fireEvent.click(card.getByRole("button", {name: "Technical details"}));
+  expect(card.getByText(providerLoss.failureDetail)).toBeTruthy();
+});
+
 it("does not replay another user's request", () => {
   failed("steer:another-user");
   expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
+});
+
+it.each([
+  {actor: ACTOR, tool: {name: "run_command", status: "failed" as const, args: {cmd: "bun test"}},
+    operation: "Failed: running command · bun test", canRetry: true},
+  {actor: "steer:another-user", tool: {name: "apply_patch", status: "interrupted" as const},
+    operation: "Interrupted: editing files", canRetry: false},
+])("explains the last adverse operation and available action for $tool.name", ({actor, tool, operation, canRetry}) => {
+  const id = "testing-nightly";
+  mockStream([ev({id, actor, role: "user", status: "fleet_error", text: REQUEST, outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: REQUEST})},
+    tools: [{...tool, done: true, startedAtMs: 1, ms: 500}],
+  })]);
+  renderThread();
+  const context = document.getElementById(`fleet-failure-${id}`);
+  expect(context?.classList.contains("fleet-failure-context")).toBe(true);
+  const failure = within(context!);
+  expect(failure.getByRole("heading", {name: "Your fleet couldn’t complete this request."})).toBeTruthy();
+  expect(failure.getByText(operation)).toBeTruthy();
+  expect(Boolean(failure.queryByRole("button", {name: "Retry request"}))).toBe(canRetry);
+  expect(Boolean(failure.queryByText("Resend the original request to try again."))).toBe(canRetry);
+  fireEvent.click(failure.getByRole("button", {name: "Technical details"}));
+  expect(failure.getByText("No further details were reported.")).toBeTruthy();
+});
+
+it("leads with the runner's cause and keeps the technical classification in the disclosure", () => {
+  const cause = "The test runner stopped responding";
+  mockStream([ev({actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error", outcome: OUTCOME.FAILED,
+    custom: {requestJson: JSON.stringify({message: REQUEST, uploads: ["test-log"]})},
+    failureLabel: "transport_loss", failureDetail: cause,
+    tools: [{name: "run_command", args: {cmd: "bun test"}, status: "failed", done: true, startedAtMs: 1, ms: 500}],
+  })]);
+  renderThread();
+  const failure = within(screen.getByRole("alert", {name: cause}));
+  expect(failure.getByRole("heading", {name: cause})).toBeTruthy();
+  expect(failure.getByText(/attach the original files again/)).toBeTruthy();
+  expect(failure.queryByRole("button", {name: "Retry request"})).toBeNull();
+  fireEvent.click(failure.getByRole("button", {name: "Technical details"}));
+  expect(failure.getByText("Reason: transport_loss")).toBeTruthy();
+  expect(failure.getAllByText(cause)).toHaveLength(1);
 });
 
 it.each([

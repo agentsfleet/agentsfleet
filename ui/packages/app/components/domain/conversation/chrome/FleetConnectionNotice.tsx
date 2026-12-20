@@ -65,7 +65,7 @@ export function FleetConnectionNotice(props: NoticeProps) {
           <WarningCircleIcon size={16} className="shrink-0 text-warning" aria-hidden="true" />
           <span id={description} className="text-warning">{message}</span>
         </span>
-        <Button size="compact" variant="ghost" className="shrink-0 text-pulse hover:bg-accent aria-disabled:cursor-default aria-disabled:text-muted-foreground"
+        <Button data-connection-action="" size="compact" variant="ghost" className="shrink-0 text-pulse hover:bg-accent aria-disabled:cursor-default aria-disabled:text-muted-foreground"
           aria-describedby={description} aria-disabled={reconnecting || undefined} onClick={() => {if (canRetry) onRetry();}}
           onFocus={() => {retryFocusedRef.current = true;}} onBlur={() => {retryFocusedRef.current = false;}}>
           <span data-chat-loading={reconnecting}>{button}</span>

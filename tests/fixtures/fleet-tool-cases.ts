@@ -10,9 +10,13 @@ type ToolCase = {
   changes?: {path: string; added: number; removed: number}[];
 };
 
-/** Sample receipts matching the prototype, including four calls hidden from chat. */
-export const catalogToolCases: readonly ToolCase[] = cases.catalog;
-export const linkwardenToolCases: readonly ToolCase[] = cases.restore;
+/** A review fleet adds an operator request to the recorded tool receipt. */
+type FleetToolCase = ToolCase & {fleetName: string; prompt: string};
+export const catalogToolCases: readonly FleetToolCase[] = cases.catalog;
+export const configuredToolCases: readonly FleetToolCase[] = cases.configured;
+export const additionalToolCases: readonly FleetToolCase[] = cases.additional;
+export const linkwardenToolCases: readonly (FleetToolCase & {caseId: string; expectedState?: string})[] = cases.restore;
+export const preferenceCases = cases.preferences;
 export const privateToolNames: readonly string[] = cases.privateNames;
 
 /** Replay the same saved-record boundary the React and CLI clients share. */

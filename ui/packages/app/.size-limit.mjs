@@ -1,6 +1,7 @@
 import { access, readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { evalManifest } from "next/dist/server/load-manifest.external.js";
 import { findServerOnlyModule, findStaleMarker } from "./scripts/server-only-modules.mjs";
 
 const APP_ROOT = dirname(fileURLToPath(import.meta.url));
@@ -10,7 +11,6 @@ const BUILD_MANIFEST_FILE = "build-manifest.json";
 const APP_ROUTES_MANIFEST_FILE = "app-path-routes-manifest.json";
 const SERVER_APP_PATHS_MANIFEST_FILE = "server/app-paths-manifest.json";
 const CLIENT_MANIFEST_SUFFIX = "_client-reference-manifest.js";
-const CLIENT_MANIFEST_ASSIGNMENT = "] = ";
 const CLIENT_CHUNK_PREFIX = "/_next/";
 const STATIC_CHUNK_PREFIX = "static/chunks/";
 const DASHBOARD_LAYOUT_SUFFIX = "/app/(dashboard)/layout";
@@ -141,22 +141,20 @@ function isApplicationPage(appPath) {
   );
 }
 
-function parseClientManifest(source, route) {
-  const marker = source.indexOf(CLIENT_MANIFEST_ASSIGNMENT);
-  if (marker < 0) fail(`${route} client manifest assignment is absent`);
+function readClientManifest(path, appPath, route) {
+  let manifest;
   try {
-    const payload = source
-      .slice(marker + CLIENT_MANIFEST_ASSIGNMENT.length)
-      .trim()
-      .replace(/;$/, "");
-    const manifest = JSON.parse(payload);
-    if (!manifest?.entryJSFiles || Array.isArray(manifest.entryJSFiles)) {
-      fail(`${route} client manifest has no entryJSFiles object`);
-    }
-    return manifest;
+    // Turbopack emits executable tables with shared chunk lists. Use Next's
+    // own loader on the artifacts from this build.
+    manifest = evalManifest(path, false).__RSC_MANIFEST?.[appPath];
   } catch (error) {
-    fail(`${route} client manifest is malformed: ${error.message}`);
+    fail(`${route} client manifest is absent or malformed: ${error.message}`);
   }
+  const files = manifest?.entryJSFiles;
+  if (!files || typeof files !== "object" || Array.isArray(files)) {
+    fail(`${route} client manifest has no entryJSFiles object`);
+  }
+  return manifest;
 }
 
 function manifestFiles(manifest, route) {
@@ -194,10 +192,7 @@ async function discoverRoutes(appPathRoutes) {
       "server/app",
       `${appPath.slice(1)}${CLIENT_MANIFEST_SUFFIX}`,
     );
-    const source = await readFile(manifestPath, "utf8").catch(() =>
-      fail(`${route} client manifest is absent`),
-    );
-    const manifest = parseClientManifest(source, route);
+    const manifest = readClientManifest(manifestPath, appPath, route);
     if (classification === ROUTE_CLASS.dashboard) {
       const layoutFiles = dashboardLayoutFiles(manifest, route);
       if (dashboardLayout && !equalSets(dashboardLayout, layoutFiles)) {

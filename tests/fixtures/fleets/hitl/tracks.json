@@ -1,0 +1,105 @@
+[
+  {
+    "id": "E1", "name": "Goal recovery", "prime": "release-scout", "reference": "linkwarden-restore",
+    "goal": "Resume the same durable goal after a clarification and a controlled runner restart.",
+    "human": "Answer the question and authorize the restart in the dev workspace.",
+    "evidence": "Record the goal, turn and checkpoint IDs, before and after file comparison, effect count, final Summary and billing entry."
+  },
+  {
+    "id": "E2", "name": "Multi-workspace soak", "prime": "research-chat", "reference": "chat-history",
+    "goal": "Exercise concurrent chats, tools and cancellations across workspaces for the agreed soak window.",
+    "human": "Confirm the test window and observe resource recovery after the burst.",
+    "evidence": "Record start and end times, workload, latency percentiles, failure count and runner, Postgres and core NATS dashboards."
+  },
+  {
+    "id": "F1", "name": "Analytics verification", "prime": "research-chat", "reference": "posthog-sources",
+    "goal": "Observe the declared analytics events while completing the UI and CLI journeys.",
+    "human": "Watch the PostHog live stream and inspect event properties and replay redaction.",
+    "evidence": "Record event IDs, declared event names, timestamps and redacted privacy observations."
+  },
+  {
+    "id": "F2", "name": "Overnight scheduler", "prime": "release-scout", "reference": "scheduled",
+    "goal": "Observe three schedule cadences, a one-shot timer and a cancellation through a full 24-hour window.",
+    "human": "Confirm the schedule times and the morning delivery.",
+    "evidence": "Record schedule and turn IDs, expected and observed fire times in IST and UTC, duplicate or missed fires and delivery receipts."
+  },
+  {
+    "id": "G1", "name": "Subagent fan-out", "prime": "release-scout", "reference": "guffbolt-review",
+    "goal": "Coordinate three parallel subagents and collect their reports into one parent reply.",
+    "human": "Inspect the child lanes, hand-backs and final parent Summary.",
+    "evidence": "Record parent and child IDs, completion states, hand-backs and usage totals."
+  },
+  {
+    "id": "G2", "name": "Subagent access scope", "prime": "vault-sandbox", "reference": "mcp-scout",
+    "goal": "Verify the effective tool offer and access policy for a non-MCP child fleet.",
+    "human": "Confirm the approved workspace connection and review the redacted policy.",
+    "evidence": "Record the child run ID, tool names and policy decision with credential values excluded."
+  },
+  {
+    "id": "G3", "name": "Background process cleanup", "prime": "vault-sandbox", "reference": "tool-manage_process",
+    "goal": "Follow a background process through input, cancellation and parent shutdown.",
+    "human": "Observe the stop action and final process state.",
+    "evidence": "Record run and process IDs, cancellation receipt and runner cleanup metrics."
+  },
+  {
+    "id": "H1", "name": "Live web search", "prime": "research-chat", "reference": "curious-otter",
+    "goal": "Run a public search and inspect the citation and provider outcome.",
+    "human": "Open the cited result and verify the visible source and error handling.",
+    "evidence": "Record the turn ID, search and fetch receipts and citation URL."
+  },
+  {
+    "id": "H2", "name": "MCP connection lifecycle", "prime": "vault-sandbox", "reference": "mcp-scout",
+    "goal": "Verify discovery, calls, probe recovery and scoped revocation for the configured MCP servers.",
+    "human": "Complete the required sign-ins and approve each connection change.",
+    "evidence": "Record server and fleet IDs, tool discovery and probe outcomes and revocation observations by fleet."
+  },
+  {
+    "id": "H3", "name": "Slack delivery", "prime": "live-connectors", "reference": "tool-message",
+    "goal": "Follow a Slack mention through its fleet reply and human approval.",
+    "human": "Send the mention, confirm the thread and complete the approval.",
+    "evidence": "Record the Slack thread permalink, turn ID, approval ID and outbound message receipt."
+  },
+  {
+    "id": "H4", "name": "Notion handoff", "prime": "live-connectors", "reference": "mcp-scout",
+    "goal": "Read and update the authorized Notion test page and observe connection refresh.",
+    "human": "Authorize the test page and verify the saved change in Notion.",
+    "evidence": "Record the turn ID, page URL, observed revision and redacted refresh outcome."
+  },
+  {
+    "id": "H5a", "name": "Zoho Desk triage", "prime": "live-connectors", "reference": "tool-request_access",
+    "goal": "Verify an authorized Zoho Desk ticket read, reply and disconnect.",
+    "human": "Connect the test account and inspect the reply in the ticket.",
+    "evidence": "Record the ticket ID, turn ID, reply URL and disconnect outcome."
+  },
+  {
+    "id": "H5b", "name": "GitHub scoped access", "prime": "live-connectors", "reference": "recorded-changes",
+    "goal": "Verify GitHub activity against the approved test repository and confirm revocation.",
+    "human": "Confirm the repository binding and inspect the recorded change on GitHub.",
+    "evidence": "Record the repository and turn IDs, PR or comment URL and revocation outcome."
+  },
+  {
+    "id": "H6", "name": "Pushover delivery", "prime": "live-connectors", "reference": "tool-notify",
+    "goal": "Verify the notification offer before connection, after connection and after disconnect.",
+    "human": "Connect the test device and confirm the number of notifications actually received.",
+    "evidence": "Record the turn ID, delivery receipt, timestamps and observed device count."
+  },
+  {
+    "id": "H7", "name": "Host sign-in scope", "prime": "vault-sandbox", "reference": "tool-http_request",
+    "goal": "Verify the approved host sign-in and replacement flow with the configured test service.",
+    "human": "Authorize replacement and inspect the redacted host-boundary verification.",
+    "evidence": "Record the host binding, conflict and replacement status and redacted boundary-check result."
+  },
+  {
+    "id": "I1", "name": "Incident response", "prime": "release-scout", "reference": "chief",
+    "goal": "Follow one synthetic incident through intake, investigation, human decision, a verified PR and follow-up.",
+    "human": "Confirm the incident scope, inspect the Slack and Pushover brief and approve the proposed repository action.",
+    "evidence": "Correlate the incident, parent and child turn IDs, decision, PR, independent check, Slack thread, Notion update and follow-up fire.",
+    "steps": [
+      "Agree on the dev incident, test repository and delivery destinations. Send a synthetic alert and confirm it wakes the owning fleet.",
+      "Follow the investigation in chat. Open the subagent hand-backs and compare their sources with the Slack thread and Notion runbook.",
+      "Confirm the Pushover brief arrived on your device. Review the proposed fix and make the approval decision.",
+      "After approval, open the pull request and verify the test run independently. Check that the Slack and Notion updates point to the same result.",
+      "Wait for the scheduled follow-up to fire. Record its actual time, turn ID and outcome."
+    ]
+  }
+]

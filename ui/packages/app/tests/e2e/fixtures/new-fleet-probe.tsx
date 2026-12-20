@@ -30,7 +30,9 @@ const WORKSPACES = [{id: WORKSPACE, name: "Release workspace", created_at: "2026
  * answers that fleet's first message.
  */
 export function NewFleetFixture({research = false}: {research?: boolean}) {
-  const [path, setPath] = useState(research ? `/w/${WORKSPACE}/fleets/${FLEET_ID}` : NEW_PATH);
+  const restore = new URLSearchParams(location.search).has("restoreChat");
+  const existing = FLEET_PATH.test(location.pathname) ? location.pathname : `/w/${WORKSPACE}/fleets/${FLEET_ID}`;
+  const [path, setPath] = useState(research || restore ? existing : NEW_PATH);
   const router = useMemo(() => {
     const go = (href: string) => {history.replaceState(null, "", `${href}${location.search}`); setPath(href);};
     const replace = (href: string) => {
@@ -43,14 +45,14 @@ export function NewFleetFixture({research = false}: {research?: boolean}) {
   const fleet = FLEET_PATH.exec(path)?.[1];
   return <AppRouterContext value={router}><PathnameContext value={path}><SearchParamsContext value={new URLSearchParams()}>
     <TooltipProvider><ShellFrame workspaces={WORKSPACES}>
-      {fleet && fleet !== "new" ? <FleetRoute key={fleet} fleetId={fleet} research={research} />
+      {fleet && fleet !== "new" ? <FleetRoute key={fleet} fleetId={fleet} research={research} restore={restore} />
         : <PageLayout fullHeight className="flex min-h-0 flex-1 flex-col"><NewFleetChat workspace={WORKSPACE} /></PageLayout>}
     </ShellFrame></TooltipProvider>
   </SearchParamsContext></PathnameContext></AppRouterContext>;
 }
 
 /** The fleet page: its thread read first, as the server renders it, then the live chat over it. */
-function FleetRoute({fleetId, research}: {fleetId: string; research: boolean}) {
+function FleetRoute({fleetId, research, restore}: {fleetId: string; research: boolean; restore: boolean}) {
   const [page, setPage] = useState<ThreadPage | null>(null);
   useEffect(() => {
     const owner = new AbortController();
@@ -59,7 +61,7 @@ function FleetRoute({fleetId, research}: {fleetId: string; research: boolean}) {
     return () => owner.abort();
   }, [fleetId]);
   if (!page) return <RouteLoading label="Loading fleet" />;
-  const fleet = FleetDetailSchema.parse({...FLEET_DETAIL, id: fleetId, name: research ? RESEARCH.name : NEW_FLEET.name, ...(research ? {http_egress: "public"} : {}), pending_approvals: 0});
+  const fleet = FleetDetailSchema.parse({...FLEET_DETAIL, id: fleetId, name: new URLSearchParams(location.search).get("acceptanceFleet") ?? (restore ? "Restore and verify" : research ? RESEARCH.name : NEW_FLEET.name), ...(research ? {http_egress: "public"} : {}), pending_approvals: 0});
   return <div data-fleet-workspace className="flex h-full min-h-0 flex-1 flex-col overflow-clip">
     <FleetWorkspace account={OWN_ACCOUNT.account.tenant_id} workspace={WORKSPACE} fleet={fleet} models={[MODEL]} viewer={VIEWER}>
       <FleetHeader workspaceId={WORKSPACE} fleet={fleet} canGrant />

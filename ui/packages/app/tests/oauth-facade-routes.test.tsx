@@ -110,9 +110,12 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
 
     const { container } = render(<OAuthConsentPage />);
     expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
-    expect(screen.getByText(/indy@agentsfleet\.net/)).toBeTruthy();
+    expect(screen.getByText("indy@agentsfleet.net")).toBeTruthy();
+    expect(screen.getByText("openid")).toBeTruthy();
+    expect(screen.getByText("email", {exact: true})).toBeTruthy();
     expect(screen.getByText("Verify your identity")).toBeTruthy();
-    expect(screen.getByText("http://127.0.0.1:43210/callback")).toBeTruthy();
+    expect(screen.getByText("Your browser will return to the CLI on this computer.")).toBeTruthy();
+    expect(screen.queryByText(/127\.0\.0\.1/)).toBeNull();
 
     const form = container.querySelector("form");
     expect(form?.getAttribute("method")).toBe("POST");
@@ -153,6 +156,37 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     expect(screen.getByText("Authorization request incomplete")).toBeTruthy();
   });
 
+  it("shows the destination and provider-supplied access for a remote application", () => {
+    const parameters = {
+      client_id: "docs-client",
+      redirect_uri: "https://docs.example.test/complete",
+    };
+    mocks.searchParams = new URLSearchParams(parameters);
+    mocks.consent.data = {
+      oauthApplicationName: "Docs",
+      redirectDomain: "docs.example.test",
+      scopes: [
+        { scope: "docs:read", description: "Read shared docs", requiresConsent: true },
+        { scope: "docs:index", description: null, requiresConsent: true },
+      ],
+    };
+    const {rerender} = render(<OAuthConsentPage />);
+    expect(screen.getByText("Your browser will return to this address.")).toBeTruthy();
+    expect(screen.getByText("docs.example.test")).toBeTruthy();
+    expect(screen.getByText("docs:read")).toBeTruthy();
+    expect(screen.getByText("Read shared docs")).toBeTruthy();
+    expect(screen.getByText("docs:index").parentElement?.children).toHaveLength(1);
+
+    mocks.consent.data.redirectDomain = null;
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText(parameters.redirect_uri)).toBeTruthy();
+
+    mocks.searchParams = new URLSearchParams({...parameters, redirect_uri: "invalid"});
+    mocks.consent.data.redirectDomain = "docs.example.test";
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("docs.example.test")).toBeTruthy();
+  });
+
   it("covers /oauth/consent loading, signed-out, error, and fallback branches", () => {
     mocks.auth = { isLoaded: false, isSignedIn: false };
     const { rerender, container } = render(<OAuthConsentPage />);
@@ -190,7 +224,8 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     rerender(<OAuthConsentPage />);
     expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
     expect(screen.getByText("Continue only if you started this sign-in.")).toBeTruthy();
-    expect(screen.getByText("127.0.0.1")).toBeTruthy();
+    expect(screen.queryByText("127.0.0.1")).toBeNull();
+    expect(screen.getByText("openid")).toBeTruthy();
     expect(container.querySelector('input[name="scope"]')?.getAttribute("value")).toBe("openid");
 
     mocks.searchParams = new URLSearchParams({
@@ -200,6 +235,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     });
     rerender(<OAuthConsentPage />);
     expect(container.querySelector('input[name="scope"]')?.getAttribute("value")).toBe("openid profile");
+    expect(screen.getByText("profile")).toBeTruthy();
 
     mocks.consent.data = {
       oauthApplicationName: "Custom CLI",
@@ -292,7 +328,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     mocks.device.data = {
       oauthApplicationName: "",
       status: "pending",
-      scopes: [{ scope: "openid", description: "Verify your identity", requiresConsent: true }],
+      scopes: ["openid", "profile", "email", "offline_access"].map(scope => ({scope, description: null, requiresConsent: true})),
     };
 
     const { rerender } = render(<OAuthDevicePage />);
@@ -300,11 +336,15 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
       expect(mocks.device.lookup).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
     });
     expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
-    expect(screen.getByText("Confirm code ABCD-EFGH matches your terminal.")).toBeTruthy();
+    expect(screen.getByText("ABCD-EFGH").tagName).toBe("CODE");
+    expect(screen.getByText("Make sure this matches the code in your terminal.")).toBeTruthy();
+    expect(screen.getAllByRole("listitem").map(item => item.querySelector("code")?.textContent))
+      .toEqual(["openid", "profile", "email", "offline_access"]);
+    expect(screen.getByText("Refresh the CLI session so you can stay signed in between commands")).toBeTruthy();
 
     mocks.user = { primaryEmailAddress: { emailAddress: "indy@agentsfleet.net" } };
     rerender(<OAuthDevicePage />);
-    expect(screen.getByText(/Signed in as indy@agentsfleet\.net/)).toBeTruthy();
+    expect(screen.getByText("indy@agentsfleet.net")).toBeTruthy();
 
     mocks.device.approve.mockRejectedValueOnce(new Error(""));
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
@@ -335,7 +375,8 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     expect(screen.getByText("Authorization denied")).toBeTruthy();
     mocks.device.result = { object: "oauth_device_verification", status: "approved" };
     rerender(<OAuthDevicePage />);
-    expect(screen.getByText("Authorization granted")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("heading", {name: "Authorization granted"}));
+    expect(screen.getByText("Return to your terminal to continue. You can close this tab.")).toBeTruthy();
   });
 
   it("ignores approval clicks when /oauth/device code is empty", () => {

@@ -48,7 +48,7 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await page.setViewportSize({width: 1120, height: 660});
   await page.goto(review("linkwarden-restore"));
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  const restore = nav.getByRole("button", {name: "Restore and verify", exact: true});
+  const restore = nav.getByRole("link", {name: "Restore and verify", exact: true});
   await expect(restore).toBeVisible();
   await expect(restore.locator(".overflow-label > span")).toHaveText("Restore and verify");
   await expect(nav.getByRole("button", {name: /Edit Restore and verify/})).toHaveCount(0);
@@ -66,14 +66,14 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
     const edges = Array.from(rail.querySelectorAll(".fleet-row"), row => row.getBoundingClientRect().right);
     return {right, bottom, footerBottom: footer.bottom, edges};
   });
-  expect(geometry.edges).toHaveLength(1);
-  expect(geometry.edges[0]).toBeLessThan(geometry.right);
+  expect(geometry.edges.length).toBeGreaterThan(1);
+  expect(Math.max(...geometry.edges)).toBeLessThan(geometry.right);
   expect(geometry.footerBottom).toBeLessThan(geometry.bottom);
   await usage.click();
   await expect(page.locator("#page-title")).toHaveText("Usage");
 });
 
-test("Conversation opens the single Linkwarden review fleet", async ({page}) => {
+test("Conversation opens the restore fleet in the workspace list", async ({page}) => {
   await page.goto(review("empty"));
   const tabs = page.locator(".review-links");
   const conversation = tabs.getByRole("button", {name: "Conversation", exact: true});
@@ -84,49 +84,54 @@ test("Conversation opens the single Linkwarden review fleet", async ({page}) => 
   const nav = page.getByRole("navigation", {name: "Main navigation"});
   const fleets = nav.getByRole("button", {name: "Your Fleets", exact: true});
   if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
-  await expect(nav.getByRole("region", {name: "Fleet conversations"}).getByRole("button")).toHaveText(["Restore and verify"]);
-  await nav.getByRole("button", {name: "Restore and verify", exact: true}).click();
+  await expect(nav.getByRole("region", {name: "Fleet conversations"}).getByRole("link").first()).toHaveText("Restore and verify");
+  await nav.getByRole("link", {name: "Restore and verify", exact: true}).click();
   await expect(page).toHaveURL(review("linkwarden-restore"));
   await expect(page.locator("#page-title")).toHaveText("Restore and verify");
   await expect(conversation).toHaveAttribute("aria-current", "page");
 });
 
-test("the Linkwarden destinations stay in the fleet navigation and survive history navigation", async ({page}) => {
+test("the Linkwarden scenarios share a fleet and survive history navigation", async ({page}) => {
   await page.goto(review("review"));
   await expect(page.getByRole("main").locator('a[href^="#linkwarden"], a[href^="#guffbolt"], a[href="#mcp-scout"]')).toHaveCount(0);
   await page.locator('.review-links [data-view="conversation"]').click();
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  const links = nav.getByRole("group", {name: "Restore and verify views", includeHidden: true});
-  const follow = async (label: string) => {
+  const links = nav.getByRole("region", {name: "Fleet conversations", includeHidden: true});
+  const openFleet = async (label: string) => {
     const target = links.getByRole("link", {name: label, exact: true});
     if (!await target.isVisible()) await nav.getByRole("button", {name: "Your Fleets"}).click();
     await target.press("Enter");
   };
-  await expect(links.locator("a")).toHaveText([
-    "With a restore check", "With review evidence", "With tool examples", "With a model retry", "With MCP tools",
-  ]);
-  await follow("With review evidence");
+  await expect(links.locator("a").first()).toHaveText("Restore and verify");
+  const recovery = page.locator(".fleet-example-group > summary").filter({hasText: "Workspace recovery"});
+  await recovery.press("Enter");
+  await expect(page.locator('[data-embedded-case="guffbolt-review"]')).toContainText("Original task stopped at the goal check");
+  await expect(page.locator('[data-embedded-case="linkwarden-retry"]')).toContainText("The model timed out.");
+  await expect(page).toHaveURL(review("linkwarden-restore"));
+  await page.goto(review("guffbolt-review"));
   await expect(page).toHaveURL(review("guffbolt-review"));
   await expect(page.locator(".recorded-task-status")).toHaveText(["Blocked", "Blocked"]);
-  await follow("With tool examples");
+  await page.goto(review("linkwarden-retry"));
+  await expect(page).toHaveURL(review("linkwarden-retry"));
+  await page.goBack();
+  await expect(page).toHaveURL(review("guffbolt-review"));
+  await expect(links.locator("a[aria-current=page]")).toHaveText("Restore and verify");
+  await page.goForward();
+  await expect(page).toHaveURL(review("linkwarden-retry"));
+  await page.reload();
+  await expect(page.locator("#restore-model-error .retry-action")).toBeFocused();
+  await openFleet("Review recorded tools");
   await expect(page).toHaveURL(review("linkwarden-tools"));
   await page.reload();
   await expect(page.locator("#tool-reference > summary")).toBeFocused();
   await expect(page.locator('#tool-reference details[id^="tool-case-"]')).toHaveCount(catalogToolCases.length);
-  await follow("With a model retry");
-  await expect(page.locator("#restore-model-error .retry-action")).toBeFocused();
-  await page.goBack();
-  await expect(page).toHaveURL(review("linkwarden-tools"));
-  await expect(links.locator("a[aria-current=page]")).toHaveText("With tool examples");
-  await page.goForward();
-  await expect(page).toHaveURL(review("linkwarden-retry"));
-  await follow("With a restore check");
+  await openFleet("Restore and verify");
   await expect(page.locator("#restore-task-details > summary")).toBeFocused();
-  await follow("With MCP tools");
+  await openFleet("Connect workspace tools");
   await expect(page).toHaveURL(review("mcp-scout"));
-  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
+  await expect(page.locator("#page-title")).toHaveText("Connect workspace tools");
   await expect(page.getByText("With MCP tools · Sample conversation")).toBeVisible();
-  await expect(links.locator("a[aria-current=page]")).toHaveText("With MCP tools");
+  await expect(links.locator("a[aria-current=page]")).toHaveText("Connect workspace tools");
   await expect(page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Conversation"})).toHaveAttribute("aria-current", "page");
 });
 

@@ -134,6 +134,19 @@
     animation-play-state: var(--loading-play-state, running);
   }
 }
+/* The resting pose is the sprite's base drawing. Finite motion never hides it. */
+.chat-mini-guffy { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; }
+.chat-mini-guffy::before { content: ""; width: 24px; height: 24px; background: var(--guffy-sheet) left center / 96px 24px no-repeat; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .chat-mini-guffy[data-motion="queue"]::before { animation: guffy-queue-frames 3.6s steps(1) 2; }
+  .chat-mini-guffy[data-motion="context"]::before { animation: guffy-wing-frames .6s steps(1) 4; }
+  .chat-mini-guffy[data-motion="active"]::before { animation: guffy-reply-nod 1.1s steps(4) 3; }
+  .chat-mini-guffy[data-motion="writing"]::before { animation: guffy-writing-frames 1s steps(1) 3; }
+}
+@keyframes guffy-reply-nod { 50% { transform: translateY(-2px); } }
+@keyframes guffy-queue-frames { 96% { background-position-x: -24px; } }
+@keyframes guffy-writing-frames { 50% { background-position-x: -48px; } }
+@keyframes guffy-wing-frames { 50% { background-position-x: -72px; } }
 @keyframes guffy-hop { 50% { transform: translateY(-6px); } }
 @keyframes guffy-wing { 50% { transform: translateY(-2px); } }
 @keyframes guffy-blink { 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.25); } }
@@ -190,7 +203,7 @@
   background-size: 250% 100%;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  animation: chat-status-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: chat-status-sweep 2.8s cubic-bezier(0.4, 0, 0.2, 1) var(--chat-loading-delay, 0s) infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {

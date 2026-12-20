@@ -6,11 +6,16 @@ import { useCurrentUser } from "@/lib/auth/client";
 import { RETRIED_REQUEST } from "@/lib/chat-message-text";
 import { isSteerBy, parsePayload } from "@/lib/turns/turn-summary";
 import { ChatFailure } from "../../shared/chat/ChatFailure";
-import { messageOutcome } from "../messages/fleetFailureCopy";
+import { toolActivity } from "../tools/presentation/tool-call-activity";
+import { CELL_STATE } from "../tools/copy/tool-call-copy";
+import { readToolResult } from "./fleetReplyMessage";
+import { messageOutcome, providerConnectionLost, PROVIDER_LOST_TITLE } from "../messages/fleetFailureCopy";
 import { readFailureDetail, readFailureLabel, readRequestJson, readUploads } from "../messages/fleetMessageReaders";
 
+const ATTACH_FILES = "To retry, attach the original files again and send a new message.";
+
 /** Retry is a new user request through the same delivery queue as the composer. */
-export const FleetReplyFailure = memo(function FleetReplyFailure({message}: {message: MessageState}) {
+export const FleetReplyFailure = memo(function FleetReplyFailure({message, turnId}: {message: MessageState; turnId: string}) {
   const aui = useAui();
   const running = useAuiState(state => state.thread.isRunning);
   const disabled = useAuiState(state => state.thread.isDisabled);
@@ -31,9 +36,24 @@ export const FleetReplyFailure = memo(function FleetReplyFailure({message}: {mes
   const detail = readFailureDetail(message);
   const outcome = messageOutcome(message);
   const failure = outcome && outcome !== "The run failed." ? outcome : "Your fleet couldn’t complete this request.";
-  const description = needsFiles ? `${failure} To retry, attach the original files again and send a new message.` : failure;
-  return <ChatFailure title="Couldn’t complete this request" description={description}
-    onRetry={disabled ? undefined : retry} disabled={running}
-    details={<>{reason ? <p>Reason: {reason}</p> : null}{detail ? <p>{detail}</p> : null}
-      {!reason && !detail ? <p>No further details were reported.</p> : null}</>} />;
+  const description = needsFiles ? `${failure} ${ATTACH_FILES}` : failure;
+  const lastCall = message.content.findLast(part => part.type === "tool-call");
+  const lastStatus = readToolResult(lastCall?.result)?.status;
+  const context = lastCall && (lastStatus === CELL_STATE.FAILED || lastStatus === CELL_STATE.INTERRUPTED)
+    ? toolActivity(lastCall.toolName, lastCall.args, lastStatus) : undefined;
+  const action = disabled ? undefined : retry;
+  const providerLost = providerConnectionLost(message);
+  const recovery = needsFiles ? ATTACH_FILES : action ? "Your message is saved. Retrying starts a new run."
+    : disabled || ownRequest ? "The run ended before the reply was complete." : "Send a new message to continue.";
+  const guidance = needsFiles ? ATTACH_FILES : action ? "Resend the original request to try again." : undefined;
+  const operation = context && [context.label, context.target].filter(Boolean).join(" · ");
+  const diagnostic = !providerLost && context && reason && detail === failure ? null : detail;
+  const recoveryContext = providerLost ? {guidance: operation ? recovery : undefined} : context && {guidance};
+  return <div id={`fleet-failure-${turnId}`} tabIndex={-1} className={context || providerLost ? "fleet-failure-context" : "rounded-chip"}>
+    <ChatFailure title={providerLost ? PROVIDER_LOST_TITLE : context ? failure : "Couldn’t complete this request"}
+      description={operation || (providerLost ? recovery : description)}
+      context={recoveryContext} onRetry={action} disabled={running}
+      details={<>{reason ? <p>Reason: {reason}</p> : null}{diagnostic ? <p>{diagnostic}</p> : null}
+        {!reason && !diagnostic ? <p>No further details were reported.</p> : null}</>} />
+  </div>;
 });

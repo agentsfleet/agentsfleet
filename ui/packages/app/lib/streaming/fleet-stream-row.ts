@@ -156,6 +156,10 @@ export type FleetTurn = {
   failureDetail: string | null;
   createdAt: Date;
   status: FleetTurnStatus;
+  /** Kept through reconnection until a turn update arrives. */
+  awaitingActivity?: true;
+  /** This session observed admission or receipt on the live stream. */
+  observedStart?: "queued" | "received";
   /** True while this locally submitted row still carries the browser clock.
    * The first server timestamp clears it so backfill can order the turn. */
   clientTimestamp?: boolean;
@@ -251,7 +255,7 @@ export function withServedTrigger(turn: FleetTurn, row: TurnRow | TurnDetail | u
   return filled;
 }
 
-function carriesBody(json: string | null | undefined): json is string {
+export function carriesBody(json: string | null | undefined): json is string {
   return typeof json === "string" && json !== EMPTY_PAYLOAD;
 }
 

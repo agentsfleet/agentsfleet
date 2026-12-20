@@ -1,0 +1,73 @@
+import { expect, type Locator } from "@playwright/test";
+import { test } from "./fixtures/chat-probe";
+
+function layout(card: Locator) {
+  return card.evaluate(node => {
+    const title = node.querySelector("h1,h2")!;
+    const action = node.querySelector("button")!;
+    const cardStyle = getComputedStyle(node);
+    const titleStyle = getComputedStyle(title);
+    return {padding: cardStyle.paddingLeft, radius: cardStyle.borderRadius, titleSize: titleStyle.fontSize,
+      titleLine: titleStyle.lineHeight, actionHeight: action.getBoundingClientRect().height};
+  });
+}
+
+for (const theme of ["light", "dark"] as const) {
+  for (const type of ["device", "callback"] as const) {
+    test(`CLI ${type} approval fits the viewport and discloses each scope in ${theme}`, async ({page, chatProbe, isMobile}, info) => {
+      if (isMobile) await page.setViewportSize({width: 320, height: 680});
+      await page.emulateMedia({colorScheme: theme, reducedMotion: "reduce"});
+      await page.goto(`${chatProbe}?oauth=${type}`);
+      const title = page.getByRole("heading", {name: "Authorize agentsfleet CLI"});
+      await expect(title).toBeVisible();
+      await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      const card = page.getByRole("article");
+      const requested = card.getByRole("region", {name: "Requested access"});
+      await expect(requested.locator("code")).toHaveText(["openid", "profile", "email", "offline_access"]);
+      await expect(requested.getByText(/Refresh the CLI session/)).toBeVisible();
+      await expect(card.getByText("release-verification@example.com")).toBeVisible();
+      if (type === "device") {
+        const code = card.getByText("ABCD-EFGH", {exact: true});
+        await expect(code).toHaveCSS("white-space", "nowrap");
+        expect(await code.evaluate(node => node.scrollWidth)).toBeLessThanOrEqual(await code.evaluate(node => node.clientWidth));
+      } else {
+        await expect(card.getByText("Your browser will return to the CLI on this computer.")).toBeVisible();
+        await expect(card).not.toContainText("127.0.0.1");
+      }
+      const box = await card.boundingBox();
+      expect(box!.x).toBeGreaterThan(0);
+      expect(box!.x + box!.width).toBeLessThan(page.viewportSize()!.width);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(page.viewportSize()!.width);
+      const reference = await page.context().newPage();
+      await reference.setViewportSize(page.viewportSize()!);
+      const referenceView = type === "device" ? "cli-device-approval" : "cli-browser-approval";
+      await reference.goto(new URL(`../../../../../docs/human_app.html#${referenceView}`, import.meta.url).href);
+      await reference.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+      const example = reference.locator(".cli-auth-card");
+      await expect(example.getByRole("heading", {name: "Authorize agentsfleet CLI"})).toBeVisible();
+      await expect(example.getByRole("region", {name: "Requested access"})).toHaveText(await requested.innerText(), {useInnerText: true});
+      expect(await layout(example)).toEqual(await layout(card));
+      await page.screenshot({path: info.outputPath(`${type}-approval-${theme}.png`), fullPage: true, scale: "css", animations: "disabled"});
+
+      const deny = card.getByRole("button", {name: "Deny"});
+      const allow = card.getByRole("button", {name: "Allow"});
+      expect((await deny.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await allow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await page.keyboard.press("Tab");
+      await expect(deny).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(allow).toBeFocused();
+      if (type === "device") {
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
+        await expect(card.getByText("Return to your terminal to continue. You can close this tab.")).toBeVisible();
+        await example.getByRole("button", {name: "Allow"}).click();
+        await expect(example.getByRole("heading", {name: "Authorization granted"})).toBeFocused();
+        await expect(example.getByText("Return to your terminal to continue. You can close this tab.")).toBeVisible();
+        expect((await card.boundingBox())!.width).toBe(box!.width);
+        await page.screenshot({path: info.outputPath(`device-confirmation-${theme}.png`), fullPage: true, scale: "css", animations: "disabled"});
+      }
+      await reference.close();
+    });
+  }
+}

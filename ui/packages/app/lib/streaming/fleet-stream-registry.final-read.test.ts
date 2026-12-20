@@ -21,6 +21,29 @@ beforeEach(() => {
 });
 
 describe("fleet stream durable final read", () => {
+  it.each(["received", "chunk", "completion"])("loads the saved request once for a failed steer starting with %s", async first => {
+    vi.useRealTimers();
+    const release = subscribe(WS, Z_A, [], () => {});
+    const source = sourceAt(0);
+    const id = "evt_interrupted";
+    const request = JSON.stringify({message: "Check the build", uploads: ["log"]});
+    const actor = "steer:operator";
+    const saved = row({turn_id: id, actor, request_json: request, status: "fleet_error", failure_label: "transport_loss", response_text: ""});
+    getFleetTurnActionMock.mockResolvedValueOnce({ok: true, data: saved});
+    if (first === "received") source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: id, actor, event_type: "chat", message: "Check the build"});
+    if (first === "chunk") {
+      source.emit({kind: FRAME_KIND.CHUNK, turn_id: id, text: "Checked.", text_kind: "answer", stream_start: true, stream_contiguous: true, stream_seq: 0});
+      await vi.waitFor(() => expect(getSnapshot(Z_A).turns[0]?.reply).toBe("Checked."));
+    }
+    const complete = {kind: FRAME_KIND.TURN_COMPLETE, turn_id: id, actor: first === "received" ? undefined : actor,
+      event_type: "chat", created_at: saved.created_at, status: "fleet_error", failure_label: "transport_loss", final_reply: ""};
+    source.emit(complete);
+    source.emit(complete);
+    await vi.waitFor(() => expect(getSnapshot(Z_A).turns[0]?.custom?.requestJson).toBe(request));
+    expect(getFleetTurnActionMock).toHaveBeenCalledTimes(1);
+    release();
+  });
+
   it("ignores activity that arrives after the durable completion", async () => {
     vi.useRealTimers();
     getFleetTurnActionMock.mockResolvedValue({ ok: true, data: row({ turn_id: "evt_late_activity", response_text: "Durable answer" }) });

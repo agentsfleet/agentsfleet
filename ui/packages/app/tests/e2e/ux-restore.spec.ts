@@ -3,13 +3,13 @@ import { catalogToolCases, privateToolNames } from "../../../../../tests/fixture
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 
-test("Restore and verify filters the original tool examples without losing open results", async ({page, isMobile}) => {
+test("The tool examples fleet filters the original tool examples without losing open results", async ({page, isMobile}) => {
   if (!isMobile) await page.setViewportSize({width: 1480, height: 1210});
   await page.goto(review("guffbolt-review"));
   await expect(page.locator("#tool-reference")).toHaveCount(0);
-  await page.getByRole("link", {name: "Tool examples", exact: true}).click();
+  await page.getByRole("main").getByRole("link", {name: "Tool examples", exact: true}).click();
   await expect(page).toHaveURL(review("linkwarden-tools"));
-  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
+  await expect(page.locator("#page-title")).toHaveText("Review recorded tools");
   const reference = page.locator("#tool-reference");
   const search = reference.getByRole("searchbox", {name: "Search tool examples"});
   await expect(search).toBeInViewport();
@@ -46,7 +46,7 @@ test("Restore and verify filters the original tool examples without losing open 
 });
 
 test("compact approval choices keep their tap targets and keyboard denial leaves access read only", async ({page, isMobile}) => {
-  await page.goto(review("linkwarden-tools"));
+  await page.goto(review("linkwarden-restore"));
   const access = page.getByRole("region", {name: "Can access"});
   await access.getByRole("button", {name: "Review write access request"}).click();
   const request = page.getByRole("region", {name: "GitHub write access"});

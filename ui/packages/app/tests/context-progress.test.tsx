@@ -4,7 +4,7 @@ import { ContextProgressStatus } from "@/components/domain/usage/ContextProgress
 import { CONTEXT_STATE } from "@/lib/context-progress";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import { applyLiveFrame, parseLiveFrame } from "@/lib/streaming/fleet-stream-frames";
-import { hideContextProgress } from "@/lib/streaming/fleet-stream-context";
+import { markUnconfirmedActivity } from "@/lib/streaming/fleet-stream-context";
 import { applyReplyDelta, applyReplyRecovery } from "@/lib/streaming/fleet-stream-reply-frames";
 import { evt } from "./helpers/fleet-stream-fixtures";
 
@@ -18,8 +18,8 @@ function status(progress: unknown = start, turn = "e0") {
 }
 
 it.each([
-  [CONTEXT_STATE.summarizing, "Compacting context · This can take a few minutes"],
-  [CONTEXT_STATE.resuming, "Context compacted · Continuing…"],
+  [CONTEXT_STATE.summarizing, "Compacting conversation context"],
+  [CONTEXT_STATE.resuming, "Continuing…"],
   [CONTEXT_STATE.interrupted, "Context compaction interrupted."],
 ])("announces %s through an accessible live status", (state, label) => {
   render(<ContextProgressStatus value={{...start, state}} />);
@@ -57,11 +57,19 @@ it("withholds unknown, terminal and malformed fleet progress without creating hi
   expect(applyLiveFrame([], status())).toEqual([]);
 });
 
+it("shows compaction after the runner has received a provisionally queued turn", () => {
+  const waiting = markUnconfirmedActivity([evt({observedStart: "queued"})]);
+  const [active] = applyLiveFrame(waiting, status());
+  expect(active).toMatchObject({observedStart: "received", awaitingActivity: undefined, contextProgress: start});
+  const queued = [evt({status: "queued"})];
+  expect(applyLiveFrame(queued, status())).toBe(queued);
+});
+
 it("hides status on reply/gap/recovery while retaining its duplicate ordering frontier", () => {
   const started = applyLiveFrame([evt()], status(end));
-  const hidden = hideContextProgress(started);
+  const hidden = markUnconfirmedActivity(started);
   expect(hidden[0]?.contextProgressHidden).toBe(true);
-  expect(hideContextProgress(hidden)).toBe(hidden);
+  expect(markUnconfirmedActivity(hidden)).toBe(hidden);
   expect(applyLiveFrame(hidden, status())).toBe(hidden);
   const next = applyLiveFrame(hidden, status({...start, generation: 2}));
   expect(next[0]?.contextProgressHidden).toBeUndefined();

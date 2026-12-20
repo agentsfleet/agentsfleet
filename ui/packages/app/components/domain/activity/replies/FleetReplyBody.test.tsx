@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from "@assistant-ui/react";
 
 import { detail, summary } from "@/tests/helpers/task-reads";
@@ -11,6 +11,7 @@ import type { ReplyContext } from "./fleet-reply-content";
 import { renderReplyPart } from "./FleetReplyParts";
 import { SETTLED_REPLY_STATUS, SPOKEN_REPLY_MAX_CHARS, SettledReplyStatus, spokenSummary } from "./FleetReplyAnnouncements";
 import { renderFleetMessage } from "../messages/fleetMessageRenderers";
+import { FleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
 import { toReplyMessage } from "./fleetReplyMessage";
 import { convertTurn } from "../../conversation/stream/useFleetTurnStream";
 
@@ -27,7 +28,7 @@ const COMPLETE = "complete";
 type PartInfo = Parameters<typeof renderReplyPart>[0];
 const REPLY_TEXT = "Opened the PR.";
 
-type ReplyFields = Pick<FleetTurn, "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity" | "durableTaskId" | "durableTaskTitle" | "durableTaskState">;
+type ReplyFields = Pick<FleetTurn, "tokens" | "wallMs" | "costNanos" | "replyRecovering" | "durableTaskActivity" | "durableTaskId" | "durableTaskTitle" | "durableTaskState" | "awaitingActivity" | "observedStart" | "tools">;
 
 // One fleet reply through the real renderer, with no transcript around it.
 function Transcriptless({ status, text = REPLY_TEXT, restarted = false, announce = false, attempt = "2", fields }: { status: FleetTurn["status"]; text?: string; restarted?: boolean; announce?: boolean; attempt?: string; fields?: Partial<ReplyFields> }) {
@@ -64,6 +65,43 @@ describe("renderReplyPart", () => {
 });
 
 describe("a reply's settling", () => {
+  it("separates a confirmed admission from the start of a run", () => {
+    const status = AGENTSFLEET_TURN_STATUS.RECEIVED;
+    const view = render(<Transcriptless status={status} text="" fields={{observedStart: "queued"}} />);
+    expect(screen.getByRole("status", {name: "Waiting to start"})).toBeTruthy();
+    view.rerender(<Transcriptless status={status} text="" fields={{observedStart: "received"}} />);
+    expect(screen.getByRole("status", {name: "Run started"})).toBeTruthy();
+  });
+
+  it("holds the last confirmed tool and text until activity resumes", () => {
+    const status = AGENTSFLEET_TURN_STATUS.RECEIVED;
+    const tools: NonNullable<FleetTurn["tools"]> = [{
+      name: "run_command", args: {cmd: "bun test"}, startedAtMs: 0, ms: null, done: false,
+    }];
+    const reply = (paused: boolean, awaitingActivity = false) => <FleetLiveUpdates paused={paused}>
+      <Transcriptless status={status} fields={{tools, awaitingActivity: awaitingActivity ? true : undefined}} />
+    </FleetLiveUpdates>;
+    const view = render(reply(true));
+    expect(screen.getByText(REPLY_TEXT)).toBeTruthy();
+    expect(screen.getByText("Last confirmed activity")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name: /^Tool activity: Last confirmed tool activity/}));
+    const call = view.container.querySelector("[data-command-heading]");
+    expect(call?.textContent).toContain("Last confirmed activity");
+    expect(call?.querySelector("[data-chat-loading]")?.getAttribute("data-chat-loading")).toBe("false");
+    expect(screen.queryByLabelText("streaming")).toBeNull();
+    expect(view.container.querySelector(".fleet-arriving-text")).toBeNull();
+
+    view.rerender(reply(false, true));
+    expect(screen.getByText("Live updates restored · Waiting for the next update")).toBeTruthy();
+    expect(screen.getByText("Last confirmed tool activity")).toBeTruthy();
+    expect(call?.querySelector("[data-chat-loading]")?.getAttribute("data-chat-loading")).toBe("false");
+
+    view.rerender(reply(false));
+    expect(screen.queryByText(/Last confirmed/)).toBeNull();
+    expect(screen.queryByText(/Live updates restored/)).toBeNull();
+    expect(screen.getByLabelText("streaming")).toBeTruthy();
+  });
+
   it("announces each observed restart once while keeping streamed output quiet", () => {
     const status = AGENTSFLEET_TURN_STATUS.RECEIVED;
     const view = render(<Transcriptless status={status} announce />);

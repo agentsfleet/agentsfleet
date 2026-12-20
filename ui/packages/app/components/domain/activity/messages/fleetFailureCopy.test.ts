@@ -4,7 +4,7 @@ import {
   AGENTSFLEET_TURN_STATUS,
   type FleetTurn,
 } from "@/lib/streaming/fleet-stream-row";
-import { turnOutcome, messageOutcome } from "./fleetFailureCopy";
+import { turnOutcome, messageOutcome, providerConnectionLost } from "./fleetFailureCopy";
 
 // The runner is the only writer of startup_posture, so every startup failure
 // reads as its refusal, whatever cause line rides beside it.
@@ -47,6 +47,8 @@ function failedMessage(
 describe("fleetFailureCopy — startup_posture sentences", () => {
   it("uses the recorded interruption detail without repeating a generic sentence", () => {
     const detail = "The scan response was interrupted.";
+    expect(providerConnectionLost(failedMessage(null, "failed", "transport_loss"))).toBe(false);
+    expect(providerConnectionLost(failedMessage(detail, "failed", "transport_loss"))).toBe(false);
     expect(messageOutcome(failedMessage(detail, "failed", "transport_loss"))).toBe(detail);
     expect(messageOutcome(failedMessage(null, "failed", "transport_loss"))).toBe("The response was interrupted");
   });

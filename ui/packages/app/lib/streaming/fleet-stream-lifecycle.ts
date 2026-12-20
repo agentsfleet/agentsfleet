@@ -1,6 +1,7 @@
 import type { LiveFrame, SubagentSummary } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
 import type { FleetTurn } from "./fleet-stream-row";
+import { startWaiting } from "./fleet-stream-admitted";
 
 export type FleetSubagentCard = {
   childLaneId: string;
@@ -146,7 +147,7 @@ export function applyLifecycleFrame(prev: FleetTurn[], frame: LifecycleFrame): F
     const processes = upsertProcess(existing.processes, card);
     if (processes === existing.processes) return prev;
     const updated = [...prev];
-    updated[index] = { ...existing, processes };
+    updated[index] = { ...startWaiting(existing), processes, awaitingActivity: undefined };
     return updated;
   }
   const card: FleetSubagentCard = {
@@ -162,7 +163,7 @@ export function applyLifecycleFrame(prev: FleetTurn[], frame: LifecycleFrame): F
   const subagents = upsertSubagent(existing.subagents, card);
   if (subagents === existing.subagents) return prev;
   const updated = [...prev];
-  updated[index] = { ...existing, subagents };
+  updated[index] = { ...startWaiting(existing), subagents, awaitingActivity: undefined };
   return updated;
 }
 

@@ -65,13 +65,18 @@ test("Summary icon and panel share the chat grid while the transcript scrolls", 
 });
 
 test("a pending approval links back to chat without duplicating its controls", async ({page, chatProbe}, info) => {
-  await page.goto(chatProbe + "?visual=1&state=completed&approvalsInChat=1");
+  const reference = await page.context().newPage();
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=completed&approvalsInChat=1"),
+    reference.goto(new URL("../../../../../docs/human_app.html#conversation", import.meta.url).href),
+  ]);
   const pending = page.getByRole("region", {name: "Needs a response"});
   await expect(pending.getByRole("link", {name: "Review in chat"})).toHaveAttribute("href", "#fleet-approvals");
   await expect(pending.getByRole("button")).toHaveCount(0);
   const summary = page.getByRole("complementary", {name: "Summary", exact: true});
   await expect(summary.locator(".watch-sky")).toHaveCount(1);
   await expect(summary.locator(".watch-title")).toHaveText("Summary");
+  await expect(summary.getByRole("region", {name: "Result", exact: true, includeHidden: true})).toHaveCount(0);
   const bounds = await summary.evaluate(node => {
     const card = node.getBoundingClientRect();
     const sky = node.querySelector(".watch-sky")?.getBoundingClientRect();
@@ -79,16 +84,24 @@ test("a pending approval links back to chat without duplicating its controls", a
     return [sky.top - card.top, card.right - sky.right];
   });
   expect(bounds).toEqual([0, 0]);
-  if (info.project.name === "mobile-chromium") {
-    const viewport = page.locator(".fleet-thread-viewport");
+  const phone = info.project.name === "mobile-chromium";
+  if (phone) {
     await page.getByRole("button", {name: "Summary", exact: true}).click();
     await expect(summary.locator(".watch-sky")).toBeInViewport();
+    await reference.getByRole("button", {name: "Go to summary", exact: true}).click();
+  }
+  const design = reference.getByRole("complementary", {name: "Fleet summary"});
+  await expect(design.getByRole("region", {name: "Needs your approval"})).toBeInViewport();
+  await expect(design.getByRole("region", {name: "Result", exact: true})).toHaveCount(0);
+  await reference.close();
+  await pending.scrollIntoViewIfNeeded();
+  await page.screenshot({path: info.outputPath("pending.png"), animations: "disabled", scale: "css"});
+  if (phone) {
+    const viewport = page.locator(".fleet-thread-viewport");
     await summary.getByRole("button", {name: "Back to chat"}).click();
     await expect(page.locator(".fleet-thread-log")).toBeFocused();
     await expect.poll(() => viewport.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   }
-  await pending.scrollIntoViewIfNeeded();
-  await page.screenshot({path: info.outputPath("pending.png"), animations: "disabled", scale: "css"});
 });
 
 test("Merge watch uses the same Summary sections in the dashboard and the design reference", async ({page, chatProbe}) => {
@@ -100,12 +113,13 @@ test("Merge watch uses the same Summary sections in the dashboard and the design
   const app = page.getByRole("complementary", {name: "Summary", exact: true});
   const design = reference.getByRole("complementary", {name: "Fleet summary"});
   for (const panel of [app, design]) {
-    const headings = panel.locator("section:is([aria-label],[aria-labelledby]) > :is(h2,h3)");
-    await expect(headings).toHaveText(["Durable tasks", "Sources", "Wakes on", "Can access", "Remembers", "Network"]);
+    await expect(panel.getByRole("region", {name: "Result", exact: true})).toHaveText(/Reply ready for review/);
     await expect(panel.getByText("Watch PR #58", {exact: true})).toBeVisible();
     await expect(panel.getByText("Waiting", {exact: true})).toBeVisible();
     await expect(panel.getByText("Every 30 minutes", {exact: true})).toBeVisible();
   }
+  const sections = "section:is([aria-label],[aria-labelledby]) > :is(h2,h3)";
+  await expect(app.locator(sections)).toHaveText(await design.locator(sections).allTextContents());
   await reference.close();
 });
 

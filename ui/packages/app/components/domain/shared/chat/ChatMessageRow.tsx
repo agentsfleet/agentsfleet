@@ -1,9 +1,9 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { cn } from "@agentsfleet/design-system";
+import { PixelGuffy, cn, type GuffyMotion } from "@agentsfleet/design-system";
 
-type MessageIdentity = {sender: string; timestamp?: ReactNode; annotation?: ReactNode};
+type MessageIdentity = {sender: string; motion?: GuffyMotion; timestamp?: ReactNode; annotation?: ReactNode};
 type TurnProps = MessageIdentity & {children: ReactNode; footer?: ReactNode; showSender?: boolean};
 type ChatMessageRowProps = TurnProps & {
   operator: boolean;
@@ -24,10 +24,10 @@ export function ChatMessageRow({operator, messageRole, dimmed, failed, ...turn}:
   );
 }
 
-function AssistantTurn({sender, timestamp, annotation, children, footer}: TurnProps) {
+function AssistantTurn({sender, motion, timestamp, annotation, children, footer}: TurnProps) {
   return (
     <div className="flex min-w-0 w-full flex-col items-start gap-lg">
-      <SenderLine sender={sender} timestamp={timestamp} annotation={annotation} />
+      <SenderLine motion={motion} sender={sender} timestamp={timestamp} annotation={annotation} />
       <MessageContent sender={sender}>{children}</MessageContent>
       {footer}
     </div>
@@ -54,11 +54,13 @@ function MessageContent({sender, children}: {sender: string; children: ReactNode
   );
 }
 
-function SenderLine({sender, timestamp, annotation}: MessageIdentity) {
+function SenderLine({sender, motion, timestamp, annotation}: MessageIdentity) {
   return (
     <div className="flex w-full min-w-0 items-center gap-md" data-testid="chat-message-header">
       <span aria-hidden="true" data-testid="fleet-message-sender" className="inline-flex min-w-0 items-center gap-md text-body leading-body text-(--aurora)">
-        <i data-slot="guffy-avatar" className="size-7 shrink-0 bg-[url(/guffy.webp)] bg-size-[112%] bg-position-[20%_center] bg-no-repeat" /><span className="truncate font-bold">{sender}</span>
+        <i data-slot="guffy-avatar" className="grid size-7 shrink-0 place-items-center">
+          <PixelGuffy motion={motion ?? "still"} />
+        </i><span className="truncate font-bold">{sender}</span>
       </span>
       <MessageTime>{timestamp}</MessageTime>
       {annotation}
