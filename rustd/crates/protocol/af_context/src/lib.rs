@@ -17,6 +17,6 @@ pub use compact::{Compaction, Progress, execute};
 pub use error::{Error, Result};
 pub use plan::{Group, HISTORY_PAGE_SIZE, Page, Plan, prepare};
 pub use ports::{CheckpointStore, HistorySource, PortFuture, Summarizer, TokenEstimator};
-pub use summary::{SUMMARY_INSTRUCTIONS, SUMMARY_OUTPUT_TOKENS, Summary};
+pub use summary::{SUMMARY_INSTRUCTIONS, Summary};
 pub use trace::Trace;
 pub use window::{COMPACT_PERCENT, SAFE_PERCENT, Window};

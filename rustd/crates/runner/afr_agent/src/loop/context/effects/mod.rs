@@ -24,7 +24,7 @@ pub(super) async fn compact(
     .await;
     match &result {
         Ok(checkpoint) => trace.completed(checkpoint.generation),
-        Err(error) => trace.failed(error.code()),
+        Err(error) => trace.failed(error),
     }
     result
 }
@@ -45,7 +45,7 @@ impl Summarizer for Model<'_, '_> {
                 tools: &[],
                 cache_key: self.shared.fleet_id,
                 max_output_tokens: Some(task.output_tokens),
-                single_attempt: true,
+                single_attempt: false,
             };
             // A summary is private: nothing of it streams live, and only its
             // spend is heard, by the run's meter.

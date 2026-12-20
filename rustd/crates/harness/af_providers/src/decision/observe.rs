@@ -168,6 +168,7 @@ fn outcome(result: &Result<DecisionResult>) -> DecisionOutcome {
             | ErrorKind::Unhosted { .. }
             | ErrorKind::BlockedEndpoint { .. }
             | ErrorKind::Conversation { .. }
+            | ErrorKind::Context { .. }
             | ErrorKind::Client { .. } => DecisionOutcome::Unknown,
         },
     }

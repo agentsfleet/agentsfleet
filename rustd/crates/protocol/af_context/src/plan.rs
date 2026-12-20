@@ -176,11 +176,16 @@ fn compact<E: TokenEstimator + ?Sized>(
             .map_or_else(String::new, |value| value.source_digest.clone()),
         prior_summary: checkpoint.map(|value| value.summary),
         groups,
-        output_tokens: crate::SUMMARY_OUTPUT_TOKENS.min(window.output_tokens()),
+        output_tokens: window.output_tokens(),
     };
+    // A summary request obeys the rule every call does, over the model's
+    // physical window: its input stays under the trigger, and it writes the
+    // output the model allows that still fits.
+    let physical = window.physical();
     while !task.groups.is_empty() {
         let input = estimator.compaction(&task)?;
-        if input.saturating_add(u64::from(task.output_tokens)) <= window.safe_tokens() {
+        if !physical.needs_compaction(input) {
+            task.output_tokens = physical.fit_output(input)?;
             return Ok(Plan::Compact(task));
         }
         // Geometric reduction bounds total encoded source work by twice the page.
