@@ -31,7 +31,7 @@ Every command is an `Effect.Effect<A, CliError, Services>`. The dispatcher (`src
 | `Output` | stdout/stderr write, JSON / table / spinner rendering |
 | `HttpClient` | API requests, retry, error classification |
 | `Credentials` | on-disk token (Redacted) |
-| `CliConfig` | `--api`/`--json`/`--no-open` + `AGENTSFLEET_API_URL` resolution |
+| `CliConfig` | `--api`/`--json`/`--device-auth` + `AGENTSFLEET_API_URL` resolution |
 | `Workspaces` | persistent workspace selection |
 | `Browser` | `xdg-open` / `open` wrapper for login URLs |
 | `Spinner` | TTY-aware indeterminate progress |

@@ -57,7 +57,7 @@ const makeLayer = (
       dashboardUrl: "https://dash.test.local",
       accessToken: Option.some(Redacted.make(TOKEN)),
       jsonMode,
-      noOpen: false,
+      deviceAuth: false,
       telemetryPosthogKey: "phc_test",
       telemetryPosthogHost: "https://us.i.posthog.com",
     } satisfies CliConfigShape),

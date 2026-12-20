@@ -216,7 +216,7 @@ describe("fleet stream reply delivery", () => {
     sourceAt(0).emit({ text_kind: "answer", kind: FRAME_KIND.CHUNK, turn_id: "evt_lost", text: "<tool_result>PRIVATE" });
     reconnect();
     await flushBackfill();
-    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, "evt_lost");
+    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, "evt_lost", expect.any(AbortSignal));
     expect(getSnapshot(Z_A).turns.find((turn) => turn.id === "evt_lost")?.reply).toBe("Recovered after gap");
     expect(JSON.stringify(getSnapshot(Z_A))).not.toContain("PRIVATE");
     release();
@@ -347,7 +347,7 @@ describe("fleet stream reply delivery", () => {
     source.emit({ text_kind: "answer", kind: FRAME_KIND.CHUNK, turn_id: "evt_result", text: "</tool_result> Done.</think>Raw answer." });
     source.emit({ kind: FRAME_KIND.TURN_COMPLETE, turn_id: "evt_result", status: "processed" });
     await vi.waitFor(() => expect(getSnapshot(Z_A).turns[0]?.reply).toBe("Final answer"));
-    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, "evt_result");
+    expect(getFleetTurnActionMock).toHaveBeenCalledWith(WS, Z_A, "evt_result", expect.any(AbortSignal));
     expect(JSON.stringify(getSnapshot(Z_A))).not.toContain("PRIVATE");
     release();
   });

@@ -153,7 +153,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
 
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      loginEffect({ noOpen: false, noInput: false, force: true }).pipe(
+      loginEffect({ deviceAuth: false, noInput: false, force: true }).pipe(
         Effect.provide(
           Layer.mergeAll(
             http,
@@ -163,7 +163,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
             browser,
             workspacesLayer,
             analyticsLayer,
-            makeConfig({ noOpen: false, fetchImpl: oauthFetch }),
+            makeConfig({ deviceAuth: false, fetchImpl: oauthFetch }),
             telemetryLayer,
             stdinTty,
           ),
@@ -240,7 +240,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     );
   });
 
-  test("device grant --no-open --json prints verification URL to stderr while stdout stays valid JSON", async () => {
+  test("device grant --device-auth --json prints verification URL to stderr while stdout stays valid JSON", async () => {
     const rec = makeRec();
     const saved = { token: "" };
     const fetchImpl: FetchImpl = async (input) => {
@@ -290,7 +290,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       success: (_msg, data) => Effect.sync(() => rec.stdout.push(JSON.stringify(data))),
     });
     const exit = await Effect.runPromiseExit(
-      loginEffect({ noOpen: true, noInput: false, force: true }).pipe(
+      loginEffect({ deviceAuth: true, noInput: false, force: true }).pipe(
         Effect.provide(
           Layer.mergeAll(
             jsonOut,
@@ -300,7 +300,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
             inputAlwaysEmpty,
             Layer.succeed(Browser, { open: () => Effect.succeed(false) }),
             analyticsLayer,
-            makeConfig({ noOpen: true, jsonMode: true, fetchImpl }),
+            makeConfig({ deviceAuth: true, jsonMode: true, fetchImpl }),
             telemetryLayer,
             stdinTty,
           ),

@@ -2,9 +2,9 @@
  * Real-handshake acceptance scenario — `agentsfleet login` end-to-end
  * against api-dev with a Playwright Chromium browser leg and a real pty.
  *
- *   - handshake: drive default login and `login --no-open` in a pseudo-terminal (the
+ *   - handshake: drive default login and `login --device-auth` in a pseudo-terminal (the
  *     device flow refuses a non-TTY stdin). Default login prints login_url, the
- *     Clerk OAuth authorize address; `--no-open` prints verification_url and
+ *     Clerk OAuth authorize address; `--device-auth` prints verification_url and
  *     user_code for the device grant. browser.ts approves either in the
  *     signed-in browser, then the test asserts credentials.json mode 0600 +
  *     durable CLI credential shape.
@@ -110,11 +110,11 @@ if (!isLive) {
       await fs.rm(stateDir, { recursive: true, force: true });
     });
 
-    // Default login uses OAuth 2.0 PKCE loopback; --no-open uses RFC 8628 Device Grant.
+    // Default login uses OAuth 2.0 PKCE loopback; --device-auth uses RFC 8628 Device Grant.
     describe("handshake", () => {
       it.each(["automatic", "manual"] as const)("%s browser authorization → credentials.json 0600", async mode => {
         const manual = mode === "manual";
-        const cli = PtyProcess.spawnFleetctl(["login", ...(manual ? ["--no-open"] : [])], { env: baseEnv });
+        const cli = PtyProcess.spawnFleetctl(["login", ...(manual ? ["--device-auth"] : [])], { env: baseEnv });
         try {
           // The device grant prints verification_url before user_code, so the
           // output that holds the code holds both.

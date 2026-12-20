@@ -36,7 +36,7 @@ export interface CliConfigShape {
   readonly dashboardUrl: string;
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;
   readonly jsonMode: boolean;
-  readonly noOpen: boolean;
+  readonly deviceAuth: boolean;
   readonly telemetryPosthogKey: string;
   readonly telemetryPosthogHost: string;
   readonly httpTimeoutMs?: number;
@@ -109,7 +109,7 @@ export const resolveCliConfig = (): CliConfigShape => {
         ? Option.some(Redacted.make(envToken))
         : Option.none(),
     jsonMode: false,
-    noOpen: false,
+    deviceAuth: false,
     telemetryPosthogKey,
     telemetryPosthogHost,
     httpTimeoutMs,

@@ -106,7 +106,7 @@ export const browserLogin = <A, E, R>(
       catch: () =>
         new SessionAbortedError({
           detail: "could not start the local authorization listener",
-          suggestion: "retry or use `agentsfleet login --no-open` for headless sign-in",
+          suggestion: "retry or run `agentsfleet login --device-auth` to approve on another device",
         }),
     }),
     (callback) => runBrowserCallback(oauthConfig, pkce, callback, complete, createControls),
@@ -185,7 +185,7 @@ const runBrowserCallback = <A, E, R>(
           yield* output.info(
             opened
               ? "browser: opened"
-              : "Browser not opened. Use the link on this computer, or restart with --no-open for another device.",
+              : "Browser not opened. Use the link on this computer, or restart with --device-auth for another device.",
           );
         }
         const decision = yield* Effect.promise(() => callback.waitForDecision());

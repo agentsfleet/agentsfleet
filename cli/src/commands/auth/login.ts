@@ -1,5 +1,5 @@
 // Standard OAuth 2.0 PKCE browser login (default) and RFC 8628 Device
-// Authorization Grant (`--no-open`), persisting Clerk's OIDC `id_token` and
+// Authorization Grant (`--device-auth`), persisting Clerk's OIDC `id_token` and
 // rotating `refresh_token` directly in `credentials.json` (`0600`).
 
 import { Effect, Redacted } from "effect";
@@ -41,13 +41,13 @@ import { browserLogin } from "./login-browser-flow.ts";
 import { readIdentity, type CallerIdentity } from "../../lib/me-ping.ts";
 
 export interface LoginFlags {
-  readonly noOpen: boolean;
+  readonly deviceAuth: boolean;
   readonly noInput: boolean;
   readonly force: boolean;
 }
 
 export interface LoginFlagsRaw {
-  readonly noOpen: boolean | undefined;
+  readonly deviceAuth: boolean | undefined;
   readonly noInput: boolean | undefined;
   readonly force: boolean | undefined;
 }
@@ -75,7 +75,7 @@ export const loginEffectFromFlags = (
   raw: LoginFlagsRaw,
 ): ReturnType<typeof loginEffect> =>
   loginEffect({
-    noOpen: raw.noOpen ?? false,
+    deviceAuth: raw.deviceAuth ?? false,
     noInput: raw.noInput ?? false,
     force: raw.force ?? false,
   });
@@ -144,7 +144,7 @@ const deviceGrantLogin = Effect.fnUntraced(function* (oauthConfig: CliOAuthConfi
           verification_url: verifyUrl,
           user_code: auth.user_code,
         });
-        yield* output.info("Open the link above in any browser and approve the code.");
+        yield* output.info("Open the link on your device. Allow only if the codes match.");
       } else {
         yield* output.warn(`Open ${verifyUrl} and approve code ${auth.user_code}`);
       }
@@ -171,7 +171,7 @@ const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
   }
 
   const oauthConfig = yield* fetchCliOAuthConfig();
-  const identity = yield* flags.noOpen || config.noOpen
+  const identity = yield* flags.deviceAuth || config.deviceAuth
     ? deviceGrantLogin(oauthConfig)
     : browserLogin(oauthConfig, (tokens) => completeLogin(oauthConfig, tokens));
   yield* renderSuccess(identity);

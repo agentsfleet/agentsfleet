@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { FRAME_KIND } from "@/lib/api/turns-types";
+import { setTurnDetailReader } from "./fleet-stream-reply-registry";
 import { CONNECTION_STATUS, getSnapshot, retryConnection, subscribe } from "@/tests/helpers/fleet-streams";
 import { OFFLINE_RETRY_MS } from "./fleet-stream-reconnect";
 import { FakeEventSource } from "@/tests/helpers/fake-event-source";
-import { NO_SEED, WS, Z_A, setupRegistryTests, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
+import { NO_SEED, WS, Z_A, row, setupRegistryTests, sourceAt } from "@/tests/helpers/fleet-stream-registry-fixtures";
 
 // Past every fast attempt and one unhurried retry: a reconnect would have
 // opened a second stream inside this.
@@ -13,6 +15,45 @@ setupRegistryTests();
 // A removed member's stream ends with `access_revoked`, and the daemon refuses
 // the next request the same way, so knocking again only spends requests.
 describe("fleet-stream-registry — access revoked", () => {
+  it("discards a saved reply from before revocation even if the fleet reopens before the read resolves", async () => {
+    const saved = row({turn_id: "evt_pending", actor: "steer:operator", response_text: "delayed saved reply"});
+    const waiter = Promise.withResolvers<{ok: true; data: typeof saved}>();
+    const read = vi.fn(() => waiter.promise);
+    setTurnDetailReader(read);
+    const release = subscribe(WS, Z_A, NO_SEED, () => {});
+    const source = sourceAt(0);
+    source.open();
+    source.emit({kind: FRAME_KIND.TURN_RECEIVED, turn_id: saved.turn_id, actor: saved.actor, event_type: "chat", message: "Check the build"});
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: saved.turn_id, status: "processed"});
+    expect(read).toHaveBeenCalledExactlyOnceWith(WS, Z_A, saved.turn_id, expect.objectContaining({aborted: false}));
+    source.revokeAccess();
+    expect(read).toHaveBeenCalledWith(WS, Z_A, saved.turn_id, expect.objectContaining({aborted: true}));
+    release();
+    const releaseNext = subscribe(WS, Z_A, NO_SEED, () => {});
+    sourceAt(1).open();
+    const before = getSnapshot(Z_A).turns;
+    waiter.resolve({ok: true, data: saved});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(getSnapshot(Z_A).turns).toBe(before);
+    releaseNext();
+    setTurnDetailReader(null);
+  });
+
+  it("cancels the pending saved reply retry when access ends", async () => {
+    const read = vi.fn().mockResolvedValue({ok: false, status: 401});
+    setTurnDetailReader(read);
+    const release = subscribe(WS, Z_A, NO_SEED, () => {});
+    const source = sourceAt(0);
+    source.open();
+    source.emit({kind: FRAME_KIND.TURN_COMPLETE, turn_id: "waiting", status: "processed"});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read).toHaveBeenCalledTimes(1);
+    source.revokeAccess();
+    expect(vi.getTimerCount()).toBe(0);
+    release();
+    setTurnDetailReader(null);
+  });
+
   it("should close the stream, never reconnect, and report that access is gone", async () => {
     const release = subscribe(WS, Z_A, NO_SEED, () => {});
     const source = sourceAt(0);

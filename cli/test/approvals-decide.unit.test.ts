@@ -27,7 +27,7 @@ interface Captured {
 
 const layers = (captured: Captured, answer: Response) => Layer.mergeAll(
   Layer.provide(httpClientLayer, Layer.succeed(CliConfig, {
-    apiUrl: API_URL, dashboardUrl: API_URL, accessToken: Option.none(), jsonMode: true, noOpen: true,
+    apiUrl: API_URL, dashboardUrl: API_URL, accessToken: Option.none(), jsonMode: true, deviceAuth: true,
     telemetryPosthogKey: "", telemetryPosthogHost: API_URL,
     fetchImpl: async (url: string | URL | Request, init?: RequestInit) => {
       captured.sent.push(`${init?.method ?? "GET"} ${new URL(String(url)).pathname}`);
@@ -35,7 +35,7 @@ const layers = (captured: Captured, answer: Response) => Layer.mergeAll(
     },
   })),
   Layer.succeed(CliConfig, {
-    apiUrl: API_URL, dashboardUrl: API_URL, accessToken: Option.none(), jsonMode: true, noOpen: true,
+    apiUrl: API_URL, dashboardUrl: API_URL, accessToken: Option.none(), jsonMode: true, deviceAuth: true,
     telemetryPosthogKey: "", telemetryPosthogHost: API_URL,
   }),
   Layer.succeed(Credentials, {

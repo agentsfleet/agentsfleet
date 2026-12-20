@@ -109,7 +109,7 @@ const configLayer = (rec: Rec, jsonMode = false, failRevoke = false): Layer.Laye
     dashboardUrl: "https://dash.test.local",
     accessToken: Option.none(),
     jsonMode,
-    noOpen: false,
+    deviceAuth: false,
     fetchImpl: makeFetch(rec, failRevoke),
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",

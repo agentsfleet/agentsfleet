@@ -2,7 +2,12 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 type Send = (kind: string, data: object) => Promise<void>;
 
-export async function checkStartAndThinking(reply: Locator, sample: Locator, progress: Locator, send: Send, at: string, mode: string) {
+export async function checkWidth(target: Locator) {
+  const {content, available} = await target.evaluate(node => ({content: node.scrollWidth, available: node.clientWidth}));
+  expect(content, `Horizontal overflow in ${target.toString()}`).toBeLessThanOrEqual(available);
+}
+
+export async function checkStartAndThinking(reply: Locator, sample: Locator, progress: Locator, send: Send, at: string, isMobile: boolean) {
   const page = reply.page();
   const expected = await sweepTiming(sample.locator(".review-run-start"));
   expect(expected.initial).not.toBe(expected.advanced);
@@ -26,10 +31,11 @@ export async function checkStartAndThinking(reply: Locator, sample: Locator, pro
   const layout = await thinkingLayout(sample.locator(".review-thought summary"));
   expect(layout.delta).toBe(0);
   expect(layout.textOverflow).toBe("ellipsis");
+  expect(layout.truncated).toBe(isMobile);
   expect(await thinkingLayout(thinking)).toEqual(layout);
   await expect(thinking.locator("[data-thought-preview]")).toBeVisible();
   await expect(thinking.locator("[data-thought-preview]")).toHaveText("Let me explore the restored entries.");
-  await expect(thinking).toHaveScreenshot(`thinking-${mode}.png`, {animations: "disabled", scale: "css"});
+  await checkWidth(thinking);
 }
 
 export async function checkCompaction(reply: Locator, progress: Locator, send: Send) {
@@ -46,7 +52,7 @@ export async function checkCompaction(reply: Locator, progress: Locator, send: S
   return compaction;
 }
 
-export async function checkProviderFailure(failure: Locator, ref: Page, isMobile: boolean, mode: string) {
+export async function checkProviderFailure(failure: Locator, ref: Page, isMobile: boolean) {
   const page = failure.page();
   await ref.getByRole("button", {name: "Review this interruption"}).press("Enter");
   const preview = ref.locator("#review-current .review-failure");
@@ -64,7 +70,22 @@ export async function checkProviderFailure(failure: Locator, ref: Page, isMobile
     const {x, y, width, height} = node.getBoundingClientRect();
     return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
   })).toBe(true);
-  await expect(failure).toHaveScreenshot(`provider-${mode}.png`, {animations: "disabled", scale: "css"});
+  await checkFailureLayout(failure, preview);
+}
+
+export async function checkFailureLayout(failure: Locator, preview: Locator) {
+  const frame = (card: Locator) => card.evaluate(node => {
+    const {borderInlineStartWidth, borderInlineStartColor, paddingBlockStart, paddingInlineStart} = getComputedStyle(node);
+    const title = node.querySelector("h2");
+    const body = node.querySelector("p");
+    if (!title || !body) throw new Error("Missing failure heading or recovery text");
+    const heading = getComputedStyle(title);
+    const copy = getComputedStyle(body);
+    return {borderInlineStartWidth, borderInlineStartColor, paddingBlockStart, paddingInlineStart,
+      heading: [heading.fontSize, heading.lineHeight], copy: [copy.fontSize, copy.lineHeight]};
+  });
+  expect(await frame(failure)).toEqual(await frame(preview));
+  await checkWidth(failure);
 }
 
 async function sweepTiming(label: Locator) {
@@ -94,7 +115,8 @@ async function thinkingLayout(button: Locator) {
       return range.getBoundingClientRect().top;
     });
     const {fontSize, lineHeight, fontWeight} = getComputedStyle(label);
-    const {textOverflow} = getComputedStyle(preview);
-    return {textOverflow, delta: Math.max(...positions) - Math.min(...positions), fontSize, lineHeight, fontWeight};
+    const {textOverflow, whiteSpace, overflowX} = getComputedStyle(preview);
+    const truncated = preview.scrollWidth > preview.clientWidth;
+    return {textOverflow, whiteSpace, overflowX, truncated, delta: Math.max(...positions) - Math.min(...positions), fontSize, lineHeight, fontWeight};
   });
 }

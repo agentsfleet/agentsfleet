@@ -7,7 +7,7 @@
 // configure the layer the tree is provided with — a flag cannot configure the
 // thing that is about to execute it.
 //
-// The other flags that look global are not: `--no-open` and `--no-input` are
+// The other flags that look global are not: `--device-auth` and `--no-input` are
 // login's and `--tty` is steer's, so each is declared on the command that
 // reads it. Declaring a flag on both a parent and a child is refused outright:
 // the parent would always claim it, and the child's copy would never fire.

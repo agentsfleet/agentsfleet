@@ -61,6 +61,8 @@ export type Entry = {
   completedReplies: Set<string>;
   replyStreams: Map<string, ReplyStream>;
   replyGaps: Set<string>;
+  /** Revocation can leave the entry cached while a turn detail read is in flight. */
+  savedReads: AbortController;
   replyRecoveries: Set<string>;
   /** Per running turn, when this tab last heard a frame for it. */
   replyHeard: Map<string, number>;
@@ -126,6 +128,7 @@ export function createEntry(workspaceId: string, initial: TurnRow[]): Entry {
     completedReplies: new Set(),
     replyStreams: new Map(),
     replyGaps: new Set(),
+    savedReads: new AbortController(),
     replyRecoveries: new Set(),
     replyHeard: new Map(),
     replyExists: new Set(),
