@@ -38,7 +38,7 @@ impl Session {
                 RecoveryProof::FileJobs => self.placement.idle()?,
                 RecoveryProof::Calls => true,
             };
-            Ok(self.calls.is_empty() && leaf_idle)
+            Ok(self.calls.is_empty() && !self.has_active_exports() && leaf_idle)
         });
         self.answer(id, idle);
     }

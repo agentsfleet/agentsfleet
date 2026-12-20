@@ -27,7 +27,13 @@ fn read(dir: &Path, file: &str) -> String {
 fn plain(root: &Path, name: &str) -> (RunCgroup, std::path::PathBuf) {
     let dir = root.join(name);
     fs::create_dir(&dir).unwrap();
-    (RunCgroup { dir: dir.clone() }, dir)
+    (
+        RunCgroup {
+            dir: dir.clone(),
+            removed: false,
+        },
+        dir,
+    )
 }
 
 #[test]
@@ -59,7 +65,7 @@ fn test_run_cgroup_writes_every_limit() {
 fn test_a_run_cgroup_makes_one_leaf_and_hands_it_the_run_controllers() {
     let root = tempfile::tempdir().unwrap();
 
-    RunCgroup::create(root.path(), "run-9", &LIMITS, WRITE_CACHE_BYTES).unwrap();
+    let _made = RunCgroup::create(root.path(), "run-9", &LIMITS, WRITE_CACHE_BYTES).unwrap();
 
     let dir = root.path().join("run-9");
     assert_eq!(read(&dir, "cgroup.subtree_control"), "+cpu +memory");
@@ -84,7 +90,7 @@ fn test_a_run_cgroup_makes_one_leaf_and_hands_it_the_run_controllers() {
 fn test_the_run_cgroup_caps_its_memory_the_write_cache_above_its_throttle() {
     let root = tempfile::tempdir().unwrap();
 
-    RunCgroup::create(root.path(), "run-12", &LIMITS, WRITE_CACHE_BYTES).unwrap();
+    let _made = RunCgroup::create(root.path(), "run-12", &LIMITS, WRITE_CACHE_BYTES).unwrap();
 
     let dir = root.path().join("run-12");
     let max: u64 = read(&dir, "memory.max").parse().unwrap();
@@ -223,4 +229,24 @@ fn test_kill_writes_one_and_remove_names_the_cgroup_that_stayed() {
 
     assert!(left.to_string().contains("run-8"), "{left}");
     assert!(left.to_string().contains("could not be removed"), "{left}");
+}
+
+#[test]
+fn test_run_cgroup_rejects_traversal_names_and_clamps_small_cpu_quota() {
+    let root = tempfile::tempdir().unwrap();
+    for bad in ["", ".", "..", "a/b", "/abs"] {
+        assert!(
+            RunCgroup::create(root.path(), bad, &LIMITS, WRITE_CACHE_BYTES).is_err(),
+            "must reject invalid cgroup name {bad:?}"
+        );
+    }
+    let tiny = Limits {
+        cpu_millis: 1,
+        ..LIMITS
+    };
+    let _made = RunCgroup::create(root.path(), "run-tiny", &tiny, WRITE_CACHE_BYTES).unwrap();
+    assert_eq!(
+        read(&root.path().join("run-tiny"), "cpu.max"),
+        "1000 100000"
+    );
 }

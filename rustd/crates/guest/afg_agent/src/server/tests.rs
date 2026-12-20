@@ -49,7 +49,13 @@ async fn written(answers: &[&'static [u8]], output: &[&'static [u8]]) -> Vec<u8>
     }
     drop((answer, say));
 
-    write_lines(write, answered, said).await;
+    write_lines(
+        write,
+        answered,
+        said,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .await;
     let mut seen = Vec::new();
     let mut theirs = theirs;
     theirs.read_to_end(&mut seen).await.unwrap();
@@ -83,7 +89,16 @@ async fn a_writer_whose_socket_closed_stops_though_its_queues_stay_open() {
         answer.send(Bytes::from_static(line)).unwrap();
     }
 
-    let stopped = tokio::time::timeout(PATIENCE, write_lines(write, answered, said)).await;
+    let stopped = tokio::time::timeout(
+        PATIENCE,
+        write_lines(
+            write,
+            answered,
+            said,
+            tokio_util::sync::CancellationToken::new(),
+        ),
+    )
+    .await;
 
     assert!(stopped.is_ok(), "the failed write ended the writer");
     drop(answer);

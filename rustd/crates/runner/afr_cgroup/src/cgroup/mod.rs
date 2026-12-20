@@ -11,8 +11,9 @@
 //! v2 and `cgroup.kill`, but carries a D-Bus client for its systemd manager;
 //! the few files a run needs do not justify that.
 
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Write as _};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use af_cgroup::{CGROUP_PROCS, SUBTREE_CONTROL};
@@ -56,13 +57,18 @@ const DRAIN_POLL: Duration = Duration::from_millis(5);
 /// How many retries before removal gives up: five seconds' worth.
 const DRAIN_TRIES: usize = 1_000;
 
+/// Minimum CFS quota Linux accepts for `cpu.max` (1 ms in microseconds).
+const MIN_CPU_QUOTA_MICROS: u64 = 1_000;
+
 /// Workspace-disk throughput, each way, in bytes per second.
 pub const DEFAULT_IO_BYTES_PER_SECOND: u64 = 200 * 1024 * 1024;
 
-/// One run's cgroup. Removing it is the only cleanup, and it consumes it.
+/// One run's cgroup. Removing it is the only cleanup, and dropping an
+/// unremoved handle best-effort kills and removes its directories.
 #[derive(Debug)]
 pub struct RunCgroup {
     dir: PathBuf,
+    removed: bool,
 }
 
 impl RunCgroup {
@@ -83,8 +89,19 @@ impl RunCgroup {
         limits: &Limits,
         write_cache_bytes: u64,
     ) -> Result<Self> {
+        let mut components = Path::new(name).components();
+        let valid_name =
+            matches!(components.next(), Some(Component::Normal(_))) && components.next().is_none();
+        if !valid_name {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "cgroup name must be a single path component",
+            )
+            .into());
+        }
         let made = Self {
             dir: root.join(name),
+            removed: false,
         };
         fs::create_dir(&made.dir)?;
         made.configured(limits, write_cache_bytes)
@@ -106,22 +123,22 @@ impl RunCgroup {
     #[cfg(target_os = "linux")]
     #[must_use]
     pub const fn leftover(dir: PathBuf) -> Self {
-        Self { dir }
+        Self {
+            dir,
+            removed: false,
+        }
     }
 
     /// Removes a cgroup whose limits were refused, then hands the refusal back.
     /// Nothing has joined it yet, so its directories are all there is.
-    fn undo(&self, refusal: crate::Error) -> crate::Error {
+    fn undo(mut self, refusal: crate::Error) -> crate::Error {
+        self.removed = true;
         if let Err(leftover) = self.remove_dirs() {
             let error_code = refusal.code().as_str();
             let reason = leftover.to_string();
             let event = EVENT_CGROUP_LEFT;
-            {
-                let (message,) = (format_args!(
-                    "a cgroup whose limits failed could not be removed"
-                ),);
-                tracing::warn!(message, error_code, reason, event);
-            };
+            let message = format_args!("a cgroup whose limits failed could not be removed");
+            tracing::warn!(message, error_code, reason, event);
         }
         refusal
     }
@@ -134,15 +151,26 @@ impl RunCgroup {
     /// enforces on its own tenant leaf; the monitor's threads are the
     /// engine's, so no `pids.max` is written here.
     fn limit(&self, limits: &Limits, write_cache_bytes: u64) -> Result<()> {
-        let quota = (u64::from(limits.cpu_millis) * CPU_PERIOD_MICROS).div_euclid(MILLIS_PER_CORE);
+        let quota = (u64::from(limits.cpu_millis) * CPU_PERIOD_MICROS)
+            .div_euclid(MILLIS_PER_CORE)
+            .max(MIN_CPU_QUOTA_MICROS);
         let cap = limits.memory_bytes.saturating_add(write_cache_bytes);
         self.write(MEMORY_MAX, &cap.to_string())?;
         self.write(MEMORY_HIGH, &limits.memory_bytes.to_string())?;
         self.write(CPU_MAX, &format!("{quota} {CPU_PERIOD_MICROS}"))?;
         // Present only where the kernel accounts swap; absent, there is no swap
-        // for a runaway to hide in.
-        if self.dir.join(MEMORY_SWAP_MAX).exists() {
-            self.write(MEMORY_SWAP_MAX, NO_SWAP)?;
+        // for a runaway to hide in. Only `NotFound` is skipped so permission
+        // errors surface rather than silently bypassing swap disablement.
+        match OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(self.dir.join(MEMORY_SWAP_MAX))
+        {
+            Ok(mut swap) => swap
+                .write_all(NO_SWAP.as_bytes())
+                .map_err(cgroup(MEMORY_SWAP_MAX))?,
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(cgroup(MEMORY_SWAP_MAX)(error)),
         }
         Ok(())
     }
@@ -181,36 +209,69 @@ impl RunCgroup {
     /// # Errors
     /// The kill is refused, or the cgroup is still busy after five seconds, or
     /// the kernel refuses the removal for another reason.
-    pub fn remove(self) -> Result<()> {
+    pub fn remove(mut self) -> Result<()> {
+        self.removed = true;
         self.kill()?;
         // `EBUSY` is the kernel saying a process has not finished dying; every
-        // other refusal is final.
-        let busy = |error: &std::io::Error| error.kind() == std::io::ErrorKind::ResourceBusy;
-        (|| self.remove_dirs())
-            .retry(
-                ConstantBuilder::default()
-                    .with_delay(DRAIN_POLL)
-                    .with_max_times(DRAIN_TRIES),
-            )
-            .sleep(std::thread::sleep)
-            .when(busy)
-            .call()
-            .map_err(cgroup_left(&self.dir))
+        // other refusal is final. Re-issue `cgroup.kill` on retries in case a
+        // process forked concurrently with the first kill.
+        let busy = |error: &io::Error| error.kind() == io::ErrorKind::ResourceBusy;
+        (|| {
+            if let Err(error) = self.remove_dirs() {
+                if busy(&error) {
+                    let _killed = self.kill();
+                }
+                return Err(error);
+            }
+            Ok(())
+        })
+        .retry(
+            ConstantBuilder::default()
+                .with_delay(DRAIN_POLL)
+                .with_max_times(DRAIN_TRIES),
+        )
+        .sleep(std::thread::sleep)
+        .when(busy)
+        .call()
+        .map_err(cgroup_left(&self.dir))
     }
 
     /// Removes the leaf when it exists, then the cgroup: a cgroup with a
     /// child cannot go, and a crash between making the cgroup and its leaf
     /// leaves none.
-    fn remove_dirs(&self) -> std::io::Result<()> {
-        let leaf = self.leaf();
-        if leaf.is_dir() {
-            fs::remove_dir(leaf)?;
+    fn remove_dirs(&self) -> io::Result<()> {
+        match fs::remove_dir(self.leaf()) {
+            Ok(()) => {}
+            Err(missing) if missing.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
         }
         fs::remove_dir(&self.dir)
     }
 
     fn write(&self, file: &'static str, value: &str) -> Result<()> {
         fs::write(self.dir.join(file), value).map_err(cgroup(file))
+    }
+}
+
+impl Drop for RunCgroup {
+    fn drop(&mut self) {
+        if self.removed {
+            return;
+        }
+        let _killed = self.kill();
+        if let Err(leftover) = self.remove_dirs()
+            && leftover.kind() != io::ErrorKind::NotFound
+        {
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let reason = leftover.to_string();
+            let event = EVENT_CGROUP_LEFT;
+            tracing::warn!(
+                error_code,
+                reason,
+                event,
+                "a dropped cgroup could not be removed"
+            );
+        }
     }
 }
 

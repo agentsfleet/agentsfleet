@@ -43,6 +43,14 @@ const ROOT_DIR: &str = "root";
 /// A jail's directories and files: its user's alone.
 pub(crate) const DIR_MODE: u32 = 0o700;
 pub(crate) const FILE_MODE: u32 = 0o600;
+/// Read-only artifacts inside a jail chroot (kernel, initrd, config, names, toolbox).
+const READ_ONLY_MODE: u32 = 0o400;
+/// Minimum `RLIMIT_FSIZE` headroom above the workspace disk image (16 MiB).
+const FSIZE_HEADROOM_BYTES: u64 = 16 * 1024 * 1024;
+/// Minimum `RLIMIT_FSIZE` bound (64 MiB) for small workspace images.
+const FSIZE_MIN_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum open file descriptors permitted to one Firecracker VMM process.
+const NO_FILE_LIMIT: u32 = 1024;
 /// The sector a drive is read in: virtio-blk counts a drive in 512-byte
 /// sectors, so a names drive is padded to a whole one or its tail is unread.
 const SECTOR_BYTES: usize = 512;
@@ -71,21 +79,27 @@ impl JailIds {
         let offset = (0..MAX_WORKERS)
             .find(|offset| !held.contains(offset))
             .ok_or_else(|| jails_held(MAX_WORKERS))?;
+        let id = self
+            .first
+            .checked_add(offset)
+            .ok_or_else(|| jails_held(MAX_WORKERS))?;
         held.insert(offset);
         Ok(JailId {
             ids: Arc::clone(self),
             offset,
-            id: self.first.saturating_add(offset),
+            id,
+            abandoned: false,
         })
     }
 }
 
-/// One jail user and group, released when dropped.
+/// One jail user and group, released when dropped unless abandoned.
 #[derive(Debug)]
 pub(crate) struct JailId {
     ids: Arc<JailIds>,
     offset: u32,
     id: u32,
+    abandoned: bool,
 }
 
 impl JailId {
@@ -93,10 +107,19 @@ impl JailId {
     pub(crate) const fn owner(&self) -> (u32, u32) {
         (self.id, self.id)
     }
+
+    /// Keeps this UID/GID held for the life of the process (used if a monitor
+    /// could not be confirmed exited on drop, preventing cross-tenant UID reuse).
+    pub(crate) fn abandon(mut self) {
+        self.abandoned = true;
+    }
 }
 
 impl Drop for JailId {
     fn drop(&mut self) {
+        if self.abandoned {
+            return;
+        }
         let mut held = self.ids.held.lock().unwrap_or_else(PoisonError::into_inner);
         held.remove(&self.offset);
     }
@@ -182,7 +205,7 @@ pub(crate) fn furnish(layout: &Layout, owner: (u32, u32), with: Furnishing<'_>) 
     ] {
         let copy = layout.in_jail(to);
         fs::copy(from, &copy)?;
-        own(&copy, owner, FILE_MODE)?;
+        own(&copy, owner, READ_ONLY_MODE)?;
     }
     let toolbox = layout.in_jail(TOOLBOX);
     let (major, minor) = with.toolbox;
@@ -190,20 +213,25 @@ pub(crate) fn furnish(layout: &Layout, owner: (u32, u32), with: Furnishing<'_>) 
         rustix::fs::CWD,
         &toolbox,
         FileType::BlockDevice,
-        Mode::from_raw_mode(FILE_MODE),
+        Mode::from_raw_mode(READ_ONLY_MODE),
         rustix::fs::makedev(major, minor),
     )
     .map_err(io::Error::from)?;
-    own(&toolbox, owner, FILE_MODE)?;
+    own(&toolbox, owner, READ_ONLY_MODE)?;
     fs::hard_link(layout.image(), layout.in_jail(WORKSPACE))?;
-    write_owned(&layout.in_jail(CONFIG), with.config.as_bytes(), owner)?;
+    write_owned_mode(
+        &layout.in_jail(CONFIG),
+        with.config.as_bytes(),
+        owner,
+        READ_ONLY_MODE,
+    )?;
     if let Some(names) = with.names {
         let mut sectors = names.as_bytes().to_vec();
         sectors.resize(
             sectors.len().div_ceil(SECTOR_BYTES).max(1) * SECTOR_BYTES,
             0,
         );
-        write_owned(&layout.in_jail(NAMES), &sectors, owner)?;
+        write_owned_mode(&layout.in_jail(NAMES), &sectors, owner, READ_ONLY_MODE)?;
     }
     Ok(())
 }
@@ -214,27 +242,31 @@ pub(crate) fn own(path: &Path, (uid, gid): (u32, u32), mode: u32) -> io::Result<
     fs::set_permissions(path, Permissions::from_mode(mode))
 }
 
-/// Writes `bytes` to a new file at `path`, `owner`'s alone.
-fn write_owned(path: &Path, bytes: &[u8], owner: (u32, u32)) -> io::Result<()> {
+/// Writes `bytes` to a new file at `path`, owned by `owner` with `mode`.
+fn write_owned_mode(path: &Path, bytes: &[u8], owner: (u32, u32), mode: u32) -> io::Result<()> {
     fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(FILE_MODE)
         .open(path)?
         .write_all(bytes)?;
-    own(path, owner, FILE_MODE)
+    own(path, owner, mode)
 }
 
 /// The jailer's command line for sandbox `id`: its monitor, as `owner`, in
 /// the chroot `layout` names and the namespace bound there, started from its
-/// configuration file with no API socket.
+/// configuration file with no API socket and bounded file-size / FD rlimits.
 pub(crate) fn jailer_arguments(
     layout: &Layout,
     id: &str,
     owner: (u32, u32),
     binaries: &Binaries,
+    disk_bytes: u64,
 ) -> Vec<OsString> {
     let (uid, gid) = owner;
+    let fsize = disk_bytes
+        .saturating_add(FSIZE_HEADROOM_BYTES)
+        .max(FSIZE_MIN_BYTES);
     vec![
         "--id".into(),
         id.into(),
@@ -248,6 +280,10 @@ pub(crate) fn jailer_arguments(
         layout.dir.join(JAIL_DIR).into(),
         "--netns".into(),
         layout.namespace().into(),
+        "--resource-limit".into(),
+        format!("fsize={fsize}").into(),
+        "--resource-limit".into(),
+        format!("no-file={NO_FILE_LIMIT}").into(),
         "--".into(),
         "--config-file".into(),
         CONFIG.into(),

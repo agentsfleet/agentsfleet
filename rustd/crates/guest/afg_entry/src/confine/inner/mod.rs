@@ -88,6 +88,12 @@ pub struct Namespaced {
     /// The environment's init, by its process descriptor; none while a
     /// renewal builds the next one.
     init: Mutex<Option<OwnedFd>>,
+    /// Serializes `renew()` so concurrent renewals never leak an inner `init`
+    /// or race on `clear()`, while letting `entry()` fail fast via `init`.
+    renew_lock: Mutex<()>,
+    /// Serializes `/etc/hosts` beneath-mount swaps so concurrent updates never
+    /// corrupt the mount stack.
+    hosts_lock: Mutex<()>,
     /// The guest agent itself, by its process descriptor: whose process
     /// namespace a forking thread's next children go back to.
     ours: OwnedFd,
@@ -120,6 +126,8 @@ impl Namespaced {
             hosts: hosts.to_owned(),
             staging: staging.to_owned(),
             init,
+            renew_lock: Mutex::new(()),
+            hosts_lock: Mutex::new(()),
             ours,
         })
     }
@@ -160,6 +168,10 @@ impl InnerEnvironment for Namespaced {
     }
 
     fn renew(&self) -> io::Result<()> {
+        let _renewing = self
+            .renew_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         // Taken first, so a spawn while the old one ends is refused rather
         // than born into it.
         let old = self.held().take();
@@ -175,6 +187,10 @@ impl InnerEnvironment for Namespaced {
     }
 
     fn hosts(&self, file: &str) -> io::Result<()> {
+        let _updating = self
+            .hosts_lock
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         FilesAs::root(self.user, || {
             names::replace(&self.staging, &self.hosts, file)
         })
@@ -212,8 +228,13 @@ fn end(init: &OwnedFd) -> io::Result<()> {
         Ok(()) | Err(rustix::io::Errno::SRCH) => {}
         Err(refused) => return Err(refused.into()),
     }
-    rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED)?;
-    Ok(())
+    loop {
+        match rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED) {
+            Ok(_) => return Ok(()),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(refused) => return Err(refused.into()),
+        }
+    }
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
 use af_crypto::digest::Sha256Writer;
+use rustix::fs::{Mode, OFlags};
 use tempfile::Builder;
 
 use super::Manifest;
@@ -49,6 +50,7 @@ pub(super) fn stage(manifest: &Manifest, source: &Path, dir: &Path) -> Result<Pa
         .recursive(true)
         .mode(STAGE_MODE)
         .create(&staging)?;
+    fs::set_permissions(&staging, Permissions::from_mode(STAGE_MODE))?;
     // The digest leads the name and the suffix ends it, so the sweep knows a
     // copy; the part between is the copy's own, so no two ever share a file.
     let digest = format!("{}.", manifest.sha256());
@@ -71,9 +73,19 @@ pub(super) fn stage(manifest: &Manifest, source: &Path, dir: &Path) -> Result<Pa
 /// Copies `source` into `output`, at most one byte past the manifest's
 /// length, and syncs it once its length and digest are the manifest's.
 fn copy_verified(manifest: &Manifest, source: &Path, output: &mut File) -> Result<()> {
+    let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+    let source_file =
+        File::from(rustix::fs::open(source, flags, Mode::empty()).map_err(io::Error::from)?);
+    if !source_file.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "toolbox stage source is not a regular file",
+        )
+        .into());
+    }
     let mut input = BufReader::with_capacity(
         COPY_BUFFER_BYTES,
-        File::open(source)?.take(manifest.length().saturating_add(1)),
+        source_file.take(manifest.length().saturating_add(1)),
     );
     // Hashes only what the copy accepted, so the digest checked is the digest
     // of the bytes on disk.

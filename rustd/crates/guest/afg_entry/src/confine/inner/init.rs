@@ -56,16 +56,63 @@ pub(super) fn start(ours: &OwnedFd) -> Result<OwnedFd> {
         run(&said);
     }
     let forked = io::Error::last_os_error();
-    rustix::thread::move_into_thread_name_spaces(ours.as_fd(), ThreadNameSpaceType::PROCESS_ID)?;
-    let init = born(child, forked)?;
-    let init = rustix::process::pidfd_open(init, PidfdFlags::empty())?;
+    let restore =
+        rustix::thread::move_into_thread_name_spaces(ours.as_fd(), ThreadNameSpaceType::PROCESS_ID);
+    let init_pid = match born(child, forked) {
+        Ok(pid) => pid,
+        Err(error) => {
+            restore?;
+            return Err(error.into());
+        }
+    };
+    let mut guard = KillOnDrop(Some(init_pid));
+    restore?;
+    let init = rustix::process::pidfd_open(init_pid, PidfdFlags::empty())?;
     drop(said);
     let mut heard = [0; 1];
-    if ready.read(&mut heard)? == READY.len() {
+    let read = loop {
+        match ready.read(&mut heard) {
+            Ok(n) => break n,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+    };
+    if read == READY.len() {
+        guard.0 = None;
         return Ok(init);
     }
-    rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED)?;
+    guard.0 = None;
+    wait_exited(&init)?;
     Err(unusable(DETAIL_UNBUILT))
+}
+
+/// Kills and reaps a forked inner `init` if startup fails before returning it.
+struct KillOnDrop(Option<Pid>);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let Some(pid) = self.0.take() else {
+            return;
+        };
+        let _killed = rustix::process::kill_process(pid, rustix::process::Signal::KILL);
+        loop {
+            match rustix::process::waitpid(Some(pid), WaitOptions::empty()) {
+                Ok(_) => break,
+                Err(rustix::io::Errno::INTR) => {}
+                Err(_) => break,
+            }
+        }
+    }
+}
+
+fn wait_exited(init: &OwnedFd) -> io::Result<()> {
+    loop {
+        match rustix::process::waitid(WaitId::PidFd(init.as_fd()), WaitIdOptions::EXITED) {
+            Ok(_) => return Ok(()),
+            Err(rustix::io::Errno::INTR) => {}
+            Err(error) => return Err(error.into()),
+        }
+    }
 }
 
 /// The init a fork answered `child` for, or `forked`, the error it set when
@@ -103,8 +150,14 @@ pub(super) fn announce(built: rustix::io::Result<()>, ready: &io::PipeWriter) {
 /// terminal of the guest agent's stays open in a process that reads and
 /// writes none; nothing here uses one again.
 pub(super) fn close_descriptors() {
-    // SAFETY: the call takes three integers and touches no memory of ours.
-    unsafe { libc::syscall(libc::SYS_close_range, 0, u32::MAX, 0) };
+    // SAFETY: the call takes three typed unsigned integers and touches no memory.
+    let rc = unsafe { libc::syscall(libc::SYS_close_range, 0_u32, u32::MAX, 0_u32) };
+    if rc != 0 {
+        for fd in 0_i32..1024 {
+            // SAFETY: closing inherited descriptor numbers in a forked child.
+            unsafe { libc::close(fd) };
+        }
+    }
 }
 
 /// An IPC namespace of its own, holding no object yet, and a mount namespace

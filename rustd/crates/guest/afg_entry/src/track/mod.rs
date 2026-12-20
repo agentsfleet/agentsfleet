@@ -167,8 +167,9 @@ impl Watch {
         let mut overflowed = false;
         loop {
             let read = match rustix::io::read(&self.group, buffer.as_mut_slice()) {
+                Ok(0) | Err(Errno::AGAIN) => break,
                 Ok(read) => read,
-                Err(Errno::AGAIN) => break,
+                Err(Errno::INTR) => continue,
                 Err(failure) => return Err(io::Error::from(failure).into()),
             };
             let read = buffer.get(..read).and_then(events);

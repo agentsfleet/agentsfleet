@@ -84,6 +84,17 @@ pub(super) async fn settled(vm: Vm, generation: Generation, within: Duration) ->
     }
 }
 
+/// Removes a sandbox directory if `start()` fails or is cancelled mid-boot.
+pub(super) struct RemoveDirOnDrop(pub(super) Option<std::path::PathBuf>);
+
+impl Drop for RemoveDirOnDrop {
+    fn drop(&mut self) {
+        if let Some(dir) = self.0.take() {
+            let _left_for_the_sweep = fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// Makes every piece of one boot into `parts`, then dials its guest agent.
 async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client> {
     let config = &shared.config;
@@ -133,6 +144,7 @@ async fn start(shared: &Shared, kept: &Kept, parts: &mut Parts) -> Result<Client
         kept.id.as_str(),
         owner,
         &config.tuning.binaries,
+        granted.disk_bytes,
     );
     let held = parts
         .child

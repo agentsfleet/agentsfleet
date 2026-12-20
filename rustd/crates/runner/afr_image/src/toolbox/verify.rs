@@ -80,9 +80,19 @@ impl Toolbox {
             return Ok((toolbox, None));
         }
         fs::create_dir_all(&toolbox.root)?;
-        let attached = loop_device::attach(&file)?;
+        let attached = match loop_device::attach(&file) {
+            Ok(attached) => attached,
+            Err(error) => {
+                let _removed = fs::remove_dir(&toolbox.root);
+                return Err(error);
+            }
+        };
         let flags = MountFlags::RDONLY | MountFlags::NOSUID | MountFlags::NODEV;
-        rustix::mount::mount(&attached.node, &toolbox.root, EROFS, flags, None)?;
+        if let Err(error) = rustix::mount::mount(&attached.node, &toolbox.root, EROFS, flags, None)
+        {
+            let _removed = fs::remove_dir(&toolbox.root);
+            return Err(error.into());
+        }
         Ok((toolbox, Some(attached.caching)))
     }
 

@@ -132,11 +132,6 @@ impl FirecrackerEngine {
         &self.shared.config
     }
 
-    fn swept(&self, scope: Sweep<'_>) -> Swept {
-        let config = &self.shared.config;
-        crate::sweep::sweep(scope, &config.state_dir, &config.cgroup_root)
-    }
-
     /// Makes sandbox `spec.id`'s directory and workspace image, then boots it.
     async fn start(&self, spec: SandboxSpec<'_>) -> Result<Box<dyn Sandbox>> {
         // First: a host at its bound formats no image and starts no monitor.
@@ -151,6 +146,7 @@ impl FirecrackerEngine {
                 io::ErrorKind::AlreadyExists => sandbox_exists(spec.id),
                 _other => error.into(),
             })?;
+        let mut dir_guard = build::RemoveDirOnDrop(Some(layout.dir().to_owned()));
         let disk_bytes = spec.granted.limits().disk_bytes;
         let made = afr_image::format_image(
             &self.shared.config.tools,
@@ -167,11 +163,11 @@ impl FirecrackerEngine {
             Err(refused) => Err(refused.into()),
         };
         match booted {
-            Ok(vm) => Ok(Box::new(vm)),
-            Err(error) => {
-                let _left_for_the_sweep = fs::remove_dir_all(layout.dir());
-                Err(error)
+            Ok(vm) => {
+                dir_guard.0 = None;
+                Ok(Box::new(vm))
             }
+            Err(error) => Err(error),
         }
     }
 
@@ -242,7 +238,18 @@ impl Engine for FirecrackerEngine {
     }
 
     async fn sweep(&self, scope: Sweep<'_>) -> Result<Swept> {
-        Ok(self.swept(scope))
+        let state_dir = self.shared.config.state_dir.clone();
+        let cgroup_root = self.shared.config.cgroup_root.clone();
+        let sandbox = match scope {
+            Sweep::Leftovers => None,
+            Sweep::Sandbox(id) => Some(id.clone()),
+        };
+        tokio::task::spawn_blocking(move || {
+            let owned = sandbox.as_ref().map_or(Sweep::Leftovers, Sweep::Sandbox);
+            crate::sweep::sweep(owned, &state_dir, &cgroup_root)
+        })
+        .await
+        .map_err(|error| io::Error::other(error).into())
     }
 }
 
@@ -255,13 +262,7 @@ struct Available {
     disk: u64,
 }
 
-/// The bound `available` makes under `tuning`, the lesser of what memory and
-/// disk admit. In memory, one microVM reserves its monitor's cgroup
-/// throttle: its guest's granted memory and `tuning`'s monitor overhead
-/// beside it. The cgroup's cap sits `tuning`'s write cache above for the
-/// host's cache of unsaved image writes, which the kernel writes back under
-/// the throttle, so admission does not reserve it. On disk, it reserves its
-/// workspace image's granted size.
+/// The bound `available` makes under `tuning`, the lesser of memory and disk.
 fn bound(tuning: &FirecrackerTuning, available: Available) -> Result<AdmissionBound> {
     let granted = crate::grant(tuning.limits)?;
     let limits = granted.limits();

@@ -45,7 +45,12 @@ pub(crate) fn adopt(root: &Path, image: (u64, u64)) -> Result<bool> {
         Some(reason) => {
             let event = EVENT_FOREIGN_DETACHED;
             tracing::warn!(root = shown, reason, event);
-            mounts::unmount(root, true)?;
+            for _ in 0..16 {
+                if !mounts::is_mount_root(root) {
+                    break;
+                }
+                mounts::unmount(root, true)?;
+            }
             Ok(false)
         }
     }

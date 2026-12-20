@@ -6,13 +6,12 @@
 //! directory stays owned by root while the guest agent acts on workspace files
 //! as the sandbox user.
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::File;
 use std::io::{self, Write as _};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use af_cgroup::{Freezer, PROC_PREFIX, SubCgroup, is_populated};
@@ -91,14 +90,13 @@ pub(crate) trait ProcessPlacement: Send + Sync + fmt::Debug {
     }
 }
 
-/// Shared sub-cgroup directory, recursive `cgroup.events` descriptor, and
-/// active `ephemeral` vs `daemon` registry owned by [`super::Tenant`].
+/// Shared sub-cgroup directory and recursive `cgroup.events` descriptor owned by [`super::Tenant`].
 #[derive(Debug)]
 pub(super) struct SubCgroupPool {
     dir: PathBuf,
     cgroup_events: File,
     root_ops: Arc<dyn RootOps>,
-    active: Mutex<BTreeMap<u64, bool>>,
+    next_seq: AtomicU64,
 }
 
 impl SubCgroupPool {
@@ -107,7 +105,7 @@ impl SubCgroupPool {
             dir,
             cgroup_events,
             root_ops,
-            active: Mutex::default(),
+            next_seq: AtomicU64::new(0),
         }
     }
 
@@ -116,36 +114,31 @@ impl SubCgroupPool {
         Ok(!is_populated(&self.cgroup_events)?.unwrap_or(false))
     }
 
-    /// Allocates `/sys/fs/cgroup/tenant/proc-<process_id>` tagged as `daemon` or ephemeral.
+    /// Allocates `/sys/fs/cgroup/tenant/proc-<seq>` with a process-lifetime
+    /// monotonic sequence number so reconnects never collide on stale names.
     pub(super) fn allocate(
         self: &Arc<Self>,
-        process_id: u64,
-        daemon: bool,
+        _process_id: u64,
+        _daemon: bool,
     ) -> Result<Arc<dyn ProcessPlacement>> {
-        let name = format!("{PROC_PREFIX}{process_id}");
+        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
+        let name = format!("{PROC_PREFIX}{seq}");
         let sub = self
             .root_ops
             .create_subcgroup(&self.dir, &name)
             .map_err(|err| error::tenant_unavailable(io::Error::other(err)))?;
-        self.active().insert(process_id, daemon);
         Ok(Arc::new(SubCgroupGuard {
             name,
-            process_id,
             sub: Mutex::new(Some(sub)),
             pool: Arc::clone(self),
         }))
     }
-
-    fn active(&self) -> MutexGuard<'_, BTreeMap<u64, bool>> {
-        self.active.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 }
 
-/// Owns one `proc-<id>` sub-cgroup from spawn through `cgroup.kill` and `rmdir`.
+/// Owns one `proc-<seq>` sub-cgroup from spawn through `cgroup.kill` and `rmdir`.
 #[derive(Debug)]
 struct SubCgroupGuard {
     name: String,
-    process_id: u64,
     sub: Mutex<Option<SubCgroup>>,
     pool: Arc<SubCgroupPool>,
 }
@@ -171,7 +164,6 @@ impl ProcessPlacement for SubCgroupGuard {
         };
         let kill_res = sub.kill_and_wait();
         let rm_res = self.pool.root_ops.remove_subcgroup(sub);
-        self.pool.active().remove(&self.process_id);
         kill_res.map_err(io::Error::other)?;
         rm_res.map_err(io::Error::other)
     }
@@ -191,11 +183,18 @@ impl ProcessPlacement for SubCgroupGuard {
 
 impl Drop for SubCgroupGuard {
     fn drop(&mut self) {
-        let sub = self.lock_sub().take();
-        if let Some(sub) = sub {
-            let _killed = sub.kill_and_wait();
-            let _removed = self.pool.root_ops.remove_subcgroup(sub);
-            self.pool.active().remove(&self.process_id);
+        let Some(sub) = self.lock_sub().take() else {
+            return;
+        };
+        let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+        let cgroup = self.name.as_str();
+        if let Err(reason) = sub.kill_and_wait() {
+            let event = "agent_subcgroup_drop_kill_failed";
+            tracing::warn!(event, error_code, cgroup, %reason);
+        }
+        if let Err(reason) = self.pool.root_ops.remove_subcgroup(sub) {
+            let event = "agent_subcgroup_drop_remove_failed";
+            tracing::warn!(event, error_code, cgroup, %reason);
         }
     }
 }
@@ -288,6 +287,7 @@ impl Tenant {
             seen: AtomicU64::new(seen),
             freezer,
             held: AtomicBool::new(false),
+            freeze_lock: Mutex::new(()),
         })
     }
 }

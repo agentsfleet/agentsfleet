@@ -93,11 +93,18 @@ pub fn delegated_root(own: impl BufRead, mount: &Path, subgroup: &str) -> Result
 /// read lists none.
 #[must_use]
 pub fn delegated_controllers(root: &Path) -> Vec<String> {
-    fs::read_to_string(root.join(SUBTREE_CONTROL))
-        .unwrap_or_default()
-        .split_whitespace()
-        .map(str::to_owned)
-        .collect()
+    let text = match fs::read_to_string(root.join(SUBTREE_CONTROL)) {
+        Ok(text) => text,
+        Err(missing) if missing.kind() == io::ErrorKind::NotFound => return Vec::new(),
+        Err(error) => {
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            let reason = error.to_string();
+            let event = "cgroup_controllers_unreadable";
+            tracing::warn!(error_code, reason, event);
+            return Vec::new();
+        }
+    };
+    text.split_whitespace().map(str::to_owned).collect()
 }
 
 #[cfg(test)]

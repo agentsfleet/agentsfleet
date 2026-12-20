@@ -9,8 +9,10 @@ use af_guest_wire::timing::KILL_GRACE;
 use af_guest_wire::{Chunk, Ending};
 use bytes::Bytes;
 use rustix::process::{Pid, Signal, kill_process_group};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
+use super::{Forwarded, forward_unless};
 use crate::server::launch::{Exit, ProcessPlacement};
 
 /// A process ended with a status, and its last output was sent.
@@ -58,24 +60,55 @@ impl Group {
     }
 }
 
-/// If detached descendants outlived the group leader inside `proc-<id>`, keep
-/// the process live (killable via `process/kill`) until the sub-cgroup drains,
-/// `stop` cancels, or `deadline` fires.
+/// If detached descendants outlived the group leader inside `proc-<seq>`, keep
+/// draining live output and waiting until the sub-cgroup drains, `stop`
+/// cancels, or `deadline` fires.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shares the active drive loop streams and cancellation handles without extra allocation"
+)]
 pub(super) async fn wait_subcgroup_or_stop(
     proc_placement: &Arc<dyn ProcessPlacement>,
+    process: u64,
+    output: &mut mpsc::Receiver<Chunk>,
+    lines: &mpsc::Sender<Bytes>,
+    unsent: &mut Option<Chunk>,
     stop: &CancellationToken,
     mut deadline: Pin<&mut impl Future<Output = ()>>,
     leader_ending: Ending,
 ) -> Ending {
-    while matches!(proc_placement.is_populated(), Ok(true)) {
+    let mut poll = tokio::time::interval(SUBCGROUP_POLL);
+    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        let handle = Arc::clone(proc_placement);
+        let populated = tokio::task::spawn_blocking(move || handle.is_populated())
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(false);
+        if !populated {
+            return leader_ending;
+        }
         tokio::select! {
             biased;
             () = stop.cancelled() => return Ending::Signaled(Signal::KILL.as_raw()),
             () = &mut deadline => return Ending::TimedOut,
-            () = tokio::time::sleep(SUBCGROUP_POLL) => {}
+            Some(chunk) = output.recv() => {
+                match forward_unless(lines, process, chunk, stop, deadline.as_mut()).await {
+                    Forwarded::Sent => {}
+                    Forwarded::Stopped(chunk) => {
+                        *unsent = Some(chunk);
+                        return Ending::Signaled(Signal::KILL.as_raw());
+                    }
+                    Forwarded::TimedOut(chunk) => {
+                        *unsent = Some(chunk);
+                        return Ending::TimedOut;
+                    }
+                }
+            }
+            _ = poll.tick() => {}
         }
     }
-    leader_ending
 }
 
 /// Runs `cgroup.kill` + `populated 0` wait + `rmdir` off the async runtime thread.

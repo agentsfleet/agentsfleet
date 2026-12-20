@@ -31,6 +31,7 @@ use tokio::io::{AsyncWrite, AsyncWriteExt as _};
 #[cfg(any(test, feature = "test-util"))]
 use tokio::net::UnixListener;
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 use self::files::Workspace;
 #[cfg(any(test, feature = "test-util"))]
@@ -250,7 +251,8 @@ async fn accept(server: Server, root: &Path) -> Result<()> {
     });
     let (answers, answered) = mpsc::unbounded_channel();
     let (output, said) = mpsc::channel(OUTPUT_LINES_IN_FLIGHT);
-    let writer = tokio::spawn(write_lines(write, answered, said));
+    let writer_stop = CancellationToken::new();
+    let writer = tokio::spawn(write_lines(write, answered, said, writer_stop.clone()));
     Session::new(
         workspace,
         server.placement,
@@ -260,29 +262,51 @@ async fn accept(server: Server, root: &Path) -> Result<()> {
         output,
         server.sizes,
     )
+    .with_writer_stop(writer_stop)
     .run(read)
     .await;
     // The session dropped the last senders, so the writer drains and ends.
     Ok(writer.await?)
 }
 
-/// Writes every queued line until both queues close or the socket does.
-/// Answers go first: one queued before a line of output is written before it.
-/// Each line is already delimited, so it goes to the socket as it is.
+/// Writes every queued line until both queues close, the socket fails, or the
+/// read side reaches EOF and cancels `stop` to prevent a stalled write half
+/// from wedging session teardown.
 async fn write_lines(
     mut write: impl AsyncWrite + Unpin,
     mut answers: mpsc::UnboundedReceiver<Bytes>,
     mut output: mpsc::Receiver<Bytes>,
+    stop: CancellationToken,
 ) {
-    loop {
+    let mut answers_open = true;
+    let mut output_open = true;
+    while answers_open || output_open {
         let line = tokio::select! {
             biased;
-            Some(line) = answers.recv() => line,
-            Some(line) = output.recv() => line,
-            else => break,
+            next = answers.recv(), if answers_open => {
+                let Some(line) = next else {
+                    answers_open = false;
+                    continue;
+                };
+                line
+            }
+            next = output.recv(), if output_open => {
+                let Some(line) = next else {
+                    output_open = false;
+                    continue;
+                };
+                line
+            }
+            () = stop.cancelled() => break,
         };
-        if write.write_all(&line).await.is_err() {
-            break;
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => break,
+            res = write.write_all(&line) => {
+                if res.is_err() {
+                    break;
+                }
+            }
         }
     }
 }
