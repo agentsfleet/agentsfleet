@@ -2,7 +2,9 @@
 // steered turns and their auto-approved continuation chains. Stays on the same
 // open SSE stream via `turn_received` (`actor: "continuation:<id>"`) or
 // `turn_complete.continued_by_turn_id`, buffers early child frames until the
-// parent settles, degrades on `catching_up` gaps, and guards cycles with `seenTurns`.
+// parent settles, degrades on mid-stream `catching_up` gaps (while keeping the
+// daemon's opening `hello` + `catching_up(0)` handshake alive), and guards
+// cycles with `seenTurns`.
 
 import type { CliError } from "../../errors/index.ts";
 import type { SseFrame, StreamGetCallback } from "../../lib/sse.ts";
@@ -50,6 +52,7 @@ export interface CompleteTurnOutcome {
   readonly savedTurn?: Record<string, unknown>;
 }
 
+const KIND_HELLO = "hello" as const;
 const KIND_CHUNK = "chunk" as const;
 const KIND_CATCHING_UP = "catching_up" as const;
 const KIND_TURN_RECEIVED = "turn_received" as const;
@@ -81,6 +84,8 @@ export const createTurnFrameHandler = (
   const state: ChainState = {
     activeTurnId: handlers.turnId,
     attempt: createAttempt(handlers),
+    seenNonHello: false,
+    expectOpeningCatchup: false,
     seenTurns: new Set<string>([handlers.turnId]),
     continuations: new Map<string, string>(),
     trackedChildren: new Set<string>(),
@@ -92,10 +97,15 @@ export const createTurnFrameHandler = (
     for (let i = 0; i < queue.length; i++) {
       const current = queue[i];
       if (!current) continue;
-      if (current.type === KIND_CATCHING_UP) return false;
+      const gap = checkHandshakeOrGap(current, state);
+      if (gap === "stop") return false;
+      if (gap === "skip") continue;
       const payload = current.data;
       if (!isRecord(payload)) continue;
-      if (current.type === KIND_TURN_RECEIVED) recordContinuation(payload, state);
+      if (current.type === KIND_TURN_RECEIVED) {
+        recordContinuation(payload, state);
+        continue;
+      }
       const frameTurnId = payload["turn_id"];
       if (frameTurnId !== state.activeTurnId) {
         bufferChildFrame(frameTurnId, current, state);
@@ -152,11 +162,29 @@ export const reconcileWaitingOutcome = <T extends CompleteTurnOutcome | { readon
 interface ChainState {
   activeTurnId: string;
   attempt: AttemptOutput;
+  seenNonHello: boolean;
+  expectOpeningCatchup: boolean;
   readonly seenTurns: Set<string>;
   readonly continuations: Map<string, string>;
   readonly trackedChildren: Set<string>;
   readonly bufferedFrames: Map<string, SseFrame[]>;
 }
+
+const checkHandshakeOrGap = (event: SseFrame, state: ChainState): "continue" | "skip" | "stop" => {
+  if (event.type === KIND_HELLO && !state.seenNonHello) {
+    state.expectOpeningCatchup = true;
+    return "skip";
+  }
+  if (event.type === KIND_CATCHING_UP) {
+    const openingZero = state.expectOpeningCatchup && isRecord(event.data) && event.data["dropped"] === 0;
+    state.expectOpeningCatchup = false;
+    state.seenNonHello = true;
+    return openingZero ? "skip" : "stop";
+  }
+  state.expectOpeningCatchup = false;
+  state.seenNonHello = true;
+  return "continue";
+};
 
 const createAttempt = (handlers: TurnFrameHandlerInput): AttemptOutput => {
   const { activity, tools, lifecycle } = handlers.presentation;
@@ -189,7 +217,12 @@ const applyActiveFrame = (
   const nextTurnId =
     status === TURN_STATUS.WAITING ? resolveNextTurnId(payload, state.activeTurnId, state.continuations) : undefined;
   if (nextTurnId && !state.seenTurns.has(nextTurnId)) {
+    const prevChild = state.continuations.get(state.activeTurnId);
     state.continuations.delete(state.activeTurnId);
+    if (prevChild && prevChild !== nextTurnId) {
+      state.trackedChildren.delete(prevChild);
+      state.bufferedFrames.delete(prevChild);
+    }
     state.trackedChildren.delete(nextTurnId);
     state.seenTurns.add(nextTurnId);
     state.activeTurnId = nextTurnId;
@@ -213,8 +246,8 @@ const recordContinuation = (payload: Record<string, unknown>, state: ChainState)
   }
   const parentTurnId = actor.slice(CONTINUATION_ACTOR_PREFIX.length);
   if (parentTurnId.length === 0 || childTurnId.length === 0) return;
-  const inChain = state.seenTurns.has(parentTurnId) || state.trackedChildren.has(parentTurnId);
-  if (!inChain || state.continuations.has(parentTurnId)) return;
+  const inChain = parentTurnId === state.activeTurnId || state.trackedChildren.has(parentTurnId);
+  if (!inChain || state.seenTurns.has(childTurnId) || state.continuations.has(parentTurnId)) return;
   state.continuations.set(parentTurnId, childTurnId);
   state.trackedChildren.add(childTurnId);
 };
