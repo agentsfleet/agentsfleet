@@ -53,7 +53,9 @@ CREATE INDEX idx_done_turns_fleet_id_kind_created_at_id
     ON loops.done_turns (fleet_id, kind, created_at DESC, id DESC) WHERE opened_at IS NOT NULL;
 CREATE INDEX idx_done_turns_workspace_id_created_at_id
     ON loops.done_turns (workspace_id, created_at DESC, id DESC) WHERE opened_at IS NOT NULL;
-CREATE INDEX idx_done_turns_resumes_turn_id ON loops.done_turns (resumes_turn_id) WHERE resumes_turn_id IS NOT NULL;
+CREATE INDEX idx_done_turns_fleet_id_resumes_turn_id
+    ON loops.done_turns (fleet_id, resumes_turn_id, created_at, id)
+    WHERE resumes_turn_id IS NOT NULL;
 
 CREATE STATISTICS loops.stx_done_turns_workspace_id_fleet_id (dependencies)
     ON fleet_id, workspace_id FROM loops.done_turns;

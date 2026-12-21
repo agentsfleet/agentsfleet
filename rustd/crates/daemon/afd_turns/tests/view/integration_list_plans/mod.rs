@@ -35,7 +35,7 @@ use af_core::id::Uuid7;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FIXTURE_HTTP_EGRESS, TenantSeed, TestDatabase, mint_id};
 use afd_db::{Db, Migrator};
-use afd_turns::view::READ_TEXTS;
+use afd_turns::view::{READ_TEXTS, SELECT_DETAIL_TEXT};
 use sqlx::{AssertSqlSafe, PgConnection, Row as _};
 
 use crate::support::TurnsLane;
@@ -167,8 +167,47 @@ async fn generic_plans(
     for (name, text) in READ_TEXTS {
         plans.push((name, explain_generic(&mut connection, text).await));
     }
+    sqlx::query(SEED_ACTIVE_SPREAD)
+        .bind(jiff_sqlx::ToSqlx::to_sqlx(DECOY_AT))
+        .execute(&mut *connection)
+        .await
+        .expect("the active decoy spread must insert");
+    run(&mut connection, "ANALYZE loops.active_turns").await;
+    plans.push((
+        "turn detail",
+        explain_generic(&mut connection, SELECT_DETAIL_TEXT).await,
+    ));
     run(&mut connection, "ROLLBACK").await;
     plans
+}
+
+/// Seeds active turns (a quarter with `resumes_turn_id`) across the already-seeded
+/// decoy threads so `SELECT_DETAIL`'s continuation lookup over `loops.active_turns`
+/// is costed against a multi-page hot queue rather than an empty table.
+const SEED_ACTIVE_SPREAD: &str = "
+INSERT INTO loops.active_turns
+  (id, thread_id, fleet_id, workspace_id, kind, actor, status, request_json,
+   resumes_turn_id, opened_at, created_at, updated_at)
+SELECT uuidv7(), l.id, l.fleet_id, l.workspace_id,
+       CASE WHEN n % 4 = 0 THEN 'continuation' ELSE 'chat' END, 'steer:api', 'received', '{}'::jsonb,
+       CASE WHEN n % 4 = 0 THEN uuidv7() ELSE NULL END,
+       NULL,
+       $1::timestamptz + n * interval '1 millisecond',
+       $1::timestamptz + n * interval '1 millisecond'
+  FROM loops.threads l, generate_series(1, 4) n";
+
+/// `SELECT_DETAIL` resolves `continued_by_turn_id` through the covering partial
+/// indexes on both `active_turns` and `done_turns` under a generic plan.
+fn assert_detail_continuation_plan(spread: (i32, i32, i32), plan: &str) {
+    for index in [
+        "idx_active_turns_fleet_id_resumes_turn_id",
+        "idx_done_turns_fleet_id_resumes_turn_id",
+    ] {
+        assert!(
+            plan.contains(&format!("Index Only Scan using {index}")),
+            "turn detail at spread {spread:?} did not index-only scan {index}:\n{plan}"
+        );
+    }
 }
 
 /// The plan's lines that start with `label`, trimmed.
@@ -245,9 +284,14 @@ async fn test_event_list_plans_use_the_index() {
         let plans = generic_plans(&db, &tenant, spread).await;
         assert_eq!(
             plans.len(),
-            expected::EXPECTED.len(),
+            expected::EXPECTED.len() + 1,
             "a text has no expectation"
         );
+        let detail_plan = plans
+            .iter()
+            .find(|(planned, _)| *planned == "turn detail")
+            .map_or_else(|| panic!("turn detail plan missing"), |(_, p)| p.as_str());
+        assert_detail_continuation_plan(spread, detail_plan);
         for (name, ordered, bounds) in expected::EXPECTED {
             let plan = plans
                 .iter()

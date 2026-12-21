@@ -29,6 +29,7 @@ const TurnDetailSchema = Schema.Struct({
   tokens: Schema.optional(Schema.NullOr(Schema.Number)),
   cost_nanos: Schema.optional(Schema.NullOr(Schema.String)),
   resumes_turn_id: Schema.optional(Schema.NullOr(Schema.String)),
+  continued_by_turn_id: Schema.optional(Schema.NullOr(Schema.String)),
   response_text: Schema.optional(Schema.NullOr(Schema.String)),
   failure_label: Schema.optional(Schema.NullOr(Schema.String)),
   failure_detail: Schema.optional(Schema.NullOr(Schema.String)),
@@ -128,7 +129,10 @@ const renderTurnMetadata = (
       yield* output.info(`  Tokens:   ${res.tokens}`);
     }
     if (isString(res.resumes_turn_id) && res.resumes_turn_id.length > 0) {
-      yield* output.info(`  Resumes:  ${res.resumes_turn_id}`);
+      yield* output.info(`  Resumes:  ${activityText(res.resumes_turn_id)}`);
+    }
+    if (isString(res.continued_by_turn_id) && res.continued_by_turn_id.length > 0) {
+      yield* output.info(`  Continued: ${activityText(res.continued_by_turn_id)}`);
     }
   });
 

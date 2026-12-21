@@ -166,6 +166,9 @@ pub enum TailFrame<'a> {
         /// clients then read the turn detail.
         #[serde(skip_serializing_if = "Option::is_none")]
         final_reply: Option<Cow<'a, str>>,
+        /// Continuation turn admitted before this waiting turn settled, if any.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        continued_by_turn_id: Option<Cow<'a, str>>,
         /// The fleet's lifecycle status after the run.
         fleet_status: Cow<'a, str>,
         /// How many approvals wait on the fleet after the run.

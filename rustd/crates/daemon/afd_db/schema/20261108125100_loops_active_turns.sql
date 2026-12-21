@@ -48,6 +48,9 @@ CREATE INDEX idx_active_turns_producer_producer_key ON loops.active_turns (produ
     WHERE producer_key IS NOT NULL;
 CREATE INDEX idx_active_turns_durable_task_scope ON loops.active_turns (durable_task_id, fleet_id, workspace_id)
     WHERE durable_task_id IS NOT NULL;
+CREATE INDEX idx_active_turns_fleet_id_resumes_turn_id
+    ON loops.active_turns (fleet_id, resumes_turn_id, created_at, id)
+    WHERE resumes_turn_id IS NOT NULL;
 -- Zero intake write amplification (opened_at IS NULL at intake); serves live opened turns
 -- on `/turns` history UNION reads without sorting or sequential scans.
 CREATE INDEX idx_active_turns_fleet_id_opened_created_at_id

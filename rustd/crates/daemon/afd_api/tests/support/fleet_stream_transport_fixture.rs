@@ -249,6 +249,7 @@ pub(super) fn completion(turn_id: &str) -> Value {
             durable_task_title: None,
         }),
         final_reply: None,
+        continued_by_turn_id: None,
         fleet_status: afd_state::FleetStatus::Active.as_str().into(),
         pending_approvals: 0,
         counters: Some(FleetCounters {

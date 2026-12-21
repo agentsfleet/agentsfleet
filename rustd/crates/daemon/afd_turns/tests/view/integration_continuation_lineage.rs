@@ -264,3 +264,63 @@ async fn inserted_id(lane: &TurnsLane, turn_id: &Uuid7) -> Uuid7 {
     .try_get("turn_id")
     .expect("the row carries its event id")
 }
+
+async fn settle_turn(lane: &TurnsLane, turn_id: &Uuid7, status: &str) -> afd_turns::view::Closed {
+    let mut connection = lane.connection().await;
+    let row = sqlx::query(afd_turns::view::sql::UPDATE_TURN_RESULT)
+        .bind(&lane.fleet)
+        .bind(turn_id)
+        .bind(status)
+        .bind(Option::<&str>::None)
+        .bind(1_i64)
+        .bind(10_i64)
+        .bind(Option::<&str>::None)
+        .bind(af_core::turn::status::RECEIVED)
+        .bind(Option::<&str>::None)
+        .bind(afd_api_wire::approval::status::PENDING)
+        .bind(Option::<&str>::None)
+        .bind(af_core::turn::status::WAITING)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("turn settles");
+    afd_turns::view::Closed::read(&row).expect("closed row decodes")
+}
+
+/// Settling a waiting turn whose continuation is already queued reports
+/// `continued_by_turn_id` on `Closed`, and `History::detail` keeps returning it
+/// across the continuation's transition from `active_turns` to `done_turns`.
+#[tokio::test(flavor = "multi_thread")]
+async fn continued_by_turn_id_tracks_active_and_done_continuations() {
+    let lane = TurnsLane::open().await;
+    let asking = seed_predecessor(&lane).await;
+    let next = afd_db::test_util::mint_id();
+    assert!(insert(&lane, &next, Some(&asking)).await);
+
+    let closed_asking = settle_turn(&lane, &asking, af_core::turn::status::WAITING).await;
+    assert_eq!(closed_asking.continued_by_turn_id, Some(next.clone()));
+
+    let history = afd_turns::view::History::new(lane.database.clone());
+    let detail_while_active = history
+        .detail(&lane.workspace, &lane.fleet, &asking)
+        .await
+        .expect("detail read")
+        .expect("asking turn exists");
+    assert_eq!(detail_while_active.continued_by_turn_id, Some(next.clone()));
+
+    let closed_next = settle_turn(&lane, &next, af_core::turn::status::PROCESSED).await;
+    assert_eq!(closed_next.continued_by_turn_id, None);
+
+    let detail_after_done = history
+        .detail(&lane.workspace, &lane.fleet, &asking)
+        .await
+        .expect("detail read after done")
+        .expect("asking turn still exists");
+    assert_eq!(detail_after_done.continued_by_turn_id, Some(next));
+    let terminal_detail = history
+        .detail(&lane.workspace, &lane.fleet, &closed_next.row.turn_id)
+        .await
+        .expect("terminal detail read")
+        .expect("continuation turn exists");
+    assert_eq!(terminal_detail.continued_by_turn_id, None);
+    lane.cleanup().await;
+}

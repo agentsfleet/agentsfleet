@@ -1,7 +1,7 @@
 import { Effect, Redacted } from "effect";
 import { v7 as uuidv7 } from "uuid";
 import { readSteeredWork } from "./steer-work.ts";
-import { followAutoContinuation } from "./steer-continuation.ts";
+import { reconcileWaitingOutcome } from "./turn-stream-handler.ts";
 import { buildMultipartBody, readAttachedFiles, type AttachedFile } from "./message-files.ts";
 import { resolveSteerTarget } from "./steer-target.ts";
 import {
@@ -192,7 +192,16 @@ const settleTurn = (
       return yield* resolveSteerOutcome(tail, readiness, wsId, fleetId, turn.turn_id, token, signal);
     }));
     if (signal?.aborted || outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
-    const settled = yield* followAutoContinuation(wsId, fleetId, turn.turn_id, outcome, token, tail, signal);
+    const settled = yield* reconcileWaitingOutcome(
+      wsId,
+      fleetId,
+      outcome.turnId ?? turn.turn_id,
+      outcome,
+      token,
+      (trace) => tail.presentation.tools.history(trace),
+      (nextId) => pollTurnTerminal(wsId, fleetId, nextId, token, signal, tail.presentation),
+      signal,
+    );
     if (signal?.aborted || settled.outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
     yield* readSteeredWork(wsId, fleetId, settled.turnId, token, signal, settled.outcome.savedTurn,
       trace => tail.presentation.tools.history(trace));

@@ -100,6 +100,11 @@ pub(super) const fn listing_text(
 /// `$1` workspace, `$2` fleet, `$3` event.
 pub(super) const SELECT_DETAIL: &str = include_str!("select_detail.sql");
 
+/// Single-turn detail statement exposed to the plan suite so `EXPLAIN` grades
+/// the exact SQL `History::detail` runs rather than a copy.
+#[cfg(feature = "test-util")]
+pub const SELECT_DETAIL_TEXT: &str = SELECT_DETAIL;
+
 /// A thread's first page, bodies included: `$1` workspace, `$2` fleet, `$3`
 /// limit.
 pub(super) const SELECT_THREAD_PAGE: &str = include_str!("select_thread_page.sql");

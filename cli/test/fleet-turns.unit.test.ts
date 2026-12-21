@@ -188,6 +188,7 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
         status: TURN_STATUS.PROCESSED,
         actor: "steer:\u001b[31muser\u001b[0m",
         event_type: "chat\u202e_msg",
+        continued_by_turn_id: "01910000-0000-7000-8000-00000000c0de",
         response_text: "safe \u001b]52;c;ZGF0YQ==\u0007reply",
         failure_label: "",
         failure_detail: "",
@@ -202,6 +203,7 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
         expect(text).toContain("safe reply");
         expect(text).toContain("steer:user");
         expect(text).toContain("chat_msg");
+        expect(text).toContain("Continued: 01910000-0000-7000-8000-00000000c0de");
         expect(text).not.toContain("\u001b]52;");
         expect(text).not.toContain("\u202e");
         expect(text).not.toContain("Failure");

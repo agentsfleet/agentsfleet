@@ -51,7 +51,7 @@ pub use self::error::{Error, Result};
 /// Every history read's text, named, so the plan suite can `EXPLAIN` exactly
 /// what `History` runs rather than a copy of it.
 #[cfg(feature = "test-util")]
-pub use self::history::statement::{QUEUED_READ_TEXTS, READ_TEXTS};
+pub use self::history::statement::{QUEUED_READ_TEXTS, READ_TEXTS, SELECT_DETAIL_TEXT};
 pub use self::history::{
     CallAddress, Cursor, Filter, History, Since, THREAD_DEFAULT_LIMIT, THREAD_MAX_LIMIT,
     ToolCallRow, TurnDetailRow, TurnRow, WIDEST_WINDOW, glob_to_like, next_cursor, parse_since,
