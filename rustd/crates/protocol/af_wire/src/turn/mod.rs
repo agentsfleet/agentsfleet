@@ -290,7 +290,8 @@ pub struct TurnDetail<'a> {
     /// The turn this one continues, set on a continuation.
     #[serde(borrow)]
     pub resumes_turn_id: Option<Cow<'a, str>>,
-    /// The continuation turn that resumed this turn, omitted when none exists.
+    /// The earliest continuation turn that resumed this turn; populated on
+    /// single-turn detail reads and omitted on thread pages or when none exists.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub continued_by_turn_id: Option<Cow<'a, str>>,
     /// When the row was created.

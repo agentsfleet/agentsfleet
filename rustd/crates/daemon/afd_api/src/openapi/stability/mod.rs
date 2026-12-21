@@ -26,7 +26,10 @@ const BETA_NOTE: &str = "Beta: this field may change shape before it is stable."
 pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
     ("NetworkPolicy", &["http_egress", "package_manager_domains"]),
     ("Mintable", &["allowed_hosts"]),
-    ("TurnDetail", &["tool_calls", "uploads"]),
+    (
+        "TurnDetail",
+        &["tool_calls", "uploads", "continued_by_turn_id"],
+    ),
     ("TurnUpload", &["id", "name", "media_type", "size_bytes"]),
     (
         "ToolCallDetail",

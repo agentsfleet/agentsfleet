@@ -32315,7 +32315,8 @@
               "string",
               "null"
             ],
-            "description": "The continuation turn that resumed this turn, omitted when none exists."
+            "description": "The earliest continuation turn that resumed this turn; populated on\nsingle-turn detail reads and omitted on thread pages or when none exists. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
           },
           "cost_nanos": {
             "oneOf": [

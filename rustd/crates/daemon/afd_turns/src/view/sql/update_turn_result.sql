@@ -2,7 +2,7 @@
 --
 -- $1 fleet · $2 event · $3 new status · $4 response text · $5 tokens · $6 wall ms ·
 -- $7 failure reason · $8 guarded status · $9 failure detail · $10 pending gate status ·
--- $11 tool calls JSON text, or NULL · $12 waiting status for continuation lookup
+-- $11 tool calls JSON text, or NULL · $12 waiting status · $13 continuation kind
 WITH removed AS (
   DELETE FROM loops.active_turns a
   WHERE a.fleet_id = $1 AND a.id = $2 AND a.status = $8
@@ -62,13 +62,18 @@ SELECT c.fleet_id, c.turn_id, c.workspace_id,
                   WHERE k.fleet_id = c.fleet_id), 0) AS event_count,
        COALESCE((SELECT k.budget_used_nanos FROM fleet.activity_counters k
                   WHERE k.fleet_id = c.fleet_id), 0) AS budget_used_nanos,
-       CASE WHEN c.status = $12 THEN COALESCE(
-         (SELECT a.id FROM loops.active_turns a
-           WHERE a.fleet_id = c.fleet_id AND a.resumes_turn_id = c.turn_id AND a.resumes_turn_id IS NOT NULL
-           ORDER BY a.created_at ASC, a.id ASC LIMIT 1),
-         (SELECT d.id FROM loops.done_turns d
-           WHERE d.fleet_id = c.fleet_id AND d.resumes_turn_id = c.turn_id AND d.resumes_turn_id IS NOT NULL
-           ORDER BY d.created_at ASC, d.id ASC LIMIT 1)
+       CASE WHEN c.status = $12 THEN (
+         SELECT sub.id FROM (
+           (SELECT a.id, a.created_at FROM loops.active_turns a
+             WHERE a.fleet_id = c.fleet_id AND a.resumes_turn_id = c.turn_id
+               AND a.resumes_turn_id IS NOT NULL AND a.kind = $13
+             ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
+           UNION ALL
+           (SELECT d.id, d.created_at FROM loops.done_turns d
+             WHERE d.fleet_id = c.fleet_id AND d.resumes_turn_id = c.turn_id
+               AND d.resumes_turn_id IS NOT NULL AND d.kind = $13
+             ORDER BY d.created_at ASC, d.id ASC LIMIT 1)
+         ) sub ORDER BY sub.created_at ASC, sub.id ASC LIMIT 1
        ) END AS continued_by_turn_id
 FROM closed c
 JOIN fleet.fleets f ON f.id = c.fleet_id

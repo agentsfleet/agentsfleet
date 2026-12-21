@@ -83,10 +83,12 @@ WITH workspaces AS (
 )
 INSERT INTO loops.done_turns
   (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json,
-   opened_at, settled_at, created_at)
+   resumes_turn_id, opened_at, settled_at, created_at)
 SELECT fleets.id, fleets.id, fleets.workspace_id, uuidv7(),
        CASE WHEN e % 4 = 0 THEN 'cron:' || fleets.id || ':' || (e % 8) ELSE 'steer:api' END,
-       CASE WHEN e % 8 = 0 THEN 'activity' ELSE 'chat' END, 'completed', '{}'::jsonb,
+       CASE WHEN e % 10 = 0 THEN 'continuation' WHEN e % 8 = 0 THEN 'activity' ELSE 'chat' END,
+       'completed', '{}'::jsonb,
+       CASE WHEN e % 10 = 0 THEN uuidv7() ELSE NULL END,
        $2::timestamptz + e * interval '1 millisecond',
        $2::timestamptz + e * interval '1 millisecond',
        $2::timestamptz + e * interval '1 millisecond'

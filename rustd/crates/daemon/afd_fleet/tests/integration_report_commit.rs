@@ -10,7 +10,7 @@ use jiff::Timestamp;
 
 use crate::report_commit::{
     LEDGER_ROWS_AFTER_SETTLE, RESPONSE_ACCEPTED, RESPONSE_POSTGRES_REFUSES, assert_nothing_landed,
-    report,
+    report, seed_child_turn,
 };
 use crate::report_seed::{DEEP_POOL, Held, SLICE_NANOS, held, run_fee};
 use crate::rows::Row;
@@ -282,4 +282,59 @@ async fn assert_all_four_landed(held: &Held, slice: i64) {
         "the thread is free, and freed in the same commit — a fresh run can no longer race a \
          half-written finalize because there is no half-written state to race"
     );
+}
+
+#[tokio::test]
+async fn test_waiting_report_returns_continued_by_turn_id_and_ignores_folded_chat() {
+    let held = held().await;
+    let continuation_id = afd_db::test_util::mint_id();
+    seed_child_turn(
+        &held,
+        &afd_db::test_util::mint_id(),
+        af_wire::turn::TurnKind::Chat,
+        "steer:api",
+    )
+    .await
+    .expect("folded chat child inserts");
+    seed_child_turn(
+        &held,
+        &continuation_id,
+        af_wire::turn::TurnKind::Continuation,
+        "continuation:test",
+    )
+    .await
+    .expect("continuation child inserts");
+
+    let runs = held.fixtures.runs_with_dead_bus();
+    let run = runs
+        .load_for_report(&held.issued.run_id, &held.runner)
+        .await
+        .expect("run loads")
+        .expect("seeded run exists");
+    let mut waiting = report(
+        &held.issued.run_id,
+        &held.runner,
+        &run,
+        (&held.run_key, &held.pricing),
+        RESPONSE_ACCEPTED,
+        held.now,
+    );
+    waiting.outcome.verdict = afd_fleet::run::Verdict::Waiting;
+    let committed = runs
+        .commit_report(waiting)
+        .await
+        .expect("waiting report commits");
+    let continued = match committed {
+        Committed::Settled { closed, .. } => closed.and_then(|c| c.continued_by_turn_id),
+        other => {
+            assert_eq!(format!("{other:?}"), "Committed::Settled");
+            None
+        }
+    };
+    assert_eq!(
+        continued,
+        Some(continuation_id),
+        "commit_report must project the earliest continuation turn while ignoring folded chat turns"
+    );
+    held.fixtures.cleanup().await;
 }

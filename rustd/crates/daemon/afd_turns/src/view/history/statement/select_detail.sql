@@ -10,14 +10,17 @@ SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
        (SELECT dt.title FROM fleet.tasks dt
          WHERE dt.id = t.durable_task_id) AS durable_task_title,
        t.request_json::text AS request_json, t.answer_text AS response_text, t.tool_calls::text AS tool_calls, t.durable_task_activity,
-       COALESCE(
-         (SELECT a.id FROM loops.active_turns a
-           WHERE a.fleet_id = t.fleet_id AND a.resumes_turn_id = t.id AND a.resumes_turn_id IS NOT NULL
-           ORDER BY a.created_at ASC, a.id ASC LIMIT 1),
-         (SELECT d.id FROM loops.done_turns d
-           WHERE d.fleet_id = t.fleet_id AND d.resumes_turn_id = t.id AND d.resumes_turn_id IS NOT NULL
+       (SELECT sub.id FROM (
+         (SELECT a.id, a.created_at FROM loops.active_turns a
+           WHERE a.fleet_id = t.fleet_id AND a.resumes_turn_id = t.id
+             AND a.resumes_turn_id IS NOT NULL AND a.kind = $4
+           ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
+         UNION ALL
+         (SELECT d.id, d.created_at FROM loops.done_turns d
+           WHERE d.fleet_id = t.fleet_id AND d.resumes_turn_id = t.id
+             AND d.resumes_turn_id IS NOT NULL AND d.kind = $4
            ORDER BY d.created_at ASC, d.id ASC LIMIT 1)
-       ) AS continued_by_turn_id
+       ) sub ORDER BY sub.created_at ASC, sub.id ASC LIMIT 1) AS continued_by_turn_id
 FROM (
   SELECT fleet_id, id, workspace_id, actor, kind, status,
          token_count, wall_ms, failure_reason, failure_detail, resumes_turn_id,

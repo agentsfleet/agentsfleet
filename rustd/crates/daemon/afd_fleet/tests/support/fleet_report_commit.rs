@@ -101,3 +101,25 @@ pub(crate) async fn assert_nothing_landed(held: &Held, why: &str) {
         "{why}: no usage line was logged; it belongs to a report that did not commit"
     );
 }
+
+/// Inserts a queued child turn pointing at `held.turn_id` via `resumes_turn_id`.
+pub(crate) async fn seed_child_turn(
+    held: &Held,
+    id: &Uuid7,
+    kind: af_wire::turn::TurnKind,
+    actor: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut conn = held.fixtures.database.acquire().await?;
+    sqlx::query(afd_turns::view::sql::INSERT_TURN)
+        .bind(&held.fleet)
+        .bind(id)
+        .bind(&held.acquired.workspace_id)
+        .bind(actor)
+        .bind(kind.as_str())
+        .bind(sqlx::types::Json(serde_json::json!({})))
+        .bind(Some(&held.turn_id))
+        .bind(af_core::turn::status::RECEIVED)
+        .fetch_one(&mut *conn)
+        .await?;
+    Ok(())
+}

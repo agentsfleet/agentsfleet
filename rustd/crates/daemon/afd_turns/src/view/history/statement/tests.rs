@@ -33,14 +33,17 @@ const THREAD_BODY_END: &str = "\nFROM (";
 /// The continuation lookup that only single-turn `SELECT_DETAIL` appends after
 /// the body columns before `FROM (`.
 const DETAIL_CONTINUATION_END: &str = ",
-       COALESCE(
-         (SELECT a.id FROM loops.active_turns a
-           WHERE a.fleet_id = t.fleet_id AND a.resumes_turn_id = t.id AND a.resumes_turn_id IS NOT NULL
-           ORDER BY a.created_at ASC, a.id ASC LIMIT 1),
-         (SELECT d.id FROM loops.done_turns d
-           WHERE d.fleet_id = t.fleet_id AND d.resumes_turn_id = t.id AND d.resumes_turn_id IS NOT NULL
+       (SELECT sub.id FROM (
+         (SELECT a.id, a.created_at FROM loops.active_turns a
+           WHERE a.fleet_id = t.fleet_id AND a.resumes_turn_id = t.id
+             AND a.resumes_turn_id IS NOT NULL AND a.kind = $4
+           ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
+         UNION ALL
+         (SELECT d.id, d.created_at FROM loops.done_turns d
+           WHERE d.fleet_id = t.fleet_id AND d.resumes_turn_id = t.id
+             AND d.resumes_turn_id IS NOT NULL AND d.kind = $4
            ORDER BY d.created_at ASC, d.id ASC LIMIT 1)
-       ) AS continued_by_turn_id
+       ) sub ORDER BY sub.created_at ASC, sub.id ASC LIMIT 1) AS continued_by_turn_id
 FROM (";
 
 /// The texts outside the listing grid.

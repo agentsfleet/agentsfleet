@@ -29,7 +29,6 @@ struct StoredClosing {
     pending_approvals: i64,
     event_count: i64,
     budget_used_nanos: i64,
-    #[sqlx(default)]
     continued_by_turn_id: Option<Uuid7>,
 }
 

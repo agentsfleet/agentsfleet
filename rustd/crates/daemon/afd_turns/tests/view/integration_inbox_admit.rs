@@ -112,6 +112,7 @@ async fn settle_all(lane: &TurnsLane, ids: &[Uuid7]) {
             .bind(afd_api_wire::approval::status::PENDING)
             .bind(Option::<&str>::None)
             .bind(af_core::turn::status::WAITING)
+            .bind(af_wire::turn::TurnKind::Continuation.as_str())
             .fetch_optional(&mut *conn)
             .await
             .expect("archive settled turn into loops.done_turns");

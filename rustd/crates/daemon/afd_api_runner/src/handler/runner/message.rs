@@ -123,26 +123,37 @@ pub(crate) async fn handle<D: RunnerPlane>(
     if let Some(replayed) = effect::replayed(&*services, &standing, item, StatusCode::OK).await? {
         return Ok(replayed);
     }
-    let deadline = tokio::time::Instant::now() + MESSAGE_DELIVERY_DEADLINE;
-    let resolved_channel = resolve_destination(
+    deliver_message(
         &*services,
-        &standing.workspace_id,
+        runner.id(),
+        &run_id,
+        &standing,
+        &request,
         target.as_ref(),
-        deadline,
+        item,
     )
-    .await?;
-    let claimed = match effect::claimed(&*services, &standing, item, StatusCode::OK).await? {
+    .await
+}
+
+async fn deliver_message<D: RunnerPlane>(
+    services: &D,
+    runner_id: &af_core::id::Uuid7,
+    run_id: &str,
+    standing: &afd_fleet::run::Standing,
+    request: &MessageRequest<'_>,
+    target: Option<&ChannelTarget>,
+    item: Effect<'_>,
+) -> Result<Response, Refusal> {
+    let deadline = tokio::time::Instant::now() + MESSAGE_DELIVERY_DEADLINE;
+    let resolved_channel =
+        resolve_destination(services, &standing.workspace_id, target, deadline).await?;
+    let claimed = match effect::claimed(services, standing, item, StatusCode::OK).await? {
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),
     };
     let mut interim = services
         .runs()
-        .message(
-            runner.id(),
-            standing.run_id.clone(),
-            &request,
-            target.as_ref(),
-        )
+        .message(runner_id, standing.run_id.clone(), request, target)
         .await
         .map_err(refused)?;
     if let Some(channel_id) = resolved_channel {
@@ -152,7 +163,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
         text: interim.text.clone(),
     };
     let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-    let posted = post(&*services, &run_id, interim, remaining).await;
+    let posted = post(services, run_id, interim, remaining).await;
     effect::landed(claimed, &said, Ok(posted)).await
 }
 

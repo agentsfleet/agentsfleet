@@ -97,7 +97,7 @@ pub(super) const fn listing_text(
 /// construction — the predicate names the table's unique pair beside the
 /// workspace.
 ///
-/// `$1` workspace, `$2` fleet, `$3` event.
+/// `$1` workspace, `$2` fleet, `$3` event, `$4` continuation turn kind.
 pub(super) const SELECT_DETAIL: &str = include_str!("select_detail.sql");
 
 /// Single-turn detail statement exposed to the plan suite so `EXPLAIN` grades

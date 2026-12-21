@@ -1,6 +1,6 @@
 // Tests for fleet steer waiting/sleeping exits, unbroken live SSE continuation
-// handoffs, lossless `continued_by_turn_id` polling recovery, tool backfill,
-// and structured failure errors.
+// handoffs (including early child frame buffering and catching_up gap recovery),
+// lossless `continued_by_turn_id` polling recovery, tool backfill, and errors.
 
 import type { StreamGetCallback } from "../src/lib/sse.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
@@ -25,6 +25,7 @@ import {
 } from "./helpers-fleet-steer.ts";
 
 const THIRD_TURN_ID = "01910000-0000-7000-8000-000000a6e714";
+const FOURTH_TURN_ID = "01910000-0000-7000-8000-000000a6e715";
 
 const errorOf = <A, E>(exit: Exit.Exit<A, E>): E | null =>
   Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
@@ -87,26 +88,71 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
     expect(out).not.toContain("schedule list --fleet");
   });
 
-  test("live SSE follows chained continuations via turn_received and continued_by_turn_id without polling", async () => {
+  test("live SSE follows chained continuations without polling, resets reply cleanly, and keeps earliest child", async () => {
     const rec = makeRecorder();
     const events: Parameters<StreamGetCallback>[0][] = [
+      { id: null, type: KIND_CHUNK, data: { turn_id: TURN_ID, fencing_token: "1", text: "Checking access..." } },
       { id: null, type: "turn_received", data: { turn_id: OTHER_TURN_ID, event_type: "continuation", actor: `continuation:${TURN_ID}` } },
+      { id: null, type: "turn_received", data: { turn_id: FOURTH_TURN_ID, event_type: "continuation", actor: `continuation:${TURN_ID}` } },
+      { id: null, type: "turn_received", data: { turn_id: "unrelated-child", event_type: "continuation", actor: "continuation:unrelated-parent" } },
       { id: null, type: "turn_received", data: { turn_id: "ignored", event_type: "chat", actor: "steer:u" } },
       { id: null, type: "turn_received", data: { turn_id: "ignored", event_type: "continuation", actor: "bad" } },
       { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
-      { id: null, type: KIND_CHUNK, data: { turn_id: OTHER_TURN_ID, text: "Checking PR..." } },
+      { id: null, type: KIND_CHUNK, data: { turn_id: OTHER_TURN_ID, fencing_token: "2", text: "Checking PR..." } },
       { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: OTHER_TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: THIRD_TURN_ID } },
-      { id: null, type: KIND_CHUNK, data: { turn_id: THIRD_TURN_ID, text: "PR #99 opened." } },
+      { id: null, type: KIND_CHUNK, data: { turn_id: THIRD_TURN_ID, fencing_token: "3", text: "PR #99 opened." } },
       { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: THIRD_TURN_ID, status: TURN_STATUS.PROCESSED, final_reply: "PR #99 opened." } },
     ];
     const exit = await Effect.runPromiseExit(
-      steerWithEvents("open pr", events).pipe(Effect.provide(makeLayer(rec))),
+      steerWithEvents("open pr", events).pipe(
+        Effect.provide(makeLayer(rec, undefined, false, { write: (s) => Effect.sync(() => { rec.stdout.push(s); }) })),
+      ),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const out = rec.stdout.join("\n");
-    expect(out).toContain("PR #99 opened.");
+    expect(out).not.toContain("Reply continued");
+    expect(out.split("PR #99 opened.").length - 1).toBe(1);
     expect(out).toContain(`turn ${THIRD_TURN_ID} ${TURN_STATUS.PROCESSED}`);
     expect(rec.requests.filter((r) => r.method !== POST && !r.path.includes(`/${THIRD_TURN_ID}`))).toHaveLength(0);
+  });
+
+  test("buffers early continuation frames arriving before parent turn_complete and replays them without hanging", async () => {
+    const rec = makeRecorder();
+    const events: Parameters<StreamGetCallback>[0][] = [
+      { id: null, type: "turn_received", data: { turn_id: OTHER_TURN_ID, event_type: "continuation", actor: `continuation:${TURN_ID}` } },
+      { id: null, type: KIND_CHUNK, data: { turn_id: OTHER_TURN_ID, fencing_token: "2", text: "Early " } },
+      { id: null, type: KIND_CHUNK, data: { turn_id: OTHER_TURN_ID, fencing_token: "2", text: "reply." } },
+      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: OTHER_TURN_ID, status: TURN_STATUS.PROCESSED, final_reply: "Early reply." } },
+      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
+    ];
+    const exit = await Effect.runPromiseExit(
+      steerWithEvents("open pr", events).pipe(
+        Effect.provide(makeLayer(rec, undefined, false, { write: (s) => Effect.sync(() => { rec.stdout.push(s); }) })),
+      ),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(rec.stdout.join("")).toContain("Early reply.");
+    expect(rec.stdout.join("\n")).toContain(`turn ${OTHER_TURN_ID} ${TURN_STATUS.PROCESSED}`);
+  });
+
+  test("catching_up gap frame exits SSE cleanly and recovers continuation through pollTurnTerminal", async () => {
+    const rec = makeRecorder();
+    const httpReply = <T>(input: HttpRequestInput): T => {
+      if (input.method === POST) return { turn_id: TURN_ID } as T;
+      if (input.path.includes(`/${TURN_ID}`)) {
+        return { turn_id: TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: OTHER_TURN_ID } as T;
+      }
+      return { turn_id: OTHER_TURN_ID, status: TURN_STATUS.PROCESSED, response_text: "After gap." } as T;
+    };
+    const exit = await Effect.runPromiseExit(
+      steerWithEvents("open pr", [
+        { id: null, type: "catching_up", data: { kind: "catching_up", dropped: 2 } },
+      ]).pipe(Effect.provide(makeLayer(rec, httpReply))),
+    );
+    expect(Exit.isSuccess(exit)).toBe(true);
+    const out = rec.stdout.join("\n");
+    expect(out).toContain("After gap.");
+    expect(out).toContain(`turn ${OTHER_TURN_ID} ${TURN_STATUS.PROCESSED}`);
   });
 
   test("reconciles missed SSE continuation via continued_by_turn_id and chains pollTurnTerminal safely", async () => {
@@ -135,14 +181,43 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
     expect(out).toContain(`turn ${THIRD_TURN_ID} ${TURN_STATUS.PROCESSED}`);
   });
 
-  test("waiting turn with no continued_by_turn_id or non-record reply stays paused cleanly", async () => {
-    const rec = makeRecorder();
-    const badSchemaReply = <T>(input: HttpRequestInput): T =>
-      (input.method === POST ? { turn_id: TURN_ID } : "not-an-object") as T;
-    const exit = await Effect.runPromiseExit(
-      steerWithEvents("pause", waitingEvent()).pipe(Effect.provide(makeLayer(rec, badSchemaReply))),
+  test("waiting turn with no continued_by_turn_id, wrong turn_id, or non-record reply stays paused cleanly", async () => {
+    for (const payload of ["not-an-object", { turn_id: OTHER_TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: THIRD_TURN_ID }]) {
+      const rec = makeRecorder();
+      const reply = <T>(input: HttpRequestInput): T => (input.method === POST ? { turn_id: TURN_ID } : payload) as T;
+      const exit = await Effect.runPromiseExit(
+        steerWithEvents("pause", waitingEvent()).pipe(Effect.provide(makeLayer(rec, reply))),
+      );
+      expect(Exit.isSuccess(exit)).toBe(true);
+      expect(rec.stdout.join("\n")).toContain(`turn ${TURN_ID} ${TURN_STATUS.WAITING}`);
+    }
+  });
+
+  test("cycle guards terminate self-loops and A->B->A cycles across SSE, reconciliation, and polling", async () => {
+    const recSse = makeRecorder();
+    const sseExit = await Effect.runPromiseExit(
+      steerWithEvents("cycle sse", [
+        { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: OTHER_TURN_ID } },
+        { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: OTHER_TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: TURN_ID } },
+      ]).pipe(Effect.provide(makeLayer(recSse, <T>(i: HttpRequestInput) =>
+        (i.method === POST ? { turn_id: TURN_ID } : { turn_id: OTHER_TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: OTHER_TURN_ID }) as T))),
     );
-    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(Exit.isSuccess(sseExit)).toBe(true);
+    expect(recSse.stdout.join("\n")).toContain(`turn ${OTHER_TURN_ID} ${TURN_STATUS.WAITING}`);
+
+    const recPoll = makeRecorder();
+    const pollReply = <T>(input: HttpRequestInput): T => {
+      if (input.method === POST) return { turn_id: TURN_ID } as T;
+      if (input.path.includes(`/${TURN_ID}`)) return { turn_id: TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: OTHER_TURN_ID } as T;
+      return { turn_id: OTHER_TURN_ID, status: TURN_STATUS.WAITING, continued_by_turn_id: OTHER_TURN_ID } as T;
+    };
+    const pollExit = await Effect.runPromiseExit(
+      steerWithEvents("cycle poll", [
+        { id: null, type: "catching_up", data: { kind: "catching_up", dropped: 1 } },
+      ]).pipe(Effect.provide(makeLayer(recPoll, pollReply))),
+    );
+    expect(Exit.isSuccess(pollExit)).toBe(true);
+    expect(recPoll.stdout.join("\n")).toContain(`turn ${OTHER_TURN_ID} ${TURN_STATUS.WAITING}`);
   });
 
   test("waiting turn warns on transient reconciliation error and propagates HTTP 401", async () => {
@@ -171,7 +246,10 @@ describe("steer — waiting, sleeping, event-driven continuation, and failure er
       ),
     );
     expect(authErr).toBeInstanceOf(ServerError);
-    if (authErr instanceof ServerError) expect(authErr.status).toBe(401);
+    if (authErr instanceof ServerError) {
+      expect(authErr.status).toBe(401);
+      expect(authErr.code).toBe("UZ-AUTH-002");
+    }
   });
 
   test("cancelled, fleet_error, and prototype-key wire statuses return structured errors", async () => {

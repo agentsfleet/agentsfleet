@@ -103,18 +103,7 @@ async fn test_proactive_slack_message_requires_connected_workspace_grant() {
         Some(af_core::error_code::FLEET_PROVIDER_NOT_CONNECTED)
     );
 
-    let raw = serde_json::value::RawValue::from_string(r#"{"bot_token":"xoxb-test"}"#.to_owned())
-        .expect("json object");
-    plane
-        .vault
-        .create(
-            &ws,
-            &SecretName::parse(Provider::Slack.grant_key()).expect("slack grant key"),
-            &SecretBody::parse(&raw, Kind::Connection).expect("connection secret body"),
-            silent.now,
-        )
-        .await
-        .expect("slack connection seals");
+    seed_slack_connection(&plane, &ws, silent.now).await;
 
     let prepared = plane
         .message(&silent.runner, run_id, &request, Some(&target))
@@ -126,4 +115,23 @@ async fn test_proactive_slack_message_requires_connected_workspace_grant() {
     );
     assert_eq!(prepared.text, "proactive update");
     silent.fixtures.cleanup().await;
+}
+
+async fn seed_slack_connection(
+    plane: &afd_fleet::run::RunService,
+    ws: &af_core::id::Uuid7,
+    now: jiff::Timestamp,
+) {
+    let raw = serde_json::value::RawValue::from_string(r#"{"bot_token":"xoxb-test"}"#.to_owned())
+        .expect("json object");
+    plane
+        .vault
+        .create(
+            ws,
+            &SecretName::parse(Provider::Slack.grant_key()).expect("slack grant key"),
+            &SecretBody::parse(&raw, Kind::Connection).expect("connection secret body"),
+            now,
+        )
+        .await
+        .expect("slack connection seals");
 }

@@ -78,6 +78,7 @@ impl Runs {
             .bind(afd_api_wire::approval::status::PENDING)
             .bind(tool_calls)
             .bind(af_core::turn::status::WAITING)
+            .bind(af_wire::turn::TurnKind::Continuation.as_str())
             .fetch_optional(&mut *connection)
             .await
             .map_err(crate::error::query(CONTEXT_TERMINAL))?;
