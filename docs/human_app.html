@@ -866,7 +866,7 @@ button.completion-question:hover { text-decoration: underline; }
 .task-journey #task-status { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
 .task-journey [data-state="done"] > summary .row-state, .helper-done { color: var(--success); }
 .task-journey [data-state="running"] > summary .row-state, .helper-running { color: var(--info); }
-.task-journey [data-state="blocked"] > summary .row-state, .journey-question > .inline-chat-label { color: var(--warning); }
+.task-journey [data-state="blocked"] > summary .row-state { color: var(--warning); }
 .task-journey .summary-task-details { padding: 0; }
 .task-journey #completion-unavailable { padding-block-end: var(--s3); }
 .task-journey .task-disclosure { border-top: 1px solid var(--soft-line); }
@@ -903,8 +903,8 @@ button.completion-question:hover { text-decoration: underline; }
   .task-journey:hover .restore-task-actions .restore-task-action,
   .task-journey .restore-task-actions .restore-task-action:focus { opacity: 1; }
 }
-.journey-question { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--warning); }
-.journey-question .inline-chat-label { font-weight: 600; }
+.journey-question { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--orchid); }
+.journey-question .inline-chat-label { color: var(--orchid); font-weight: 600; }
 .journey-receipt { color: var(--secondary); font-size: var(--fs-control); }
 .recorded-run .assistant-turn p, .recorded-run .user-bubble p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .recorded-run .tool-example-group { margin-block-start: var(--s2); }
@@ -1016,6 +1016,11 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .conversation :is(.model-failure, .inline-chat-label) > i:first-child { width: 18px; height: 18px; flex: none; }
 .conversation i[data-icon="shield-check"] { color: var(--secondary); }
 .work-group > summary > i[data-icon="warning"] { color: var(--error); }
+.work-group .tool-row[data-status="fleet_error"] { color: var(--fleet-failure); }
+.work-group:has([data-state="Recovered"]) > summary > i:first-child { color: var(--muted); }
+.tool-example-row[data-state="Recovered"] .tool-action > span:first-child,
+.tool-example-row[data-state="Recovered"] > summary > i:first-child,
+.tool-example-row[data-state="Recovered"] .chat-log footer { color: var(--amber); }
 .chat-log .tool-plan { margin-block: var(--s2); font: 400 13px/20px Manrope, sans-serif; color: var(--secondary); }
 .chat-log .tool-plan small { font: 400 12px/20px Manrope, sans-serif; }
 .chat-log:has(.tool-plan) .log-meta { padding-top: var(--s3); color: var(--secondary); font: 400 13px/20px Manrope, sans-serif; font-variant-numeric: tabular-nums; }
@@ -1766,6 +1771,7 @@ i svg[fill="none"] { fill: none; }
 #summary-toggle { color: var(--secondary); border: 1px solid var(--mist); }
 #summary-toggle[aria-expanded=true], #summary-toggle:hover { color: var(--aurora); background: var(--glow); }
 #summary-toggle.needs-reply::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-toggle.needs-reply::after { background: var(--orchid); }
 .surface:has(.workspace) .star-map, .surface:has(.workspace) #heading-new-fleet { display: none; }
 .workspace:has(> [hidden]#fleet-summary) { grid-template-columns: minmax(0,1fr); padding-right: 0; }
 .workspace > .summary { border-color: var(--horizon-line); scrollbar-color: var(--mist) transparent; }
@@ -1789,7 +1795,7 @@ i svg[fill="none"] { fill: none; }
 .plan-snapshot[data-state=blocked] .progress-track span:last-child { background: var(--warning); }
 .plan-snapshot .question-jump {
   justify-content: start; min-height: 40px; padding-inline: 12px; margin-top: 16px;
-  color: var(--warning); background: color-mix(in srgb,var(--warning) 10%,transparent);
+  color: var(--orchid); background: color-mix(in srgb,var(--orchid) 10%,transparent);
 }
 .question-jump i:last-child { margin-left: auto; }
 .workspace .summary .summary-section { border-color: var(--horizon-line); }
@@ -1872,6 +1878,7 @@ i svg[fill="none"] { fill: none; }
 .conversation .user-bubble { background-image: linear-gradient(130deg,var(--glow),var(--sky-tint)); }
 .conversation .message-actions button:hover, .conversation .chat-disclosure:hover { color: var(--aurora); }
 .conversation .inline-chat-label > i { color: var(--aurora); }
+.conversation .journey-question .inline-chat-label > i { color: inherit; }
 .workspace .composer:focus-within { box-shadow: 0 0 0 3px var(--glow), var(--surface-shadow); }
 .workspace .composer .send:not(:disabled):hover { box-shadow: 0 0 0 4px var(--glow); }
 .workspace .composer-wrap:has(#restore-jump) { background: var(--lake); }
@@ -1930,9 +1937,9 @@ i svg[fill="none"] { fill: none; }
 @media (max-width: 680px), (pointer: coarse) {
   .conversation .helper-row .chat-disclosure { min-height: 44px; }
 }
-#restore-journey .journey-question { background: color-mix(in srgb,var(--warning) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--warning) 42%,transparent); padding: 16px; border-radius: 16px; }
+#restore-journey .journey-question { background: color-mix(in srgb,var(--orchid) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--orchid) 42%,transparent); padding: 16px; border-radius: 16px; }
 #restore-journey .journey-question p { margin: 4px 0; }
-#restore-journey .journey-question i { width: 16px; height: 16px; color: var(--warning); }
+#restore-journey .journey-question i { width: 16px; height: 16px; }
 #restore-journey .journey-question p:not(.inline-chat-label) { font-size: 14px; line-height: 1.6; }
 #restore-journey .journey-question .reply-choices { margin-bottom: 4px; }
 .journey-question .reply-choices button { padding-inline: 16px; min-height: 40px; font-weight: 500; }
@@ -1940,7 +1947,7 @@ i svg[fill="none"] { fill: none; }
 .reply-choices button { background: var(--cloud); color: var(--text); border: 1px solid var(--mist); }
 .reply-choices button:hover { border-color: var(--aurora); color: var(--aurora); }
 #restore-jump { transform: none; inset: 12px 32px auto auto; height: auto; width: auto; border-radius: 24px; padding: 6px 10px; border-color: var(--mist); background: var(--cloud); color: var(--text); box-shadow: var(--surface-shadow); }
-#restore-jump.needs-reply { color: var(--warning); gap: 6px; padding-inline: 14px; }
+#restore-jump.needs-reply { color: var(--orchid); gap: 6px; padding-inline: 14px; }
 #restore-jump.needs-reply::after { content: 'Question for you'; font-size: 12px; font-weight: 650; }
 @media (max-width:680px) {
   #restore-journey .task-journey { padding: 0 10px; }
@@ -2259,7 +2266,8 @@ i svg[fill="none"] { fill: none; }
 .review-live-cue { color: var(--secondary); overflow-wrap: anywhere; }
 .review-live-cue small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .review-live-cue[data-tone="active"] { color: var(--info); }
-.review-live-cue[data-tone="waiting"] { color: var(--warning); }
+.review-live-cue[data-tone="question"], .summary .summary-label.question,
+.summary .summary-label.question + button > i:first-child { color: var(--orchid); }
 /* Start at the visible part of the shared sweep for this short transition. */
 .review-run-start { --chat-loading-base: var(--info); --chat-loading-delay: -.8s; color: var(--info); }
 .review-thought > summary { display: flex; align-items: center; gap: var(--s2); min-height: 36px; cursor: pointer; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--muted); }
@@ -2287,7 +2295,7 @@ i svg[fill="none"] { fill: none; }
 .review-history-tools button { color: var(--accent); }
 .review-history-turn { content-visibility: auto; contain-intrinsic-block-size: auto 160px; }
 .review-scroll [tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-#review-sample .journey-question { background: color-mix(in srgb,var(--warning) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--warning) 42%,transparent); padding: 12px; border-radius: 12px; }
+#review-sample .journey-question { background: color-mix(in srgb,var(--orchid) 6%,var(--lake)); border: 1px solid color-mix(in srgb,var(--orchid) 42%,transparent); padding: 12px; border-radius: 12px; }
 .review-connection .work-flap { margin-bottom: 8px; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .review-mini-guffy[data-motion="queue"] .eyes { animation: guffy-blink 3.6s steps(1) 2; }
@@ -5820,7 +5828,7 @@ function reviewTurnBody() {
     active: () => reviewLiveCue('Re-running the title regression', {target:'Linkwarden PR #11'}),
     writing: () => `<div class="review-answer"><p id="review-stream-text">${esc(answer)}</p></div>`,
     question: () => `<section class="inline-chat-detail journey-question" id="review-intervention" tabindex="-1" aria-label="Question for you">
-      ${reviewLiveCue('Question for you', {tone:'waiting'})}
+      ${reviewLiveCue('Question for you', {tone:'question'})}
       <p>${clarified ? 'Keeping punctuation checks the saved title as written. Stripping punctuation checks the title without it. Which should I check?' : restoreQuestion}</p><p class="subtle">Reply in chat.</p>
       <div class="reply-choices" role="group" aria-label="Add to your reply">
         <button type="button" data-action="draft-choice" data-reply="My preference is ">My preference…</button>
@@ -5883,7 +5891,7 @@ function reviewSummarySections() {
     : `<button type="button" class="summary-row" data-review-target="review-run-plan">
       ${icon(state === 'settled' ? 'check-circle' : 'list-bullets')}<span class="review-turn-summary">
         <span class="review-current-step">${step}</span><small class="review-progress-count">${reviewStepCount()}</small></span>${icon('caret-right')}</button>`;
-  return `${attention ? summarySection('Needs attention', `<button type="button" class="summary-row" data-review-target="${attention[2]}">${icon(attention[0])}<span>${attention[1]}</span>${icon('caret-right')}</button>`, 'attention') : ''}
+  return `${attention ? summarySection('Needs attention', `<button type="button" class="summary-row" data-review-target="${attention[2]}">${icon(attention[0])}<span>${attention[1]}</span>${icon('caret-right')}</button>`, state === 'question' ? 'question' : 'attention') : ''}
     ${summarySection(state === 'settled' ? 'Result' : 'Progress', progress)}`;
 }
 function reviewConnectionNotice() {
@@ -6606,16 +6614,16 @@ function toolExampleGroup(label, glyph, rows, open = false, afterRows = '', exam
 function linkwardenCommands() {
   const checkout = 'git status --short --branch && git log --oneline -2 && git remote -v';
   const failed = 'pnpm test -- title-regression';
-  const diff = 'git diff --stat';
-  return toolExampleGroup('1 of 3 commands failed', 'warning', [
+  const retry = 'pnpm test -- title-regression --runInBand';
+  return toolExampleGroup('Worked · 3 commands', 'terminal-window', [
     chatToolCall('checkout-call', 'shell', {input: {command: checkout}, output: [
       '## dev...origin/dev', '154a1b86 Merge pull request #5', '7ebd5e89 test: verify the pinned title regression',
       'origin  https://github.com/agentsfleet/linkwarden.git (fetch)', 'origin  https://github.com/agentsfleet/linkwarden.git (push)',
     ], result: 'Exit 0'}),
-    chatToolCall('test-call', 'shell', {input: {command: failed}, state: 'Failed',
+    chatToolCall('test-call', 'shell', {input: {command: failed}, state: 'Recovered', label: 'Ran command (exit 1)', summary: '',
       output: ['FAIL  title regression', 'Expected the saved title to round-trip unchanged.', '1 test failed'], result: 'Exit 1'}),
-    chatToolCall('diff-call', 'shell', {input: {command: diff}, state: 'Interrupted', result: 'Interrupted',
-      output: ['Checking workspace changes…'], notice: 'Full output wasn’t kept for this call.'}),
+    chatToolCall('retry-call', 'shell', {input: {command: retry}, result: 'Exit 0',
+      output: ['PASS  title regression', '1 test passed']}),
   ]);
 }
 
@@ -6879,6 +6887,7 @@ function recordedPrWorkspace() {
     ${taskSummary}${pullRequest}
   </aside></div>`;
 }
+const pushoverHint = 'To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.';
 const previewConnections = [
   {id:'linear',name:'Linear',icon:'issues',account:'Engineering',
     about:'Follow issues and comments in Linear.',hint:'Subscribed fleets can reply on Linear issues.'},
@@ -6888,6 +6897,7 @@ const previewConnections = [
     about:'Follow support tickets in Zoho Desk.',hint:'Subscribed fleets can reply on support tickets.'},
   {id:'github',name:'GitHub',icon:'source',account:'Release workspace',
     hint:'Review code and track pull requests.',about:'Connect a repository for code reviews.'},
+  {id:'pushover',name:'Pushover',icon:'bell',account:'Pushover',about:pushoverHint,hint:pushoverHint},
   {id:'slack',name:'Slack',icon:'channels',account:'agentsfleet',
     about:'Share updates in your Slack channels.',hint:'Invite the app to the Slack channels your fleets use.'},
 ];
@@ -7596,6 +7606,12 @@ function toolReferenceGroups() {
       chatToolCall('tool-interrupted', 'shell', {input: {command: 'bun run test'}, state: 'Interrupted', output: ['Running title regression…'],
         notice: 'Only partial output was saved.', result: 'Interrupted'}),
       chatToolCall('tool-unknown', 'shell', {label: 'Command', state: 'Unconfirmed', result: 'Outcome unavailable', notice: 'No output was recorded.'}),
+    ])
+    + toolExampleGroup('Turn outcome examples', 'clock', [
+      `<li class="tool-row" data-status="waiting">${icon('chat-circle-text')}<strong>Operator</strong> Waiting for reply.</li>`,
+      `<li class="tool-row" data-status="sleeping">${icon('clock')}<strong>Timer</strong> Sleeping until scheduled wake.</li>`,
+      `<li class="tool-row" data-status="recorded">${icon('stack')}<strong>Subagent</strong> Recorded.</li>`,
+      `<li class="tool-row" data-status="fleet_error">${icon('warning')}<strong>Fleet</strong> The run expired</li>`,
     ]) + toolCoverageReview();
 }
 function toolCoverageReview() {

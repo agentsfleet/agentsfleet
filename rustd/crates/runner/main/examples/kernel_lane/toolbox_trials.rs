@@ -94,6 +94,83 @@ const SMALL_TOOL_WORDS: [&str; 9] = [
     "tree v",
 ];
 
+/// Starts `chromium-headless-shell` with the setuid sandbox helper, proves
+/// `/usr` stays `NOSUID` while the helper clears it, confirms `DevTools` answers,
+/// and checks that a non-root child runs with `Seccomp: 2` and `NoNewPrivs: 1`.
+const SANDBOXED_CHROMIUM: &str = r#"
+python3 -I - <<'PY'
+import http.client, json, os, signal, subprocess, tempfile, time
+from pathlib import Path
+
+helper, browser_bin = "/usr/lib/chromium/chrome-sandbox", "/usr/bin/chromium-headless-shell"
+assert os.statvfs("/usr").f_flag & os.ST_NOSUID, "/usr must remain NOSUID"
+hf = os.statvfs(helper).f_flag
+assert (hf & os.ST_RDONLY) and not (hf & os.ST_NOSUID), f"bad helper mount flags: {hf:#x}"
+
+uid = str(os.getuid())
+with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="chromium-check-") as path:
+    proc = subprocess.Popen(
+        [
+            browser_bin, "--headless", "--disable-gpu", "--no-first-run",
+            "--disable-background-networking", "--disable-quic", "--no-proxy-server",
+            "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0",
+            f"--user-data-dir={path}", "about:blank",
+        ],
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        close_fds=True, start_new_session=True,
+        env={**os.environ, "HOME": path, "CHROME_DEVEL_SANDBOX": helper},
+    )
+    try:
+        port_file, deadline, port = Path(path) / "DevToolsActivePort", time.monotonic() + 15.0, None
+        while time.monotonic() < deadline and port is None:
+            if proc.poll() is not None:
+                raise AssertionError(f"chromium exited {proc.returncode}: {proc.stderr.read().decode('utf-8', 'replace')}")
+            if port_file.exists():
+                lines = port_file.read_text().splitlines()
+                if len(lines) >= 2:
+                    try:
+                        port = int(lines[0])
+                        continue
+                    except ValueError:
+                        pass
+            time.sleep(0.05)
+        assert port is not None, "DevToolsActivePort never appeared"
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        conn.request("GET", "/json/version")
+        version = json.loads(conn.getresponse().read().decode())
+        assert version.get("Browser"), f"unexpected /json/version: {version}"
+        assert os.getuid() != 0, "Chromium trial must run as non-root"
+        sandboxed = []
+        while time.monotonic() < deadline and not sandboxed:
+            for entry in Path("/proc").iterdir():
+                if not entry.name.isdigit() or int(entry.name) == os.getpid():
+                    continue
+                try:
+                    fields = dict(line.split(":", 1) for line in (entry / "status").read_text().splitlines() if ":" in line)
+                except OSError:
+                    continue
+                uids = fields.get("Uid", "").split()
+                if fields.get("Seccomp", "").strip() == "2" and fields.get("NoNewPrivs", "").strip() == "1" and len(uids) == 4 and all(u == uid for u in uids):
+                    sandboxed.append(entry.name)
+            if not sandboxed:
+                time.sleep(0.05)
+        assert sandboxed, "no non-root Chromium child running with Seccomp: 2 and NoNewPrivs: 1"
+        print(f"sandboxed chromium ok: devtools={port} seccomp2_pids={len(sandboxed)}")
+    finally:
+        for kill in (lambda: os.killpg(proc.pid, signal.SIGKILL), proc.kill):
+            try:
+                kill()
+            except OSError:
+                pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+        if proc.stderr is not None:
+            proc.stderr.close()
+PY
+"#;
+
 /// Every toolbox trial, by the name the lane reports it under.
 pub(crate) const TRIALS: &[(&str, Body)] = &[
     ("test_toolbox_build_is_reproducible", reproducible),
@@ -103,6 +180,10 @@ pub(crate) const TRIALS: &[(&str, Body)] = &[
         keeps_copyright_and_drops_docs,
     ),
     ("test_toolbox_runs_its_small_tools", runs_small_tools),
+    (
+        "test_toolbox_launches_sandboxed_chromium",
+        launches_sandboxed_chromium,
+    ),
     (
         "test_toolbox_reads_a_pdf_a_docx_and_an_xlsx",
         reads_documents,
@@ -175,6 +256,18 @@ fn runs_small_tools(lane: &Lane) -> Result<(), Failed> {
                 .iter()
                 .all(|word| tools.text.contains(word)),
         format!("each small tool answers, got {tools:?}"),
+    )
+}
+
+fn launches_sandboxed_chromium(lane: &Lane) -> Result<(), Failed> {
+    let call = [shell(SANDBOXED_CHROMIUM, Some(20_000))];
+    let output = shell_calls(lane, "toolbox-chromium", &call)?;
+    let [check] = answers(&output)?;
+    expect(
+        check.exit_code == Some(0)
+            && check.error_code.is_none()
+            && check.text.contains("sandboxed chromium ok:"),
+        format!("sandboxed Chromium failed in guest: {check:?}"),
     )
 }
 

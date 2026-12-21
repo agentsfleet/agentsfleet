@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use url::{Host, Url};
 use zeroize::Zeroizing;
 
-use crate::statics::{FIELD_HOST, FIELD_TOKEN};
+use crate::credentials::{FIELD_HOST, FIELD_TOKEN};
 
 use super::{FIELD_HEADERS, FIELD_PASSWORD, FIELD_USERNAME, Refusal, SignInKind};
 

@@ -75,7 +75,9 @@ impl Entering {
         rustix::thread::set_thread_groups(&[])?;
         rustix::thread::set_thread_res_gid(gid, gid, gid)?;
         rustix::thread::set_thread_res_uid(uid, uid, uid)?;
-        rustix::thread::set_no_new_privs(true)?;
+        // Leave NO_NEW_PRIVS unset so Chromium's setuid renderer sandbox helper
+        // (`/usr/lib/chromium/chrome-sandbox`) can elevate; every filesystem
+        // mount stays `NOSUID` and `CONFIG_USER_NS` is off (`scripts/toolbox/guest.config`).
         Ok(())
     }
 }

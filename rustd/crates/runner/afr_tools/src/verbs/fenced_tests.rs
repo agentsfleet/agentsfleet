@@ -317,7 +317,9 @@ async fn an_unnumbered_call_sends_nothing() {
         call_id: "never-opened".to_owned(),
     };
 
-    let posted = super::Fenced::new(&run).post(&unnumbered, "hello").await;
+    let posted = super::Fenced::new(&run)
+        .post(&unnumbered, "hello", None)
+        .await;
 
     assert!(posted.is_err(), "an unnumbered call is refused");
     assert!(verbs.asked().is_empty(), "{:?}", verbs.asked());

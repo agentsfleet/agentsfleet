@@ -4,6 +4,7 @@ mod clients;
 mod setup;
 
 use super::*;
+pub(super) use clients::interjector_at;
 use clients::{connectors, interjector, schedules};
 
 /// One durable ledger shared by this fixture's turn producers.

@@ -152,7 +152,6 @@ async fn integration_daemon_masking_scrubs_workspace_defaults_and_hosted_mcp_and
     let outbound = &sent.first().expect("sent notification").message;
     for secret in [
         vals.token,
-        vals.basic_user,
         vals.basic_pass,
         derived_basic.as_str(),
         vals.header,
@@ -168,6 +167,10 @@ async fn integration_daemon_masking_scrubs_workspace_defaults_and_hosted_mcp_and
             delivered.masked_message
         );
     }
+    assert!(
+        outbound.contains(vals.basic_user) && delivered.masked_message.contains(vals.basic_user),
+        "non-secret basic username must remain readable in `{outbound}`"
+    );
 
     fixtures.cleanup().await;
 }

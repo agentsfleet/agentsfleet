@@ -264,3 +264,80 @@ async fn inserted_id(lane: &TurnsLane, turn_id: &Uuid7) -> Uuid7 {
     .try_get("turn_id")
     .expect("the row carries its event id")
 }
+
+async fn settle_turn(lane: &TurnsLane, turn_id: &Uuid7, status: &str) -> afd_turns::view::Closed {
+    let mut connection = lane.connection().await;
+    let row = sqlx::query(afd_turns::view::sql::UPDATE_TURN_RESULT)
+        .bind(&lane.fleet)
+        .bind(turn_id)
+        .bind(status)
+        .bind(Option::<&str>::None)
+        .bind(1_i64)
+        .bind(10_i64)
+        .bind(Option::<&str>::None)
+        .bind(af_core::turn::status::RECEIVED)
+        .bind(Option::<&str>::None)
+        .bind(afd_api_wire::approval::status::PENDING)
+        .bind(Option::<&str>::None)
+        .bind(af_core::turn::status::WAITING)
+        .bind(af_wire::turn::TurnKind::Continuation.as_str())
+        .fetch_one(&mut *connection)
+        .await
+        .expect("turn settles");
+    afd_turns::view::Closed::read(&row).expect("closed row decodes")
+}
+
+/// Settling a waiting turn reports its earliest continuation (ignoring folded
+/// chat rows that also carry `resumes_turn_id`), and stays monotonic when the
+/// first continuation archives while a second remains active.
+#[tokio::test(flavor = "multi_thread")]
+async fn continued_by_turn_id_tracks_active_and_done_continuations() {
+    let lane = TurnsLane::open().await;
+    let asking = seed_predecessor(&lane).await;
+    let folded_chat = afd_db::test_util::mint_id();
+    let mut conn = lane.connection().await;
+    sqlx::query(afd_turns::view::sql::INSERT_TURN)
+        .bind(&lane.fleet)
+        .bind(&folded_chat)
+        .bind(&lane.workspace)
+        .bind("steer:api")
+        .bind(af_wire::turn::TurnKind::Chat.as_str())
+        .bind(sqlx::types::Json(serde_json::json!({})))
+        .bind(Some(&asking))
+        .bind(af_core::turn::status::RECEIVED)
+        .fetch_one(&mut *conn)
+        .await
+        .expect("folded chat row inserts");
+    drop(conn);
+    let first = afd_db::test_util::mint_id();
+    let second = afd_db::test_util::mint_id();
+    assert!(insert(&lane, &first, Some(&asking)).await);
+    assert!(insert(&lane, &second, Some(&asking)).await);
+
+    let closed_asking = settle_turn(&lane, &asking, af_core::turn::status::WAITING).await;
+    assert_eq!(closed_asking.continued_by_turn_id, Some(first.clone()));
+
+    let history = afd_turns::view::History::new(lane.database.clone());
+    let while_active = history
+        .detail(&lane.workspace, &lane.fleet, &asking)
+        .await
+        .expect("detail read")
+        .expect("asking turn exists");
+    assert_eq!(while_active.continued_by_turn_id, Some(first.clone()));
+
+    let closed_first = settle_turn(&lane, &first, af_core::turn::status::PROCESSED).await;
+    assert_eq!(closed_first.continued_by_turn_id, None);
+    let after_first_done = history
+        .detail(&lane.workspace, &lane.fleet, &asking)
+        .await
+        .expect("detail read with mixed active/done")
+        .expect("asking turn still exists");
+    assert_eq!(after_first_done.continued_by_turn_id, Some(first));
+    let terminal_detail = history
+        .detail(&lane.workspace, &lane.fleet, &closed_first.row.turn_id)
+        .await
+        .expect("terminal detail read")
+        .expect("continuation turn exists");
+    assert_eq!(terminal_detail.continued_by_turn_id, None);
+    lane.cleanup().await;
+}

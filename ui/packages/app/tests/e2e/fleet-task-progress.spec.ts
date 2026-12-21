@@ -80,9 +80,23 @@ test("task replies stack mobile status labels and expose the question card", asy
   await expect(second.getByText(/Published commit 2222222; waiting on ci\/tests/)).toBeVisible();
 
   await expect(page.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?", {exact: true})).toHaveCount(1);
-  await expect(
-    page.getByRole("region", {name: "Question for you"}).getByText("Should lint-fixer upgrade eslint to v9 or pin v8?"),
-  ).toBeVisible();
+  const question = page.getByRole("region", {name: "Question for you"});
+  await expect(question.getByText("Should lint-fixer upgrade eslint to v9 or pin v8?")).toBeVisible();
+  const reference = await page.context().newPage();
+  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-question", import.meta.url).href);
+  const sample = reference.getByRole("region", {name: "Question for you"});
+  for (const [theme, purple] of [["dark", "rgb(194, 182, 255)"], ["light", "rgb(102, 82, 154)"]] as const) {
+    for (const surface of [page, reference]) {
+      await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    }
+    for (const heading of [question.getByRole("heading"), sample.locator(".inline-chat-label")]) {
+      await expect(heading).toHaveCSS("color", purple);
+      await expect(heading.locator("svg")).toHaveCSS("color", purple);
+    }
+    await expect(question).toHaveCSS("border-top-color", await sample.evaluate(node => getComputedStyle(node).borderTopColor));
+    await expect(question).toHaveCSS("background-color", await sample.evaluate(node => getComputedStyle(node).backgroundColor));
+  }
+  await reference.close();
 });
 
 async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean) {

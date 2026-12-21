@@ -61,7 +61,12 @@ mod tests {
             Err(Unanswered::Unreachable)
         }
 
-        async fn message(&self, _call_number: u64, _text: &str) -> Result<bool, Unanswered> {
+        async fn message(
+            &self,
+            _call_number: u64,
+            _text: &str,
+            _channel: Option<&str>,
+        ) -> Result<bool, Unanswered> {
             Err(Unanswered::Unreachable)
         }
 
@@ -127,6 +132,6 @@ mod tests {
         assert_eq!(all_calls.get(2).map(|c| c.3), Some(NotifyPriority::Normal));
 
         assert!(verbs.schedules(ScheduleCall::List).await.err().is_some());
-        assert!(verbs.message(1, "unused").await.err().is_some());
+        assert!(verbs.message(1, "unused", None).await.err().is_some());
     }
 }

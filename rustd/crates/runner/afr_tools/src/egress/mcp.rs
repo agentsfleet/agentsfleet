@@ -59,7 +59,7 @@ async fn load_mcp_sign_in(
     secret_name: &str,
 ) -> Result<ResolvedMcpSignIn, Refused> {
     let egress = run.egress.lock().await;
-    let statics = egress.statics();
+    let credentials = egress.credentials();
     let missing = || {
         refused(
             tool,
@@ -67,7 +67,7 @@ async fn load_mcp_sign_in(
             &Error::secret_not_found(secret_name, "token"),
         )
     };
-    let sign_in = statics
+    let sign_in = credentials
         .sign_in(secret_name)
         .ok_or_else(missing)?
         .map_err(|invalid| {

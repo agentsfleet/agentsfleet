@@ -132,6 +132,8 @@ mod integration_run_started;
 mod integration_run_triggers;
 #[path = "integration_run_verbs.rs"]
 mod integration_run_verbs;
+#[path = "integration_run_verbs_retired.rs"]
+mod integration_run_verbs_retired;
 #[path = "integration_runner_admin.rs"]
 mod integration_runner_admin;
 mod integration_runner_beat;

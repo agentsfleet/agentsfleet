@@ -174,14 +174,38 @@ describe("FleetThread — tool cells", () => {
     ]);
     const [ran, shell] = cells();
     if (!ran || !shell) throw new Error("Missing tool rows");
-    expect(headerOf(ran)).toMatch(/^Failed: running command Failed$/);
-    // The exit code says how it failed; "(failed)" would repeat it.
-    expect(headerOf(ran)).not.toContain("(failed)");
-    expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain(FAILURE);
+    const group = screen.getByRole("button", {name: /^Tool activity: Worked.* · 2 commands$/});
+    expect(group.querySelector(`.${FAILURE}`)).toBeNull();
+    expect(headerOf(ran)).toBe("Ran command (exit 2) Recovered");
+    expect(bulletOf(ran).classList.contains("text-(--provider-amber)")).toBe(true);
+    expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain("text-(--provider-amber)");
     expect(ran.textContent).toContain("echo two");
     expect(within(ran).getByText("boom")).toBeTruthy();
     expect(headerOf(shell)).toMatch(/^Ran command Success$/);
     expect(headerOf(shell)).not.toContain("exit");
+  });
+
+  it("shows the current plan step while work continues after a recovered shell exit", () => {
+    renderCalls([
+      call({name: TOOL_NAME.UPDATE_PLAN, args: {plan: [{step: "Check the logs", status: "in_progress"}]}}),
+      call({name: TOOL_NAME.SHELL, args: {command: "ls missing.log"}, exitCode: 2}),
+      call({name: TOOL_NAME.SHELL, args: {command: "ls actual.log"}, exitCode: 0}),
+      running({name: TOOL_NAME.FILE_READ, args: {path: "actual.log"}}),
+    ], RECEIVED);
+    expect(screen.getByRole("button", {name: "Tool activity: Check the logs actual.log"})).toBeTruthy();
+    expect(cells()[1]?.dataset.state).toBe("recovered");
+  });
+
+  it("keeps a failed turn's last nonzero command red when the fleet only read diagnostics afterward", () => {
+    renderCalls([
+      call({name: TOOL_NAME.SHELL, args: {command: "ls"}, exitCode: 0}),
+      call({name: TOOL_NAME.RUN_COMMAND, args: {cmd: "bun test"}, exitCode: 1}),
+      call({name: TOOL_NAME.FILE_READ, args: {path: "test.log"}}),
+    ], "fleet_error");
+    const group = screen.getByRole("button", {name: /^Tool activity: Command failed/});
+    expect(group.querySelector(`.${FAILURE}`)).toBeTruthy();
+    expect(headerOf(cells()[1]!)).toBe("Failed: running command Failed");
+    expect(within(cells()[1]!).getByText("exit 1").className).toContain(FAILURE);
   });
 
   it("test_edit_cell_renders_its_recorded_changes", () => {

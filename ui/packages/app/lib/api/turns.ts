@@ -30,7 +30,7 @@ function fleetScope(workspaceId: string, fleetId: string): string {
 // deliberately kept off oversized-attribute storage. Anything that needs a body
 // reads one turn through `getFleetTurn` below.
 
-export type TurnStatus = "received" | "processed" | "fleet_error" | "gate_blocked" | "cancelled";
+export type TurnStatus = "received" | "processed" | "fleet_error" | "gate_blocked" | "cancelled" | "waiting" | "sleeping" | "recorded";
 
 export type TurnKind = "chat" | "webhook" | "cron" | "continuation";
 

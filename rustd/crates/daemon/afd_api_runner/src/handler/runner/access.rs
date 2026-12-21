@@ -16,6 +16,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use af_core::error_code;
 use af_observability::{AccessChange, FleetStep, Telemetry};
 use af_wire::access_verb::{AccessOutcome, AccessRequest, AccessRequested};
 use afd_approval::Requested;
@@ -43,6 +44,13 @@ const DETAIL_MALFORMED: &str = "Malformed access body";
 const DETAIL_NAME: &str =
     "provide one credential name or one bare DNS hostname with matching evidence";
 
+/// The `current_state` when an integration is daemon-managed (`UZ-AGT-030`).
+const STATE_DAEMON_MANAGED: &str = "daemon_managed_integration";
+/// The `current_state` when a workspace has not connected the integration (`UZ-AGT-023`).
+const STATE_PROVIDER_NOT_CONNECTED: &str = "provider_not_connected";
+/// The `current_state` when the run fencing token has been superseded.
+const STATE_SUPERSEDED: &str = "superseded";
+
 /// Asks for a host, secret or integration on behalf of the run.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
@@ -62,7 +70,8 @@ const DETAIL_NAME: &str =
         "the run then ends waiting for a person's answer. A card already open for the name ",
         "answers 200. A retry the connection completes answers 201 `approved` again. ",
         "A name the workspace lacks answers `UZ-AGT-022`, an integration it has ",
-        "not connected `UZ-AGT-023`.",
+        "not connected `UZ-AGT-023`, and a daemon-managed integration that posts ",
+        "without a runner credential `UZ-AGT-030`.",
     ),
     request_body = AccessRequestSchema,
     params(afd_http::openapi::path::Run),
@@ -91,10 +100,24 @@ pub(crate) async fn request<D: RunnerPlane>(
         .runs()
         .request_access(runner.id(), run(&run_id)?, &request, services.now())
         .await
-        .map_err(Refusal::at(EVENT_FAILED))?;
+        .map_err(Refusal::conflict_or_at(EVENT_FAILED, conflict_state))?;
     report(&*services, &asked);
     let (status, body) = answered(&asked.requested, asked.approved_by_connection);
     Ok((status, Json(body)).into_response())
+}
+
+/// The state a refused access request names on every 409 conflict.
+fn conflict_state(error: &afd_fleet::Error) -> Option<&'static str> {
+    let code = error.code();
+    if code == error_code::FLEET_ACCESS_DAEMON_MANAGED {
+        Some(STATE_DAEMON_MANAGED)
+    } else if code == error_code::FLEET_PROVIDER_NOT_CONNECTED {
+        Some(STATE_PROVIDER_NOT_CONNECTED)
+    } else if code == error_code::RUN_STALE_FENCING_TOKEN {
+        Some(STATE_SUPERSEDED)
+    } else {
+        None
+    }
 }
 
 /// Reports a raised card as the fleet's request, after its commit; a covered

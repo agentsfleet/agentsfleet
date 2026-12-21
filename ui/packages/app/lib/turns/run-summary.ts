@@ -89,10 +89,9 @@ function spelled(at: Date): string {
   return Number.isNaN(at.getTime()) ? "" : at.toISOString();
 }
 
-// The statuses the server writes. A row the browser made — an optimistic
-// steer awaiting its identifier — carries the composer's vocabulary instead,
-// and is not the fleet's latest run: the server never saw it.
-const SERVER_STATUSES: ReadonlySet<string> = new Set(Object.values(TURN_STATUS));
+// Recorded activity has no run figures. The latest run comes from the
+// remaining server statuses, which also exclude optimistic or queued steers.
+const SERVER_STATUSES: ReadonlySet<string> = new Set(Object.values(TURN_STATUS).filter(status => status !== TURN_STATUS.RECORDED));
 
 /**
  * The header and conversation Summary use the newest server row.

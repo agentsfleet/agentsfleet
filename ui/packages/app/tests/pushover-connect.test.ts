@@ -87,7 +87,7 @@ describe("Pushover card and subscription callback relay", () => {
       );
       const card = screen.getByTestId("integration-pushover");
       expect(card.textContent).toContain("Pushover");
-      expect(card.textContent).toContain("Push notifications to your phone");
+      expect(card.textContent).toContain("To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.");
       expect(card.textContent).toContain("Not connected");
 
       fireEvent.click(screen.getByRole("button", { name: "Connect Pushover" }));

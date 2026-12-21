@@ -11,7 +11,7 @@ use af_wire::protocol::MESSAGE_BYTES_MAX;
 use af_wire::report::{FailureClass, Outcome};
 use serde_json::{Value, json};
 
-use super::{Cause, Message, Remedy, Unsent, detail};
+use super::{Cause, Message, Remedy, Unsent, detail, record_unsent_release};
 
 /// A fleet run's assignment, as the daemon frames one.
 const RUN: &str = r#"{"type":"run","run":{"kind":"fleet","run_id":"0190d5c2-7e1a-7000-8000-00000000e001","fencing_token":4,"run_expires_at":"1970-01-01T00:00:00.931Z","event":{"turn_id":"0190d5c2-7e1a-7000-8000-00000000e002","fleet_id":"fleet_id","workspace_id":"workspace_id","actor":"steer:user_1","event_type":"chat","request_json":"{\"message\":\"hi\"}","created_at":"1970-01-01T00:00:00.426Z"},"policy":{"network_policy":{"allow":["allow"]},"tools":["tools"],"secrets_map":{"secrets_map":"secrets_map"},"mintable":[{"name":"name","integration":"integration"}],"provider":"provider","api_key":"api_key","inference_host":"inference_host","base_url":"base_url","repository_binding":{"repositories":["repositories"],"access":"read","bases":{"repositories":"main"}},"context":{"tool_window":141,"memory_checkpoint_every":26,"stage_chunk_threshold":0.75,"model":"model","context_cap_tokens":499}},"name":"support-triage","history":[],"resume_park":false,"resume_from_checkpoint":false,"inputs_waiting":false,"owner":{"kind":"fleet","fleet_id":"fleet_id"}}}"#;
@@ -99,4 +99,31 @@ fn the_failure_report_names_its_class_and_code() {
 fn a_permanent_fault_settles_and_a_transient_one_releases() {
     assert_eq!(Cause::TooLarge.remedy(), Remedy::Settle);
     assert_eq!(Cause::Undelivered.remedy(), Remedy::Release);
+}
+
+/// Only a release that actually freed the active run decrements the runner's
+/// active-run gauge; a no-op release leaves the count untouched.
+#[test]
+fn unsent_release_metric_decrements_only_when_released() {
+    let metrics = af_observability::test_util::Capture::install();
+    let runner_id = "0190d5c2-7e1a-7000-8000-00000000f009";
+    af_observability::producers::fleet::runner::runs(
+        runner_id,
+        af_observability::metrics::label::fleet::RunnerRun::Acquired,
+        1,
+    );
+    af_observability::producers::fleet::runner::run_taken(runner_id);
+    let label = [("runner_id", runner_id)];
+
+    record_unsent_release(runner_id, false);
+    assert_eq!(
+        metrics.gauge("agentsfleet_runner_active_runs", &label),
+        Some(1)
+    );
+
+    record_unsent_release(runner_id, true);
+    assert_eq!(
+        metrics.gauge("agentsfleet_runner_active_runs", &label),
+        Some(0)
+    );
 }

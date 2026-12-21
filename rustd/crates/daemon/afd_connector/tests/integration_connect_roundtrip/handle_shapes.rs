@@ -114,7 +114,7 @@ async fn landed_slack_grant_keeps_public_metadata_out_of_vault_and_scrubber() {
 
     let mut map = Map::new();
     map.insert(PROVIDER.grant_key().into(), stored);
-    let scrub = af_secrets::Scrub::of_values(af_secrets::StaticSecrets::of_map(&map).values())
+    let scrub = af_secrets::Scrub::of_values(af_secrets::RunCredentials::of_map(&map).values())
         .expect("scrubber builds");
     assert_eq!(
         scrub.text("Reviewing agentsfleet/linkwarden#32 on slack with xoxb-secret-token-999"),

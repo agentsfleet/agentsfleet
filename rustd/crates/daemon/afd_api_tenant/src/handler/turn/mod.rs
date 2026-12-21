@@ -325,6 +325,10 @@ pub(crate) fn expanded_with_uploads<'a>(
             .resumes_turn_id
             .as_ref()
             .map(|id| Cow::Borrowed(id.as_str())),
+        continued_by_turn_id: event
+            .continued_by_turn_id
+            .as_ref()
+            .map(|id| Cow::Borrowed(id.as_str())),
         created_at: row.created_at,
         updated_at: row.updated_at,
         cost_nanos: row.cost_nanos,

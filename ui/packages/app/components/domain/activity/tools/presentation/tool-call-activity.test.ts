@@ -140,6 +140,55 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([recorded, recorded], [0, 1], false).label).toBe("Worked · 2 tools");
   });
 
+  it.each([
+    [TOOL_NAME.RUN_COMMAND, SUCCESS], [TOOL_NAME.SHELL, CELL_STATE.FAILED], [TOOL_NAME.SHELL, undefined],
+  ] as const)("keeps the exit on a recovered %s receipt with status %s", (tool, status) => {
+    const probe = {...part(tool), toolCallId: "probe", result: {status, exitCode: 2}};
+    const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
+    const content = [probe, retry];
+    expect(toolGroupActivity(content, [0, 1], false, 2300)).toMatchObject({
+      state: CELL_STATE.SETTLED, label: "Worked for 2s · 2 commands", recoveredCalls: new Set(["probe"]),
+    });
+    expect(toolGroupActivity(content, [0], false).state).toBe(CELL_STATE.FAILED);
+    expect(toolGroupActivity([retry, probe], [0, 1], false).label).toBe("1 of 2 commands failed");
+    expect(toolGroupActivity([probe, {...probe, toolCallId: "retry"}], [0, 1], false).label).toBe("2 of 2 commands failed");
+  });
+
+  it("shows the running retry instead of an earlier nonzero exit while the group is live", () => {
+    const probe = {...part(TOOL_NAME.SHELL), toolCallId: "probe", result: {status: CELL_STATE.FAILED, exitCode: 1}};
+    const retry = {...part(TOOL_NAME.SHELL), toolCallId: "retry", args: {command: "pnpm test"}};
+    expect(toolGroupActivity([probe, retry], [0, 1], true)).toMatchObject({state: RUNNING, label: "Running command", target: "pnpm test"});
+    const access = {...part(TOOL_NAME.REQUEST_ACCESS, CELL_STATE.FAILED), toolCallId: "access"};
+    expect(toolGroupActivity([access, retry], [0, 1], true).state).toBe(CELL_STATE.FAILED);
+  });
+
+  it("keeps a failed turn's final command red even when a later non-shell step succeeded", () => {
+    const probe = {...part(TOOL_NAME.SHELL), result: {status: SUCCESS, exitCode: 1}};
+    const read = part(TOOL_NAME.FILE_READ, SUCCESS);
+    const content = [part(TOOL_NAME.RUN_COMMAND, SUCCESS), probe, read];
+    expect(toolGroupActivity(content, [0, 1, 2], false).label).toBe("Worked · 1 tool, 2 commands");
+    expect(toolGroupActivity(content, [0, 1, 2], false, null, probe.toolCallId).state).toBe(CELL_STATE.FAILED);
+    expect(toolGroupActivity([probe, read], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+  });
+
+  it.each([TOOL_NAME.REQUEST_ACCESS, TOOL_NAME.HTTP_REQUEST, "mcp__server__read", "notify", TOOL_NAME.FILE_WRITE, TOOL_NAME.SHELL])(
+    "keeps a %s tool error red after a successful command", name => {
+      const failure = part(name, CELL_STATE.FAILED);
+      const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
+      expect(toolGroupActivity([failure, retry], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+    },
+  );
+
+  it("keeps an actively failing group red and names the tool that blocked publication", () => {
+    const test = {...part(TOOL_NAME.SHELL), result: {status: CELL_STATE.FAILED, exitCode: 1}};
+    const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
+    const publish = part(TOOL_NAME.PROPOSE_CHANGE, CELL_STATE.FAILED);
+    const group = toolGroupActivity([test, retry, publish], [0, 1, 2], false);
+    expect(group.state).toBe(CELL_STATE.FAILED);
+    expect(group.label).toBe("Failed: validating and publishing changes · 1 more failure · 1 tool, 2 commands");
+    expect(group.recoveredCalls).toBeUndefined();
+  });
+
   it("counts failed commands including nonzero exits without treating an interruption as a failure", () => {
     const passed = part(TOOL_NAME.SHELL, SUCCESS);
     const failed = {...part(TOOL_NAME.RUN_COMMAND), result: {status: SUCCESS, exitCode: 1}};
@@ -181,7 +230,7 @@ describe("recorded tool activity", () => {
   });
 });
 
-function part(toolName: string, state?: Exclude<(typeof CELL_STATE)[keyof typeof CELL_STATE], "running" | "settled">): Extract<MessageState["content"][number], {type: "tool-call"}> {
+function part(toolName: string, state?: Exclude<(typeof CELL_STATE)[keyof typeof CELL_STATE], "running" | "settled" | "recovered">): Extract<MessageState["content"][number], {type: "tool-call"}> {
   return {type: "tool-call", toolCallId: toolName, toolName, args: {path: "a.ts"}, argsText: '{"path":"a.ts"}',
     ...(state === undefined ? {} : {result: {status: state, exitCode: toolName === "run_command" && state === CELL_STATE.SUCCEEDED ? 0 : undefined}})};
 }

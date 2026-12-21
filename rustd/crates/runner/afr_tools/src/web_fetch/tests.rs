@@ -22,7 +22,7 @@ impl RunVerbs for LocalReadVerbs {
         Err(Unanswered::Unreachable)
     }
 
-    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+    async fn message(&self, _: u64, _: &str, _: Option<&str>) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
 

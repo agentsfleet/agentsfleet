@@ -130,6 +130,7 @@ impl History {
             .bind(workspace)
             .bind(fleet)
             .bind(turn_id)
+            .bind(af_wire::turn::TurnKind::Continuation.as_str())
             .fetch_optional(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_DETAIL))?;

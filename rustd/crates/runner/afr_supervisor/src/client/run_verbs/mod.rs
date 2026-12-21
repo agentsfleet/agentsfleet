@@ -16,6 +16,7 @@ use af_wire::schedule_verb::{QUERY_FENCING_TOKEN, TimerCreateRequest};
 use af_wire::steer_verb::FleetSteerRequest;
 use afr_tools::FleetsCall;
 use afr_tools::ScheduleCall;
+use backon::Retryable as _;
 use serde::Serialize;
 use url::form_urlencoded::Serializer;
 
@@ -97,6 +98,7 @@ impl ControlPlane {
         fencing_token: u64,
         call_number: u64,
         text: &str,
+        channel: Option<&str>,
     ) -> Result<Body> {
         let item_id = minted()?;
         let body = MessageRequest {
@@ -104,9 +106,17 @@ impl ControlPlane {
             item_id: Cow::Borrowed(item_id.as_str()),
             call_number,
             text: Cow::Borrowed(text),
+            channel: channel.map(Cow::Borrowed),
         };
         let path = run_path(run_id, paths::RUN_MESSAGES_SUFFIX);
-        self.once(Verb::Message, path, &body).await
+        (|| self.send_json(Verb::Message, path.clone(), &body))
+            .retry(
+                self.runtime
+                    .backoff()
+                    .with_max_times(self.runtime.attempts() - 1),
+            )
+            .when(|error: &crate::Error| error.is_retryable() && error.web_problem_code().is_none())
+            .await
     }
 
     /// Sends one effect's `body`, retried as a blip allows: the body names

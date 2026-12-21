@@ -35,13 +35,16 @@
 //! The poster escapes every text it sends (`crate::slack`), so a line is handed
 //! over as the fleet wrote it and escaped exactly once.
 
+use std::time::Duration;
+
 use crate::delivery::Outgoing;
 use af_core::id::Uuid7;
 use afd_connector::Provider;
-use afd_connector::slack::Part;
+use afd_connector::slack::{ChannelTarget, Part};
 use tokio_util::sync::CancellationToken;
 
 use crate::poster::{Attempt, Deliver, Posters, Verdict, deliver_with_retry};
+pub use crate::slack::ChannelResolveFailure;
 use crate::slack::SlackPoster;
 
 /// Logged once per line, delivered or not; the text is never logged.
@@ -84,6 +87,24 @@ impl Interjector {
     #[must_use]
     pub const fn new(slack: SlackPoster) -> Self {
         Self { slack }
+    }
+
+    /// Resolves a validated proactive Slack channel target against the
+    /// workspace's connected Slack bot under `deadline` before posting.
+    ///
+    /// # Errors
+    /// Returns [`ChannelResolveFailure`] when Slack is not connected, the app
+    /// is not in the channel, channel-read scopes are missing, or Slack is
+    /// unreachable.
+    pub async fn resolve_slack_channel(
+        &self,
+        workspace_id: &Uuid7,
+        target: &ChannelTarget,
+        deadline: Duration,
+    ) -> Result<String, ChannelResolveFailure> {
+        self.slack
+            .resolve_channel_target(workspace_id, target, deadline)
+            .await
     }
 
     /// Posts `interim`, retried as an answer is, and answers whether the

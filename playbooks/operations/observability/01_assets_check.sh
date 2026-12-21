@@ -51,8 +51,8 @@ check_dashboard_shape() {
       dashboard.json) expected='[6,7,8,20,37,101,106]' ;;
       dashboard-chat.json) expected='[38,40,41,42,43,44,45,46,47,103,104,105]' ;;
       dashboard-api-db.json) expected='[1,2,110,111,112,113,114,115]' ;;
-      dashboard-scheduler.json) expected='[120,121,122,123,124,126]' ;;
-      dashboard-models.json) expected='[130,131,132,133,134,135,136,137,138,139,140]' ;;
+      dashboard-scheduler.json) expected='[121,122,123,124,126]' ;;
+      dashboard-models.json) expected='[130,131,132,133,134,135,136]' ;;
       dashboard-sandbox.json) expected='[150,151,152,153,154,155,156,157]' ;;
       *) fail "unknown dashboard definition: $dashboard" ;;
     esac

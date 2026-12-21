@@ -20,6 +20,7 @@
 //! bodies, all bound by column name through `sqlx::FromRow`, so neither half
 //! counts offsets into the other's column list.
 
+use af_core::id::Uuid7;
 use sqlx::FromRow as _;
 use sqlx::postgres::PgRow;
 
@@ -38,6 +39,8 @@ struct StoredDetail {
     response_text: Option<String>,
     tool_calls: Option<String>,
     durable_task_activity: sqlx::types::Json<Vec<af_wire::activity::DurableTaskActivityRecord>>,
+    #[sqlx(default)]
+    continued_by_turn_id: Option<Uuid7>,
 }
 
 /// One event with everything recorded about it.
@@ -61,6 +64,8 @@ pub struct TurnDetailRow {
     pub tool_calls: Option<String>,
     /// Bounded public decision/recovery stages retained before live publication.
     pub durable_task_activity: af_wire::activity::DurableTaskActivityHistory,
+    /// Continuation turn that resumed this turn, when one exists.
+    pub continued_by_turn_id: Option<Uuid7>,
 }
 
 impl TurnDetailRow {
@@ -79,6 +84,7 @@ impl TurnDetailRow {
             durable_task_activity: af_wire::activity::DurableTaskActivityHistory {
                 items: stored.durable_task_activity.0,
             },
+            continued_by_turn_id: stored.continued_by_turn_id,
         })
     }
 }
@@ -113,11 +119,7 @@ const FIXTURE_REQUEST_JSON: &str = r#"{"message":"hello"}"#;
 impl TurnDetailRow {
     /// One row of a thread, identified by `turn_id` at `created_at`.
     #[must_use]
-    pub fn fixture(
-        turn_id: &af_core::id::Uuid7,
-        created_at: jiff::Timestamp,
-        response_text: String,
-    ) -> Self {
+    pub fn fixture(turn_id: &Uuid7, created_at: jiff::Timestamp, response_text: String) -> Self {
         Self {
             row: TurnRow {
                 // Neither decision a fixture proves reads the scope, so the
@@ -143,6 +145,7 @@ impl TurnDetailRow {
             response_text: Some(response_text),
             tool_calls: None,
             durable_task_activity: af_wire::activity::DurableTaskActivityHistory::default(),
+            continued_by_turn_id: None,
         }
     }
 

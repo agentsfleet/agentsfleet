@@ -20,8 +20,8 @@ workspace = true
 af_core.workspace = true
 # The run's policy: the allowlist, the origin rules, the mintable credentials.
 af_wire.workspace = true
-# A minted token is a `Secret`; the run's static credentials are read through
-# `StaticSecrets`; a minted token joins the one masker, `Scrub`.
+# A minted token is a `Secret`; the run's declared credentials are read through
+# `RunCredentials`; a minted token joins the one masker, `Scrub`.
 af_secrets.workspace = true
 # Location values are bounded before parsing or the policy check.
 garde.workspace = true

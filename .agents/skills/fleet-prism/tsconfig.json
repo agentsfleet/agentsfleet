@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["esnext", "dom", "dom.iterable"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["bun"],
+    "jsx": "react-jsx",
+    "paths": {
+      "@/*": ["../../../ui/packages/app/*"],
+      "@fixtures/*": ["../../../tests/fixtures/*"],
+      "@playwright/test": ["../../../ui/packages/app/node_modules/@playwright/test"],
+      "zod": ["../../../ui/packages/app/node_modules/zod"]
+    }
+  },
+  "include": ["scripts/*.ts"]
+}

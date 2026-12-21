@@ -61,7 +61,8 @@ SELECT c.fleet_id, c.turn_id, c.workspace_id,
        COALESCE((SELECT k.event_count FROM fleet.activity_counters k
                   WHERE k.fleet_id = c.fleet_id), 0) AS event_count,
        COALESCE((SELECT k.budget_used_nanos FROM fleet.activity_counters k
-                  WHERE k.fleet_id = c.fleet_id), 0) AS budget_used_nanos
+                  WHERE k.fleet_id = c.fleet_id), 0) AS budget_used_nanos,
+       NULL::uuid AS continued_by_turn_id
 FROM closed c
 JOIN fleet.fleets f ON f.id = c.fleet_id
 LEFT JOIN fleet.tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id

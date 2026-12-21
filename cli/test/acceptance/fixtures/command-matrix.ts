@@ -200,7 +200,7 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
   { args: ["mcp", "probe"], missingArgName: "server" },
   { args: ["fleet", "archive"], missingArgName: "fleet_id" },
   { args: ["fleet", "delete"], missingArgName: "fleet_id" },
-  { args: ["fleet", "turns"], missingArgName: "fleet_id" },
+  { args: ["fleet", "turns", "show"], missingArgName: "fleet_id" },
   { args: ["fleet", "steer"], missingArgName: "fleet_id" },
   { args: ["fleet", "triggers", "list"], missingArgName: "fleet_id" },
   { args: ["fleet", "triggers", "delete"], missingArgName: "fleet_id" },
@@ -223,9 +223,9 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
 // a pipe, which it did not before M171 (the previous parser routed a group's bare
 // invocation through `help({ error: true })`, i.e. stderr).
 //
-// A node that owns subcommands and ALSO runs would be listed in
+// A node that owns subcommands and ALSO runs is listed in
 // ACTION_GROUP_NODES instead, since asserting it prints help would assert the
-// opposite of what it is for. None does today.
+// opposite of what it is for.
 export const GROUP_NODES: ReadonlyArray<ReadonlyArray<string>> = [
   ["platform"],
   ["platform", "runners"],
@@ -254,7 +254,9 @@ export const GROUP_NODES: ReadonlyArray<ReadonlyArray<string>> = [
 // Nodes that own subcommands and carry their own action. Bare invocation runs
 // the command, so these are excluded from the print-help-and-exit-0 sweep and
 // covered by their own command's tests instead.
-export const ACTION_GROUP_NODES: ReadonlyArray<ReadonlyArray<string>> = [];
+export const ACTION_GROUP_NODES: ReadonlyArray<ReadonlyArray<string>> = [
+  ["fleet", "turns"],
+];
 
 // A value-taking flag with its value omitted. The parser raises
 // optionMissingArgument at parse time, so no state or network is involved.

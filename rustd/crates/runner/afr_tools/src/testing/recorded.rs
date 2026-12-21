@@ -260,7 +260,12 @@ impl RunVerbs for RecordingVerbs {
         self.answer.clone()
     }
 
-    async fn message(&self, _call_number: u64, text: &str) -> Result<bool, Unanswered> {
+    async fn message(
+        &self,
+        _call_number: u64,
+        text: &str,
+        _channel: Option<&str>,
+    ) -> Result<bool, Unanswered> {
         self.record(Asked::Message(text.to_owned()));
         self.delivered
     }

@@ -204,24 +204,51 @@ test("the task disclosure keeps keyboard focus when the fleet needs a decision",
   await expect(task).toBeFocused();
 });
 
+test("the reference distinguishes turn outcomes and preserves interrupted command details", async ({page}) => {
+  await page.goto(review("linkwarden-tools"));
+  const turns = page.getByRole("group", {name: "Turn outcome examples"});
+  await turns.locator(":scope > summary").click();
+  await expect(turns.locator('[data-status="waiting"]')).toContainText("Waiting for reply.");
+  await expect(turns.locator('[data-status="sleeping"]')).toContainText("Timer Sleeping until scheduled wake.");
+  await expect(turns.locator('[data-status="recorded"]')).toContainText("Subagent Recorded.");
+  await expect(turns.locator('[data-status="fleet_error"]')).toContainText("The run expired");
+  await page.getByRole("group", {name: "Command outcome examples"}).locator(":scope > summary").click();
+  await page.locator("#tool-interrupted > summary").click();
+  await expect(page.locator("#tool-interrupted footer")).toHaveText("Interrupted");
+  await expect(page.getByText("Only partial output was saved.")).toBeVisible();
+});
+
+test("Pushover explains how to receive alerts before and after connecting", async ({page}) => {
+  await page.goto(review("connections"));
+  const app = page.getByRole("group", {name: "Pushover"});
+  const hint = "To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.";
+  await expect(app.getByText(hint)).toBeVisible();
+  await app.getByRole("button", {name: "Connect Pushover"}).click();
+  await expect(app.getByRole("button", {name: "Disconnect Pushover"})).toBeVisible();
+  await expect(app.getByText(hint)).toBeVisible();
+});
+
 test("the Linkwarden conversation keeps each grouped command and the full recovery log inline", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
-  const commands = chat.getByRole("group", {name: "1 of 3 commands failed"});
+  const commands = chat.getByRole("group", {name: "Worked · 3 commands"});
+  await expect(commands.locator(':scope > summary [data-icon="warning"]')).toHaveCount(0);
   await commands.locator(":scope > summary").click();
   await expect(commands.getByRole("listitem")).toHaveCount(3);
 
   const checkout = commands.locator("#checkout-call");
-  const failed = commands.locator("#test-call");
-  const interrupted = commands.locator("#diff-call");
-  for (const call of [checkout, failed, interrupted]) {
+  const recovered = commands.locator("#test-call");
+  const retry = commands.locator("#retry-call");
+  await expect(recovered.locator("summary")).toContainText("Ran command (exit 1)");
+  await expect(recovered).toHaveAttribute("data-state", "Recovered");
+  for (const call of [checkout, recovered, retry]) {
     await expect(call.locator(".inline-chat-detail .tool-output")).toBeHidden();
     await call.locator(":scope > summary").click();
   }
-  await expect(failed.locator("footer")).toHaveText("Exit 1");
-  await expect(failed.getByText("1 test failed")).toBeVisible();
-  await expect(interrupted.locator("footer")).toHaveText("Interrupted");
-  await expect(interrupted.getByText("Full output wasn’t kept for this call.")).toBeVisible();
+  await expect(recovered.locator("footer")).toHaveText("Exit 1");
+  await expect(recovered.getByText("1 test failed")).toBeVisible();
+  await expect(retry.locator("footer")).toHaveText("Exit 0");
+  await expect(retry.getByText("1 test passed")).toBeVisible();
 
   for (const [detail, name, revealed, result] of [
     [checkout.getByRole("region", {name: "Command output", exact: true}), "Command output", "(push)", "Exit 0"],

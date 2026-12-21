@@ -65,6 +65,50 @@ impl NoWork {
         }
     }
 
+    pub(super) async fn live_replayed_effect(
+        live: Option<Arc<afd_fleet::run::RunService>>,
+        standing: &afd_fleet::run::Standing,
+        effect: afd_fleet::run::effect::Effect<'_>,
+    ) -> afd_fleet::Result<Option<String>> {
+        match live {
+            Some(service) => service.replayed_effect(standing, effect).await,
+            None => Ok(None),
+        }
+    }
+
+    pub(super) fn owned_message(
+        request: &af_wire::message_verb::MessageRequest<'_>,
+    ) -> af_wire::message_verb::MessageRequest<'static> {
+        af_wire::message_verb::MessageRequest {
+            fencing_token: request.fencing_token,
+            item_id: request.item_id.clone().into_owned().into(),
+            call_number: request.call_number,
+            text: request.text.clone().into_owned().into(),
+            channel: request
+                .channel
+                .as_deref()
+                .map(str::to_owned)
+                .map(Into::into),
+        }
+    }
+
+    pub(super) async fn live_message(
+        live: Option<Arc<afd_fleet::run::RunService>>,
+        runner_id: Uuid7,
+        run_id: Uuid7,
+        request: af_wire::message_verb::MessageRequest<'static>,
+        channel: Option<afd_connector::slack::ChannelTarget>,
+    ) -> afd_fleet::Result<afd_outbound::Interim> {
+        match live {
+            Some(service) => {
+                service
+                    .message(&runner_id, run_id, &request, channel.as_ref())
+                    .await
+            }
+            None => Err(afd_fleet::Error::run_not_found()),
+        }
+    }
+
     pub(super) async fn live_claim_effect(
         live: Option<Arc<afd_fleet::run::RunService>>,
         standing: &afd_fleet::run::Standing,

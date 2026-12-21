@@ -45,7 +45,7 @@ impl RunVerbs for Verbs {
     async fn schedules(&self, _: ScheduleCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Unreachable)
     }
-    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+    async fn message(&self, _: u64, _: &str, _: Option<&str>) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
     async fn web_search(&self, number: u64, query: &str) -> Result<SearchResponse, Unanswered> {

@@ -66,6 +66,29 @@ pub(super) fn item_id(raw: &str) -> Result<Uuid7, Refusal> {
     parse_id(raw, DETAIL_ITEM_ID)
 }
 
+/// Returns a replayed HTTP response if `effect` has already landed, without
+/// holding an open transaction.
+pub(super) async fn replayed<D: RunnerPlane>(
+    services: &D,
+    standing: &Standing,
+    effect: Effect<'_>,
+    status: StatusCode,
+) -> Result<Option<Response>, Refusal> {
+    let stored = services
+        .runs()
+        .replayed_effect(standing, effect)
+        .await
+        .map_err(Refusal::at(EVENT_FAILED))?;
+    Ok(stored.map(|body| {
+        (
+            status,
+            [(header::CONTENT_TYPE, HeaderValue::from_static(JSON))],
+            body,
+        )
+            .into_response()
+    }))
+}
+
 /// The hold `effect` runs under, or, for a call that already landed, the
 /// answer it stored, replayed with `status`.
 pub(super) async fn claimed<D: RunnerPlane>(

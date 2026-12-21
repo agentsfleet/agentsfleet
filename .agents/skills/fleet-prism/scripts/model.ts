@@ -1,0 +1,86 @@
+import type {Manifest, Placement} from "./manifest";
+
+export type Mode = "inventory" | "reference" | "fixtures" | "workspace";
+export type Options = {
+  mode: Mode;
+  reference: string;
+  output: string;
+  manifest: Manifest;
+  selected: Placement[];
+  themes: ("dark" | "light")[];
+  widths: number[];
+  target?: string;
+  baseline?: string;
+  cases?: Record<string, {id: string; selector: string}>;
+  motion: boolean;
+};
+export type Status = "PASS" | "FAIL" | "MANUAL" | "BLOCKED" | "UNMAPPED";
+export type Shot = {
+  image: string;
+  sha256: string;
+  width: number;
+  height: number;
+  textHash: string;
+  style: Record<string, string>;
+  roles: string[];
+  overflow: boolean;
+};
+export type Result = {
+  key: string;
+  fleet: string;
+  home: string;
+  section: string;
+  route: string;
+  title: string;
+  theme: string;
+  width: number;
+  state: string;
+  status: Status;
+  reason: string;
+  reference?: Shot;
+  actual?: Shot;
+  diff?: string;
+  pixels?: number;
+  target?: string;
+  id?: string;
+  previous?: string;
+  previousPixels?: number;
+  previousDiff?: string;
+};
+export const FIXED_TIME = "2026-12-08T11:44:00Z";
+export const COLORS = {
+  dark: {question: "rgb(194, 182, 255)", recovered: "rgb(243, 203, 135)", failure: "rgb(255, 182, 187)"},
+  light: {question: "rgb(102, 82, 154)", recovered: "rgb(118, 80, 23)", failure: "rgb(149, 60, 73)"},
+};
+export function result(c: Placement, theme: string, width: number, state: string): Result {
+  const {fleet, home, section, route, title} = c;
+  const key = JSON.stringify([home, section, route, state, theme, width]);
+  return {key, fleet, home, section, route, title, theme, width, state, status: "PASS", reason: ""};
+}
+export function message(error: unknown) {
+  return error instanceof Error ? error.message : String(error);
+}
+export function recordError(r: Result, reason: string, status: Status = "FAIL") {
+  if (r.status !== "FAIL") r.status = status;
+  r.reason = [r.reason, reason].filter(Boolean).join("\n");
+}
+export function differences(before: Result[], after: Result[]) {
+  const old = new Map(before.map((r) => [r.key, r]));
+  const changes = after.map((item) => {
+    const prior = old.get(item.key);
+    old.delete(item.key);
+    const change = !prior
+      ? "new"
+      : prior.status !== "PASS" && item.status === "PASS"
+        ? "resolved"
+        : prior.status !== item.status ||
+            prior.reason !== item.reason ||
+            prior.actual?.sha256 !== item.actual?.sha256 ||
+            prior.reference?.sha256 !== item.reference?.sha256
+          ? "changed"
+          : "unchanged";
+    return {key: item.key, change, prior: prior?.status, status: item.status};
+  });
+  for (const item of old.values()) changes.push({key: item.key, change: "missing", prior: item.status, status: "BLOCKED"});
+  return changes;
+}

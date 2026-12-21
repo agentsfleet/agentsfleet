@@ -49,6 +49,7 @@ it("shows one actionable question, keeps its tools and restores the reply when i
   const view = render(<Chat />);
   const gate = await screen.findByRole("region", {name: "Question for you"});
   expect(within(gate).getByText(PROMPT)).toBeTruthy();
+  expect(within(gate).getByRole("heading", {name: "Question for you"}).classList.contains("text-warning")).toBe(false);
   expect(screen.getAllByText(PROMPT)).toHaveLength(1);
   expect(screen.getByRole("button", {name: /^Tool activity:/})).toBeTruthy();
   view.rerender(<Chat revision={2} />);

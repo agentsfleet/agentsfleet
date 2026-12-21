@@ -33,6 +33,7 @@ import {
   guidanceFor,
   outcomeFor,
   SENDER,
+  TURN_STATUS,
   senderLabelFor,
 } from "@/lib/turns/turn-summary";
 
@@ -52,6 +53,7 @@ type TurnTone = {
   alertVariant: AlertVariant;
   iconLabel: string;
   Icon: PhosphorIcon;
+  showOutcome?: boolean;
 };
 
 const TURN_DETAILS_TITLE = "Turn details";
@@ -75,18 +77,21 @@ const WARNING_TONE: TurnTone = {
 };
 
 const TURN_TONES: Record<string, TurnTone> = {
-  processed: {
+  [TURN_STATUS.PROCESSED]: {
     alertVariant: "success",
     iconLabel: "Successful turn",
     Icon: CheckCircleIcon,
   },
-  fleet_error: {
+  [TURN_STATUS.FLEET_ERROR]: {
     alertVariant: "destructive",
     iconLabel: "Failed turn",
     Icon: XCircleIcon,
   },
-  gate_blocked: WARNING_TONE,
-  received: {
+  [TURN_STATUS.GATE_BLOCKED]: WARNING_TONE,
+  [TURN_STATUS.WAITING]: {alertVariant: "info", iconLabel: "Turn waiting for reply", Icon: PulseIcon, showOutcome: true},
+  [TURN_STATUS.SLEEPING]: {alertVariant: "info", iconLabel: "Sleeping turn", Icon: PulseIcon, showOutcome: true},
+  [TURN_STATUS.RECORDED]: {alertVariant: "info", iconLabel: "Recorded turn", Icon: PulseIcon, showOutcome: true},
+  [TURN_STATUS.RECEIVED]: {
     alertVariant: "info",
     iconLabel: "Turn in progress",
     Icon: PulseIcon,
@@ -119,9 +124,9 @@ function TurnDetails({ row, detail }: { row: TurnRow; detail: TurnDetail | null 
   const failure = row.failure_label ? failurePresentationFor(row.failure_label) : null;
   // The chat and result keep a plain sentence; inspect gives operators the
   // recorded runner cause without presenting it as retry guidance.
-  const result = response || (failure ? outcomeFor(row) : "") || (detail ? NO_RESULT : RESULT_UNCONFIRMED);
-  const runnerDiagnostic = row.failure_label === "runner_crash" ? row.failure_detail?.trim() : null;
   const tone = TURN_TONES[row.status] ?? WARNING_TONE;
+  const result = response || (failure || tone.showOutcome ? outcomeFor(row) : "") || (detail ? NO_RESULT : RESULT_UNCONFIRMED);
+  const runnerDiagnostic = row.failure_label === "runner_crash" ? row.failure_detail?.trim() : null;
   const guidance = response ? null : guidanceFor(row.failure_label);
 
   return (

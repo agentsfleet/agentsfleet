@@ -150,7 +150,7 @@ One daemon stage per fleet (`agentsfleet.<verb>.<stage>_ms`):
 { name = "fleet.report" && span."gen_ai.agent.id" = "$fleet_id" } | quantile_over_time(span."agentsfleet.report.commit_ms", .95, .99)
 ```
 
-Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_run`, `run_to_first_chunk`, `event_to_first_chunk`, `event_to_complete`, `run_to_report`, or `report_to_complete`):
+Fleet-wide per stage against Prometheus (no fleet identity; `stage` is `event_to_assign`, `assign_to_first_chunk`, `event_to_first_chunk`, `run_to_first_chunk`, `assign_to_report`, `report_to_complete`, or `event_to_complete`):
 
 ```promql
 histogram_quantile(0.95, sum by (le, stage) (rate(agentsfleet_fleet_delivery_stage_seconds_bucket[5m])))

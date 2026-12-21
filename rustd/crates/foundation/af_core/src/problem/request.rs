@@ -113,7 +113,7 @@ pub(super) const REQUEST: &[Problem] = &[
         code: error_code::SECRET_HOST_TAKEN,
         status: 409,
         title: "Host sign-in already held",
-        hint: "Each host has at most one sign-in per workspace. Pass `replaces` with the current holder's name (CLI `--replace`), or disconnect the connected app first.",
+        hint: "Each host has at most one sign-in per workspace. Pass `replaces` with the current holder's name (CLI `--replace <existing-secret-name>`), or disconnect the connected app first.",
         user_message: Some(
             "Another sign-in already holds that host. Confirm replacing it, or disconnect the connected app first.",
         ),

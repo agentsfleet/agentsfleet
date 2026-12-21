@@ -25,6 +25,7 @@
 use afd_connector::test_util::{FakeSlack, Request};
 use afd_outbound::{Deliver as _, Verdict};
 
+mod channel_resolve;
 mod fixture;
 mod interim;
 mod repeat;

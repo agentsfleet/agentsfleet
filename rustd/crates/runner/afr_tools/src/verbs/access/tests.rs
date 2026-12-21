@@ -26,10 +26,12 @@ async fn requested(
 
 /// What the model reads for a refusal naming `code`.
 fn refusal(code: ErrorCode) -> String {
+    let problem = Problem::of(code);
     format!(
-        "[agentsfleetd_refused] {}: {}",
+        "[agentsfleetd_refused] {} ({}): {}",
         code.as_str(),
-        Problem::of(code).hint()
+        problem.title(),
+        problem.hint()
     )
 }
 

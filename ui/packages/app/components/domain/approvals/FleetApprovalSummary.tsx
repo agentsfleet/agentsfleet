@@ -35,7 +35,7 @@ export function FleetApprovalSummary({inline = false, workspaceId, fleetId, revi
   const prompt = gate && question ? <FleetQuestion key={gate.gate_id} gate={gate} bind={bindQuestion} inline={inline}
     onStart={() => setSelected({gate, decided: false})} onResolved={() => {next(); onResolved?.(fleetId);}} /> : null;
   if (inline && prompt) return <section id="fleet-approvals" className="ph-no-capture ph-no-record" aria-label="Question for you">
-    <h2 className="my-sm flex items-center gap-md text-conversation font-semibold text-warning">
+    <h2 className="my-sm flex items-center gap-md text-conversation font-semibold">
       <ChatCircleTextIcon aria-hidden="true" size={16} />Question for you
     </h2>
     {prompt}

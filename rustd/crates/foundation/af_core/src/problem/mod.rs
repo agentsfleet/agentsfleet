@@ -114,6 +114,7 @@ mod auth;
 mod checkpoint;
 mod durable_task;
 mod fleet;
+mod fleet_access;
 mod integration;
 mod invite;
 mod lifecycle;
@@ -128,7 +129,7 @@ mod web;
 /// describing it live in comparable files. The order is load-bearing: it is
 /// what lets [`ENTRIES`] be flattened from the parts rather than written out
 /// a second time that could disagree with them.
-const FAMILIES: [&[Problem]; 10] = [
+const FAMILIES: [&[Problem]; 11] = [
     durable_task::DURABLE_TASK,
     request::REQUEST,
     startup::STARTUP,
@@ -139,6 +140,7 @@ const FAMILIES: [&[Problem]; 10] = [
     lifecycle::LIFECYCLE,
     web::WEB,
     mcp::MCP,
+    fleet_access::FLEET_ACCESS,
 ];
 
 /// How many entries the families hold between them.
@@ -151,7 +153,8 @@ const TOTAL: usize = FAMILIES[0].len()
     + FAMILIES[6].len()
     + FAMILIES[7].len()
     + FAMILIES[8].len()
-    + FAMILIES[9].len();
+    + FAMILIES[9].len()
+    + FAMILIES[10].len();
 
 /// One entry per code this workspace declares, in `REGISTRY` order.
 ///

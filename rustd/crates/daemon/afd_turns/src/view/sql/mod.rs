@@ -101,7 +101,8 @@ pub const UPDATE_TURN_FAILURE: &str = include_str!("update_turn_failure.sql");
 /// `$1` fleet, `$2` event, `$3` new status, `$4` response text, `$5` tokens,
 /// `$6` wall milliseconds, `$7` failure reason, `$8` the status this transition
 /// is guarded on, `$9` failure detail, `$10` the gate status that counts as
-/// pending, `$11` the run's tool trace as JSON text, or NULL.
+/// pending, `$11` the run's tool trace as JSON text, or NULL, `$12` the waiting
+/// status and `$13` the continuation turn kind used to resolve an already-admitted continuation.
 pub const UPDATE_TURN_RESULT: &str = include_str!("update_turn_result.sql");
 
 /// Open, as received, the event of each admitted turn a run took in.

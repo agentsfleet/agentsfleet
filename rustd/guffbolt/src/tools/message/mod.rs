@@ -39,8 +39,14 @@ pub enum Posted {
 
 /// Where a run's lines to its conversation go.
 pub trait Channel: Send + Sync + fmt::Debug {
-    /// Posts `text`; the channel keys a retry of the same call by `call`.
-    fn post<'a>(&'a self, call: &'a CallRef, text: &'a str) -> ChannelFuture<'a>;
+    /// Posts `text` to the current conversation thread or to `channel` when
+    /// supplied; the channel keys a retry of the same call by `call`.
+    fn post<'a>(
+        &'a self,
+        call: &'a CallRef,
+        text: &'a str,
+        channel: Option<&'a str>,
+    ) -> ChannelFuture<'a>;
 }
 
 /// `message`'s arguments.
@@ -50,6 +56,11 @@ pub struct Say {
     /// What to tell the people in the conversation now, such as what this
     /// run is doing or waiting for.
     text: String,
+    /// Optional channel to post to proactively (for example `#ops` or
+    /// `C0123456789`) when not replying inside an existing thread. Omit to
+    /// post to the current conversation thread.
+    #[serde(default)]
+    channel: Option<String>,
 }
 
 backed! {
@@ -59,14 +70,23 @@ backed! {
 
 impl Handler for Message<'_> {
     const NAME: &'static str = "message";
-    const DESCRIPTION: &'static str = "Post a progress line to the current conversation and return the delivery outcome. Use it \
-        when the person needs an update before your answer. Reply directly for a final answer. \
-        Use notify for a separate alert.";
-    const EXAMPLES: &'static [&'static str] = &[r#"{"text":"The build is running."}"#];
+    const DESCRIPTION: &'static str = "Post a line to the current conversation thread or proactively to a named channel when `channel` is given (for example `#ops` or `C0123456789`), and return the delivery outcome. Connected chat channels post directly without requesting access. Reply directly for a final answer; use `notify` for a separate alert.";
+    const EXAMPLES: &'static [&'static str] = &[
+        r#"{"text":"The build is running."}"#,
+        r##"{"text":"Deploy finished cleanly.","channel":"#ops"}"##,
+    ];
     type Arguments = Say;
 
     async fn run(&self, arguments: Say, context: Context<'_>) -> ToolOutput {
-        match self.backend.post(context.call_ref, &arguments.text).await {
+        match self
+            .backend
+            .post(
+                context.call_ref,
+                &arguments.text,
+                arguments.channel.as_deref(),
+            )
+            .await
+        {
             Ok(Posted::Delivered) => ToolOutput::succeeded(DELIVERED),
             Ok(Posted::NotTaken) => ToolOutput::failed(code::UPSTREAM_UNREACHABLE, NOT_DELIVERED),
             Err(refusal) => refusal.into(),

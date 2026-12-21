@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { type TurnRow, type LiveFrame } from "@/lib/api/turns";
 import { FRAME_KIND } from "@/lib/api/turns-types";
-import { HEADLINE, OUTCOME } from "@/lib/turns/turn-summary";
+import { HEADLINE, OUTCOME, TURN_STATUS } from "@/lib/turns/turn-summary";
 import { ACTIVITY_KIND, FLEET_ACTIVITY } from "@/lib/turns/fleet-activity";
 import { applyLiveFrame } from "./fleet-stream-frames";
 import { rowToTurn, type FleetTurn } from "./fleet-stream-row";
@@ -40,6 +40,18 @@ function opened(over: Partial<Extract<LiveFrame, { kind: "turn_received" }>> = {
 function received(): FleetTurn[] {
   return applyLiveFrame([], opened({ event_type: "cron", created_at: new Date(OPENED_AT).toISOString() }));
 }
+
+it.each([
+  [TURN_STATUS.WAITING, OUTCOME.WAITING_REPLY],
+  [TURN_STATUS.SLEEPING, OUTCOME.SLEEPING],
+  [TURN_STATUS.RECORDED, OUTCOME.RECORDED],
+])("preserves %s in history and live completion", (status, outcome) => {
+  const saved = row({status});
+  const frame = {kind: FRAME_KIND.TURN_COMPLETE, ...saved} as const;
+  expect(rowToTurn(saved)).toMatchObject({status, outcome});
+  expect(applyLiveFrame([], frame)[0]).toMatchObject({status, outcome});
+  expect(applyLiveFrame(received(), frame)[0]).toMatchObject({status, outcome});
+});
 
 describe("turn_received — the opening bracket", () => {
   it("stamps the row with the daemon's instant, never the client clock", () => {

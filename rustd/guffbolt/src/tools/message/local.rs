@@ -30,7 +30,12 @@ impl fmt::Debug for LocalChannel {
 }
 
 impl Channel for LocalChannel {
-    fn post<'a>(&'a self, _call: &'a CallRef, text: &'a str) -> ChannelFuture<'a> {
+    fn post<'a>(
+        &'a self,
+        _call: &'a CallRef,
+        text: &'a str,
+        _channel: Option<&'a str>,
+    ) -> ChannelFuture<'a> {
         (self.hear)(text);
         Box::pin(std::future::ready(Ok(Posted::Delivered)))
     }

@@ -138,6 +138,7 @@ fn completion() -> TailFrame<'static> {
             durable_task_title: None,
         }),
         final_reply: None,
+        continued_by_turn_id: None,
         fleet_status: text(),
         pending_approvals: 0,
         counters: None,

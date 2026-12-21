@@ -7,6 +7,7 @@
 //! its two activity counters, which the live tail's completion frame carries
 //! so a watcher folds the ending in without a read.
 
+use af_core::id::Uuid7;
 use sqlx::FromRow as _;
 use sqlx::postgres::PgRow;
 
@@ -28,6 +29,7 @@ struct StoredClosing {
     pending_approvals: i64,
     event_count: i64,
     budget_used_nanos: i64,
+    continued_by_turn_id: Option<Uuid7>,
 }
 
 /// One ended event, with the fleet as it stood at the ending.
@@ -42,6 +44,8 @@ pub struct Closed {
     /// Where the fleet's counters stand at the ending — absolute, so the
     /// completion frame's watcher assigns them rather than adding to them.
     pub counters: FleetCounters,
+    /// Continuation turn already admitted for this waiting turn, when any.
+    pub continued_by_turn_id: Option<Uuid7>,
 }
 
 impl Closed {
@@ -59,6 +63,7 @@ impl Closed {
                 events_processed: stored.event_count,
                 budget_used_nanos: stored.budget_used_nanos,
             },
+            continued_by_turn_id: stored.continued_by_turn_id,
         })
     }
 }

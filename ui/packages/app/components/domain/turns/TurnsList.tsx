@@ -15,7 +15,7 @@ import {
 import { PulseIcon, CaretRightIcon } from "@phosphor-icons/react/ssr";
 import { compareNanos, formatDollars } from "@/lib/money";
 import type { TurnRow, TurnsPage } from "@/lib/api/turns";
-import { senderLabelFor } from "@/lib/turns/turn-summary";
+import { TURN_STATUS, senderLabelFor } from "@/lib/turns/turn-summary";
 import { MODEL_CHANGED_LABEL } from "@/lib/turns/turn-payload";
 import { EVENTS } from "@/lib/analytics/events";
 import { agentDisplayName } from "@/lib/fleets/agent-label";
@@ -57,10 +57,13 @@ const RUNS_OPEN_MARK = "▾";
 // Map server status → Badge variant. Untracked statuses fall through to
 // the default (muted) badge — readable, not opinionated.
 const STATUS_VARIANT: Record<string, BadgeVariant> = {
-  processed: "green",
-  fleet_error: "destructive",
-  gate_blocked: "amber",
-  received: "cyan",
+  [TURN_STATUS.PROCESSED]: "green",
+  [TURN_STATUS.FLEET_ERROR]: "destructive",
+  [TURN_STATUS.GATE_BLOCKED]: "amber",
+  [TURN_STATUS.RECEIVED]: "cyan",
+  [TURN_STATUS.WAITING]: "amber",
+  [TURN_STATUS.SLEEPING]: "default",
+  [TURN_STATUS.RECORDED]: "default",
 };
 
 // The workspace turn feed in the standard table every sibling data surface

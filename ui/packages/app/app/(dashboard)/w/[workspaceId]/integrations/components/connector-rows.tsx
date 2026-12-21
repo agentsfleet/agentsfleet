@@ -30,7 +30,7 @@ const CONNECTION_HINTS: Record<string, string> = {
   jira: "Two-way sync active: Jira issues and comments wake subscribed fleets and post replies back to the issue.",
   linear: "Two-way sync active: Linear issues and comments wake subscribed fleets and post replies back to the issue.",
   zoho: "Two-way sync active: Zoho Desk tickets wake subscribed fleets and post replies back to the ticket.",
-  pushover: "Push notifications to your phone",
+  pushover: "To get alerts on your phone, install Pushover for iOS or Android and sign in with the same Pushover account.",
 };
 const ALWAYS_SHOWN_HINTS: ReadonlySet<string> = new Set(["pushover"]);
 

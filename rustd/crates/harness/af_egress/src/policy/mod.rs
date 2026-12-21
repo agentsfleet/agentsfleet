@@ -8,7 +8,7 @@
 
 use std::fmt;
 
-use af_secrets::StaticSecrets;
+use af_secrets::RunCredentials;
 use af_wire::policy::{ExecutionPolicy, HttpEgress, PACKAGE_MANAGER_DOMAINS};
 use reqwest::header::HOST;
 use reqwest::{Method, Url};
@@ -70,7 +70,7 @@ pub(crate) struct Allowed<'p> {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EgressPolicy<'p> {
     policy: &'p ExecutionPolicy<'p>,
-    statics: StaticSecrets<'p>,
+    credentials: RunCredentials<'p>,
 }
 
 impl<'p> EgressPolicy<'p> {
@@ -78,13 +78,13 @@ impl<'p> EgressPolicy<'p> {
     pub(crate) fn new(policy: &'p ExecutionPolicy<'p>) -> Self {
         Self {
             policy,
-            statics: StaticSecrets::new(policy.secrets_map.as_ref()),
+            credentials: RunCredentials::new(policy.secrets_map.as_ref()),
         }
     }
 
-    /// The run's static credentials.
-    pub(crate) const fn statics(self) -> StaticSecrets<'p> {
-        self.statics
+    /// The run's stored credentials.
+    pub(crate) const fn credentials(self) -> RunCredentials<'p> {
+        self.credentials
     }
 
     /// `draft`, allowed, or the first rule it breaks.

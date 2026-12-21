@@ -1,7 +1,7 @@
 import { ActivityPrinter, activityText } from "./task-activity.ts";
-import { AttemptOutput } from "./attempt-output.ts";
 import { LifecycleActivityPrinter } from "./lifecycle-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
+import { createTurnFrameHandler, readContinuedByTurnId } from "./turn-stream-handler.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { Effect, Redacted } from "effect";
 import { CLI_ERROR_TAG, type CliError } from "../../errors/index.ts";
@@ -27,8 +27,6 @@ const TURN_NOT_FOUND_CODE = "UZ-AGT-015";
 export const STATUS_COMPLETE = "complete" as const;
 export const STATUS_SSE_DISCONNECTED = "sse_disconnected" as const;
 export const STATUS_SSE_ERROR = "sse_error" as const;
-const FIELD_STATUS = "status" as const;
-const FIELD_TEXT = "text" as const;
 export const STATUS_TIMEOUT = "timeout" as const;
 
 // Frame kinds mirror the daemon's activity_publisher KIND_* constants — the
@@ -42,7 +40,12 @@ export const KIND_TURN_COMPLETE = "turn_complete" as const;
 export const TAIL_OPEN_MAX_WAIT_MS = 2_000;
 
 export type SteerOutcome =
-  | { readonly kind: typeof STATUS_COMPLETE; readonly status: string; readonly savedTurn?: Record<string, unknown> }
+  | {
+      readonly kind: typeof STATUS_COMPLETE;
+      readonly status: string;
+      readonly turnId?: string;
+      readonly savedTurn?: Record<string, unknown>;
+    }
   | { readonly kind: typeof STATUS_TIMEOUT }
   | { readonly kind: typeof STATUS_SSE_DISCONNECTED }
   | { readonly kind: typeof STATUS_SSE_ERROR; readonly detail: string };
@@ -55,53 +58,16 @@ type StreamGetFn = typeof defaultStreamGet;
 const isTerminal = (status: string): boolean =>
   status === TURN_STATUS.PROCESSED ||
   status === TURN_STATUS.FLEET_ERROR ||
-  status === TURN_STATUS.GATE_BLOCKED;
-
-interface SteerFrameHandlers {
-  readonly printLine: (line: string) => void;
-  readonly reply: ReturnType<typeof replyPrinter>;
-  readonly turnId: string;
-  readonly presentation: SteerPresentation;
-}
+  status === TURN_STATUS.GATE_BLOCKED ||
+  status === TURN_STATUS.WAITING ||
+  status === TURN_STATUS.SLEEPING ||
+  status === TURN_STATUS.CANCELLED;
 
 interface SteerPresentation {
   readonly activity: ActivityPrinter;
   readonly tools: ToolActivityPrinter;
   readonly lifecycle: LifecycleActivityPrinter;
 }
-
-const makeFrameCallback = (
-  handlers: SteerFrameHandlers,
-  setOutcome: (next: SteerOutcome) => void,
-): StreamGetCallback => {
-  const {activity, tools, lifecycle} = handlers.presentation;
-  const {reply} = handlers;
-  const attempt = new AttemptOutput(handlers.printLine, () => { activity.reset(); tools.reset(); lifecycle.reset(); reply.reset(); });
-  return (event) => {
-  const payload = event.data as Record<string, unknown> | null | undefined;
-  if (!isRecord(payload)) return undefined;
-  // Frames without a turn_id are dropped too: the daemon stamps every
-  // activity frame (activity_publisher), so an id-less frame's ownership is
-  // unknown and rendering it would break the one-turn-only invariant.
-  const frameTurnId = payload["turn_id"];
-  if (frameTurnId !== handlers.turnId || !attempt.accept(event.type, payload)) return undefined;
-  if (activity.frame(event.type, payload)) return undefined;
-  if (lifecycle.frame(event.type, payload)) return undefined;
-  if (tools.frame(event.type, payload)) return undefined;
-  if (event.type === KIND_CHUNK && payload["text_kind"] === "reasoning") return undefined;
-  if (event.type === KIND_CHUNK && isString(payload[FIELD_TEXT])) {
-    reply.chunk(payload[FIELD_TEXT]);
-    return undefined;
-  }
-  if (event.type === KIND_TURN_COMPLETE) {
-    reply.complete(payload["final_reply"]);
-    const status = isString(payload[FIELD_STATUS]) ? payload[FIELD_STATUS] : "unknown";
-    setOutcome({ kind: STATUS_COMPLETE, status });
-    return false;
-  }
-  return undefined;
-  };
-};
 
 // How the pre-send wait ended. A timed-out tail is untrusted for the turn:
 // it may have missed the opening frames, so rendering from it could present
@@ -210,8 +176,8 @@ export const openTurnTail = (
         }),
       );
     const deliverTurnId = (id: string): void => {
-      const filtered = makeFrameCallback({ printLine, reply, turnId: id, presentation }, (next) => {
-        outcome = next;
+      const filtered = createTurnFrameHandler({ printLine, reply, turnId: id, presentation }, (done) => {
+        outcome = { kind: STATUS_COMPLETE, status: done.status, turnId: done.turnId };
       });
       if (!buffer.promote(filtered)) ctrl.abort();
     };
@@ -248,7 +214,7 @@ const settledOutcome = (
   if (!isString(res.status) || !isTerminal(res.status)) return undefined;
   presentation.tools.history(res["tool_calls"]);
   if (isString(res["response_text"]) && res["response_text"]) printLine(`Final reply:\n${activityText(res["response_text"])}`);
-  return { kind: STATUS_COMPLETE, status: res.status, savedTurn: res };
+  return { kind: STATUS_COMPLETE, status: res.status, turnId, savedTurn: res };
 };
 
 const textPrinter = (output: Output) => (line: string): void => {
@@ -298,6 +264,12 @@ function replyPrinter(output: Output) {
 const notYetSaved = (error: CliError): boolean =>
   error._tag === CLI_ERROR_TAG.server && error.status === 404 && error.code === TURN_NOT_FOUND_CODE;
 
+const defaultPresentation = (output: Output, printLine: (line: string) => void): SteerPresentation => ({
+  activity: new ActivityPrinter(printLine),
+  tools: new ToolActivityPrinter(printLine, output.screen?.style),
+  lifecycle: new LifecycleActivityPrinter(printLine),
+});
+
 export const pollTurnTerminal = (
   wsId: string,
   fleetId: string,
@@ -310,27 +282,30 @@ export const pollTurnTerminal = (
     const http = yield* HttpClient;
     const output = yield* Output;
     const printLine = textPrinter(output);
-    const shown = presentation ?? {
-      activity: new ActivityPrinter(printLine),
-      tools: new ToolActivityPrinter(printLine, output.screen?.style),
-      lifecycle: new LifecycleActivityPrinter(printLine),
-    };
+    const shown = presentation ?? defaultPresentation(output, printLine);
     printLine("Reading saved activity after the live stream ended.");
-    // Turn IDs are opaque. The owned detail read avoids inferring a clock
-    // from an ID or losing this turn behind a busy fleet's newest page.
-    const path = wsFleetTurnPath(wsId, fleetId, turnId);
-    // Waits as long as the turn runs: it ends at a terminal status, a failed
-    // read, or the caller's signal.
+    let activeTurnId = turnId;
+    const seen = new Set<string>([turnId]);
     let observed = false;
-    while (!signal?.aborted) { // oxlint-disable-line no-unmodified-loop-condition -- the external AbortSignal terminates it
+    while (!signal?.aborted) { // oxlint-disable-line no-unmodified-loop-condition -- external AbortSignal terminates it
+      const path = wsFleetTurnPath(wsId, fleetId, activeTurnId);
       const res = yield* http.request<unknown>({ path, token, signal }).pipe(
-        // The send can return before the exact turn reaches the read store.
         Effect.catch((error) => signal?.aborted || (!observed && notYetSaved(error))
           ? Effect.succeed(null) : Effect.fail(error)),
       );
-      const settled = settledOutcome(res, turnId, shown, printLine);
+      const continuedBy = isRecord(res) && res.turn_id === activeTurnId && res.status === TURN_STATUS.WAITING
+        ? readContinuedByTurnId(res) : undefined;
+      if (isRecord(res) && continuedBy && !seen.has(continuedBy)) {
+        shown.activity.history(res["durable_task_activity"]);
+        shown.tools.history(res["tool_calls"]);
+        seen.add(continuedBy);
+        activeTurnId = continuedBy;
+        observed = false;
+        continue;
+      }
+      const settled = settledOutcome(res, activeTurnId, shown, printLine);
       if (settled) return settled;
-      if (isRecord(res) && res.turn_id === turnId) observed = true;
+      if (isRecord(res) && res.turn_id === activeTurnId) observed = true;
       if (signal?.aborted) break;
       yield* Effect.tryPromise((owner) =>
         delay(FALLBACK_POLL_MS, undefined, { signal: signal ? AbortSignal.any([signal, owner]) : owner }),

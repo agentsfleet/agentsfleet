@@ -43,7 +43,10 @@ async fn sent() -> Vec<Sent> {
     for call in timer_calls {
         plane.schedules(&run, FENCING, call).await.unwrap();
     }
-    plane.message(&run, FENCING, 4, "fix pushed").await.unwrap();
+    plane
+        .message(&run, FENCING, 4, "fix pushed", None)
+        .await
+        .unwrap();
     drain(&mut calls)
         .into_iter()
         .map(|call| {
@@ -126,35 +129,34 @@ async fn every_effect_body_names_its_item() {
         let item_id = body["item_id"].as_str().unwrap();
         assert!(Uuid7::parse(item_id).is_ok(), "{item_id}");
     }
+    assert!(calls[3].3.as_ref().unwrap().get("channel").is_none());
 }
 
-/// A message that met a blip is sent again under the same item, so the
-/// daemon answers the retry with the first post's result.
+/// A retried message reuses its item id and channel across transient failures.
 #[tokio::test(start_paused = true)]
 async fn a_retried_message_names_the_same_item() {
-    let attempts = std::sync::atomic::AtomicUsize::new(0);
-    let (plane, mut calls) = plane(move |call| {
-        if attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-            crate::test_support::Answer::Fail(crate::error::unavailable(call.verb, 503))
-        } else {
-            json(&serde_json::json!({"delivered": true}))
-        }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let attempts = AtomicUsize::new(0);
+    let (plane, mut calls) = plane(move |call| match attempts.fetch_add(1, Ordering::SeqCst) {
+        0 => crate::test_support::Answer::Fail(crate::error::unavailable(call.verb, 503)),
+        _ => json(&serde_json::json!({"delivered": true})),
     });
     let run = Uuid7::parse(RUN_ID).unwrap();
-
-    plane.message(&run, FENCING, 7, "fix pushed").await.unwrap();
-
-    let sent = drain(&mut calls);
-    let items: Vec<serde_json::Value> = sent
+    plane
+        .message(&run, FENCING, 7, "fix pushed", Some("#ops"))
+        .await
+        .unwrap();
+    let bodies: Vec<serde_json::Value> = drain(&mut calls)
         .iter()
-        .map(|call| {
-            let body: serde_json::Value =
-                serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
-            body["item_id"].clone()
-        })
+        .map(|call| serde_json::from_slice(call.body.as_ref().unwrap()).unwrap())
         .collect();
-    assert_eq!(items.len(), 2, "one blip, one retry");
-    assert_eq!(items[0], items[1]);
+    assert_eq!(bodies.len(), 2, "one blip, one retry");
+    assert_eq!(bodies[0]["item_id"], bodies[1]["item_id"]);
+    assert_eq!(
+        [&bodies[0]["channel"], &bodies[1]["channel"]],
+        ["#ops", "#ops"]
+    );
 }
 
 /// Each method reaches the HTTP client as the method it names; a PATCH sent

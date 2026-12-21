@@ -75,6 +75,13 @@ async fn a_run_is_told_only_about_the_tools_it_holds() {
                 "{tool}: {line}"
             );
         }
+        assert_eq!(
+            request
+                .instructions
+                .contains("Durable tasks run in isolated sandboxes"),
+            tool == "task_start",
+            "{tool}: durable task sandbox isolation guidance"
+        );
     }
     let script = Script::new([vec![say("done")]]);
     drive(
@@ -89,6 +96,11 @@ async fn a_run_is_told_only_about_the_tools_it_holds() {
     };
     assert!(request.tools.iter().all(|tool| tool != "task_start"));
     assert!(!request.instructions.contains("task_start"));
+    assert!(
+        !request
+            .instructions
+            .contains("Durable tasks run in isolated sandboxes")
+    );
 }
 
 #[tokio::test]

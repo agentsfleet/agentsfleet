@@ -116,7 +116,7 @@ pub(crate) struct TaskStart;
 impl Handler for TaskStart {
     // Only the daemon's publisher advances an existing pull request's branch
     // on a durable task run.
-    const GUIDANCE: &'static str = "Use task_start when the newest message or task report asks for work that must continue beyond this run, such as any change to an existing pull request, which only a task can publish.";
+    const GUIDANCE: &'static str = "Use task_start when the newest message or task report asks for work that must continue beyond this run, such as any change to an existing pull request, which only a task can publish. Durable tasks run in isolated sandboxes; files written inside a task do not appear in this chat workspace unless shared externally (for example, pushed to a repository).";
     const ENTRY: &'static Entry = &TASK_START;
     const DESCRIPTION: &'static str = "Call this tool only when the newest message or task report \
         asks for work that must keep going past this run, such as fixing something until a \

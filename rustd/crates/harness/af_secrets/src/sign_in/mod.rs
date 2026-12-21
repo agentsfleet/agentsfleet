@@ -16,11 +16,10 @@ use http::header::AUTHORIZATION;
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
-use crate::statics::FIELD_TOKEN;
+use crate::credentials::FIELD_TOKEN;
 
 pub use self::parse::canonical_host;
-pub(crate) use self::parse::encode_basic;
-use self::parse::{parse_basic, parse_headers, parse_optional_host, parse_token};
+use self::parse::{encode_basic, parse_basic, parse_headers, parse_optional_host, parse_token};
 
 /// Field holding a Basic-auth username.
 pub const FIELD_USERNAME: &str = "username";
@@ -246,6 +245,52 @@ impl SignIn {
             SignInKind::Token(_) | SignInKind::Headers(_) => Vec::new(),
         }
     }
+
+    /// Credential values this sign-in sends on the wire (`(label_suffix, value)`),
+    /// for output masking. Excludes public identifiers (`host`, `username`).
+    ///
+    /// For `Bearer` or `Basic` prefixed custom headers, registers both the full
+    /// header value and the bare credential after the scheme prefix so an
+    /// upstream echoing only the bare credential is still masked.
+    #[must_use]
+    pub fn mask_values(&self) -> Vec<(String, Zeroizing<String>)> {
+        match &self.kind {
+            SignInKind::Token(token) => vec![(FIELD_TOKEN.to_owned(), token.clone())],
+            SignInKind::Basic { password, .. } => {
+                let mut out = vec![(FIELD_PASSWORD.to_owned(), password.clone())];
+                out.extend(
+                    self.derived()
+                        .into_iter()
+                        .map(|(suffix, value)| (suffix.to_owned(), value)),
+                );
+                out
+            }
+            SignInKind::Headers(pairs) => {
+                let mut out = Vec::with_capacity(pairs.len());
+                for (name, value) in pairs {
+                    let lower = name.to_ascii_lowercase();
+                    out.push((format!("{FIELD_HEADERS}.{lower}"), value.clone()));
+                    if let Some(bare) = strip_auth_scheme(value.as_str()) {
+                        out.push((
+                            format!("{FIELD_HEADERS}.{lower}.value"),
+                            Zeroizing::new(bare.to_owned()),
+                        ));
+                    }
+                }
+                out
+            }
+        }
+    }
+}
+
+/// Extracts the bare credential after an HTTP `Bearer` or `Basic` scheme prefix.
+fn strip_auth_scheme(value: &str) -> Option<&str> {
+    let (scheme, rest) = value.trim().split_once(char::is_whitespace)?;
+    if !scheme.eq_ignore_ascii_case("bearer") && !scheme.eq_ignore_ascii_case("basic") {
+        return None;
+    }
+    let bare = rest.trim();
+    (!bare.is_empty()).then_some(bare)
 }
 
 #[cfg(test)]

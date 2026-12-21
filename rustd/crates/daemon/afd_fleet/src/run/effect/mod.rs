@@ -207,6 +207,48 @@ struct Landed {
 }
 
 impl RunService {
+    /// Checks without holding a transaction whether `effect` has already landed
+    /// on this run or (for [`Landing::OncePerTurn`]) on a dead run of the same
+    /// turn, so handlers with pre-claim vendor lookups replay the stored answer
+    /// without re-running external I/O.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    pub async fn replayed_effect(
+        &self,
+        standing: &Standing,
+        effect: Effect<'_>,
+    ) -> Result<Option<String>> {
+        let sequence = i64::try_from(effect.call_number).unwrap_or(i64::MAX);
+        let mut connection = self.runs.pool().acquire().await?;
+        let stored: Option<String> = sqlx::query_scalar(statement::SELECT_ITEM_OUTPUT)
+            .bind(&standing.run_id)
+            .bind(sequence)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_CLAIM))?;
+        if let Some(output) = stored {
+            return Ok(Some(output));
+        }
+        if effect.landing == Landing::OncePerTurn {
+            let key = effect.key(&standing.turn_id);
+            let fence = i64::try_from(effect.fencing_token).unwrap_or(i64::MAX);
+            let prior: Option<Landed> = sqlx::query_as(statement::SELECT_LANDED)
+                .bind(&key)
+                .bind(fence)
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(query(CONTEXT_CLAIM))?;
+            drop(connection);
+            if prior.is_some()
+                && let Claim::Done(output) = self.claim_effect(standing, effect).await?
+            {
+                return Ok(Some(output));
+            }
+        }
+        Ok(None)
+    }
+
     /// Claims the item `effect` names for the run `standing` proved: the
     /// answer it stored, the answer a dead run of the turn stored for the
     /// same ask, or the hold under which the effect runs once.

@@ -270,3 +270,5 @@ mod integration_durable_task_routes;
 mod web;
 
 mod notify;
+
+mod messages;

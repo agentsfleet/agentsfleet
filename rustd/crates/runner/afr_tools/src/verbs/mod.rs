@@ -38,6 +38,8 @@ use crate::runtime::ToolErrorCode;
 
 mod access;
 mod calls;
+#[cfg(any(test, feature = "test-util"))]
+mod closed;
 mod durable_task;
 mod fenced;
 mod fleet_steer;
@@ -119,7 +121,13 @@ impl Unanswered {
             Self::Unreachable => Cow::Borrowed(DETAIL_UNREACHABLE),
             Self::Refused(None) => Cow::Borrowed(DETAIL_REFUSED),
             Self::Refused(Some(code)) => {
-                Cow::Owned(format!("{}: {}", code.as_str(), Problem::of(code).hint()))
+                let problem = Problem::of(code);
+                Cow::Owned(format!(
+                    "{} ({}): {}",
+                    code.as_str(),
+                    problem.title(),
+                    problem.hint()
+                ))
             }
         }
     }
@@ -177,8 +185,14 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
     /// Sends one schedules call and answers the reply body of a success.
     async fn schedules(&self, call: ScheduleCall<'_>) -> Result<String, Unanswered>;
 
-    /// Posts one line to the event's thread for the run's call `call_number`.
-    async fn message(&self, call_number: u64, text: &str) -> Result<bool, Unanswered>;
+    /// Posts one line to the event's thread (or to `channel` proactively) for
+    /// the run's call `call_number`.
+    async fn message(
+        &self,
+        call_number: u64,
+        text: &str,
+        channel: Option<&str>,
+    ) -> Result<bool, Unanswered>;
 
     /// Sends one push notification for `call_number` through the daemon.
     async fn notify(
@@ -306,40 +320,8 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
     }
 }
 
-/// Verbs with nothing behind them: every call is unanswered.
-///
-/// For a run that runs with no control plane, in a suite, so a tool that
-/// reaches for one says so rather than pretending it worked. Test-only, as
-/// `af_egress::testing::closed` is: production always has a plane.
 #[cfg(any(test, feature = "test-util"))]
-#[derive(Debug, Clone, Copy, Default)]
-pub struct Closed;
-
-/// The one [`Closed`] every caller borrows.
-#[cfg(any(test, feature = "test-util"))]
-pub static CLOSED: Closed = Closed;
-
-#[cfg(any(test, feature = "test-util"))]
-#[async_trait::async_trait]
-impl RunVerbs for Closed {
-    async fn schedules(&self, _call: ScheduleCall<'_>) -> Result<String, Unanswered> {
-        Err(Unanswered::Unreachable)
-    }
-
-    async fn message(&self, _call_number: u64, _text: &str) -> Result<bool, Unanswered> {
-        Err(Unanswered::Unreachable)
-    }
-
-    async fn notify(
-        &self,
-        _call_number: u64,
-        _message: &str,
-        _title: Option<&str>,
-        _priority: af_wire::notify::NotifyPriority,
-    ) -> Result<bool, Unanswered> {
-        Err(Unanswered::Unreachable)
-    }
-}
+pub use self::closed::{CLOSED, Closed};
 
 #[cfg(test)]
 mod tests;

@@ -14,6 +14,7 @@ export const CELL_COPY: Record<CellState, {label: string; tone: string; icon: Re
   [CELL_STATE.SUCCEEDED]: {label: "Success", tone: "text-success", icon: <CheckCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.FAILED]: {label: "Failed", tone: "text-fleet-failure", icon: <XIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-warning", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.RECOVERED]: {label: "Recovered", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SETTLED]: {label: "Outcome unavailable", tone: "text-text-dim", icon: <QuestionIcon className="size-4" aria-hidden="true" />},
 };
 

@@ -95,6 +95,7 @@ fn every_frame_leads_with_its_kind_and_flattens_counters() {
             TailFrame::TurnComplete {
                 event: Box::new(TailRow::from(row())),
                 final_reply: None,
+                continued_by_turn_id: None,
                 fleet_status: Cow::Borrowed("active"),
                 pending_approvals: 0,
                 counters: Some(COUNTERS),
@@ -164,6 +165,10 @@ fn every_frame_leads_with_its_kind_and_flattens_counters() {
                 object.get("final_reply").is_none(),
                 "absent replies use detail fallback"
             );
+            assert!(
+                object.get("continued_by_turn_id").is_none(),
+                "absent continuation omits the key"
+            );
         }
     }
 }
@@ -178,10 +183,15 @@ fn should_carry_the_whole_terminal_row_on_a_completion() {
     let (text, value) = rendered(&TailFrame::TurnComplete {
         event: Box::new(TailRow::from(row())),
         final_reply: Some(Cow::Borrowed("Done.")),
+        continued_by_turn_id: Some(Cow::Borrowed("01910000-0000-7000-8000-000000000099")),
         fleet_status: Cow::Borrowed("archived"),
         pending_approvals: 2,
         counters: Some(COUNTERS),
     });
+    assert_eq!(
+        value["continued_by_turn_id"],
+        json!("01910000-0000-7000-8000-000000000099")
+    );
     let row_value = serde_json::to_value(row()).expect("the row serializes");
     for (key, expected) in row_value.as_object().expect("a row is an object") {
         if SCOPE_KEYS.contains(&key.as_str()) {

@@ -9,12 +9,16 @@
 use serde::{Deserialize, Serialize};
 
 mod answered;
+mod channels;
 mod ephemeral;
 mod replies;
 
 pub use self::answered::{
     ANSWER_CHECK_DEADLINE, ANSWER_EVENT_TYPE, AnswerMarker, Check, INTERIM_EVENT_TYPE, Part, Stamp,
     holds_answer,
+};
+pub use self::channels::{
+    ChannelLookupError, ChannelTarget, InvalidChannelTarget, resolve_channel,
 };
 pub use self::ephemeral::post_ephemeral;
 pub use self::replies::{Message, READ_DEADLINE, Replies, Unavailable, replies};

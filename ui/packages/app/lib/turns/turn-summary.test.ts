@@ -68,6 +68,8 @@ describe("senderLabelFor", () => {
     [ACTOR.FLEET, "", SENDER.FLEET_FALLBACK],
     [`${ACTOR.WEBHOOK_PREFIX}slack`, undefined, "Slack"],
     [ACTOR.CRON, undefined, SENDER.SCHEDULE],
+    [`timer:${SENDER_FLEET_ID}`, undefined, "Timer"],
+    [`subagent:${SENDER_FLEET_ID}`, undefined, "Subagent"],
     [`${ACTOR.CRON}:nightly`, undefined, SENDER.SCHEDULE],
     [ACTOR.CONTINUATION, undefined, SENDER.CONTINUATION],
     [ACTOR.CONFIG_RELOAD, undefined, SENDER.CONFIG_RELOAD],
@@ -101,6 +103,7 @@ describe("senderLabelFor", () => {
 describe("failurePresentationFor / failureSentenceFor / guidanceFor", () => {
   it.each([
     ["startup_posture", "Failed a startup safety check", "startup", GUIDANCE.STARTUP],
+    ["run_expired", "The run expired", null, null],
     ["policy_deny", "Blocked by fleet policy", null, null],
     ["oom_kill", "Ran out of memory", null, null],
     ["frame_too_large", "Too large for a run to carry", null, null],
@@ -123,6 +126,9 @@ describe("outcomeFor / outcomeForStatus", () => {
     ["gate_blocked", { status: TURN_STATUS.GATE_BLOCKED }, OUTCOME.WAITING_APPROVAL],
     ["fleet_error", { status: TURN_STATUS.FLEET_ERROR }, OUTCOME.FAILED],
     ["processed", { status: TURN_STATUS.PROCESSED }, OUTCOME.COMPLETED],
+    ["waiting", { status: TURN_STATUS.WAITING }, "Waiting for reply."],
+    ["sleeping", { status: TURN_STATUS.SLEEPING }, "Sleeping until scheduled wake."],
+    ["recorded", { status: TURN_STATUS.RECORDED }, "Recorded."],
     ["cancelled", { status: TURN_STATUS.CANCELLED }, OUTCOME.STOPPED],
     ["failure sentence overrides generic failed", { status: TURN_STATUS.FLEET_ERROR, failure_label: "timeout_kill" }, "Timed out"],
     ["runner_crash hides NoResponseContent", { status: TURN_STATUS.FLEET_ERROR, failure_label: "runner_crash", failure_detail: "NoResponseContent" }, UNFINISHED_REPLY],

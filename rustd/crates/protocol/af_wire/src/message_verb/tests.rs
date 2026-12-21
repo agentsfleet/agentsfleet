@@ -14,13 +14,14 @@ use super::{MessagePosted, MessageRequest};
 /// The item every request here names.
 const ITEM: &str = "0199a0b0-0000-7000-8000-0000000000aa";
 
-/// A request carrying `text`.
+/// A request carrying `text` and optional `channel`.
 fn request(text: String) -> MessageRequest<'static> {
     MessageRequest {
         fencing_token: 1,
         item_id: Cow::Borrowed(ITEM),
         call_number: 1,
         text: Cow::Owned(text),
+        channel: None,
     }
 }
 
@@ -49,10 +50,26 @@ fn a_message_holding_a_nul_is_refused() {
 }
 
 #[test]
-fn a_message_naming_anything_else_is_refused() {
-    let body = r#"{"fencing_token":1,"item_id":"0199a0b0-0000-7000-8000-0000000000aa","call_number":1,"text":"hi","channel":"C1"}"#;
+fn a_message_naming_an_unknown_field_is_refused() {
+    let body = r#"{"fencing_token":1,"item_id":"0199a0b0-0000-7000-8000-0000000000aa","call_number":1,"text":"hi","unknown":"C1"}"#;
     let _refused =
         serde_json::from_str::<MessageRequest<'_>>(body).expect_err("the body is refused");
+}
+
+#[test]
+fn a_message_may_carry_an_optional_nonempty_nul_free_channel() {
+    let body = r##"{"fencing_token":1,"item_id":"0199a0b0-0000-7000-8000-0000000000aa","call_number":1,"text":"hi","channel":"#ops"}"##;
+    let parsed = serde_json::from_str::<MessageRequest<'_>>(body).expect("channel deserializes");
+    assert_eq!(parsed.channel.as_deref(), Some("#ops"));
+    parsed.validate().expect("valid channel passes");
+
+    let mut empty = request("hi".to_owned());
+    empty.channel = Some(Cow::Borrowed(""));
+    let _refused = empty.validate().expect_err("an empty channel is refused");
+
+    let mut nul = request("hi".to_owned());
+    nul.channel = Some(Cow::Borrowed("#ops\0bad"));
+    let _refused = nul.validate().expect_err("a channel with NUL is refused");
 }
 
 #[test]

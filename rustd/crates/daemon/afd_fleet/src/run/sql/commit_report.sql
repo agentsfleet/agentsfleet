@@ -1,7 +1,7 @@
 -- Terminal report: settles attempt, writes usage events, archives plain chat turns from
 -- `loops.active_turns` into `loops.done_turns`, releases lane, updates warm parks, and owes outbound delivery.
 -- Durable-task turns stay locked in `loops.active_turns` until `apply_report_notice.sql` commits.
--- $1..$49 as documented in `report_statement.rs`, `$50` `'idle'`, `$51` `'chat'`.
+-- $1..$49 as documented in `report_statement.rs`, `$50` `'idle'`, `$51` `'chat'`, `$52` `'waiting'`, `$53` `'continuation'`.
 WITH scope AS MATERIALIZED (
   SELECT f.id FROM fleet.fleets f
   JOIN identity.lock_workspace($41) w ON w.id = f.workspace_id
@@ -307,7 +307,20 @@ SELECT
     COALESCE((SELECT k.event_count FROM fleet.activity_counters k
                WHERE k.fleet_id = c.fleet_id), 0) AS event_count,
     COALESCE((SELECT k.budget_used_nanos FROM fleet.activity_counters k
-               WHERE k.fleet_id = c.fleet_id), 0) + ad.nanos AS budget_used_nanos
+               WHERE k.fleet_id = c.fleet_id), 0) + ad.nanos AS budget_used_nanos,
+    CASE WHEN c.status = $52 THEN (
+      SELECT sub.id FROM (
+        (SELECT a.id, a.created_at FROM loops.active_turns a
+          WHERE a.fleet_id = c.fleet_id AND a.resumes_turn_id = c.turn_id
+            AND a.resumes_turn_id IS NOT NULL AND a.kind = $53
+          ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
+        UNION ALL
+        (SELECT d.id, d.created_at FROM loops.done_turns d
+          WHERE d.fleet_id = c.fleet_id AND d.resumes_turn_id = c.turn_id
+            AND d.resumes_turn_id IS NOT NULL AND d.kind = $53
+          ORDER BY d.created_at ASC, d.id ASC LIMIT 1)
+      ) sub ORDER BY sub.created_at ASC, sub.id ASC LIMIT 1
+    ) END AS continued_by_turn_id
 FROM (SELECT 1) AS one
 CROSS JOIN added ad
 CROSS JOIN LATERAL (

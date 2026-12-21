@@ -22,7 +22,7 @@ path = "src/main.rs"
 # only by a process with a single thread, which it then changes for good.
 [[test]]
 name = "inner_environment"
-path = "tests/inner_environment.rs"
+path = "tests/inner_environment/main.rs"
 harness = false
 
 [dependencies]

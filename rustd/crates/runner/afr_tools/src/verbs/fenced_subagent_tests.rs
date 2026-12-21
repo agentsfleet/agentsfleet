@@ -77,7 +77,7 @@ impl RunVerbs for SubagentStub {
         Err(Unanswered::Unreachable)
     }
 
-    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+    async fn message(&self, _: u64, _: &str, _: Option<&str>) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
 
@@ -294,7 +294,7 @@ impl RunVerbs for MinimalVerbs {
     async fn schedules(&self, _: ScheduleCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Unreachable)
     }
-    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+    async fn message(&self, _: u64, _: &str, _: Option<&str>) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
 }

@@ -24,14 +24,18 @@
 //! those before it sends, with the guard that minted them.
 
 use af_core::id::Uuid7;
-use af_secrets::{Scrub, StaticSecrets};
+use af_secrets::{RunCredentials, Scrub};
 use af_wire::message_verb::MessageRequest;
 use af_wire::turn::FleetSteerBody;
+use afd_connector::Provider;
+use afd_connector::slack::ChannelTarget;
 use afd_outbound::Interim;
+use afd_vault::Kind;
 
 use crate::error::{Result, message_no_channel, run_not_found};
 use crate::run::installed::Installed;
 use crate::run::pull::RunService;
+use crate::run::refusal::FleetRefusal;
 use crate::run::standing::Standing;
 use crate::run::store::Runs;
 
@@ -63,15 +67,26 @@ impl RunService {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &MessageRequest<'_>,
+        channel: Option<&ChannelTarget>,
     ) -> Result<Interim> {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
-        let reply = {
-            let mut connection = self.runs.pool().acquire().await?;
-            Runs::reply_destination(&mut connection, &standing.fleet_id, &standing.turn_id).await?
-        }
-        .ok_or_else(message_no_channel)?;
+        let (provider, destination) = if let Some(target) = channel {
+            (
+                Provider::Slack,
+                self.proactive_slack_destination(&standing.workspace_id, target)
+                    .await?,
+            )
+        } else {
+            let reply = {
+                let mut connection = self.runs.pool().acquire().await?;
+                Runs::reply_destination(&mut connection, &standing.fleet_id, &standing.turn_id)
+                    .await?
+            }
+            .ok_or_else(message_no_channel)?;
+            (reply.provider, reply.address)
+        };
         let text = self.masked(&standing, &request.text).await?;
         let Standing {
             run_id,
@@ -81,14 +96,35 @@ impl RunService {
             ..
         } = standing;
         Ok(Interim {
-            provider: reply.provider,
-            destination: reply.address,
+            provider,
+            destination,
             workspace_id,
             fleet_id,
             turn_id,
             run_id,
             text,
             part: request.call_number,
+        })
+    }
+
+    /// Proves Slack is connected in the workspace for a boundary-parsed
+    /// proactive channel target before the handler delivers the message.
+    async fn proactive_slack_destination(
+        &self,
+        workspace_id: &Uuid7,
+        target: &ChannelTarget,
+    ) -> Result<String> {
+        let mut connection = self.runs.pool().acquire().await?;
+        let connected = self
+            .vault
+            .find_on_with_kind(&mut connection, workspace_id, Provider::Slack.grant_key())
+            .await?
+            .is_some_and(|entry| entry.kind == Kind::Connection);
+        if !connected {
+            return Err(FleetRefusal::ProviderNotConnected.into());
+        }
+        Ok(match target {
+            ChannelTarget::Id(value) | ChannelTarget::Name(value) => value.clone(),
         })
     }
 
@@ -170,7 +206,7 @@ impl RunService {
         let hosted_mcp = crate::run::deliver::hosted_mcp_allowed(&enabled_mcp);
         let mut names: Vec<&str> = entries
             .iter()
-            .filter(|entry| entry.kind() == Some(afd_vault::Kind::CustomSecret))
+            .filter(|entry| entry.kind() == Some(Kind::CustomSecret))
             .map(|entry| entry.name.as_str())
             .collect();
         for name in &hosted_mcp {
@@ -189,6 +225,6 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
-        Ok(Scrub::of_values(StaticSecrets::of_map(&secrets).values())?)
+        Ok(Scrub::of_values(RunCredentials::of_map(&secrets).values())?)
     }
 }

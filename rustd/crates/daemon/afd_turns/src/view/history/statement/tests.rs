@@ -25,7 +25,25 @@ SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
 
 /// The bodies the detail and thread reads append after the row.
 const BODY_COLUMNS: &str = ",
-       t.request_json::text AS request_json, t.answer_text AS response_text, t.tool_calls::text AS tool_calls, t.durable_task_activity
+       t.request_json::text AS request_json, t.answer_text AS response_text, t.tool_calls::text AS tool_calls, t.durable_task_activity";
+
+/// The `FROM (` boundary that follows the body columns on thread page reads.
+const THREAD_BODY_END: &str = "\nFROM (";
+
+/// The continuation lookup that only single-turn `SELECT_DETAIL` appends after
+/// the body columns before `FROM (`.
+const DETAIL_CONTINUATION_END: &str = ",
+       (SELECT sub.id FROM (
+         (SELECT a.id, a.created_at FROM loops.active_turns a
+           WHERE a.fleet_id = t.fleet_id AND a.resumes_turn_id = t.id
+             AND a.resumes_turn_id IS NOT NULL AND a.kind = $4
+           ORDER BY a.created_at ASC, a.id ASC LIMIT 1)
+         UNION ALL
+         (SELECT d.id, d.created_at FROM loops.done_turns d
+           WHERE d.fleet_id = t.fleet_id AND d.resumes_turn_id = t.id
+             AND d.resumes_turn_id IS NOT NULL AND d.kind = $4
+           ORDER BY d.created_at ASC, d.id ASC LIMIT 1)
+       ) sub ORDER BY sub.created_at ASC, sub.id ASC LIMIT 1) AS continued_by_turn_id
 FROM (";
 
 /// The texts outside the listing grid.
@@ -63,18 +81,19 @@ fn every_read_opens_with_the_one_row_column_list() {
 
 #[test]
 fn every_body_read_appends_the_bodies_after_the_row() {
-    for text in [
-        SELECT_DETAIL,
-        SELECT_THREAD_PAGE,
-        SELECT_THREAD_PAGE_AFTER,
-        SELECT_THREAD_FILTERED,
-        SELECT_THREAD_FILTERED_AFTER,
+    for (text, tail) in [
+        (SELECT_DETAIL, DETAIL_CONTINUATION_END),
+        (SELECT_THREAD_PAGE, THREAD_BODY_END),
+        (SELECT_THREAD_PAGE_AFTER, THREAD_BODY_END),
+        (SELECT_THREAD_FILTERED, THREAD_BODY_END),
+        (SELECT_THREAD_FILTERED_AFTER, THREAD_BODY_END),
     ] {
         let rest = text
             .trim_start_matches('(')
             .strip_prefix(ROW_COLUMNS)
+            .and_then(|after_row| after_row.strip_prefix(BODY_COLUMNS))
             .unwrap_or_default();
-        assert!(rest.starts_with(BODY_COLUMNS), "drifted:\n{text}");
+        assert!(rest.starts_with(tail), "drifted:\n{text}");
     }
 }
 

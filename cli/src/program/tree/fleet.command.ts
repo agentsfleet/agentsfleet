@@ -18,13 +18,14 @@ import { fleetCreateEffect } from "../../commands/fleet/create.ts";
 import { listEffectFromFlags } from "../../commands/fleet/list.ts";
 import { logsEffectFromFlags } from "../../commands/fleet/logs.ts";
 import { turnsEffectFromFlags } from "../../commands/fleet/turns.ts";
+import { turnShowEffectFromArgs } from "../../commands/fleet/turn-show.ts";
 import { steerEffectFromArgs } from "../../commands/fleet/steer.ts";
 import { triggerDeleteEffect, triggersListEffect } from "../../commands/fleet/triggers.ts";
 import { fleetModelUseEffect, fleetNetworkUseEffect, NETWORK_MODES } from "../../commands/fleet/settings.ts";
 import { approvalsCommand, grantsCommand } from "./access.command.ts";
 import { scheduleCommand } from "./schedule.command.ts";
 import { memoryCommand } from "./memory.command.ts";
-import { actorFlag, cursorFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, VERB, workspaceFlag } from "./flags.ts";
+import { actorFlag, cursorFlag, fleetAttachFlag, fleetFlag, fleetIdArgument, fleetIdOptionalArgument, fleetIdOrNameArgument, fleetModelFlag, fleetNameFlag, listLimitFlag, messageArgument, modelRefArgument, opt, optNum, sinceFlag, startingAfterFlag, triggerIdArgument, turnIdArgument, VERB, workspaceFlag } from "./flags.ts";
 
 // The verb that picks a setting, as `models use` picks the tenant's provider.
 const USE = "use" as const;
@@ -94,23 +95,33 @@ const logsCommand = Command.make("logs", {
   ),
 );
 
-const turnsCommand = Command.make("turns", {
+const turnsShowCommand = Command.make(VERB.show, {
   fleetId: fleetIdArgument,
+  turnId: turnIdArgument,
+}).pipe(
+  Command.withDescription("Show one turn's full reply, tool calls and metadata"),
+  guardedHandler(({ fleetId, turnId }) => turnShowEffectFromArgs(fleetId, turnId)),
+);
+
+const turnsCommand = Command.make("turns", {
+  fleetId: fleetIdOptionalArgument,
+  fleet: fleetFlag,
   actor: actorFlag,
   since: sinceFlag,
   cursor: cursorFlag,
   limit: listLimitFlag,
 }).pipe(
   Command.withDescription("Show a fleet's past messages and replies"),
-  guardedHandler(({ fleetId, actor, since, cursor, limit }) =>
+  guardedHandler(({ fleetId, fleet, actor, since, cursor, limit }) =>
     turnsEffectFromFlags({
-      fleetId,
+      fleetId: opt(fleet) ?? opt(fleetId),
       actor: opt(actor),
       since: opt(since),
       cursor: opt(cursor),
       limit: optNum(limit),
     }),
   ),
+  Command.withSubcommands([turnsShowCommand]),
 );
 
 const steerCommand = Command.make("steer", {

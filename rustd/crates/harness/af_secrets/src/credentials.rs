@@ -1,4 +1,4 @@
-//! A run's static credentials, read the one way every caller reads them.
+//! A run's credentials, read the one way every caller reads them.
 //!
 //! Each entry in `secrets_map` is a sign-in object (token, username/password,
 //! or headers) plus an optional `host` field. `host` names where a credential
@@ -12,9 +12,7 @@ use std::fmt;
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
-use crate::sign_in::{
-    FIELD_HEADERS, FIELD_PASSWORD, FIELD_USERNAME, Refusal, SignIn, encode_basic,
-};
+use crate::sign_in::{FIELD_HEADERS, FIELD_USERNAME, Refusal, SignIn};
 
 /// The credential field naming a credential's host, which is no secret.
 pub const FIELD_HOST: &str = "host";
@@ -23,7 +21,7 @@ pub const FIELD_HOST: &str = "host";
 /// only field, and the one a static credential's handler reads.
 pub const FIELD_TOKEN: &str = "token";
 
-/// One secret value yielded by [`StaticSecrets::values`]: borrowed from the
+/// One secret value yielded by [`RunCredentials::values`]: borrowed from the
 /// policy map when stored directly, or zeroed on drop when derived (such as a
 /// Basic-auth base64 pair).
 #[derive(Clone, PartialEq, Eq)]
@@ -58,16 +56,16 @@ impl fmt::Debug for SecretValue<'_> {
     }
 }
 
-/// The static credentials one run carries.
+/// The credentials one run carries.
 ///
 /// Its `Debug` names the credentials and prints none of their fields, so a
 /// run or a tool context logged whole holds no secret.
 #[derive(Clone, Copy, Default)]
-pub struct StaticSecrets<'p> {
+pub struct RunCredentials<'p> {
     credentials: Option<&'p Map<String, Value>>,
 }
 
-impl fmt::Debug for StaticSecrets<'_> {
+impl fmt::Debug for RunCredentials<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self
             .credentials
@@ -75,13 +73,13 @@ impl fmt::Debug for StaticSecrets<'_> {
             .flat_map(Map::keys)
             .map(String::as_str)
             .collect();
-        f.debug_struct("StaticSecrets")
+        f.debug_struct("RunCredentials")
             .field("credentials", &names)
             .finish()
     }
 }
 
-impl<'p> StaticSecrets<'p> {
+impl<'p> RunCredentials<'p> {
     /// The credentials in `secrets_map`; none when it is absent or not an
     /// object.
     #[must_use]
@@ -138,7 +136,7 @@ impl<'p> StaticSecrets<'p> {
         self.fields(name).map(SignIn::parse)
     }
 
-    /// Every `(name, fields)` object stored in the static map.
+    /// Every `(name, fields)` object stored in the run's credentials map.
     pub fn entries(self) -> impl Iterator<Item = (&'p str, &'p Map<String, Value>)> + 'p {
         self.credentials
             .into_iter()
@@ -146,14 +144,25 @@ impl<'p> StaticSecrets<'p> {
             .filter_map(|(name, value)| Some((name.as_str(), value.as_object()?)))
     }
 
-    /// Every secret value to mask: each string field except `host`, every
-    /// string inside a `headers` map (`NAME.headers.<lower>`), and any derived
-    /// Basic-auth base64 pair (`NAME.basic`).
+    /// Every secret value to mask: for valid [`SignIn`] objects, delegates to
+    /// [`SignIn::mask_values`] (the single source of truth for wire headers and
+    /// derived Basic pairs, skipping `host` and `username`); for non-`SignIn`
+    /// vault objects (such as connector tokens), masks every string field
+    /// except `host` and `username` plus strings inside a `headers` map.
     pub fn values(self) -> impl Iterator<Item = (String, SecretValue<'p>)> + 'p {
         self.entries().flat_map(|(name, fields)| {
+            if let Ok(sign_in) = SignIn::parse(fields) {
+                return sign_in
+                    .mask_values()
+                    .into_iter()
+                    .map(|(suffix, value)| {
+                        (format!("{name}.{suffix}"), SecretValue::Derived(value))
+                    })
+                    .collect();
+            }
             let mut out: Vec<(String, SecretValue<'p>)> = Vec::new();
             for (field, value) in fields {
-                if field == FIELD_HOST {
+                if field == FIELD_HOST || field == FIELD_USERNAME {
                     continue;
                 }
                 if let Some(text) = value.as_str() {
@@ -171,17 +180,6 @@ impl<'p> StaticSecrets<'p> {
                     }
                 }
             }
-            if let (Some(username), Some(password)) = (
-                fields.get(FIELD_USERNAME).and_then(Value::as_str),
-                fields.get(FIELD_PASSWORD).and_then(Value::as_str),
-            ) && !username.is_empty()
-                && !password.is_empty()
-            {
-                out.push((
-                    format!("{name}.basic"),
-                    SecretValue::Derived(encode_basic(username, password)),
-                ));
-            }
             out
         })
     }
@@ -195,10 +193,10 @@ impl<'p> StaticSecrets<'p> {
 mod tests {
     use serde_json::json;
 
-    use super::{SecretValue, StaticSecrets};
+    use super::{RunCredentials, SecretValue};
 
     #[test]
-    fn debug_redacts_secret_value_and_lists_only_static_credential_names() {
+    fn debug_redacts_secret_value_and_lists_only_credential_names() {
         assert_eq!(
             format!("{:?}", SecretValue::Borrowed("super-secret")),
             "SecretValue([redacted])"
@@ -206,11 +204,11 @@ mod tests {
         let map = json!({
             "stripe": {"token": "sk-live-secret", "headers": {"X-Num": 42, "X-Str": "hdr-val"}}
         });
-        let statics = StaticSecrets::new(Some(&map));
-        let rendered = format!("{statics:?}");
+        let credentials = RunCredentials::new(Some(&map));
+        let rendered = format!("{credentials:?}");
         assert!(rendered.contains("stripe"), "{rendered}");
         assert!(!rendered.contains("sk-live-secret"), "{rendered}");
-        let values: Vec<(String, String)> = statics
+        let values: Vec<(String, String)> = credentials
             .values()
             .map(|(k, v)| (k, v.as_str().to_owned()))
             .collect();

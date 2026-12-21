@@ -176,6 +176,10 @@ impl Runs {
         let frame = TailFrame::TurnComplete {
             event: Box::new(TailRow::from(closed.row.summary())),
             final_reply: inline_final_reply(final_reply),
+            continued_by_turn_id: closed
+                .continued_by_turn_id
+                .as_ref()
+                .map(|id| Cow::Borrowed(id.as_str())),
             fleet_status: Cow::Borrowed(&closed.fleet_status),
             pending_approvals: closed.pending_approvals,
             counters: Some(closed.counters),

@@ -18,9 +18,9 @@ use aho_corasick::{AhoCorasick, MatchKind};
 use serde_json::Value;
 use zeroize::Zeroizing;
 
+use crate::credentials::{RunCredentials, SecretValue};
 use crate::error::Result;
 use crate::json;
-use crate::statics::{SecretValue, StaticSecrets};
 
 /// The name the provider key is masked under.
 const API_KEY_NAME: &str = "llm.api_key";
@@ -77,8 +77,8 @@ impl Scrub {
             API_KEY_NAME.to_owned(),
             SecretValue::Borrowed(policy.api_key.as_ref()),
         );
-        let statics = StaticSecrets::new(policy.secrets_map.as_ref()).values();
-        Self::of_values(std::iter::once(api_key).chain(statics))
+        let credentials = RunCredentials::new(policy.secrets_map.as_ref()).values();
+        Self::of_values(std::iter::once(api_key).chain(credentials))
     }
 
     /// A scrub masking each `(name, value)`; an empty value masks nothing.
@@ -90,7 +90,7 @@ impl Scrub {
     }
 
     /// A scrub masking each `(name, value)` where values implement `AsRef<str>`
-    /// (such as [`crate::statics::SecretValue`]).
+    /// (such as [`crate::credentials::SecretValue`]).
     ///
     /// # Errors
     /// The matcher could not be built over the values.

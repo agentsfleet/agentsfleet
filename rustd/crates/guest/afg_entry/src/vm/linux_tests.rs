@@ -12,7 +12,10 @@ use af_cgroup::{CGROUP_PROCS, MEMORY_EVENTS, PIDS_EVENTS, PIDS_MAX, SUBTREE_CONT
 use rustix::mount::{MountFlags, UnmountFlags, unmount};
 use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
 
-use super::{Mount, bind_names, leaf, mounts, reap_until, tenant};
+use super::{
+    BROWSER_SANDBOX_MOUNT_FLAGS, Mount, bind_browser_sandbox, bind_names, leaf, mounts, reap_until,
+    tenant,
+};
 use crate::forked::in_child;
 
 /// The leaf every tenant process is placed in sits under the guest's cgroup
@@ -304,4 +307,22 @@ fn init_reaps_the_orphans_that_end_before_its_agent_and_stops_when_it_has_no_chi
     });
 
     assert!(reaped);
+}
+
+/// The browser sandbox helper's bind-remount flags clear `NOSUID` while keeping
+/// `BIND | RDONLY | NODEV`, and absent paths or symlinks are skipped untouched.
+#[test]
+fn browser_sandbox_bind_clears_nosuid_and_skips_absent_or_symlink() {
+    assert!(BROWSER_SANDBOX_MOUNT_FLAGS.contains(MountFlags::BIND));
+    assert!(BROWSER_SANDBOX_MOUNT_FLAGS.contains(MountFlags::RDONLY));
+    assert!(BROWSER_SANDBOX_MOUNT_FLAGS.contains(MountFlags::NODEV));
+    assert!(!BROWSER_SANDBOX_MOUNT_FLAGS.contains(MountFlags::NOSUID));
+
+    let scratch = tempfile::tempdir().unwrap();
+    bind_browser_sandbox(&scratch.path().join("absent")).unwrap();
+    let real = scratch.path().join("real");
+    let link = scratch.path().join("link");
+    fs::write(&real, b"helper").unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    bind_browser_sandbox(&link).unwrap();
 }
