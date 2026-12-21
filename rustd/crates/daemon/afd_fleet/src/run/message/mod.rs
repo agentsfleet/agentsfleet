@@ -117,7 +117,7 @@ impl RunService {
         let mut connection = self.runs.pool().acquire().await?;
         let connected = self
             .vault
-            .find_on_with_kind(&mut connection, workspace_id, Provider::Slack.id())
+            .find_on_with_kind(&mut connection, workspace_id, Provider::Slack.grant_key())
             .await?
             .is_some_and(|entry| entry.kind == Kind::Connection);
         if !connected {

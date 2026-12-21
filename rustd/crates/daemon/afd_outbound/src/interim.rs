@@ -40,13 +40,12 @@ use std::time::Duration;
 use crate::delivery::Outgoing;
 use af_core::id::Uuid7;
 use afd_connector::Provider;
-use afd_connector::slack::Part;
+use afd_connector::slack::{ChannelTarget, Part};
 use tokio_util::sync::CancellationToken;
 
 use crate::poster::{Attempt, Deliver, Posters, Verdict, deliver_with_retry};
 pub use crate::slack::ChannelResolveFailure;
 use crate::slack::SlackPoster;
-pub use afd_connector::slack::ChannelTarget;
 
 /// Logged once per line, delivered or not; the text is never logged.
 const EVENT_POSTED: &str = "fleet_message_posted";

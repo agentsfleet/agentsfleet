@@ -95,11 +95,11 @@ const SMALL_TOOL_WORDS: [&str; 9] = [
 ];
 
 /// Starts `chromium-headless-shell` with the setuid sandbox helper, proves
-/// `/usr` stays `NOSUID` while the helper clears it, confirms DevTools answers,
+/// `/usr` stays `NOSUID` while the helper clears it, confirms `DevTools` answers,
 /// and checks that a non-root child runs with `Seccomp: 2` and `NoNewPrivs: 1`.
 const SANDBOXED_CHROMIUM: &str = r#"
 python3 -I - <<'PY'
-import http.client, json, os, subprocess, tempfile, time
+import http.client, json, os, signal, subprocess, tempfile, time
 from pathlib import Path
 
 helper, browser_bin = "/usr/lib/chromium/chrome-sandbox", "/usr/bin/chromium-headless-shell"
@@ -117,6 +117,7 @@ with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="chromium-check-") as pa
             f"--user-data-dir={path}", "about:blank",
         ],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+        close_fds=True, start_new_session=True,
         env={**os.environ, "HOME": path, "CHROME_DEVEL_SANDBOX": helper},
     )
     try:
@@ -156,13 +157,17 @@ with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="chromium-check-") as pa
         assert sandboxed, "no non-root Chromium child running with Seccomp: 2 and NoNewPrivs: 1"
         print(f"sandboxed chromium ok: devtools={port} seccomp2_pids={len(sandboxed)}")
     finally:
-        if proc.poll() is None:
-            proc.terminate()
+        for kill in (lambda: os.killpg(proc.pid, signal.SIGKILL), proc.kill):
+            try:
+                kill()
+            except OSError:
+                pass
         try:
             proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait()
+            pass
+        if proc.stderr is not None:
+            proc.stderr.close()
 PY
 "#;
 
@@ -255,7 +260,8 @@ fn runs_small_tools(lane: &Lane) -> Result<(), Failed> {
 }
 
 fn launches_sandboxed_chromium(lane: &Lane) -> Result<(), Failed> {
-    let output = shell_calls(lane, "toolbox-chromium", &[shell(SANDBOXED_CHROMIUM, None)])?;
+    let call = [shell(SANDBOXED_CHROMIUM, Some(20_000))];
+    let output = shell_calls(lane, "toolbox-chromium", &call)?;
     let [check] = answers(&output)?;
     expect(
         check.exit_code == Some(0)

@@ -104,7 +104,7 @@ impl RunPlane for RunService {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &MessageRequest<'_>,
-        channel: Option<&afd_outbound::interim::ChannelTarget>,
+        channel: Option<&afd_connector::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send {
         Self::message(self, runner_id, run_id, request, channel)
     }

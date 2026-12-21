@@ -97,7 +97,7 @@ impl NoWork {
         runner_id: Uuid7,
         run_id: Uuid7,
         request: af_wire::message_verb::MessageRequest<'static>,
-        channel: Option<afd_outbound::interim::ChannelTarget>,
+        channel: Option<afd_connector::slack::ChannelTarget>,
     ) -> afd_fleet::Result<afd_outbound::Interim> {
         match live {
             Some(service) => {

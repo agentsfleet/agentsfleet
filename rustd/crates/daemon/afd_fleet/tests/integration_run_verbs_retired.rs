@@ -117,6 +117,109 @@ async fn test_proactive_slack_message_requires_connected_workspace_grant() {
     silent.fixtures.cleanup().await;
 }
 
+/// `replayed_effect` replays both same-run calls and `OncePerTurn` calls
+/// recorded by an earlier run of the same turn without claiming fresh work.
+#[tokio::test]
+async fn test_replayed_effect_replays_same_run_and_prior_turn_run() {
+    use afd_fleet::run::effect::{Claim, Effect, Landing};
+
+    let stage = held().await;
+    let plane = stage.fixtures.plane();
+    let standing = plane
+        .standing(
+            &stage.runner,
+            stage.issued.run_id.clone(),
+            stage.fence.as_u64(),
+        )
+        .await
+        .expect("live standing");
+    let item_id = afd_db::test_util::mint_id();
+    let effect = Effect {
+        item_id: &item_id,
+        call_number: 1,
+        fencing_token: stage.fence.as_u64(),
+        tool: "message",
+        call: "call-key",
+        landing: Landing::OncePerTurn,
+    };
+    assert_eq!(
+        plane
+            .replayed_effect(&standing, effect)
+            .await
+            .expect("empty"),
+        None
+    );
+
+    let claimed = match plane.claim_effect(&standing, effect).await.expect("claim") {
+        Claim::Fresh(claimed) => claimed,
+        Claim::Done(stored) => {
+            assert_eq!(stored, "", "first claim must be fresh");
+            stage.fixtures.cleanup().await;
+            return;
+        }
+    };
+    claimed
+        .record(&serde_json::json!({"text": "hi"}), r#"{"delivered":true}"#)
+        .await
+        .expect("record landed");
+    assert_eq!(
+        plane
+            .replayed_effect(&standing, effect)
+            .await
+            .expect("same")
+            .as_deref(),
+        Some(r#"{"delivered":true}"#)
+    );
+
+    let next_fence = stage.fence.as_u64() + 1;
+    let next_standing = seed_second_run(&stage.fixtures.database, &standing, next_fence).await;
+    let next_item_id = afd_db::test_util::mint_id();
+    let handed_over = Effect {
+        item_id: &next_item_id,
+        call_number: 1,
+        fencing_token: next_fence,
+        tool: "message",
+        call: "call-key",
+        landing: Landing::OncePerTurn,
+    };
+    assert_eq!(
+        plane
+            .replayed_effect(&next_standing, handed_over)
+            .await
+            .expect("cross-run replay")
+            .as_deref(),
+        Some(r#"{"delivered":true}"#)
+    );
+    stage.fixtures.cleanup().await;
+}
+
+async fn seed_second_run(
+    database: &afd_db::Db,
+    standing: &afd_fleet::run::Standing,
+    next_fence: u64,
+) -> afd_fleet::run::Standing {
+    let mut next_standing = standing.clone();
+    next_standing.run_id = afd_db::test_util::mint_id();
+    let mut conn = database.acquire().await.expect("conn");
+    sqlx::query(
+        "INSERT INTO loops.runs \
+           (id, thread_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+            runner_id, fencing_token, status, posture, provider, model, last_metered_at, \
+            run_expires_at, created_at, updated_at) \
+         SELECT $1, thread_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+                runner_id, $2, status, posture, provider, model, last_metered_at, \
+                run_expires_at, created_at, updated_at \
+           FROM loops.runs WHERE id = $3",
+    )
+    .bind(&next_standing.run_id)
+    .bind(i64::try_from(next_fence).expect("fence fits i64"))
+    .bind(&standing.run_id)
+    .execute(&mut *conn)
+    .await
+    .expect("seed second run of same turn");
+    next_standing
+}
+
 async fn seed_slack_connection(
     plane: &afd_fleet::run::RunService,
     ws: &af_core::id::Uuid7,

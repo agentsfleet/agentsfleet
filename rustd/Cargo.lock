@@ -611,6 +611,7 @@ dependencies = [
  "afd_api_wire",
  "afd_approval",
  "afd_bus",
+ "afd_connector",
  "afd_credential",
  "afd_cron",
  "afd_fleet",

@@ -56,6 +56,10 @@ fn channel_target_parses_ids_names_and_rejects_bad_shapes() {
             "must reject `{bad}`"
         );
     }
+    assert_eq!(
+        InvalidChannelTarget.to_string(),
+        "invalid Slack channel target"
+    );
 }
 
 async fn serve_pages(
@@ -184,7 +188,7 @@ async fn resolve_channel_reports_http_status_errors_as_unavailable()
 #[tokio::test]
 async fn resolve_channel_matches_id_and_uppercase_name_with_digits()
 -> Result<(), Box<dyn std::error::Error>> {
-    let body = r#"{"ok":true,"channels":[{"id":"C111111111","name":"ops"},{"id":"C222222222","name":"cloud2025"}],"response_metadata":{"next_cursor":""}}"#;
+    let body = r#"{"ok":true,"channels":[{"id":"","name":"ops"},{"id":"C111111111","name":"ops"},{"id":"C222222222","name":"cloud2025"}],"response_metadata":{"next_cursor":""}}"#;
     let base = serve_pages(vec![
         ("200 OK", body.to_owned()),
         ("200 OK", body.to_owned()),

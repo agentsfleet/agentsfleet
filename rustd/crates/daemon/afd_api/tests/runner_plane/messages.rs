@@ -247,9 +247,11 @@ async fn spawn_fake_slack() -> Result<(String, Arc<AtomicUsize>, Arc<AtomicUsize
                 } else {
                     ("500 Internal Server Error", "boom")
                 }
-            } else {
+            } else if req.contains("/chat.postMessage") {
                 p_cnt.fetch_add(1, Ordering::SeqCst);
                 ("200 OK", r#"{"ok":true,"ts":"1700000000.000200"}"#)
+            } else {
+                ("200 OK", r#"{"ok":true,"messages":[]}"#)
             };
             let reply = format!(
                 "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -264,24 +266,36 @@ async fn spawn_fake_slack() -> Result<(String, Arc<AtomicUsize>, Arc<AtomicUsize
 }
 
 async fn seal_slack_grant(
+    database: &afd_db::Db,
     vault: &afd_vault::Vault,
     workspace: &af_core::id::Uuid7,
     now: jiff::Timestamp,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use afd_connector::Provider;
+    use afd_db::test_util::mint_id;
     use afd_vault::{Kind, SecretBody, SecretName};
+
+    let mut conn = database.acquire().await?;
+    sqlx::query(
+        "INSERT INTO connector.installs \
+           (id, provider, external_account_id, workspace_id, metadata, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, now(), now())",
+    )
+    .bind(mint_id())
+    .bind(Provider::Slack.id())
+    .bind(format!("T-{workspace}"))
+    .bind(workspace)
+    .bind(json!({"bot_user_id": "U-LIVE-BOT"}))
+    .execute(&mut *conn)
+    .await?;
+    drop(conn);
 
     let grant_raw = serde_json::value::RawValue::from_string(
         json!({"bot_token": "xoxb-live-test"}).to_string(),
     )?;
-    vault
-        .create(
-            workspace,
-            &SecretName::parse(Provider::Slack.grant_key())?,
-            &SecretBody::parse(&grant_raw, Kind::Connection)?,
-            now,
-        )
-        .await?;
+    let name = SecretName::parse(Provider::Slack.grant_key())?;
+    let body = SecretBody::parse(&grant_raw, Kind::Connection)?;
+    vault.create(workspace, &name, &body, now).await?;
     Ok(())
 }
 
@@ -303,7 +317,7 @@ async fn integration_message_route_resolves_delivers_and_replays_without_relooku
         .at(now)
         .with_slack_api_base(&database, slack_base);
     let service = base.native_run_service(database.clone());
-    seal_slack_grant(&service.vault, &seeded.workspace, now).await?;
+    seal_slack_grant(&database, &service.vault, &seeded.workspace, now).await?;
     let router = base.with_live_run_service(service).router();
 
     let path = format!("/v1/runners/me/runs/{}/messages", seeded.run_id);

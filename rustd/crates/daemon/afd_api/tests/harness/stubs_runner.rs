@@ -177,7 +177,7 @@ impl RunPlane for NoWork {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &af_wire::message_verb::MessageRequest<'_>,
-        channel: Option<&afd_outbound::interim::ChannelTarget>,
+        channel: Option<&afd_connector::slack::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<afd_outbound::Interim>> + Send {
         Self::live_message(
             self.live.clone(),

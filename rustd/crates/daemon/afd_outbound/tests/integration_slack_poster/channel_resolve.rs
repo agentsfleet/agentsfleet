@@ -3,8 +3,9 @@
 
 use std::time::Duration;
 
+use afd_connector::slack::ChannelTarget;
 use afd_outbound::Interjector;
-use afd_outbound::interim::{ChannelResolveFailure, ChannelTarget};
+use afd_outbound::interim::ChannelResolveFailure;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
 

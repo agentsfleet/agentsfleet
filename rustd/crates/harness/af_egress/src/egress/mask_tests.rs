@@ -76,6 +76,13 @@ fn fallback_mask_is_single_pass_and_handles_empty_policies() {
         "minted=«secret:github.token»",
         "fallback_mask must preserve minted markers emitted earlier in the pipeline"
     );
+    let mut guillemet = colliding;
+    guillemet.secrets_map = Some(json!({ "c": { "token": "token»" } }));
+    assert_eq!(
+        super::fallback_mask(&guillemet, "suffix=token»"),
+        "suffix=«secret:c.token»",
+        "fallback_mask must still mask secrets containing a closing guillemet"
+    );
 }
 
 #[tokio::test]
@@ -101,8 +108,18 @@ async fn text_mask_and_egress_never_fail_open_without_compiled_scrub()
     let named = format!(r#"{{"ref":"refs/heads/{BRANCH}","sha":"abc"}}"#);
     let _prepared = egress.prepare(post(REFS, &named)).await?;
     let combined = format!("minted={MINTED} static={GRAFANA_TOKEN}");
+    let tm = egress.text_mask();
     assert!(!egress.mask(&combined).contains(MINTED));
-    assert!(!egress.text_mask().mask(&combined).contains(GRAFANA_TOKEN));
+    assert!(!tm.mask(&combined).contains(GRAFANA_TOKEN));
+    assert_eq!(
+        tm.mask(&format!("only={MINTED}")),
+        "only=«secret:github.token»"
+    );
+    assert_eq!(tm.mask_owned("plain text".to_owned()), "plain text");
+    assert_eq!(
+        tm.mask_owned(format!("tok={GRAFANA_TOKEN}")),
+        "tok=«secret:grafana.token»"
+    );
 
     egress.credential_scrub = None;
     let tm_fallback = egress.text_mask();

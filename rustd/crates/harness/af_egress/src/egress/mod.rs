@@ -281,10 +281,7 @@ fn build_fallback_mask(policy: &ExecutionPolicy<'_>) -> FallbackMask {
 fn apply_fallback_mask(fallback: &FallbackMask, text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
-    while cursor < text.len() {
-        let Some(rest) = text.get(cursor..) else {
-            break;
-        };
+    while let Some(rest) = text.get(cursor..).filter(|rest| !rest.is_empty()) {
         if let Some(marker) = fallback
             .markers
             .iter()
@@ -302,8 +299,6 @@ fn apply_fallback_mask(fallback: &FallbackMask, text: &str) -> String {
         } else if let Some(ch) = rest.chars().next() {
             out.push(if ch == '\0' { '\u{fffd}' } else { ch });
             cursor += ch.len_utf8();
-        } else {
-            break;
         }
     }
     out
