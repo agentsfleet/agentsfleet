@@ -21,14 +21,18 @@ pub(super) fn connectors(database: &Db) -> Connectors {
 
 #[expect(
     clippy::disallowed_methods,
-    reason = "the fixture Slack client posts only to a port that refuses the connection; a proxy rule and a deadline are not what the router suites prove"
+    reason = "the fixture Slack client posts only to a loopback or closed port; a proxy rule and a deadline are not what the router suites prove"
 )]
-pub(super) fn interjector(database: &Db) -> afd_outbound::Interjector {
+pub(crate) fn interjector_at(database: &Db, api_base: String) -> afd_outbound::Interjector {
     afd_outbound::Interjector::new(afd_outbound::SlackPoster::new(
         Grants::new(vault(database.clone()), database.clone(), Entropy::new()),
         reqwest::Client::new(),
-        NOWHERE_SLACK.to_owned(),
+        api_base,
     ))
+}
+
+pub(super) fn interjector(database: &Db) -> afd_outbound::Interjector {
+    interjector_at(database, NOWHERE_SLACK.to_owned())
 }
 
 pub(super) fn schedules(database: &Db, ledger: &afd_turns::Turns) -> SchedulePlane {

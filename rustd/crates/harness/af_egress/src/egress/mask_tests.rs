@@ -66,6 +66,16 @@ fn fallback_mask_is_single_pass_and_handles_empty_policies() {
         single_pass, "x=«secret:a.token»",
         "fallback_mask must not re-mask its own emitted marker"
     );
+    assert_eq!(
+        super::fallback_mask(&colliding, &single_pass),
+        "x=«secret:a.token»",
+        "repeated fallback_mask pass must preserve own markers idempotently"
+    );
+    assert_eq!(
+        super::fallback_mask(&colliding, "minted=«secret:github.token»"),
+        "minted=«secret:github.token»",
+        "fallback_mask must preserve minted markers emitted earlier in the pipeline"
+    );
 }
 
 #[tokio::test]
@@ -98,10 +108,11 @@ async fn text_mask_and_egress_never_fail_open_without_compiled_scrub()
     let tm_fallback = egress.text_mask();
     let tm_masked = tm_fallback.mask(&combined);
     assert!(!tm_masked.contains(MINTED) && !tm_masked.contains(GRAFANA_TOKEN));
-    let tm_try = tm_fallback
-        .try_mask(&combined)
-        .ok_or("TextMask::try_mask fallback")?;
-    assert!(!tm_try.contains(MINTED) && !tm_try.contains(GRAFANA_TOKEN));
+    assert_eq!(
+        tm_fallback.mask(tm_masked.as_ref()),
+        tm_masked,
+        "TextMask fallback must stay idempotent across repeated masking"
+    );
     assert!(!format!("{tm_fallback:?}").contains(GRAFANA_TOKEN));
     Ok(())
 }

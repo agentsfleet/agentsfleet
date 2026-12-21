@@ -149,6 +149,12 @@ impl Fleet {
         self
     }
 
+    /// Points the fixture Slack interjector at a loopback Slack fake.
+    pub(crate) fn with_slack_api_base(mut self, database: &Db, api_base: String) -> Self {
+        self.interjector = fleet::interjector_at(database, api_base);
+        self
+    }
+
     /// A run plane whose memory verbs and mint answer `refusal`, for a case
     /// that proves how those routes render it.
     pub(crate) fn with_run_refusal(mut self, refusal: fn() -> afd_fleet::Error) -> Self {

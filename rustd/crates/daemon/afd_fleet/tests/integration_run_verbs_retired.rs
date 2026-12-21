@@ -9,9 +9,12 @@ use std::borrow::Cow;
 
 use af_wire::message_verb::MessageRequest;
 use afd_connector::Provider;
+use afd_connector::slack::ChannelTarget;
 use afd_turns::{Producer, Reply};
+use afd_vault::{Kind, SecretBody, SecretName};
 
 use crate::integration_report_owes_destination::stage::stage;
+use crate::report_seed::held;
 
 const THREAD: &str = "C0FIXTURE/1700000000.000100";
 
@@ -56,6 +59,7 @@ async fn test_a_retired_connector_owes_a_message_nowhere_and_is_logged() {
                 text: Cow::Borrowed("anyone there?"),
                 channel: None,
             },
+            None,
         )
         .await
         .err()
@@ -67,4 +71,59 @@ async fn test_a_retired_connector_owes_a_message_nowhere_and_is_logged() {
     assert_eq!(line.field("fleet_id"), Some(stage.fleet.as_str()));
     assert_eq!(line.field("agentsfleet_turn_id"), Some(turn.as_str()));
     stage.fixtures.cleanup().await;
+}
+
+/// Proactive Slack messages on runs without a reply thread succeed when Slack
+/// is connected in the workspace and refuse with `UZ-AGT-023` when absent.
+#[tokio::test]
+async fn test_proactive_slack_message_requires_connected_workspace_grant() {
+    let silent = held().await;
+    let plane = silent.fixtures.plane();
+    let target = ChannelTarget::parse("#ops").expect("valid target");
+    let request = MessageRequest {
+        fencing_token: silent.fence.as_u64(),
+        item_id: Cow::Borrowed("0199a0b0-0000-7000-8000-0000000000bb"),
+        call_number: 1,
+        text: Cow::Borrowed("proactive update"),
+        channel: Some(Cow::Borrowed("#ops")),
+    };
+    let run_id = silent.issued.run_id.clone();
+    let ws = plane
+        .standing(&silent.runner, run_id.clone(), silent.fence.as_u64())
+        .await
+        .expect("live standing")
+        .workspace_id;
+    let disconnected = plane
+        .message(&silent.runner, run_id.clone(), &request, Some(&target))
+        .await
+        .err()
+        .map(|error| error.code());
+    assert_eq!(
+        disconnected,
+        Some(af_core::error_code::FLEET_PROVIDER_NOT_CONNECTED)
+    );
+
+    let raw = serde_json::value::RawValue::from_string(r#"{"bot_token":"xoxb-test"}"#.to_owned())
+        .expect("json object");
+    plane
+        .vault
+        .create(
+            &ws,
+            &SecretName::parse(Provider::Slack.grant_key()).expect("slack grant key"),
+            &SecretBody::parse(&raw, Kind::Connection).expect("connection secret body"),
+            silent.now,
+        )
+        .await
+        .expect("slack connection seals");
+
+    let prepared = plane
+        .message(&silent.runner, run_id, &request, Some(&target))
+        .await
+        .expect("connected Slack prepares proactive interim");
+    assert_eq!(
+        (prepared.provider, prepared.destination.as_str()),
+        (Provider::Slack, "ops")
+    );
+    assert_eq!(prepared.text, "proactive update");
+    silent.fixtures.cleanup().await;
 }

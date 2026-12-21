@@ -298,3 +298,51 @@ async fn triggers_subagents_notify_and_context_load_map_errors_and_notify_ok() {
         Ok(true)
     );
 }
+
+#[tokio::test]
+async fn a_proactive_message_forwards_channel_and_does_not_retry_502_problem_code() {
+    let (ok_plane, mut ok_calls) = plane(|call| match call.verb {
+        Verb::Message => json(&serde_json::json!({"delivered": true})),
+        _other => json(&serde_json::json!({})),
+    });
+    let (run, host) = (Uuid7::parse(RUN_ID).unwrap(), Host::new());
+    let ok_verbs = FencedVerbs::new(
+        &ok_plane,
+        &run,
+        FENCING,
+        &host.halt,
+        &host.stop,
+        &host.decisions,
+    );
+    assert_eq!(
+        ok_verbs.message(2, "deploy ok", Some("#ops")).await,
+        Ok(true)
+    );
+    let sent = crate::test_support::drain(&mut ok_calls);
+    let body: serde_json::Value =
+        serde_json::from_slice(sent.first().unwrap().body.as_ref().unwrap()).unwrap();
+    assert_eq!(body.get("channel"), Some(&serde_json::json!("#ops")));
+
+    let (fail_plane, mut fail_calls) = plane(|call| {
+        Answer::Fail(error::unavailable_with_body(
+            call.verb,
+            502,
+            br#"{"error_code":"UZ-CONN-003"}"#,
+        ))
+    });
+    let fail_verbs = FencedVerbs::new(
+        &fail_plane,
+        &run,
+        FENCING,
+        &host.halt,
+        &host.stop,
+        &host.decisions,
+    );
+    assert_eq!(
+        fail_verbs.message(3, "deploy ok", Some("#ops")).await,
+        Err(Unanswered::Refused(Some(
+            error_code::CONNECTOR_VENDOR_DEADLINE
+        )))
+    );
+    assert_eq!(crate::test_support::drain(&mut fail_calls).len(), 1);
+}

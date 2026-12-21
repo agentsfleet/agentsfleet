@@ -15,11 +15,19 @@ use crate::sign_in::{HostSignIn, Lookup};
 use crate::transport::Outbound;
 use crate::vault::Vault;
 
+/// Infallible linear fallback state: secret replacements plus non-colliding
+/// own markers (`«secret:...»`) so repeated masking stays idempotent.
+#[derive(Debug)]
+struct FallbackMask {
+    pairs: Vec<(String, Secret)>,
+    markers: Vec<String>,
+}
+
 /// Compiled or infallible fallback masking for declared run credentials.
 #[derive(Debug, Clone)]
 enum CredentialMask {
     Compiled(Arc<Scrub>),
-    Fallback(Arc<[(String, Secret)]>),
+    Fallback(Arc<FallbackMask>),
 }
 
 /// Lock-free handle that masks both declared run credentials and runtime-minted
@@ -43,26 +51,8 @@ impl TextMask {
                     Cow::Owned(both) => Cow::Owned(both),
                 },
             },
-            CredentialMask::Fallback(pairs) => {
-                Cow::Owned(apply_fallback_pairs(pairs, after_minted.as_ref()))
-            }
-        }
-    }
-
-    /// Masks `text` against both runtime-minted tokens and declared run
-    /// credentials, returning `Some` for both compiled and fallback masks.
-    #[must_use]
-    pub fn try_mask<'t>(&self, text: &'t str) -> Option<Cow<'t, str>> {
-        match &self.credentials {
-            CredentialMask::Compiled(scrub) => Some(match scrub.text(text) {
-                Cow::Borrowed(original) => self.minted.mask(original),
-                Cow::Owned(clean) => Cow::Owned(self.minted.mask(&clean).into_owned()),
-            }),
-            CredentialMask::Fallback(pairs) => {
-                let after_credentials = apply_fallback_pairs(pairs, text);
-                Some(Cow::Owned(
-                    self.minted.mask(&after_credentials).into_owned(),
-                ))
+            CredentialMask::Fallback(fallback) => {
+                Cow::Owned(apply_fallback_mask(fallback, after_minted.as_ref()))
             }
         }
     }
@@ -170,7 +160,7 @@ impl<'run> Egress<'run> {
     #[must_use]
     pub fn text_mask(&self) -> TextMask {
         let credentials = self.credential_scrub.as_ref().map_or_else(
-            || CredentialMask::Fallback(Arc::from(collect_fallback_pairs(self.policy))),
+            || CredentialMask::Fallback(Arc::new(build_fallback_mask(self.policy))),
             |scrub| CredentialMask::Compiled(Arc::clone(scrub)),
         );
         TextMask {
@@ -241,9 +231,9 @@ impl<'run> Egress<'run> {
     }
 }
 
-/// Collects static policy secrets in descending length order for infallible
-/// fallback masking when `AhoCorasick` construction fails.
-fn collect_fallback_pairs(policy: &ExecutionPolicy<'_>) -> Vec<(String, Secret)> {
+/// Collects static policy secrets and collision-checked own markers in
+/// descending length order for infallible fallback masking.
+fn build_fallback_mask(policy: &ExecutionPolicy<'_>) -> FallbackMask {
     let mut pairs: Vec<(String, Secret)> = Vec::new();
     if !policy.api_key.is_empty() {
         pairs.push((
@@ -261,30 +251,56 @@ fn collect_fallback_pairs(policy: &ExecutionPolicy<'_>) -> Vec<(String, Secret)>
         }
     }
     pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.expose().len()));
-    pairs
+    let mut markers: Vec<String> = Vec::new();
+    let candidate_markers = pairs.iter().map(|(m, _)| m.clone()).chain(
+        policy
+            .mintable
+            .iter()
+            .map(|m| format!("«secret:{}.token»", m.name.replace('\0', "\u{fffd}"))),
+    );
+    for marker in candidate_markers {
+        let collides = pairs.iter().any(|(_, secret)| {
+            let value = secret.expose();
+            value == marker.as_str()
+                || (value.contains('»')
+                    && marker
+                        .char_indices()
+                        .skip(1)
+                        .any(|(idx, _)| value.starts_with(&marker[idx..])))
+        });
+        if !collides && !markers.iter().any(|existing| existing == &marker) {
+            markers.push(marker);
+        }
+    }
+    markers.sort_unstable_by_key(|marker| std::cmp::Reverse(marker.len()));
+    FallbackMask { pairs, markers }
 }
 
-/// Single-pass leftmost-longest replacement over `text` that masks every
-/// fallback secret and NUL without re-scanning emitted `«secret:…»` markers.
-fn apply_fallback_pairs(pairs: &[(String, Secret)], text: &str) -> String {
+/// Single-pass leftmost-longest replacement over `text` that skips own
+/// `«secret:…»` markers before masking fallback secrets and NUL.
+fn apply_fallback_mask(fallback: &FallbackMask, text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut cursor = 0;
     while cursor < text.len() {
         let Some(rest) = text.get(cursor..) else {
             break;
         };
-        if let Some((replacement, secret)) = pairs
+        if let Some(marker) = fallback
+            .markers
+            .iter()
+            .find(|m| rest.starts_with(m.as_str()))
+        {
+            out.push_str(marker);
+            cursor += marker.len();
+        } else if let Some((replacement, secret)) = fallback
+            .pairs
             .iter()
             .find(|(_, secret)| !secret.expose().is_empty() && rest.starts_with(secret.expose()))
         {
             out.push_str(replacement);
             cursor += secret.expose().len();
         } else if let Some(ch) = rest.chars().next() {
-            if ch == '\0' {
-                out.push('\u{fffd}');
-            } else {
-                out.push(ch);
-            }
+            out.push(if ch == '\0' { '\u{fffd}' } else { ch });
             cursor += ch.len_utf8();
         } else {
             break;
@@ -297,8 +313,8 @@ fn apply_fallback_pairs(pairs: &[(String, Secret)], text: &str) -> String {
 /// fails, so `Egress::mask` and `TextMask::mask` never fail open for static
 /// credentials.
 pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
-    let pairs = collect_fallback_pairs(policy);
-    apply_fallback_pairs(&pairs, text)
+    let fallback = build_fallback_mask(policy);
+    apply_fallback_mask(&fallback, text)
 }
 
 #[cfg(test)]

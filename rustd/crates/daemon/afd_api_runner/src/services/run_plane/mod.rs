@@ -148,6 +148,7 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &MessageRequest<'_>,
+        channel: Option<&afd_outbound::interim::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send;
 
     /// Sends one push notification for a proven live run through the connected
@@ -161,6 +162,17 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         standing: &Standing,
         request: &NotifyRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<NotifyDelivered>> + Send;
+
+    /// Checks without opening a hold whether `effect` has already landed,
+    /// allowing handlers to skip external pre-claim I/O on retries.
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    fn replayed_effect(
+        &self,
+        standing: &Standing,
+        effect: Effect<'_>,
+    ) -> impl Future<Output = afd_fleet::Result<Option<String>>> + Send;
 
     /// Claims the item a message, schedule or cron call names: the answer a
     /// first request stored, or the hold under which this one runs the effect.

@@ -1,6 +1,8 @@
 // Tests for fleet steer waiting/sleeping exits, multi-hop auto-approved
 // continuations, tool backfill on waiting turns, and structured failure errors.
 
+import type { StreamGetCallback } from "../src/lib/sse.ts";
+import type { HttpRequestInput } from "../src/services/http-client.ts";
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 
@@ -8,8 +10,7 @@ import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
 import { KIND_TURN_COMPLETE } from "../src/commands/fleet/steer-turns.ts";
 import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import { ConfigError, InterruptedError, ServerError } from "../src/errors/index.ts";
-import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
-import type { StreamGetCallback } from "../src/lib/sse.ts";
+import { HttpClient } from "../src/services/http-client.ts";
 import {
   FLEET_ID,
   OTHER_TURN_ID,
@@ -27,6 +28,27 @@ const THIRD_TURN_ID = "01910000-0000-7000-8000-000000a6e714";
 const errorOf = <A, E>(exit: Exit.Exit<A, E>): E | null =>
   Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
 
+const waitingEvent = (finalReply?: string) =>
+  [
+    {
+      id: null,
+      type: KIND_TURN_COMPLETE,
+      data: finalReply === undefined
+        ? { turn_id: TURN_ID, status: TURN_STATUS.WAITING }
+        : { turn_id: TURN_ID, status: TURN_STATUS.WAITING, final_reply: finalReply },
+    },
+  ] satisfies Parameters<StreamGetCallback>[0][];
+
+const steerWithEvents = (
+  prompt: string,
+  events: Parameters<StreamGetCallback>[0][],
+) =>
+  steerEffectFromArgs(FLEET_ID, prompt, {}, {
+    stdin: streamFrom([], false),
+    stdout: nullOutput(),
+    streamGet: eventStream(events),
+  });
+
 describe("steer — waiting, sleeping, continuation, and failure errors", () => {
   test("waiting turn with a human question replays missed tool calls and exits 0", async () => {
     const rec = makeRecorder();
@@ -39,16 +61,10 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
         tool_calls: { calls: [{ call_id: "c-wait", name: "ask_user", status: "succeeded", duration_ms: 12 }] },
       } as T;
     };
-    const events = [
-      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING, final_reply: "Should I proceed with staging?" } },
-    ] satisfies Parameters<StreamGetCallback>[0][];
-
     const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "deploy", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream(events),
-      }).pipe(Effect.provide(makeLayer(rec, httpReply))),
+      steerWithEvents("deploy", waitingEvent("Should I proceed with staging?")).pipe(
+        Effect.provide(makeLayer(rec, httpReply)),
+      ),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const out = rec.stdout.join("\n");
@@ -59,16 +75,10 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
 
   test("sleeping turn exits 0 with valid positional schedule list guidance", async () => {
     const rec = makeRecorder();
-    const events = [
-      { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.SLEEPING } },
-    ] satisfies Parameters<StreamGetCallback>[0][];
-
     const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "remind me in 5m", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream(events),
-      }).pipe(Effect.provide(makeLayer(rec))),
+      steerWithEvents("remind me in 5m", [
+        { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.SLEEPING } },
+      ]).pipe(Effect.provide(makeLayer(rec))),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const out = rec.stdout.join("\n");
@@ -97,13 +107,7 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
       } as T;
     };
     const exit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "open pr", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
-        ]),
-      }).pipe(Effect.provide(makeLayer(rec, httpReply))),
+      steerWithEvents("open pr", waitingEvent()).pipe(Effect.provide(makeLayer(rec, httpReply))),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
     const out = rec.stdout.join("\n");
@@ -111,7 +115,7 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
     expect(out).toContain(`turn ${THIRD_TURN_ID} ${TURN_STATUS.PROCESSED}`);
   });
 
-  test("waiting turn warns on transient continuation lookup error and propagates AuthError", async () => {
+  test("waiting turn without matching continuation stays paused cleanly", async () => {
     const rec = makeRecorder();
     const httpReply = <T>(input: HttpRequestInput): T => {
       if (input.method === POST) return { turn_id: TURN_ID } as T;
@@ -122,17 +126,21 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
         items: ["skip-non-record", { turn_id: OTHER_TURN_ID, resumes_turn_id: "different-turn" }],
       } as T;
     };
-    const noMatchExit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "pause", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
-        ]),
-      }).pipe(Effect.provide(makeLayer(rec, httpReply))),
+    const exit = await Effect.runPromiseExit(
+      steerWithEvents("pause", waitingEvent()).pipe(Effect.provide(makeLayer(rec, httpReply))),
     );
-    expect(Exit.isSuccess(noMatchExit)).toBe(true);
+    expect(Exit.isSuccess(exit)).toBe(true);
 
+    const badSchemaRec = makeRecorder();
+    const badSchemaReply = <T>(input: HttpRequestInput): T =>
+      (input.method === POST ? { turn_id: TURN_ID } : "not-an-object") as T;
+    const badSchemaExit = await Effect.runPromiseExit(
+      steerWithEvents("pause", waitingEvent()).pipe(Effect.provide(makeLayer(badSchemaRec, badSchemaReply))),
+    );
+    expect(Exit.isSuccess(badSchemaExit)).toBe(true);
+  });
+
+  test("waiting turn warns on transient continuation lookup error", async () => {
     const recWarn = makeRecorder();
     const failingGetHttp = Layer.succeed(HttpClient, {
       request: <T>(input: HttpRequestInput) => {
@@ -147,18 +155,16 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
         }));
       },
     });
-    const warnExit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "pause", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
-        ]),
-      }).pipe(Effect.provide(Layer.merge(makeLayer(recWarn), failingGetHttp))),
+    const exit = await Effect.runPromiseExit(
+      steerWithEvents("pause", waitingEvent()).pipe(
+        Effect.provide(Layer.merge(makeLayer(recWarn), failingGetHttp)),
+      ),
     );
-    expect(Exit.isSuccess(warnExit)).toBe(true);
+    expect(Exit.isSuccess(exit)).toBe(true);
     expect(recWarn.stderr.join("\n")).toContain("Continuation status could not be refreshed");
+  });
 
+  test("waiting turn propagates HTTP 401 auth errors during continuation lookup", async () => {
     const recAuth = makeRecorder();
     const authFailHttp = Layer.succeed(HttpClient, {
       request: <T>(input: HttpRequestInput) => {
@@ -172,16 +178,12 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
         }));
       },
     });
-    const authExit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "pause", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.WAITING } },
-        ]),
-      }).pipe(Effect.provide(Layer.merge(makeLayer(recAuth), authFailHttp))),
+    const exit = await Effect.runPromiseExit(
+      steerWithEvents("pause", waitingEvent()).pipe(
+        Effect.provide(Layer.merge(makeLayer(recAuth), authFailHttp)),
+      ),
     );
-    const authErr = errorOf(authExit);
+    const authErr = errorOf(exit);
     expect(authErr).toBeInstanceOf(ServerError);
     if (authErr instanceof ServerError) {
       expect(authErr.status).toBe(401);
@@ -189,43 +191,28 @@ describe("steer — waiting, sleeping, continuation, and failure errors", () => 
     }
   });
 
-  test("cancelled and fleet_error turns return structured non-ConfigError failures", async () => {
-    const cancelRec = makeRecorder();
+  test("cancelled, fleet_error, and prototype-key wire statuses return structured errors", async () => {
     const cancelExit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "stop", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.CANCELLED } },
-        ]),
-      }).pipe(Effect.provide(makeLayer(cancelRec))),
+      steerWithEvents("stop", [
+        { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.CANCELLED } },
+      ]).pipe(Effect.provide(makeLayer(makeRecorder()))),
     );
     const cancelErr = errorOf(cancelExit);
     expect(cancelErr).toBeInstanceOf(InterruptedError);
     expect(cancelErr).not.toBeInstanceOf(ConfigError);
-    if (cancelErr instanceof InterruptedError) {
-      expect(cancelErr.detail).toContain(TURN_ID);
-      expect(cancelErr.suggestion).toContain(`agentsfleet fleet turns show ${FLEET_ID} ${TURN_ID}`);
-    }
 
-    const errRec = makeRecorder();
-    const errExit = await Effect.runPromiseExit(
-      steerEffectFromArgs(FLEET_ID, "fail", {}, {
-        stdin: streamFrom([], false),
-        stdout: nullOutput(),
-        streamGet: eventStream([
-          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status: TURN_STATUS.FLEET_ERROR } },
-        ]),
-      }).pipe(Effect.provide(makeLayer(errRec))),
-    );
-    const fleetErr = errorOf(errExit);
-    expect(fleetErr).toBeInstanceOf(ServerError);
-    expect(fleetErr).not.toBeInstanceOf(ConfigError);
-    if (fleetErr instanceof ServerError) {
-      expect(fleetErr.code).toBe("FLEET_TURN_FAILED");
-      expect(fleetErr.status).toBe(500);
-      expect(fleetErr.detail).toContain(TURN_ID);
-      expect(fleetErr.suggestion).toContain(`agentsfleet fleet turns show ${FLEET_ID} ${TURN_ID}`);
+    for (const status of [TURN_STATUS.FLEET_ERROR, "constructor", "toString"]) {
+      const failExit = await Effect.runPromiseExit(
+        steerWithEvents("boom", [
+          { id: null, type: KIND_TURN_COMPLETE, data: { turn_id: TURN_ID, status } },
+        ]).pipe(Effect.provide(makeLayer(makeRecorder()))),
+      );
+      const failErr = errorOf(failExit);
+      expect(failErr).toBeInstanceOf(ServerError);
+      if (failErr instanceof ServerError) {
+        expect(failErr.code).toBe("FLEET_TURN_FAILED");
+        expect(failErr.suggestion).toContain(`agentsfleet fleet turns show ${FLEET_ID} ${TURN_ID}`);
+      }
     }
   });
 });

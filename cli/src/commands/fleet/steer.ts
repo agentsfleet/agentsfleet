@@ -52,6 +52,11 @@ const STEER_OUTCOME = "Steer outcome" as const;
 const LINE_FOLDED = "added to the current run" as const;
 const LINE_QUEUED = "queued behind the current run" as const;
 const MESSAGE_PLACEHOLDER = "<message>" as const;
+const DEFAULT_TURN_FAILURE_CODE = "FLEET_TURN_FAILED" as const;
+const TURN_FAILURE_CODE: ReadonlyMap<string, string> = new Map([
+  [TURN_STATUS.FLEET_ERROR, "FLEET_TURN_FAILED"],
+  [TURN_STATUS.GATE_BLOCKED, "FLEET_TURN_GATE_BLOCKED"],
+]);
 
 type RenderableSteerOutcome = PolledSteerOutcome;
 type StreamGetFn = typeof defaultStreamGet;
@@ -220,12 +225,6 @@ const resolveSteerOutcome = (
     return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation);
   });
 
-const TURN_FAILURE_CODE: Readonly<Record<string, string>> = {
-  [TURN_STATUS.FLEET_ERROR]: "FLEET_TURN_FAILED",
-  [TURN_STATUS.GATE_BLOCKED]: "FLEET_TURN_GATE_BLOCKED",
-};
-const DEFAULT_TURN_FAILURE_CODE = "FLEET_TURN_FAILED";
-
 const failTerminalOutcome = (
   fleetId: string,
   turnId: string,
@@ -243,7 +242,7 @@ const failTerminalOutcome = (
     new ServerError({
       detail: `turn ${turnId} terminated with status: ${status}`,
       suggestion: `inspect: agentsfleet fleet turns show ${fleetId} ${turnId}`,
-      code: TURN_FAILURE_CODE[status] ?? DEFAULT_TURN_FAILURE_CODE,
+      code: TURN_FAILURE_CODE.get(status) ?? DEFAULT_TURN_FAILURE_CODE,
       status: 500,
       requestId: null,
     }),

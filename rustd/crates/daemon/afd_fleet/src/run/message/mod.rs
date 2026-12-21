@@ -32,7 +32,7 @@ use afd_connector::slack::ChannelTarget;
 use afd_outbound::Interim;
 use afd_vault::Kind;
 
-use crate::error::{Error, Result, message_no_channel, run_not_found};
+use crate::error::{Result, message_no_channel, run_not_found};
 use crate::run::installed::Installed;
 use crate::run::pull::RunService;
 use crate::run::refusal::FleetRefusal;
@@ -67,14 +67,15 @@ impl RunService {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &MessageRequest<'_>,
+        channel: Option<&ChannelTarget>,
     ) -> Result<Interim> {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
-        let (provider, destination) = if let Some(raw) = request.channel.as_deref() {
+        let (provider, destination) = if let Some(target) = channel {
             (
                 Provider::Slack,
-                self.validate_slack_channel(&standing.workspace_id, raw)
+                self.proactive_slack_destination(&standing.workspace_id, target)
                     .await?,
             )
         } else {
@@ -106,11 +107,13 @@ impl RunService {
         })
     }
 
-    /// Validates a proactive Slack channel target and proves Slack is connected
-    /// in the workspace before the handler resolves channel membership over HTTP.
-    async fn validate_slack_channel(&self, workspace_id: &Uuid7, raw: &str) -> Result<String> {
-        let _target = ChannelTarget::parse(raw)
-            .map_err(|_invalid| Error::from(FleetRefusal::ChannelInvalid))?;
+    /// Proves Slack is connected in the workspace for a boundary-parsed
+    /// proactive channel target before the handler delivers the message.
+    async fn proactive_slack_destination(
+        &self,
+        workspace_id: &Uuid7,
+        target: &ChannelTarget,
+    ) -> Result<String> {
         let mut connection = self.runs.pool().acquire().await?;
         let connected = self
             .vault
@@ -120,7 +123,9 @@ impl RunService {
         if !connected {
             return Err(FleetRefusal::ProviderNotConnected.into());
         }
-        Ok(raw.trim().to_owned())
+        Ok(match target {
+            ChannelTarget::Id(value) | ChannelTarget::Name(value) => value.clone(),
+        })
     }
 
     /// `text` with every declared static secret of the run's fleet masked.

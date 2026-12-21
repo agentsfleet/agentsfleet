@@ -256,19 +256,8 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
 }
 
 fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
-    if let Some(replacement) = scrubbed_replacement(run.text_mask.try_mask(&output.text).ok_or(()))
-    {
-        output.text = replacement;
-    }
-}
-
-fn scrubbed_replacement<E>(result: Result<Cow<'_, str>, E>) -> Option<String> {
-    match result {
-        Ok(Cow::Owned(cleaned)) => Some(cleaned),
-        Ok(Cow::Borrowed(_)) => None,
-        Err(_err) => {
-            Some("MCP output withheld because credential filtering was unavailable.".to_owned())
-        }
+    if let Cow::Owned(cleaned) = run.text_mask.mask(&output.text) {
+        output.text = cleaned;
     }
 }
 

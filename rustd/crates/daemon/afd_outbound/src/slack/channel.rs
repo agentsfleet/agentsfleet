@@ -14,6 +14,10 @@ use super::SlackPoster;
 /// infrastructure or upstream outage.
 const EVENT_CHANNEL_LOOKUP_FAILED: &str = "slack_channel_lookup_failed";
 
+/// Logged when a Slack token lacks channel-read scopes and an explicit channel
+/// identifier is forwarded unverified to `chat.postMessage`.
+const EVENT_CHANNEL_LOOKUP_UNVERIFIED: &str = "slack_channel_lookup_unverified";
+
 /// Why a proactive Slack channel target could not be resolved to a joined ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChannelResolveFailure {
@@ -47,9 +51,8 @@ impl SlackPoster {
             Err(error) => {
                 let error_code = error.code().as_str();
                 let reason = error.to_string();
-                let workspace = workspace_id.as_str();
                 let event = &EVENT_CHANNEL_LOOKUP_FAILED;
-                tracing::warn!(error_code, workspace_id = workspace, reason, event);
+                tracing::warn!(error_code, reason, event);
                 return Err(ChannelResolveFailure::Unavailable);
             }
         };
@@ -66,15 +69,19 @@ impl SlackPoster {
             Ok(channel_id) => Ok(channel_id),
             Err(ChannelLookupError::NotInChannel) => Err(ChannelResolveFailure::NotInChannel),
             Err(ChannelLookupError::MissingScope) => match target {
-                ChannelTarget::Id(id) => Ok(id.clone()),
+                ChannelTarget::Id(id) => {
+                    let error_code = error_code::FLEET_SLACK_RECONNECT_REQUIRED.as_str();
+                    let event = &EVENT_CHANNEL_LOOKUP_UNVERIFIED;
+                    tracing::warn!(error_code, event);
+                    Ok(id.clone())
+                }
                 ChannelTarget::Name(_) => Err(ChannelResolveFailure::ReconnectRequired),
             },
             Err(ChannelLookupError::Unavailable(unavailable)) => {
                 let error_code = error_code::CONNECTOR_VENDOR_DEADLINE.as_str();
                 let reason = unavailable.as_str();
-                let workspace = workspace_id.as_str();
                 let event = &EVENT_CHANNEL_LOOKUP_FAILED;
-                tracing::warn!(error_code, workspace_id = workspace, reason, event);
+                tracing::warn!(error_code, reason, event);
                 Err(ChannelResolveFailure::Unavailable)
             }
         }

@@ -171,14 +171,21 @@ impl RunPlane for NoWork {
         )
     }
 
-    /// Refused for the reason [`NoWork::standing`] is.
+    /// Forwards to a live `RunService` when mounted, otherwise refuses.
     fn message(
         &self,
-        _runner_id: &Uuid7,
-        _run_id: Uuid7,
-        _request: &af_wire::message_verb::MessageRequest<'_>,
+        runner_id: &Uuid7,
+        run_id: Uuid7,
+        request: &af_wire::message_verb::MessageRequest<'_>,
+        channel: Option<&afd_outbound::interim::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<afd_outbound::Interim>> + Send {
-        std::future::ready(Err(afd_fleet::Error::run_not_found()))
+        Self::live_message(
+            self.live.clone(),
+            runner_id.clone(),
+            run_id,
+            Self::owned_message(request),
+            channel.cloned(),
+        )
     }
 
     /// Forwards to a live `RunService` when mounted, otherwise refuses with `run_not_found`.
@@ -197,6 +204,15 @@ impl RunPlane for NoWork {
             priority: request.priority,
         };
         Self::live_notify(self.live.clone(), standing.clone(), owned)
+    }
+
+    /// Refused unless backed by a live `RunService`.
+    fn replayed_effect(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        effect: afd_fleet::run::effect::Effect<'_>,
+    ) -> impl Future<Output = afd_fleet::Result<Option<String>>> + Send {
+        Self::live_replayed_effect(self.live.clone(), standing, effect)
     }
 
     /// Refused unless backed by a live `RunService`.
@@ -234,7 +250,10 @@ impl RunPlane for NoWork {
         _request: &garde::Valid<af_wire::access_verb::AccessRequest<'_>>,
         _now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::access::AccessAsked>> + Send {
-        std::future::ready(Err(afd_fleet::Error::run_not_found()))
+        let answer = self
+            .refused()
+            .and_then(|()| Err(afd_fleet::Error::run_not_found()));
+        std::future::ready(answer)
     }
 
     /// Refused for the reason [`NoWork::standing`] is.

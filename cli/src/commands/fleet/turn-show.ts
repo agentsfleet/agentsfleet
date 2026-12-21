@@ -14,6 +14,7 @@ import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
+import { activityText } from "./task-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
 
 const TurnDetailSchema = Schema.Struct({
@@ -34,7 +35,7 @@ const TurnDetailSchema = Schema.Struct({
   tool_calls: Schema.optional(Schema.Unknown),
 });
 
-export type TurnDetailResponse = typeof TurnDetailSchema.Type;
+type TurnDetailResponse = typeof TurnDetailSchema.Type;
 
 const TURN_SHOWN = "Fleet turn" as const;
 const TURN_DETAIL_INVALID = "TURN_DETAIL_INVALID" as const;
@@ -112,11 +113,12 @@ const renderTurnMetadata = (
 ): Effect.Effect<void, never, Output> =>
   Effect.gen(function* () {
     const output = yield* Output;
-    yield* output.printSection(`Turn ${res.turn_id ?? fallbackTurnId}`);
+    yield* output.printSection(`Turn ${activityText(res.turn_id ?? fallbackTurnId)}`);
     yield* output.info(`  Status:   ${renderStatus(res.status)}`);
-    yield* output.info(`  Actor:    ${res.actor || EMPTY_CELL}`);
+    const actor = isString(res.actor) && res.actor.length > 0 ? activityText(res.actor) : EMPTY_CELL;
+    yield* output.info(`  Actor:    ${actor}`);
     if (isString(res.event_type) && res.event_type.length > 0) {
-      yield* output.info(`  Type:     ${res.event_type}`);
+      yield* output.info(`  Type:     ${activityText(res.event_type)}`);
     }
     yield* output.info(`  Created:  ${instantCell(res.created_at)}`);
     if (isNumber(res.wall_ms)) {
@@ -147,12 +149,16 @@ const renderTurnBody = (res: TurnDetailResponse): Effect.Effect<void, never, Out
     }
     if (isString(res.response_text) && res.response_text.length > 0) {
       yield* output.printSection("Reply");
-      yield* output.info(res.response_text);
+      yield* output.info(activityText(res.response_text));
     }
-    if (isString(res.failure_label) || isString(res.failure_detail)) {
+    const failureLabel =
+      isString(res.failure_label) && res.failure_label.length > 0 ? res.failure_label : null;
+    const failureDetail =
+      isString(res.failure_detail) && res.failure_detail.length > 0 ? res.failure_detail : null;
+    if (failureLabel !== null || failureDetail !== null) {
       yield* output.printSection("Failure");
-      const label = isString(res.failure_label) ? res.failure_label : "error";
-      const detail = isString(res.failure_detail) ? `: ${res.failure_detail}` : "";
+      const label = failureLabel !== null ? activityText(failureLabel) : "error";
+      const detail = failureDetail !== null ? `: ${activityText(failureDetail)}` : "";
       yield* output.info(`  ${ui.err(label)}${detail}`);
     }
   });

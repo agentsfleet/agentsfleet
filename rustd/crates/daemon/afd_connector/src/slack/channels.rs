@@ -7,6 +7,7 @@
 //! both public and private channels. No database connection is held across the
 //! HTTP call.
 
+use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 
@@ -57,6 +58,7 @@ impl ChannelTarget {
         }
         if let Some(rest) = trimmed.strip_prefix(['C', 'G', 'D'])
             && rest.len() >= 8
+            && trimmed.len() <= SLACK_CHANNEL_NAME_MAX_BYTES
             && rest.bytes().any(|byte| byte.is_ascii_digit())
             && rest
                 .bytes()
@@ -185,6 +187,7 @@ async fn walk_channels(
     target: &ChannelTarget,
 ) -> Result<String, ChannelLookupError> {
     let mut cursor = String::new();
+    let mut seen_cursors = HashSet::new();
     loop {
         let page = fetch_channels_page(client, endpoint, token, &cursor).await?;
         if let Some(found) = page
@@ -195,7 +198,7 @@ async fn walk_channels(
             return Ok(found.id);
         }
         let next = page.response_metadata.next_cursor;
-        if next.is_empty() || next == cursor {
+        if next.is_empty() || !seen_cursors.insert(next.clone()) {
             return Err(ChannelLookupError::NotInChannel);
         }
         cursor = next;
@@ -207,7 +210,7 @@ fn matches_target(entry: &ChannelEntry, target: &ChannelTarget) -> bool {
         return false;
     }
     match target {
-        ChannelTarget::Id(id) => entry.id == *id,
+        ChannelTarget::Id(id) => entry.id == *id || entry.name.eq_ignore_ascii_case(id),
         ChannelTarget::Name(name) => entry.name.eq_ignore_ascii_case(name),
     }
 }

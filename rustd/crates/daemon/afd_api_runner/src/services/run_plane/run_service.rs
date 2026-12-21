@@ -104,8 +104,9 @@ impl RunPlane for RunService {
         runner_id: &Uuid7,
         run_id: Uuid7,
         request: &MessageRequest<'_>,
+        channel: Option<&afd_outbound::interim::ChannelTarget>,
     ) -> impl Future<Output = afd_fleet::Result<Interim>> + Send {
-        Self::message(self, runner_id, run_id, request)
+        Self::message(self, runner_id, run_id, request, channel)
     }
 
     fn notify(
@@ -114,6 +115,14 @@ impl RunPlane for RunService {
         request: &NotifyRequest<'_>,
     ) -> impl Future<Output = afd_fleet::Result<NotifyDelivered>> + Send {
         Self::notify(self, standing, request)
+    }
+
+    fn replayed_effect(
+        &self,
+        standing: &Standing,
+        effect: Effect<'_>,
+    ) -> impl Future<Output = afd_fleet::Result<Option<String>>> + Send {
+        Self::replayed_effect(self, standing, effect)
     }
 
     fn claim_effect(

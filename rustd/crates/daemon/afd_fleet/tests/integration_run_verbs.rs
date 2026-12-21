@@ -99,6 +99,7 @@ async fn test_messages_speak_for_the_live_holder() {
             &stage.runner,
             run_id.clone(),
             &say(run.fence.as_u64(), 1, "working on it"),
+            None,
         )
         .await
         .expect("the live holder speaks into its thread");
@@ -107,6 +108,7 @@ async fn test_messages_speak_for_the_live_holder() {
             &stage.runner,
             run_id,
             &say(run.fence.as_u64(), 2, "nearly there"),
+            None,
         )
         .await
         .expect("and again");
@@ -125,6 +127,7 @@ async fn test_messages_speak_for_the_live_holder() {
             &silent.runner,
             silent.issued.run_id.clone(),
             &say(silent.fence.as_u64(), 1, "hello?"),
+            None,
         )
         .await
         .err()
@@ -157,7 +160,7 @@ async fn test_a_run_speaks_past_eight_lines_each_numbered() {
             channel: None,
         };
         let said = plane
-            .message(&stage.runner, run_id.clone(), &request)
+            .message(&stage.runner, run_id.clone(), &request, None)
             .await
             .expect("every line is said");
         assert_eq!(said.part, part);
@@ -197,7 +200,7 @@ async fn test_a_message_is_said_while_its_run_is_held() {
         stage
             .fixtures
             .plane()
-            .message(&stage.runner, run_id.clone(), &request),
+            .message(&stage.runner, run_id.clone(), &request, None),
     )
     .await
     .expect("the line does not wait for the holder")
@@ -232,11 +235,11 @@ async fn a_repeated_call_number_names_the_same_part() {
     };
 
     let first = plane
-        .message(&stage.runner, run_id.clone(), &request)
+        .message(&stage.runner, run_id.clone(), &request, None)
         .await
         .expect("the live holder speaks into its thread");
     let retried = plane
-        .message(&stage.runner, run_id, &request)
+        .message(&stage.runner, run_id, &request, None)
         .await
         .expect("the retry is prepared again");
 

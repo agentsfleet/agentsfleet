@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::error_code;
-use af_validate::Sentences;
+use af_validate::PathTable;
 use af_wire::message_verb::{MESSAGE_DELIVERY_DEADLINE, MessagePosted, MessageRequest};
 use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::refusal::FleetRefusal;
@@ -25,7 +25,6 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
-use garde::Validate as _;
 use http::StatusCode;
 use serde::Serialize;
 
@@ -43,11 +42,18 @@ const DETAIL_MALFORMED: &str = "Malformed message body";
 /// The refusal a text that is empty or holds NUL earns.
 const DETAIL_TEXT: &str = "text must be nonempty with no NUL";
 
-/// The refusal an invalid channel value earns during request validation.
-const DETAIL_CHANNEL: &str = "channel must be a nonempty Slack channel name or ID with no NUL";
+/// Field classification for `garde` validation failures on [`MessageRequest`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MessageInvalid {
+    Channel,
+    Text,
+}
 
-/// Maps field validation errors onto explicit detail sentences.
-const SENTENCES: Sentences = Sentences::new(&[("channel", DETAIL_CHANNEL)], DETAIL_TEXT);
+/// Maps `garde` report paths onto typed invalid-field variants.
+const INVALID_FIELDS: PathTable<MessageInvalid> = PathTable::new(
+    &[("channel", MessageInvalid::Channel)],
+    MessageInvalid::Text,
+);
 
 /// The `current_state` an event with no thread names.
 const STATE_NO_THREAD: &str = "no_thread";
@@ -105,13 +111,18 @@ pub(crate) async fn handle<D: RunnerPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let request = parse_request(&body)?;
-    let target = parse_channel(request.channel.as_deref())?;
+    let target = parse_channel(&request)?;
     let item_id = effect::item_id(&request.item_id)?;
     let standing = services
         .runs()
         .standing(runner.id(), run(&run_id)?, request.fencing_token)
         .await
         .map_err(refused)?;
+    let call = afd_fleet::run::effect::asked(&body, &[]);
+    let item = message_effect(&request, &item_id, &call);
+    if let Some(replayed) = effect::replayed(&*services, &standing, item, StatusCode::OK).await? {
+        return Ok(replayed);
+    }
     let deadline = tokio::time::Instant::now() + MESSAGE_DELIVERY_DEADLINE;
     let resolved_channel = resolve_destination(
         &*services,
@@ -120,22 +131,18 @@ pub(crate) async fn handle<D: RunnerPlane>(
         deadline,
     )
     .await?;
-    let call = afd_fleet::run::effect::asked(&body, &[]);
-    let item = Effect {
-        item_id: &item_id,
-        call_number: request.call_number,
-        fencing_token: request.fencing_token,
-        tool: effect::MESSAGE,
-        call: &call,
-        landing: Landing::OncePerTurn,
-    };
     let claimed = match effect::claimed(&*services, &standing, item, StatusCode::OK).await? {
         Ok(claimed) => claimed,
         Err(replayed) => return Ok(replayed),
     };
     let mut interim = services
         .runs()
-        .message(runner.id(), standing.run_id.clone(), &request)
+        .message(
+            runner.id(),
+            standing.run_id.clone(),
+            &request,
+            target.as_ref(),
+        )
         .await
         .map_err(refused)?;
     if let Some(channel_id) = resolved_channel {
@@ -149,21 +156,39 @@ pub(crate) async fn handle<D: RunnerPlane>(
     effect::landed(claimed, &said, Ok(posted)).await
 }
 
-fn parse_request(body: &Bytes) -> Result<MessageRequest<'_>, Refusal> {
-    let request: MessageRequest<'_> =
-        read_strict_body(body).map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED))?;
-    if let Err(report) = request.validate() {
-        let detail = SENTENCES.pick(&report);
-        if detail == DETAIL_CHANNEL {
-            return Err(refused(FleetRefusal::ChannelInvalid.into()));
-        }
-        return Err(Refusal::malformed(detail));
+fn message_effect<'a>(
+    request: &MessageRequest<'_>,
+    item_id: &'a af_core::id::Uuid7,
+    call: &'a str,
+) -> Effect<'a> {
+    Effect {
+        item_id,
+        call_number: request.call_number,
+        fencing_token: request.fencing_token,
+        tool: effect::MESSAGE,
+        call,
+        landing: Landing::OncePerTurn,
     }
-    Ok(request)
 }
 
-fn parse_channel(raw: Option<&str>) -> Result<Option<ChannelTarget>, Refusal> {
-    raw.map(ChannelTarget::parse)
+fn parse_request(body: &Bytes) -> Result<garde::Valid<MessageRequest<'_>>, Refusal> {
+    let request: MessageRequest<'_> =
+        read_strict_body(body).map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED))?;
+    garde::Unvalidated::new(request)
+        .validate()
+        .map_err(|report| match INVALID_FIELDS.pick(&report) {
+            MessageInvalid::Channel => refused(FleetRefusal::ChannelInvalid.into()),
+            MessageInvalid::Text => Refusal::malformed(DETAIL_TEXT),
+        })
+}
+
+fn parse_channel(
+    request: &garde::Valid<MessageRequest<'_>>,
+) -> Result<Option<ChannelTarget>, Refusal> {
+    request
+        .channel
+        .as_deref()
+        .map(ChannelTarget::parse)
         .transpose()
         .map_err(|_invalid| refused(FleetRefusal::ChannelInvalid.into()))
 }

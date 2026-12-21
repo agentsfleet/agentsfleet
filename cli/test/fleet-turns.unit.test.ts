@@ -180,4 +180,32 @@ describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
       });
     });
   });
+
+  test("sanitizes terminal escape sequences and skips empty failure fields", async () => {
+    await authedScope(async () => {
+      const payload = {
+        turn_id: TURN_ID,
+        status: TURN_STATUS.PROCESSED,
+        actor: "steer:\u001b[31muser\u001b[0m",
+        event_type: "chat\u202e_msg",
+        response_text: "safe \u001b]52;c;ZGF0YQ==\u0007reply",
+        failure_label: "",
+        failure_detail: "",
+      };
+      await withMockApi({ [DETAIL_PATH]: () => jsonResponse(200, payload) }, async (apiUrl) => {
+        const out = bufferStream();
+        const code = await runCli(["fleet", "turns", "show", FLEET_ID, TURN_ID], {
+          stdout: out.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+        });
+        expect(code).toBe(0);
+        const text = out.read();
+        expect(text).toContain("safe reply");
+        expect(text).toContain("steer:user");
+        expect(text).toContain("chat_msg");
+        expect(text).not.toContain("\u001b]52;");
+        expect(text).not.toContain("\u202e");
+        expect(text).not.toContain("Failure");
+      });
+    });
+  });
 });
