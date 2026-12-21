@@ -154,6 +154,14 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([probe, {...probe, toolCallId: "retry"}], [0, 1], false).label).toBe("2 of 2 commands failed");
   });
 
+  it("shows the running retry instead of an earlier nonzero exit while the group is live", () => {
+    const probe = {...part(TOOL_NAME.SHELL), toolCallId: "probe", result: {status: CELL_STATE.FAILED, exitCode: 1}};
+    const retry = {...part(TOOL_NAME.SHELL), toolCallId: "retry", args: {command: "pnpm test"}};
+    expect(toolGroupActivity([probe, retry], [0, 1], true)).toMatchObject({state: RUNNING, label: "Running command", target: "pnpm test"});
+    const access = {...part(TOOL_NAME.REQUEST_ACCESS, CELL_STATE.FAILED), toolCallId: "access"};
+    expect(toolGroupActivity([access, retry], [0, 1], true).state).toBe(CELL_STATE.FAILED);
+  });
+
   it("keeps a failed turn's final command red even when a later non-shell step succeeded", () => {
     const probe = {...part(TOOL_NAME.SHELL), result: {status: SUCCESS, exitCode: 1}};
     const read = part(TOOL_NAME.FILE_READ, SUCCESS);

@@ -102,9 +102,11 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
     }
     if (PRIORITY[current] > PRIORITY[state]) state = current;
   }
+  // A command exit may still be recovered by the call that is running, so only a tool error outranks it.
+  const toolFailure = firstFailure;
   firstFailure ??= firstExit;
   const recovery = recoveredCalls.size ? {recoveredCalls} : {};
-  if (active && !firstFailure) {
+  if (active && !toolFailure) {
     const target = activeCount === 1 ? active.target : [active.target, `${activeCount} active`].filter(Boolean).join(" · ");
     return {...active, target, ...recovery};
   }
