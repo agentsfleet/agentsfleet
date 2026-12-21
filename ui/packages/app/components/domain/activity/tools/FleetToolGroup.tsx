@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { MessageState } from "@assistant-ui/react";
-import { memo } from "react";
+import { createContext, memo } from "react";
 import { ToolCallList } from "./FleetToolCalls";
 import { toolGroupActivity } from "./presentation/tool-call-activity";
 import { readRunProgress } from "./presentation/run-progress";
@@ -14,13 +14,19 @@ type Props = {
   paused?: boolean;
   wallMs?: number | null;
   turnId: string;
+  failedCommandId?: string;
   children: ReactNode;
 };
 
+export const RecoveredCommands = createContext<ReadonlySet<string> | undefined>(undefined);
+
 export const FleetToolGroup = memo(function FleetToolGroup(props: Props) {
   const {content, indices, running, children} = props;
-  return <ToolCallList paused={props.paused} step={props.step} activity={toolGroupActivity(content, indices, running, groupDuration(props))}>
-    <FleetLiveUpdates paused={props.paused ?? false}>{children}</FleetLiveUpdates>
+  const activity = toolGroupActivity(content, indices, running, groupDuration(props), props.failedCommandId);
+  return <ToolCallList paused={props.paused} step={props.step} activity={activity}>
+    <RecoveredCommands.Provider value={activity.recoveredCalls}>
+      <FleetLiveUpdates paused={props.paused ?? false}>{children}</FleetLiveUpdates>
+    </RecoveredCommands.Provider>
   </ToolCallList>;
 }, sameToolGroup);
 
@@ -28,7 +34,7 @@ export const FleetToolGroup = memo(function FleetToolGroup(props: Props) {
 // Compare those fields so text outside this group cannot replace open rows.
 function sameToolGroup(previous: Props, next: Props): boolean {
   return previous.paused === next.paused && previous.step === next.step && previous.turnId === next.turnId &&
-    previous.running === next.running && groupDuration(previous) === groupDuration(next) && previous.indices.length === next.indices.length &&
+    previous.failedCommandId === next.failedCommandId && previous.running === next.running && groupDuration(previous) === groupDuration(next) && previous.indices.length === next.indices.length &&
     previous.indices.every((index, position) => {
       const before = previous.content[index], after = next.content[index];
       return index === next.indices[position] && before?.type === "tool-call" && after?.type === "tool-call" &&

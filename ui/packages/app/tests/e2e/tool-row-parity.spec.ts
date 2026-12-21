@@ -124,10 +124,36 @@ test("a blocked task and the failed request share the theme's warning tone", asy
   }
 });
 
-test("An unsuccessful group keeps the command gutter and hover color when the pointer moves", async ({page, chatProbe, isMobile}) => {
+test("recovered exits use the reference’s neutral group and amber command in both themes", async ({page, chatProbe}) => {
+  const reference = await page.context().newPage();
+  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  await page.goto(chatProbe + "?alignment=1&geometry=1");
+  const group = page.getByRole("button", {name: "Tool activity: Worked · 2 commands"});
+  const sample = reference.getByRole("group", {name: "Worked · 3 commands"}).locator(":scope > summary");
+  await group.click();
+  await sample.click();
+  const recovered = page.locator('li[data-state="recovered"]');
+  const example = reference.locator("#test-call");
+  const label = "Ran command (exit 1)";
+  await recovered.getByText(label).click();
+  await example.getByText(label).click();
+  for (const [theme, amber] of [["dark", "rgb(243, 203, 135)"], ["light", "rgb(118, 80, 23)"]] as const) {
+    for (const surface of [page, reference]) {
+      await surface.mouse.move(0, 0);
+      await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    }
+    await expect.poll(() => rowMetrics(group)).toEqual(await rowMetrics(sample));
+    for (const item of [recovered.getByText(label), example.getByText(label), recovered.locator("[data-command-outcome]"), example.locator("footer")]) {
+      await expect(item).toHaveCSS("color", amber);
+    }
+  }
+  await reference.close();
+});
+
+test("A recovered group keeps the command gutter and hover color when the pointer moves", async ({page, chatProbe, isMobile}) => {
   test.skip(isMobile, "Hover requires a mouse");
   await page.goto(chatProbe + "?alignment=1&geometry=1");
-  await page.getByRole("button", {name: "Tool activity: 1 of 2 commands failed", exact: true}).click();
+  await page.getByRole("button", {name: "Tool activity: Worked · 2 commands", exact: true}).click();
   const command = page.locator('li[data-tool="shell"] button').first();
   await page.mouse.move(0, 0);
   await expect(command).toHaveCSS("color", "rgb(133, 139, 149)");

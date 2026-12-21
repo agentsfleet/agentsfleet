@@ -14,12 +14,20 @@ afterEach(cleanup);
 it("offers no native read without fleet ownership or before a turn record exists", () => {
   const view = render(<FleetRunDetails turnId={SCHEDULE_TURN.turn_id} status="processed" />);
   expect(screen.queryByRole("button", {name: "Run details"})).toBeNull();
-  for (const status of ["queued", "optimistic", "recorded", "future_status", ""]) {
+  for (const status of ["queued", "optimistic", "future_status", ""]) {
     view.rerender(<FleetScopeProvider workspaceId={SCHEDULE_TURN.workspace_id} fleetId={SCHEDULE_TURN.fleet_id}>
       <FleetRunDetails turnId={SCHEDULE_TURN.turn_id} status={status} />
     </FleetScopeProvider>);
     expect(screen.queryByRole("button", {name: "Run details"})).toBeNull();
   }
+  expect(read).not.toHaveBeenCalled();
+});
+
+it.each(["waiting", "sleeping", "recorded"])("offers run details for a stored %s turn", status => {
+  render(<FleetScopeProvider workspaceId={SCHEDULE_TURN.workspace_id} fleetId={SCHEDULE_TURN.fleet_id}>
+    <FleetRunDetails turnId={SCHEDULE_TURN.turn_id} status={status} />
+  </FleetScopeProvider>);
+  expect(screen.getByRole("button", {name: "Run details"})).toBeTruthy();
   expect(read).not.toHaveBeenCalled();
 });
 

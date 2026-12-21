@@ -22,6 +22,7 @@ export const CELL_STATE = {
   FAILED: TOOL_CALL_STATUS.FAILED,
   INTERRUPTED: TOOL_CALL_STATUS.INTERRUPTED,
   SETTLED: "settled",
+  RECOVERED: "recovered",
 } as const;
 
 export type CellState = (typeof CELL_STATE)[keyof typeof CELL_STATE];

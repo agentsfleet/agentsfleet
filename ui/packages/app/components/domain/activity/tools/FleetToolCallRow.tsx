@@ -21,15 +21,16 @@ export type ToolCallRowProps = {
   argsText: string;
   result: unknown;
   running: boolean;
+  recovered?: boolean;
   settled: boolean;
   turnId: string;
 };
 
-export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, result, running, settled, turnId}: ToolCallRowProps) {
+export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, result, running, recovered, settled, turnId}: ToolCallRowProps) {
   const [open, setOpen] = useState("");
   const named = Object.keys(args).length > 0 ? args : undefined;
   const outcome = readToolResult(result);
-  const state = recordedToolState(name, outcome, running);
+  const state = recovered ? CELL_STATE.RECOVERED : recordedToolState(name, outcome, running);
   const activity = receiptActivity(name, named, state, outcome);
   const Content = isMcpActivity(name) ? McpActivity : ToolCallContent;
   const changes = outcome?.changes;

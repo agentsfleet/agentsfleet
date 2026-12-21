@@ -9,6 +9,7 @@ export type ReplyContext = {
   content: MessageState["content"];
   wallMs?: number | null;
   turnStatus?: unknown;
+  failedCommandId?: string;
   held?: boolean;
 };
 export type DefaultReplyContent = {text: string | null; label: string; href: string | null};

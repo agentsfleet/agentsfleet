@@ -38,7 +38,7 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
     case GROUP.REASONING: return <FleetThought live={!reply.held && part.status.type === STATUS_RUNNING} reasoning={reply.reasoning}
       startedAtMs={reply.span.startedAtMs} endedAtMs={reply.span.endedAtMs}>{children}</FleetThought>;
     case GROUP.TOOL: return <><FleetRunProgress turnId={reply.turnId} progress={progress} indices={part.indices} running={reply.running && !reply.held} />
-      <FleetToolGroup content={reply.content} indices={part.indices}
+      <FleetToolGroup content={reply.content} indices={part.indices} failedCommandId={reply.failedCommandId}
       running={reply.running} paused={reply.held} step={progress.currentStep?.step} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
     case "reasoning": return <p className="whitespace-pre-wrap text-body-sm leading-prose text-text-dim">{part.text}</p>;
     case "tool-call": return part.toolUI ?? <FleetRegisteredTool {...part} />;

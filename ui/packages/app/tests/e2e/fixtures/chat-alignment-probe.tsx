@@ -51,11 +51,11 @@ const geometryMessages: ThreadMessageLike[] = [
     metadata: {custom: {[RENDER_KIND_KEY]: RENDER_KIND.TRIGGER, actor: `${ACTOR.STEER_PREFIX}fixture-owner`}}},
   {id: "geometry-reply", role: "assistant", content: [
     {type: "text", text: "The restored files matched."},
-    {type: "tool-call", toolName: "shell", toolCallId: "f1:1", args: {command: "git status --short"},
+    {type: "tool-call", toolName: "shell", toolCallId: "f1:0", args: {command: "pnpm test -- title-regression"},
+      result: {status: "succeeded", exitCode: 1, outputHead: "FAIL  title regression\nExpected the saved title to round-trip unchanged.\n1 test failed"}},
+    {type: "tool-call", toolName: "shell", toolCallId: "f1:1", args: {command: "pnpm test -- title-regression --runInBand"},
       result: {status: "succeeded", exitCode: 0, callId: "f1:1", outputHead: "one\ntwo\nthree", outputLineCount: 5}},
-    {type: "tool-call", toolName: "shell", toolCallId: "f1:2", args: {command: "pnpm test"}, isError: true,
-      result: {status: "failed", exitCode: 1, outputHead: "Title regression failed"}},
-    {type: "text", text: "The failing check still needs a change."},
+    {type: "text", text: "The title regression passed on retry."},
   ]},
 ];
 const geometryGrants = [{

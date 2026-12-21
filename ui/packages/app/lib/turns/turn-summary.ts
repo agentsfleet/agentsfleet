@@ -48,6 +48,9 @@ export const ACTOR = {
 export const TURN_STATUS = {
   RECEIVED: "received",
   PROCESSED: "processed",
+  WAITING: "waiting",
+  SLEEPING: "sleeping",
+  RECORDED: FLEET_ACTIVITY.status,
   FLEET_ERROR: "fleet_error",
   GATE_BLOCKED: "gate_blocked",
   // A person stopped the turn (`PATCH …/turns/{turn_id}`); it gets no answer.
@@ -73,6 +76,8 @@ export const SENDER = {
   ANOTHER_FLEET: "Another fleet",
   FLEET_FALLBACK: "Fleet",
   SCHEDULE: "Schedule",
+  TIMER: "Timer",
+  SUBAGENT: "Subagent",
   TASK_REPORT: "Task report",
   CONTINUATION: "Continuation",
   CONFIG_RELOAD: "Config reload",
@@ -144,6 +149,8 @@ function sourceOf(token: string): string {
   const trimmed = token.trim();
   if (trimmed.length === 0 || OPAQUE_ID.test(trimmed)) return SENDER.UNKNOWN;
   if (trimmed === "github" || trimmed === "github-app") return SENDER.GITHUB_APP;
+  if (trimmed === "timer") return SENDER.TIMER;
+  if (trimmed === "subagent") return SENDER.SUBAGENT;
   if (trimmed === "slack") return "Slack";
   return trimmed;
 }
@@ -168,7 +175,7 @@ const FAILURE_PRESENTATION: Record<string, TurnFailurePresentation> = {
   resource_kill: { label: "Hit a resource limit", guidance: null },
   runner_crash: { label: "The runner crashed", guidance: null },
   transport_loss: { label: "The response was interrupted", guidance: null },
-  run_expired: { label: "The run's run expired", guidance: null },
+  run_expired: { label: "The run expired", guidance: null },
   renewal_terminate: { label: "Stopped by run renewal policy", guidance: null },
   frame_too_large: { label: "Too large for a run to carry", guidance: null },
 };
@@ -205,6 +212,9 @@ export function guidanceFor(tag: string | null | undefined): string | null {
 
 export const OUTCOME = {
   WORKING: "Still working.",
+  WAITING_REPLY: "Waiting for reply.",
+  SLEEPING: "Sleeping until scheduled wake.",
+  RECORDED: "Recorded.",
   WAITING_APPROVAL: "Waiting for approval.",
   FAILED: "The run failed.",
   // "Completed." and nothing more. This is reached for a processed row, and
@@ -245,6 +255,9 @@ export function outcomeFor(
     if (detail.length > 0 && detail !== sentence) return `${sentence}${CAUSE_SEPARATOR}${detail}`;
     return sentence;
   }
+  if (row.status === TURN_STATUS.WAITING) return OUTCOME.WAITING_REPLY;
+  if (row.status === TURN_STATUS.SLEEPING) return OUTCOME.SLEEPING;
+  if (row.status === TURN_STATUS.RECORDED) return OUTCOME.RECORDED;
   if (row.status === TURN_STATUS.CANCELLED) return OUTCOME.STOPPED;
   if (row.status === TURN_STATUS.GATE_BLOCKED) return OUTCOME.WAITING_APPROVAL;
   if (row.status === TURN_STATUS.FLEET_ERROR) return OUTCOME.FAILED;

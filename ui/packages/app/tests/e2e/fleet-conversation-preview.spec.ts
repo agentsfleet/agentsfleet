@@ -33,6 +33,22 @@ test("chat states are visible together within the fleet while its draft stays pu
   expect(context.pages()).toHaveLength(1);
 });
 
+test("the question uses purple in chat and Summary while a failure stays red", async ({page}) => {
+  for (const [theme, purple, red] of [
+    ["dark", "rgb(194, 182, 255)", "rgb(255, 182, 187)"],
+    ["light", "rgb(102, 82, 154)", "rgb(149, 60, 73)"],
+  ] as const) {
+    await page.goto(prototype("chat-question"));
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    const prompt = page.getByRole("region", {name: "Question for you", exact: true});
+    await expect(prompt.getByText("Question for you", {exact: true})).toHaveCSS("color", purple);
+    const attention = page.locator("#review-summary-top .summary-label").first();
+    await expect(attention).toHaveCSS("color", purple);
+    await page.goto(prototype("chat-failure"));
+    await expect(attention).toHaveCSS("color", red);
+  }
+});
+
 test("the recovery example shows the last known work and requires fresh evidence after reconnect", async ({page}) => {
   await page.goto(prototype("chat-reconnect"));
   const sample = page.getByRole("log", {name: "Sample run"});

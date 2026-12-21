@@ -50,9 +50,11 @@ export const AGENTSFLEET_TURN_STATUS = {
   PROCESSED: TURN_STATUS.PROCESSED,
   AGENT_ERROR: TURN_STATUS.FLEET_ERROR,
   GATE_BLOCKED: TURN_STATUS.GATE_BLOCKED,
+  WAITING: TURN_STATUS.WAITING,
+  SLEEPING: TURN_STATUS.SLEEPING,
   CANCELLED: TURN_STATUS.CANCELLED,
   QUEUED: THREAD_STATUS.QUEUED,
-  RECORDED: FLEET_ACTIVITY.status,
+  RECORDED: TURN_STATUS.RECORDED,
   OPTIMISTIC: "optimistic",
   // A send the fleet's live run took at its next model call. Its own turn is
   // answered when that run reports, with the run's reply.
@@ -72,6 +74,8 @@ export const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   AGENTSFLEET_TURN_STATUS.PROCESSED,
   AGENTSFLEET_TURN_STATUS.AGENT_ERROR,
   AGENTSFLEET_TURN_STATUS.GATE_BLOCKED,
+  AGENTSFLEET_TURN_STATUS.WAITING,
+  AGENTSFLEET_TURN_STATUS.SLEEPING,
   AGENTSFLEET_TURN_STATUS.CANCELLED,
   AGENTSFLEET_TURN_STATUS.RECORDED,
 ]);
@@ -225,7 +229,7 @@ export function rowToTurn(row: TurnRow | TurnDetail): FleetTurn {
     actor: row.actor,
     text: triggerBodyFor({ actor: row.actor, event_type: row.event_type, request_json }),
     reply: replyBodyFor({ response_text: bodies.response_text ?? null }),
-    outcome: row.status === FLEET_ACTIVITY.status ? "" : outcomeFor(row),
+    outcome: row.status === TURN_STATUS.RECORDED && row.event_type === FLEET_ACTIVITY.type ? "" : outcomeFor(row),
     failureLabel: row.failure_label ?? null,
     failureDetail: row.failure_detail ?? null,
     createdAt: new Date(row.created_at),

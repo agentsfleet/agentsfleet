@@ -17,7 +17,7 @@ type TerminalProps = {
   lines: readonly string[];
   done: boolean;
   exitCode?: number | undefined;
-  outcome?: "succeeded" | "failed" | "interrupted" | "unconfirmed" | undefined;
+  outcome?: "succeeded" | "failed" | "recovered" | "interrupted" | "unconfirmed" | undefined;
   sessionId?: string | undefined;
   truncated?: boolean | undefined;
   fullOutput?: ReactNode;
@@ -25,14 +25,15 @@ type TerminalProps = {
 };
 
 export function TerminalBlock({command, lines, done, exitCode, outcome, sessionId, truncated, fullOutput, children}: TerminalProps) {
-  const failed = done && outcome !== "interrupted" && (outcome === "failed" || (exitCode !== undefined && exitCode !== 0));
-  const confirmed = outcome !== "interrupted" && (outcome === "succeeded" || exitCode === 0);
-  const state = !done ? "running" : failed ? "failed" : outcome === "interrupted" ? "interrupted" : confirmed ? "done" : "unconfirmed";
+  const state = !done ? "running"
+    : outcome === "interrupted" || outcome === "recovered" ? outcome
+    : outcome === "failed" || (exitCode !== undefined && exitCode !== 0) ? "failed"
+    : outcome === "succeeded" || exitCode === 0 ? "done" : "unconfirmed";
 
   return (
     <OutputPanel data-slot="terminal-block" data-state={state} footer={done ? <span data-command-outcome="" className={cn(
-        failed && "text-fleet-failure", state === "interrupted" && "text-warning")}>
-        {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : failed ? "Failed" : "Completed"}
+        state === "failed" && "text-fleet-failure", state === "interrupted" && "text-warning", state === "recovered" && "text-(--provider-amber)")}>
+        {sessionId !== undefined ? `Process running when recorded · session ${sessionId}` : exitCode !== undefined ? `exit ${exitCode}` : state === "unconfirmed" ? "Outcome unconfirmed" : state === "interrupted" ? "Interrupted" : state === "failed" ? "Failed" : "Completed"}
       </span> : null} header={<>
         <TerminalWindowIcon aria-hidden="true" className="size-4 shrink-0" /><span>Command output</span>
         {done ? !fullOutput && lines.length > 0 ? <CopyButton className="ml-auto" value={lines.map(plainText).join("\n")} label="Copy output" /> : null

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, screen, within } from "@testing-library/react";
 
-import { GUIDANCE, OUTCOME } from "@/lib/turns/turn-summary";
+import { GUIDANCE, OUTCOME, TURN_STATUS } from "@/lib/turns/turn-summary";
 import { turn, renderDialogWithBody } from "./helpers/turn-details-dialog-fixtures";
 
 vi.mock("@/app/(dashboard)/w/[workspaceId]/fleets/actions", async () =>
@@ -14,6 +14,15 @@ afterEach(() => {
 });
 
 describe("TurnDetailsDialog", () => {
+  it.each([
+    [TURN_STATUS.WAITING, OUTCOME.WAITING_REPLY],
+    [TURN_STATUS.SLEEPING, OUTCOME.SLEEPING],
+    [TURN_STATUS.RECORDED, OUTCOME.RECORDED],
+  ])("shows the %s outcome in run details without a reply body", async (status, outcome) => {
+    await renderDialogWithBody(turn({status, response_text: null, failure_label: null}));
+    expect(await screen.findByText(outcome, {exact: true})).toBeTruthy();
+  });
+
   it("states no reply only when the row affirmatively carries none", async () => {
     // The dialog is the one surface that holds the body, so it is the one
     // surface allowed to say a reply is absent — and it says so from the body,

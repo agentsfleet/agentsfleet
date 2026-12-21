@@ -7,6 +7,7 @@ import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
 import { FleetReplyFailure } from "./FleetReplyFailure";
 import { FleetMessageRow, ROW_TONE } from "../messages/FleetMessageRow";
 import { replyThinking } from "./fleet-reply-content";
+import { isCommand } from "../tools/presentation/tool-call-activity";
 import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetReplyParts } from "./FleetReplyParts";
 import { FleetReplyActions } from "./FleetReplyActions";
@@ -48,6 +49,7 @@ export function FleetReply({
 }) {
   const showQuestionInGate = useContext(QuestionEchoMessage) === message.id;
   const errored = status === STATUS_AGENT_ERROR;
+  const lastCommand = errored ? message.content.findLast(part => part.type === "tool-call" && isCommand(part.toolName)) : undefined;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);
   const answer = running ? "" : message.content.flatMap(part => part.type === "text" ? [part.text] : []).join("\n\n").trim();
@@ -83,6 +85,7 @@ export function FleetReply({
     {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
     <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={observed} turnId={turnId}
+      failedCommandId={lastCommand?.type === "tool-call" ? lastCommand.toolCallId : undefined}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} />
     {running && !held ? <ContextProgressStatus value={context} /> : null}

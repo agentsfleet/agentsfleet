@@ -16,12 +16,12 @@ const KNOWN: ReadonlySet<string> = new Set(Object.values(TOOL_NAME));
 // The finished coordination turn uses the work disclosure; its steps name the actual calls.
 const COORDINATION: ReadonlySet<string> = new Set([TOOL_NAME.FLEET_STEER, TOOL_NAME.FLEET_ACTIVITY]);
 const PREFIX = {[CELL_STATE.FAILED]: "Failed", [CELL_STATE.INTERRUPTED]: "Interrupted", [CELL_STATE.SETTLED]: "Outcome unavailable"};
-const PRIORITY: Record<CellState, number> = {running: 4, failed: 3, interrupted: 2, settled: 1, succeeded: 0};
+const PRIORITY: Record<CellState, number> = {running: 4, failed: 3, interrupted: 2, settled: 1, recovered: 0, succeeded: 0};
 
 /** Activity reads bounded input fields; expanded details own diff and output parsing. */
 export function toolActivity(name: string, args: ToolArgs | undefined, state: CellState): ToolActivity {
   const description = describe(name, args);
-  const label = state === CELL_STATE.SUCCEEDED ? description.done : state === CELL_STATE.RUNNING ? description.running
+  const label = state === CELL_STATE.SUCCEEDED || state === CELL_STATE.RECOVERED ? description.done : state === CELL_STATE.RUNNING ? description.running
     : `${PREFIX[state]}: ${description.running.toLowerCase()}`;
   return {label, target: description.target, kind: description.kind, state};
 }
@@ -37,14 +37,15 @@ export function toolActivityLabel(activity: ToolActivity, expanded = false): str
 /** A synchronous shell returns its outcome; run_command can return while a process is still running. */
 export function recordedToolState(name: string, outcome: ToolResult | undefined, running: boolean): CellState {
   const state = cellState(outcome !== undefined, outcome?.status, running);
-  if (state !== CELL_STATE.SUCCEEDED || (name !== TOOL_NAME.RUN_COMMAND && name !== TOOL_NAME.SHELL && name !== TOOL_NAME.MANAGE_PROCESS)) return state;
-  if (outcome?.exitCode !== undefined) return outcome.exitCode === 0 ? CELL_STATE.SUCCEEDED : CELL_STATE.FAILED;
-  return name === TOOL_NAME.SHELL ? state : CELL_STATE.SETTLED;
+  if (state === CELL_STATE.INTERRUPTED || (!isCommand(name) && name !== TOOL_NAME.MANAGE_PROCESS)) return state;
+  if (outcome?.exitCode !== undefined) return outcome.exitCode === 0 ? state : CELL_STATE.FAILED;
+  return state === CELL_STATE.SUCCEEDED && name !== TOOL_NAME.SHELL ? CELL_STATE.SETTLED : state;
 }
 
 /** Interpret the tool's own receipt separately from the action it attempted. */
 export function receiptActivity(name: string, args: ToolArgs | undefined, state: CellState, outcome: ToolResult | undefined): ToolActivity {
   const activity = toolActivity(name, args, state);
+  if (state === CELL_STATE.RECOVERED) return {...activity, label: `${activity.label} (exit ${outcome?.exitCode})`};
   if (name === TOOL_NAME.REQUEST_ACCESS && outcome?.status === CELL_STATE.SUCCEEDED && typeof args?.name === "string"
     && outcome.outputHead === `${args.name} is already approved for this fleet, and this run holds it.`) {
     return {...activity, kind: "approved-access"};
@@ -60,24 +61,53 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
   return activity;
 }
 
-/** Only this group's indices contribute; an adjacent text part cannot change its outcome. */
-export function toolGroupActivity(content: MessageState["content"], indices: readonly number[], running: boolean, wallMs?: number | null): ToolActivity {
+type GroupActivity = ToolActivity & {recoveredCalls?: ReadonlySet<string>};
+
+/** Only a confirmed later step in this group can recover a normal shell exit. */
+export function toolGroupActivity(content: MessageState["content"], indices: readonly number[], running: boolean,
+  wallMs?: number | null, failedCommandId?: string): GroupActivity {
   const calls = indices.flatMap(index => {const part = content[index]; return part?.type === "tool-call" ? [part] : [];});
+  const receipts = calls.map(call => {
+    const result = readToolResult(call.result);
+    const state = recordedToolState(call.toolName, result, running && call.result === undefined);
+    return {call, result, state};
+  });
+  const lastSuccess = receipts.findLastIndex(receipt => receipt.state === CELL_STATE.SUCCEEDED);
+  // A successful non-shell step cannot clear a group in which every command failed.
+  const canRecover = receipts.at(-1)?.state !== CELL_STATE.FAILED &&
+    receipts.some(({call, state}) => isCommand(call.toolName) && state === CELL_STATE.SUCCEEDED);
+  const recoveredCalls = new Set<string>();
   let state: CellState = CELL_STATE.SUCCEEDED;
   let active: ToolActivity | undefined;
   let activeCount = 0;
   let firstFailure: (typeof calls)[number] | undefined;
+  let firstExit: (typeof calls)[number] | undefined;
   let failures = 0;
   let commands = 0;
-  for (const call of calls) {
-    if (isCommand(call.toolName)) commands++;
-    const result = readToolResult(call.result);
-    const current = recordedToolState(call.toolName, result, running && call.result === undefined);
+  for (const [index, {call, result, state: current}] of receipts.entries()) {
+    if (isCommand(call.toolName)) {
+      commands++;
+      if (current === CELL_STATE.FAILED && result?.exitCode !== undefined && result.exitCode !== 0 &&
+          canRecover && index < lastSuccess && call.toolCallId !== failedCommandId) {
+        recoveredCalls.add(call.toolCallId);
+        continue;
+      }
+    }
     if (current === CELL_STATE.RUNNING) {active ??= toolActivity(call.toolName, call.args, current); activeCount++; continue;}
-    if (current === CELL_STATE.FAILED) {firstFailure ??= call; failures++;}
+    if (current === CELL_STATE.FAILED) {
+      // A real tool error explains a failed group better than an earlier probe.
+      if (isCommand(call.toolName) && result?.exitCode) firstExit ??= call;
+      else firstFailure ??= call;
+      failures++;
+    }
     if (PRIORITY[current] > PRIORITY[state]) state = current;
   }
-  if (active) return activeCount === 1 ? active : {...active, target: [active.target, `${activeCount} active`].filter(Boolean).join(" · ")};
+  firstFailure ??= firstExit;
+  const recovery = recoveredCalls.size ? {recoveredCalls} : {};
+  if (active && !firstFailure) {
+    const target = activeCount === 1 ? active.target : [active.target, `${activeCount} active`].filter(Boolean).join(" · ");
+    return {...active, target, ...recovery};
+  }
   const single = calls[0];
   if (calls.length === 1 && single && (state !== CELL_STATE.SUCCEEDED || (KNOWN.has(single.toolName) && !COORDINATION.has(single.toolName)))) {
     return receiptActivity(single.toolName, single.args, state, readToolResult(single.result));
@@ -90,14 +120,17 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
   const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
   if (firstFailure) {
     const label = tools === 0 ? `${failures} of ${commands} commands failed` : `${failureSummary(firstFailure, failures)} · ${counts}`;
-    return {label, target: "", state, kind: "tool"};
+    return {label, target: "", state, kind: "tool", ...recovery};
   }
   const worked = wallMs != null && Number.isFinite(wallMs) && wallMs >= 0 ? `Worked for ${formatElapsed(wallMs)}` : "Worked";
   const outcome = state === CELL_STATE.SUCCEEDED ? worked : state === CELL_STATE.INTERRUPTED ? "Interrupted" : "Outcome unavailable";
-  return {label: counts ? `${outcome} · ${counts}` : "Tool activity", target: "", state: calls.length === 0 ? CELL_STATE.SETTLED : state, kind: "tool"};
+  const recovered = state === CELL_STATE.SUCCEEDED && recoveredCalls.size > 0;
+  return {label: counts ? `${outcome} · ${counts}` : "Tool activity", target: "",
+    state: calls.length === 0 || recovered ? CELL_STATE.SETTLED : state,
+    kind: recovered && !tools ? "command" : "tool", ...recovery};
 }
 
-function isCommand(name: string): boolean {
+export function isCommand(name: string): boolean {
   return name === TOOL_NAME.RUN_COMMAND || name === TOOL_NAME.SHELL;
 }
 

@@ -90,7 +90,7 @@ function activityElement(input: ActivityInput): ActivityElement {
     turnId: input.turnId, actor: input.actor, status: input.status, createdAt: input.createdAt,
     title: schedule ? "Woke up on schedule" : activity?.kind === ACTIVITY_KIND.scheduleChanged && activity.change === "created" ? "Scheduled wake-up" : undefined,
     headline: activity?.kind === ACTIVITY_KIND.scheduleChanged && activity.change === "created" ? `${activity.message} · ${activity.description}` : activityHeadline(input.text, reference),
-    outcome: input.status === STATUS_IN_FLIGHT || input.split || recorded ? undefined : input.outcome,
+    outcome: input.status === STATUS_IN_FLIGHT || input.split || activity ? undefined : input.outcome,
     failed: input.status === STATUS_AGENT_ERROR,
     details: activityDetails(input.actor, recorded || schedule ? undefined : input.payload),
     source: link ? {href: link, label: reference ?? "View source", repositoryReference: reference !== null} : null,

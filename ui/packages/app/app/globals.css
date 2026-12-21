@@ -170,11 +170,12 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-chat-heading, [data-resource-header] {
   background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
 }
+#fleet-approvals[aria-label="Question for you"] > h2 { color: var(--mention); }
 .fleet-thread-log [aria-label="Question for you"] {
   padding: var(--sp-xl);
-  border: 1px solid color-mix(in srgb, var(--warn) 42%, transparent);
+  border: 1px solid color-mix(in srgb, var(--mention) 42%, transparent);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--warn) 6%, transparent);
+  background: color-mix(in srgb, var(--mention) 6%, var(--bg));
 }
 .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] {
   font-size: var(--fs-description);
