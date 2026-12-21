@@ -333,7 +333,7 @@
   },
   {
     "name": "message",
-    "description": "Post a progress line to the current conversation and return the delivery outcome. Use it when the person needs an update before your answer. Reply directly for a final answer. Use notify for a separate alert.\nExample arguments\n{\"text\":\"The build is running.\"}",
+    "description": "Post a line to the current conversation thread or proactively to a named channel when `channel` is given (for example `#ops` or `C0123456789`), and return the delivery outcome. Connected chat channels post directly without requesting access. Reply directly for a final answer; use `notify` for a separate alert.\nExample arguments\n{\"text\":\"The build is running.\"}\nExample arguments\n{\"text\":\"Deploy finished cleanly.\",\"channel\":\"#ops\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
@@ -341,6 +341,14 @@
         "text": {
           "type": "string",
           "description": "What to tell the people in the conversation now, such as what this\nrun is doing or waiting for."
+        },
+        "channel": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional channel to post to proactively (for example `#ops` or\n`C0123456789`) when not replying inside an existing thread. Omit to\npost to the current conversation thread.",
+          "default": null
         }
       },
       "required": [

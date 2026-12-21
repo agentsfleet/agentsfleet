@@ -56,8 +56,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::poster::{Deliver, Verdict};
 
+mod channel;
 mod escape;
 mod verdict;
+
+pub use self::channel::ChannelResolveFailure;
 
 use self::verdict::{classify, destination, failed};
 

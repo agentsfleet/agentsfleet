@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use af_core::clock::Clock;
-use af_secrets::{Scrub, StaticSecrets};
+use af_secrets::{RunCredentials, Scrub, Secret};
 use af_wire::policy::ExecutionPolicy;
 use reqwest::header::{AUTHORIZATION, HeaderMap, HeaderName, HeaderValue};
 
@@ -15,40 +15,56 @@ use crate::sign_in::{HostSignIn, Lookup};
 use crate::transport::Outbound;
 use crate::vault::Vault;
 
-/// Lock-free handle that masks both declared static secrets and runtime-minted
+/// Compiled or infallible fallback masking for declared run credentials.
+#[derive(Debug, Clone)]
+enum CredentialMask {
+    Compiled(Arc<Scrub>),
+    Fallback(Arc<[(String, Secret)]>),
+}
+
+/// Lock-free handle that masks both declared run credentials and runtime-minted
 /// run tokens without acquiring any egress mutex.
 #[derive(Debug, Clone)]
 pub struct TextMask {
-    static_scrub: Option<Arc<Scrub>>,
+    credentials: CredentialMask,
     minted: crate::MintedMask,
 }
 
 impl TextMask {
-    /// Masks `text` against both runtime-minted tokens and static secrets.
+    /// Masks `text` against both runtime-minted tokens and declared run credentials.
     #[must_use]
     pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
         let after_minted = self.minted.mask(text);
-        let Some(scrub) = &self.static_scrub else {
-            return after_minted;
-        };
-        match after_minted {
-            Cow::Borrowed(original) => scrub.text(original),
-            Cow::Owned(clean) => match scrub.text(&clean) {
-                Cow::Borrowed(_) => Cow::Owned(clean),
-                Cow::Owned(both) => Cow::Owned(both),
+        match &self.credentials {
+            CredentialMask::Compiled(scrub) => match after_minted {
+                Cow::Borrowed(original) => scrub.text(original),
+                Cow::Owned(clean) => match scrub.text(&clean) {
+                    Cow::Borrowed(_) => Cow::Owned(clean),
+                    Cow::Owned(both) => Cow::Owned(both),
+                },
             },
+            CredentialMask::Fallback(pairs) => {
+                Cow::Owned(apply_fallback_pairs(pairs, after_minted.as_ref()))
+            }
         }
     }
 
-    /// Masks `text` against both runtime-minted tokens and static secrets,
-    /// returning `None` only if static secret compilation failed at startup.
+    /// Masks `text` against both runtime-minted tokens and declared run
+    /// credentials, returning `Some` for both compiled and fallback masks.
     #[must_use]
     pub fn try_mask<'t>(&self, text: &'t str) -> Option<Cow<'t, str>> {
-        let scrub = self.static_scrub.as_ref()?;
-        Some(match scrub.text(text) {
-            Cow::Borrowed(original) => self.minted.mask(original),
-            Cow::Owned(clean) => Cow::Owned(self.minted.mask(&clean).into_owned()),
-        })
+        match &self.credentials {
+            CredentialMask::Compiled(scrub) => Some(match scrub.text(text) {
+                Cow::Borrowed(original) => self.minted.mask(original),
+                Cow::Owned(clean) => Cow::Owned(self.minted.mask(&clean).into_owned()),
+            }),
+            CredentialMask::Fallback(pairs) => {
+                let after_credentials = apply_fallback_pairs(pairs, text);
+                Some(Cow::Owned(
+                    self.minted.mask(&after_credentials).into_owned(),
+                ))
+            }
+        }
     }
 
     /// Masks `text`, keeping the allocation unchanged when nothing matched.
@@ -66,7 +82,7 @@ impl TextMask {
 pub struct Egress<'run> {
     run_id: &'run str,
     policy: &'run ExecutionPolicy<'run>,
-    static_scrub: Option<Arc<Scrub>>,
+    credential_scrub: Option<Arc<Scrub>>,
     lookup: Lookup<'run>,
     vault: Vault<'run>,
 }
@@ -81,7 +97,7 @@ impl<'run> Egress<'run> {
         mint: &'run dyn Mint,
         clock: &'run dyn Clock,
     ) -> Self {
-        let static_scrub = match Scrub::new(policy) {
+        let credential_scrub = match Scrub::new(policy) {
             Ok(scrub) => Some(Arc::new(scrub)),
             Err(err) => {
                 let reason = err.to_string();
@@ -97,7 +113,7 @@ impl<'run> Egress<'run> {
         Self {
             run_id,
             policy,
-            static_scrub,
+            credential_scrub,
             lookup,
             vault: Vault::new(run_id, mint, clock),
         }
@@ -132,7 +148,7 @@ impl<'run> Egress<'run> {
     #[must_use]
     pub fn mask<'t>(&self, text: &'t str) -> Cow<'t, str> {
         let after_minted = self.vault.mask(text);
-        let Some(scrub) = &self.static_scrub else {
+        let Some(scrub) = &self.credential_scrub else {
             return Cow::Owned(fallback_mask(self.policy, after_minted.as_ref()));
         };
         match after_minted {
@@ -150,19 +166,23 @@ impl<'run> Egress<'run> {
         self.vault.masker.clone()
     }
 
-    /// A lock-free handle masking both static policy secrets and runtime-minted tokens.
+    /// A lock-free handle masking both declared run credentials and runtime-minted tokens.
     #[must_use]
     pub fn text_mask(&self) -> TextMask {
+        let credentials = self.credential_scrub.as_ref().map_or_else(
+            || CredentialMask::Fallback(Arc::from(collect_fallback_pairs(self.policy))),
+            |scrub| CredentialMask::Compiled(Arc::clone(scrub)),
+        );
         TextMask {
-            static_scrub: self.static_scrub.clone(),
+            credentials,
             minted: self.vault.masker.clone(),
         }
     }
 
-    /// The run's static credentials, for a tool that reads its own.
+    /// The run's declared credentials, for a tool that reads its own.
     #[must_use]
-    pub fn statics(&self) -> StaticSecrets<'run> {
-        EgressPolicy::new(self.policy).statics()
+    pub fn credentials(&self) -> RunCredentials<'run> {
+        EgressPolicy::new(self.policy).credentials()
     }
 
     /// Whether this fleet permits vendor-backed web tools.
@@ -221,29 +241,67 @@ impl<'run> Egress<'run> {
     }
 }
 
-/// Infallible linear fallback masker used only if `AhoCorasick` construction
-/// fails, so `Egress::mask` never fails open for static credentials.
-pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
-    let mut pairs: Vec<(String, af_secrets::SecretValue<'_>)> = Vec::new();
+/// Collects static policy secrets in descending length order for infallible
+/// fallback masking when `AhoCorasick` construction fails.
+fn collect_fallback_pairs(policy: &ExecutionPolicy<'_>) -> Vec<(String, Secret)> {
+    let mut pairs: Vec<(String, Secret)> = Vec::new();
     if !policy.api_key.is_empty() {
         pairs.push((
             "«secret:llm.api_key»".to_owned(),
-            af_secrets::SecretValue::Borrowed(policy.api_key.as_ref()),
+            Secret::new(policy.api_key.as_ref().to_owned()),
         ));
     }
-    for (name, value) in StaticSecrets::new(policy.secrets_map.as_ref()).values() {
+    for (name, value) in RunCredentials::new(policy.secrets_map.as_ref()).values() {
         if !value.as_str().is_empty() {
             let safe_name = name.replace('\0', "\u{fffd}");
-            pairs.push((format!("«secret:{safe_name}»"), value));
+            pairs.push((
+                format!("«secret:{safe_name}»"),
+                Secret::new(value.as_str().to_owned()),
+            ));
         }
     }
-    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.as_str().len()));
-    let mut masked = text.to_owned();
-    for (replacement, secret) in pairs {
-        masked = masked.replace(secret.as_str(), &replacement);
-    }
-    masked.replace('\0', "\u{fffd}")
+    pairs.sort_unstable_by_key(|(_, secret)| std::cmp::Reverse(secret.expose().len()));
+    pairs
 }
 
+/// Single-pass leftmost-longest replacement over `text` that masks every
+/// fallback secret and NUL without re-scanning emitted `«secret:…»` markers.
+fn apply_fallback_pairs(pairs: &[(String, Secret)], text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    while cursor < text.len() {
+        let Some(rest) = text.get(cursor..) else {
+            break;
+        };
+        if let Some((replacement, secret)) = pairs
+            .iter()
+            .find(|(_, secret)| !secret.expose().is_empty() && rest.starts_with(secret.expose()))
+        {
+            out.push_str(replacement);
+            cursor += secret.expose().len();
+        } else if let Some(ch) = rest.chars().next() {
+            if ch == '\0' {
+                out.push('\u{fffd}');
+            } else {
+                out.push(ch);
+            }
+            cursor += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+/// Infallible linear fallback masker used only if `AhoCorasick` construction
+/// fails, so `Egress::mask` and `TextMask::mask` never fail open for static
+/// credentials.
+pub(crate) fn fallback_mask(policy: &ExecutionPolicy<'_>, text: &str) -> String {
+    let pairs = collect_fallback_pairs(policy);
+    apply_fallback_pairs(&pairs, text)
+}
+
+#[cfg(test)]
+mod mask_tests;
 #[cfg(test)]
 mod tests;

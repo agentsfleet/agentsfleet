@@ -43,10 +43,12 @@ use std::path::Path;
 use std::sync::Arc;
 
 use af_cgroup::{CGROUP_PROCS, CGROUP_ROOT};
-use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
+use af_guest_wire::{AGENT_PORT, BROWSER_SANDBOX_HELPER, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
 use afg_agent::InnerEnvironment;
 use rustix::fs::{Gid, Uid};
-use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
+use rustix::mount::{
+    MountFlags, MountPropagationFlags, mount, mount_bind, mount_change, mount_remount,
+};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener};
 
 use super::cgroup::{leaf, tenant};
@@ -87,6 +89,12 @@ const NAMED: [(&str, &str); 2] = [
     ("/run/hosts", HOSTS),
     ("/run/resolv.conf", "/etc/resolv.conf"),
 ];
+/// Mount flags for Chromium's setuid renderer sandbox helper: read-only and
+/// nodev, with `NOSUID` cleared only on that single binary so the rest of
+/// `/toolbox` and `/usr` keep `NOSUID` while `CONFIG_USER_NS` stays off.
+const BROWSER_SANDBOX_MOUNT_FLAGS: MountFlags = MountFlags::BIND
+    .union(MountFlags::RDONLY)
+    .union(MountFlags::NODEV);
 /// Where the guest kernel's overcommit policy is set.
 const OVERCOMMIT_MEMORY: &str = "/proc/sys/vm/overcommit_memory";
 /// The policy that never refuses an allocation.
@@ -226,6 +234,7 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
         fs::create_dir_all(&target)?;
         mount_bind(Path::new(TOOLBOX).join(tree), &target).map_err(io::Error::from)?;
     }
+    bind_browser_sandbox(Path::new(BROWSER_SANDBOX_HELPER))?;
     for (link, to) in USR_LINKS {
         if !Path::new(link).exists() {
             symlink(to, link)?;
@@ -247,6 +256,18 @@ fn mount_all(entry: GuestEntry) -> Result<()> {
         Path::new(NAMES_DRIVE),
         NAMED.map(|(written, bound)| (Path::new(written), Path::new(bound))),
     )
+}
+
+/// Bind-mounts the packaged browser sandbox helper onto itself and remounts
+/// that single file read-only without `NOSUID` so Chromium can start its
+/// setuid renderer sandbox while `/toolbox` and `/usr` stay `NOSUID`.
+fn bind_browser_sandbox(helper: &Path) -> Result<()> {
+    if !fs::symlink_metadata(helper).is_ok_and(|meta| meta.is_file()) {
+        return Ok(());
+    }
+    mount_bind(helper, helper).map_err(io::Error::from)?;
+    mount_remount(helper, BROWSER_SANDBOX_MOUNT_FLAGS, "").map_err(io::Error::from)?;
+    Ok(())
 }
 
 /// Binds the names drive's hosts and resolver files over the toolbox's, when

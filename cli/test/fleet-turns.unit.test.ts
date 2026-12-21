@@ -1,15 +1,18 @@
-// Direct Effect-layer tests for turnsEffectFromFlags — covers the
-// ValidationError guard (missing fleetId) that is unreachable via the
-// normal CLI path because the tree enforces <fleet_id> as a required
-// positional before the handler runs.
+// Direct Effect-layer and CLI tests for `fleet turns` and `fleet turns show`.
 
 import { describe, test, expect } from "bun:test";
 import { Effect, Layer } from "effect";
 
+import { runCli } from "../src/cli.ts";
 import { turnsEffectFromFlags } from "../src/commands/fleet/turns.ts";
+import { turnShowEffectFromArgs } from "../src/commands/fleet/turn-show.ts";
+import { TURN_STATUS } from "../src/constants/turn-status.ts";
 import { HttpClient } from "../src/services/http-client.ts";
 import { Workspaces } from "../src/services/workspaces.ts";
-import { ValidationError } from "../src/errors/index.ts";
+import { ServerError, ValidationError } from "../src/errors/index.ts";
+import { bufferStream, cliEnv } from "./helpers-cli-state.ts";
+import { authedScope, FLEET_ID, TURN_ID, WS_ID } from "./helpers-fleet-steer.ts";
+import { withMockApi, jsonResponse } from "./helpers-mock-api.ts";
 import { failureOf, newCapture, runWith } from "./helpers-memory-layers.ts";
 
 const unusedHttp = Layer.succeed(HttpClient, {
@@ -20,6 +23,9 @@ const unusedWorkspaces = Layer.succeed(Workspaces, {
   load: Effect.die("should not be called"),
   save: () => Effect.die("should not be called"),
 });
+
+const DETAIL_PATH = `GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns/${TURN_ID}`;
+const LIST_PATH = `GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`;
 
 describe("turnsEffectFromFlags — ValidationError guard", () => {
   test.each([
@@ -37,5 +43,141 @@ describe("turnsEffectFromFlags — ValidationError guard", () => {
       expect(err.detail).toMatch(/fleet_id is required/i);
       expect(err.suggestion).toMatch(/agentsfleet fleet turns/);
     }
+  });
+});
+
+describe("turnShowEffectFromArgs and CLI fleet turns show routing", () => {
+  test("fails with ValidationError and structured guidance when fleetId or turnId is missing", async () => {
+    for (const [fleetId, turnId] of [[undefined, TURN_ID], [FLEET_ID, undefined], ["", TURN_ID]] as const) {
+      const exit = await runWith(turnShowEffectFromArgs(fleetId, turnId), {
+        http: unusedHttp,
+        workspaces: unusedWorkspaces,
+        cap: newCapture(),
+      });
+      const err = failureOf(exit);
+      expect(err).toBeInstanceOf(ValidationError);
+      if (err instanceof ValidationError) {
+        expect(err.detail).toBe("fleet_id and turn_id are required");
+        expect(err.suggestion).toContain("agentsfleet fleet turns show <fleet_id> <turn_id>");
+      }
+    }
+  });
+
+  test("rejects malformed turn detail payloads with TURN_DETAIL_INVALID ServerError", async () => {
+    const badHttp = Layer.succeed(HttpClient, {
+      request: <T>() => Effect.succeed({ turn_id: 12345 } as T),
+    });
+    const exit = await runWith(turnShowEffectFromArgs(FLEET_ID, TURN_ID), {
+      http: badHttp,
+      cap: newCapture(),
+    });
+    const err = failureOf(exit);
+    expect(err).toBeInstanceOf(ServerError);
+    if (err instanceof ServerError) {
+      expect(err.code).toBe("TURN_DETAIL_INVALID");
+      expect(err.status).toBe(502);
+      expect(err.detail).toContain("turn detail response");
+      expect(err.suggestion).toContain("update the CLI");
+    }
+  });
+
+  test("fleet turns show renders metadata, tool calls, and reply in text mode", async () => {
+    const detail = {
+      turn_id: TURN_ID,
+      fleet_id: FLEET_ID,
+      actor: "steer:user_1",
+      event_type: "chat",
+      status: TURN_STATUS.PROCESSED,
+      created_at: "2026-12-21T08:00:00Z",
+      wall_ms: 412,
+      tokens: 180,
+      cost_nanos: "12000",
+      resumes_turn_id: "019febb0-272b-78aa-aa3a-03f92e543099",
+      response_text: "All checks green.",
+      tool_calls: { calls: [{ call_id: "c1", name: "run_command", status: "succeeded", duration_ms: 42 }] },
+    };
+    await authedScope(async () => {
+      await withMockApi({ [DETAIL_PATH]: () => jsonResponse(200, detail) }, async (apiUrl) => {
+        const out = bufferStream();
+        const code = await runCli(["fleet", "turns", "show", FLEET_ID, TURN_ID], {
+          stdout: out.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+        });
+        expect(code).toBe(0);
+        const rendered = out.read();
+        expect(rendered).toContain(TURN_ID);
+        expect(rendered).toContain("All checks green.");
+        expect(rendered).toContain("412ms");
+        expect(rendered).toContain("180");
+        expect(rendered).toContain("Tools");
+        expect(rendered).toContain("run_command");
+      });
+    });
+  });
+
+  test("fleet turns show emits validated raw envelope in --json and fleet turns accepts --fleet", async () => {
+    const detail = { turn_id: TURN_ID, status: TURN_STATUS.PROCESSED, response_text: "All checks green." };
+    await authedScope(async () => {
+      await withMockApi(
+        {
+          [DETAIL_PATH]: () => jsonResponse(200, detail),
+          [LIST_PATH]: () =>
+            jsonResponse(200, {
+              items: [{ turn_id: TURN_ID, status: TURN_STATUS.WAITING, actor: "steer:user_1", created_at: "2026-12-21T08:00:00Z", response_text: "Approve?" }],
+            }),
+        },
+        async (apiUrl) => {
+          const jsonOut = bufferStream();
+          const jsonCode = await runCli(["fleet", "turns", "show", FLEET_ID, TURN_ID, "--json"], {
+            stdout: jsonOut.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+          });
+          expect(jsonCode).toBe(0);
+          expect(JSON.parse(jsonOut.read())).toMatchObject({ turn_id: TURN_ID, response_text: "All checks green." });
+
+          const flagListOut = bufferStream();
+          const flagListCode = await runCli(["fleet", "turns", "--fleet", FLEET_ID], {
+            stdout: flagListOut.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+          });
+          expect(flagListCode).toBe(0);
+          expect(flagListOut.read()).toContain("waiting");
+        },
+      );
+    });
+  });
+
+  test.each([
+    {
+      label: "fleet_error with failure label and detail",
+      payload: { turn_id: TURN_ID, status: TURN_STATUS.FLEET_ERROR, actor: "steer:u", created_at: "2026-12-21T08:00:00Z", failure_label: "run_expired", failure_detail: "runner lost heartbeat" },
+      expectText: ["run_expired", "runner lost heartbeat"],
+    },
+    {
+      label: "waiting with detail only",
+      payload: { turn_id: TURN_ID, status: TURN_STATUS.WAITING, actor: "steer:u", created_at: "2026-12-21T08:00:00Z", failure_detail: "detail without label" },
+      expectText: [TURN_STATUS.WAITING, "error", "detail without label"],
+    },
+    {
+      label: "cancelled without actor",
+      payload: { turn_id: TURN_ID, status: TURN_STATUS.CANCELLED, actor: null, created_at: "2026-12-21T08:00:00Z" },
+      expectText: [TURN_STATUS.CANCELLED],
+    },
+    {
+      label: "null status and timestamp",
+      payload: { turn_id: TURN_ID, status: null, actor: null, created_at: null },
+      expectText: [TURN_ID],
+    },
+  ])("renders turn detail for $label", async ({ payload, expectText }) => {
+    await authedScope(async () => {
+      await withMockApi({ [DETAIL_PATH]: () => jsonResponse(200, payload) }, async (apiUrl) => {
+        const out = bufferStream();
+        const code = await runCli(["fleet", "turns", "show", FLEET_ID, TURN_ID], {
+          stdout: out.stream, stderr: bufferStream().stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }),
+        });
+        expect(code).toBe(0);
+        const text = out.read();
+        for (const expected of expectText) {
+          expect(text).toContain(expected);
+        }
+      });
+    });
   });
 });

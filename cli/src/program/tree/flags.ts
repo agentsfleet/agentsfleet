@@ -322,6 +322,7 @@ export const inviteArgument = Argument.String("invite").pipe(
 );
 export const grantIdArgument = idArgument("grant_id", "ID from `agentsfleet fleet grants list`");
 export const scheduleIdArgument = idArgument("schedule_id", "Schedule ID");
+export const turnIdArgument = idArgument("turn_id", "Turn ID");
 
 export const workspaceNameArgument = Argument.String(FLAG.name).pipe(
   Argument.withDescription("Workspace name"),

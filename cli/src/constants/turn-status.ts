@@ -15,4 +15,10 @@ export const TURN_STATUS = Object.freeze({
   PROCESSED: "processed",
   FLEET_ERROR: "fleet_error",
   GATE_BLOCKED: "gate_blocked",
+  WAITING: "waiting",
+  SLEEPING: "sleeping",
+  CANCELLED: "cancelled",
+  RECORDED: "recorded",
+  QUEUED: "queued",
+  RECEIVED: "received",
 });

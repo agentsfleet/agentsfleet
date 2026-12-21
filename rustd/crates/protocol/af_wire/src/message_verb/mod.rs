@@ -23,6 +23,9 @@ use serde::{Deserialize, Serialize};
 /// Kept: past the runner's call timeout a slow post reads as lost, and the model posts it twice.
 pub const MESSAGE_DELIVERY_DEADLINE: Duration = Duration::from_secs(12);
 
+/// Slack's maximum channel target byte length (`#` plus 80-byte channel name).
+pub const SLACK_CHANNEL_MAX_BYTES: usize = 81;
+
 /// `POST /v1/runners/me/runs/{run_id}/messages` request.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
@@ -44,6 +47,12 @@ pub struct MessageRequest<'a> {
     #[cfg_attr(feature = "openapi", schema(min_length = 1))]
     #[garde(length(bytes, min = 1), custom(nul_free))]
     pub text: Cow<'a, str>,
+    /// Optional Slack channel target (`#name` or channel ID `C…`/`G…`/`D…`).
+    /// When omitted, posts to the originating conversation thread.
+    #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(min_length = 1, max_length = 81))]
+    #[garde(inner(length(bytes, min = 1, max = SLACK_CHANNEL_MAX_BYTES), custom(nul_free)))]
+    pub channel: Option<Cow<'a, str>>,
 }
 
 /// What posting a message did.

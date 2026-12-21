@@ -216,8 +216,13 @@ impl RunVerbs for WaitingVerbs<'_> {
         self.inner.schedules(call).await
     }
 
-    async fn message(&self, call_number: u64, text: &str) -> Result<bool, Unanswered> {
-        self.inner.message(call_number, text).await
+    async fn message(
+        &self,
+        call_number: u64,
+        text: &str,
+        channel: Option<&str>,
+    ) -> Result<bool, Unanswered> {
+        self.inner.message(call_number, text, channel).await
     }
 
     async fn durable_task_inputs(

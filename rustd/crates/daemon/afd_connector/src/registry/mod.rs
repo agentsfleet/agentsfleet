@@ -188,9 +188,9 @@ impl Provider {
             Self::Slack => Archetype::Oauth2(Oauth2Flow {
                 authorize_endpoint: "https://slack.com/oauth/v2/authorize",
                 token_endpoint: "https://slack.com/api/oauth.v2.access",
-                // Receive mentions, post replies, and read public/private channel
-                // threads and direct messages (`M269_002` §3).
-                scopes: "app_mentions:read,chat:write,channels:history,groups:history,im:history,im:read",
+                // Receive mentions, post to invited channels/threads, resolve joined
+                // channel names, and read public/private channel threads and DMs.
+                scopes: "app_mentions:read,chat:write,channels:history,channels:read,groups:history,groups:read,im:history,im:read",
                 extra_query: &[],
                 // A Slack bot token is long-lived, so there is nothing to
                 // re-mint from and no refresh entry for the broker to hold.

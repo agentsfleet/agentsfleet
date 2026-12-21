@@ -10,7 +10,7 @@
 use std::borrow::Cow;
 
 use af_core::id::Uuid7;
-use af_wire::access_verb::{AccessOutcome, AccessRequest, AccessRequested};
+use af_wire::access_verb::{AccessRequest, AccessRequested};
 use af_wire::message_verb::MessagePosted;
 use af_wire::steer_verb::FleetSteerAccepted;
 use afr_tools::FleetsCall;
@@ -21,7 +21,9 @@ use crate::client::ControlPlane;
 
 mod decision;
 mod inbox;
+mod translate;
 pub(crate) use decision::PendingDecisions;
+use translate::{access_answer, unanswered, web_unanswered};
 
 /// The verbs of one held run, over the control plane, each call carrying
 /// the run's fence: [`afr_tools::RunVerbs`] as the supervisor serves it.
@@ -161,12 +163,17 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
         access_answer(body.created(), &requested)
     }
 
-    async fn message(&self, call_number: u64, text: &str) -> Result<bool, Unanswered> {
+    async fn message(
+        &self,
+        call_number: u64,
+        text: &str,
+        channel: Option<&str>,
+    ) -> Result<bool, Unanswered> {
         let body = self
             .plane
-            .message(self.run_id, self.fencing_token, call_number, text)
+            .message(self.run_id, self.fencing_token, call_number, text, channel)
             .await
-            .map_err(|failure| unanswered(&failure))?;
+            .map_err(|failure| web_unanswered(&failure))?;
         body.decode::<MessagePosted>()
             .map(|posted| posted.delivered)
             .map_err(|failure| unanswered(&failure))
@@ -303,43 +310,6 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
             .context_save(self.run_id, &request)
             .await
             .map_err(|failure| unanswered(&failure))
-    }
-}
-
-/// What an access request did: a 201 raised a card for this run's turn; a
-/// 200 found the fleet's approved grant covering it, or, naming a card, an
-/// earlier request's card still waiting on a person.
-const fn access_answer(
-    created: bool,
-    requested: &AccessRequested<'_>,
-) -> Result<AccessAnswer, Unanswered> {
-    match (created, requested.state, requested.gate_id.is_some()) {
-        (true, AccessOutcome::Raised, true) => Ok(AccessAnswer::Asked),
-        (true, AccessOutcome::Approved, true) => Ok(AccessAnswer::Approved),
-        (false, AccessOutcome::Covered, false) => Ok(AccessAnswer::Covered),
-        (false, AccessOutcome::Pending, _) => Ok(AccessAnswer::Pending),
-        _ => Err(Unanswered::Unreachable),
-    }
-}
-
-/// A 5xx with a registered web problem carries a specific reason. A transport
-/// error, including a lost response, leaves the outcome unknown.
-fn web_unanswered(failure: &crate::Error) -> Unanswered {
-    failure.web_problem_code().map_or_else(
-        || unanswered(failure),
-        |code| Unanswered::Refused(Some(code)),
-    )
-}
-
-/// A failed call as a tool reads it. A refusal keeps its registry code,
-/// whether an HTTP status or the stream carried it. A stream refusal the
-/// daemon called retryable stayed unavailable through every attempt, as a
-/// 5xx does, so it and anything else is `agentsfleetd` out of reach.
-fn unanswered(failure: &crate::Error) -> Unanswered {
-    match (failure.refusal_status(), failure.refusal_code()) {
-        (Some(_status), code) => Unanswered::Refused(code),
-        (None, Some(code)) if !failure.is_retryable() => Unanswered::Refused(Some(code)),
-        (None, _) => Unanswered::Unreachable,
     }
 }
 

@@ -36,15 +36,27 @@ fn the_codes_a_model_acts_on_each_have_their_own_tool_error() {
 }
 
 #[test]
-fn any_other_refusal_reads_as_refused_and_names_its_code() {
+fn any_other_refusal_reads_as_refused_and_names_its_code_and_title() {
     let refused = Unanswered::Refused(Some(error_code::SCHEDULE_NOT_FOUND));
     assert_eq!(refused.tool_code(), ToolErrorCode::AgentsfleetdRefused);
     assert!(
         refused
             .detail()
-            .starts_with(error_code::SCHEDULE_NOT_FOUND.as_str()),
+            .starts_with("UZ-SCHED-002 (Schedule not found): "),
         "{}",
         refused.detail()
+    );
+    let daemon_managed = Unanswered::Refused(Some(error_code::FLEET_ACCESS_DAEMON_MANAGED));
+    assert_eq!(
+        daemon_managed.tool_code(),
+        ToolErrorCode::AgentsfleetdRefused
+    );
+    assert!(
+        daemon_managed
+            .detail()
+            .starts_with("UZ-AGT-030 (Daemon-managed integration): "),
+        "{}",
+        daemon_managed.detail()
     );
     let unnamed = Unanswered::Refused(None);
     assert_eq!(unnamed.tool_code(), ToolErrorCode::AgentsfleetdRefused);
@@ -92,7 +104,7 @@ async fn closed_verbs_answer_nothing() {
         Err(Unanswered::Unreachable)
     );
     assert_eq!(
-        CLOSED.message(1, "hello").await,
+        CLOSED.message(1, "hello", None).await,
         Err(Unanswered::Unreachable)
     );
 }
@@ -251,7 +263,12 @@ impl super::RunVerbs for DefaultNotify {
     async fn schedules(&self, _call: ScheduleCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Unreachable)
     }
-    async fn message(&self, _call_number: u64, _text: &str) -> Result<bool, Unanswered> {
+    async fn message(
+        &self,
+        _call_number: u64,
+        _text: &str,
+        _channel: Option<&str>,
+    ) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
 }

@@ -12,7 +12,7 @@ impl RunVerbs for LateReply {
     async fn schedules(&self, _: ScheduleCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Unreachable)
     }
-    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+    async fn message(&self, _: u64, _: &str, _: Option<&str>) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
     async fn durable_task_inputs(
@@ -131,7 +131,7 @@ impl RunVerbs for FailInputsOnCall {
     async fn schedules(&self, _: ScheduleCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Unreachable)
     }
-    async fn message(&self, _: u64, _: &str) -> Result<bool, Unanswered> {
+    async fn message(&self, _: u64, _: &str, _: Option<&str>) -> Result<bool, Unanswered> {
         Err(Unanswered::Unreachable)
     }
     async fn durable_task_inputs(

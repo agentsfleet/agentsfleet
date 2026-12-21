@@ -59,7 +59,13 @@ const renderStatus = (status: string | null | undefined, theme: UiTheme): string
   if (!status) return theme.dim(EMPTY_CELL);
   if (status === TURN_STATUS.PROCESSED) return theme.ok(status);
   if (status === TURN_STATUS.FLEET_ERROR) return theme.err(status);
-  if (status === TURN_STATUS.GATE_BLOCKED) return theme.warn(status);
+  if (
+    status === TURN_STATUS.GATE_BLOCKED ||
+    status === TURN_STATUS.WAITING ||
+    status === TURN_STATUS.SLEEPING
+  ) {
+    return theme.warn(status);
+  }
   return theme.dim(status);
 };
 

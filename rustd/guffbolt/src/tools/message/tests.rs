@@ -51,7 +51,27 @@ async fn a_line_is_posted_with_its_call() {
     );
     assert_eq!(
         fake.asked(),
-        [Asked::Post(at(), "fix pushed as a draft".to_owned())]
+        [Asked::Post(at(), "fix pushed as a draft".to_owned(), None)]
+    );
+}
+
+#[tokio::test]
+async fn a_line_with_a_channel_forwards_the_target() {
+    let fake = Fake::answering(Ok(String::new()));
+
+    let output = said(&fake, json!({"text": "deploy complete", "channel": "#ops"})).await;
+
+    assert_eq!(
+        (output.text.as_str(), output.error_code),
+        ("posted to the conversation", None)
+    );
+    assert_eq!(
+        fake.asked(),
+        [Asked::Post(
+            at(),
+            "deploy complete".to_owned(),
+            Some("#ops".to_owned())
+        )]
     );
 }
 
@@ -86,7 +106,8 @@ async fn a_message_outside_its_schema_posts_nothing() {
     for arguments in [
         json!({}),
         json!({"text": 7}),
-        json!({"text": "x", "channel": "ops"}),
+        json!({"text": "x", "channel": 7}),
+        json!({"text": "x", "unknown": "ops"}),
     ] {
         let output = said(&fake, arguments.clone()).await;
         assert_eq!(

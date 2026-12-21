@@ -29,8 +29,8 @@ pub(crate) enum Asked {
     List,
     /// `cancel`: the timer id.
     Cancel(String),
-    /// `post`: the call's place and the line.
-    Post(CallRef, String),
+    /// `post`: the call's place, the line, and optional target channel.
+    Post(CallRef, String, Option<String>),
     /// `notify`: the call's place, the message, the title and the priority.
     Notify(CallRef, String, Option<String>, Priority),
 }
@@ -107,8 +107,14 @@ impl Scheduler for Fake {
 }
 
 impl Channel for Fake {
-    fn post<'a>(&'a self, call: &'a CallRef, text: &'a str) -> ChannelFuture<'a> {
-        self.held().push(Asked::Post(call.clone(), text.to_owned()));
+    fn post<'a>(
+        &'a self,
+        call: &'a CallRef,
+        text: &'a str,
+        channel: Option<&'a str>,
+    ) -> ChannelFuture<'a> {
+        self.held()
+            .push(Asked::Post(call.clone(), text.to_owned(), owned(channel)));
         let posted = self.answer.clone().map(|_text| self.posted);
         Box::pin(std::future::ready(posted))
     }

@@ -3328,7 +3328,7 @@
           "Integration Grants"
         ],
         "summary": "Ask for a host, secret or integration",
-        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration, the workspace's connection approves the card and answers 201 with state `approved`. That holds on a turn no fleet started, for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`.",
+        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration, the workspace's connection approves the card and answers 201 with state `approved`. That holds on a turn no fleet started, for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`, and a daemon-managed integration that posts without a runner credential `UZ-AGT-030`.",
         "operationId": "runner_request_access",
         "parameters": [
           {
@@ -7335,7 +7335,7 @@
           "Runners"
         ],
         "summary": "Post a message to the event's thread",
-        "description": "Posts to the event's original thread with secrets masked. The server holds the channel credential. Events without a thread return 409 `UZ-RUN-019` with `current_state`. `delivered` is false when the channel refuses the message or retries fail within 12 seconds. Each call posts once: a request repeating its `item_id` and `call_number` returns the first request's answer and posts nothing.",
+        "description": "Posts to the event's original thread, or proactively to a Slack channel when `channel` is supplied, with secrets masked. The server holds the channel credential. Events without a thread (and no `channel`) return 409 `UZ-RUN-019` with `current_state`. Invalid channel targets return 400 `UZ-AGT-032`; disconnected Slack returns 409 `UZ-AGT-023`; uninvited channels return 409 `UZ-AGT-031`; tokens lacking channel-read scopes return 409 `UZ-AGT-033`; and unreachable Slack lookups return 502 `UZ-CONN-003`. `delivered` is false when the channel refuses the message or retries fail within 12 seconds (shared across lookup and post). Each call posts once: a request repeating its `item_id` and `call_number` returns the first request's answer and posts nothing.",
         "operationId": "runner_post_message",
         "parameters": [
           {
@@ -7441,6 +7441,16 @@
           },
           "500": {
             "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "A required external service rejected the request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -27501,6 +27511,15 @@
             "format": "int64",
             "description": "The call's number within its run, from 1, as its record names it.",
             "minimum": 0
+          },
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional Slack channel target (`#name` or channel ID `C…`/`G…`/`D…`).\nWhen omitted, posts to the originating conversation thread.",
+            "maxLength": 81,
+            "minLength": 1
           },
           "fencing_token": {
             "type": "integer",

@@ -12,13 +12,13 @@ use crate::policy::Draft;
 use crate::sign_in::SignInChoice;
 use crate::testing::CountingMint;
 
-const MINTED: &str = "ghs_minted_token";
-const REFS: &str = "https://api.github.com/repos/acme/widgets/git/refs";
+pub(super) const MINTED: &str = "ghs_minted_token";
+pub(super) const REFS: &str = "https://api.github.com/repos/acme/widgets/git/refs";
 const POST: &str = "POST";
 const PULLS: &str = "https://api.github.com/repos/acme/widgets/pulls";
 const ISSUE_COMMENTS: &str = "https://api.github.com/repos/owner/repo/issues/1/comments";
 
-fn post(url: &str, body: &str) -> Draft {
+pub(super) fn post(url: &str, body: &str) -> Draft {
     Draft {
         method: POST.to_owned(),
         url: url.to_owned(),
@@ -28,7 +28,7 @@ fn post(url: &str, body: &str) -> Draft {
     }
 }
 
-fn get(url: &str) -> Draft {
+pub(super) fn get(url: &str) -> Draft {
     Draft {
         method: "GET".to_owned(),
         url: url.to_owned(),
@@ -255,97 +255,4 @@ async fn should_refuse_a_header_value_http_cannot_carry() {
         prepare(draft).await.err(),
         Some(shown(&raise::invalid_header("X-Note")))
     );
-}
-
-#[test]
-fn fallback_mask_never_fails_open_for_static_secrets_or_basic_auth()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut policy = policy();
-    policy.secrets_map = Some(serde_json::json!({
-        "grafana": { "token": GRAFANA_TOKEN, "host": "randy.grafana.net" },
-        "basic-app": { "username": "alice", "password": "pw-value", "host": "basic.example.test" },
-        "hdr-app": { "headers": { "X-Api-Key": "hdr-secret-99" }, "host": "hdr.example.test" }
-    }));
-    let basic_json = serde_json::json!({"username": "alice", "password": "pw-value"});
-    let basic_obj = basic_json.as_object().ok_or("basic object")?;
-    let derived = af_secrets::SignIn::parse(basic_obj)
-        .map_err(af_secrets::sign_in::Refusal::detail)?
-        .derived()
-        .pop()
-        .ok_or("derived basic")?
-        .1;
-    let raw = format!(
-        "api={} tok={GRAFANA_TOKEN} basic={} hdr=hdr-secret-99 nul=\0",
-        policy.api_key,
-        derived.as_str()
-    );
-    let masked = super::fallback_mask(&policy, &raw);
-    for leaked in [
-        policy.api_key.as_ref(),
-        GRAFANA_TOKEN,
-        "alice",
-        "pw-value",
-        derived.as_str(),
-        "hdr-secret-99",
-        "\0",
-    ] {
-        assert!(!masked.contains(leaked), "leaked `{leaked}` in `{masked}`");
-    }
-    assert!(masked.contains("«secret:llm.api_key»"));
-    assert!(masked.contains("«secret:grafana.token»"));
-    assert!(masked.contains("«secret:basic-app.basic»"));
-    assert!(masked.contains("«secret:hdr-app.headers.x-api-key»"));
-
-    let mut empty_policy = policy;
-    empty_policy.api_key = "".into();
-    empty_policy.secrets_map = Some(serde_json::json!({"empty": {"token": ""}}));
-    assert_eq!(super::fallback_mask(&empty_policy, "plain"), "plain");
-    Ok(())
-}
-
-#[tokio::test]
-async fn mask_combines_minted_and_static_and_caller_auth_header_is_sensitive()
--> Result<(), Box<dyn std::error::Error>> {
-    let mut policy = policy();
-    policy.mintable.push(af_wire::policy::Mintable {
-        name: "bad-host".into(),
-        integration: "github".into(),
-        allowed_hosts: vec!["".into()],
-    });
-    if let Some(map) = policy
-        .secrets_map
-        .as_mut()
-        .and_then(serde_json::Value::as_object_mut)
-    {
-        map.insert("not-an-object".to_owned(), json!(42));
-    }
-    let clock = FixedClock::at(START);
-    let mint = CountingMint::answering(MINTED, TOKEN_LIFETIME, clock.clone());
-    let mut egress = Egress::new(RUN_ID, &policy, &mint, &clock);
-
-    let named = format!(r#"{{"ref":"refs/heads/{BRANCH}","sha":"abc"}}"#);
-    let _prepared = egress.prepare(post(REFS, &named)).await?;
-    let combined = format!("minted={MINTED} static={GRAFANA_TOKEN}");
-    let both = egress.mask(&combined);
-    assert!(!both.contains(MINTED) && !both.contains(GRAFANA_TOKEN));
-    let text_mask = egress.text_mask();
-    let tm_both = text_mask.mask(&combined);
-    assert!(!tm_both.contains(MINTED) && !tm_both.contains(GRAFANA_TOKEN));
-    egress.static_scrub = None;
-    let fallback = egress.mask(&combined);
-    assert!(!fallback.contains(MINTED) && !fallback.contains(GRAFANA_TOKEN));
-    assert!(!egress.text_mask().mask(&combined).contains(MINTED));
-
-    let mut caller_auth = get("https://unclaimed.example/public");
-    caller_auth
-        .headers
-        .push(("Authorization".to_owned(), "Bearer caller-tok".to_owned()));
-    let outbound = egress.prepare(caller_auth).await?;
-    assert!(
-        outbound
-            .headers()
-            .get(AUTHORIZATION)
-            .is_some_and(reqwest::header::HeaderValue::is_sensitive)
-    );
-    Ok(())
 }

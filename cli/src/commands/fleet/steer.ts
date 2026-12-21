@@ -1,6 +1,7 @@
 import { Effect, Redacted } from "effect";
 import { v7 as uuidv7 } from "uuid";
 import { readSteeredWork } from "./steer-work.ts";
+import { followAutoContinuation } from "./steer-continuation.ts";
 import { buildMultipartBody, readAttachedFiles, type AttachedFile } from "./message-files.ts";
 import { resolveSteerTarget } from "./steer-target.ts";
 import {
@@ -20,7 +21,6 @@ import { wsFleetMessagesPath } from "../../lib/api-paths.ts";
 import { streamGet as defaultStreamGet } from "../../lib/sse.ts";
 import { TURN_STATUS } from "../../constants/turn-status.ts";
 import {
-  ConfigError,
   InterruptedError,
   ServerError,
   ValidationError,
@@ -186,12 +186,12 @@ const settleTurn = (
       yield* output.progress(`Waiting for a runner to answer turn ${turn.turn_id}`);
       return yield* resolveSteerOutcome(tail, readiness, wsId, fleetId, turn.turn_id, token, signal);
     }));
-    if (signal?.aborted || outcome.kind !== STATUS_COMPLETE) {
-      return yield* failSteerInterrupted();
-    }
-    yield* readSteeredWork(wsId, fleetId, turn.turn_id, token, signal, outcome.savedTurn,
+    if (signal?.aborted || outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
+    const settled = yield* followAutoContinuation(wsId, fleetId, turn.turn_id, outcome, token, tail, signal);
+    if (signal?.aborted || settled.outcome.kind !== STATUS_COMPLETE) return yield* failSteerInterrupted();
+    yield* readSteeredWork(wsId, fleetId, settled.turnId, token, signal, settled.outcome.savedTurn,
       trace => tail.presentation.tools.history(trace));
-    yield* renderOutcome(outcome, fleetId, turn, tail.presentation.lifecycle.events());
+    yield* renderOutcome(settled.outcome, fleetId, { ...turn, turn_id: settled.turnId }, tail.presentation.lifecycle.events());
   });
 
 // A tail that never became ready may have missed the turn's opening frames;
@@ -220,6 +220,36 @@ const resolveSteerOutcome = (
     return yield* pollTurnTerminal(wsId, fleetId, turnId, token, signal, tail.presentation);
   });
 
+const TURN_FAILURE_CODE: Readonly<Record<string, string>> = {
+  [TURN_STATUS.FLEET_ERROR]: "FLEET_TURN_FAILED",
+  [TURN_STATUS.GATE_BLOCKED]: "FLEET_TURN_GATE_BLOCKED",
+};
+const DEFAULT_TURN_FAILURE_CODE = "FLEET_TURN_FAILED";
+
+const failTerminalOutcome = (
+  fleetId: string,
+  turnId: string,
+  status: string,
+): Effect.Effect<void, CliError> => {
+  if (status === TURN_STATUS.CANCELLED) {
+    return Effect.fail(
+      new InterruptedError({
+        detail: `turn ${turnId} was cancelled`,
+        suggestion: `inspect: agentsfleet fleet turns show ${fleetId} ${turnId}`,
+      }),
+    );
+  }
+  return Effect.fail(
+    new ServerError({
+      detail: `turn ${turnId} terminated with status: ${status}`,
+      suggestion: `inspect: agentsfleet fleet turns show ${fleetId} ${turnId}`,
+      code: TURN_FAILURE_CODE[status] ?? DEFAULT_TURN_FAILURE_CODE,
+      status: 500,
+      requestId: null,
+    }),
+  );
+};
+
 const renderOutcome = (
   outcome: Extract<RenderableSteerOutcome, { readonly kind: typeof STATUS_COMPLETE }>,
   fleetId: string,
@@ -242,16 +272,18 @@ const renderOutcome = (
     } else {
       yield* output.info("");
       yield* output.success(`turn ${turnId} ${outcome.status}`);
+      if (outcome.status === TURN_STATUS.WAITING) {
+        yield* output.info(`Waiting for input — reply with: agentsfleet fleet steer ${fleetId} "<reply>" or inspect: agentsfleet fleet approvals list --fleet ${fleetId}`);
+      } else if (outcome.status === TURN_STATUS.SLEEPING) {
+        yield* output.info(`Sleeping on a timer — inspect: agentsfleet fleet schedule list ${fleetId}`);
+      }
     }
 
-    if (outcome.status !== TURN_STATUS.PROCESSED) {
-      return yield* Effect.fail(
-        new ConfigError({
-          detail: `turn ${turnId} terminated with status: ${outcome.status}`,
-          suggestion: `inspect: agentsfleet fleet turns ${fleetId}`,
-        }),
-      );
+    if (outcome.status === TURN_STATUS.PROCESSED || outcome.status === TURN_STATUS.WAITING || outcome.status === TURN_STATUS.SLEEPING) {
+      return;
     }
+
+    return yield* failTerminalOutcome(fleetId, turnId, outcome.status);
   });
 
 export const steerEffectFromArgs = (

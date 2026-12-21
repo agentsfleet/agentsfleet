@@ -97,6 +97,7 @@ impl ControlPlane {
         fencing_token: u64,
         call_number: u64,
         text: &str,
+        channel: Option<&str>,
     ) -> Result<Body> {
         let item_id = minted()?;
         let body = MessageRequest {
@@ -104,6 +105,7 @@ impl ControlPlane {
             item_id: Cow::Borrowed(item_id.as_str()),
             call_number,
             text: Cow::Borrowed(text),
+            channel: channel.map(Cow::Borrowed),
         };
         let path = run_path(run_id, paths::RUN_MESSAGES_SUFFIX);
         self.once(Verb::Message, path, &body).await

@@ -55,7 +55,10 @@ type StreamGetFn = typeof defaultStreamGet;
 const isTerminal = (status: string): boolean =>
   status === TURN_STATUS.PROCESSED ||
   status === TURN_STATUS.FLEET_ERROR ||
-  status === TURN_STATUS.GATE_BLOCKED;
+  status === TURN_STATUS.GATE_BLOCKED ||
+  status === TURN_STATUS.WAITING ||
+  status === TURN_STATUS.SLEEPING ||
+  status === TURN_STATUS.CANCELLED;
 
 interface SteerFrameHandlers {
   readonly printLine: (line: string) => void;

@@ -109,6 +109,31 @@ async fn integration_request_access_refuses_invalid_targets_without_writes() {
     fixtures.cleanup().await;
 }
 
+// Value: protects=connected daemon-managed integrations (such as Slack) return
+// `UZ-AGT-030` instead of a generic bad-request error and write no grant/card;
+// fails_when=request_access returns UZ-REQ-001 or writes a card;
+// seam=`RunService::request_access` over live Postgres.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_request_access_refuses_daemon_managed_integration_with_dedicated_code() {
+    let fixtures = Fixtures::create().await;
+    let live = Live::issue(&fixtures).await;
+    fixtures
+        .store_secret_kind(
+            &live.workspace,
+            "slack",
+            afd_vault::Kind::Connection,
+            &json!({"provider": "slack", "bot_token": "xoxb-fixture"}),
+        )
+        .await;
+    let daemon_managed = live.ask(&fixtures, "slack", None).await;
+    assert_eq!(
+        refused(daemon_managed),
+        Some(error_code::FLEET_ACCESS_DAEMON_MANAGED)
+    );
+    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (0, 0));
+    fixtures.cleanup().await;
+}
+
 // Value: protects=a request inside the approved GitHub scope is answered at
 // once with no card; fails_when=a covered request asks a person again;
 // seam=`RunService::request_access` over live Postgres, the grant approved.

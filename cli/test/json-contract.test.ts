@@ -60,7 +60,7 @@ describe("CLI tree — every documented route is reachable", () => {
     ["usage", "show"],
     ["fleet", "create"], ["fleet", "show"],
     ["fleet", "list"], ["fleet", "status"], ["fleet", "archive"], ["fleet", "delete"],
-    ["fleet", "logs"], ["fleet", "turns"], ["fleet", "steer"],
+    ["fleet", "logs"], ["fleet", "turns", "show"], ["fleet", "steer"],
     ["fleet", "triggers", "list"], ["fleet", "triggers", "delete"],
     ["fleet", "model", "use"], ["fleet", "network", "use"],
     ["secrets", "create"], ["secrets", "update"], ["secrets", "show"], ["secrets", "list"], ["secrets", "delete"],
@@ -75,6 +75,12 @@ describe("CLI tree — every documented route is reachable", () => {
       expect(childrenOf(node as CommandNode)).toEqual([]);
     });
   }
+
+  test('the tree resolves action group "fleet turns" with child "show"', () => {
+    const node = findSubcommand("fleet", "turns");
+    expect(node).not.toBeNull();
+    expect(childrenOf(node as CommandNode).map((child) => child.name)).toEqual(["show"]);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════

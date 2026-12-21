@@ -153,11 +153,16 @@ impl Scheduler for Fenced<'_, '_> {
 }
 
 impl Channel for Fenced<'_, '_> {
-    fn post<'a>(&'a self, call: &'a CallRef, text: &'a str) -> ChannelFuture<'a> {
+    fn post<'a>(
+        &'a self,
+        call: &'a CallRef,
+        text: &'a str,
+        channel: Option<&'a str>,
+    ) -> ChannelFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
             let text = self.masked(text);
-            match self.run.verbs.message(call_number, &text).await {
+            match self.run.verbs.message(call_number, &text, channel).await {
                 Ok(true) => Ok(Posted::Delivered),
                 Ok(false) => Ok(Posted::NotTaken),
                 Err(unanswered) => Err(refusal(unanswered)),

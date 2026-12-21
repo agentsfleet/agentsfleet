@@ -65,7 +65,7 @@ impl RunService {
             }
             Kind::Connection => {
                 let Some(connector) = connector::mintable(connectors, &stored) else {
-                    return Err(rejected(DETAIL_CANNOT_SIGN_IN));
+                    return Err(FleetRefusal::DaemonManagedIntegration.into());
                 };
                 self.require_connected(connection, &standing.workspace_id, name, &stored)
                     .await?;

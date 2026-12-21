@@ -82,12 +82,14 @@ async fn a_refused_trigger_add_returns_its_kind_and_sentence() {
         )
         .await;
 
+        let problem = Problem::of(code);
         assert_eq!(
             output.text,
             format!(
-                "[agentsfleetd_refused] {}: {}",
+                "[agentsfleetd_refused] {} ({}): {}",
                 code.as_str(),
-                Problem::of(code).hint()
+                problem.title(),
+                problem.hint()
             )
         );
     }
