@@ -92,14 +92,14 @@ it("uses the same received, reasoning and concurrent tool evidence as chat", asy
   show(turn);
   const view = render(thread());
   const progress = within(await screen.findByRole("region", {name: "Progress"}));
-  expect(progress.getByText("Run started").dataset.chatLoading).toBe("true");
+  expect(progress.getByText("Working").dataset.chatLoading).toBe("true");
   show({...turn, replyRecovering: true});
   view.rerender(thread());
-  expect(screen.queryByText("Run started")).toBeNull();
+  expect(screen.queryByText("Working")).toBeNull();
   expect(screen.queryByRole("region", {name: "Result"})).toBeNull();
   show({...turn, awaitingActivity: true});
   view.rerender(thread());
-  expect(within(screen.getByRole("region", {name: "Progress"})).getByText("Run started").dataset.chatLoading).toBeUndefined();
+  expect(within(screen.getByRole("region", {name: "Progress"})).getByText("Working").dataset.chatLoading).toBeUndefined();
   show({...turn, reasoning: "Checking the title.", thinking: true});
   view.rerender(thread());
   const resumed = within(screen.getByRole("region", {name: "Progress"}));

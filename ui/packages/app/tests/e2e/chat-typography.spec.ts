@@ -283,12 +283,13 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const screenshot = info.outputPath("chat-tool-activity-fixture.png");
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("chat-tool-activity-fixture", {path: screenshot, contentType: "image/png"});
-  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Failed: opening pull request", "rgb(255, 182, 187)"],
-    ["interrupted", "Interrupted: opening pull request", "rgb(255, 182, 187)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(163, 171, 183)"]] as const) {
+  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Tried opening pull request", "rgb(223, 182, 152)"],
+    ["interrupted", "Interrupted: opening pull request", "rgb(223, 182, 152)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(163, 171, 183)"]] as const) {
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
     await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", color);
-    if (state === "failed" || state === "interrupted") await expect(pull.getByText(wording, {exact: true})).toHaveCSS("color", color);
+    if (state === "failed") await expect(pull.getByText("Recovered", {exact: true}).first()).toHaveCSS("color", color);
+    if (state === "interrupted") await expect(pull.getByText(wording, {exact: true})).toHaveCSS("color", color);
     if (state !== "succeeded") await expect(pull.locator("[data-command-heading]")).not.toContainText("Opened pull request");
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -297,8 +298,8 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
 
 async function expectActivityGeometry(page: Page, action: Locator, tools: Locator, mobile: boolean) {
   for (const icon of await page.locator("[data-tool-bullet]").all()) {
-    await expect(icon).toHaveCSS("width", "18px");
-    await expect(icon).toHaveCSS("height", "18px");
+    await expect(icon).toHaveCSS("width", "16px");
+    await expect(icon).toHaveCSS("height", "16px");
   }
   for (const icon of await page.locator('[role="status"] > svg:has(.page-loading-stroke)').all()) {
     await expect(icon).toHaveCSS("width", "16px");
@@ -318,7 +319,7 @@ async function expectActivityGeometry(page: Page, action: Locator, tools: Locato
     expect((await button.locator("..").boundingBox())?.height).toBeGreaterThanOrEqual(mobile ? 44 : 36);
   }
   const heading = action.locator("[data-command-heading]");
-  await expect(heading.getByText("Opening pull request", {exact: true})).toHaveCSS("font-size", "13px");
+  await expect(heading.getByText("Opening pull request", {exact: true})).toHaveCSS("font-size", mobile ? "16px" : "13px");
   await expect(heading.getByText("agentsfleet/linkwarden", {exact: true})).toBeVisible();
   const row = action.locator("xpath=ancestor::li[@data-tool]");
   await expect(row.locator("[data-tool-duration]")).toBeVisible();

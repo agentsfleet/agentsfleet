@@ -44,10 +44,26 @@ it.each(visible)("renders five distinct outcomes for $name in the Fleet transcri
   fireEvent.click(screen.getByRole("button", {name: /^Tool activity:/}));
   const rows = [...container.querySelectorAll<HTMLElement>("li[data-tool]")];
   expect(rows.map(row => row.dataset.tool)).toEqual(Array(5).fill(tool.name));
-  expect(rows.map(row => row.dataset.state)).toEqual(["succeeded", "failed", "interrupted", "settled", "running"]);
-  for (const [index, status] of ["Success", "Failed", "Interrupted", "Outcome unavailable", "Running"].entries()) {
+  expect(rows.map(row => row.dataset.state)).toEqual(["succeeded", "attention", "interrupted", "settled", "running"]);
+  for (const [index, status] of ["Success", "Needs attention", "Interrupted", "Outcome unavailable", "Running"].entries()) {
     expect(within(rows[index]!).getByRole("button", {name: new RegExp(status + "$")})).toBeTruthy();
   }
   const extra = additionalToolCases.find(item => item.name === tool.name);
   if (extra) expect(within(rows[0]!).getByRole("button").textContent).toContain(extra.label);
+});
+
+it("settles every visible tool in one processed turn while retaining every attempted operation", () => {
+  const tools = visible.map(tool => call({name: tool.name, args: readToolArgs(tool.arguments), status: "failed",
+    callId: tool.name, outputHead: "Invalid parameter"}));
+  mockStream([ev({id: "processed-all", role: "user", actor: "steer:operator", status: "processed",
+    text: "Review the results.", reply: "Finished.", wallMs: 8000, tools})]);
+  const {container} = renderThread();
+  fireEvent.click(screen.getByRole("button", {name: "Tool activity: Worked for 8s · " + tools.length + " steps"}));
+  const rows = [...container.querySelectorAll<HTMLElement>('li[data-state="recovered"]')];
+  expect(rows.map(row => row.dataset.tool)).toEqual(visible.map(tool => tool.name));
+  for (const row of rows) {
+    expect(row.textContent).toContain("Invalid parameter");
+    expect(row.textContent).not.toContain("Failed:");
+    expect(row.querySelector(".text-fleet-failure")).toBeNull();
+  }
 });

@@ -29,10 +29,10 @@ const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
 
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
-  ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
-  ol: ({ children }) => <ol className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
-  li: ({ children }) => <li className="leading-conversation">{children}</li>,
-  strong: ({ children }) => <strong className="font-semibold text-foreground">{children}</strong>,
+  ul: ({ children }) => <ul className="list-disc space-y-xs ps-[1.5em]">{children}</ul>,
+  ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-xs ps-[1.5em]">{children}</ol>,
+  li: ({ children }) => <li className="space-y-xs leading-conversation">{children}</li>,
+  strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,
   h1: ({ children }) => <Heading>{children}</Heading>,
   h2: ({ children }) => <Heading>{children}</Heading>,
@@ -71,7 +71,7 @@ const COMPONENTS = {
   // scrollable so a wide table never widens the conversation column.
   table: ({ children }) => (
     <div className="overflow-x-auto">
-      <table className="w-full text-body-sm">{children}</table>
+      <table className="w-full text-conversation">{children}</table>
     </div>
   ),
   th: ({ children }) => (
@@ -86,7 +86,7 @@ const EXTERNAL_COMPONENTS = {
 } satisfies Components;
 
 // Match the approved conversation type in setup and saved fleet chat.
-const BODY_CLASS = "space-y-md font-sans text-conversation leading-conversation text-foreground";
+const BODY_CLASS = "fleet-markdown min-w-0 space-y-md wrap-anywhere font-sans text-conversation leading-conversation";
 
 const Streaming = createContext(false);
 
@@ -138,6 +138,6 @@ function Heading({ children }: { children: ReactNode }) {
 function Code({ children }: { children: ReactNode }) {
   if (useContext(Fenced)) return <code>{children}</code>;
   return (
-    <code className="rounded-sm bg-muted px-xs font-mono text-mono leading-mono">{children}</code>
+    <code className="fleet-inline-code rounded-sm px-xs font-mono">{children}</code>
   );
 }

@@ -23,6 +23,7 @@ export const CELL_STATE = {
   INTERRUPTED: TOOL_CALL_STATUS.INTERRUPTED,
   SETTLED: "settled",
   RECOVERED: "recovered",
+  ATTENTION: "attention",
 } as const;
 
 export type CellState = (typeof CELL_STATE)[keyof typeof CELL_STATE];

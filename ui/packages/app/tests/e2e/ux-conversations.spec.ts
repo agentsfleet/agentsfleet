@@ -189,7 +189,7 @@ test("the public search conversation keeps the page read and the other search re
   await steps.nth(1).locator("summary").click();
   await expect(steps.nth(1).getByRole("link", {name: "Example Domains"})).toHaveAttribute("href", firstPage);
   await chat.getByRole("button", {name: "Quote response"}).click();
-  await expect(page.getByRole("textbox", {name: "Message Research sources"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
+  await expect(page.getByRole("textbox", {name: "Message Restore and verify"})).toHaveValue(/IANA reserves example\.com[\s\S]+iana\.org\/help\/example-domains/);
   await page.reload();
   const links = page.getByRole("region", {name: "Sources", exact: true}).getByRole("link");
   await expect(links).toHaveText(["Example Domains", "IANA-managed Reserved Domains"]);

@@ -16,7 +16,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(wrap.locator("br")).toHaveCount(1);
   await expect(log.getByRole("listitem").filter({hasText: "Save the result."}).locator("br")).toHaveCount(1);
   await expect(log.getByRole("listitem").filter({hasText: "Save its output."}).locator("br")).toHaveCount(1);
-  const group = log.getByRole("button", {name: "Tool activity: Worked · 2 commands", exact: true});
+  const group = log.getByRole("button", {name: "Tool activity: Worked · 2 steps", exact: true});
   const composer = page.getByRole("form", {name: "Chat composer"});
   await expect(group).toBeVisible();
   await group.click();
@@ -24,7 +24,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
   await expect(toolList.getByRole("listitem")).toHaveCount(2);
   const recovered = toolList.getByRole("listitem").first();
   await expect(recovered).toHaveAttribute("data-state", "recovered");
-  await recovered.getByRole("button", {name: /Ran command \(exit 1\)/}).click();
+  await recovered.getByRole("button", {name: /Ran command .*Exit 1 \(recovered\)/}).click();
   await expect(recovered.getByText("Expected the saved title to round-trip unchanged.")).toBeVisible();
   await expect(recovered.getByText("exit 1", {exact: true})).toHaveClass(/provider-amber/);
   const call = toolList.getByRole("listitem").last();
@@ -64,7 +64,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
     }
     expect(Math.abs(prose.x - icon.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
-    expect(icon.width).toBe(18);
+    expect(icon.width).toBe(16);
     expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);
@@ -290,14 +290,14 @@ test("the fleet disclosure retains loaded pages when collapsed and reopened", as
 for (const state of ["queued", "running"]) test(`${state} chat shows three dots on one text line`, async ({page, chatProbe}, info) => {
   const errors: string[] = [];page.on("pageerror", error => errors.push(error.message));
   await page.goto(`${chatProbe}?loading=${state}`);
-  const line = page.getByRole("status", {name: state === "queued" ? "On it" : "Working", exact: true});
+  const line = page.getByRole("status", {name: state === "queued" ? "Queued" : "Working", exact: true});
   const dots = line.locator(".chat-reply-dots > span");
   await expect(dots).toHaveCount(3);
   await expect(dots.first()).toBeVisible();
   expect(await line.evaluate(element => element.getBoundingClientRect().height)).toBe(
     await line.evaluate(element => parseFloat(getComputedStyle(element).lineHeight)));
   await page.emulateMedia({reducedMotion: "no-preference"});
-  const text = line.getByText(state === "queued" ? "On it" : "Working", {exact: true});
+  const text = line.getByText(state === "queued" ? "Queued" : "Working", {exact: true});
   await expect(text).toBeVisible();
   await expect(text).toHaveCSS("animation-name", "chat-status-sweep");
   await expect(dots.first()).toHaveCSS("animation-name", "chat-reply-dot");

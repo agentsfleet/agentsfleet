@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { FLEET_DETAIL, WORKSPACE, response } from "@/tests/helpers/fleet-fixtures";
 import { NavSection } from "./SidebarNavigationSections";
 import { WORKSPACE_NAV } from "./sidebar-navigation-data";
+import { renderToString } from "react-dom/server";
 import { WorkspaceSearch } from "./WorkspaceSearch";
 
 const destinations = vi.hoisted(() => vi.fn());
@@ -10,6 +11,14 @@ vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/connector-actions", () =
 destinations.mockResolvedValue([]);
 
 afterEach(() => {cleanup(); vi.restoreAllMocks();});
+
+it("uses a stable server keycap before showing the platform shortcut", () => {
+  const search = <WorkspaceSearch workspace={WORKSPACE} collapsed={false} />;
+  expect(renderToString(search)).toContain("Ctrl K");
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+  render(search);
+  expect(screen.getByText("⌘K").tagName).toBe("KBD");
+});
 
 it("finds workspace fleets by keyboard, follows more results and remembers the old apps label", async () => {
   const fetcher = vi.spyOn(globalThis, "fetch")

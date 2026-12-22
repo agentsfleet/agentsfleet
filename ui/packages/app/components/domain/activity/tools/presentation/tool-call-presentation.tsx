@@ -8,12 +8,13 @@ import {
 import { CELL_STATE, type CellState } from "../copy/tool-call-copy";
 import { TOOL_NAME } from "./tool-call-shape";
 
-export const TRIGGER_CLASS = "min-h-11 w-full min-w-0 justify-start gap-md rounded-sm px-0 py-md text-label leading-label font-normal text-activity-caption hover:text-muted-foreground focus-visible:text-muted-foreground hover:no-underline summary:min-h-9 [&>svg:last-child]:ml-auto [&>svg:last-child]:size-3 [&>svg:last-child]:text-inherit";
+export const TRIGGER_CLASS = "min-h-11 w-full min-w-0 justify-start gap-md rounded-sm px-0 py-md font-sans text-conversation leading-conversation font-normal text-activity-caption hover:text-muted-foreground focus-visible:text-muted-foreground hover:no-underline summary:min-h-9 [&>svg:last-child]:ml-auto [&>svg:last-child]:size-3 [&>svg:last-child]:text-inherit";
 export const CELL_COPY: Record<CellState, {label: string; tone: string; icon: ReactNode}> = {
   [CELL_STATE.RUNNING]: {label: "Running", tone: "text-info", icon: <ClockIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SUCCEEDED]: {label: "Success", tone: "text-success", icon: <CheckCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.FAILED]: {label: "Failed", tone: "text-fleet-failure", icon: <XIcon className="size-4" aria-hidden="true" />},
-  [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-warning", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.ATTENTION]: {label: "Needs attention", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
+  [CELL_STATE.INTERRUPTED]: {label: "Interrupted", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.RECOVERED]: {label: "Recovered", tone: "text-(--provider-amber)", icon: <WarningCircleIcon className="size-4" aria-hidden="true" />},
   [CELL_STATE.SETTLED]: {label: "Outcome unavailable", tone: "text-text-dim", icon: <QuestionIcon className="size-4" aria-hidden="true" />},
 };

@@ -17,6 +17,15 @@ test("the Usage shortcut shares the account row and reveals the balance", async 
   if (!avatar || !ring) throw new Error("Missing account controls");
   expect(Math.abs(avatar.y + avatar.height / 2 - ring.y - ring.height / 2)).toBeLessThan(1);
   expect(avatar.x + avatar.width).toBeLessThanOrEqual(ring.x);
+  const circle = usage.locator("svg");
+  const avatarIcon = rail.locator("[data-account-avatar]");
+  await expect(circle).toHaveCSS("width", await avatarIcon.evaluate(node => getComputedStyle(node).width));
+  await expect(circle.locator("rect")).toHaveAttribute("width", "7");
+  await expect(circle.locator("circle")).toHaveAttribute("stroke-width", "1.5");
+  for (const [mode, tone] of [["dark", "rgb(163, 171, 183)"], ["light", "rgb(94, 104, 118)"]] as const) {
+    await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, mode);
+    await expect(usage).toHaveCSS("color", tone);
+  }
   await usage.hover();
   await expect(page.getByRole("tooltip")).toContainText("$5.00");
   await page.emulateMedia({reducedMotion: "reduce"});
@@ -40,5 +49,18 @@ test("exhausted credits use the same warning ring in the dashboard and reference
       await expect(ring).toHaveCSS("color", tone);
       await ring.screenshot({path: info.outputPath(`exhausted-${mode}-${source}.png`), animations: "disabled"});
     }
+  }
+});
+
+test("the search keycap follows the platform and opens the keyboard search", async ({page, chatProbe}) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "platform", {
+    value: new URLSearchParams(location.search).get("platform"), configurable: true,
+  }));
+  for (const [platform, label, key] of [["MacIntel", "⌘K", "Meta+k"], ["Linux x86_64", "Ctrl K", "Control+k"]] as const) {
+    await page.goto(chatProbe + "?alignment=1&platform=" + encodeURIComponent(platform));
+    await expect(page.getByRole("button", {name: "Search fleets and pages"}).locator("kbd")).toHaveText(label);
+    await page.keyboard.press(key);
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
   }
 });

@@ -148,7 +148,7 @@ describe("FleetThread — reasoning disclosure", () => {
     const reasoning = screen.getByText("Recalling. Done.");
     // `text-dim`, not `text-subtle`: subtle holds its chroma and reads as a
     // second colour beside the answer; dim is the voice a reader can skip.
-    expect(reasoning.className).toContain("text-text-dim");
+    expect(reasoning.closest(".text-text-dim")).toBeTruthy();
     expect(screen.queryByText(/private/)).toBeNull();
     expect(screen.getByText("Remembered.").closest(".text-conversation")).toBeTruthy();
   });

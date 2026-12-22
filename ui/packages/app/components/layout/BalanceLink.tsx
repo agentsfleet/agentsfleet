@@ -37,15 +37,15 @@ export function BalanceLink({
         className={cn(
           "group hidden size-10 shrink-0 items-center justify-center rounded-full hover:bg-muted md:flex [@media(pointer:coarse)]:size-11",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          isExhausted ? "text-destructive" : "text-(--aurora)",
+          isExhausted ? "text-destructive" : "text-text-dim",
         )}
       >
         <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"
           className="motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:rotate-12 motion-safe:group-focus-visible:rotate-12">
-          <circle cx="16" cy="16" r="15" fill="none" stroke="currentColor" strokeWidth="2" opacity=".75" />
+          <circle cx="16" cy="16" r="15.25" fill="none" stroke="currentColor" strokeWidth="1.5" opacity=".8" />
           {isExhausted
             ? <path d="M14.5 8h3v10h-3zm0 13h3v3h-3z" />
-            : <rect height="10" width="10" rx="2" x="11" y="11" transform="rotate(45 16 16)" />}
+            : <rect width="7" height="7" rx="1.25" x="12.5" y="12.5" opacity=".8" transform="rotate(45 16 16)" />}
         </svg>
       </Link>
     </TooltipTrigger>

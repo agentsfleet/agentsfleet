@@ -7,6 +7,7 @@ import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
 import { FleetReplyFailure } from "./FleetReplyFailure";
 import { FleetMessageRow, ROW_TONE } from "../messages/FleetMessageRow";
 import { replyThinking } from "./fleet-reply-content";
+import { turnToolStates } from "../tools/presentation/tool-call-activity";
 import { isCommand } from "../tools/presentation/tool-recovery";
 import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetReplyParts } from "./FleetReplyParts";
@@ -17,6 +18,7 @@ import { readOmittedCallCount, readQueued, readReasoningSpan, readReplyRecoverin
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { STATUS_AGENT_ERROR } from "../messages/fleetMessageStatus";
 import { STATUS_RUNNING } from "./fleetReplyMessage";
+import { RetryHistory } from "../../conversation/thread/useRetryHistory";
 import { REPLY_ID_SUFFIX } from "../../conversation/thread/useFleetThreadEntries";
 import { useFirstVisiblePaint } from "./useFirstVisiblePaint";
 import type { DurableTaskStatus } from "@/lib/api/tasks";
@@ -48,7 +50,9 @@ export function FleetReply({
   status: string;
 }) {
   const showQuestionInGate = useContext(QuestionEchoMessage) === message.id;
-  const errored = status === STATUS_AGENT_ERROR;
+  const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
+  const previous = useContext(RetryHistory).get(turnId);
+  const errored = status === STATUS_AGENT_ERROR && !previous;
   const lastCommand = errored ? message.content.findLast(part => part.type === "tool-call" && isCommand(part.toolName)) : undefined;
   const running = message.status?.type === STATUS_RUNNING;
   const recovering = readReplyRecovering(message);
@@ -66,7 +70,6 @@ export function FleetReply({
     : context ? context.state === "summarizing" ? "context" : "still" : queued ? "queue"
     : readRunProgress(message.content).activeIndices.length ? "active"
     : lastPart?.type === "text" && !replyThinking(message.content) ? "writing" : "still";
-  const turnId = message.id.endsWith(REPLY_ID_SUFFIX) ? message.id.slice(0, -REPLY_ID_SUFFIX.length) : message.id;
   useFirstVisiblePaint(turnId, readSubmittedAtMs(message), message.content.length > 0);
   const sender = senderLabel || DEFAULT_SENDER;
   const details = useFleetDurableTaskDetails();
@@ -79,24 +82,31 @@ export function FleetReply({
   const lastConfirmed = taskResource && taskResource.kind !== "ready" && !customState && Boolean(taskResource.previous);
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
   const stopped = status === AGENTSFLEET_TURN_STATUS.CANCELLED;
+  const attention = stopped || status === AGENTSFLEET_TURN_STATUS.WAITING || status === AGENTSFLEET_TURN_STATUS.GATE_BLOCKED;
+  const start = observed ?? (status === AGENTSFLEET_TURN_STATUS.OPTIMISTIC ? status : undefined);
+  const outcome = previous === "succeeded" ? AGENTSFLEET_TURN_STATUS.PROCESSED : previous ? "retried" : status;
   // Spoken the way the row reads: who replied, then what they said.
-  useSettleAnnouncement(!running && !recovering && !errored, sender, stopped || !answer ? messageOutcome(message) : answer);
+  useSettleAnnouncement(!running && !recovering && !errored && !previous, sender, stopped || !answer ? messageOutcome(message) : answer);
   const body = <>
     {held && <p className="text-label text-text-dim">{liveUpdates === "paused" ? "Last confirmed activity" : "Live updates restored · Waiting for the next update"}</p>}
     {readRunRestarted(message) ? <p className="text-body-sm text-text-subtle">Run restarted</p> : null}
-    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={observed} turnId={turnId}
+    <FleetReplyParts showQuestionInGate={showQuestionInGate} running={running} queued={queued} held={pauseParts} turnStatus={start} turnId={turnId}
+      overrides={turnToolStates(message.content, outcome)}
       failedCommandId={lastCommand?.type === "tool-call" ? lastCommand.toolCallId : undefined}
       reasoning={reasoningText(message)} span={span} content={message.content}
       wallMs={readReplyWallMs(message)} />
     {running && !held ? <ContextProgressStatus value={context} /> : null}
     {omittedCalls > 0 ? <p className="mb-xs text-body-sm text-text-subtle">{omittedCalls} more {omittedCalls === 1 ? "call" : "calls"} not recorded</p> : null}
     {errored && !running && !recovering ? <FleetReplyFailure message={message} turnId={turnId} /> : null}
-    {(stopped || answer.length === 0) && !running && !errored ? <p className={FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
+    {message.metadata.custom.sharedMemoryDenied === true && <p className="text-conversation text-(--provider-amber)">Shared memory access wasn’t granted.</p>}
+    {previous ? <output className={FLEET_OUTCOME_CLASS}>{previous === "succeeded"
+      ? "Previous attempt stopped — retried and succeeded below" : "Previous attempt stopped — retried below"}</output> : null}
+    {!previous && (stopped || answer.length === 0) && !running && !errored ? <p className={attention ? "text-conversation text-(--provider-amber)" : FLEET_OUTCOME_CLASS}>{messageOutcome(message)}</p> : null}
     {recovering ? <output data-chat-loading="true" aria-label={RECOVERING_LABEL} className="text-body-sm text-text-subtle">{RECOVERING_LABEL}</output> : null}
     {taskId && !taskTitle && <TaskConversationCard taskId={taskId} />}
     <NativeDurableTaskPrBadge showTask={!taskId} activity={message.metadata.custom.durableTaskActivity} />
     <DurableTaskActivityTimeline value={message.metadata.custom.durableTaskActivity} running={running} />
-    <FleetReplyActions answer={answer} settled={!running && !errored && !recovering} />
+    <FleetReplyActions answer={answer} settled={!running && !errored && !recovering && !previous} />
   </>;
   return (
     <FleetMessageRow

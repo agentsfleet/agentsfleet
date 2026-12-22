@@ -4,14 +4,14 @@ const prototype = (route = "linkwarden-restore") =>
   new URL("../../../../../docs/human_app.html#" + route, import.meta.url).href;
 
 test("chat states are visible together within the fleet while its draft stays put", async ({page, context}) => {
-  await page.goto(prototype());
-  const draft = page.getByRole("textbox", {name: "Message Restore and verify"});
+  await page.goto(prototype("chat-outcomes"));
+  const draft = page.getByRole("textbox", {name: "Message Chat outcomes"});
   const editor = await draft.elementHandle();
   await draft.fill("Keep this draft while I review.");
   await page.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
 
   const examples = [
-    ["queued", "Waiting to start"], ["running", "Run started"], ["context", "Compacting conversation context"],
+    ["queued", "Queued"], ["running", "Working"], ["context", "Compacting conversation context"],
     ["active", "Re-running the title regression"], ["writing", "The title regression passed on the latest pull request head."],
     ["question", "Question for you"], ["failure", "The test runner stopped responding"],
     ["reconnect", "The last update was for the title regression"], ["resumed", "Waiting for the next update"],
@@ -29,21 +29,21 @@ test("chat states are visible together within the fleet while its draft stays pu
   await expect(history.locator(".review-history-turn")).toHaveCount(400);
   await expect(draft).toHaveValue("Keep this draft while I review.");
   expect(await editor!.evaluate(input => input === document.querySelector("#message"))).toBe(true);
-  await expect(page).toHaveURL(prototype());
+  await expect(page).toHaveURL(prototype("chat-outcomes"));
   expect(context.pages()).toHaveLength(1);
 });
 
-test("the question uses purple in chat and Summary while a failure stays red", async ({page}) => {
-  for (const [theme, purple, red] of [
-    ["dark", "rgb(194, 182, 255)", "rgb(255, 182, 187)"],
-    ["light", "rgb(102, 82, 154)", "rgb(149, 60, 73)"],
+test("the question uses amber in chat and Summary while a failure stays red", async ({page}) => {
+  for (const [theme, amber, red] of [
+    ["dark", "rgb(223, 182, 152)", "rgb(255, 182, 187)"],
+    ["light", "rgb(134, 81, 46)", "rgb(149, 60, 73)"],
   ] as const) {
     await page.goto(prototype("chat-question"));
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     const prompt = page.getByRole("region", {name: "Question for you", exact: true});
-    await expect(prompt.getByText("Question for you", {exact: true})).toHaveCSS("color", purple);
+    await expect(prompt.getByText("Question for you", {exact: true})).toHaveCSS("color", amber);
     const attention = page.locator("#review-summary-top .summary-label").first();
-    await expect(attention).toHaveCSS("color", purple);
+    await expect(attention).toHaveCSS("color", amber);
     await page.goto(prototype("chat-failure"));
     await expect(attention).toHaveCSS("color", red);
   }
@@ -70,9 +70,9 @@ test("a sample run shows queued, tool activity, arriving text and completion in 
   await draft.fill("Keep this draft while I review.");
   await page.getByRole("button", {name: "Play sample run"}).press("Enter");
   const sample = page.getByRole("log", {name: "Sample run"});
-  await expect(sample).toContainText("Waiting to start");
+  await expect(sample).toContainText("Queued");
   await page.clock.runFor(1200);
-  await expect(sample).toContainText("Run started");
+  await expect(sample).toContainText("Working");
   await expect(sample.getByText("Plan", {exact: true})).toHaveCount(0);
   await page.clock.runFor(1000);
   await expect(sample).toContainText("Re-running the title regression");

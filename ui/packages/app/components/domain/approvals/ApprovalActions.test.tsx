@@ -140,10 +140,26 @@ it("shows the question without approval or separate answer controls", async () =
   mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out"}]));
   render(<FleetApprovalSummary {...PROPS} />);
   expect(await screen.findByText(QUESTION.proposed_action)).toBeTruthy();
+  expect(screen.getByText("Question expired — reply to continue")).toBeTruthy();
   expect(screen.getByRole("region", {name: "Question for you"})).toBeTruthy();
   expect(screen.queryByRole("button", {name: "Approve"})).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("button", {name: "Dismiss"})).toBeNull();
+});
+
+it("lets an expired question focus the existing composer without sending or replacing its draft", async () => {
+  mocks.list.mockResolvedValue(page([{...QUESTION, status: "timed_out", proposed_action: "Rollback to *which* `region`?"}]));
+  const bind = vi.fn<BindFleetQuestion>();
+  render(<div data-aui-thread-root="">
+    <FleetApprovalSummary {...PROPS} inline bindQuestion={bind} />
+    <div data-aui-composer-type="thread"><textarea aria-label="Draft" defaultValue="eu-west" /></div>
+  </div>);
+  fireEvent.click(await screen.findByRole("button", {name: "Reply in chat"}));
+  expect(screen.getByText("region").tagName).toBe("CODE");
+  expect(screen.getByText("which").tagName).toBe("EM");
+  expect(document.activeElement).toBe(screen.getByRole("textbox", {name: "Draft"}));
+  expect(document.activeElement).toHaveProperty("value", "eu-west");
+  expect(mocks.answer).not.toHaveBeenCalled();
 });
 
 it("rejects attachments, checks an uncertain answer, and unregisters the question on unmount", async () => {

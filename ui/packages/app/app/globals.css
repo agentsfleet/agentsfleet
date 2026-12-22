@@ -170,19 +170,32 @@ code, pre, kbd { font-family: var(--ff-mono); }
 .fleet-chat-heading, [data-resource-header] {
   background: linear-gradient(112deg, var(--pulse-glow), transparent 65%);
 }
-#fleet-approvals[aria-label="Question for you"] > h2 { color: var(--mention); }
+/* Warning ink is local to chat. The dashboard warning token also serves destructive notices. */
+.fleet-thread-viewport, [data-role="assistant"], #fleet-approvals { --provider-amber: #dfb698; }
+[data-theme="light"] :is(.fleet-thread-viewport, [data-role="assistant"], #fleet-approvals) { --provider-amber: #86512e; }
+.fleet-inline-code {
+  color: var(--mention);
+  background: color-mix(in srgb, var(--mention) 12%, transparent);
+  font-size: .94em;
+  line-height: inherit;
+  box-decoration-break: clone;
+}
+.fleet-markdown em { font-style: italic; font-synthesis: style; }
+.fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-xs); }
+.fleet-markdown li > ul { list-style-type: circle; }
+#fleet-approvals[aria-label="Question for you"] > h2 { color: var(--provider-amber); }
 .fleet-thread-log [aria-label="Question for you"] {
   padding: var(--sp-xl);
-  border: 1px solid color-mix(in srgb, var(--mention) 42%, transparent);
+  border: 1px solid color-mix(in srgb, var(--provider-amber) 42%, transparent);
   border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--mention) 6%, var(--bg));
+  background: color-mix(in srgb, var(--provider-amber) 6%, var(--bg));
 }
 .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] {
   font-size: var(--fs-description);
   line-height: 1.6;
   padding-block: 0 var(--sp-sm);
 }
-.fleet-thread-log [aria-label="Question for you"] output { font: inherit; }
+.fleet-thread-log [aria-label="Question for you"] output { font-size: inherit; }
 @media (max-width: 680px) {
   .fleet-thread-log [aria-label="Question for you"] { padding: var(--sp-lg); }
   .fleet-thread-log [aria-label="Question for you"] [data-approval-gate] { font-size: 1rem; }

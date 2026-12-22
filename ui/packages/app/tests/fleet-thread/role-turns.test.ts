@@ -146,7 +146,7 @@ describe("FleetThread — role rendering: turns and connection", () => {
   it("gives queued and running dots stable accessible names", () => {
     const waiting = (clientTimestamp: boolean) =>
       ev({ role: "user", actor: "steer:user_abc", text: "Howdy", reply: "", status: "received", clientTimestamp });
-    for (const [queued, name] of [[false, "Working"], [true, "On it"]] as const) {
+    for (const [queued, name] of [[false, "Working"], [true, "Queued"]] as const) {
       mockStream([waiting(queued)]);
       const view = renderThread();
       const status = screen.getByRole("status", { name });

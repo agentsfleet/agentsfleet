@@ -74,7 +74,7 @@
 }
 .fleet-summary .wake-strip fieldset > div[title] { min-width: 3rem; }
 .fleet-summary .wake-strip fieldset > div[title] > span { margin-inline-end: calc(-1 * var(--sp-sm)); }
-.fleet-summary .work-section:has(:focus-visible) > h2:not(.text-warning) { color: var(--aurora); }
+.fleet-summary .work-section:has(:focus-visible) > h2.text-text-dim { color: var(--aurora); }
 @media (max-width: 42.5rem), (pointer: coarse) {
   .fleet-summary { --summary-row-pad: 12px; }
 }

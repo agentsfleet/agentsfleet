@@ -26,7 +26,7 @@ it("keeps unchanged tool activity out of streamed text updates and refreshes cha
     update("Read failed", [{...tool, status: TOOL_CALL_STATUS.FAILED, outputHead: "read refused"}]);
     view.rerender(threadElement());
     expect(summary.mock.calls.length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toContain("Failed");
+    expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toContain("Needs attention");
   } finally {
     summary.mockRestore();
   }

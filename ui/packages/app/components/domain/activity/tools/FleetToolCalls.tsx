@@ -17,7 +17,7 @@ const OUTCOME_ICONS: Partial<Record<CellState, typeof CheckCircleIcon>> = { [CEL
 export function ToolCallList({children, activity, step, paused}: {children: ReactNode; activity: ToolActivity; step?: string; paused?: boolean}) {
   const held = paused && activity.state === CELL_STATE.RUNNING;
   const running = !held && activity.state === CELL_STATE.RUNNING;
-  const adverse = activity.state === CELL_STATE.FAILED || activity.state === CELL_STATE.INTERRUPTED;
+  const adverse = activity.state === CELL_STATE.FAILED || activity.state === CELL_STATE.INTERRUPTED || activity.state === CELL_STATE.ATTENTION;
   const outcomeIcon = OUTCOME_ICONS[activity.state];
   const Icon = outcomeIcon ?? ACTIVITY_ICONS[activity.kind];
   const heading = held ? "Last confirmed tool activity" : running && step ? step : toolActivityLabel(activity);
@@ -25,7 +25,7 @@ export function ToolCallList({children, activity, step, paused}: {children: Reac
   return <Accordion type="single" collapsible className="my-5 border-y border-border-subtle">
     <AccordionItem data-activity-group="" value={COMMANDS} className="border-0">
       <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(TRIGGER_CLASS, "min-h-11 gap-md px-0 py-lg summary:min-h-11 [&>svg:last-child]:size-4")} aria-label={`${TOOL_CALLS_LABEL}: ${label}`}>
-        <span aria-hidden="true" className={cn("inline-flex size-[18px] shrink-0 items-center justify-center", CELL_COPY[activity.state].tone)}><Icon weight={outcomeIcon ? "fill" : "regular"} className="size-full" /></span>
+        <span aria-hidden="true" className={cn("inline-flex size-4 shrink-0 items-center justify-center", CELL_COPY[activity.state].tone)}><Icon weight={outcomeIcon ? "bold" : "regular"} className="size-full" /></span>
         <OverflowLabel className="flex-1 text-left" role={running ? "status" : undefined}>
           <span className={adverse ? CELL_COPY[activity.state].tone : undefined} data-chat-loading={running}>{heading}</span>
         </OverflowLabel>

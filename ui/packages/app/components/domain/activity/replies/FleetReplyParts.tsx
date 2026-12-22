@@ -1,7 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { DefaultReplyContent as DefaultContent, ReplyContext } from "./fleet-reply-content";
 import { MessagePrimitive, groupPartByType } from "@assistant-ui/react";
-import { MessageExpansion } from "../../shared/chat/MessageExpansion";
 import { FleetMarkdown, FleetReplyMarkdown } from "../../shared/chat/FleetMarkdown";
 import { ChatReplyProgress } from "@/components/domain/shared/chat/ChatReplyProgress";
 import { QUEUED_PROGRESS_LABEL } from "@/components/domain/shared/chat/ChatProgressLabel";
@@ -20,14 +19,6 @@ const REPLY_GROUP_BY = groupPartByType({reasoning: [GROUP.REASONING], "tool-call
 type ReplyRenderInfo = MessagePrimitive.GroupedParts.RenderInfo<(typeof GROUP)[keyof typeof GROUP]>;
 
 export function FleetReplyParts({showQuestionInGate, ...reply}: ReplyContext & {showQuestionInGate?: boolean}) {
-  // Reading a saved prose-only reply needs neither a part subscription nor a Markdown parser.
-  // A reply first mounted live keeps its renderer, text selection and expansion on settle.
-  const [history] = useState(!reply.running);
-  const first = reply.content[0];
-  if (history && !reply.running && !showQuestionInGate && reply.content.length === 1 &&
-    first.type === "text" && ordinaryParagraph(first.text)) {
-    return <MessageExpansion length={first.text.length}>{display => <p className="leading-conversation">{display(first.text)}</p>}</MessageExpansion>;
-  }
   const progress = readRunProgress(reply.content);
   return <MessagePrimitive.GroupedParts groupBy={REPLY_GROUP_BY}>{info => showQuestionInGate && info.part.type === "text" ? null : renderReplyPart(info, reply, progress)}</MessagePrimitive.GroupedParts>;
 }
@@ -38,9 +29,9 @@ export function renderReplyPart({part, children}: ReplyRenderInfo, reply: ReplyC
     case GROUP.REASONING: return <FleetThought live={!reply.held && part.status.type === STATUS_RUNNING} reasoning={reply.reasoning}
       startedAtMs={reply.span.startedAtMs} endedAtMs={reply.span.endedAtMs}>{children}</FleetThought>;
     case GROUP.TOOL: return <><FleetRunProgress turnId={reply.turnId} progress={progress} indices={part.indices} running={reply.running && !reply.held} />
-      <FleetToolGroup content={reply.content} indices={part.indices} failedCommandId={reply.failedCommandId}
+      <FleetToolGroup content={reply.content} indices={part.indices} failedCommandId={reply.failedCommandId} overrides={reply.overrides}
       running={reply.running} paused={reply.held} step={progress.currentStep?.step} wallMs={reply.wallMs} turnId={reply.turnId}>{children}</FleetToolGroup></>;
-    case "reasoning": return <p className="whitespace-pre-wrap text-body-sm leading-prose text-text-dim">{part.text}</p>;
+    case "reasoning": return <div className="text-text-dim"><FleetMarkdown external expandable preserveBreaks>{part.text}</FleetMarkdown></div>;
     case "tool-call": return part.toolUI ?? <FleetRegisteredTool {...part} />;
     case "text": return <ReplyText streaming={reply.running && !reply.held} />;
     case "indicator": {
@@ -67,9 +58,4 @@ function DefaultReplyContent({data}: {data: DefaultContent}) {
 function ReplyText({streaming}: {streaming: boolean}) {
   return <><FleetReplyMarkdown streaming={streaming} />
     {streaming ? <span className="sr-only" data-chat-loading="true" aria-label="streaming">Writing…</span> : null}</>;
-}
-
-// Deliberately narrow: punctuation with Markdown or GFM meaning uses the full renderer.
-function ordinaryParagraph(text: string): boolean {
-  return /^[\p{L}\p{N}][\p{L}\p{N} ,.:!?'’]*$/u.test(text) && !/\bwww\.|^\d+[.](?: |$)/i.test(text);
 }

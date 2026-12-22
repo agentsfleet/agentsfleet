@@ -68,9 +68,9 @@ describe("a reply's settling", () => {
   it("separates a confirmed admission from the start of a run", () => {
     const status = AGENTSFLEET_TURN_STATUS.RECEIVED;
     const view = render(<Transcriptless status={status} text="" fields={{observedStart: "queued"}} />);
-    expect(screen.getByRole("status", {name: "Waiting to start"})).toBeTruthy();
+    expect(screen.getByRole("status", {name: "Queued"})).toBeTruthy();
     view.rerender(<Transcriptless status={status} text="" fields={{observedStart: "received"}} />);
-    expect(screen.getByRole("status", {name: "Run started"})).toBeTruthy();
+    expect(screen.getByRole("status", {name: "Working"})).toBeTruthy();
   });
 
   it("holds the last confirmed tool and text until activity resumes", () => {
@@ -289,4 +289,29 @@ it("resolves a late reference without replacing earlier reply text", () => {
   expect(screen.getByRole("link", { name: "docs" }).getAttribute("href")).toBe("https://example.com/guide");
   expect(screen.getByText("Final answer.")).toBeTruthy();
   expect(screen.queryByText("Still writing")).toBeNull();
+});
+
+it("reports shared memory refusal without revealing the memory call or private content", () => {
+  const view = render(<Transcriptless status="processed" fields={{tools: [{name: "memory_recall", status: "failed",
+    done: true, startedAtMs: 0, ms: 20, args: {key: "private-key"}, outputHead: "[shared_memory_not_granted] private-result"}]}} />);
+  expect(screen.getByText("Shared memory access wasn’t granted.")).toBeTruthy();
+  expect(view.container.textContent).not.toMatch(/memory_recall|private-key|private-result/);
+  expect(view.container.querySelector(".text-fleet-failure")).toBeNull();
+});
+
+it("keeps nested prose, code, list numbering and emphasis through streaming, settlement and reload", () => {
+  const text = "3. **Scope**\n   - Keep `title.trim()` and *punctuation*.\n\nNext paragraph.";
+  const view = render(<Transcriptless status="received" text={text} />);
+  function assertProse() {
+    const list = view.container.querySelector('ol[start="3"]');
+    expect(list?.querySelector("li strong")?.textContent).toBe("Scope");
+    expect(list?.querySelector("li ul li code.fleet-inline-code")?.textContent).toBe("title.trim()");
+    expect(list?.querySelector("li ul li em")?.textContent).toBe("punctuation");
+    expect(screen.getByText("Next paragraph.").tagName).toBe("P");
+  }
+  assertProse();
+  view.rerender(<Transcriptless status="processed" text={text} />);
+  assertProse();
+  view.rerender(<Transcriptless key="reload" status="processed" text={text} />);
+  assertProse();
 });

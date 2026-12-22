@@ -41,6 +41,7 @@ type DeliveryCtx = {
   openFleet: (fleetId: string) => void;
   /** The actor the daemon names this viewer's sends under, when known. */
   sentAs?: string;
+  retryAccepted?: (original: string, retry: string) => void;
   appendOptimistic: StreamApi["appendOptimistic"];
   reconcileOptimistic: StreamApi["reconcileOptimistic"];
   discardOptimistic: StreamApi["discardOptimistic"];
@@ -92,7 +93,8 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
   const onNew = useCallback(async (msg: AppendMessage) => {
     // Transcript retries never submitted the draft. They get a fresh operation
     // and cannot displace even an in-flight composer send's recovery.
-    const send = msg.metadata.custom[RETRIED_REQUEST] ? undefined : ++sends.current;
+    const original = msg.metadata.custom[RETRIED_REQUEST];
+    const send = original ? undefined : ++sends.current;
     const text = extractMessageText(msg);
     const files = messageFiles(msg);
     if (!text && !files.length) return;
@@ -103,7 +105,7 @@ export function useMessageDelivery(ctx: DeliveryCtx): MessageDelivery {
     if (operationId === null) throw new MessageNotSentError();
     restored?.restoreRoute?.();
     if (restored?.spent) dismiss(restored.operationId);
-    if (await deliver(operationId, text, files)) return;
+    if (await deliver(operationId, text, files, typeof original === "string" ? original : undefined)) return;
     // Only the latest refusal returns to the draft. Retyping older words starts a fresh operation.
     if (sends.current === send) remember(operationId, text, files);
     throw new MessageNotSentError();
@@ -144,8 +146,8 @@ function useFileDelivery(ctx: DeliveryCtx) {
       return {owner: writers, sends};
     });
   }, [writers]);
-  const deliver = useCallback(async (id: string, text: string, files?: readonly File[]) => {
-    if (!files?.length) return send(id, text);
+  const deliver = useCallback(async (id: string, text: string, files?: readonly File[], original?: string) => {
+    if (!files?.length) return send(id, text, undefined, original);
     setHeld(previous => {
       const sends = new Map(previous?.owner === writers ? previous.sends : NO_FILES);
       return {owner: writers, sends: sends.set(id, files)};
@@ -228,11 +230,11 @@ function useRestoredDraft(writers: PendingSendWriters) {
 // Removing the browser-side queue let two rapid submissions race: their POSTs
 // could reach the server out of submission order, so "stop" could be assigned
 // an earlier turn id than the "deploy" it was meant to follow.
-function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: string, files?: readonly File[]) => Promise<boolean> {
+function useSerializedDelivery(ctx: DeliveryCtx) {
   const { workspaceId, fleetId, fleetName, sentAs, appendOptimistic, discardOptimistic, writers } = ctx;
   const acknowledged = useAcknowledgement(ctx);
   return useCallback(
-    (operationId: string, text: string, files?: readonly File[]): Promise<boolean> => {
+    (operationId: string, text: string, files?: readonly File[], original?: string): Promise<boolean> => {
       // A document lost before acknowledgement leaves a recoverable send.
       writers.begin({ operationId, text, submittedAtMs: Date.now(), ...(files?.length ? {hasFiles: true} : {}) });
       sendMarks.mark(SEND_MARK.SEND, operationId);
@@ -265,7 +267,7 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
             ? postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal, files)
             : postSteer(workspaceId, route.fleetId, route.words, operationId, deadline.signal));
           if (result === null) return ended(PENDING_SEND_STATE.UNKNOWN);
-          if (result.ok) return acknowledged(operationId, tempId, result.data, route.fleetId);
+          if (result.ok) return acknowledged(operationId, tempId, result.data, route.fleetId, original);
           return ended(outcomeOf(result), files?.length ? result.error : undefined);
         } finally {
           deadline.clear();
@@ -281,9 +283,9 @@ function useSerializedDelivery(ctx: DeliveryCtx): (operationId: string, text: st
 // The daemon's 202. Settled before the cosmetic reconcile: the daemon holds
 // it, whatever the painting does next. Words another fleet took are its
 // thread's to show, so this one drops its copy and the page opens that chat.
-function useAcknowledgement({ workspaceId, fleetId, reconcileOptimistic, discardOptimistic, openFleet, writers }: DeliveryCtx) {
+function useAcknowledgement({ retryAccepted, workspaceId, fleetId, reconcileOptimistic, discardOptimistic, openFleet, writers }: DeliveryCtx) {
   return useCallback(
-    (operationId: string, tempId: string, accepted: SteerAccepted, target: string): boolean => {
+    (operationId: string, tempId: string, accepted: SteerAccepted, target: string, original?: string): boolean => {
       writers.settle(operationId);
       releaseRoute(workspaceId, operationId);
       // Before the reconcile, which lets this send's held frames land.
@@ -294,10 +296,11 @@ function useAcknowledgement({ workspaceId, fleetId, reconcileOptimistic, discard
         return true;
       }
       const foldedInto = accepted.disposition === STEER_DISPOSITION.FOLDED ? accepted.folded_into_turn_id : null;
+      if (original && !foldedInto) retryAccepted?.(original, accepted.turn_id);
       reconcileOptimistic(tempId, accepted.turn_id, accepted.replayed, foldedInto);
       return true;
     },
-    [workspaceId, fleetId, reconcileOptimistic, discardOptimistic, openFleet, writers],
+    [retryAccepted, workspaceId, fleetId, reconcileOptimistic, discardOptimistic, openFleet, writers],
   );
 }
 

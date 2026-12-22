@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { MessageState } from "@assistant-ui/react";
 import { createContext, memo } from "react";
 import { ToolCallList } from "./FleetToolCalls";
-import { toolGroupActivity } from "./presentation/tool-call-activity";
+import { toolGroupActivity, type ToolOverrides } from "./presentation/tool-call-activity";
 import { readRunProgress } from "./presentation/run-progress";
 import { FleetLiveUpdates } from "../../conversation/chrome/FleetLiveUpdates";
 
@@ -15,18 +15,21 @@ type Props = {
   wallMs?: number | null;
   turnId: string;
   failedCommandId?: string;
+  overrides?: ToolOverrides;
   children: ReactNode;
 };
 
-export const RecoveredCalls = createContext<ReadonlySet<string> | undefined>(undefined);
+export const ToolStates = createContext<ToolOverrides | undefined>(undefined);
 
 export const FleetToolGroup = memo(function FleetToolGroup(props: Props) {
   const {content, indices, running, children} = props;
-  const activity = toolGroupActivity(content, indices, running, groupDuration(props), props.failedCommandId);
+  const activity = toolGroupActivity(content, indices, running, groupDuration(props), props.failedCommandId, props.overrides);
+  const states = new Map(props.overrides);
+  for (const id of activity.recoveredCalls ?? []) states.set(id, "recovered");
   return <ToolCallList paused={props.paused} step={props.step} activity={activity}>
-    <RecoveredCalls.Provider value={activity.recoveredCalls}>
+    <ToolStates.Provider value={states}>
       <FleetLiveUpdates paused={props.paused ?? false}>{children}</FleetLiveUpdates>
-    </RecoveredCalls.Provider>
+    </ToolStates.Provider>
   </ToolCallList>;
 }, sameToolGroup);
 
@@ -38,6 +41,7 @@ function sameToolGroup(previous: Props, next: Props): boolean {
     previous.indices.every((index, position) => {
       const before = previous.content[index], after = next.content[index];
       return index === next.indices[position] && before?.type === "tool-call" && after?.type === "tool-call" &&
+        previous.overrides?.get(before.toolCallId) === next.overrides?.get(after.toolCallId) &&
         before.toolCallId === after.toolCallId && before.toolName === after.toolName && before.args === after.args &&
         before.argsText === after.argsText && before.result === after.result && before.isError === after.isError && before.timing === after.timing;
     });

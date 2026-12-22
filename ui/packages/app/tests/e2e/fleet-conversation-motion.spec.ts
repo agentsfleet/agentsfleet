@@ -76,7 +76,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   let complete = false;
   await page.route("**/fleets/*/messages?*", route => route.fulfill({json: {items: complete ? [row] : [], next_cursor: null, total: null}}));
   await page.route("**/fleets/*/turns/" + turn, route => route.fulfill({json: complete ? row : {...row, status: "received", response_text: null}}));
-  await Promise.all([page.goto(chatProbe + "?restoreChat=1"), ref.goto(prototype)]);
+  await Promise.all([page.goto(chatProbe + "?restoreChat=1"), ref.goto(prototype.replace("linkwarden-restore", "chat-outcomes"))]);
   await Promise.all([theme(page, mode), theme(ref, mode)]);
   await ref.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
   const send = await frames(page, chatProbe);
@@ -88,7 +88,7 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
   const start = {actor: row.actor, event_type: "chat", message: request, created_at: at};
   await send("turn_admitted", start);
   const sampleCue = sample("queued").locator(".review-live-cue");
-  const cue = reply.getByRole("status", {name: "Waiting to start"});
+  const cue = reply.getByRole("status", {name: "Queued"});
   await expect(cue).toHaveText(await sampleCue.innerText());
   for (const property of ["font-size", "line-height", "color"])
     await expect(cue).toHaveCSS(property, await sampleCue.evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property));
@@ -98,12 +98,12 @@ for (const mode of ["light", "dark"]) test(`a routed Fleet run matches the ${mod
     await checkWidth(reply);
   };
   await checkReply("queued");
-  await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Waiting to start");
+  await expect(page.getByRole("region", {name: "Progress", exact: true})).toContainText("Queued");
   await expect(sprite).toHaveAttribute("data-motion", "queue");
   await expect(sprite).toHaveCSS("height", "24px");
   await expect(sprite).toHaveCSS("width", "24px");
   await send("turn_received", start);
-  await expect(reply).toContainText("Run started");
+  await expect(reply).toContainText("Working");
   await send("tool_call_started", {name: "run_command", call_id: "1", args_redacted: {command_line: "pnpm test -- title-regression"}});
   await expect(sprite).toHaveAttribute("data-motion", "active");
   await expect(reply.getByText("pnpm test -- title-regression", {exact: true})).toBeVisible();
@@ -169,7 +169,7 @@ for (const mode of ["light", "dark"]) test(`starting, thinking and provider inte
     await surface.clock.setFixedTime(new Date(at));
     await surface.emulateMedia({reducedMotion: "no-preference"});
   }
-  await Promise.all([page.goto(chatProbe + "?restoreChat=1"), ref.goto(prototype)]);
+  await Promise.all([page.goto(chatProbe + "?restoreChat=1"), ref.goto(prototype.replace("linkwarden-restore", "chat-outcomes"))]);
   await Promise.all([theme(page, mode), theme(ref, mode)]);
   await ref.locator(".fleet-example-group > summary").filter({hasText: "Chat states"}).press("Enter");
   const sample = ref.locator('[data-embedded-case="chat-running"]');
@@ -252,9 +252,9 @@ test("the operator’s accepted message shows confirmed work, keeps a partial an
   const sprite = reply.locator(".chat-mini-guffy");
   const start = {actor: row.actor, event_type: "chat", message: request, created_at: at};
   await send("turn_admitted", start);
-  await expect(reply).toContainText("Waiting to start");
+  await expect(reply).toContainText("Queued");
   await send("turn_received", start);
-  await expect(reply).toContainText("Run started");
+  await expect(reply).toContainText("Working");
   await send("context_progress", {generation: 1, state: "summarizing"});
   await expect(sprite).toHaveAttribute("data-motion", "context");
   await send("context_progress", {generation: 1, state: "resuming"});
