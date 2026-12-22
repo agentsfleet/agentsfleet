@@ -1,0 +1,1069 @@
+{
+  "commit": "9df002bb72703f8edc4c0e14df0d86dfed0bf1a9",
+  "sha256": "963f0e6154df5680b39eb3e3634f68bb5a75c2a1abdb10ed1e690a337dcb8821",
+  "fleets": [
+    [
+      "Restore and verify",
+      "linkwarden-restore"
+    ],
+    [
+      "Chat outcomes",
+      "chat-outcomes"
+    ],
+    [
+      "Tool walkthrough",
+      "tool-audit"
+    ]
+  ],
+  "guffboltBuiltIns": [
+    "run_command",
+    "manage_process",
+    "git",
+    "file_read",
+    "file_write",
+    "file_edit",
+    "apply_patch",
+    "image",
+    "ls",
+    "find",
+    "grep",
+    "browser_open",
+    "browser",
+    "screenshot",
+    "http_request",
+    "web_search",
+    "web_fetch",
+    "memory_store",
+    "memory_recall",
+    "memory_list",
+    "memory_forget",
+    "schedule",
+    "message",
+    "notify",
+    "spawn_agent",
+    "send_input",
+    "followup_task",
+    "wait_agent",
+    "list_agents",
+    "close_agent",
+    "interrupt_agent",
+    "define_subagent",
+    "invoke_subagent",
+    "send_message",
+    "manage_subagents",
+    "update_plan",
+    "ask_user",
+    "current_time",
+    "sleep"
+  ],
+  "placements": [
+    [
+      "linkwarden-restore",
+      "Workspace recovery",
+      0,
+      0,
+      "linkwarden-restore",
+      "Restore and verify"
+    ],
+    [
+      "linkwarden-restore",
+      "Workspace recovery",
+      0,
+      1,
+      "linkwarden-question",
+      "Restore decision"
+    ],
+    [
+      "linkwarden-restore",
+      "Workspace recovery",
+      0,
+      2,
+      "guffbolt-review",
+      "Pull request review"
+    ],
+    [
+      "linkwarden-restore",
+      "Workspace recovery",
+      0,
+      3,
+      "linkwarden-retry",
+      "Model retry"
+    ],
+    [
+      "linkwarden-restore",
+      "Review a release",
+      1,
+      0,
+      "conversation",
+      "Release watch"
+    ],
+    [
+      "linkwarden-restore",
+      "Review a release",
+      1,
+      1,
+      "activity",
+      "Launch review"
+    ],
+    [
+      "linkwarden-restore",
+      "Review a release",
+      1,
+      2,
+      "failure",
+      "Deploy monitor"
+    ],
+    [
+      "linkwarden-restore",
+      "Review a release",
+      1,
+      3,
+      "recorded-changes",
+      "Linkwarden change review"
+    ],
+    [
+      "linkwarden-restore",
+      "Review a release",
+      1,
+      4,
+      "many-changed-files",
+      "Checkpoint change review"
+    ],
+    [
+      "linkwarden-restore",
+      "Research with citations",
+      2,
+      0,
+      "curious-otter",
+      "Read and cite official documentation"
+    ],
+    [
+      "linkwarden-restore",
+      "Research with citations",
+      2,
+      1,
+      "nosy-magpie",
+      "Follow a link and capture the page"
+    ],
+    [
+      "linkwarden-restore",
+      "Research with citations",
+      2,
+      2,
+      "posthog-sources",
+      "PostHog research"
+    ],
+    [
+      "linkwarden-restore",
+      "Watch a release",
+      3,
+      0,
+      "scheduled",
+      "Merge watch"
+    ],
+    [
+      "linkwarden-restore",
+      "Send and receive a handoff",
+      4,
+      0,
+      "chief",
+      "Send a handoff"
+    ],
+    [
+      "linkwarden-restore",
+      "Send and receive a handoff",
+      4,
+      1,
+      "bob",
+      "Confirm a handoff"
+    ],
+    [
+      "linkwarden-restore",
+      "Connect and authorize tools",
+      5,
+      0,
+      "mcp-scout",
+      "MCP tools"
+    ],
+    [
+      "linkwarden-restore",
+      "Incident exercise",
+      6,
+      0,
+      "hitl-i1",
+      "Incident response"
+    ],
+    [
+      "linkwarden-restore",
+      "Recovery and scheduling",
+      7,
+      0,
+      "hitl-e1",
+      "Goal recovery"
+    ],
+    [
+      "linkwarden-restore",
+      "Recovery and scheduling",
+      7,
+      1,
+      "hitl-e2",
+      "Multi-workspace soak"
+    ],
+    [
+      "linkwarden-restore",
+      "Recovery and scheduling",
+      7,
+      2,
+      "hitl-f1",
+      "Analytics verification"
+    ],
+    [
+      "linkwarden-restore",
+      "Recovery and scheduling",
+      7,
+      3,
+      "hitl-f2",
+      "Overnight scheduler"
+    ],
+    [
+      "linkwarden-restore",
+      "Delegation and access",
+      8,
+      0,
+      "hitl-g1",
+      "Subagent fan-out"
+    ],
+    [
+      "linkwarden-restore",
+      "Delegation and access",
+      8,
+      1,
+      "hitl-g2",
+      "Subagent access scope"
+    ],
+    [
+      "linkwarden-restore",
+      "Delegation and access",
+      8,
+      2,
+      "hitl-g3",
+      "Background process cleanup"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      0,
+      "hitl-h1",
+      "Live web search"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      1,
+      "hitl-h2",
+      "MCP connection lifecycle"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      2,
+      "hitl-h3",
+      "Slack delivery"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      3,
+      "hitl-h4",
+      "Notion handoff"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      4,
+      "hitl-h5a",
+      "Zoho Desk triage"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      5,
+      "hitl-h5b",
+      "GitHub scoped access"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      6,
+      "hitl-h6",
+      "Pushover delivery"
+    ],
+    [
+      "linkwarden-restore",
+      "Live integrations",
+      9,
+      7,
+      "hitl-h7",
+      "Host sign-in scope"
+    ],
+    [
+      "linkwarden-restore",
+      "Set up test fleets",
+      10,
+      0,
+      "release-scout",
+      "release-scout"
+    ],
+    [
+      "linkwarden-restore",
+      "Set up test fleets",
+      10,
+      1,
+      "research-chat",
+      "research-chat"
+    ],
+    [
+      "linkwarden-restore",
+      "Set up test fleets",
+      10,
+      2,
+      "vault-sandbox",
+      "vault-sandbox"
+    ],
+    [
+      "linkwarden-restore",
+      "Set up test fleets",
+      10,
+      3,
+      "live-connectors",
+      "live-connectors"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      0,
+      "chat-queued",
+      "Waiting for the title check to start"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      1,
+      "chat-running",
+      "Runner picked up the title check"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      2,
+      "chat-context",
+      "Compacting the conversation"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      3,
+      "chat-active",
+      "Title regression in progress"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      4,
+      "chat-writing",
+      "Streaming the title check result"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      5,
+      "chat-question",
+      "Choose how to save punctuation"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      6,
+      "chat-failure",
+      "Runner stopped during validation"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      7,
+      "chat-reconnect",
+      "Live updates disconnected"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      8,
+      "chat-resumed",
+      "Live updates reconnected"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      9,
+      "chat-stopped",
+      "Stopped with a partial result"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      10,
+      "chat-settled",
+      "Title fix verified"
+    ],
+    [
+      "chat-outcomes",
+      "Chat states",
+      0,
+      11,
+      "chat-history",
+      "Browse a long recovery history"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      0,
+      "restore-access",
+      "Restore write permission"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      1,
+      "restore-network",
+      "Restore connectivity check"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      2,
+      "restore-failure",
+      "Failed title regression"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      3,
+      "restore-interrupt",
+      "Interrupted diff check"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      4,
+      "restore-session",
+      "Restored test session"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      5,
+      "restore-result",
+      "Restored test result"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      6,
+      "restore-change",
+      "Restored file change"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      7,
+      "restore-schedule",
+      "Restored schedules"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      8,
+      "restore-trigger",
+      "Restored subscriptions"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      9,
+      "restore-publish",
+      "Restore publication failure"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      10,
+      "tool-git",
+      "Working tree review"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      11,
+      "tool-ls",
+      "Workspace contents"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      12,
+      "tool-find",
+      "Review document search"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      13,
+      "tool-grep",
+      "Regression note search"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      14,
+      "tool-file_read",
+      "Cause report review"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      15,
+      "tool-file_write",
+      "Regression write-up"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      16,
+      "tool-file_edit",
+      "Report headline edit"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      17,
+      "tool-apply_patch",
+      "Obsolete note cleanup"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      18,
+      "tool-update_plan",
+      "Restore checklist"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      19,
+      "tool-ask_user",
+      "Rerun decision"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      20,
+      "tool-shell",
+      "Runner version check"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      21,
+      "tool-run_command",
+      "Title regression run"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      22,
+      "tool-manage_process",
+      "Test session follow-up"
+    ],
+    [
+      "tool-audit",
+      "Restore the workspace and verify the fix",
+      0,
+      23,
+      "tool-propose_change",
+      "Title fix publication"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      0,
+      "tool-web_search",
+      "Documentation sources"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      1,
+      "tool-web_fetch",
+      "Example domain guidance"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      2,
+      "tool-browser_open",
+      "Documentation walkthrough"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      3,
+      "tool-browser",
+      "Reserved domains lookup"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      4,
+      "tool-screenshot",
+      "Page capture"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      5,
+      "tool-image",
+      "Title check image"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      6,
+      "tool-request_access",
+      "Repository write approval"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      7,
+      "tool-http_request",
+      "Pull request metadata"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      8,
+      "tool-tool_search",
+      "Review guide discovery"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      9,
+      "tool-list_mcp_resources",
+      "Docs resource inventory"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      10,
+      "tool-list_mcp_resource_templates",
+      "Docs template inventory"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      11,
+      "tool-read_mcp_resource",
+      "Review guide reading"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      12,
+      "tool-mcp__docs__lookup",
+      "Guide lookup by title"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      13,
+      "tool-mcp__linear__list_issues",
+      "Open restore issues"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      14,
+      "tool-mcp__linear__get_issue",
+      "Restore issue detail"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      15,
+      "tool-mcp__notion__search",
+      "Release handoff search"
+    ],
+    [
+      "tool-audit",
+      "Verify sources and scoped access",
+      1,
+      16,
+      "tool-mcp__sentry__list_projects",
+      "Sentry project inventory"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      0,
+      "tool-fleet_activity",
+      "Release fleet status"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      1,
+      "tool-fleet_steer",
+      "Release result handoff"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      2,
+      "tool-message",
+      "Team status update"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      3,
+      "tool-notify",
+      "Title check notification"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      4,
+      "tool-spawn_agent",
+      "Digest comparison"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      5,
+      "tool-send_input",
+      "Include untracked files"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      6,
+      "tool-followup_task",
+      "Digest difference report"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      7,
+      "tool-wait_agent",
+      "Digest reviewer hand-back"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      8,
+      "tool-list_agents",
+      "Reviewer status"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      9,
+      "tool-interrupt_agent",
+      "Stop the digest reviewer"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      10,
+      "tool-close_agent",
+      "Close the digest review"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      11,
+      "tool-define_subagent",
+      "Title reviewer setup"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      12,
+      "tool-invoke_subagent",
+      "Saved title comparison"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      13,
+      "tool-send_message",
+      "Punctuation review note"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      14,
+      "tool-manage_subagents",
+      "Active title reviewers"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      15,
+      "tool-delegate",
+      "Delegated title comparison"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      16,
+      "tool-spawn",
+      "Punctuation helper"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      17,
+      "tool-task_start",
+      "Durable title check"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      18,
+      "tool-task_input",
+      "Background check clarification"
+    ],
+    [
+      "tool-audit",
+      "Collect reviews and hand off",
+      2,
+      19,
+      "tool-task_control",
+      "Pause the title task"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      0,
+      "tool-schedule",
+      "One-time pull request check"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      1,
+      "tool-current_time",
+      "Runner time check"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      2,
+      "tool-sleep",
+      "Short polling interval"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      3,
+      "tool-cron_add",
+      "Half-hourly PR watch"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      4,
+      "tool-cron_list",
+      "Schedule review"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      5,
+      "tool-cron_update",
+      "Pause the PR watch"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      6,
+      "tool-cron_run",
+      "Run the PR watch now"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      7,
+      "tool-cron_runs",
+      "Schedule history"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      8,
+      "tool-cron_remove",
+      "Retire the PR watch"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      9,
+      "tool-trigger_add",
+      "Pull request event watch"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      10,
+      "tool-trigger_list",
+      "Event subscription review"
+    ],
+    [
+      "tool-audit",
+      "Schedule release follow-up",
+      3,
+      11,
+      "tool-trigger_remove",
+      "Retire the event watch"
+    ],
+    [
+      "tool-audit",
+      "Review what the workspace remembers",
+      4,
+      0,
+      "preference-1",
+      "Save the staging region"
+    ],
+    [
+      "tool-audit",
+      "Review what the workspace remembers",
+      4,
+      1,
+      "preference-2",
+      "Staging region lookup"
+    ],
+    [
+      "tool-audit",
+      "Review what the workspace remembers",
+      4,
+      2,
+      "preference-3",
+      "Review deployment preferences"
+    ],
+    [
+      "tool-audit",
+      "Review what the workspace remembers",
+      4,
+      3,
+      "preference-4",
+      "Forget the old region"
+    ],
+    [
+      "tool-audit",
+      "Tool catalog",
+      5,
+      0,
+      "linkwarden-tools",
+      "Tool examples"
+    ]
+  ]
+}

@@ -1,6 +1,18 @@
 import type {Manifest, Placement} from "./manifest";
 
+export const APPROVED_REFERENCE_COMMIT = "9df002bb72703f8edc4c0e14df0d86dfed0bf1a9";
+export const APPROVED_REFERENCE_SHA256 = "963f0e6154df5680b39eb3e3634f68bb5a75c2a1abdb10ed1e690a337dcb8821";
+
+export const SIDEBAR_FLEETS = [
+  {name: "Restore and verify", home: "linkwarden-restore"},
+  {name: "Chat outcomes", home: "chat-outcomes"},
+  {name: "Tool walkthrough", home: "tool-audit"},
+] as const;
+
 export type Mode = "inventory" | "reference" | "fixtures" | "workspace";
+export type VerificationLayer = "reference" | "visual-replay" | "react-render" | "live-execution";
+export type Status = "PASS" | "FAIL" | "BLOCKED" | "UNVERIFIED" | "MANUAL";
+
 export type Options = {
   mode: Mode;
   reference: string;
@@ -13,8 +25,9 @@ export type Options = {
   baseline?: string;
   cases?: Record<string, {id: string; selector: string}>;
   motion: boolean;
+  skipCoreChecks?: boolean;
 };
-export type Status = "PASS" | "FAIL" | "MANUAL" | "BLOCKED" | "UNMAPPED";
+
 export type Shot = {
   image: string;
   sha256: string;
@@ -25,6 +38,7 @@ export type Shot = {
   roles: string[];
   overflow: boolean;
 };
+
 export type Result = {
   key: string;
   fleet: string;
@@ -35,7 +49,10 @@ export type Result = {
   theme: string;
   width: number;
   state: string;
+  layer: VerificationLayer;
   status: Status;
+  expected: string;
+  observed: string;
   reason: string;
   reference?: Shot;
   actual?: Shot;
@@ -47,23 +64,90 @@ export type Result = {
   previousPixels?: number;
   previousDiff?: string;
 };
+
 export const FIXED_TIME = "2026-12-08T11:44:00Z";
+
+// Approved chat surface colors from docs/human_app.html (9df002bb72) and ui/packages/app/app/globals.css.
 export const COLORS = {
-  dark: {question: "rgb(194, 182, 255)", recovered: "rgb(243, 203, 135)", failure: "rgb(255, 182, 187)"},
-  light: {question: "rgb(102, 82, 154)", recovered: "rgb(118, 80, 23)", failure: "rgb(149, 60, 73)"},
-};
-export function result(c: Placement, theme: string, width: number, state: string): Result {
+  dark: {
+    amber: "rgb(223, 182, 152)",
+    failure: "rgb(255, 182, 187)",
+    muted: "rgb(163, 171, 183)",
+    success: "rgb(182, 228, 200)",
+  },
+  light: {
+    amber: "rgb(134, 81, 46)",
+    failure: "rgb(149, 60, 73)",
+    muted: "rgb(94, 104, 118)",
+    success: "rgb(40, 102, 68)",
+  },
+} as const;
+
+export function result(
+  c: Placement,
+  theme: string,
+  width: number,
+  state: string,
+  layer: VerificationLayer = "reference",
+): Result {
   const {fleet, home, section, route, title} = c;
   const key = JSON.stringify([home, section, route, state, theme, width]);
-  return {key, fleet, home, section, route, title, theme, width, state, status: "PASS", reason: ""};
+  return {
+    key,
+    fleet,
+    home,
+    section,
+    route,
+    title,
+    theme,
+    width,
+    state,
+    layer,
+    status: "PASS",
+    expected: c.expected.join(" · ") || c.prompts[0] || title,
+    observed: "",
+    reason: "",
+  };
 }
+
+export function coreResult(
+  home: string,
+  fleet: string,
+  checkId: string,
+  title: string,
+  theme: string,
+  width: number,
+  layer: VerificationLayer,
+  expected: string,
+): Result {
+  const key = JSON.stringify([home, "Core checks", checkId, "check", theme, width]);
+  return {
+    key,
+    fleet,
+    home,
+    section: "Core checks",
+    route: checkId,
+    title,
+    theme,
+    width,
+    state: "check",
+    layer,
+    status: "PASS",
+    expected,
+    observed: "",
+    reason: "",
+  };
+}
+
 export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
+
 export function recordError(r: Result, reason: string, status: Status = "FAIL") {
   if (r.status !== "FAIL") r.status = status;
   r.reason = [r.reason, reason].filter(Boolean).join("\n");
 }
+
 export function differences(before: Result[], after: Result[]) {
   const old = new Map(before.map((r) => [r.key, r]));
   const changes = after.map((item) => {

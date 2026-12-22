@@ -3,8 +3,8 @@ import type {Placement} from "./manifest";
 import type {Options, Result} from "./model";
 import {equal, ok} from "node:assert/strict";
 import {
-  catalogToolCases,
   additionalToolCases,
+  catalogToolCases,
   configuredToolCases,
   linkwardenToolCases,
   savedToolTrace,
@@ -12,7 +12,7 @@ import {
 import {FLEET_DETAIL, FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 import {SCHEDULE_TURN} from "@/tests/helpers/schedule-activity";
 import {COLORS, recordError} from "./model";
-import {load, checkQuestion} from "./reference";
+import {checkQuestionAmber, load} from "./reference";
 
 const RECEIPTS = new Map(
   [...catalogToolCases, ...additionalToolCases, ...configuredToolCases].map((tool) => ["tool-" + tool.name, tool]),
@@ -24,7 +24,7 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
     const state = c.route === "chat-context" ? "compacting" : c.route.slice(5);
     await load(page, probe + "?loading=" + state, theme);
     if (state === "compacting") return page.getByText("Compacting conversation context", {exact: true}).locator("..");
-    return page.getByRole("status", {name: state === "queued" ? "On it" : "Working", exact: true});
+    return page.getByRole("status", {name: state === "queued" ? "Queued" : "Working", exact: true});
   }
   if (c.route === "conversation" || c.route === "activity") {
     const activity = c.route === "activity";
@@ -84,7 +84,7 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
     await load(page, probe + path, theme);
     const chat = page.getByRole("log", {name: "Chat"});
     const question = chat.getByRole("region", {name: "Question for you"});
-    await checkQuestion(chat, COLORS[theme].question);
+    await checkQuestionAmber(chat, COLORS[theme].amber);
     await question.getByText(gate.proposed_action, {exact: true}).waitFor();
     await question.getByText("Reply in chat.", {exact: true}).waitFor();
     const composer = page.locator('[data-aui-composer-type="thread"] textarea');
@@ -104,10 +104,10 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
   }
   if (c.route === "linkwarden-restore") {
     await load(page, probe + "?alignment=1&geometry=1", theme);
-    await page.getByRole("button", {name: "Tool activity: Worked · 2 commands"}).press("Enter");
+    await page.getByRole("button", {name: "Tool activity: Worked · 2 steps"}).press("Enter");
     const row = page.locator('li[data-state="recovered"]');
-    await row.getByRole("button", {name: /Ran command \(exit 1\)/}).press("Enter");
-    equal(await row.locator("[data-command-outcome]").evaluate((n) => getComputedStyle(n).color), COLORS[theme].recovered);
+    await row.getByRole("button", {name: /Ran command/}).press("Enter");
+    equal(await row.locator("[data-command-outcome]").evaluate((n) => getComputedStyle(n).color), COLORS[theme].amber);
     return row;
   }
   if (c.route === "failure" || c.route === "scheduled") {
@@ -118,8 +118,18 @@ export async function fixture(page: Page, probe: string, c: Placement, r: Result
       : page.getByRole("group", {name: "Every 30 minutes"}).locator("..");
   }
   if (c.kind === "setup" || c.kind === "track") {
-    recordError(r, "Requires sandbox evidence. " + (c.instructions ?? c.expected.join(" ")), "MANUAL");
-  } else recordError(r, "Needs a matching recorded turn. " + (c.instructions ?? ""), "UNMAPPED");
+    r.layer = "live-execution";
+    r.observed = "Live exercise unverified in offline fixture mode";
+    recordError(
+      r,
+      "Requires live sandbox execution with matching event, arguments, result, and turn status. " +
+        (c.instructions ?? c.expected.join(" ")),
+      "UNVERIFIED",
+    );
+  } else {
+    r.observed = "No local fixture mapping for this story";
+    recordError(r, "Needs a matching recorded turn or live workspace mapping. " + (c.instructions ?? ""), "UNVERIFIED");
+  }
   return undefined;
 }
 
@@ -153,21 +163,27 @@ async function replay(page: Page, probe: string, c: Placement, r: Result, theme:
   const path = `/w/${WORKSPACE}/fleets/${fleetId}?restoreChat=1&acceptanceFleet=${encodeURIComponent(c.fleet)}`;
   r.id = fleetId;
   r.target = path;
+  r.layer = "visual-replay";
   await load(page, probe + path, theme);
   const chat = page.getByRole("log", {name: "Chat"});
   await chat.getByTestId("chat-message-header").last().filter({hasText: c.fleet}).waitFor();
   ok((await chat.textContent())?.includes(c.prompts[0]), "Wrong recorded prompt");
-  if (c.reply) {
+  if (c.privacyHidden && c.reply) {
     const text = await chat.innerText();
-    ok(!text.includes(c.tool!) && !/private (input|output) marker/.test(text), "Private preference exposed");
+    ok(!text.includes(c.tool!) && !/private (input|output) marker/.test(text), "Private memory tool or payload exposed");
     equal(await chat.getByRole("button", {name: /^Tool activity:/}).count(), 0);
+    r.observed = `Private memory reply rendered cleanly with ${c.tool} hidden (visual replay only)`;
     return chat.getByText(c.reply, {exact: true}).first();
   }
   const group = chat.getByRole("button", {name: /^Tool activity:/});
   if (await group.count()) await group.press("Enter");
   const cell = chat.locator(`li[data-tool="${c.tool}"]`);
   await cell.waitFor();
-  if (restored?.status) equal(await cell.getAttribute("data-state"), restored.expectedState ?? restored.status);
+  if (restored?.status) {
+    const expectedState = restored.expectedState ?? restored.status;
+    equal(await cell.getAttribute("data-state"), expectedState === "failed" ? "recovered" : expectedState);
+  }
+  r.observed = `Visual replay rendered ${c.tool} receipt (does not prove live tool execution)`;
   return cell;
 }
 
@@ -183,6 +199,7 @@ export async function readOnly(page: Page, target: string) {
 }
 
 export async function workspace(page: Page, options: Options, c: Placement, r: Result) {
+  r.layer = "live-execution";
   const base = new URL(options.target!);
   await load(page, base.href, r.theme);
   const links = page.getByRole("link", {name: c.fleet, exact: true});
@@ -190,7 +207,8 @@ export async function workspace(page: Page, options: Options, c: Placement, r: R
     new URL(page.url()).origin !== base.origin ||
     new URL(page.url()).pathname.split("/").slice(1, 3).join("/") !== base.pathname.split("/").slice(1, 3).join("/")
   ) {
-    recordError(r, "Workspace not available. Check the authorized session.", "BLOCKED");
+    r.observed = "Redirected away from authorized workspace; sign-in required";
+    recordError(r, "Workspace not available. Provide an authorized session via AFT_UI_AUDIT_STORAGE_STATE.", "BLOCKED");
     return;
   }
   await page.getByRole("link").first().waitFor();
@@ -207,7 +225,12 @@ export async function workspace(page: Page, options: Options, c: Placement, r: R
   const ids = [...new Set(candidates)];
   const mapping = options.cases?.[c.home + "/" + c.route];
   if (ids.length !== 1 || !mapping || ids[0].split("/").pop() !== mapping.id) {
-    recordError(r, "Verify exact name and recorded turn mapping. Candidate paths " + JSON.stringify(ids), "UNMAPPED");
+    r.observed = `No verified live turn mapping for ${c.home}/${c.route} (candidates: ${JSON.stringify(ids)})`;
+    recordError(
+      r,
+      "Missing live turn mapping (--map) with matching event, arguments, result, and turn status. Candidates: " + JSON.stringify(ids),
+      "UNVERIFIED",
+    );
     return;
   }
   r.id = mapping.id;
@@ -221,14 +244,26 @@ export async function workspace(page: Page, options: Options, c: Placement, r: R
   // Do not persist remote page content or screenshots.
   const observed = await scope.innerText();
   if ([...c.prompts, ...c.expected].some((text) => !observed.includes(text))) {
-    recordError(r, "Expected text missing from the mapped turn");
+    r.observed = "Mapped live turn missing expected prompt or result text";
+    recordError(r, "Expected text missing from the mapped live turn");
     return;
   }
   if (c.tool && c.kind === "receipt" && (await scope.locator(`[data-tool="${c.tool}"]`).count()) !== 1) {
+    r.observed = `Mapped live turn missing single [data-tool="${c.tool}"] receipt`;
     recordError(r, "Missing or ambiguous recorded tool");
     return;
   }
-  recordError(r, "Read-only text checked. Private workspace screenshots and interactions require human review.", "MANUAL");
+  if (c.privacyHidden && (observed.includes(c.tool!) || (await scope.locator("[data-tool]").count()) > 0)) {
+    r.observed = `Private memory tool ${c.tool} leaked in live turn`;
+    recordError(r, "Private memory tool exposed in visible live conversation");
+    return;
+  }
+  r.observed = "Read-only live turn text and tool receipt verified; confirm backend event arguments/result/status";
+  recordError(
+    r,
+    "Read-only live DOM checked. Private workspace screenshots and backend event proof require operator sign-off.",
+    "MANUAL",
+  );
 }
 
 export async function expand(row: Locator, app: boolean) {

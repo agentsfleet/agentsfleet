@@ -3,7 +3,7 @@ import {writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 
-const states: Status[] = ["FAIL", "BLOCKED", "UNMAPPED", "MANUAL", "PASS"];
+const states: Status[] = ["FAIL", "BLOCKED", "UNVERIFIED", "MANUAL", "PASS"];
 const escape = (v: unknown) =>
   String(v).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
 function csv(value: string | number) {
@@ -11,6 +11,7 @@ function csv(value: string | number) {
   return '"' + (/^\s*[=+@-]/.test(text) ? "'" : "") + text.replaceAll('"', '""') + '"';
 }
 const navigation = (r: Result) => r.state === "navigation" || r.state === "sidebar";
+const coreCheck = (r: Result) => r.state === "check";
 const severity = (r: Result) => (r.status === "FAIL" ? "high" : r.status === "PASS" ? "none" : "review");
 const images = (r: Result) =>
   [
@@ -25,21 +26,21 @@ const images = (r: Result) =>
 
 function entry(options: Options, r: Result) {
   const c = options.selected.find((row) => row.home === r.home && row.route === r.route);
-  const expected = navigation(r)
-    ? "Check names, order, keyboard navigation and draft preservation."
-    : c?.expected.join(" · ") || c?.prompts[0] || r.title;
-  const hash = c?.audit ? r.home : r.route;
+  const expected = r.expected || c?.expected.join(" · ") || c?.prompts[0] || r.title;
+  const hash = c?.walkthrough ? r.home : r.route;
   const to = pathToFileURL(options.reference).href + "#" + hash;
-  const step = `--fleet ${JSON.stringify(r.fleet)} --case ${r.route} --width ${r.width} --theme ${r.theme}`;
+  const step = coreCheck(r)
+    ? `--local --theme ${r.theme} --width ${r.width}`
+    : `--fleet ${JSON.stringify(r.fleet)} --case ${r.route} --width ${r.width} --theme ${r.theme}`;
   const layout =
     r.actual && r.reference
       ? `${r.reference.width} × ${r.reference.height} → ${r.actual.width} × ${r.actual.height} · ${r.pixels ?? "?"} pixels differ`
       : "";
-  const details = `${r.reason || "Checked"}\n${layout}`;
-  return `<details data-status="${r.status}"><summary><b class="${r.status}">${r.status}</b><strong>${escape(r.title)}</strong>
-    <span>${escape(r.state)} · ${r.width} · ${r.theme}</span></summary>
+  const details = `Layer: ${r.layer}\nExpected: ${expected}\nObserved: ${r.observed || r.reason || "Checked"}${r.reason ? `\nNotes: ${r.reason}` : ""}${layout ? `\nLayout: ${layout}` : ""}`;
+  return `<details data-status="${r.status}" data-layer="${r.layer}"><summary><b class="${r.status}">${r.status}</b><strong>${escape(r.title)}</strong>
+    <span>${escape(r.layer)} · ${escape(r.state)} · ${r.width} · ${r.theme}</span></summary>
     <p>${escape(r.section)} · <a href="${escape(to)}">#${escape(hash)}</a> / ${escape(r.route)} · ${severity(r)}</p>
-    <p>${escape(expected)}</p><pre>${escape(details)}</pre><div class="images">${images(r)}</div>
+    <pre>${escape(details)}</pre><div class="images">${images(r)}</div>
     <pre>${escape(r.target ?? "")}\n${escape(step)}</pre></details>`;
 }
 
@@ -52,28 +53,57 @@ export function report(
 ) {
   const {output, manifest, mode, selected} = options;
   const save = (file: string, value: string) => writeFileSync(join(output, file), value);
-  const counts = Object.fromEntries(states.map((state) => [state, rows.filter((r) => r.status === state).length]));
-  const unique = new Set(selected.filter((c) => !c.audit).map((c) => c.route)).size;
-  const repeated = selected.filter((c) => c.audit).length;
-  const coverage =
+  const counts = Object.fromEntries(states.map((state) => [state, rows.filter((r) => r.status === state).length])) as Record<Status, number>;
+  const byLayer = Object.fromEntries(
+    ["reference", "visual-replay", "react-render", "live-execution"].map((layer) => [
+      layer,
+      rows.filter((r) => r.layer === layer).length,
+    ]),
+  );
+  const uniqueRoutes = new Set(selected.map((c) => c.route)).size;
+  const walkthroughCases = selected.filter((c) => c.walkthrough).length;
+  const placementObs =
     mode === "inventory"
       ? 0
       : selected.reduce((n, c) => n + (c.kind === "receipt" && mode !== "workspace" ? 2 : 1), 0) *
         options.widths.length *
         options.themes.length;
-  const required = coverage + 1 + new Set(selected.map((c) => c.home)).size;
-  if (new Set(rows.map((r) => r.key)).size !== required || rows.length !== required)
+  const navObs = 1 + new Set(selected.map((c) => c.home)).size;
+  const coreObs = rows.filter(coreCheck).length;
+  const required = placementObs + navObs + coreObs;
+  if (new Set(rows.map((r) => r.key)).size !== required || rows.length !== required) {
     issues.push(`Expected ${required} distinct observations, collected ${rows.length}`);
-  for (const r of rows) {
-    if (navigation(r) || r.status !== "PASS") continue;
-    if (!r.reference || ((mode === "fixtures" || mode === "workspace") && !r.actual)) issues.push("Missing evidence " + r.key);
   }
-  const exit = issues.length || counts.FAIL ? 1 : counts.MANUAL || counts.BLOCKED || counts.UNMAPPED ? 2 : 0;
+  for (const r of rows) {
+    if (navigation(r) || coreCheck(r) || r.status !== "PASS") continue;
+    if (!r.reference || ((mode === "fixtures" || mode === "workspace") && !r.actual)) {
+      issues.push("Missing evidence " + r.key);
+    }
+  }
+  const exit =
+    issues.length || counts.FAIL
+      ? 1
+      : counts.MANUAL || counts.BLOCKED || counts.UNVERIFIED
+        ? 2
+        : 0;
   const summary = {
     mode,
-    unique,
-    repeated,
+    referenceSha256: manifest.sha256,
+    approvedSha256: manifest.approvedSha256,
+    sidebarFleets: manifest.fleets.length,
+    totalOriginalRoutes: manifest.cases.length,
+    selectedRoutes: uniqueRoutes,
+    walkthroughCases,
+    toolCoverage: {
+      guffboltBuiltIns: manifest.toolCoverage.guffboltBuiltIns.length,
+      runnerOfferedTools: manifest.toolCoverage.runnerOfferedTools.length,
+      distinctVisibleTools: manifest.toolCoverage.distinctVisibleTools.length,
+      restoreExamples: manifest.toolCoverage.restoreExamples.length,
+      privateMemoryCases: manifest.toolCoverage.privateMemoryCases.length,
+      missingTools: manifest.toolCoverage.missingTools,
+    },
     counts,
+    byLayer,
     issues,
     required,
     exit,
@@ -91,10 +121,13 @@ export function report(
     "section",
     "route",
     "title",
+    "layer",
     "state",
     "width",
     "theme",
     "status",
+    "expected",
+    "observed",
     "reason",
     "severity",
     "id",
@@ -114,10 +147,13 @@ export function report(
         r.section,
         r.route,
         r.title,
+        r.layer,
         r.state,
         r.width,
         r.theme,
         r.status,
+        r.expected,
+        r.observed,
         r.reason,
         severity(r),
         r.id ?? "",
@@ -140,18 +176,21 @@ export function report(
   save(
     "index.html",
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Fleet Prism · ${mode}</title><style>
-body{margin:4vw auto;width:min(94%,1100px);background:#11131a;color:#f6f5fc;font:16px/1.5 system-ui}
-a,b,h1{color:#c2b6ff}h1{margin:0}span,pre{color:#bbbcd2;font-weight:400;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+<title>AFT UI Audit · ${mode}</title><style>
+body{margin:4vw auto;width:min(94%,1100px);background:#08121f;color:#f5f6f8;font:16px/1.5 system-ui}
+a,h1{color:#c1f0d6}h1{margin:0}span,pre{color:#a3abb7;font-weight:400;font-size:14px}pre{white-space:pre-wrap;overflow-wrap:anywhere}
 summary{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 0;cursor:pointer}summary:hover{text-decoration:underline}
-summary span{margin-left:auto}details{border-top:1px solid #393a49}b{font-size:12px;display:inline-block;min-width:88px}.PASS{color:#93dabf}.FAIL{color:#ffb6bb}.MANUAL,.BLOCKED,.UNMAPPED{color:#f3cb87}
+summary span{margin-left:auto}details{border-top:1px solid #273e57}b{font-size:12px;display:inline-block;min-width:96px}
+.PASS{color:#b6e4c8}.FAIL{color:#ffb6bb}.MANUAL,.BLOCKED,.UNVERIFIED{color:#dfb698}
 .images{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));gap:8px}img{display:block;max-width:100%;margin-top:6px}
-input,select{font:inherit;padding:7px;color:inherit;background:#222432;border:1px solid #545569;border-radius:6px;max-width:95%}
-</style><h1>Fleet Prism</h1><p>${mode} · ${unique} primary · ${repeated} audit placements · ${escape(metadata.revision.slice(0, 10))}</p>
+input,select{font:inherit;padding:7px;color:inherit;background:#17293d;border:1px solid #334b64;border-radius:6px;max-width:95%}
+</style><h1>AFT UI Audit</h1>
+<p>${mode} · ${manifest.fleets.length} sidebar fleets · ${manifest.cases.length} routes · ${manifest.toolCoverage.guffboltBuiltIns.length} Guffbolt built-ins · ${manifest.toolCoverage.distinctVisibleTools.length} visible tools · ${escape(metadata.revision.slice(0, 10))}</p>
 <p>${states.map((s) => `<b class="${s}">${counts[s]} ${s}</b>`).join(" ")} · <a href="cases.csv">CSV</a> · <a href="results.json">Observations</a> · <a href="comparison.json">Baseline</a> · <a href="run.json">Run details</a></p>
-<p>Counts include navigation. Pixel comparisons use zero tolerance and no masks. Static receipts only verify rendering. External actions need independent evidence.</p>
+<p>Visual fixture replay and React rendering are separated from live execution. Printed tool names or replayed receipts never certify live backend execution.</p>
 <pre class="FAIL">${escape(issues.join("\n"))}</pre>
-<input id="query" type="search" aria-label="Find a fleet or case" placeholder="Find a fleet or case"> <select id="filter" aria-label="Filter observations"><option value="">All observations</option>${states.map((s) => `<option>${s}</option>`).join("")}</select>
+<input id="query" type="search" aria-label="Find a fleet or case" placeholder="Find a fleet or case">
+<select id="filter" aria-label="Filter observations"><option value="">All observations</option>${states.map((s) => `<option>${s}</option>`).join("")}</select>
 ${groups.join("")}
 <script>
 const query=document.querySelector("#query"),filter=document.querySelector("#filter");
