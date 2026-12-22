@@ -3,9 +3,9 @@
 //!
 //! The fleet is the run's, proved from the path and the body's fence; nothing
 //! in the body names a fleet. A request the fleet's approved grant already
-//! covers answers 200 at once. For a connected integration, the workspace's
-//! connection approves the card and answers 201 `approved`. That holds on a
-//! turn no fleet started, for a grant no person revoked. The run ends waiting
+//! covers answers 200 at once. For a connected integration or saved secret,
+//! the workspace's connection approves the card and answers 201 `approved`, for
+//! a grant no person revoked. The run ends waiting
 //! and resumes at once with the access. Any other sets the grant pending and
 //! raises the card a person answers, carrying the run's turn, and answers 201
 //! `raised`; the run then ends waiting, as a question's does. A card already
@@ -62,9 +62,9 @@ const STATE_SUPERSEDED: &str = "superseded";
         "Asks for `name` for the assigned fleet: a workspace secret or a connected ",
         "integration. An alternative `host` asks for a DNS hostname for web access. ",
         "`github` names its `scope`. A request the fleet's approved grant already covers ",
-        "answers 200 with no card. For a connected integration, the workspace's connection ",
-        "approves the card and answers 201 with state `approved`. That holds on a turn no fleet ",
-        "started, for a grant no person revoked. The run then ends waiting and resumes with the ",
+        "answers 200 with no card. For a connected integration or saved secret, the ",
+        "workspace's connection approves the card and answers 201 with state `approved` for a ",
+        "grant no person revoked. The run then ends waiting and resumes with the ",
         "access. ",
         "Any other raises a card carrying the run's turn and answers 201 with state `raised`; ",
         "the run then ends waiting for a person's answer. A card already open for the name ",

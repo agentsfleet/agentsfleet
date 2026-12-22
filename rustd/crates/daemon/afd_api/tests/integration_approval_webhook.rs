@@ -40,6 +40,8 @@ use self::harness::{json_body, send, send_with_headers};
 mod fixture;
 #[path = "approval_callback_live/person_link.rs"]
 mod person_link;
+#[path = "approval_callback_live/seed.rs"]
+mod seed;
 
 use self::fixture::Fixture;
 

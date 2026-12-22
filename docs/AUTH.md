@@ -1421,7 +1421,7 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
   On a plain `http_request` to a host with one sign-in, the runner's egress guard attaches its headers automatically. For a host with several, the request names one in `secret`; otherwise the guard sends nothing and lists the names.
 
-  The model never sees, names, writes, or places a credential. A host-less `custom_secret` works only for an enabled remote HTTPS MCP server that references it.
+  The model never sees, writes, or places a credential value. A host-less `custom_secret` works only for an enabled remote HTTPS MCP server that references it.
 
   Saving a secret signs in every workspace fleet unless revoked for that fleet. Revocation takes effect from the fleet's next run, while a live run keeps what it was issued. It never touches the connect/callback surface.
 

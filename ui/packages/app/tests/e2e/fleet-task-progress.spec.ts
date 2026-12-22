@@ -107,7 +107,10 @@ async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean)
   await expect(first.getByTestId("task-run-state")).toHaveText("In progress");
   // Both boxes are read in one frame: the thread may still be scrolling to its end.
   const {title, state} = await first.evaluate(node => {
-    const box = (id: string) => node.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect().toJSON() as DOMRect | undefined;
+    const box = (id: string) => {
+      const rect = node.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+      return rect ? {x: rect.x, y: rect.y, height: rect.height} : undefined;
+    };
     return {title: box("task-run-title"), state: box("task-run-state")};
   });
   if (!title || !state) throw new Error("Missing task title or status");

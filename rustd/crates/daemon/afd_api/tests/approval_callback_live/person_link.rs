@@ -1,4 +1,4 @@
-//! Dimension 3.3: a Slack approval callback must name the Slack team and user
+//! A Slack approval callback must name the Slack team and user
 //! who pressed the button, and that pair must be a verified
 //! `connector.person_links` row, before the gate resolves.
 
@@ -43,11 +43,25 @@ async fn integration_slack_approval_requires_linked_person() {
     .to_string();
     let partial_resp = callback(&router, fixture.fleet.as_str(), &partial_identity).await;
     assert_eq!(partial_resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        json_body(partial_resp)
+            .await
+            .get("error_code")
+            .and_then(Value::as_str),
+        Some(error_code::AUTH_FORBIDDEN.as_str())
+    );
     // A payload naming nobody answers for nobody.
     let anonymous =
         json!({"action_id": fixture.action.as_str(), "decision": "approve"}).to_string();
     let anonymous_resp = callback(&router, fixture.fleet.as_str(), &anonymous).await;
     assert_eq!(anonymous_resp.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        json_body(anonymous_resp)
+            .await
+            .get("error_code")
+            .and_then(Value::as_str),
+        Some(error_code::AUTH_FORBIDDEN.as_str())
+    );
     let unknown_fleet = mint_id();
     let missing_resp = callback(&router, unknown_fleet.as_str(), &unlinked_body).await;
     assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);

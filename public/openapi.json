@@ -3328,7 +3328,7 @@
           "Integration Grants"
         ],
         "summary": "Ask for a host, secret or integration",
-        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration, the workspace's connection approves the card and answers 201 with state `approved`. That holds on a turn no fleet started, for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`, and a daemon-managed integration that posts without a runner credential `UZ-AGT-030`.",
+        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration or saved secret, the workspace's connection approves the card and answers 201 with state `approved` for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`, and a daemon-managed integration that posts without a runner credential `UZ-AGT-030`.",
         "operationId": "runner_request_access",
         "parameters": [
           {
@@ -13123,7 +13123,7 @@
           "Webhooks"
         ],
         "summary": "Resolve a fleet approval gate",
-        "description": "Approves or rejects a fleet's pending request through an email link or Slack action. The body requires a valid signature using the fleet's webhook secret.",
+        "description": "Approves or rejects a fleet's pending request from a Slack interactive action. The body requires a valid signature using the deployment's approval signing secret and must name a Slack team and user linked to a workspace member.",
         "operationId": "approval_webhook",
         "parameters": [
           {
@@ -13168,6 +13168,16 @@
           },
           "401": {
             "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
             "content": {
               "application/problem+json": {
                 "schema": {

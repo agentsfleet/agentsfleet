@@ -93,10 +93,10 @@ If the daemon refuses the request, the tool receives a reason in the form `[kind
 The run continues. The daemon creates no card, and a repeat request for a pending grant creates no duplicate.
 
 **Who approves.** A workspace connection can cover a stored secret or a connected service.
-That approval applies when no fleet started the turn and no person revoked the grant.
+That approval applies whenever no person revoked the grant.
 
 A wider GitHub grant keeps existing write access and pinned branches when it adds repositories.
-If a fleet started the turn or someone revoked access, the daemon sets the grant to `pending`.
+If someone revoked access, the daemon sets the grant to `pending`.
 A person sees one card in **Summary** with the new scope in `requested_scope`.
 
 The card stays usable during a refresh. The turn enters `waiting`, so later messages can still run.

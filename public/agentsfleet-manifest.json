@@ -24,7 +24,7 @@
       "operationId": "patch_fleet",
       "method": "PATCH",
       "path": "/v1/workspaces/{workspace_id}/fleets/{fleet_id}",
-      "description": "Partial update of a Fleet. Body fields are optional and presence-based: name (rename the instance), model_ref (the model its next run uses), http_egress and package_domains (its network; a signed-in person only, an API key is refused), and status (\"archived\" cancels its work and keeps its history; archived is terminal).",
+      "description": "Partial update of a Fleet. Body fields are optional and presence-based: name (rename the instance), model_ref (the model its next run uses), http_egress and package_domains (its network; requires fleet:write), and status (\"archived\" cancels its work and keeps its history; archived is terminal).",
       "actionClass": "sensitive"
     },
     {
