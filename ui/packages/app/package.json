@@ -28,7 +28,7 @@
   },
   "dependencies": {
     "@agentsfleet/design-system": "workspace:*",
-    "@assistant-ui/react": "0.15.43",
+    "@assistant-ui/react": "0.15.45",
     "@assistant-ui/react-markdown": "0.14.29",
     "@clerk/nextjs": "^7.15.3",
     "@clerk/ui": "^1.48.0",

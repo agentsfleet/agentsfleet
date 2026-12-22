@@ -40,7 +40,8 @@ function mounted() {
   Object.defineProperty(anchor, "offsetTop", {value: 220}); Object.defineProperty(anchor, "offsetHeight", {value: 64});
   viewport.scrollTo = vi.fn();
   const getState = vi.fn(() => ({turnAnchor: "top" as const, element: {viewport, anchor, target},
-    targetConfig: {tallerThan: 160, visibleHeight: 96}, topAnchorTurn: {anchorId: "user", targetId: "assistant"}}));
+    targetConfig: {tallerThan: 160, visibleHeight: 96}, topAnchorTurn: {anchorId: "user", targetId: "assistant"},
+    registerContentInset: () => ({setHeight() {}, unregister() {}})}));
   cleanup = mountTopAnchorReserve({getState, subscribe: () => () => undefined});
   frame();
   return {getState, viewport};
