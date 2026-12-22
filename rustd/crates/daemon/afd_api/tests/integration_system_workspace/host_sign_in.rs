@@ -67,12 +67,10 @@ async fn integration_two_custom_secrets_sign_in_to_one_host() {
     .await;
     assert_eq!(replacing.status(), StatusCode::BAD_REQUEST);
     let replacing_body = json_body(replacing).await;
-    assert!(
-        replacing_body
-            .get("error_code")
-            .and_then(Value::as_str)
-            .is_some(),
-        "bad request carries a typed error_code: {replacing_body}"
+    assert_eq!(
+        replacing_body.get("error_code").and_then(Value::as_str),
+        Some(af_core::error_code::INVALID_REQUEST.as_str()),
+        "{replacing_body}"
     );
     f.cleanup().await;
 }
