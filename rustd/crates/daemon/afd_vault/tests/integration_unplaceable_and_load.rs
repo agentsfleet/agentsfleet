@@ -1,6 +1,5 @@
 //! Integration coverage for `Unplaceable` fail-closed paths across load,
-//! batch-load, shared-open, rewrite, replace, debug trace logging, and
-//! foreign-key refusal on conditional host replacement deletes.
+//! batch-load, shared-open, rewrite, replace and debug trace logging.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -10,9 +9,7 @@
 use std::convert::Infallible;
 
 use af_core::error_code;
-use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use afd_db::test_util::mint_id;
 use afd_vault::Kind;
 
 use crate::support::{Lane, MINTED_AT, body, named};
@@ -169,64 +166,4 @@ async fn assert_unplaceable_mutations_refused(lane: &Lane) {
         .await
         .expect_err("replace must refuse unplaceable row");
     assert_eq!(replace_unplaceable.code(), error_code::VAULT_DATA_INVALID);
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn delete_replacing_in_maps_model_foreign_key_to_still_referenced() {
-    let lane = Lane::create().await;
-    lane.store(
-        "held-sign-in",
-        Kind::CustomSecret,
-        r#"{"host":"api.ref.test","token":"tok"}"#,
-    )
-    .await;
-
-    let mut conn = lane.pool.acquire().await.expect("conn");
-    let secret_id: Uuid7 = sqlx::query_scalar(
-        "SELECT id FROM vault.secrets WHERE workspace_id = $1 AND key_name = $2",
-    )
-    .bind(&lane.workspace)
-    .bind("held-sign-in")
-    .fetch_one(&mut *conn)
-    .await
-    .expect("secret id");
-    let tenant_id: Uuid7 =
-        sqlx::query_scalar("SELECT tenant_id FROM identity.workspaces WHERE id = $1")
-            .bind(&lane.workspace)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("tenant id");
-    sqlx::query(
-        "INSERT INTO model.tenant_models \
-           (id, tenant_id, model_name, secret_id, workspace_id, selected, created_at, updated_at) \
-         VALUES ($1, $2, 'claude-opus-5', $3, $4, true, now(), now())",
-    )
-    .bind(mint_id())
-    .bind(&tenant_id)
-    .bind(&secret_id)
-    .bind(&lane.workspace)
-    .execute(&mut *conn)
-    .await
-    .expect("model entry referencing secret");
-    drop(conn);
-
-    let mut tx_conn = lane.pool.acquire().await.expect("conn for tx");
-    let mut tx = sqlx::Connection::begin(&mut *tx_conn)
-        .await
-        .expect("begin tx");
-    let err = lane
-        .keyless_directory()
-        .delete_replacing_in(
-            &mut tx,
-            &lane.workspace,
-            &named("held-sign-in"),
-            Kind::CustomSecret,
-            "api.ref.test",
-        )
-        .await
-        .expect_err("FK violation must map to StillReferenced");
-    assert!(err.is_still_referenced());
-    tx.rollback().await.expect("rollback tx");
-
-    lane.cleanup().await;
 }

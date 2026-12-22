@@ -93,7 +93,7 @@ describe("secretAddEffectFromFlags JSON-mode already-exists", () => {
   });
 });
 
-describe("secret --host, --kind, and --replace validation", () => {
+describe("secret --host and --kind validation", () => {
   test("refuses giving both --host and a host field inside --data", async () => {
     const { exit } = await runAdd({
       name: "k",
@@ -107,11 +107,9 @@ describe("secret --host, --kind, and --replace validation", () => {
     }
   });
 
-  test("refuses blank --host, blank --replace, and --replace on non-custom kinds", async () => {
+  test("refuses a blank --host, and --host or --kind beside the typed provider flags", async () => {
     for (const flags of [
       { name: "k", host: "   ", data: '{"token":"t"}' },
-      { name: "k", replace: "   ", data: '{"token":"t"}' },
-      { name: "k", kind: "webhook_secret", replace: "old", data: '{"secret":"s"}' },
       { name: "k", provider: "anthropic", apiKey: "sk-1", model: "claude", host: "api.anthropic.com" },
       { name: "k", provider: "anthropic", apiKey: "sk-1", model: "claude", kind: "custom_secret" },
     ]) {
@@ -120,7 +118,7 @@ describe("secret --host, --kind, and --replace validation", () => {
     }
   });
 
-  test("posts explicit --kind platform_key without replaces", async () => {
+  test("posts explicit --kind platform_key", async () => {
     const bodies: unknown[] = [];
     const http = Layer.succeed(HttpClient, {
       request: ((input: { body?: unknown }) => {

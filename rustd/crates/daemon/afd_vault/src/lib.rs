@@ -80,7 +80,6 @@ mod delete;
 mod describe;
 mod projection;
 mod read;
-mod replace_host;
 mod secret;
 #[cfg(test)]
 mod secret_tests;
@@ -102,7 +101,6 @@ pub use self::load::OpenedSecret;
 pub use self::locked::{Generation, Rewritten};
 pub use self::projection::{Kind, OPENAI_COMPATIBLE_PROVIDER};
 pub use self::read::SecretSummary;
-pub use self::replace_host::ReplaceHost;
 pub use self::secret::{MAX_DATA_BYTES, SecretBody, SecretName};
 
 /// The name of a workspace's checkpoint key.

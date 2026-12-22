@@ -57,7 +57,6 @@ fn only_a_datastore_that_would_not_answer_and_a_failed_statement_are_retryable()
         super::ErrorKind::DataTooLarge,
         super::ErrorKind::NotFound,
         super::ErrorKind::NameTaken,
-        super::ErrorKind::HostTaken,
         super::ErrorKind::StillReferenced,
         super::ErrorKind::ProviderRequired,
         super::ErrorKind::ProviderMustBeCustomEndpoint,
@@ -118,11 +117,6 @@ fn every_vault_error_kind_answers_its_code_and_detail() {
             detail::NAME_TAKEN,
         ),
         (
-            super::ErrorKind::HostTaken,
-            error_code::SECRET_HOST_TAKEN,
-            detail::HOST_TAKEN,
-        ),
-        (
             super::ErrorKind::StillReferenced,
             error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
             detail::STILL_REFERENCED,
@@ -173,6 +167,5 @@ fn every_vault_error_kind_answers_its_code_and_detail() {
         assert_eq!(error.code(), expected_code);
         assert_eq!(error.detail(), expected_detail);
     }
-    assert!(Error::from(super::ErrorKind::HostTaken).is_host_taken());
     assert!(Error::from(super::ErrorKind::KindMismatch).is_kind_mismatch());
 }

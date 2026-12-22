@@ -191,10 +191,10 @@ describe("secret list extra branches", () => {
 });
 
 // ---------------------------------------------------------------------------
-// secret create — --host and --replace
+// secret create — --host
 // ---------------------------------------------------------------------------
 
-describe("secret create --host and --replace", () => {
+describe("secret create --host", () => {
   test("stores the host given with --host and shows HOST in secrets list", async () => {
     await authedScope(async () => {
       let postBody = "";
@@ -212,7 +212,7 @@ describe("secret create --host and --replace", () => {
         const out = bufferStream();
         const err = bufferStream();
         const code = await runCli(
-          ["secrets", "create", "grafana", "--host", "randy.grafana.net", "--replace", "old-grafana", `--data={"token":"glsa_test"}`],
+          ["secrets", "create", "grafana", "--host", "randy.grafana.net", `--data={"token":"glsa_test"}`],
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(code).toBe(0);
@@ -220,7 +220,6 @@ describe("secret create --host and --replace", () => {
           name: "grafana",
           kind: "custom_secret",
           data: { token: "glsa_test", host: "randy.grafana.net" },
-          replaces: "old-grafana",
         });
 
         const listOut = bufferStream();

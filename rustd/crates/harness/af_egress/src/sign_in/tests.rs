@@ -9,36 +9,36 @@ fn should_resolve_mintable_and_static_sign_ins_by_canonical_host() {
     let lookup = Lookup::from_policy(&policy);
 
     assert!(matches!(
-        lookup.get(GITHUB),
+        lookup.held(GITHUB).first(),
         Some(HostSignIn::Mintable { name: "github", .. })
     ));
     assert!(matches!(
-        lookup.get("API.GITHUB.COM."),
+        lookup.held("API.GITHUB.COM.").first(),
         Some(HostSignIn::Mintable { name: "github", .. })
     ));
     assert!(matches!(
-        lookup.get("uploads.github.com"),
+        lookup.held("uploads.github.com").first(),
         Some(HostSignIn::Mintable { name: "github", .. })
     ));
     assert!(matches!(
-        lookup.get(GRAFANA),
+        lookup.held(GRAFANA).first(),
         Some(HostSignIn::Static {
             name: "grafana",
             ..
         })
     ));
     assert!(matches!(
-        lookup.get(ELASTIC),
+        lookup.held(ELASTIC).first(),
         Some(HostSignIn::Static {
             name: "elastic",
             ..
         })
     ));
-    assert!(lookup.get("unclaimed.example").is_none());
+    assert!(lookup.held("unclaimed.example").is_empty());
 }
 
 #[test]
-fn connection_wins_over_static_secret_claiming_the_same_host() {
+fn a_connection_and_a_secret_on_one_host_are_both_held() {
     let mut policy = policy();
     if let Some(map) = policy
         .secrets_map
@@ -51,18 +51,11 @@ fn connection_wins_over_static_secret_claiming_the_same_host() {
         );
     }
 
-    let capture = af_core::test_util::trace::Capture::install();
     let lookup = Lookup::from_policy(&policy);
 
-    assert!(matches!(
-        lookup.get(GITHUB),
-        Some(HostSignIn::Mintable { name: "github", .. })
-    ));
-    let event = capture.only("sign_in_host_collision");
-    assert_eq!(event.level, tracing::Level::WARN);
-    assert_eq!(event.field("host"), Some(GITHUB));
-    assert_eq!(event.field("winner"), Some("github"));
-    assert_eq!(event.field("omitted"), Some("rogue-github"));
+    let names: Vec<&str> = lookup.held(GITHUB).iter().map(HostSignIn::name).collect();
+    assert_eq!(names, ["github", "rogue-github"], "connections first");
+    assert!(lookup.held("unclaimed.example").is_empty());
 }
 
 #[test]
@@ -70,13 +63,19 @@ fn should_detect_case_insensitive_header_conflicts() -> Result<(), Box<dyn std::
     let policy = policy();
     let lookup = Lookup::from_policy(&policy);
 
-    let github = lookup.get(GITHUB).ok_or("missing github sign-in")?;
+    let github = lookup
+        .held(GITHUB)
+        .first()
+        .ok_or("missing github sign-in")?;
     let auth_header = [("authorization".to_owned(), "Bearer x".to_owned())];
     let accept_header = [("Accept".to_owned(), "application/json".to_owned())];
     assert_eq!(github.conflict_in(&auth_header), Some("authorization"));
     assert_eq!(github.conflict_in(&accept_header), None);
 
-    let elastic = lookup.get(ELASTIC).ok_or("missing elastic sign-in")?;
+    let elastic = lookup
+        .held(ELASTIC)
+        .first()
+        .ok_or("missing elastic sign-in")?;
     let api_key = [("x-api-key".to_owned(), "override".to_owned())];
     let ok_auth = [("Authorization".to_owned(), "Bearer ok".to_owned())];
     assert_eq!(elastic.conflict_in(&api_key), Some("x-api-key"));
@@ -93,7 +92,7 @@ fn hostless_or_invalid_static_entries_are_ignored() {
     }));
     let lookup = Lookup::from_policy(&policy);
 
-    assert!(lookup.get("legacy.example").is_none());
+    assert!(lookup.held("legacy.example").is_empty());
 }
 
 #[test]

@@ -28,11 +28,6 @@ CREATE TABLE vault.secrets (
     CONSTRAINT ck_secrets_meta_host_requires_shape CHECK (meta_host IS NULL OR meta_shape IS NOT NULL)
 );
 
--- At most one sign-in secret per canonical host within a workspace.
-CREATE UNIQUE INDEX uq_secrets_workspace_id_meta_host
-    ON vault.secrets (workspace_id, meta_host)
-    WHERE meta_host IS NOT NULL;
-
 GRANT SELECT, INSERT, UPDATE, DELETE ON vault.secrets TO api_runtime;
 
 REVOKE ALL ON vault.secrets FROM ops_readonly_human, ops_readonly_fleet;

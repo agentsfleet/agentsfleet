@@ -109,15 +109,6 @@ pub(super) const REQUEST: &[Problem] = &[
             "That name belongs to a secret the platform manages for this workspace. Choose another name.",
         ),
     },
-    Problem {
-        code: error_code::SECRET_HOST_TAKEN,
-        status: 409,
-        title: "Host sign-in already held",
-        hint: "Each host has at most one sign-in per workspace. Pass `replaces` with the current holder's name (CLI `--replace <existing-secret-name>`), or disconnect the connected app first.",
-        user_message: Some(
-            "Another sign-in already holds that host. Confirm replacing it, or disconnect the connected app first.",
-        ),
-    },
     // The webhook family carries no dashboard sentence, and that is a fact
     // about who reads it rather than an omission: every one of these is
     // rendered in a PROVIDER's delivery log — GitHub's, Slack's, Svix's — to an

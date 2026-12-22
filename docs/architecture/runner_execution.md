@@ -119,7 +119,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 
 | Tool | Runs in | Notes |
 |---|---|---|
-| `http_request` | Supervisor, through the run's egress guard | Sign-ins attach automatically by destination host (`token`, `basic`, or custom `headers`); cross-origin redirects never gain a sign-in |
+| `http_request` | Supervisor, through the run's egress guard | A host's one sign-in attaches automatically (`token`, `basic`, or custom `headers`); a host with several needs `secret` to name one; cross-origin redirects never gain a sign-in |
 | `web_fetch` | Supervisor or daemon | Hosts named in the run policy are read locally. A public fleet sends other HTTPS pages to Parallel Extract. |
 | `notify` | Daemon, through a fenced run verb (`POST /v1/runners/me/runs/{run_id}/notifications`) | Offered only when the workspace holds a `pushover` connection and the system workspace holds `app-pushover`; neither key reaches the runner or model; claimed once per turn under `run::effect`; not gated by `http_egress` |
 | `web_search` | Daemon, through a fenced run verb | Every model uses the same function tool. A public fleet searches through Parallel Fast first, with Exa as fallback. |

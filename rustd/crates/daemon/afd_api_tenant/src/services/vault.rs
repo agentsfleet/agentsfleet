@@ -16,9 +16,7 @@
 //! decrypt added to the list path would not compile, rather than passing review.
 
 use af_core::id::Uuid7;
-use afd_vault::{
-    Deleted, Kind, ReplaceHost, Result as VaultResult, SecretBody, SecretName, SecretSummary,
-};
+use afd_vault::{Deleted, Kind, Result as VaultResult, SecretBody, SecretName, SecretSummary};
 use jiff::Timestamp;
 
 /// Everything the workspace secret routes act through.
@@ -41,22 +39,6 @@ pub trait WorkspaceSecrets: Send + Sync + std::fmt::Debug + 'static {
         now: Timestamp,
     ) -> impl Future<Output = VaultResult<()>> + Send;
 
-    /// Atomically deletes `replaces` (requiring `custom_secret` holding `host`),
-    /// repoints MCP servers, carries over revoked fleet grants, and stores `body`
-    /// under `name` in one transaction.
-    ///
-    /// # Errors
-    /// Reports `NameTaken`, `HostTaken`, `StillReferenced`, or datastore/sealing errors.
-    fn store_replacing(
-        &self,
-        workspace: &Uuid7,
-        name: &SecretName,
-        body: &SecretBody,
-        replaces: &SecretName,
-        host: &str,
-        now: Timestamp,
-    ) -> impl Future<Output = VaultResult<ReplaceHost>> + Send;
-
     /// Every secret this workspace holds, as its non-secret descriptors.
     ///
     /// Performs no decrypt — see the module note.
@@ -74,7 +56,7 @@ pub trait WorkspaceSecrets: Send + Sync + std::fmt::Debug + 'static {
     /// still matches, all in one transaction.
     ///
     /// # Errors
-    /// Refuses missing rows, unplaceable kinds, host conflicts, or datastore/sealing errors.
+    /// Refuses missing rows, unplaceable kinds, or datastore/sealing errors.
     fn replace_locked<E, F>(
         &self,
         workspace: &Uuid7,
@@ -96,26 +78,6 @@ pub trait WorkspaceSecrets: Send + Sync + std::fmt::Debug + 'static {
         workspace: &Uuid7,
         name: &SecretName,
     ) -> impl Future<Output = VaultResult<Deleted>> + Send;
-
-    /// Finds the name of the `custom_secret` holding canonical `host`, without decrypting.
-    ///
-    /// # Errors
-    /// Reports a datastore that would not answer.
-    fn find_host_holder(
-        &self,
-        workspace: &Uuid7,
-        host: &str,
-    ) -> impl Future<Output = VaultResult<Option<String>>> + Send;
-
-    /// Finds any `(secret_name, host)` pairs holding any of `hosts`, without decrypting.
-    ///
-    /// # Errors
-    /// Reports a datastore that would not answer.
-    fn find_host_holders(
-        &self,
-        workspace: &Uuid7,
-        hosts: &[&str],
-    ) -> impl Future<Output = VaultResult<Vec<(String, String)>>> + Send;
 }
 
 /// The production store answers it through both of its halves.
@@ -128,18 +90,6 @@ impl WorkspaceSecrets for afd_vault::Vault {
         now: Timestamp,
     ) -> impl Future<Output = VaultResult<()>> + Send {
         Self::create(self, workspace, name, body, now)
-    }
-
-    fn store_replacing(
-        &self,
-        workspace: &Uuid7,
-        name: &SecretName,
-        body: &SecretBody,
-        replaces: &SecretName,
-        host: &str,
-        now: Timestamp,
-    ) -> impl Future<Output = VaultResult<ReplaceHost>> + Send {
-        Self::create_replacing(self, workspace, name, body, replaces, host, now)
     }
 
     fn list(
@@ -172,21 +122,5 @@ impl WorkspaceSecrets for afd_vault::Vault {
         name: &SecretName,
     ) -> impl Future<Output = VaultResult<Deleted>> + Send {
         self.directory().delete(workspace, name)
-    }
-
-    fn find_host_holder(
-        &self,
-        workspace: &Uuid7,
-        host: &str,
-    ) -> impl Future<Output = VaultResult<Option<String>>> + Send {
-        self.directory().find_host_holder(workspace, host)
-    }
-
-    fn find_host_holders(
-        &self,
-        workspace: &Uuid7,
-        hosts: &[&str],
-    ) -> impl Future<Output = VaultResult<Vec<(String, String)>>> + Send {
-        self.directory().find_host_holders(workspace, hosts)
     }
 }

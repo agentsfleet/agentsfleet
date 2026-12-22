@@ -73,38 +73,6 @@ impl Directory {
     ) -> Result<Deleted> {
         execute_delete(&mut **transaction, workspace, name).await
     }
-
-    /// Conditionally deletes `old_name` inside `transaction` ONLY when it is
-    /// still a `custom_secret` holding canonical `expected_host`.
-    ///
-    /// Returns `Ok(true)` iff exactly one row was deleted, so two concurrent
-    /// replacers serialize on the row lock and the second finds zero rows.
-    ///
-    /// # Errors
-    /// Reports `StillReferenced` on `fk_tenant_models_secret` or datastore errors.
-    pub async fn delete_replacing_in(
-        &self,
-        transaction: &mut Transaction<'_, sqlx::Postgres>,
-        workspace: &Uuid7,
-        old_name: &SecretName,
-        expected_kind: crate::Kind,
-        expected_host: &str,
-    ) -> Result<bool> {
-        let outcome = sqlx::query(sql::DELETE_SECRET_IF_HELD)
-            .bind(workspace)
-            .bind(old_name.as_str())
-            .bind(expected_kind.as_str())
-            .bind(expected_host)
-            .execute(&mut **transaction)
-            .await;
-        match outcome {
-            Ok(done) => Ok(done.rows_affected() == 1),
-            Err(err) if violates_foreign_key(&err, FK_TENANT_MODELS_SECRET) => {
-                Err(still_referenced())
-            }
-            Err(err) => Err(query(CONTEXT_DELETE)(err)),
-        }
-    }
 }
 
 async fn execute_delete<'e>(

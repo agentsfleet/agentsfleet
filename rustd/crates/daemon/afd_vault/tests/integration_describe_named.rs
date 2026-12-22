@@ -210,7 +210,7 @@ async fn should_describe_only_rows_in_the_workspace_it_was_asked_about() {
 }
 
 #[tokio::test]
-async fn should_expose_host_shape_and_find_host_holders_and_empty_describe_on() {
+async fn should_expose_host_shape_and_empty_describe_on() {
     let lane = Lane::create().await;
     lane.store(
         "stripe-sign-in",
@@ -233,22 +233,6 @@ async fn should_expose_host_shape_and_find_host_holders_and_empty_describe_on() 
     assert_eq!(summary.host(), Some("api.stripe.com"));
     assert_eq!(summary.shape(), Some(af_secrets::Shape::Token));
     assert_eq!(summary.shape_str(), Some("token"));
-
-    assert_eq!(
-        directory
-            .find_host_holders(&lane.workspace, &[])
-            .await
-            .expect("empty host query"),
-        Vec::<(String, String)>::new()
-    );
-    let holders = directory
-        .find_host_holders(&lane.workspace, &["api.stripe.com", "other.example.com"])
-        .await
-        .expect("host holders query");
-    assert_eq!(
-        holders,
-        vec![("stripe-sign-in".to_owned(), "api.stripe.com".to_owned())]
-    );
 
     let mut conn = lane.pool.acquire().await.expect("a connection");
     let empty_on = directory

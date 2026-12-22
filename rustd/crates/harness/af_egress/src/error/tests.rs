@@ -20,6 +20,7 @@ fn expected(name: &str) -> (Option<Refusal>, ErrorCode) {
         "host not allowed" => refused(Refusal::HostNotAllowed),
         "egress denied" => refused(Refusal::EgressDenied),
         "sign in conflict" => refused(Refusal::SignInConflict),
+        "sign in unchosen" => refused(Refusal::SignInUnchosen),
         "credential host not allowed" => refused(Refusal::CredentialHostNotAllowed),
         "secret not found" | "secret field not found" => {
             (Some(Refusal::SecretNotFound), error_code::SECRET_NOT_FOUND)

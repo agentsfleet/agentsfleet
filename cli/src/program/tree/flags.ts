@@ -201,11 +201,6 @@ export const secretHostFlag = textFlag(
   "Host this secret signs in to (e.g. api.stripe.com)",
   METAVAR.host,
 );
-export const secretReplaceFlag = textFlag(
-  "replace",
-  "Existing secret holding the same host to replace atomically",
-  METAVAR.name,
-);
 
 export const categoryFlag = textFlag("category", "Filter by category", METAVAR.name);
 export const actorFlag = textFlag("actor", "Only messages from senders matching this pattern (e.g. webhook:*)", METAVAR.glob);

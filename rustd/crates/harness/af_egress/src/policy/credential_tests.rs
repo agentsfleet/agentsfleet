@@ -116,3 +116,52 @@ fn empty_allowed_hosts_attaches_no_minted_sign_in() -> crate::Result<()> {
     assert!(allowed.sign_in.is_none());
     Ok(())
 }
+
+/// Two sign-ins on one host: neither is sent until the request names one, and
+/// a name that does not reach the host is refused by that name.
+#[test]
+fn a_host_with_several_sign_ins_is_signed_in_only_by_the_one_named() -> crate::Result<()> {
+    let mut policy = policy();
+    if let Some(map) = policy
+        .secrets_map
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        map.insert(
+            "grafana-staging".to_owned(),
+            serde_json::json!({"token": "glsa_staging_token", "host": GRAFANA}),
+        );
+    }
+    let guard = EgressPolicy::new(&policy);
+    let search = format!("https://{GRAFANA}/api/search");
+    let asking = |choice: SignInChoice| {
+        let mut request = draft("GET", &search, &[], None);
+        request.sign_in = choice;
+        guard.allow(request)
+    };
+
+    let unchosen = asking(SignInChoice::Automatic).err();
+    assert_eq!(
+        unchosen.as_ref().map(shown),
+        Some(shown(&raise::sign_in_unchosen(
+            GRAFANA,
+            &["grafana", "grafana-staging"]
+        )))
+    );
+
+    let named = asking(SignInChoice::Named("Grafana-Staging".to_owned()))?;
+    assert_eq!(
+        named.sign_in.as_ref().map(HostSignIn::name),
+        Some("grafana-staging")
+    );
+
+    let absent = asking(SignInChoice::Named("elastic".to_owned())).err();
+    assert_eq!(
+        absent.as_ref().map(shown),
+        Some(shown(&raise::credential_host_not_allowed(
+            "elastic", GRAFANA
+        )))
+    );
+    assert!(asking(SignInChoice::Never)?.sign_in.is_none());
+    Ok(())
+}

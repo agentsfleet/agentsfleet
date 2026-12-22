@@ -106,7 +106,7 @@ impl<'p> EgressPolicy<'p> {
         check_headers(&draft.headers)?;
         self.listed(host)?;
         reachable(&url, host)?;
-        let sign_in = Self::choose_sign_in(lookup, host, draft.sign_in, &draft.headers)?;
+        let sign_in = Self::choose_sign_in(lookup, host, &draft.sign_in, &draft.headers)?;
         Ok(Allowed {
             method,
             url,
@@ -143,14 +143,24 @@ impl<'p> EgressPolicy<'p> {
     fn choose_sign_in(
         lookup: &Lookup<'p>,
         host: &str,
-        choice: SignInChoice,
+        choice: &SignInChoice,
         headers: &[(String, String)],
     ) -> Result<Option<HostSignIn<'p>>> {
-        if choice == SignInChoice::Never {
-            return Ok(None);
-        }
-        let Some(chosen) = lookup.get(host).cloned() else {
-            return Ok(None);
+        let held = lookup.held(host);
+        let chosen = match (choice, held) {
+            (SignInChoice::Never, _) | (SignInChoice::Automatic, []) => return Ok(None),
+            (SignInChoice::Automatic, [only]) => only.clone(),
+            (SignInChoice::Automatic, several) => {
+                let names: Vec<&str> = several.iter().map(HostSignIn::name).collect();
+                let event = "sign_in_refused";
+                tracing::info!(event, host, reason = "unchosen");
+                return Err(raise::sign_in_unchosen(host, &names));
+            }
+            (SignInChoice::Named(name), held) => held
+                .iter()
+                .find(|sign_in| sign_in.name().eq_ignore_ascii_case(name))
+                .cloned()
+                .ok_or_else(|| raise::credential_host_not_allowed(name, host))?,
         };
         if let Some(conflict) = chosen.conflict_in(headers) {
             let sign_in = chosen.name();

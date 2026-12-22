@@ -19,7 +19,6 @@ use std::sync::Arc;
 use afd_api_wire::connector::ConsentRedirect;
 use afd_connector::callback::relay_uri;
 use afd_connector::{Started, Starting};
-use afd_credential::secrets::connector::{Connectors as _, Registry};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
@@ -27,7 +26,7 @@ use axum::response::{IntoResponse as _, Response};
 use super::{EVENT_WRITE, provider_of, state_secret, unconfigured};
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, WorkspaceConnectors as _, WorkspaceSecrets as _};
+use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
 /// `POST …/connectors/{provider}/connect`.
 ///
@@ -70,7 +69,6 @@ pub(crate) async fn start<D: TenantPlane>(
     let Some(admin) = services.platform_admin_workspace() else {
         return Err(unconfigured());
     };
-    check_secret_host_conflicts(services.as_ref(), &owned.workspace, provider).await?;
     let secret = state_secret(&services, admin).await?;
     let redirect_uri = relay_uri(services.dashboard(), provider);
 
@@ -97,31 +95,4 @@ pub(crate) async fn start<D: TenantPlane>(
         .into_response()),
         Started::NotConfigured => Err(unconfigured()),
     }
-}
-
-async fn check_secret_host_conflicts<D: TenantPlane>(
-    services: &D,
-    workspace: &af_core::id::Uuid7,
-    provider: afd_connector::Provider,
-) -> Result<(), Refusal> {
-    let Some(connector) = Registry::SHIPPED.resolve(provider.id()) else {
-        return Ok(());
-    };
-    let allowed_hosts = connector.allowed_hosts();
-    let holders = services
-        .secrets()
-        .find_host_holders(workspace, allowed_hosts)
-        .await
-        .map_err(Refusal::at(EVENT_WRITE))?;
-    if let Some((secret_name, host)) = holders.first() {
-        return Err(Refusal::conflict_sentence(
-            af_core::error_code::SECRET_HOST_TAKEN,
-            format!(
-                "secret '{secret_name}' already signs in to {host}; delete or update it before connecting {}",
-                provider.display_name()
-            ),
-            "host_held",
-        ));
-    }
-    Ok(())
 }

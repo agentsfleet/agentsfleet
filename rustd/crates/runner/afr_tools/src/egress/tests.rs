@@ -40,6 +40,7 @@ fn should_map_every_refusal_to_its_code() {
             Refusal::SignInConflict,
             ToolErrorCode::CredentialHeaderConflict,
         ),
+        (Refusal::SignInUnchosen, ToolErrorCode::InvalidArguments),
         (
             Refusal::CredentialHostNotAllowed,
             ToolErrorCode::CredentialHostNotAllowed,

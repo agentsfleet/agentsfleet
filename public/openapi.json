@@ -19566,7 +19566,7 @@
           "Secrets"
         ],
         "summary": "Store a workspace secret",
-        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. A host already held by another `custom_secret` or connected app returns 409 `UZ-VAULT-007` unless `replaces` names the existing `custom_secret`. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
+        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets may sign in to one host; a fleet names the one a request uses. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
         "operationId": "store_workspace_secret",
         "parameters": [
           {
@@ -19704,7 +19704,7 @@
           "Secrets"
         ],
         "summary": "Replace a secret's stored body",
-        "description": "Replaces the entire secret with the JSON object in `data` while keeping its stored `kind`. Omitted fields are removed. A missing name returns `UZ-VAULT-003` without creating it. A host held by another secret or connector returns 409 `UZ-VAULT-007`. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and keeps its value.",
+        "description": "Replaces the entire secret with the JSON object in `data` while keeping its stored `kind`. Omitted fields are removed. A missing name returns `UZ-VAULT-003` without creating it. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and keeps its value.",
         "operationId": "replace_workspace_secret",
         "parameters": [
           {
@@ -30845,13 +30845,6 @@
           "name": {
             "type": "string",
             "description": "Secret name: 1 to 64 lowercase letters, digits, or `-`."
-          },
-          "replaces": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional existing `custom_secret` holding the same canonical host to\ndelete and replace atomically in one transaction."
           }
         },
         "additionalProperties": false

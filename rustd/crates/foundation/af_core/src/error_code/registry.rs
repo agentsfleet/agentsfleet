@@ -31,7 +31,6 @@ pub const REGISTRY: &[ErrorCode] = &[
     super::SECRET_REFERENCED_BY_MODEL_ENTRIES,
     super::SECRET_NAME_TAKEN,
     super::SECRET_NAME_RESERVED,
-    super::SECRET_HOST_TAKEN,
     super::WEBHOOK_FLEET_NOT_FOUND,
     super::WEBHOOK_MALFORMED,
     super::WEBHOOK_SIGNATURE_INVALID,

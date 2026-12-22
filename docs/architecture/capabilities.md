@@ -67,6 +67,7 @@ The run also needs a decision profile, which selects the model for task decision
 
 A tool can use a credential only if the policy includes it.
 On an `http_request` to a bound host, `af_egress` attaches the sign-in headers (`Authorization: Bearer`, `Authorization: Basic`, or custom headers).
+When several sign-ins reach one host, the request names one in `secret`.
 
 The model sends plain requests and never names or writes a credential.
 A cross-origin redirect strips request headers and never gains a sign-in on the new origin.

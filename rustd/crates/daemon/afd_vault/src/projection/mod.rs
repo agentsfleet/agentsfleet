@@ -115,7 +115,7 @@ impl Projection {
     /// Builds the projection for a validated `custom_secret` sign-in.
     ///
     /// Only this constructor populates `host` and `shape`, so no other kind
-    /// can ever occupy the partial unique index `uq_secrets_workspace_id_meta_host`.
+    /// ever carries a sign-in host.
     pub(crate) fn for_custom_secret(sign_in: &SignIn, body: &Map<String, Value>) -> Self {
         Self {
             kind: Kind::CustomSecret,

@@ -47,9 +47,6 @@ pub const SECRET_NAME_TAKEN: ErrorCode = ErrorCode::declare("UZ-VAULT-005");
 /// The secret name is reserved by the platform (`encryption-checkpoint`, or a connector grant key).
 pub const SECRET_NAME_RESERVED: ErrorCode = ErrorCode::declare("UZ-VAULT-006");
 
-/// Another sign-in or connected app already holds this canonical host in the workspace (409).
-pub const SECRET_HOST_TAKEN: ErrorCode = ErrorCode::declare("UZ-VAULT-007");
-
 /// The path named a fleet this daemon has no row for.
 ///
 /// Answered before any secret is resolved, and it is the ONE refusal on this

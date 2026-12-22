@@ -154,12 +154,14 @@ pub(super) fn build_hop(
     Ok(outbound)
 }
 
+/// The sign-in bound to `url`'s host. One is bound per host here, so a named
+/// choice selects it too.
 pub(super) fn sign_in_for<'a>(
     sign_ins: &'a BTreeMap<String, Vec<(String, String)>>,
     url: &Url,
-    choice: SignInChoice,
+    choice: &SignInChoice,
 ) -> Option<&'a [(String, String)]> {
-    if choice == SignInChoice::Never {
+    if *choice == SignInChoice::Never {
         return None;
     }
     let host = canonical_host(url.host_str().unwrap_or_default());
@@ -216,10 +218,10 @@ mod tests {
         let default_url = Url::parse("https://api.example.com/v1").ok().unwrap();
         let non_default = Url::parse("https://api.example.com:9443/v1").ok().unwrap();
         let explicit = Url::parse("https://api.example.com:8443/v1").ok().unwrap();
-        assert!(sign_in_for(&sign_ins, &default_url, SignInChoice::Automatic).is_some());
-        assert!(sign_in_for(&sign_ins, &non_default, SignInChoice::Automatic).is_none());
+        assert!(sign_in_for(&sign_ins, &default_url, &SignInChoice::Automatic).is_some());
+        assert!(sign_in_for(&sign_ins, &non_default, &SignInChoice::Automatic).is_none());
         assert_eq!(
-            sign_in_for(&sign_ins, &explicit, SignInChoice::Automatic)
+            sign_in_for(&sign_ins, &explicit, &SignInChoice::Automatic)
                 .and_then(|pairs| pairs.first())
                 .map(|(_, value)| value.as_str()),
             Some("Bearer alt")

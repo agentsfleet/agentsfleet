@@ -10,17 +10,8 @@ export const SHAPE_OPTIONS: ReadonlyArray<{ value: SignInShape; label: string }>
   { value: SIGN_IN_SHAPE.headers, label: "Custom headers" },
 ];
 
-export type HostConflict = {
-  holder: string;
-  host: string;
-  name: string;
-  data: Record<string, unknown>;
-};
-
-const ERR_HOST_TAKEN = "UZ-VAULT-007";
 const NAME_PATTERN = /^[a-z0-9-]+$/;
 const HEADER_NAME_PATTERN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
-const HOST_CONFLICT_RE = /^secret '([^']+)' already signs in to ([^;\s]+)/;
 const headerEntrySchema = z.object({ key: z.string(), value: z.string() });
 
 export type FormValues = z.infer<ReturnType<typeof buildFormSchema>>;
@@ -95,19 +86,6 @@ export function buildPayload(values: FormValues): Record<string, unknown> {
   const host = canonicalizeHost(values.host);
   if (host) data.host = host;
   return data;
-}
-
-export function parseHostConflict(
-  mode: SecretFormMode,
-  result: { errorCode?: string; error?: string },
-  name: string,
-  data: Record<string, unknown>,
-): HostConflict | null {
-  if (mode !== SECRET_FORM_MODE.CREATE || result.errorCode !== ERR_HOST_TAKEN || !result.error) return null;
-  const match = HOST_CONFLICT_RE.exec(result.error);
-  const holder = match?.[1];
-  const host = match?.[2];
-  return holder && host ? { holder, host, name, data } : null;
 }
 
 function validateHeaderEntries(

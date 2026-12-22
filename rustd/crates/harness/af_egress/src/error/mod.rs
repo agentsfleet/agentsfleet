@@ -100,6 +100,15 @@ pub(crate) enum ErrorKind {
         sign_in: String,
     },
 
+    /// The host has several sign-ins and the request named none.
+    #[error("{host} has several sign-ins: {names}. Set `secret` to the one this request uses")]
+    SignInUnchosen {
+        /// The canonical destination host.
+        host: String,
+        /// The sign-ins' names, comma-separated.
+        names: String,
+    },
+
     /// A credential may not be sent to this host.
     #[error("credential {name} is not sent to {host}")]
     CredentialHostNotAllowed {
@@ -224,6 +233,7 @@ impl Error {
             ErrorKind::HostNotAllowed { .. } => Refusal::HostNotAllowed,
             ErrorKind::EgressDenied { .. } => Refusal::EgressDenied,
             ErrorKind::SignInConflict { .. } => Refusal::SignInConflict,
+            ErrorKind::SignInUnchosen { .. } => Refusal::SignInUnchosen,
             ErrorKind::CredentialHostNotAllowed { .. } => Refusal::CredentialHostNotAllowed,
             ErrorKind::SecretNotFound { .. } | ErrorKind::SecretFieldNotFound { .. } => {
                 Refusal::SecretNotFound
@@ -248,6 +258,7 @@ impl Error {
             | ErrorKind::HostNotAllowed { .. }
             | ErrorKind::EgressDenied { .. }
             | ErrorKind::SignInConflict { .. }
+            | ErrorKind::SignInUnchosen { .. }
             | ErrorKind::CredentialHostNotAllowed { .. } => error_code::INVALID_REQUEST,
             ErrorKind::SecretNotFound { .. } | ErrorKind::SecretFieldNotFound { .. } => {
                 error_code::SECRET_NOT_FOUND

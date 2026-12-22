@@ -25,9 +25,6 @@ pub const NOT_FOUND: &str = "secret not found in this workspace";
 /// `MSG_SECRET_NAME_TAKEN`.
 pub const NAME_TAKEN: &str = "a secret with this name already exists in this workspace; replace its value with `agentsfleet secrets update` instead of creating it again";
 
-/// Default refusal sentence when `uq_secrets_workspace_id_meta_host` stops a write.
-pub const HOST_TAKEN: &str = "another secret in this workspace already signs in to that host";
-
 /// The refusal sentence when `fk_tenant_models_secret` stops a secret delete.
 pub const STILL_REFERENCED: &str = "Secret is referenced by model registry entries";
 

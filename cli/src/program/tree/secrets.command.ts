@@ -22,7 +22,6 @@ import {
   secretHostFlag,
   secretKindFlag,
   secretNameArgument,
-  secretReplaceFlag,
   VERB,
 } from "./flags.ts";
 
@@ -35,7 +34,6 @@ const secretCreateCommand = Command.make("create", {
   name: secretNameArgument,
   kind: secretKindFlag,
   host: secretHostFlag,
-  replace: secretReplaceFlag,
   data: dataFlag,
   provider: providerFlag,
   baseUrl: baseUrlFlag,
@@ -43,12 +41,11 @@ const secretCreateCommand = Command.make("create", {
   model: modelFlag,
 }).pipe(
   Command.withDescription("Save a secret (a JSON object) in this workspace"),
-  guardedHandler(({ name, kind, host, replace, data, provider, baseUrl, apiKey, model }) =>
+  guardedHandler(({ name, kind, host, data, provider, baseUrl, apiKey, model }) =>
     secretAddEffectFromFlags({
       name,
       kind: opt(kind),
       host: opt(host),
-      replace: opt(replace),
       data: opt(data),
       provider: opt(provider),
       baseUrl: opt(baseUrl),

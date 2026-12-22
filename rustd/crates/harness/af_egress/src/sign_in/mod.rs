@@ -1,13 +1,14 @@
 //! Host-keyed sign-in lookup for one run.
 //!
-//! Each canonical host maps to at most one sign-in:
+//! Each canonical host maps to every sign-in that reaches it:
 //! - Connected apps (`ExecutionPolicy::mintable`) claim every canonical entry in
 //!   their `allowed_hosts` as a bearer token minted on first use.
 //! - Static `custom_secret` rows in `ExecutionPolicy::secrets_map` that parse as
 //!   a valid [`af_secrets::SignIn`] with a `host` claim that canonical host.
-//! - If a connected app and a static secret ever claim the same host (for
-//!   instance after a release widens a connector's host list), the connected app
-//!   wins, the static secret is not attached, and a warning event is logged.
+//!
+//! A host with one sign-in is signed in automatically. A host with several
+//! (two accounts of one service, or a connected app beside a saved token) is
+//! signed in only by the one a request names.
 
 use std::collections::BTreeMap;
 
@@ -17,10 +18,12 @@ use af_wire::policy::ExecutionPolicy;
 use crate::host;
 
 /// Whether a request may have the run's host sign-in attached.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInChoice {
     /// Attach the single sign-in bound to the request's canonical host, if any.
     Automatic,
+    /// Attach the sign-in of this name, which must reach the request's host.
+    Named(String),
     /// Never attach a sign-in (used by `web_fetch`, browser, MCP connect, and
     /// cross-origin redirect continuations).
     Never,
@@ -68,26 +71,26 @@ impl<'p> HostSignIn<'p> {
 /// Deterministic canonical-host lookup for one run.
 #[derive(Debug)]
 pub(crate) struct Lookup<'p> {
-    by_host: BTreeMap<String, HostSignIn<'p>>,
+    by_host: BTreeMap<String, Vec<HostSignIn<'p>>>,
 }
 
 impl<'p> Lookup<'p> {
-    /// Builds the host → sign-in table from `policy`.
-    ///
-    /// Connections claim their `allowed_hosts` first so a connection always wins
-    /// over a static `custom_secret` on the same host.
+    /// Builds the host → sign-ins table from `policy`, connections first.
     pub(crate) fn from_policy(policy: &'p ExecutionPolicy<'p>) -> Self {
-        let mut by_host: BTreeMap<String, HostSignIn<'p>> = BTreeMap::new();
+        let mut by_host: BTreeMap<String, Vec<HostSignIn<'p>>> = BTreeMap::new();
 
         for mintable in &policy.mintable {
             for raw_host in &mintable.allowed_hosts {
                 let Some(canonical) = host::canonical_host(raw_host) else {
                     continue;
                 };
-                by_host.entry(canonical).or_insert(HostSignIn::Mintable {
-                    name: mintable.name.as_ref(),
-                    integration: mintable.integration.as_ref(),
-                });
+                by_host
+                    .entry(canonical)
+                    .or_default()
+                    .push(HostSignIn::Mintable {
+                        name: mintable.name.as_ref(),
+                        integration: mintable.integration.as_ref(),
+                    });
             }
         }
 
@@ -106,25 +109,13 @@ impl<'p> Lookup<'p> {
                 let Some(canonical) = sign_in.host() else {
                     continue;
                 };
-                if let Some(existing) = by_host.get(canonical) {
-                    let existing_name = existing.name();
-                    let secret_name = name.as_str();
-                    tracing::warn!(
-                        event = "sign_in_host_collision",
-                        host = canonical,
-                        winner = existing_name,
-                        omitted = secret_name,
-                        "omitting custom_secret sign-in because host is already claimed"
-                    );
-                    continue;
-                }
-                by_host.insert(
-                    canonical.to_owned(),
-                    HostSignIn::Static {
+                by_host
+                    .entry(canonical.to_owned())
+                    .or_default()
+                    .push(HostSignIn::Static {
                         name: name.as_str(),
                         sign_in,
-                    },
-                );
+                    });
             }
         }
 
@@ -135,13 +126,15 @@ impl<'p> Lookup<'p> {
     pub(crate) fn holds(&self, name: &str) -> bool {
         self.by_host
             .values()
+            .flatten()
             .any(|held| held.name().eq_ignore_ascii_case(name))
     }
 
-    /// Returns the sign-in bound to `canonical_host`, if any.
-    pub(crate) fn get(&self, canonical_host: &str) -> Option<&HostSignIn<'p>> {
-        let lookup = host::canonical_host(canonical_host)?;
-        self.by_host.get(&lookup)
+    /// Every sign-in that reaches `canonical_host`, connections first.
+    pub(crate) fn held(&self, canonical_host: &str) -> &[HostSignIn<'p>] {
+        host::canonical_host(canonical_host)
+            .and_then(|lookup| self.by_host.get(&lookup))
+            .map_or(&[], Vec::as_slice)
     }
 }
 

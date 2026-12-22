@@ -91,7 +91,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 ## Track F — Live PostHog Analytics & Overnight 24-Hour Scheduler Test
 
 ### F.1 Live PostHog analytics & privacy audit (owner watches Live Events stream)
-- Walk key UI and CLI flows: sign-in, workspace switch, fleet create, chat turn, and secret create or `--replace`. Also cover connector connect/disconnect (GitHub, Slack, MCP, optional Pushover), approval approve/deny, and settings update.
+- Walk key UI and CLI flows: sign-in, workspace switch, fleet create, chat turn, and secret create. Also cover connector connect/disconnect (GitHub, Slack, MCP, optional Pushover), approval approve/deny, and settings update.
 - **Verify in PostHog live ingestion:**
   - Expected events arrive with exact declared event names and fixed-vocabulary properties.
   - **Privacy proof:** Confirm zero secret values, prompt bodies, raw tokens, or canary strings (`CANARY_VAULT`, `CANARY_DOC`, `CANARY_PII`). Verify `ph-no-capture` and `ph-no-record` on secret dialogs and session replays.
@@ -130,7 +130,7 @@ Verify every live integration end-to-end with the owner completing OAuth / subsc
 6. **H.6 Pushover (`notify`) — Optional / Product-Gated (`PR-01`):**
    - **Default (`ENABLE_PUSHOVER=0`):** Record as `SKIPPED (product-gated PR-01)`. Do not block launch readiness on third-party mobile app setup until mobile notifications are finalized.
    - **When explicitly enabled (`ENABLE_PUSHOVER=1`):** Verify `notify` stays hidden before connect and after disconnect. Confirm callback strips `pushover_user_key`, phone receipt arrives outside `QUIET_HOURS`, secrets scrub, retries dedup (`OncePerTurn`), and quiet hours suppress alerts.
-7. **H.7 Host-bound `custom_secret` & redirect fence:** Save `token`, `basic`, and `headers` shapes and verify host auto-attachment without `${secrets.…}` placeholders (including PostHog API). Verify `409` host conflict and atomic `--replace` in CLI and UI. Hit a live `302` cross-origin redirect and prove credentials never forward.
+7. **H.7 Host-bound `custom_secret` & redirect fence:** Save `token`, `basic`, and `headers` shapes and verify host auto-attachment without `${secrets.…}` placeholders (including PostHog API). Save two secrets for one host, then verify `http_request` refuses without `secret` and signs in with the one it names. Hit a live `302` cross-origin redirect and prove credentials never forward.
 
 ---
 

@@ -223,58 +223,34 @@ async fn integration_store_secret_refuses_unreadable_host() {
     let detail = body.get("detail").and_then(Value::as_str).unwrap_or("");
     assert!(detail.contains("host"), "{detail}");
 
-    // One sign-in per host: second secret for the same canonical host returns 409 UZ-VAULT-007,
-    // and passing `replaces` swaps them atomically.
-    let first = h
-        .post_secret(&json!({
-            "name": "grafana-a",
-            "kind": "custom_secret",
-            "data": { "token": "tok-a", "host": "RANDY.GRAFANA.NET." }
-        }))
-        .await;
-    assert_eq!(first.status(), StatusCode::CREATED);
-
-    let conflict = h
-        .post_secret(&json!({
-            "name": "grafana-b",
-            "kind": "custom_secret",
-            "data": { "token": "tok-b", "host": "randy.grafana.net" }
-        }))
-        .await;
-    assert_eq!(conflict.status(), StatusCode::CONFLICT);
-    let conflict_body: Value = conflict.json().await.expect("conflict json");
-    assert_eq!(
-        conflict_body.get("error_code").and_then(Value::as_str),
-        Some("UZ-VAULT-007")
-    );
-    assert_eq!(
-        conflict_body.get("current_state").and_then(Value::as_str),
-        Some("host_held")
-    );
-
-    let replaced = h
-        .post_secret(&json!({
-            "name": "grafana-b",
-            "kind": "custom_secret",
-            "data": { "token": "tok-b", "host": "randy.grafana.net" },
-            "replaces": "grafana-a"
-        }))
-        .await;
-    assert_eq!(replaced.status(), StatusCode::CREATED);
+    // Two secrets may sign in to one canonical host, however each wrote it.
+    for (name, host) in [
+        ("grafana-a", "RANDY.GRAFANA.NET."),
+        ("grafana-b", "randy.grafana.net"),
+    ] {
+        let stored = h
+            .post_secret(&json!({
+                "name": name,
+                "kind": "custom_secret",
+                "data": { "token": "tok-fixture", "host": host }
+            }))
+            .await;
+        assert_eq!(stored.status(), StatusCode::CREATED, "{name}");
+    }
 
     let listed = h.list_secrets().await;
     let items = listed
         .get("secrets")
         .and_then(Value::as_array)
         .expect("secrets array");
-    assert_eq!(items.len(), 1);
-    let first = items.first().expect("one stored secret");
-    assert_eq!(first.get("name").and_then(Value::as_str), Some("grafana-b"));
-    assert_eq!(
-        first.get("host").and_then(Value::as_str),
-        Some("randy.grafana.net")
-    );
-    assert_eq!(first.get("shape").and_then(Value::as_str), Some("token"));
+    assert_eq!(items.len(), 2);
+    for item in items {
+        assert_eq!(
+            item.get("host").and_then(Value::as_str),
+            Some("randy.grafana.net")
+        );
+        assert_eq!(item.get("shape").and_then(Value::as_str), Some("token"));
+    }
 
     h.shutdown().await;
 }

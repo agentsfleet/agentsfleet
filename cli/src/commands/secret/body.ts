@@ -43,7 +43,6 @@ export interface SecretAddFlags {
   readonly name?: string | undefined;
   readonly kind?: string | undefined;
   readonly host?: string | undefined;
-  readonly replace?: string | undefined;
   readonly data?: string | undefined;
   readonly provider?: string | undefined;
   readonly baseUrl?: string | undefined;
@@ -54,7 +53,6 @@ export interface SecretAddFlags {
 export interface ResolvedSecretPayload {
   readonly kind: string;
   readonly data: Record<string, unknown>;
-  readonly replaces?: string | undefined;
 }
 
 type ParsedData =
@@ -233,10 +231,10 @@ const resolveTypedPayload = (
         }),
       );
     }
-    if (isString(flags.host) || isString(flags.replace)) {
+    if (isString(flags.host)) {
       return yield* Effect.fail(
         new ValidationError({
-          detail: "--host and --replace are only valid for custom_secret with --data",
+          detail: "--host is only valid for custom_secret with --data",
           suggestion: PROVIDER_ADD_USAGE,
         }),
       );
@@ -265,8 +263,8 @@ const resolveTypedPayload = (
     return { kind: expectedKind, data: typed.value };
   });
 
-// Resolve the secret `kind`, `data` object, and optional `replaces` target
-// from whichever input form the caller used: typed flags or `--data`.
+// Resolve the secret `kind` and `data` object from whichever input form the
+// caller used: typed flags or `--data`.
 export const resolveSecretBody = (
   flags: SecretAddFlags,
 ): Effect.Effect<ResolvedSecretPayload, CliError> =>
@@ -289,16 +287,5 @@ export const resolveSecretBody = (
         new ValidationError({ detail: merged.message, suggestion: merged.suggestion }),
       );
     }
-    const replaces = flags.replace?.trim();
-    if (isString(flags.replace) && (!replaces || kind !== SECRET_KIND_CUSTOM)) {
-      return yield* Effect.fail(
-        new ValidationError({
-          detail: !replaces
-            ? "--replace must name an existing secret"
-            : "--replace is only valid with kind custom_secret",
-          suggestion: "pass --replace <existing-secret-name> on a custom_secret create",
-        }),
-      );
-    }
-    return { kind, data: merged.value, ...(replaces ? { replaces } : {}) };
+    return { kind, data: merged.value };
   });

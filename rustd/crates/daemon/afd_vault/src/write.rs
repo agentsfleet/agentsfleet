@@ -4,7 +4,6 @@
 use af_core::id::Uuid7;
 use af_crypto::aad::Aad;
 use af_crypto::envelope::Envelope;
-use afd_db::constraint::violates_unique;
 use jiff::Timestamp;
 use sqlx::Transaction;
 
@@ -16,9 +15,6 @@ use crate::{Vault, sql};
 const CONTEXT_CREATE: &str = "claim a secret name";
 const CONTEXT_REPLACE: &str = "replace a secret body";
 const CONTEXT_LOCK_KIND: &str = "lock secret kind for replace";
-
-/// The partial unique index enforcing at most one sign-in secret per host per workspace.
-pub(crate) const UQ_SECRETS_HOST: &str = "uq_secrets_workspace_id_meta_host";
 
 #[derive(sqlx::FromRow)]
 struct MetaKindRow {
@@ -62,8 +58,7 @@ impl Vault {
     /// Stores `body` under a name this workspace does not yet hold.
     ///
     /// # Errors
-    /// Refuses a taken name (`NameTaken`), a host already held by another
-    /// `custom_secret` (`HostTaken`), datastore errors, or sealing errors.
+    /// Refuses a taken name (`NameTaken`), datastore errors, or sealing errors.
     pub async fn create(
         &self,
         workspace: &Uuid7,
@@ -116,13 +111,7 @@ impl Vault {
             .bind(projection.shape.map(af_secrets::Shape::as_str))
             .execute(&mut **transaction)
             .await
-            .map_err(|err| {
-                if violates_unique(&err, UQ_SECRETS_HOST) {
-                    ErrorKind::HostTaken.into()
-                } else {
-                    query(CONTEXT_CREATE)(err)
-                }
-            })?;
+            .map_err(query(CONTEXT_CREATE))?;
 
         if written.rows_affected() == 0 {
             return Err(ErrorKind::NameTaken.into());
@@ -147,7 +136,7 @@ impl Vault {
     /// authoritative kind inside one transaction.
     ///
     /// # Errors
-    /// Reports `NotFound`, `Unplaceable`, `KindMismatch`, `HostTaken`, or
+    /// Reports `NotFound`, `Unplaceable`, `KindMismatch`, or
     /// datastore/sealing errors. Caller validation failures return as `Ok(Err(e))`.
     pub async fn replace_locked<E>(
         &self,
@@ -205,7 +194,7 @@ impl Vault {
     ///
     /// # Errors
     /// Refuses missing rows (`NotFound`), mismatched kind (`KindMismatch`),
-    /// host conflicts (`HostTaken`), datastore errors, or sealing errors.
+    /// datastore errors, or sealing errors.
     pub async fn replace(
         &self,
         workspace: &Uuid7,
@@ -319,12 +308,6 @@ pub(crate) async fn update_row(
         .bind(projection.shape.map(af_secrets::Shape::as_str))
         .execute(&mut **transaction)
         .await
-        .map_err(|err| {
-            if violates_unique(&err, UQ_SECRETS_HOST) {
-                ErrorKind::HostTaken.into()
-            } else {
-                query(context)(err)
-            }
-        })?;
+        .map_err(query(context))?;
     Ok(written.rows_affected())
 }

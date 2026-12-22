@@ -167,7 +167,7 @@ impl LocalOutbound {
         let mut sign_in = request.sign_in;
         let mut followed = 0;
         loop {
-            let bound = sign_in_for(&self.sign_ins, &url, sign_in);
+            let bound = sign_in_for(&self.sign_ins, &url, &sign_in);
             let response = build_hop(
                 &self.client,
                 &method,

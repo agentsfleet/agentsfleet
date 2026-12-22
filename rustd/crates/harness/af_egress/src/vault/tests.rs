@@ -17,7 +17,10 @@ async fn should_resolve_static_sign_in_headers_without_minting()
 -> Result<(), Box<dyn std::error::Error>> {
     let policy = policy();
     let lookup = Lookup::from_policy(&policy);
-    let chosen = lookup.get(GRAFANA).ok_or("missing grafana sign-in")?;
+    let chosen = lookup
+        .held(GRAFANA)
+        .first()
+        .ok_or("missing grafana sign-in")?;
     let clock = FixedClock::at(START);
     let mint = CountingMint::answering(MINTED, TOKEN_LIFETIME, clock.clone());
     let mut vault = Vault::new(RUN_ID, &mint, &clock);
@@ -47,7 +50,10 @@ async fn should_mint_once_and_reuse_until_shortly_before_expiry()
 -> Result<(), Box<dyn std::error::Error>> {
     let policy = policy();
     let lookup = Lookup::from_policy(&policy);
-    let chosen = lookup.get(GITHUB).ok_or("missing github sign-in")?;
+    let chosen = lookup
+        .held(GITHUB)
+        .first()
+        .ok_or("missing github sign-in")?;
     let clock = FixedClock::at(START);
     let mint = CountingMint::answering(MINTED, TOKEN_LIFETIME, clock.clone());
     let mut vault = Vault::new(RUN_ID, &mint, &clock);
@@ -88,7 +94,10 @@ async fn should_refuse_with_the_daemons_words_when_the_mint_is_refused()
 -> Result<(), Box<dyn std::error::Error>> {
     let policy = policy();
     let lookup = Lookup::from_policy(&policy);
-    let chosen = lookup.get(GITHUB).ok_or("missing github sign-in")?;
+    let chosen = lookup
+        .held(GITHUB)
+        .first()
+        .ok_or("missing github sign-in")?;
     let clock = FixedClock::at(START);
     let mint = CountingMint::refusing("UZ-REPAIR-004: grant revoked", clock.clone());
     let mut vault = Vault::new(RUN_ID, &mint, &clock);
@@ -110,7 +119,10 @@ async fn should_mask_every_minted_token_and_nothing_before_a_mint()
 -> Result<(), Box<dyn std::error::Error>> {
     let policy = policy();
     let lookup = Lookup::from_policy(&policy);
-    let chosen = lookup.get(GITHUB).ok_or("missing github sign-in")?;
+    let chosen = lookup
+        .held(GITHUB)
+        .first()
+        .ok_or("missing github sign-in")?;
     let clock = FixedClock::at(START);
     let mint = CountingMint::answering(MINTED, TOKEN_LIFETIME, clock.clone());
     let mut vault = Vault::new(RUN_ID, &mint, &clock);
