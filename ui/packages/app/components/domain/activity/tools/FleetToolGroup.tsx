@@ -18,15 +18,15 @@ type Props = {
   children: ReactNode;
 };
 
-export const RecoveredCommands = createContext<ReadonlySet<string> | undefined>(undefined);
+export const RecoveredCalls = createContext<ReadonlySet<string> | undefined>(undefined);
 
 export const FleetToolGroup = memo(function FleetToolGroup(props: Props) {
   const {content, indices, running, children} = props;
   const activity = toolGroupActivity(content, indices, running, groupDuration(props), props.failedCommandId);
   return <ToolCallList paused={props.paused} step={props.step} activity={activity}>
-    <RecoveredCommands.Provider value={activity.recoveredCalls}>
+    <RecoveredCalls.Provider value={activity.recoveredCalls}>
       <FleetLiveUpdates paused={props.paused ?? false}>{children}</FleetLiveUpdates>
-    </RecoveredCommands.Provider>
+    </RecoveredCalls.Provider>
   </ToolCallList>;
 }, sameToolGroup);
 

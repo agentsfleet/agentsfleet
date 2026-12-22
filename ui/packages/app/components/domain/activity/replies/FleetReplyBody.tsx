@@ -7,7 +7,7 @@ import { FLEET_OUTCOME_CLASS } from "../messages/FleetFailedOutcome";
 import { FleetReplyFailure } from "./FleetReplyFailure";
 import { FleetMessageRow, ROW_TONE } from "../messages/FleetMessageRow";
 import { replyThinking } from "./fleet-reply-content";
-import { isCommand } from "../tools/presentation/tool-call-activity";
+import { isCommand } from "../tools/presentation/tool-recovery";
 import { readRunProgress } from "../tools/presentation/run-progress";
 import { FleetReplyParts } from "./FleetReplyParts";
 import { FleetReplyActions } from "./FleetReplyActions";

@@ -171,7 +171,50 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([probe, read], [0, 1], false).state).toBe(CELL_STATE.FAILED);
   });
 
-  it.each([TOOL_NAME.REQUEST_ACCESS, TOOL_NAME.HTTP_REQUEST, "mcp__server__read", "notify", TOOL_NAME.FILE_WRITE, TOOL_NAME.SHELL])(
+  it.each([
+    ["a lookup that found nothing, once any later step works", [TOOL_NAME.FILE_READ, {path: "watch-log.md"}], [TOOL_NAME.FILE_WRITE, {path: "watch-log.md"}]],
+    ["a command refused for its arguments, once a command runs", [TOOL_NAME.RUN_COMMAND, {commandLine: "ls"}], [TOOL_NAME.RUN_COMMAND, {command_line: "ls"}]],
+    ["a write, once the same file is written", [TOOL_NAME.FILE_EDIT, {path: "a.ts"}], [TOOL_NAME.FILE_WRITE, {path: "/workspace/a.ts"}]],
+    ["a page read, once another page is read", [TOOL_NAME.WEB_FETCH, {url: "https://a.test"}], [TOOL_NAME.WEB_FETCH, {url: "https://b.test"}]],
+    ["a GET, once another GET answers", [TOOL_NAME.HTTP_REQUEST, {url: "https://a.test"}], [TOOL_NAME.HTTP_REQUEST, {url: "https://b.test", method: "GET"}]],
+    ["a POST, once the same request succeeds", [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}], [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}]],
+    ["a trigger, once one of its kind is added", [TOOL_NAME.TRIGGER_ADD, {kind: "mention", channel: "#ops"}], [TOOL_NAME.TRIGGER_ADD, {kind: "mention", channel: "C042"}]],
+    ["a connected tool, once it answers", ["mcp__posthog__exec", {}], ["mcp__posthog__exec", {}]],
+  ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("recovers %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
+    const failed = {...part(failedName, CELL_STATE.FAILED), toolCallId: "failed", args: failedArgs};
+    const later = {...part(laterName, SUCCESS), toolCallId: "later", args: laterArgs};
+    const group = toolGroupActivity([failed, later], [0, 1], false);
+    expect(group.label).toMatch(/^Worked · /);
+    expect(group).toMatchObject({state: CELL_STATE.SETTLED, recoveredCalls: new Set(["failed"])});
+    expect(toolGroupActivity([later, failed], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+    const retrying = toolGroupActivity([failed, {...later, result: undefined}], [0, 1], true);
+    expect(retrying.state).toBe(RUNNING);
+  });
+
+  it.each([
+    ["a write of another file", [TOOL_NAME.FILE_WRITE, {path: "a.ts"}], [TOOL_NAME.FILE_WRITE, {path: "b.ts"}]],
+    ["a read of the file that was not written", [TOOL_NAME.FILE_WRITE, {path: "a.ts"}], [TOOL_NAME.FILE_READ, {path: "a.ts"}]],
+    ["a GET after a refused POST", [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}], [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`}]],
+    ["a trigger of another kind", [TOOL_NAME.TRIGGER_ADD, {kind: "mention"}], [TOOL_NAME.TRIGGER_ADD, {kind: "github"}]],
+    ["access to another service", [TOOL_NAME.REQUEST_ACCESS, {name: "slack"}], [TOOL_NAME.REQUEST_ACCESS, {name: "github"}]],
+    ["a list of the schedules after one was refused", [TOOL_NAME.SCHEDULE, {action: "create"}], [TOOL_NAME.SCHEDULE, {action: "list"}]],
+    ["input to another process", [TOOL_NAME.MANAGE_PROCESS, {session_id: 7}], [TOOL_NAME.MANAGE_PROCESS, {session_id: 8}]],
+    ["a status after a refused push", [TOOL_NAME.GIT, {args: ["push"]}], [TOOL_NAME.GIT, {args: ["status"]}]],
+  ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("keeps a failure red when the later success was %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
+    const failed = {...part(failedName, CELL_STATE.FAILED), toolCallId: "failed", args: failedArgs};
+    const later = {...part(laterName), toolCallId: "later", args: laterArgs, result: {status: SUCCESS, exitCode: 0}};
+    const group = toolGroupActivity([failed, later], [0, 1], false);
+    expect(group.state).toBe(CELL_STATE.FAILED);
+    expect(group.recoveredCalls).toBeUndefined();
+  });
+
+  it("names a recovered call as tried, never as done", () => {
+    const failed = {status: CELL_STATE.FAILED};
+    expect(receiptActivity(TOOL_NAME.FILE_READ, {path: "a.ts"}, CELL_STATE.RECOVERED, failed).label).toBe("Tried: reading file");
+    expect(receiptActivity(TOOL_NAME.SHELL, {command: "ls"}, CELL_STATE.RECOVERED, {...failed, exitCode: 2}).label).toBe("Ran command (exit 2)");
+  });
+
+  it.each([TOOL_NAME.REQUEST_ACCESS, TOOL_NAME.HTTP_REQUEST, "mcp__server__read", "notify", TOOL_NAME.FILE_WRITE])(
     "keeps a %s tool error red after a successful command", name => {
       const failure = part(name, CELL_STATE.FAILED);
       const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
