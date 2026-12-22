@@ -56,6 +56,18 @@ pub(super) const EVENT_HISTORY_UNAVAILABLE: &str = "run_history_unavailable";
 /// after page until the thread or the frame runs out.
 pub const HISTORY_PAGE_TURNS: i64 = 100;
 
+/// The statuses a chat's next run reads a turn under.
+///
+/// A turn that asked a question or armed a timer settled for good: the answer
+/// or the wake is a new turn, so leaving either out would drop the request
+/// itself from every later one.
+pub(super) const FINISHED: [&str; 4] = [
+    status::PROCESSED,
+    status::FLEET_ERROR,
+    status::WAITING,
+    status::SLEEPING,
+];
+
 /// A fleet's chat thread, read before one event.
 #[async_trait::async_trait]
 pub trait Thread: Send + Sync + Debug {
@@ -132,8 +144,7 @@ impl Thread for Conversations {
             .bind(fleet)
             .bind(at.created_at.to_sqlx())
             .bind(&at.turn_id)
-            .bind(status::PROCESSED)
-            .bind(status::FLEET_ERROR)
+            .bind(FINISHED.as_slice())
             .bind(limit)
             .bind(after_sequence)
             .fetch_all(&mut *connection)
