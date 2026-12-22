@@ -66,7 +66,7 @@ async fn a_persons_new_message_closes_the_open_question_and_no_access_card() {
     assert_eq!(lane.status_of(&question).await, status::ARCHIVED);
     assert_eq!(
         lane.gate_column(&question, "resolution->>'by'").await,
-        "new_message"
+        "system:new_message"
     );
     assert_eq!(
         lane.continuations(Producer::QuestionAnswer, &question)
@@ -99,10 +99,13 @@ async fn another_fleets_message_leaves_the_question_open() {
 
 /// A run that asked has already settled, so Stop has nothing to cancel: it closes the
 /// question and leaves the turn's history as it was. A second Stop answers the same.
+/// An access card on the same turn stays open: its grant is a person's to decide.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_of_a_waiting_turn_closes_its_question_once() {
     let lane = Lane::isolated().await;
     let (question, asked) = lane.waiting_question().await;
+    let card = lane.seed_gate(Window::Open).await;
+    lane.gate_turn(&card, Some(&asked)).await;
     let history = History::new(lane.pool.clone());
     let stop = async || {
         history
@@ -123,6 +126,7 @@ async fn a_stop_of_a_waiting_turn_closes_its_question_once() {
         }
     );
     assert_eq!(lane.status_of(&question).await, status::ARCHIVED);
+    assert_eq!(lane.status_of(&card).await, status::PENDING);
     assert_eq!(stop().await, Stop::AlreadyCancelled);
     assert_eq!(
         lane.event_column(asked.as_str(), "status").await.as_deref(),
@@ -154,7 +158,7 @@ async fn a_stop_closes_its_turns_question_and_leaves_another_turns_card_pending(
     assert_eq!(lane.status_of(&question).await, status::ARCHIVED);
     assert_eq!(
         lane.gate_column(&question, "resolution->>'by'").await,
-        "stop"
+        "system:stop"
     );
     assert_eq!(
         lane.continuations(Producer::QuestionAnswer, &question)

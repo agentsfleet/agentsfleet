@@ -1,7 +1,5 @@
 //! Commit acceptance, then publish a bounded best-effort notification.
 
-use std::borrow::Cow;
-
 use af_core::clock;
 use af_core::error_code::{self, Coded as _, Logged};
 use af_core::id::Uuid7;
@@ -233,8 +231,14 @@ impl Turns {
         }
         self.wake(&ledger.stored.fleet).await;
         ledger.cancelled_timers.log(&ledger.stored.fleet);
-        self.announce_closed(&ledger.stored.fleet, &ledger.closed_questions)
-            .await;
+        crate::closed_gates::announce(
+            &self.bus,
+            &ledger.stored.fleet,
+            &ledger.closed_questions.gates,
+            ledger.closed_questions.pending_approvals,
+            crate::stage::insert::CLOSED_BY,
+        )
+        .await;
         metrics::admitted(if ledger.inserted {
             IncomingTurnOutcome::Accepted
         } else {
@@ -248,24 +252,6 @@ impl Turns {
         Admitted {
             replayed,
             stored: ledger.stored,
-        }
-    }
-
-    /// Tells an open chat which questions this message closed, best-effort: the
-    /// rows committed first, and the next read finds them.
-    async fn announce_closed(&self, fleet: &Uuid7, closed: &ClosedQuestions) {
-        let subject = afd_bus::Subject::ThreadItems(fleet.clone());
-        for (gate, turn) in &closed.gates {
-            let frame = afd_api_wire::tail::TailFrame::GateResolved {
-                gate_id: Cow::Borrowed(gate.as_str()),
-                turn_id: Some(Cow::Borrowed(turn.as_str())),
-                status: Cow::Borrowed(afd_api_wire::approval::status::ARCHIVED),
-                resolved_by: Cow::Borrowed(crate::stage::insert::CLOSED_BY),
-                pending_approvals: closed.pending_approvals,
-                counters: None,
-            };
-            let publication = self.bus.publish_frame(&subject, &frame).await;
-            afd_bus::observe_notification(&subject, publication);
         }
     }
 

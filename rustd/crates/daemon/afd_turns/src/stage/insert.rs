@@ -12,7 +12,7 @@ use crate::{IncomingTurn, Turns, sql};
 const CONTEXT_ADMIT: &str = "admit one message";
 
 /// What a question closed by a new message records as its resolver.
-pub(crate) const CLOSED_BY: &str = "new_message";
+pub(crate) const CLOSED_BY: &str = "system:new_message";
 
 /// What that question records as its detail.
 const CLOSED_DETAIL: &str = "A new message was sent instead of an answer";

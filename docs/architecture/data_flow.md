@@ -242,7 +242,7 @@ A person's answer or the connection's approval creates a new `question_answer` t
 The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
 The original turn stays closed.
 
-Nothing expires a gate. Past its deadline an unanswered gate reads `timed_out` and stays answerable ([access](user_flow.md#access)). A person's new chat message or a Stop of the asking turn closes an open question as `archived`.
+Nothing expires a gate. Past its deadline an unanswered gate reads `timed_out` and stays answerable ([access](user_flow.md#access)). A person's new chat message or a Stop of the asking turn closes an open question as `archived` and tells open chats with `gate_resolved`. An access card stays open: its grant is a person's to decide.
 
 Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A 30-second `wait_recheck` timer commits its claim before calling GitHub outside any transaction (`CNX`).
 

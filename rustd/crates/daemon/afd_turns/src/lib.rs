@@ -10,6 +10,7 @@
 mod admit;
 mod backlog;
 pub mod budget;
+mod closed_gates;
 mod confirm;
 pub mod context;
 pub mod error;
