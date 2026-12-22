@@ -169,6 +169,11 @@ pub struct RunPayload<'a> {
     /// Exact committed ordinary-turn state; private bytes require a fenced native read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_resume: Option<super::TurnResume>,
+    /// Daemon-resolved root turn whose ordinary checkpoint this run saves and restores
+    /// (`loops.root_asking_turn` across chained question continuations). Absent when
+    /// equal to `event.turn_id` or on older frames.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint_turn_id: Option<Cow<'a, str>>,
     /// The instant after which the turn becomes reassignable.
     #[serde(with = "crate::instant")]
     pub run_expires_at: jiff::Timestamp,
@@ -243,4 +248,16 @@ pub struct RunPayload<'a> {
     /// Uploaded files attached to the current turn, with signed download links.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uploads: Vec<RunUpload>,
+}
+
+impl RunPayload<'_> {
+    /// The turn whose ordinary checkpoint this run saves and restores: the
+    /// daemon-resolved root asking turn when supplied, otherwise the event's own
+    /// checkpoint turn.
+    #[must_use]
+    pub fn checkpoint_turn_id(&self) -> Cow<'_, str> {
+        self.checkpoint_turn_id
+            .as_deref()
+            .map_or_else(|| self.event.checkpoint_turn_id(), Cow::Borrowed)
+    }
 }

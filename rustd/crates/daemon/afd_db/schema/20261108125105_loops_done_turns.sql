@@ -22,6 +22,7 @@ CREATE TABLE loops.done_turns (
     failure_reason                  TEXT,
     failure_detail                  TEXT,
     resumes_turn_id                 UUID,
+    root_turn_id                    UUID,
     run_fence                       BIGINT,
     input_run_id                    UUID,
     input_fence                     BIGINT,
@@ -78,22 +79,31 @@ CREATE TRIGGER trg_done_turns_count_opened
     EXECUTE FUNCTION loops.done_turns_count_opened();
 CREATE FUNCTION loops.root_asking_turn(p_fleet_id UUID, p_turn_id UUID, p_answer_producer TEXT) RETURNS UUID
 LANGUAGE SQL STABLE PARALLEL SAFE SET search_path = pg_catalog, loops AS $$
-    WITH RECURSIVE asked AS (
-        SELECT p_turn_id AS id, 0 AS depth
-        UNION ALL
-        SELECT a.resumes_turn_id, s.depth + 1 FROM asked s
-        JOIN LATERAL (
-            SELECT i.resumes_turn_id FROM loops.active_turns i WHERE i.id = s.id AND i.fleet_id = p_fleet_id AND i.producer = p_answer_producer
+    SELECT COALESCE(
+        (SELECT r.root_turn_id FROM (
+            SELECT a.root_turn_id FROM loops.active_turns a
+             WHERE a.id = p_turn_id AND a.fleet_id = p_fleet_id AND a.producer = p_answer_producer AND a.root_turn_id IS NOT NULL
             UNION ALL
-            SELECT m.resumes_turn_id FROM loops.done_turns m WHERE m.id = s.id AND m.fleet_id = p_fleet_id AND m.producer = p_answer_producer
-        ) a ON a.resumes_turn_id IS NOT NULL
-        WHERE EXISTS (
-            SELECT 1 FROM loops.active_turns n WHERE n.id = a.resumes_turn_id AND n.fleet_id = p_fleet_id
+            SELECT m.root_turn_id FROM loops.done_turns m
+             WHERE m.id = p_turn_id AND m.fleet_id = p_fleet_id AND m.producer = p_answer_producer AND m.root_turn_id IS NOT NULL
+        ) r LIMIT 1),
+        (WITH RECURSIVE asked AS (
+            SELECT p_turn_id AS id, 0 AS depth
             UNION ALL
-            SELECT 1 FROM loops.done_turns n WHERE n.id = a.resumes_turn_id AND n.fleet_id = p_fleet_id
-        )
-    ) CYCLE id SET is_cycle USING path
-    SELECT id FROM asked WHERE NOT is_cycle ORDER BY depth DESC LIMIT 1;
+            SELECT a.resumes_turn_id, s.depth + 1 FROM asked s
+            JOIN LATERAL (
+                SELECT i.resumes_turn_id FROM loops.active_turns i WHERE i.id = s.id AND i.fleet_id = p_fleet_id AND i.producer = p_answer_producer
+                UNION ALL
+                SELECT m.resumes_turn_id FROM loops.done_turns m WHERE m.id = s.id AND m.fleet_id = p_fleet_id AND m.producer = p_answer_producer
+            ) a ON a.resumes_turn_id IS NOT NULL
+            WHERE EXISTS (
+                SELECT 1 FROM loops.active_turns n WHERE n.id = a.resumes_turn_id AND n.fleet_id = p_fleet_id
+                UNION ALL
+                SELECT 1 FROM loops.done_turns n WHERE n.id = a.resumes_turn_id AND n.fleet_id = p_fleet_id
+            )
+        ) CYCLE id SET is_cycle USING path
+        SELECT id FROM asked WHERE NOT is_cycle ORDER BY depth DESC LIMIT 1)
+    );
 $$;
 GRANT SELECT, INSERT ON loops.done_turns TO api_runtime;
 GRANT EXECUTE ON FUNCTION loops.root_asking_turn(UUID, UUID, TEXT) TO api_runtime;

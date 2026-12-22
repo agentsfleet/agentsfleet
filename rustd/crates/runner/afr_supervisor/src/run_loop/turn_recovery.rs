@@ -39,23 +39,16 @@ impl Run<'_> {
             .restore(self.payload, actual, Some(landing), &self.interrupt)
             .await
         };
-        let turn = AssertUnwindSafe(restoring)
+        let Some(turn) = AssertUnwindSafe(restoring)
             .catch_unwind()
             .await
-            .map_err(|_panic| error::config("ordinary restore panicked"))??;
-        if turn.is_none() {
+            .map_err(|_panic| error::config("ordinary restore panicked"))??
+        else {
             return Err(error::config(
                 "ordinary restore lost its assigned checkpoint",
             ));
-        }
-        build.recovery.get_or_init(|| State {
-            history: None,
-            turn,
-            base: None,
-            base_paths: Vec::new(),
-            base_walk: None,
-            saved: None,
-        });
+        };
+        build.recovery.get_or_init(|| State::Turn(Box::new(turn)));
         Ok(())
     }
 }

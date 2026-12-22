@@ -59,15 +59,8 @@ pub(super) async fn serving(fixture: &mut Fixture) -> Result<Server> {
     Ok(server)
 }
 
-pub(super) const fn owner() -> State {
-    State {
-        history: None,
-        turn: None,
-        base: None,
-        base_paths: Vec::new(),
-        base_walk: None,
-        saved: None,
-    }
+pub(super) fn owner() -> State {
+    State::DurableTask(Box::default())
 }
 
 #[tokio::test]

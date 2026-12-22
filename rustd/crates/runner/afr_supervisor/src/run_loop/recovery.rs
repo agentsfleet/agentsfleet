@@ -15,32 +15,16 @@ use crate::{
     report::Ending,
 };
 
-#[derive(Debug)]
-pub(super) struct State {
+#[derive(Debug, Default)]
+pub(super) struct DurableTaskState {
     pub(super) history: Option<DurableTaskRecovery>,
-    pub(super) turn: Option<afr_agent::TurnRecovery>,
     pub(super) base: Option<CheckpointPlan>,
     pub(super) base_paths: Vec<String>,
-    /// Retained base walk catalog keyed by `base_commit_oid`, so the first save
-    /// after cold startup walks only edited paths while keeping `parent = None`.
     pub(super) base_walk: Option<(String, Lineage)>,
-    /// The tree of the task's last save this run committed, which its final
-    /// checkpoint is a delta on.
     pub(super) saved: Option<Lineage>,
 }
 
-impl State {
-    /// The state a finished run hands its final capture: `saved`, the tree
-    /// of the task's last save the run committed, when it committed one.
-    pub(super) fn ended_on(mut self, saved: Option<Lineage>) -> Self {
-        if saved.is_some() {
-            self.saved = saved;
-        }
-        self
-    }
-
-    /// Retained base walk lineage matching `task`'s current pull-request head
-    /// when the task has no committed checkpoint yet.
+impl DurableTaskState {
     pub(super) fn base_walk_for(
         &self,
         task: &af_wire::durable_task::DurableTaskContext<'_>,
@@ -54,7 +38,40 @@ impl State {
         self.base_walk
             .as_ref()
             .filter(|(oid, _)| oid == head)
-            .map(|(_, lineage)| lineage)
+            .map(|(_, l)| l)
+    }
+}
+
+/// Mutually exclusive recovery owner: durable task vs ordinary turn continuation.
+#[derive(Debug)]
+pub(super) enum State {
+    DurableTask(Box<DurableTaskState>),
+    Turn(Box<afr_agent::TurnRecovery>),
+}
+
+impl State {
+    pub(super) const fn is_durable_task(&self) -> bool {
+        matches!(self, Self::DurableTask(_))
+    }
+    pub(super) fn durable_task(&self) -> Option<&DurableTaskState> {
+        match self {
+            Self::DurableTask(task) => Some(task),
+            Self::Turn(_) => None,
+        }
+    }
+    pub(super) fn ended_on(mut self, saved: Option<Lineage>) -> Self {
+        if let Self::DurableTask(task) = &mut self
+            && saved.is_some()
+        {
+            task.saved = saved;
+        }
+        self
+    }
+    pub(super) fn base_walk_for(
+        &self,
+        task: &af_wire::durable_task::DurableTaskContext<'_>,
+    ) -> Option<&Lineage> {
+        self.durable_task()?.base_walk_for(task)
     }
 }
 
@@ -157,8 +174,9 @@ impl Run<'_> {
                 return Ok(());
             };
             prove_quiescent(sandbox).await?;
-            let state =
-                state.ok_or_else(|| error::config("task workspace has no recovery owner"))?;
+            let state = state
+                .and_then(State::durable_task)
+                .ok_or_else(|| error::config("task workspace has no recovery owner"))?;
             let taken = Taken::in_sandbox(sandbox.environment())
                 .ok_or_else(|| error::config("task toolbox is unavailable for capture"))?;
             let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
@@ -300,9 +318,7 @@ pub(super) fn recovered_history(
 #[path = "tests/recovery/ownership.rs"]
 mod ownership_tests;
 
-/// Refuses a capture or restore while a tenant process remains: only the
-/// supervisor starts processes, and it is busy with this one, so a quiet
-/// sandbox stays quiet until the work is done.
+/// Refuses a capture or restore while a tenant process remains.
 pub(super) async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
     match sandbox
         .quiesce()
@@ -316,13 +332,7 @@ pub(super) async fn prove_quiescent(sandbox: &dyn Sandbox) -> Result<()> {
     }
 }
 
-/// Holds `sandbox`'s workspace for a task save against `parent`, spooled
-/// under `spools`: the change-only quiesce a boundary's save takes, which
-/// walks the whole workspace when no parent is held. The tenant is proved
-/// quiescent before it; a hold that cannot be taken fails the save.
-///
-/// # Errors
-/// The workspace could not be held or read.
+/// Holds `sandbox`'s workspace for a task save against `parent`, spooled under `spools`.
 pub(super) async fn quiesce_task<'a>(
     sandbox: &'a dyn Sandbox,
     spools: &'a std::path::Path,
@@ -333,8 +343,7 @@ pub(super) async fn quiesce_task<'a>(
         .map_err(|source| error::boundary("the task's workspace could not be held", source))
 }
 
-/// The generation `plan` committed, which a task save's quiesce is released
-/// as; none for a save that failed.
+/// The generation `plan` committed, or none for a save that failed.
 pub(super) fn committed(plan: Option<&CheckpointPlan>) -> Option<Uuid7> {
     Uuid7::parse(&plan?.checkpoint_id).ok()
 }

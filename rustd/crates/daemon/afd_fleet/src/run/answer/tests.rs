@@ -97,6 +97,7 @@ fn rendered_with_uploads(
         policy(),
         Context {
             turn_resume: None,
+            checkpoint_turn_id: None,
             history: Vec::new(),
             finished_calls: Vec::new(),
             memory: None,

@@ -331,7 +331,8 @@ async fn a_durable_task_checkpoint_refused_without_a_code_still_stops_the_run() 
 }
 
 #[tokio::test]
-async fn a_conflicting_turn_capture_skips_and_a_refused_one_stops_the_run() -> Result<()> {
+async fn an_ordinary_turn_capture_degrades_on_non_ownership_faults_and_stops_on_ownership_loss()
+-> Result<()> {
     let conflict: fn() -> crate::Error = || {
         error::refused(
             Verb::TurnCheckpoint,
@@ -339,11 +340,32 @@ async fn a_conflicting_turn_capture_skips_and_a_refused_one_stops_the_run() -> R
             Some(af_core::error_code::RUN_CHECKPOINT_CONFLICT),
         )
     };
-    let refused: fn() -> crate::Error = || error::config("the owner refused this capture");
-    for (failure, skipped) in [(conflict, true), (refused, false)] {
+    let incompatible: fn() -> crate::Error = || {
+        error::refused(
+            Verb::TurnCheckpoint,
+            400,
+            Some(af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE),
+        )
+    };
+    let stale_fence: fn() -> crate::Error = || {
+        error::refused(
+            Verb::TurnCheckpoint,
+            409,
+            Some(af_core::error_code::RUN_STALE_FENCING_TOKEN),
+        )
+    };
+    for (failure, skipped) in [(conflict, true), (incompatible, true), (stale_fence, false)] {
         let mut fixture = Fixture::new(turn_refused(failure))?;
         let run = fixture.run()?;
         let (_, mut owner) = BoundaryOwner::new(&run, Workspace::ApiOnly);
+        let logs = Logs::default();
+        let writer = logs.clone();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::fmt()
+                .with_writer(move || writer.clone())
+                .with_ansi(false)
+                .finish(),
+        );
 
         let saved = owner.capture(turn(&fixture)?).await;
 
@@ -353,9 +375,11 @@ async fn a_conflicting_turn_capture_skips_and_a_refused_one_stops_the_run() -> R
                 Ok(RecoverySave::Skipped(RecoverySkip::Unavailable))
             ));
             assert!(!run.interrupt.is_cancelled());
+            let text = logs.text();
+            assert!(text.contains("turn_checkpoint_save_degraded"), "{text}");
         } else {
             assert!(saved.is_err_and(
-                |failure| failure.code() == af_core::error_code::INTERNAL_OPERATION_FAILED
+                |failure| failure.code() == af_core::error_code::RUN_STALE_FENCING_TOKEN
             ));
             assert!(run.interrupt.is_cancelled());
         }

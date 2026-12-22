@@ -101,7 +101,10 @@ impl<'a> BoundaryOwner<'a, '_> {
         let parent = self.parent(&snapshot.state, recovery.get())?;
         let tracked = match &snapshot.state {
             RecoveryState::DurableTask(task) if self.run.lessee.recovery.build_cache.enabled => {
-                let base_paths = recovery.get().map_or(&[][..], |s| s.base_paths.as_slice());
+                let base_paths = recovery
+                    .get()
+                    .and_then(State::durable_task)
+                    .map_or(&[][..], |s| s.base_paths.as_slice());
                 tracked_paths(sandbox, &task.task, base_paths).await
             }
             _ => BTreeSet::new(),
@@ -203,13 +206,14 @@ impl<'a> BoundaryOwner<'a, '_> {
             && let Some(task) = retry_task
             && let Workspace::Building { cell, .. } = self.workspace
             && let Some(sandbox) = cell.get()
-            && recovery.and_then(|s| s.base_walk_for(&task.task)).is_some()
+            && let Some(task_recovery) = recovery.and_then(State::durable_task)
+            && task_recovery.base_walk_for(&task.task).is_some()
         {
             return self
                 .run
                 .retry_reused_base_capture(
                     sandbox.as_ref(),
-                    recovery,
+                    Some(task_recovery),
                     &taken,
                     task,
                     &self.stop,
@@ -264,17 +268,19 @@ impl<'a> BoundaryOwner<'a, '_> {
             Err(failure) if failure.code() == error_code::RUN_CHECKPOINT_UNCONFIGURED => {
                 Ok(RecoverySave::Skipped(RecoverySkip::Unconfigured))
             }
-            Err(failure)
-                if failure.is_retryable()
-                    || matches!(
-                        failure.code(),
-                        error_code::RUN_CHECKPOINT_UNAVAILABLE
-                            | error_code::RUN_CHECKPOINT_CONFLICT
-                    ) =>
-            {
+            Err(failure) if is_ownership_loss(failure.code()) => Err(failure),
+            // Optional mid-run crash recovery on an ordinary turn must never kill
+            // a healthy live turn; log and continue without a crash checkpoint.
+            Err(failure) => {
+                let error_code = failure.code().as_str();
+                tracing::warn!(
+                    event = "turn_checkpoint_save_degraded",
+                    run_id = self.run.ids.run.as_str(),
+                    error_code,
+                    "ordinary mid-run checkpoint failed; continuing live turn"
+                );
                 Ok(RecoverySave::Skipped(RecoverySkip::Unavailable))
             }
-            Err(failure) => Err(failure),
         }
     }
 
@@ -286,14 +292,15 @@ impl<'a> BoundaryOwner<'a, '_> {
         state: Option<&State>,
         tracked: &BTreeSet<String>,
     ) -> Result<RecoverySave> {
+        let task_state = state.and_then(State::durable_task);
         let scope = Uuid7::parse(&self.run.payload.event.workspace_id)?;
         let digest = af_core::etag::sha256_hex(&task.history);
         let active_lineage = self
             .lineage
             .as_ref()
             .filter(|lineage| task.task.checkpoint_id.as_deref() == Some(lineage.head().as_str()))
-            .or_else(|| state?.base_walk_for(&task.task));
-        let base_paths = state.map_or_else(Vec::new, |state| state.base_paths.clone());
+            .or_else(|| task_state?.base_walk_for(&task.task));
+        let base_paths = task_state.map_or_else(Vec::new, |state| state.base_paths.clone());
         let build_cache = source.map(|_| BuildCachePolicy {
             settings: &self.run.lessee.recovery.build_cache,
             tracked,
@@ -307,7 +314,7 @@ impl<'a> BoundaryOwner<'a, '_> {
             task: &task.task,
             taken,
             mode: CheckpointMode::Incremental,
-            base: state.and_then(|state| state.base.as_ref()),
+            base: task_state.and_then(|state| state.base.as_ref()),
             stop: &self.stop,
             lineage: active_lineage,
             slot: None,
@@ -328,4 +335,15 @@ impl<'a> BoundaryOwner<'a, '_> {
 
 const fn skipped(reason: RecoverySkip) -> Quiescence<'static> {
     Quiescence::Answered(Ok(RecoverySave::Skipped(reason)))
+}
+
+fn is_ownership_loss(code: error_code::ErrorCode) -> bool {
+    matches!(
+        code,
+        error_code::RUN_INVALID_RUNNER_TOKEN
+            | error_code::RUN_STALE_FENCING_TOKEN
+            | error_code::RUN_NOT_FOUND
+            | error_code::RUN_LOST
+            | error_code::RUN_CANCELLED
+    )
 }

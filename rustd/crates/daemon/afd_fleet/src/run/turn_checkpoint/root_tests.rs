@@ -168,3 +168,43 @@ fn folds_out_of_sequence_order_are_incompatible() -> crate::Result<()> {
     }
     Ok(())
 }
+
+// Value: protects=runner-private root fields (including stopped_daemons and
+// future engine state) remain opaque to daemon proof validation while top-level
+// envelope fields stay strict; fails_when=Proof re-introduces deny_unknown_fields
+// or shadow-parses runner-private fields; why_new=prior tests only passed a fixed
+// root field set; seam=root::validate on TurnPrivateRoot with extra root keys and
+// extra envelope keys.
+#[test]
+fn runner_private_root_fields_are_opaque_while_envelope_stays_strict()
+-> Result<(), Box<dyn std::error::Error>> {
+    let scope = scope();
+    let mut history: serde_json::Value = serde_json::from_str(&saved(&scope, &[]).history)?;
+    let long_cmd = "x".repeat(5000);
+    let root_obj = history
+        .get_mut("root")
+        .and_then(serde_json::Value::as_object_mut)
+        .ok_or("fixture missing its root object")?;
+    root_obj.insert(
+        "stopped_daemons".into(),
+        json!([{"process_id": 0, "command_line": long_cmd}]),
+    );
+    root_obj.insert("future_runner_field".into(), json!({"nested": [1, 2, 3]}));
+    let valid = TurnPrivateRoot {
+        history: history.to_string(),
+    };
+    root::validate(&valid, &scope, &[], None)?;
+
+    history
+        .as_object_mut()
+        .ok_or("fixture missing top-level object")?
+        .insert("unexpected_envelope_field".into(), json!(true));
+    let tampered = TurnPrivateRoot {
+        history: history.to_string(),
+    };
+    assert!(
+        root::validate(&tampered, &scope, &[], None)
+            .is_err_and(|fault| fault.code() == error_code::RUN_CHECKPOINT_INCOMPATIBLE)
+    );
+    Ok(())
+}

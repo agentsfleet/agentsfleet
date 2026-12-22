@@ -116,7 +116,8 @@ impl RunService {
         workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
     ) -> Result<Context<'static>> {
         let unfinished_tasks = self.unfinished_tasks(checked, &issued).await?;
-        let turn_resume = self.load_turn_resume(runner, checked, &issued).await?;
+        let (checkpoint_turn_id, turn_resume) =
+            self.load_turn_resume(runner, checked, &issued).await?;
         let finished_calls = if checked.acquired.earlier_runs > 0 {
             self.runs
                 .finished_calls(
@@ -163,6 +164,7 @@ impl RunService {
             task: issued.task,
             task_source,
             turn_resume,
+            checkpoint_turn_id,
             finished_calls,
             expires_at: issued.expires_at,
             unfinished_tasks,
@@ -179,19 +181,24 @@ impl RunService {
         runner: &Uuid7,
         checked: &CheckedFleetWork,
         issued: &Issued,
-    ) -> Result<Option<af_wire::run::TurnResume>> {
+    ) -> Result<(Option<String>, Option<af_wire::run::TurnResume>)> {
         if !(issued.task.is_none()
             && self.runs.checkpoint_resume_enabled()
             && checked.acquired.opened.may_resume_checkpoint)
         {
-            return Ok(None);
+            return Ok((None, None));
         }
         let run = super::super::turn_checkpoint::TurnRun {
             runner_id: runner,
             run_id: &issued.run_id,
             fencing_token: checked.acquired.fence.as_u64(),
         };
-        self.turn_checkpoints.resume(&self.runs, run).await
+        let (owner, descriptor) = self
+            .turn_checkpoints
+            .resume_with_owner(&self.runs, run)
+            .await?;
+        let root = (owner != checked.acquired.turn_id).then(|| owner.as_str().to_owned());
+        Ok((root, descriptor))
     }
 
     /// Reads unfinished tasks for a judged non-task run.

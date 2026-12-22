@@ -29180,6 +29180,14 @@
           "owner"
         ],
         "properties": {
+          "checkpoint_turn_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Daemon-resolved root turn whose ordinary checkpoint this run saves and restores\n(`loops.root_asking_turn` across chained question continuations). Absent when\nequal to `event.turn_id` or on older frames. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "compaction": {
             "oneOf": [
               {
@@ -32016,6 +32024,10 @@
               "null"
             ],
             "description": "The output's last lines, at most 5 lines and 1024 bytes. Absent when\nthe head already holds the whole output."
+          },
+          "recovered": {
+            "type": "boolean",
+            "description": "True when this call failed and a later succeeding call in the same run\nmade the step good (or it was a read-only lookup superseded by progress)."
           },
           "sources": {
             "type": "array",

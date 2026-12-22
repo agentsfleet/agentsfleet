@@ -174,7 +174,9 @@ impl Run<'_> {
         // RunPlane is a child of serving, so a runner shutting down or stopped
         // counts too: it takes no run that could take the park.
         let taking_runs = !self.lessee.halt.taking_runs().is_cancelled();
-        let durable = recovery.is_some();
+        let durable = recovery
+            .as_ref()
+            .is_some_and(super::recovery::State::is_durable_task);
         let recoverable = matches!(ending, Ending::Ran { output, .. } if output.recovery.is_some());
         let ran_out = (ending.parkable() || recoverable) && !self.interrupt.is_cancelled();
         if !(ran_out && taking_runs && sandbox.state() == SandboxState::Running) {

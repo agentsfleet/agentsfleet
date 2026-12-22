@@ -24,12 +24,28 @@ impl TurnCheckpoints {
     /// Refuses stale authority or incompatible present state; datastore failures
     /// never become a missing checkpoint or permission to start a fresh model run.
     pub async fn resume(&self, runs: &Runs, run: TurnRun<'_>) -> Result<Option<TurnResume>> {
+        self.resume_with_owner(runs, run)
+            .await
+            .map(|(_turn_id, descriptor)| descriptor)
+    }
+
+    /// Resolve both the daemon-owned root turn (`loops.root_asking_turn`) and
+    /// its last committed generation under the newly issued run.
+    ///
+    /// # Errors
+    /// Same as [`Self::resume`].
+    pub async fn resume_with_owner(
+        &self,
+        runs: &Runs,
+        run: TurnRun<'_>,
+    ) -> Result<(af_core::id::Uuid7, Option<TurnResume>)> {
         let mut connection = transaction::acquire(runs.pool()).await?;
         let mut owner = TurnRunGuard::lock(runs, &mut connection, run).await?;
+        let checkpoint_turn_id = owner.current.turn_id.clone();
         let Some(id) = allocation::head(&mut owner).await? else {
             owner.commit().await?;
             transaction::recycle(connection);
-            return Ok(None);
+            return Ok((checkpoint_turn_id, None));
         };
         let plan = Plan::load(&mut owner, &id).await?;
         let workspace = owner.current.workspace_id.clone();
@@ -43,7 +59,7 @@ impl TurnCheckpoints {
         if descriptor.is_none() {
             self.keys.retire(&workspace).await?;
         }
-        Ok(descriptor)
+        Ok((checkpoint_turn_id, descriptor))
     }
 
     /// Whether the workspace's present key sealed this generation, judged by

@@ -95,6 +95,7 @@ fn a_description_names_the_expression_in_words_and_its_zone() {
         describe("*/15 * * * *", "Asia/Kolkata"),
         "Every 15 minutes (Asia/Kolkata)"
     );
+    assert_eq!(describe("@once", "Asia/Kolkata"), "One-time (Asia/Kolkata)");
     assert_eq!(describe("not a cron", "UTC"), "not a cron (UTC)");
 }
 

@@ -22,6 +22,9 @@ pub(crate) fn upcoming(schedule: &Schedule, now: Timestamp) -> (RunState, Option
 /// The expression in words, with its zone.
 #[must_use]
 pub(crate) fn describe(cron: &str, timezone: &str) -> String {
+    if cron == "@once" {
+        return format!("One-time ({timezone})");
+    }
     let words = CronExpr::parse(cron).map_or_else(
         |_| cron.to_owned(),
         |parsed| past_midnight(cron, parsed.describe()),

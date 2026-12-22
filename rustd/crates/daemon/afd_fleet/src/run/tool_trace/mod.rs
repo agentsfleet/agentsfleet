@@ -65,6 +65,7 @@ pub(crate) fn stored(raw: Option<RawToolTrace<'_>>, owner: TraceOwner<'_>) -> Op
     for call in &mut trace.calls {
         call.call_id = fenced_call_id(owner.fence, &call.call_id).into();
     }
+    af_wire::tool_trace::classify_recovered(&mut trace.calls);
     // A narrowed trace is strings, integers and a JSON object, which always
     // encode; the `ok()` is the signature's, not a reachable drop.
     serde_json::to_string(&trace).ok()

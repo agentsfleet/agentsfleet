@@ -138,6 +138,12 @@ async fn assert_daemon_suppresses_stall_and_migrates(
         daemon_out.text
     );
     assert!(
+        daemon_out.text.contains("Proceed immediately")
+            && !daemon_out.text.contains("Wait for ProcessEvent"),
+        "daemon=true must not tell the model to wait for ProcessEvent: {}",
+        daemon_out.text
+    );
+    assert!(
         sessions.is_quiescent(),
         "daemon must not block boundary checkpoints"
     );

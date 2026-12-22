@@ -119,3 +119,23 @@ fn a_trace_of_the_wrong_shape_is_dropped_as_malformed() {
         Some("malformed")
     );
 }
+
+#[test]
+fn stored_trace_marks_recovered_failures_without_touching_unrecovered_calls() {
+    let mut failed_read = call(1);
+    failed_read["status"] = json!("failed");
+    let mut failed_shell = call(2);
+    failed_shell["name"] = json!("shell");
+    failed_shell["status"] = json!("failed");
+    let sent = json!({"calls": [failed_read, failed_shell, call(3)]}).to_string();
+    let kept = stored_from(&sent).expect("valid trace");
+    assert_eq!(kept["calls"][0]["recovered"], json!(true));
+    assert!(
+        kept["calls"][1].get("recovered").is_none(),
+        "unrecovered shell call omits recovered"
+    );
+    assert!(
+        kept["calls"][2].get("recovered").is_none(),
+        "succeeded call omits recovered"
+    );
+}

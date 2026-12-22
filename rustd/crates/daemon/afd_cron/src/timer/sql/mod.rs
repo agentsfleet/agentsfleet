@@ -4,6 +4,7 @@ pub(super) const INSERT_TIMER: &str = include_str!("insert_timer.sql");
 pub(super) const LOCK_GUARD_SCOPE: &str = include_str!("lock_guard_scope.sql");
 pub(super) const ENSURE_SYSTEM_TIMER: &str = include_str!("ensure_system_timer.sql");
 pub(super) const LIST_FLEET_TIMERS: &str = include_str!("list_fleet_timers.sql");
+pub(super) const CANCEL_BARE_FLEET_TIMER: &str = include_str!("cancel_bare_fleet_timer.sql");
 pub(super) const CANCEL_FLEET_TIMER: &str = include_str!("cancel_fleet_timer.sql");
 pub(super) const CANCEL_SCHEDULE_TIMERS: &str = include_str!("cancel_schedule_timers.sql");
 pub(super) const CANCEL_TASK_TIMERS: &str = include_str!("cancel_task_timers.sql");

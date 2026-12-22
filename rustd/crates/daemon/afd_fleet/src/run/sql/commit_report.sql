@@ -173,7 +173,7 @@ WITH scope AS MATERIALIZED (
     (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
-     resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+     resumes_turn_id, root_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
      settled_at, durable_task_id, durable_task_generation, durable_task_activity,
      durable_task_activity_sequence, opening_counted, created_at)
   SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor,
@@ -185,7 +185,7 @@ WITH scope AS MATERIALIZED (
          CASE WHEN r.status = $33 THEN $29::bigint ELSE NULL END,
          CASE WHEN r.status = $33 THEN $30::text ELSE NULL END,
          CASE WHEN r.status = $33 THEN $31::text ELSE NULL END,
-         r.resumes_turn_id, r.run_fence, r.input_run_id, r.input_fence,
+         r.resumes_turn_id, r.root_turn_id, r.run_fence, r.input_run_id, r.input_fence,
          COALESCE(r.opened_at, now()), r.interpreted_at, clock_timestamp(),
          r.durable_task_id, r.durable_task_generation, r.durable_task_activity,
          r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at

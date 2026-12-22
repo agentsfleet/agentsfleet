@@ -34,9 +34,19 @@ pub(super) struct Recovered<'a> {
 
 impl<'a> From<Option<&'a super::recovery::State>> for Recovered<'a> {
     fn from(state: Option<&'a super::recovery::State>) -> Self {
-        Self {
-            task: state.and_then(|state| state.history.as_ref()),
-            turn: state.and_then(|state| state.turn.as_ref()),
+        match state {
+            Some(super::recovery::State::DurableTask(task)) => Self {
+                task: task.history.as_ref(),
+                turn: None,
+            },
+            Some(super::recovery::State::Turn(turn)) => Self {
+                task: None,
+                turn: Some(turn),
+            },
+            None => Self {
+                task: None,
+                turn: None,
+            },
         }
     }
 }

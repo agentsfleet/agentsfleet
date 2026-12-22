@@ -7,7 +7,6 @@ use af_crypto::aad::Aad;
 use af_wire::run::{FoldRef, TURN_CHECKPOINT_FORMAT, TaskSource, TurnPrivateRoot, TurnScope};
 use garde::Validate;
 use serde::Deserialize;
-use serde_json::value::RawValue;
 use zeroize::Zeroizing;
 
 use super::{TurnCheckpointRefusal, TurnCheckpoints, guard::TurnRunGuard, row::Plan};
@@ -32,18 +31,11 @@ struct History {
     root: Proof,
 }
 
+/// Only the daemon-owned custody witnesses inside `root`; runner-private engine
+/// state (`messages`, `driver`, `memory`, `pinned`, `stopped_daemons`, and any
+/// future engine fields) stays opaque to the daemon.
 #[derive(Deserialize, Validate)]
-#[serde(deny_unknown_fields)]
 struct Proof {
-    #[garde(skip)]
-    messages: Vec<Box<RawValue>>,
-    #[garde(skip)]
-    driver: guffbolt::DriveState,
-    #[serde(rename = "memory")]
-    #[garde(skip)]
-    _memory: Box<RawValue>,
-    #[garde(skip)]
-    pinned: usize,
     #[garde(length(max = 16_384), dive)]
     folds: Vec<FoldRef>,
     #[garde(dive)]
@@ -79,16 +71,6 @@ pub(super) fn validate(
         || folds.windows(2).any(|pair| {
             pair.first().map(|fold| fold.sequence) >= pair.get(1).map(|fold| fold.sequence)
         })
-        || saved.root.pinned > saved.root.messages.len()
-        || usize::try_from(saved.root.driver.completed_steps())
-            .ok()
-            .is_none_or(|turns| turns > saved.root.messages.len())
-        || saved
-            .root
-            .driver
-            .answers()
-            .iter()
-            .any(|answer| answer.trim().is_empty())
     {
         return Err(TurnCheckpointRefusal::Incompatible.into());
     }

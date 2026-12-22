@@ -144,6 +144,7 @@ impl Trace {
             name: Cow::Owned(name.to_owned()),
             arguments,
             status: outcome.status,
+            recovered: false,
             output_head: outcome.head.map(Cow::Owned),
             output_tail: outcome.tail.map(Cow::Owned),
             output_line_count: outcome.line_count,
