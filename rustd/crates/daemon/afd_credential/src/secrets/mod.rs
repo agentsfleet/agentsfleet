@@ -20,7 +20,7 @@ use std::collections::BTreeSet;
 
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_secrets::{FIELD_HOST, FIELD_TOKEN, SignIn};
+use af_secrets::{FIELD_TOKEN, SignIn};
 use afd_vault::{Kind, SecretName, Vault};
 use serde_json::{Map, Value};
 
@@ -60,47 +60,6 @@ impl Declared {
     #[must_use]
     pub fn mintable(&self) -> &[Mintable] {
         &self.mintable
-    }
-
-    /// Enforces the delivery-time precedence rule: when both a connected app
-    /// (`mintable`) and a `custom_secret` claim the same canonical host, the
-    /// connection wins, a warning is logged, and the colliding `custom_secret`
-    /// is omitted (unless an enabled MCP server explicitly names it for MCP).
-    pub fn omit_hosts_claimed_by_connections(&mut self, mcp_secret_names: &BTreeSet<&str>) {
-        let claimed: BTreeSet<&str> = self
-            .mintable
-            .iter()
-            .flat_map(|entry| entry.allowed_hosts.iter().map(Box::as_ref))
-            .collect();
-        if claimed.is_empty() {
-            return;
-        }
-        let mut to_remove = Vec::new();
-        for (name, value) in &self.secrets_map {
-            let Some(host) = value
-                .as_object()
-                .and_then(|obj| obj.get(FIELD_HOST))
-                .and_then(Value::as_str)
-            else {
-                continue;
-            };
-            if claimed.contains(host) {
-                let (secret_name, event, message) = (
-                    name.as_str(),
-                    &"sign_in_host_collision",
-                    format_args!(
-                        "connected app claims this host; connection takes precedence over custom_secret"
-                    ),
-                );
-                tracing::warn!(message, event, secret_name, host);
-                if !mcp_secret_names.contains(secret_name) {
-                    to_remove.push(name.clone());
-                }
-            }
-        }
-        for name in to_remove {
-            self.secrets_map.remove(&name);
-        }
     }
 }
 

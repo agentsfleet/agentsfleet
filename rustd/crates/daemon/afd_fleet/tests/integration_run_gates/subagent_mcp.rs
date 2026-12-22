@@ -85,5 +85,36 @@ async fn integration_a_subagent_is_offered_the_workspaces_mcp_servers() {
         .collect();
     assert_eq!(servers, ["docs"]);
 
+    // Verify `mint_scope` propagates `read_only = true` for the `inherit` child
+    // and keeps `read_only = false` for the root fleet run.
+    let parent_scope = fixtures
+        .runs()
+        .mint_scope(&live.ready.runner, &live.run_id(), fence)
+        .await
+        .expect("parent mint scope")
+        .expect("parent scope present");
+    assert!(!parent_scope.read_only);
+    let child_run_id = af_core::id::Uuid7::parse(
+        child_payload
+            .get("run_id")
+            .and_then(Value::as_str)
+            .expect("child run_id"),
+    )
+    .expect("child run_id uuid");
+    let child_fence = child_payload
+        .get("fencing_token")
+        .and_then(Value::as_u64)
+        .expect("child fence");
+    let child_scope = fixtures
+        .runs()
+        .mint_scope(&live.ready.runner, &child_run_id, child_fence)
+        .await
+        .expect("child mint scope")
+        .expect("child scope present");
+    assert!(
+        child_scope.read_only,
+        "inherit subagent must be read_only at credential mint"
+    );
+
     fixtures.cleanup().await;
 }

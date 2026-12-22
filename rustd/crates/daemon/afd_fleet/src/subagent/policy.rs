@@ -53,6 +53,7 @@ pub fn narrow_policy(policy: &mut ExecutionPolicy<'_>, spec: &SubagentSpec) {
         && let Some(binding) = &mut policy.repository_binding
     {
         binding.access = af_wire::policy::RepositoryAccess::Read;
+        binding.repair_branch = None;
     }
 }
 

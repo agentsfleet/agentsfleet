@@ -41,9 +41,7 @@ pub(in crate::run) fn hosted_mcp_allowed(
         .collect()
 }
 
-pub(super) fn mcp_secret_names(
-    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
-) -> BTreeSet<&str> {
+fn mcp_secret_names(enabled_mcp: &[afd_connector::mcp::EnabledMcpServer]) -> BTreeSet<&str> {
     enabled_mcp
         .iter()
         .filter_map(|server| server.secret_name.as_deref())
@@ -158,8 +156,8 @@ pub(super) fn build_workspace_capabilities(
     enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
     network: crate::policy::Network,
 ) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
-    let (mut sign_ins, claimed_hosts) = mintable_sign_ins(declared, network);
-    append_static_sign_ins(&mut sign_ins, declared, &claimed_hosts, network);
+    let mut sign_ins = mintable_sign_ins(declared, network);
+    append_static_sign_ins(&mut sign_ins, declared, network);
     let mcp_servers: Vec<af_wire::run::McpCapability<'static>> = enabled_mcp
         .iter()
         .map(|server| af_wire::run::McpCapability {
@@ -182,18 +180,14 @@ fn is_host_reachable(host: &str, network: crate::policy::Network) -> bool {
 fn mintable_sign_ins(
     declared: &afd_credential::secrets::Declared,
     network: crate::policy::Network,
-) -> (Vec<af_wire::run::SignInSummary<'static>>, BTreeSet<String>) {
+) -> Vec<af_wire::run::SignInSummary<'static>> {
     let mut sign_ins = Vec::new();
-    let mut claimed = BTreeSet::new();
     for entry in declared.mintable() {
         let hosts: Vec<Cow<'static, str>> = entry
             .allowed_hosts
             .iter()
             .filter_map(|raw| af_egress::canonical_host(raw))
-            .filter(|host| {
-                claimed.insert(host.clone());
-                is_host_reachable(host, network)
-            })
+            .filter(|host| is_host_reachable(host, network))
             .map(Cow::Owned)
             .collect();
         if !hosts.is_empty() {
@@ -203,13 +197,12 @@ fn mintable_sign_ins(
             });
         }
     }
-    (sign_ins, claimed)
+    sign_ins
 }
 
 fn append_static_sign_ins(
     sign_ins: &mut Vec<af_wire::run::SignInSummary<'static>>,
     declared: &afd_credential::secrets::Declared,
-    claimed_hosts: &BTreeSet<String>,
     network: crate::policy::Network,
 ) {
     for (name, value) in declared.secrets_map() {
@@ -222,7 +215,7 @@ fn append_static_sign_ins(
         let Some(host) = sign_in.host() else {
             continue;
         };
-        if claimed_hosts.contains(host) || !is_host_reachable(host, network) {
+        if !is_host_reachable(host, network) {
             continue;
         }
         sign_ins.push(af_wire::run::SignInSummary {
@@ -306,7 +299,6 @@ mod tests {
         append_static_sign_ins(
             &mut sign_ins,
             &declared,
-            &BTreeSet::new(),
             crate::policy::Network {
                 http_egress: af_fleet_runtime::config::HttpEgress::Public,
                 package_domains: false,

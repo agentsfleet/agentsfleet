@@ -4,7 +4,6 @@
     clippy::expect_used,
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
-use std::collections::BTreeSet;
 
 use super::{Declared, Registry, Rotated, declared, rotate_refresh_token};
 use af_core::error_code;
@@ -195,9 +194,8 @@ fn hosted_mcp_connection_delivers_only_token_and_never_refresh_token() {
 }
 
 #[test]
-fn connection_wins_over_custom_secret_when_both_claim_a_host() {
-    let _capture = af_core::test_util::trace::Capture::install();
-    let mut declared = routed(&[
+fn connection_and_custom_secret_on_one_host_are_both_delivered() {
+    let declared = routed(&[
         (
             "github",
             Kind::Connection,
@@ -208,12 +206,6 @@ fn connection_wins_over_custom_secret_when_both_claim_a_host() {
             "gh-pat",
             Kind::CustomSecret,
             json!({"host": "api.github.com", "token": "pat-123"}),
-            false,
-        ),
-        (
-            "gh-mcp",
-            Kind::CustomSecret,
-            json!({"host": "api.github.com", "token": "mcp-123"}),
             false,
         ),
         (
@@ -230,10 +222,7 @@ fn connection_wins_over_custom_secret_when_both_claim_a_host() {
         ),
     ]);
 
-    declared.omit_hosts_claimed_by_connections(&BTreeSet::from(["gh-mcp"]));
-
-    assert!(declared.secrets_map().get("gh-pat").is_none());
-    assert!(declared.secrets_map().get("gh-mcp").is_some());
+    assert!(declared.secrets_map().get("gh-pat").is_some());
     assert!(declared.secrets_map().get("hostless").is_some());
     assert!(declared.secrets_map().get("stripe").is_some());
     assert_eq!(declared.mintable().len(), 1);

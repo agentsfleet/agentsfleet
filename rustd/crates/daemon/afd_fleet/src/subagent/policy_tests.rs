@@ -149,8 +149,15 @@ fn only_an_inherit_child_and_its_descendants_lose_repository_write() {
         (&below_share, RepositoryAccess::Write),
     ] {
         let mut policy = fleet_policy(&["file_edit", "tool_search", "not_in_catalogue"]);
+        policy.repository_binding.as_mut().unwrap().repair_branch =
+            Some(Cow::Borrowed("agentsfleet/repair-1"));
         narrow_policy(&mut policy, child);
-        assert_eq!(policy.repository_binding.as_ref().unwrap().access, access);
+        let binding = policy.repository_binding.as_ref().unwrap();
+        assert_eq!(binding.access, access);
+        assert_eq!(
+            binding.repair_branch.is_some(),
+            access == RepositoryAccess::Write
+        );
         assert_eq!(policy.mcp_servers.len(), 1);
         let kept: Vec<&str> = policy.tools.iter().map(AsRef::as_ref).collect();
         assert_eq!(kept, ["file_edit", "tool_search"]);

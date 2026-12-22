@@ -285,13 +285,24 @@ fn should_list_only_sendable_sign_ins_in_capabilities() {
     };
     let caps = super::build_workspace_capabilities(&declared, &[], public_net)
         .expect("public egress exposes sendable sign-ins");
-    assert_eq!(caps.sign_ins.len(), 2);
+    assert_eq!(caps.sign_ins.len(), 3);
     let first = caps.sign_ins.first().expect("github sign-in");
     assert_eq!(first.name, "github");
     assert_eq!(first.hosts, ["api.github.com", "uploads.github.com"]);
-    let second = caps.sign_ins.get(1).expect("grafana sign-in");
-    assert_eq!(second.name, "grafana");
-    assert_eq!(second.hosts, ["randy.grafana.net"]);
+    let by_name: std::collections::BTreeMap<&str, &[std::borrow::Cow<'_, str>]> = caps
+        .sign_ins
+        .iter()
+        .skip(1)
+        .map(|entry| (entry.name.as_ref(), entry.hosts.as_slice()))
+        .collect();
+    assert_eq!(
+        by_name.get("gh-dup").copied(),
+        Some(&[std::borrow::Cow::Borrowed("api.github.com")][..])
+    );
+    assert_eq!(
+        by_name.get("grafana").copied(),
+        Some(&[std::borrow::Cow::Borrowed("randy.grafana.net")][..])
+    );
 
     let restricted_net = crate::policy::Network {
         http_egress: af_fleet_runtime::config::HttpEgress::Restricted,

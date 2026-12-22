@@ -79,5 +79,23 @@ async fn integration_revoked_secret_absent_from_next_run() {
         "revoked secret must be absent from the next run's approved grants"
     );
 
+    // Reopening a revoked grant to `pending` (as `request_access` does while
+    // waiting on a human card) must still withhold it from workspace defaults.
+    sqlx::query("UPDATE connector.integration_grants SET status = 'pending', revoked_at = NULL WHERE id = $1")
+        .bind(&grant_id)
+        .execute(&mut *conn)
+        .await
+        .expect("reopen grant to pending");
+    let pending_withheld = Approved::read_revoked_on(&mut conn, &h.fleet)
+        .await
+        .expect("read withheld while pending");
+    assert!(pending_withheld.contains("grafana"));
+    let pending_approved =
+        approved.with_workspace_defaults(&pending_withheld, &declared_before, &Registry::SHIPPED);
+    assert!(
+        !pending_approved.holds("grafana", "secret"),
+        "pending re-approval must not bypass human approval via workspace defaults"
+    );
+
     h.shutdown().await;
 }
