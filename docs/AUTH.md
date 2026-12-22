@@ -474,8 +474,8 @@ steering message records its author's credential
 and `GET /v1/users/me` reports the caller's (`session_token` or `tenant_api_key`,
 `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs`).
 
-**Nothing else branches on the class.** Only `afd_auth`, the policies and the
-three label sites name a `PersonCredential` variant.
+**Nothing else branches on the class.** Only `afd_auth` and the three label sites
+name a `PersonCredential` variant.
 `only_the_named_sites_branch_on_the_credential_class`
 (`rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs`) fails with the
 path of any new site.
@@ -1040,11 +1040,11 @@ A fleet has no setup document. It holds only the credentials a person or the wor
 When a run needs one, the fleet calls `request_access` with the credential's name, and for GitHub the repositories and read or write.
 The daemon checks that the workspace holds that secret or has connected that integration, then raises an approval card ([connectors](architecture/user_flow.md#access)).
 
-A connected integration needs no person on a turn no fleet started, for a grant no person revoked.
+A connected integration or saved secret needs no person, for a grant no person revoked.
 The workspace's connection approves it in the same request, because connecting it was the consent.
 The card records `connection:<name>` as its resolver.
 
-Secrets, web hosts, a revoked grant and a turn another fleet started wait on a card.
+A grant a person revoked waits on a card.
 Whoever holds `approval:resolve` approves that card once, with a session or an API key.
 
 The routes use ordinary `Guard::Bearer` and `PersonIdentity`.

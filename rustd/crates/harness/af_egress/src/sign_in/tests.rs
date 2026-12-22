@@ -95,3 +95,13 @@ fn hostless_or_invalid_static_entries_are_ignored() {
 
     assert!(lookup.get("legacy.example").is_none());
 }
+
+#[test]
+fn a_run_holds_the_names_its_policy_signs_in_with() {
+    let policy = policy();
+    let lookup = Lookup::from_policy(&policy);
+
+    assert!(lookup.holds("grafana"));
+    assert!(lookup.holds("GitHub"));
+    assert!(!lookup.holds("sentry"));
+}

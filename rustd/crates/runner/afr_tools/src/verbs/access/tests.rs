@@ -10,7 +10,7 @@ use serde_json::json;
 use super::RequestAccess;
 use crate::handler::Typed;
 use crate::runtime::ToolErrorCode;
-use crate::testing::{Asked, RecordingVerbs, call, run_with};
+use crate::testing::{Asked, RecordingVerbs, RunFixture, call, run_with};
 use crate::verbs::{AccessAnswer, Unanswered};
 
 /// Calls `request_access` with `arguments` through verbs answering `answer`.
@@ -152,4 +152,37 @@ async fn a_request_no_daemon_would_read_is_refused_here() {
         assert_eq!(output.asks, None);
         assert_eq!(asked, [], "{arguments}");
     }
+}
+
+/// A name the run's policy already carries is answered here: the daemon is
+/// not asked, no card is raised and the turn goes on. A scope still goes to
+/// the daemon, which decides whether it widens what the run holds.
+#[tokio::test]
+async fn a_name_the_run_already_holds_is_answered_without_asking() {
+    let fixture = RunFixture::new();
+    let verbs =
+        RecordingVerbs::answering(Ok(String::new()), Ok(true)).granting(Ok(AccessAnswer::Asked));
+    let run = fixture.run_reaching(&verbs);
+
+    let held = call(
+        &*Typed::boxed(RequestAccess),
+        &run,
+        json!({"name": "grafana"}),
+    )
+    .await;
+    assert_eq!(held.asks, None);
+    assert_eq!(
+        held.text,
+        "grafana is already approved for this fleet, and this run holds it."
+    );
+    assert!(verbs.asked().is_empty(), "the daemon was not asked");
+
+    let scoped = call(
+        &*Typed::boxed(RequestAccess),
+        &run,
+        json!({"name": "github", "scope": {"repositories": ["org/app"], "access": "read"}}),
+    )
+    .await;
+    assert!(scoped.asks.is_some(), "a scope is the daemon's to decide");
+    assert_eq!(verbs.asked().len(), 1);
 }

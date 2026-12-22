@@ -1,10 +1,9 @@
 //! Originating turn lookup along `resumes_turn_id` chains.
 //!
-//! One read serves both connection-consent fleet-origin checks (so a resumed
-//! continuation of a fleet-started turn still waits on a person) and
-//! server-derived `RunPayload::task_source` (so `task_start` binds the root
-//! human turn and exact validated UTF-8 byte length across any number of
-//! chained access requests, including Slack mentions).
+//! The read behind the server-derived `RunPayload::task_source`, so
+//! `task_start` binds the root human turn and exact validated UTF-8 byte
+//! length across any number of chained access requests, including Slack
+//! mentions.
 
 use af_core::id::Uuid7;
 use af_wire::run::TaskSource;
@@ -23,11 +22,6 @@ pub(super) struct OriginTurn {
 }
 
 impl OriginTurn {
-    /// Whether this originating turn was started by another fleet.
-    pub(super) fn is_fleet(&self) -> bool {
-        afd_turns::view::is_fleet_actor(&self.actor)
-    }
-
     /// Server-derived default `task_source` for `task_start`, matching the
     /// exact human-turn eligibility and UTF-8 message byte length validated by
     /// `durable_task::accept::source`.

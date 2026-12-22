@@ -73,9 +73,9 @@ Run                     agentsfleetd                         Person
  |<-- [kind] sentence -----| refused: no row, no card           |
  |<-- covered -------------| already covered: no card           |
  |<-- approved ------------| connected integration or stored    |
- |   run ends waiting      | secret (not revoked, not fleet):   |
+ |   run ends waiting      | secret (not revoked):              |
  |                         | connection resolves card & resumes |
- |                         | else (revoked/fleet-origin):       |
+ |                         | else (revoked):                    |
  |                         | grant pending + one card --------->|
  |   run ends waiting      |<------------- Approve or Deny -----|
  |                         | grant approved or revoked,         |

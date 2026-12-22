@@ -2,7 +2,9 @@
 //! integration of its workspace, by name.
 //!
 //! ```text
-//!  request_access {name, scope?} ─► POST L/access
+//!  request_access {name, scope?}
+//!    the run holds it, no scope ─► answered here; no request, no card
+//!    otherwise                  ─► POST L/access
 //!    201, a card for this turn ─► the run ends waiting; Approve or Deny resumes it
 //!    200, already approved     ─► the run goes on holding it
 //!    200, an earlier card      ─► the run goes on without it
@@ -53,21 +55,24 @@ impl Handler for RequestAccess {
         connected app this fleet lacks. Hosts listed under `Signed in to:` in Workspace integrations \
         are already authenticated automatically and need no request. Ask for one credential name. \
         For GitHub include the repositories and read or write access. Connected apps and saved secrets \
-        approve automatically on a person's turn unless revoked or started by another fleet, in which \
-        case a person approves on a card.";
+        approve automatically unless a person revoked them, in which case a person approves on a card.";
     const ENTRY: &'static Entry = &REQUEST_ACCESS;
     const DESCRIPTION: &'static str = "Call this tool only when the person's newest message \
         asks for work that needs access to a secret or connected app not already listed under \
         `Signed in to:`. Do not call it for a question, a greeting, an already signed-in host, or \
         an approval; answer those in plain text. Ask for one name in the workspace, such as a \
         revoked secret or `github` with its scope. Saved secrets and connected apps approve \
-        automatically on a person's turn; turns started by another fleet or previously revoked \
-        grants pause for a person to approve on a card.";
+        automatically; a grant a person revoked pauses for a person to approve on a card.";
     type Arguments = Request;
 
     async fn run(&self, arguments: Request, context: ToolContext<'_, '_>) -> ToolOutput {
-        // The run's fence is the supervisor's to add: a tool never holds it.
         let name = arguments.name;
+        // A workspace's secrets and scopeless connections ride every run's
+        // policy, so asking for one this run holds would only end the turn.
+        if arguments.scope.is_none() && context.run.egress.lock().await.holds(&name) {
+            return ToolOutput::succeeded(held(&name));
+        }
+        // The run's fence is the supervisor's to add: a tool never holds it.
         let request = AccessRequest {
             fencing_token: 0,
             call_number: context.run.calls.of(&context.call_ref.call_id),
@@ -85,9 +90,7 @@ impl Handler for RequestAccess {
                 // Slack/outbound noise) so the immediately admitted answer turn starts with
                 // the newly approved binding and checkout.
                 AccessAnswer::Approved => ToolOutput::asks(String::new()),
-                AccessAnswer::Covered => ToolOutput::succeeded(format!(
-                    "{name} is already approved for this fleet, and this run holds it."
-                )),
+                AccessAnswer::Covered => ToolOutput::succeeded(held(&name)),
                 AccessAnswer::Pending => ToolOutput::succeeded(format!(
                     "An earlier request for {name} still waits on a person's approval; this run \
                      does not hold it."
@@ -95,6 +98,11 @@ impl Handler for RequestAccess {
             },
         )
     }
+}
+
+/// What the model reads for a name its run already holds.
+fn held(name: &str) -> String {
+    format!("{name} is already approved for this fleet, and this run holds it.")
 }
 
 #[cfg(test)]

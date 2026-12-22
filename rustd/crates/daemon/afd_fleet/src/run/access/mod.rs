@@ -7,9 +7,8 @@
 //! it wants, read by the one scope parser. A request the approved grant already
 //! covers answers at once; any other sets the grant pending with the asked
 //! scope and raises a card carrying the run's turn, and the run then ends
-//! waiting. The workspace's connection answers the card at once for a
-//! connected integration on a turn no fleet started; a person answers any
-//! other.
+//! waiting. The workspace's connection answers the card at once, unless a
+//! person revoked the grant; a person answers that one.
 
 use af_core::id::Uuid7;
 use af_secrets::FIELD_HOST;
@@ -54,8 +53,6 @@ pub struct AccessAsked {
 struct Asked {
     kind: GrantKind,
     scope: Option<String>,
-    /// Whether the workspace's own connection may answer the card.
-    connected: bool,
     /// Canonical destination hosts this secret or connected app signs in to.
     hosts: Vec<String>,
 }
@@ -81,9 +78,8 @@ impl RunService {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
-        let (name, asked, fleet_origin) = self.resolve_access_target(&standing, request).await?;
-        let connection_consent =
-            asked.connected && self.runs.approvals().is_some() && !fleet_origin;
+        let (name, asked) = self.resolve_access_target(&standing, request).await?;
+        let connection_consent = self.runs.approvals().is_some();
         let host_refs: Vec<&str> = asked.hosts.iter().map(String::as_str).collect();
         let requested = self
             .grants
@@ -118,47 +114,13 @@ impl RunService {
         &self,
         standing: &Standing,
         request: &'a AccessRequest<'a>,
-    ) -> Result<(&'a str, Asked, bool)> {
+    ) -> Result<(&'a str, Asked)> {
         let name = request.name.as_ref();
-        // One connection serves every read before the ask so name/scope
-        // refusals outrank an origin-turn datastore error.
         let mut connection = self.runs.pool().acquire().await?;
         let asked = self
             .asked(&mut connection, standing, name, request.scope.as_ref())
             .await?;
-        let fleet_origin = self
-            .fleet_origin_for_consent(&mut connection, standing)
-            .await?;
-        Ok((name, asked, fleet_origin))
-    }
-
-    /// Resolves `is_fleet_origin` only when connection consent is wired, so
-    /// deployments without an approval queue skip the origin query.
-    async fn fleet_origin_for_consent(
-        &self,
-        connection: &mut PgConnection,
-        standing: &Standing,
-    ) -> Result<bool> {
-        if self.runs.approvals().is_none() {
-            return Ok(false);
-        }
-        Self::is_fleet_origin(connection, standing).await
-    }
-
-    /// Whether this run's turn — or the turn its `QuestionAnswer` continuation
-    /// chain resumed — was started by another fleet.
-    async fn is_fleet_origin(connection: &mut PgConnection, standing: &Standing) -> Result<bool> {
-        if afd_turns::view::is_fleet_actor(&standing.actor) {
-            return Ok(true);
-        }
-        Ok(crate::run::origin::load(
-            connection,
-            &standing.turn_id,
-            &standing.fleet_id,
-            &standing.workspace_id,
-        )
-        .await?
-        .is_some_and(|origin| origin.is_fleet()))
+        Ok((name, asked))
     }
 
     /// Answers the card a connected integration's request raised, as the

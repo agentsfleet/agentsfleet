@@ -127,6 +127,12 @@ impl<'run> Egress<'run> {
         })
     }
 
+    /// Whether this run already holds the secret or connected app `name`.
+    #[must_use]
+    pub fn holds(&self, name: &str) -> bool {
+        self.lookup.holds(name)
+    }
+
     /// The run this guard belongs to, for the lines its tools log.
     #[must_use]
     pub const fn run_id(&self) -> &'run str {

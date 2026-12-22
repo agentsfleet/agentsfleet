@@ -131,6 +131,13 @@ impl<'p> Lookup<'p> {
         Self { by_host }
     }
 
+    /// Whether this run holds a sign-in named `name`.
+    pub(crate) fn holds(&self, name: &str) -> bool {
+        self.by_host
+            .values()
+            .any(|held| held.name().eq_ignore_ascii_case(name))
+    }
+
     /// Returns the sign-in bound to `canonical_host`, if any.
     pub(crate) fn get(&self, canonical_host: &str) -> Option<&HostSignIn<'p>> {
         let lookup = host::canonical_host(canonical_host)?;

@@ -59,7 +59,6 @@ impl RunService {
                 Ok(Asked {
                     kind: GrantKind::Secret,
                     scope: None,
-                    connected: true,
                     hosts: vec![host],
                 })
             }
@@ -79,7 +78,6 @@ impl RunService {
                 Ok(Asked {
                     kind: GrantKind::Integration,
                     scope,
-                    connected: true,
                     hosts,
                 })
             }

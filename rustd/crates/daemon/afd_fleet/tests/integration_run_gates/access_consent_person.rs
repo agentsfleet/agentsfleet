@@ -1,13 +1,11 @@
-//! Workspace defaults, explicit revocations and fleet-origin consent.
+//! Workspace defaults, explicit revocations and consent on a turn another fleet started.
 
 use af_crypto::entropy::Entropy;
-use af_wire::access_verb::waiting_for_access;
 use afd_approval::{Decision, IntegrationGrants, Requested, Revocation};
 use serde_json::{Value, json};
 
-use super::access::{Live, SENTRY, answer, rows};
-use super::access_consent::{ask_connected, deliver_next, report_silent_waiting, run_identity};
-use super::access_history::{assert_replayed_access, record_access_calls};
+use super::access::{Live, SENTRY, answer};
+use super::access_consent::ask_connected;
 use super::*;
 use crate::grants::GITHUB;
 
@@ -102,13 +100,10 @@ async fn assert_reopened_waits(fixtures: &Fixtures, live: &Live, fence: u64, sco
     answer(fixtures, &live.ready.fleet, &gate, Decision::Denied).await;
 }
 
-// Value: protects=a turn started by another fleet cannot widen GitHub access
-// automatically, including on a resumed QuestionAnswer continuation after a
-// person approves an earlier card; fails_when=either the initial fleet turn or
-// its continuation auto-approves; seam=request_access with afd_approval::Inbox
-// wired over live Postgres.
+/// A turn another fleet started is answered by the workspace's connection, as
+/// a person's turn is: connecting the integration was the consent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn fleet_actor_turn_still_waits_on_a_person() {
+async fn a_turn_another_fleet_started_is_approved_by_the_connection() {
     let fixtures = Fixtures::create().await;
     let live = fleet_started_turn(&fixtures).await;
     let fence = live
@@ -116,7 +111,7 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
         .get("fencing_token")
         .and_then(Value::as_u64)
         .expect("fence");
-    let fleet_turn = ask_connected(
+    let asked = ask_connected(
         &fixtures,
         &live.ready.runner,
         live.run_id(),
@@ -125,32 +120,8 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
         Some(json!({"repositories": ["agentsfleet/docs"], "access": "write"})),
     )
     .await;
-    assert!(!fleet_turn.approved_by_connection);
-    assert_eq!(rows(&fixtures, &live.ready.fleet).await, (1, 1));
-    let Requested::Raised { gate, .. } = fleet_turn.requested else {
-        unreachable!("expected a pending card for the fleet-started turn");
-    };
-    let waiting = waiting_for_access(GITHUB);
-    record_access_calls(
-        &fixtures,
-        &live,
-        live.ready.turn_id.as_str(),
-        &[
-            (
-                json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),
-                &waiting,
-            ),
-            (
-                json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/linkwarden"], "access": "write"}}),
-                "An earlier request for github still waits on a person's approval; this run does not hold it.",
-            ),
-        ],
-    )
-    .await;
-    answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
-    let _ = report_silent_waiting(&fixtures, &live).await;
-
-    assert_resumed_widen_waits(&fixtures, &live).await;
+    assert!(asked.approved_by_connection);
+    assert!(matches!(asked.requested, Requested::Raised { .. }));
 
     fixtures.cleanup().await;
 }
@@ -166,38 +137,4 @@ async fn fleet_started_turn(fixtures: &Fixtures) -> Live {
         .await
         .expect("turn actor set to another fleet");
     live
-}
-
-/// Delivers the person-approved continuation and asserts a wider request from
-/// it still waits on a person.
-async fn assert_resumed_widen_waits(fixtures: &Fixtures, live: &Live) {
-    let (_, run2) = deliver_next(
-        fixtures,
-        &live.ready,
-        "the person-approved continuation is selectable",
-        "Run 2 delivers",
-    )
-    .await;
-    assert_replayed_access(
-        &run2,
-        &json!({"name": GITHUB, "scope": {"repositories": ["agentsfleet/docs"], "access": "write"}}),
-        &format!(
-            "{}\n\nThe access request was approved.",
-            waiting_for_access(GITHUB)
-        ),
-    );
-    let (run2_id, run2_fence) = run_identity(&run2);
-    let resumed_widen = ask_connected(
-        fixtures,
-        &live.ready.runner,
-        run2_id,
-        run2_fence,
-        GITHUB,
-        Some(json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})),
-    )
-    .await;
-    assert!(
-        !resumed_widen.approved_by_connection,
-        "resumed continuation of a fleet-started turn must still wait on a person"
-    );
 }
