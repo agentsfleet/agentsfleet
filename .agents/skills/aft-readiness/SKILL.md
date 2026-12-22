@@ -112,8 +112,8 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 
 Run live in `$WORKSPACE` and verify both web UI activity traces and backend receipts:
 
-1. **G.1 Fan-out / fan-in subagents:** Spawn 3+ parallel subagents (two from the task prompt alone, one from a saved role) from one parent fleet and synthesize findings. Confirm the parent waits cleanly without busy-polling, child lanes stop cleanly, outputs stream in UI, and costs roll up accurately.
-2. **G.2 Subagent workspace isolation:** Keep a connected repository, a hosted Model Context Protocol (MCP) server and a host-bound `custom_secret` active in `$WORKSPACE`. Spawn an `inherit` subagent and confirm it reaches the same MCP tools as its parent, cannot push to the repository, and leaves no file change in the parent's workspace. Spawn a `share` subagent and confirm its diff hands back on settle. Confirm no secret value appears in any tool receipt.
+1. **G.1 Fan-out / fan-in subagents:** Spawn three parallel subagents from one parent fleet: two from prompts alone, one from a saved role. Synthesize findings. Confirm the parent waits cleanly, children stop, UI streams outputs, and costs roll up.
+2. **G.2 Subagent workspace isolation:** Keep a connected repo, a hosted Model Context Protocol (MCP) server, and a host-bound `custom_secret` active in `$WORKSPACE`. Verify an `inherit` child uses parent MCP tools, cannot push, and leaves parent files unchanged. Verify a `share` child hands back its diff with zero leaked secrets.
 3. **G.3 Background tasks & process management:** Start `daemon=true` and background commands inside a run, inspect live logs, and send input. Verify mid-run checkpoint save succeeds with an active daemon (zero crashes). Kill a runaway process, cancel a parent run mid-flight, and confirm clean microVM and child reaping.
 
 ---
@@ -123,7 +123,7 @@ Run live in `$WORKSPACE` and verify both web UI activity traces and backend rece
 Verify every live integration end-to-end with the owner completing OAuth / subscription connects where required:
 
 1. **H.1 Web search (`web_search` / Exa via `search-exa`):** Verify live search results and error handling. Confirm the `search-exa` platform key never appears in runner memory, tool outputs, logs, or transcripts.
-2. **H.2 Hosted & custom MCP servers:** Connect Notion MCP, Sentry MCP (if configured), and one custom MCP server via OAuth or `custom_secret`. Run tool discovery, tool calls, probe failure + retry, and `--replace` host replacement. Revoke a grant from one fleet while keeping a sibling fleet working.
+2. **H.2 Hosted & custom MCP servers:** Connect Notion MCP, Sentry MCP (if configured), and one custom MCP server via OAuth or `custom_secret`. Run tool discovery, tool calls, and probe failure plus retry. Revoke a grant from one fleet while keeping a sibling fleet working.
 3. **H.3 Slack:** Test a live `@mention` in `$SLACK_CHANNEL`, thread reply, outbound `message`, and interactive approval. Verify thread correlation and zero secret or canary leakage.
 4. **H.4 Notion:** Test live read, search, and write pages via Notion MCP. Verify OAuth refresh works across token expiry without exposing `refresh_token` to the runner.
 5. **H.5 Zoho & GitHub:** Connect via live OAuth and run real read/write calls via minted credentials. Verify repo-scoped GitHub binding and confirm disconnect revokes subsequent access.

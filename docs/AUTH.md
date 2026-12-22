@@ -1417,7 +1417,9 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
   There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
 
-  Every `custom_secret` uses one of those three sign-in shapes plus an optional canonical `host`. A workspace may hold several sign-ins for one host, such as two accounts of one service or a saved token beside a connected app. On a plain `http_request` to a host with one sign-in, the runner's egress guard attaches its headers automatically. For a host with several, the request names one in `secret`; with none named the guard sends nothing and lists the names.
+  Every `custom_secret` uses one of those three sign-in shapes plus an optional canonical `host`. A workspace may hold several sign-ins per host, such as two accounts or a saved token beside a connected app.
+
+  On a plain `http_request` to a host with one sign-in, the runner's egress guard attaches its headers automatically. For a host with several, the request names one in `secret`; otherwise the guard sends nothing and lists the names.
 
   The model never sees, names, writes, or places a credential. A host-less `custom_secret` works only for an enabled remote HTTPS MCP server that references it.
 
