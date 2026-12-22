@@ -17,7 +17,7 @@ const twMerge = extendTailwindMerge({
       spacing: ["xs", "sm", "md", "lg", "xl", "2xl", "3xl", "4xl", "5xl", "6xl", "chat-input", "chat-inset", "table-inline", "table-block"],
     },
     classGroups: {
-      "font-weight": ["font-title", "font-control"],
+      "font-weight": ["font-title", "font-activity-group", "font-control"],
       "font-size": [
         "text-display-xl",
         "text-display-lg",
