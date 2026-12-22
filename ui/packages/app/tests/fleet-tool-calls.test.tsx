@@ -205,6 +205,15 @@ describe("FleetThread — tool cells", () => {
     expect(cells()[1]?.dataset.state).toBe("recovered");
   });
 
+  it("keeps the unresolved HTTP failure red and labels its recorded error", () => {
+    renderCalls([call({name: TOOL_NAME.HTTP_REQUEST, status: FAILED, args: {url: "https://example.com"},
+      outputHead: "HTTP 503 Service unavailable"})], "fleet_error");
+    const row = cells()[0]!;
+    expect(bulletOf(row).classList.contains(FAILURE)).toBe(true);
+    expect(within(row).getByRole("heading", {name: "Error"})).toBeTruthy();
+    expect(row.textContent).toContain("HTTP 503");
+  });
+
   it("keeps a failed turn's last nonzero command red when the fleet only read diagnostics afterward", () => {
     renderCalls([
       call({name: TOOL_NAME.SHELL, args: {command: "ls"}, exitCode: 0}),

@@ -22,9 +22,6 @@ function replyRow(): HTMLElement {
   return row;
 }
 
-// The destructive icon beside a failed reply's own words.
-
-
 function messageRoot(of: HTMLElement): HTMLElement {
   const root = of.closest<HTMLElement>('[data-testid="fleet-message"]');
   if (root === null) throw new Error("row outside a message root");

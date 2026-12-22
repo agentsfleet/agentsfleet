@@ -288,7 +288,14 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
     await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", color);
-    if (state === "failed") await expect(pull.getByText("Recovered", {exact: true}).first()).toHaveCSS("color", color);
+    if (state === "failed") {
+      const recovered = pull.getByText("Recovered", {exact: true}).first();
+      await expect(recovered).toHaveCSS("color", color);
+      await page.evaluate(() => {document.documentElement.dataset.theme = "light";});
+      await expect(recovered).toHaveCSS("color", "rgb(134, 81, 46)");
+      await expect(pull.locator("[data-tool-bullet]")).toHaveCSS("color", "rgb(134, 81, 46)");
+      await page.evaluate(() => {document.documentElement.dataset.theme = "dark";});
+    }
     if (state === "interrupted") await expect(pull.getByText(wording, {exact: true})).toHaveCSS("color", color);
     if (state !== "succeeded") await expect(pull.locator("[data-command-heading]")).not.toContainText("Opened pull request");
   }

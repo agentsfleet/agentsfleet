@@ -307,7 +307,7 @@ it("keeps nested prose, code, list numbering and emphasis through streaming, set
     expect(list?.querySelector("li strong")?.textContent).toBe("Scope");
     expect(list?.querySelector("li ul li code.fleet-inline-code")?.textContent).toBe("title.trim()");
     expect(list?.querySelector("li ul li em")?.textContent).toBe("punctuation");
-    expect(screen.getByText("Next paragraph.").tagName).toBe("P");
+    expect(screen.getByText("Next paragraph.").closest("p")?.textContent).toBe("Next paragraph.");
   }
   assertProse();
   view.rerender(<Transcriptless status="processed" text={text} />);

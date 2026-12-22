@@ -231,6 +231,21 @@ it("retires only an explicitly retried failure on processed, including after a r
   expect(await screen.findByText(notice)).toBeTruthy();
 });
 
+it("leaves one alert and one retry control when the retry also fails", async () => {
+  const original = ev({id: "first-blocked", actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error",
+    custom: {requestJson: JSON.stringify({message: REQUEST})}, outcome: OUTCOME.FAILED});
+  mockStream([original]);
+  postSteerMock.mockResolvedValue(ACCEPTED("second-blocked"));
+  const view = renderThread();
+  fireEvent.click(screen.getByRole("button", {name: RETRY}));
+  await waitFor(() => expect(postSteerMock).toHaveBeenCalled());
+  mockStream([original, {...original, id: "second-blocked"}]);
+  view.rerender(threadElement());
+  expect(await screen.findByText("Previous attempt stopped — retried below")).toBeTruthy();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(screen.getAllByRole("button", {name: RETRY})).toHaveLength(1);
+});
+
 it("keeps the latest retry failure red until that attempt also succeeds", () => {
   const first = ev({id: "one", actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error"});
   const second = {...first, id: "two"};
@@ -246,18 +261,18 @@ it("keeps the latest retry failure red until that attempt also succeeds", () => 
 it("uses only valid retry pairs from this viewer’s fleet and tolerates blocked tab storage", () => {
   const failed = ev({id: "original", actor: ACTOR, role: "user", status: "fleet_error"});
   const done = ev({id: "done", actor: ACTOR, role: "user", status: "processed"});
-  const history = () => useRetryHistory(WS, "retry-test", SUBJECT, [failed, done]);
+  const useHistory = () => useRetryHistory(WS, "retry-test", SUBJECT, [failed, done]);
   const key = JSON.stringify(["fleet-retries", WS, "retry-test", SUBJECT]);
   for (const invalid of ["{", "null", '[["original"], [1,"done"], null]']) {
     sessionStorage.setItem(key, invalid);
-    const view = renderHook(history);
+    const view = renderHook(useHistory);
     expect(view.result.current.outcomes.size).toBe(0);
     view.unmount();
   }
   sessionStorage.removeItem(key);
   const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {throw new Error("blocked");});
   try {
-    const view = renderHook(history);
+    const view = renderHook(useHistory);
     act(() => view.result.current.accepted("original", "done"));
     expect(view.result.current.outcomes.get("original")).toBe("succeeded");
   } finally {blocked.mockRestore();}
