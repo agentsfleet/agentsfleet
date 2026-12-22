@@ -470,3 +470,37 @@ mod validate_cron_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod finish_created_tests {
+    use super::*;
+
+    fn id(text: &str) -> Uuid7 {
+        Uuid7::parse(text).unwrap_or_else(|_| unreachable!())
+    }
+
+    /// A write the store refused answers that refusal's own status, whichever
+    /// kind of timer asked.
+    #[test]
+    fn a_refused_create_answers_its_own_status() {
+        let run = Standing {
+            run_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1021"),
+            lane_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1022"),
+            fleet_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1022"),
+            workspace_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1023"),
+            tenant_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1024"),
+            model: "fixture".to_owned(),
+            turn_id: id("0195b4ba-8d3a-7f13-8abc-2b3e1e0c1025"),
+            actor: "fixture:operator".to_owned(),
+        };
+        for (refused, status) in [
+            (afd_cron::Refused::Unheld, StatusCode::CONFLICT),
+            (afd_cron::Refused::NoSuchFleet, StatusCode::NOT_FOUND),
+        ] {
+            let answered = finish_created(&run, Err(refused))
+                .err()
+                .map(|refusal| refusal.into_response().status());
+            assert_eq!(answered, Some(status), "{refused:?}");
+        }
+    }
+}

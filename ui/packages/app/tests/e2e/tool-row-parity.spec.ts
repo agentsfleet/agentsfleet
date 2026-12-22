@@ -49,6 +49,7 @@ test("work outcomes and command rows follow the conversation design", async ({pa
   const done = reference.locator("#fleet-capture + article .work-group").filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})});
   const recovered = reference.getByRole("group", {name: "Worked for 8s · 6 steps"}).first();
   const shell = reference.locator("#tool-case-shell");
+  const glyphs = new Map<string, (string | null)[]>();
   for (const [query, view, sample, label] of [
     ["?research=1", "linkwarden-restore", done, "work-done"],
     ["?alignment=1&geometry=1", "chat-outcomes", recovered, "work-recovered"],
@@ -63,6 +64,7 @@ test("work outcomes and command rows follow the conversation design", async ({pa
     const actual = label === "shell" ? page.locator('li[data-tool="shell"] button').first() : group;
     await actual.scrollIntoViewIfNeeded();
     await row.scrollIntoViewIfNeeded();
+    glyphs.set(label, (await rowMetrics(actual)).paths);
     // The mock draws its outlined check by hand; every other glyph shares the app's paths.
     const metrics = async (node: Locator) => ({...await rowMetrics(node), ...(label === "work-recovered" ? {paths: []} : {})});
     for (const theme of ["light", "dark"]) {
@@ -77,18 +79,38 @@ test("work outcomes and command rows follow the conversation design", async ({pa
       await row.screenshot({path:info.outputPath(prefix+"-design.png"),animations:"disabled",scale:"css"});
     }
   }
+  // The outlined check of a retried run is a different glyph from the filled check of a clean one.
+  expect(glyphs.get("work-recovered")?.length).toBeGreaterThan(0);
+  expect(glyphs.get("work-recovered")).not.toEqual(glyphs.get("work-done"));
   await reference.close();
 });
 
-test("a group whose last command failed stays in the failure tone in both themes", async ({page, chatProbe}) => {
+test("a group whose last command failed keeps the design's row geometry in the failure tone", async ({page, chatProbe}) => {
+  const reference = await page.context().newPage();
+  for (const surface of [page, reference]) await surface.setViewportSize({width: 1440, height: 920});
+  await reference.goto(design("linkwarden-restore"));
+  // The reference has no failed group, so its geometry is the settled group's.
+  const sample = reference.locator("#fleet-capture + article .work-group")
+    .filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})}).locator(":scope > summary");
   await replayFailedGroup(page);
   await page.goto(chatProbe + "?research=1");
   const group = page.getByRole("button", {name: "Tool activity: Command failed · 2 tools, 9 commands"});
+  const geometry = async (row: Locator) => {
+    const {glyphColor: _tone, paths: _glyph, ...rest} = await rowMetrics(row);
+    return rest;
+  };
   for (const [theme, pink] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
-    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    for (const surface of [page, reference]) {
+      await surface.mouse.move(1, 1);
+      await surface.evaluate(async value => {document.documentElement.dataset.theme = value; await document.fonts.ready;}, theme);
+    }
+    await expect.poll(() => geometry(group)).toEqual(await geometry(sample));
+    const failed = await rowMetrics(group);
+    expect(failed.glyphColor).toBe(pink);
+    expect(failed.paths).not.toEqual((await rowMetrics(sample)).paths);
     await expect(group.locator("[data-chat-loading]")).toHaveCSS("color", pink);
-    await expect(group.locator("svg").first()).toHaveCSS("color", pink);
   }
+  await reference.close();
 });
 
 test("commands stack until there is room for a side-by-side Summary", async ({page, chatProbe}) => {
