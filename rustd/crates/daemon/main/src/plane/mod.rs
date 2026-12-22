@@ -184,7 +184,6 @@ impl ServingPlane {
             surfaces::OutboundParts {
                 platform_admin: parts.platform_admin_workspace.clone(),
                 bus: parts.bus.clone(),
-                schedule_caps: parts.runtime.operations.schedule_caps,
                 turns: common.turns,
                 vendor_client: parts.vendor_client,
                 slack_api_base: parts.slack_api_base,

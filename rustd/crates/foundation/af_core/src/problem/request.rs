@@ -184,23 +184,6 @@ pub(super) const REQUEST: &[Problem] = &[
         user_message: None,
     },
     Problem {
-        // 409, not 400: the request is well formed and the fleet's current
-        // state refuses it. A status is a property of the CODE, so every route
-        // that raises this one answers 409.
-        code: error_code::SCHEDULE_LIMIT_REACHED,
-        status: 409,
-        title: "Schedule limit reached",
-        hint: "A Fleet has reached its schedule limit. Remove one before creating another.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::SCHEDULE_CAP_REACHED,
-        status: 409,
-        title: "Fleet schedule cap reached",
-        hint: "A fleet can create at most 16 schedules itself. Remove one of its own schedules before creating another.",
-        user_message: None,
-    },
-    Problem {
         code: error_code::SCHEDULE_NOT_FLEET_OWNED,
         status: 403,
         title: "Schedule not created by the fleet",

@@ -229,49 +229,6 @@ async fn assert_cancel_boundaries(
         code_of(stale_cron).await,
         error_code::RUN_STALE_FENCING_TOKEN.as_str()
     );
-
-    // Exhaust the per-fleet schedule cap (16 fleet-authored schedules) so the 17th cron hits `finish_created`'s refusal arm.
-    for idx in 0..afd_cron::ScheduleCaps::DEFAULT_MAX_FLEET_AUTHORED_PER_FLEET {
-        let filled = schedules
-            .create(
-                workspace,
-                NewSchedule {
-                    fleet,
-                    source: Source::Fleet,
-                    cron: "0 * * * *",
-                    timezone: "UTC",
-                    message: &format!("cap slot {idx}"),
-                    once: false,
-                    exact_timing: false,
-                    max_iterations: None,
-                    daemon: false,
-                },
-                jiff::Timestamp::now(),
-            )
-            .await
-            .expect("seed fleet schedule")
-            .expect("fleet schedule fits under cap");
-        let _ = filled.schedule_id;
-    }
-    let over_cap = send(
-        router,
-        Method::POST,
-        base,
-        Some(token),
-        &json!({
-            "fencing_token": fence,
-            "item_id": mint_id().as_str(),
-            "call_number": 4,
-            "prompt": "over fleet cap",
-            "cron_expression": "0 * * * *"
-        })
-        .to_string(),
-    )
-    .await;
-    assert_eq!(
-        code_of(over_cap).await,
-        afd_cron::Refused::FleetCapReached.code().as_str()
-    );
 }
 
 #[tokio::test]

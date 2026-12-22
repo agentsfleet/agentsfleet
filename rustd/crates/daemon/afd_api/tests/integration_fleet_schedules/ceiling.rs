@@ -1,30 +1,26 @@
-//! Dimension 3.3: schedule caps return HTTP 409 `UZ-SCHED-009` / `UZ-SCHED-003`
-//! and fleet delete cascades all `fleet.schedules` and `loops.timers` cleanly.
+//! A fleet holds as many schedules as it is given, lists every one, and a fleet
+//! delete cascades all `fleet.schedules` and `loops.timers` cleanly.
 
-use af_core::error_code;
-use afd_api_tenant::services::TenantPlane as _;
 use afd_auth::scope::{Scope, ScopeSet};
-use afd_cron::{NewSchedule, Refused, ScheduleCaps, Source};
-use afd_http::services::FleetSchedules as _;
 use http::{Method, StatusCode};
 use serde_json::json;
 
-use super::{Fixture, NIGHTLY, create_with, field, schedules};
+use super::{Fixture, NIGHTLY, create_with, schedules};
 use crate::harness::{Fleet, json_body, send, send_with_headers};
 
-const SUBJECT_CAPS: &str = "user_live_fleet_schedules_caps_and_cascade";
+const SUBJECT_MANY: &str = "user_live_fleet_schedules_many_and_cascade";
+
+/// More schedules than one list page of any other route holds.
+const SEEDED: usize = 120;
 
 #[tokio::test]
-async fn integration_schedule_caps_and_fleet_delete_cascade() {
-    let fixture = Fixture::create(SUBJECT_CAPS).await;
+async fn integration_many_schedules_list_whole_and_fleet_delete_cascades() {
+    let fixture = Fixture::create(SUBJECT_MANY).await;
     fixture.seed().await;
-    let caps = ScheduleCaps::new(2, 4).expect("valid test caps");
-
-    // 1. Exceed fleet-authored cap (2) -> Refused::FleetCapReached (HTTP 409 UZ-SCHED-009).
-    fixture.fill_schedules_with_source(2, "fleet").await;
-    let services = Fleet::live(
+    fixture.fill_schedules_with_source(SEEDED, "fleet").await;
+    let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT_CAPS,
+        SUBJECT_MANY,
         ScopeSet::from_scopes(&[
             Scope::FleetRead,
             Scope::FleetAdmin,
@@ -32,57 +28,17 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
             Scope::ScheduleWrite,
         ]),
     )
-    .with_live_api_key(&fixture.token, SUBJECT_CAPS)
+    .with_live_api_key(&fixture.token, SUBJECT_MANY)
     .with_owned_workspace(fixture.workspace.clone())
-    .with_schedule_caps(fixture.database.clone(), caps);
+    .router();
 
-    let fleet_cap = services
-        .schedules()
-        .create(
-            &fixture.workspace,
-            NewSchedule {
-                fleet: &fixture.fleet,
-                source: Source::Fleet,
-                cron: NIGHTLY,
-                timezone: "UTC",
-                message: "third fleet-authored schedule",
-                once: false,
-                exact_timing: false,
-                max_iterations: None,
-                daemon: true,
-            },
-            jiff::Timestamp::now(),
-        )
-        .await
-        .expect("db answers")
-        .expect_err("fleet-authored cap refuses");
-    assert_eq!(fleet_cap, Refused::FleetCapReached);
-    assert_eq!(fleet_cap.code(), error_code::SCHEDULE_CAP_REACHED);
-
-    let router = services.router();
-
-    // 2. API schedules still fit up to total cap (4), then the 5th returns HTTP 409 UZ-SCHED-003.
-    for msg in ["api schedule 3", "api schedule 4"] {
-        let (status, body) = create_with(
-            &router,
-            &fixture,
-            json!({ "cron": NIGHTLY, "message": msg }),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
-    }
-    let (status, refused) = create_with(
+    let (status, body) = create_with(
         &router,
         &fixture,
-        json!({ "cron": NIGHTLY, "message": "fifth total schedule" }),
+        json!({ "cron": NIGHTLY, "message": "one more" }),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
-    assert_eq!(
-        field(&refused, "error_code"),
-        error_code::SCHEDULE_LIMIT_REACHED.as_str()
-    );
-    assert_eq!(field(&refused, "current_state"), "at_capacity");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
 
     let listed = json_body(
         send(
@@ -95,7 +51,7 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
         .await,
     )
     .await;
-    assert_eq!(schedules(&listed).len(), 4);
+    assert_eq!(schedules(&listed).len(), SEEDED + 1);
 
     delete_fleet_and_verify_cascade(&router, &fixture).await;
     fixture.cleanup().await;

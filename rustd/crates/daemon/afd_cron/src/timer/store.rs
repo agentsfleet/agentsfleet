@@ -143,12 +143,11 @@ impl TimerStore {
     ///
     /// # Errors
     /// Propagates datastore or row-decoding failures.
-    pub async fn list_for_fleet(&self, fleet_id: &Uuid7, limit: i64) -> Result<Vec<Timer>> {
+    pub async fn list_for_fleet(&self, fleet_id: &Uuid7) -> Result<Vec<Timer>> {
         let mut conn = self.database.acquire().await?;
         let rows: Vec<TimerRow> = sqlx::query_as(queries::LIST_FLEET_TIMERS)
             .bind(fleet_id)
             .bind(TimerType::USER_VISIBLE)
-            .bind(limit.clamp(1, 100))
             .fetch_all(&mut *conn)
             .await
             .map_err(query(CONTEXT_LIST))?;

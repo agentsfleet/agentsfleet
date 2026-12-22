@@ -129,8 +129,8 @@ impl FleetSchedules for SchedulePlane {
         self.timers().create_guarded(new, guard).await
     }
 
-    async fn list_timers(&self, fleet: &Uuid7, limit: i64) -> CronResult<Vec<Timer>> {
-        self.timers().list_for_fleet(fleet, limit).await
+    async fn list_timers(&self, fleet: &Uuid7) -> CronResult<Vec<Timer>> {
+        self.timers().list_for_fleet(fleet).await
     }
 
     async fn cancel_timer(&self, fleet: &Uuid7, timer: &Uuid7) -> CronResult<bool> {

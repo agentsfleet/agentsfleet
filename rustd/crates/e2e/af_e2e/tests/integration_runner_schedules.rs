@@ -120,20 +120,3 @@ async fn test_stale_fence_schedule_refused() {
     assert_eq!(status, 409, "a superseded holder reads nothing either");
     assigned.finish(supervisor).await;
 }
-
-/// A fleet holding the default fleet-authored cap (16) refuses the seventeenth
-/// fleet-authored schedule with `409` (`UZ-SCHED-009`).
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_fleet_schedule_cap_refuses_seventeenth_schedule() {
-    let mut supervisor = Supervisor::new();
-    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
-    for _ in 0..16 {
-        assigned.seed(Source::Fleet).await;
-    }
-
-    let (status, refused) = assigned.create(false).await;
-    assert_eq!(status, 409, "{refused}");
-    assert_eq!(refused["error_code"], "UZ-SCHED-009");
-    assert_eq!(assigned.held(Some(Source::Fleet)).await, 16);
-    assigned.finish(supervisor).await;
-}

@@ -158,11 +158,7 @@ pub trait FleetSchedules: Send + Sync + std::fmt::Debug + 'static {
     ///
     /// # Errors
     /// Propagates datastore errors.
-    fn list_timers(
-        &self,
-        fleet: &Uuid7,
-        limit: i64,
-    ) -> impl Future<Output = CronResult<Vec<Timer>>> + Send;
+    fn list_timers(&self, fleet: &Uuid7) -> impl Future<Output = CronResult<Vec<Timer>>> + Send;
 
     /// Cancels an active user-visible timer owned by `fleet`.
     ///

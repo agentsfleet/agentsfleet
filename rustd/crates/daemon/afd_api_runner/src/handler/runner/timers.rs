@@ -49,8 +49,6 @@ const DETAIL_NOT_FOUND: &str = "Timer not found";
 const MAX_DURATION_SECONDS: u64 = 365 * 86_400;
 /// Maximum prompt byte length.
 const MAX_PROMPT_BYTES: usize = 4_096;
-/// Maximum active timers returned in one list response.
-const LIST_LIMIT: i64 = 100;
 
 struct ValidatedTimer<'a> {
     timer_type: TimerType,
@@ -265,7 +263,7 @@ pub(crate) async fn list<D: RunnerPlane>(
     let run = standing(&*services, runner.id(), &run_id, token).await?;
     let timers = services
         .schedules()
-        .list_timers(&run.fleet_id, LIST_LIMIT)
+        .list_timers(&run.fleet_id)
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
     Ok(Json(TimerListResponse {

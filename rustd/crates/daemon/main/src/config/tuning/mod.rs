@@ -12,9 +12,7 @@ mod tasks;
 use std::time::Duration;
 
 pub(crate) use auth::AuthTuning;
-pub(crate) use connectors::{
-    CredentialsTuning, GithubTuning, MailTuning, SchedulesTuning, SlackTuning,
-};
+pub(crate) use connectors::{CredentialsTuning, GithubTuning, MailTuning, SlackTuning};
 pub(crate) use runtime::{
     ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, ContextTuning, MESSAGE_MIB_MAX,
     RunnersTuning, TurnsTuning,

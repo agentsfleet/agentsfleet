@@ -24,7 +24,6 @@ pub(super) struct Outbound {
 pub(super) struct OutboundParts {
     pub(super) platform_admin: Option<af_core::id::Uuid7>,
     pub(super) bus: afd_bus::Handle,
-    pub(super) schedule_caps: afd_cron::ScheduleCaps,
     pub(super) turns: Turns,
     pub(super) vendor_client: reqwest::Client,
     pub(super) slack_api_base: String,
@@ -36,14 +35,13 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
     let OutboundParts {
         platform_admin,
         bus,
-        schedule_caps,
         turns,
         vendor_client,
         slack_api_base,
         tuning,
     } = parts;
     let notices = turns.notices();
-    let schedules = config::schedule_plane(database, bus, schedule_caps, turns);
+    let schedules = config::schedule_plane(database, bus, turns);
     let interjector = platform::interjector(
         database,
         kek,

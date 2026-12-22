@@ -129,16 +129,6 @@ pub const APPROVAL_ALREADY_RESOLVED: ErrorCode = ErrorCode::declare("UZ-APPROVAL
 /// code two meanings.
 pub const SCHEDULE_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-SCHED-002");
 
-/// This fleet already holds as many schedules as it may.
-pub const SCHEDULE_LIMIT_REACHED: ErrorCode = ErrorCode::declare("UZ-SCHED-003");
-
-/// The fleet already holds as many schedules as it may create itself.
-///
-/// A 409 beside [`SCHEDULE_LIMIT_REACHED`], and a separate code because the
-/// remedy differs: the fleet removes one of its own, where a full fleet needs
-/// a person to remove one of theirs.
-pub const SCHEDULE_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SCHED-009");
-
 /// The fleet asked to change or delete a schedule a person made.
 ///
 /// A 403: the schedule is the fleet's to read and not to rewrite. A fleet that

@@ -158,7 +158,7 @@ PostgreSQL (`loops.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock
 
 - A person creates a schedule through the API or command line (`source` is `api`).
   A fleet creates its own schedules through runner schedule verbs (`source` is `fleet`) and can edit only its own.
-- `[schedules]` defaults to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet.
+- A fleet holds as many schedules as it is given; nothing caps them per fleet.
   Neither cap can exceed 100.
 - Each runner write must prove the run still owns the lane.
   A stale run gets `UZ-RUN-005` and changes nothing.

@@ -5,14 +5,10 @@ use af_core::error_code::{self, ErrorCode};
 use super::{CLOSED, RunVerbs as _, ScheduleCall, Unanswered, answered};
 use crate::runtime::ToolErrorCode;
 
-/// The four codes a model acts on differently each name their own tool error.
+/// The three codes a model acts on differently each name their own tool error.
 #[test]
 fn the_codes_a_model_acts_on_each_have_their_own_tool_error() {
-    let cases: [(ErrorCode, ToolErrorCode); 4] = [
-        (
-            error_code::SCHEDULE_CAP_REACHED,
-            ToolErrorCode::ScheduleCapReached,
-        ),
+    let cases: [(ErrorCode, ToolErrorCode); 3] = [
         (
             error_code::SCHEDULE_NOT_FLEET_OWNED,
             ToolErrorCode::ScheduleNotFleetOwned,

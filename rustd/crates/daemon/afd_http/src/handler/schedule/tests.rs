@@ -118,24 +118,12 @@ async fn no_row_is_not_found() {
 /// conflict among them names the state that forbade it.
 #[tokio::test]
 async fn every_refused_create_answers_its_code() {
-    let cases: [(Refused, ErrorCode, StatusCode, Option<&str>); 4] = [
+    let cases: [(Refused, ErrorCode, StatusCode, Option<&str>); 2] = [
         (
             Refused::NoSuchFleet,
             error_code::SCHEDULE_NOT_FOUND,
             StatusCode::NOT_FOUND,
             None,
-        ),
-        (
-            Refused::TooMany,
-            error_code::SCHEDULE_LIMIT_REACHED,
-            StatusCode::CONFLICT,
-            Some("at_capacity"),
-        ),
-        (
-            Refused::FleetCapReached,
-            error_code::SCHEDULE_CAP_REACHED,
-            StatusCode::CONFLICT,
-            Some("at_capacity"),
         ),
         (
             Refused::Unheld,

@@ -101,33 +101,3 @@ impl Default for MailTuning {
         }
     }
 }
-
-/// Fleet schedules (`[schedules]`).
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(crate) struct SchedulesTuning {
-    /// Maximum fleet-authored schedules (`source = 'fleet'`) per fleet.
-    #[garde(range(min = 1, max = afd_cron::ScheduleCaps::MAX_BOUND))]
-    pub max_fleet_authored_per_fleet: u32,
-    /// Maximum total schedules (`api` + `fleet`) per fleet.
-    #[garde(range(min = 1, max = afd_cron::ScheduleCaps::MAX_BOUND))]
-    pub max_total_per_fleet: u32,
-}
-
-impl Default for SchedulesTuning {
-    fn default() -> Self {
-        let caps = afd_cron::ScheduleCaps::default();
-        Self {
-            max_fleet_authored_per_fleet: caps.max_fleet_authored_per_fleet,
-            max_total_per_fleet: caps.max_total_per_fleet,
-        }
-    }
-}
-
-impl SchedulesTuning {
-    /// Returns validated per-fleet schedule caps, or `None` when
-    /// `max_fleet_authored_per_fleet > max_total_per_fleet`.
-    pub(crate) const fn caps(self) -> Option<afd_cron::ScheduleCaps> {
-        afd_cron::ScheduleCaps::new(self.max_fleet_authored_per_fleet, self.max_total_per_fleet)
-    }
-}

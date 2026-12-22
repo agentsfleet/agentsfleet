@@ -6,7 +6,7 @@
 
 use crate::support;
 
-use afd_cron::{DesiredStatus, NewSchedule, Refused, ScheduleCaps, Source};
+use afd_cron::{DesiredStatus, NewSchedule, Refused, Source};
 use afd_db::test_util::mint_id;
 
 use self::support::{CronLane, SEED_AT};
@@ -63,99 +63,4 @@ async fn create_under_foreign_workspace_refuses_no_such_fleet() {
         .expect_err("foreign workspace refused");
     assert_eq!(refused, Refused::NoSuchFleet);
     assert_eq!(lane.count().await, 0);
-}
-
-#[tokio::test]
-async fn schedule_caps_enforce_fleet_authored_and_total_limits() {
-    let lane = CronLane::open().await;
-    let capped = lane
-        .store
-        .clone()
-        .with_caps(ScheduleCaps::new(2, 3).expect("valid tight test caps"));
-    let fleet = lane.fleet_id();
-
-    for i in 0..2 {
-        capped
-            .create(
-                &lane.workspace_id(),
-                NewSchedule {
-                    fleet: &fleet,
-                    source: Source::Fleet,
-                    cron: "0 3 * * *",
-                    timezone: "UTC",
-                    message: &format!("fleet-{i}"),
-                    once: false,
-                    exact_timing: false,
-                    max_iterations: None,
-                    daemon: true,
-                },
-                SEED_AT,
-            )
-            .await
-            .expect("db")
-            .expect("within fleet cap");
-    }
-
-    let fleet_refused = capped
-        .create(
-            &lane.workspace_id(),
-            NewSchedule {
-                fleet: &fleet,
-                source: Source::Fleet,
-                cron: "0 4 * * *",
-                timezone: "UTC",
-                message: "fleet-over",
-                once: false,
-                exact_timing: false,
-                max_iterations: None,
-                daemon: true,
-            },
-            SEED_AT,
-        )
-        .await
-        .expect("db")
-        .expect_err("fleet cap reached");
-    assert_eq!(fleet_refused, Refused::FleetCapReached);
-
-    // Operator API schedule still fits under total cap (3).
-    capped
-        .create(
-            &lane.workspace_id(),
-            NewSchedule {
-                fleet: &fleet,
-                source: Source::Api,
-                cron: "0 5 * * *",
-                timezone: "UTC",
-                message: "api-3rd",
-                once: false,
-                exact_timing: false,
-                max_iterations: None,
-                daemon: true,
-            },
-            SEED_AT,
-        )
-        .await
-        .expect("db")
-        .expect("within total cap");
-
-    let total_refused = capped
-        .create(
-            &lane.workspace_id(),
-            NewSchedule {
-                fleet: &fleet,
-                source: Source::Api,
-                cron: "0 6 * * *",
-                timezone: "UTC",
-                message: "api-over",
-                once: false,
-                exact_timing: false,
-                max_iterations: None,
-                daemon: true,
-            },
-            SEED_AT,
-        )
-        .await
-        .expect("db")
-        .expect_err("total cap reached");
-    assert_eq!(total_refused, Refused::TooMany);
 }

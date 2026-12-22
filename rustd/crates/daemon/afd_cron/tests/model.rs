@@ -6,7 +6,7 @@
 )]
 
 use afd_cron::model::DEFAULT_TIMEZONE;
-use afd_cron::{CancelCondition, DesiredStatus, ScheduleCaps, Source, TimerType, validate};
+use afd_cron::{CancelCondition, DesiredStatus, Source, TimerType, validate};
 
 const SOURCES: &[(Source, &str)] = &[(Source::Api, "api"), (Source::Fleet, "fleet")];
 const INTENTS: &[(DesiredStatus, &str)] = &[
@@ -94,23 +94,6 @@ fn a_fire_names_its_schedule_under_the_cron_prefix() {
         afd_cron::schedule_actor(&schedule),
         "cron:0199a0b0-0000-7000-8000-0000000000aa"
     );
-}
-
-#[test]
-fn schedule_caps_enforce_page_bound_and_ordering() {
-    assert_eq!(
-        ScheduleCaps::default(),
-        ScheduleCaps {
-            max_fleet_authored_per_fleet: 16,
-            max_total_per_fleet: 64,
-        }
-    );
-    assert!(ScheduleCaps::new(16, 64).is_some());
-    assert!(ScheduleCaps::new(100, 100).is_some());
-    assert!(ScheduleCaps::new(0, 64).is_none());
-    assert!(ScheduleCaps::new(16, 0).is_none());
-    assert!(ScheduleCaps::new(17, 16).is_none());
-    assert!(ScheduleCaps::new(16, 101).is_none());
 }
 
 #[test]

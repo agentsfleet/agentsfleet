@@ -56,7 +56,6 @@ fn should_spell_each_error_code_as_the_thread_reads_it() {
             "image_input_unavailable",
         ),
         (ToolErrorCode::BrowserUnavailable, "browser_unavailable"),
-        (ToolErrorCode::ScheduleCapReached, "schedule_cap_reached"),
         (
             ToolErrorCode::ScheduleNotFleetOwned,
             "schedule_not_fleet_owned",
