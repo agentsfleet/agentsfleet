@@ -1397,7 +1397,7 @@
             {
               "type": "string",
               "const": "inherit",
-              "description": "Clones the parent's latest committed checkpoint read-only (`write_tools = false`)."
+              "description": "Clones the parent's latest committed checkpoint with discarded edits and read-only repository access."
             },
             {
               "type": "string",

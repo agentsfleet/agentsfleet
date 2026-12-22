@@ -67,11 +67,6 @@ impl Handler for RequestAccess {
 
     async fn run(&self, arguments: Request, context: ToolContext<'_, '_>) -> ToolOutput {
         let name = arguments.name;
-        // A workspace's secrets and scopeless connections ride every run's
-        // policy, so asking for one this run holds would only end the turn.
-        if arguments.scope.is_none() && context.run.egress.lock().await.holds(&name) {
-            return ToolOutput::succeeded(held(&name));
-        }
         // The run's fence is the supervisor's to add: a tool never holds it.
         let request = AccessRequest {
             fencing_token: 0,
@@ -81,6 +76,11 @@ impl Handler for RequestAccess {
         };
         if let Err(report) = request.validate() {
             return ToolOutput::failed(ToolErrorCode::InvalidArguments, &report.to_string());
+        }
+        // A workspace's secrets and scopeless connections ride every run's
+        // policy, so asking for one this run holds would only end the turn.
+        if request.scope.is_none() && context.run.egress.lock().await.holds(&name) {
+            return ToolOutput::succeeded(held(&name));
         }
         answered_with(
             context.run.verbs.access(request).await,

@@ -177,6 +177,27 @@ async fn a_name_the_run_already_holds_is_answered_without_asking() {
     );
     assert!(verbs.asked().is_empty(), "the daemon was not asked");
 
+    let wrong_case = call(
+        &*Typed::boxed(RequestAccess),
+        &run,
+        json!({"name": "GRAFANA"}),
+    )
+    .await;
+    assert!(wrong_case.asks.is_some(), "wrong case goes to the daemon");
+    assert_eq!(verbs.asked().len(), 1);
+
+    let scopeless_github = call(
+        &*Typed::boxed(RequestAccess),
+        &run,
+        json!({"name": "github"}),
+    )
+    .await;
+    assert!(
+        scopeless_github.asks.is_some(),
+        "scoped connectors without a scope still go to the daemon"
+    );
+    assert_eq!(verbs.asked().len(), 2);
+
     let scoped = call(
         &*Typed::boxed(RequestAccess),
         &run,
@@ -184,5 +205,5 @@ async fn a_name_the_run_already_holds_is_answered_without_asking() {
     )
     .await;
     assert!(scoped.asks.is_some(), "a scope is the daemon's to decide");
-    assert_eq!(verbs.asked().len(), 1);
+    assert_eq!(verbs.asked().len(), 3);
 }

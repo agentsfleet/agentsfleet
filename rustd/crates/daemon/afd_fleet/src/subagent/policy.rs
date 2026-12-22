@@ -24,6 +24,7 @@ pub fn child_tools(parent_tools: Option<&[String]>, child_depth: u8) -> Vec<Stri
         || {
             catalog::PUBLISHED
                 .iter()
+                .chain(std::iter::once(&catalog::NOTIFY))
                 .chain(&catalog::SUB_AGENTS)
                 .chain(std::iter::once(&catalog::TOOL_SEARCH))
                 .map(|&name| name.to_owned())

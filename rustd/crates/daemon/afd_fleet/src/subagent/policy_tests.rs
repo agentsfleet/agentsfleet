@@ -117,8 +117,9 @@ fn a_child_keeps_its_parents_tools_less_task_tools_and_nesting_at_the_limit() {
     assert!(!at_limit.iter().any(|tool| tool == "invoke_subagent"));
     assert!(at_limit.iter().any(|tool| tool == "send_message"));
 
-    // A root lane's child starts from the whole catalogue, MCP search included.
+    // A root lane's child starts from the whole catalogue, notify and MCP search included.
     let from_root = child_tools(None, 1);
+    assert!(from_root.iter().any(|tool| tool == "notify"));
     assert!(from_root.iter().any(|tool| tool == "tool_search"));
     assert!(!from_root.iter().any(|tool| tool == "task_start"));
 }

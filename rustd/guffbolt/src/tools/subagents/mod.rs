@@ -44,7 +44,7 @@ pub type SubagentFuture<'a> = Pin<Box<dyn Future<Output = Result<String, Refusal
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum SubagentWorkspaceMode {
-    /// Clones the parent's latest committed checkpoint read-only (`write_tools = false`).
+    /// Clones the parent's latest committed checkpoint with discarded edits and read-only repository access.
     #[default]
     Inherit,
     /// Clones onto a dedicated branch and hands back a diff overlay to the parent on settle.

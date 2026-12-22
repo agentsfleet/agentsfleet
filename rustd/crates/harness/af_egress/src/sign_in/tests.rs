@@ -97,10 +97,20 @@ fn hostless_or_invalid_static_entries_are_ignored() {
 
 #[test]
 fn a_run_holds_the_names_its_policy_signs_in_with() {
-    let policy = policy();
+    let mut policy = policy();
+    policy.mintable.push(af_wire::policy::Mintable {
+        name: std::borrow::Cow::Borrowed("linear"),
+        integration: std::borrow::Cow::Borrowed("linear"),
+        allowed_hosts: vec![std::borrow::Cow::Borrowed("api.linear.app")],
+    });
     let lookup = Lookup::from_policy(&policy);
 
     assert!(lookup.holds("grafana"));
-    assert!(lookup.holds("GitHub"));
+    assert!(lookup.holds("linear"));
+    assert!(!lookup.holds("GRAFANA"), "vault names are exact");
+    assert!(
+        !lookup.holds("github"),
+        "scoped connectors still ask the daemon"
+    );
     assert!(!lookup.holds("sentry"));
 }

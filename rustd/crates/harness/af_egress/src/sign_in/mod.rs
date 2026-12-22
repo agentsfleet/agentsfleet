@@ -122,12 +122,18 @@ impl<'p> Lookup<'p> {
         Self { by_host }
     }
 
-    /// Whether this run holds a sign-in named `name`.
+    /// Whether this run holds a scopeless sign-in named `name`.
+    ///
+    /// Repository-scoped connectors (`github`) are excluded so a scopeless
+    /// `request_access` still reaches the daemon for scope validation.
     pub(crate) fn holds(&self, name: &str) -> bool {
-        self.by_host
-            .values()
-            .flatten()
-            .any(|held| held.name().eq_ignore_ascii_case(name))
+        self.by_host.values().flatten().any(|held| match held {
+            HostSignIn::Static { name: held, .. } => *held == name,
+            HostSignIn::Mintable {
+                name: held,
+                integration,
+            } => *held == name && *integration != "github",
+        })
     }
 
     /// Every sign-in that reaches `canonical_host`, connections first.
