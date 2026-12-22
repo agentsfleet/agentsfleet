@@ -12,7 +12,6 @@ use crate::error::Result;
 use crate::model::{DesiredStatus, Schedule};
 use crate::timer::{CancelCondition, NewTimer, TimerStore, TimerType, next_cron_fire};
 
-mod caps;
 mod change;
 mod create;
 mod decode;
@@ -24,7 +23,6 @@ mod read;
 pub(crate) mod refused;
 mod target;
 
-pub use self::caps::ScheduleCaps;
 pub use self::edit::EditRequest;
 pub use self::input::{Change, FireTarget, NewSchedule};
 pub use self::refused::Refused;
@@ -38,32 +36,20 @@ const CONTEXT_WRITE: &str = "write a schedule";
 pub struct Schedules {
     database: Db,
     entropy: Entropy,
-    caps: ScheduleCaps,
     bus: Option<Handle>,
     streams: Option<afd_turns::view::activity::Notices>,
 }
 
 impl Schedules {
-    /// Binds the store to an already-connected pool with default caps (16 fleet / 64 total).
+    /// Binds the store to an already-connected pool.
     #[must_use]
     pub const fn new(database: Db, entropy: Entropy) -> Self {
         Self {
             database,
             entropy,
-            caps: ScheduleCaps {
-                max_fleet_authored_per_fleet: ScheduleCaps::DEFAULT_MAX_FLEET_AUTHORED_PER_FLEET,
-                max_total_per_fleet: ScheduleCaps::DEFAULT_MAX_TOTAL_PER_FLEET,
-            },
             bus: None,
             streams: None,
         }
-    }
-
-    /// Configures per-fleet schedule caps (`[schedules]` TOML section).
-    #[must_use]
-    pub const fn with_caps(mut self, caps: ScheduleCaps) -> Self {
-        self.caps = caps;
-        self
     }
 
     /// Attaches the NATS bus handle for post-commit `af.timers.wake` hints.
@@ -78,12 +64,6 @@ impl Schedules {
     pub fn with_activity_notices(mut self, notices: afd_turns::view::activity::Notices) -> Self {
         self.streams = Some(notices);
         self
-    }
-
-    /// Configured schedule caps.
-    #[must_use]
-    pub const fn caps(&self) -> ScheduleCaps {
-        self.caps
     }
 
     /// The database pool backing this schedule store.

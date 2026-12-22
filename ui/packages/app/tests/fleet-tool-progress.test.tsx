@@ -30,7 +30,7 @@ it("groups calls behind one disclosure with keyboard-accessible individual comma
   show([call(), call({name: TOOL_NAME.HTTP_REQUEST, status: FAILED}), call({name: "custom_check"})]);
   renderThread();
   const group = screen.getByRole("button", {name: /^Tool activity:/});
-  expect(group.textContent).toBe("Failed: making request · 2 tools, 1 command");
+  expect(group.textContent).toBe("Worked · 3 steps");
   expect(group.getAttribute("aria-expanded")).toBe("false");
   expect(screen.queryByRole("list", {name: TOOL_CALLS_LABEL})).toBeNull();
   const user = userEvent.setup();
@@ -38,8 +38,8 @@ it("groups calls behind one disclosure with keyboard-accessible individual comma
   const [shell, request, custom] = rows();
   expect(rows()).toHaveLength(3);
   expect(command(shell!).textContent).toContain(`Ran command ${COMMAND} Success`);
-  expect(command(request!).textContent).toContain("Failed: making request");
-  expect(within(command(request!)).getByText("Failed: making request").className).not.toContain("sr-only");
+  expect(command(request!).textContent).toContain("Tried making request");
+  expect(within(command(request!)).getByText("Tried making request").className).not.toContain("sr-only");
   expect(command(custom!).textContent).toContain("Used custom_check Success");
   expect(within(shell!).queryByText("0.08 0.04 0.00 1/199 6")).toBeNull();
   expect(within(shell!).queryByRole("heading", {name: "Input"})).toBeNull();
@@ -80,9 +80,9 @@ it("keeps open details and row identity stable while another call streams and se
   expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toContain("Worked · 1 tool, 2 commands");
 });
 
-it.each([[FAILED, "Failed", "text-fleet-failure"], [INTERRUPTED, "Interrupted", "text-warning"]] as const)(
+it.each([[FAILED, "Failed", "text-fleet-failure"], [INTERRUPTED, "Interrupted", "text-(--provider-amber)"]] as const)(
   "keeps the %s command line out of the collapsed group's accessible name", (status, word, tone) => {
-    show([call({status})]);
+    show([call({status})], status === FAILED ? "fleet_error" : "cancelled");
     renderThread();
     const title = `${word}: running command`;
     const group = screen.getByRole("button", {name: `Tool activity: ${title}`});
@@ -98,12 +98,12 @@ it("keeps repeated failures separate and reveals only the command the reader ope
   renderThread(); openGroup();
   const [first, second] = rows();
   expect(screen.queryByText(/refusal/)).toBeNull();
-  expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toBe("Failed: making request · 1 more failure · 2 tools");
-  expect(command(first!).textContent).toContain("Failed: making request");
+  expect(screen.getByRole("button", {name: /^Tool activity:/}).textContent).toBe("Worked · 2 steps");
+  expect(command(first!).textContent).toContain("Tried making request");
   await userEvent.setup().click(command(second!));
   expect(second!.textContent).toContain("second refusal");
   const footer = second!.querySelector<HTMLElement>("[data-command-outcome]")!;
-  expect(within(footer).getByText("Failed", {exact: true})).toBeTruthy();
+  expect(within(footer).getByText("Recovered", {exact: true})).toBeTruthy();
   expect(within(footer).getByText("(exit 9)", {exact: true})).toBeTruthy();
   expect(first!.textContent).not.toContain("first refusal");
   expect(command(first!).getAttribute("aria-expanded")).toBe("false");

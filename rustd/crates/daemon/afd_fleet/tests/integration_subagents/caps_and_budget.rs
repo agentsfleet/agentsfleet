@@ -31,7 +31,7 @@ async fn verify_depth_cap(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Sta
         fixtures,
         &tree.parent_standing,
         &parent_guard,
-        "coder",
+        None,
         "Depth 1",
         WorkspaceMode::Branch,
         tree.now,
@@ -44,7 +44,7 @@ async fn verify_depth_cap(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Sta
         fixtures,
         &d1_standing,
         &d1_guard,
-        "research",
+        None,
         "Depth 2",
         WorkspaceMode::Inherit,
         tree.now,
@@ -58,7 +58,7 @@ async fn verify_depth_cap(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Sta
         .invoke_subagent(
             &d2_standing,
             InvokeSubagent {
-                type_name: "research",
+                type_name: None,
                 role: "Depth 3",
                 prompt: "Too deep",
                 model: None,
@@ -87,7 +87,7 @@ async fn verify_open_cap_and_kill_race(
             fixtures,
             &tree.parent_standing,
             &parent_guard,
-            "research",
+            None,
             &role,
             WorkspaceMode::Inherit,
             tree.now,
@@ -99,7 +99,7 @@ async fn verify_open_cap_and_kill_race(
         .invoke_subagent(
             &tree.parent_standing,
             InvokeSubagent {
-                type_name: "research",
+                type_name: None,
                 role: "Overflow Worker",
                 prompt: "Exceeds 8 open cap",
                 model: None,
@@ -122,7 +122,7 @@ async fn verify_open_cap_and_kill_race(
         runs_b.invoke_subagent(
             d1_standing,
             InvokeSubagent {
-                type_name: "research",
+                type_name: None,
                 role: "Raced Depth 2",
                 prompt: "Must not orphan",
                 model: None,
@@ -255,7 +255,7 @@ async fn verify_child_spend_rolls_up_without_cancelling_tree(
         fixtures,
         &task_standing,
         &task_guard,
-        "research",
+        None,
         "Spend Child",
         WorkspaceMode::Inherit,
         tree.now,

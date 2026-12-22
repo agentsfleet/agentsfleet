@@ -38,7 +38,7 @@ pub(crate) fn views(schedules: &[afd_cron::Schedule], now: jiff::Timestamp) -> V
     operation_id = "list_fleet_schedules",
     summary = "List hosted schedules",
     description = concat!(
-        "Lists the fleet's hosted schedules, limited by its schedule cap. Missing fleets ",
+        "Lists every hosted schedule and armed one-shot timer of the fleet. Missing fleets ",
         "and fleets in other workspaces return an empty list.",
     ),
     params(

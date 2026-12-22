@@ -1,7 +1,7 @@
 //! `http_request`: one HTTPS request under the network policy and the
 //! outbound hook's origin rules.
 //!
-//! The arguments are `url`, `method`, `headers` and `body`, and the answer is
+//! The arguments are `url`, `method`, `headers`, `body` and `secret`, and the answer is
 //! `Status: N` then the body. Every policy rule is the run's outbound hook's,
 //! so this handler only drafts the request and words the answer.
 
@@ -35,6 +35,8 @@ pub struct Request {
     headers: Option<BTreeMap<String, String>>,
     /// The body, sent as written.
     body: Option<String>,
+    /// The name of the sign-in to send, for a host that has more than one.
+    secret: Option<String>,
 }
 
 backed! {
@@ -47,7 +49,8 @@ impl Handler for HttpRequest<'_> {
     const DESCRIPTION: &'static str = "Send one HTTPS request to an allowed host and return its status and up to 1 MiB of a \
         complete body. Use web_fetch when you need readable page text. Truncated bodies are \
         omitted with an incomplete-source notice. Requests to signed-in hosts are authenticated \
-        automatically; do not write credentials in headers or URLs. Supplied headers are removed \
+        automatically; do not write credentials in headers or URLs. When a host has several \
+        sign-ins, name one in `secret`. Supplied headers are removed \
         permanently after an origin change. Temporary URLs stay private.";
     const EXAMPLES: &'static [&'static str] =
         &[r#"{"url":"https://api.example.com/v1/status","method":"GET"}"#];
@@ -78,7 +81,9 @@ impl Handler for HttpRequest<'_> {
             url: arguments.url,
             headers: arguments.headers.unwrap_or_default().into_iter().collect(),
             body: arguments.body,
-            sign_in: SignInChoice::Automatic,
+            sign_in: arguments
+                .secret
+                .map_or(SignInChoice::Automatic, SignInChoice::Named),
             redirects,
         };
         match self.backend.send(Self::NAME, draft).await {

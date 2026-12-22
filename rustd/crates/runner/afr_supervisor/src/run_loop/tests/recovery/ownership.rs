@@ -69,6 +69,7 @@ async fn recovery_installs_history_only_into_a_quiet_sandbox() -> Result<()> {
             result?;
             let state = owner
                 .get()
+                .and_then(State::durable_task)
                 .ok_or_else(|| error::config("recovery owner missing"))?;
             assert_eq!(
                 history(state.history.as_ref())?.task.covered_input_sequence,
@@ -159,6 +160,65 @@ async fn repository_recovery_without_a_sandbox_has_no_native_read() -> Result<()
     assert!(matches!(failure.kind(), error::ErrorKind::Config { detail }
         if *detail == "repository recovery requires a sandbox"));
     assert_eq!(fixture.rig.calls().len(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn state_and_recovered_project_durable_task_and_turn_variants_distinctly() -> Result<()> {
+    let fixture = Fixture::new(|_| None)?;
+    let task = fixture
+        .prepared
+        .inputs
+        .current_durable_task
+        .clone()
+        .ok_or_else(|| error::config("fixture task missing"))?;
+    let task_state = State::DurableTask(Box::new(DurableTaskState {
+        history: Some(DurableTaskRecovery {
+            task,
+            history: Zeroizing::new(Vec::new()),
+            moved_head: None,
+        }),
+        ..DurableTaskState::default()
+    }));
+    assert!(task_state.is_durable_task());
+    assert!(task_state.durable_task().is_some());
+    let from_task = crate::run_loop::drive::Recovered::from(Some(&task_state));
+    assert!(from_task.task.is_some());
+    assert!(from_task.turn.is_none());
+
+    let scope = af_wire::run::TurnScope {
+        workspace_id: af_wire::run::CheckpointOperationId(
+            fixture.run.event.workspace_id.to_string(),
+        ),
+        fleet_id: af_wire::run::CheckpointOperationId(fixture.run.event.fleet_id.to_string()),
+        turn_id: af_wire::run::CheckpointOperationId(fixture.run.event.turn_id.to_string()),
+        workspace: af_wire::run::TurnWorkspace::Files {
+            toolbox_digest: api_toolbox(),
+            sandbox: test_support::recorded(),
+        },
+    };
+    let turn_state = State::Turn(Box::new(afr_agent::TurnRecovery {
+        descriptor: af_wire::run::TurnResume {
+            checkpoint_id: af_wire::run::CheckpointOperationId(ID.to_owned()),
+            generation: 1,
+            format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
+            scope: scope.clone(),
+            manifest_root: "a".repeat(64),
+            history_digest: "b".repeat(64),
+        },
+        history: Zeroizing::new(Vec::new()),
+        adopted: Vec::new(),
+        workspace: scope.workspace,
+    }));
+    assert!(!turn_state.is_durable_task());
+    assert!(turn_state.durable_task().is_none());
+    let from_turn = crate::run_loop::drive::Recovered::from(Some(&turn_state));
+    assert!(from_turn.task.is_none());
+    assert!(from_turn.turn.is_some());
+
+    let from_none = crate::run_loop::drive::Recovered::from(None);
+    assert!(from_none.task.is_none());
+    assert!(from_none.turn.is_none());
     Ok(())
 }
 

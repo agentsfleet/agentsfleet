@@ -11,8 +11,8 @@ export async function checkStartAndThinking(reply: Locator, sample: Locator, pro
   const page = reply.page();
   const expected = await sweepTiming(sample.locator(".review-run-start"));
   expect(expected.initial).not.toBe(expected.advanced);
-  const started = reply.getByText("Run started", {exact: true});
-  for (const label of [started, progress.getByText("Run started")]) {
+  const started = reply.getByText("Working", {exact: true});
+  for (const label of [started, progress.getByText("Working")]) {
     await expect(label).toBeVisible();
     expect(await sweepTiming(label)).toEqual(expected);
   }

@@ -49,7 +49,7 @@ export function SummaryProgress({question, children}: {question: boolean; childr
   const outcome = providerLost ? PROVIDER_LOST_TITLE : failure && messageOutcome(failure);
   const held = connection !== "live" || recovering || Boolean(failure);
   const last = running ? reply.content.at(-1) : undefined;
-  const start = running && !last ? startActivity(reply.metadata.custom.observedStart) : undefined;
+  const start = running && !last ? startActivity(reply.metadata.custom.observedStart ?? reply.metadata.custom.status) : undefined;
   const thinking = running && replyThinking(reply.content);
   const activity = context ? CONTEXT_LABEL[context.state] : active?.label ??
     (thinking ? THOUGHT_LIVE_LABEL : last?.type === "text" ? "Writing reply" : start);
@@ -57,8 +57,8 @@ export function SummaryProgress({question, children}: {question: boolean; childr
   const result = !question && !pendingRequest && !stopped && !held && !running && (plan ? completed === plan.steps.length :
     reply?.metadata.custom.status === TURN_STATUS.PROCESSED && reply.content.some(part => part.type === "text" && part.text.trim()));
   return <>
-    {(question || connection === "paused" || failure) && <WorkSection title="Needs attention" attention>
-      {question && <Button type="button" variant="outline" className="mb-lg w-full text-warning" onClick={event => {
+    {(question || connection === "paused" || failure) && <WorkSection title="Needs attention" attention failed={Boolean(failure)}>
+      {question && <Button type="button" variant="outline" className="mb-lg w-full text-(--provider-amber)" onClick={event => {
         const viewport = event.currentTarget.closest(".fleet-thread-viewport");
         viewport?.querySelector("#fleet-approvals")?.scrollIntoView({block: "center"});
         viewport?.querySelector<HTMLTextAreaElement>("[data-conversation-footer] textarea")?.focus({preventScroll: true});

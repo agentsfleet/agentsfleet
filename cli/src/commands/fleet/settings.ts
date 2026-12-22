@@ -1,7 +1,6 @@
 // `agentsfleet fleet model use` and `fleet network use` — what a person changes
 // about a fleet after it starts. Each is one PATCH under the tag the read
-// before it answered, and prints what the daemon then holds. Only a signed-in
-// person may open a fleet's network; the daemon refuses an API key.
+// before it answered, and prints what the daemon then holds.
 
 import type { CliConfig } from "../../services/config.ts";
 import type { Credentials } from "../../services/credentials.ts";

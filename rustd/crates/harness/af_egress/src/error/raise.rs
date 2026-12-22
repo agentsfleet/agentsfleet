@@ -61,8 +61,15 @@ pub(crate) fn sign_in_conflict(header: &str, host: &str, sign_in: &str) -> Error
     })
 }
 
+/// `host` has the sign-ins `names`, and the request chose none.
+pub(crate) fn sign_in_unchosen(host: &str, names: &[&str]) -> Error {
+    Error::from(ErrorKind::SignInUnchosen {
+        host: host.to_owned(),
+        names: names.join(", "),
+    })
+}
+
 /// Credential `name` is not sent to `host`.
-#[cfg(any(test, feature = "test-util"))]
 pub(crate) fn credential_host_not_allowed(name: &str, host: &str) -> Error {
     Error::credential_host_not_allowed(name, host)
 }
@@ -114,6 +121,10 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         (
             "sign in conflict",
             sign_in_conflict("Authorization", "h.example", "grafana"),
+        ),
+        (
+            "sign in unchosen",
+            sign_in_unchosen("h.example", &["live", "test"]),
         ),
         (
             "credential host not allowed",

@@ -23,7 +23,7 @@ pub const HOLD_THREAD: &str = include_str!("hold_thread.sql");
 
 /// Who a closed approval records as its resolver: the person's Stop, not a
 /// reviewer's decision.
-const CLOSED_BY: &str = "stop";
+pub(crate) const CLOSED_BY: &str = "system:stop";
 
 /// What a closed approval records as its detail.
 const CLOSED_DETAIL: &str = "The turn this approval waited on was stopped";
@@ -59,7 +59,7 @@ pub struct Marked {
 /// What one Stop decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
-    /// This Stop cancelled the turn.
+    /// This Stop cancelled the turn, or closed what a waiting turn asked.
     Cancelled {
         /// Whether a live run served the turn, so a runner ends it.
         running: bool,
@@ -70,7 +70,7 @@ pub enum Stop {
         /// How many open approvals it closed, the waiting turn's.
         approvals: i64,
     },
-    /// The turn was already cancelled, so nothing changed.
+    /// An earlier Stop already ended the turn, so nothing changed.
     AlreadyCancelled,
     /// The turn finished before Stop reached it; its stored status.
     Finished(String),
@@ -83,6 +83,10 @@ pub struct Stopped {
     pub sequence: i64,
     /// What Stop decided.
     pub stop: Stop,
+    /// The approvals it closed, each with the turn that asked.
+    pub closed_gates: Vec<(Uuid7, Uuid7)>,
+    /// How many of the fleet's approvals still wait.
+    pub pending_approvals: i64,
 }
 
 /// [`STOP_TURN`]'s one row, by column name.
@@ -95,7 +99,10 @@ struct Decided {
     runners: Vec<Uuid7>,
     runs: Vec<Uuid7>,
     cancelled: i64,
-    closed: i64,
+    closed_gates: Vec<Uuid7>,
+    closed_gate_turns: Vec<Option<Uuid7>>,
+    pending_approvals: i64,
+    stopped_before: bool,
 }
 
 /// Stops `turn` of `thread` in `workspace`, inside the caller's transaction:
@@ -118,16 +125,27 @@ pub async fn stop_on(
         .bind(afd_api_wire::approval::status::ARCHIVED)
         .bind(CLOSED_BY)
         .bind(CLOSED_DETAIL)
+        .bind(af_core::turn::status::WAITING)
+        .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)
         .fetch_optional(connection)
         .await?;
     Ok(decided.map(|decided| Stopped {
         sequence: decided.sequence,
+        closed_gates: decided
+            .closed_gates
+            .iter()
+            .cloned()
+            .zip(decided.closed_gate_turns.iter().cloned())
+            .filter_map(|(gate, turn)| Some((gate, turn?)))
+            .collect(),
+        pending_approvals: decided.pending_approvals,
         stop: decided.stop(),
     }))
 }
 
 impl Decided {
     fn stop(self) -> Stop {
+        let closed = i64::try_from(self.closed_gates.len()).unwrap_or(i64::MAX);
         if !self.settled {
             let runs = self
                 .runners
@@ -139,15 +157,36 @@ impl Decided {
                 running: self.running,
                 runs,
                 turns: self.cancelled,
-                approvals: self.closed,
+                approvals: closed,
             };
         }
-        if self.status == af_core::turn::status::CANCELLED {
+        if closed > 0 {
+            return Stop::Cancelled {
+                running: false,
+                runs: Vec::new(),
+                turns: self.cancelled,
+                approvals: closed,
+            };
+        }
+        if self.stopped_before || self.status == af_core::turn::status::CANCELLED {
             Stop::AlreadyCancelled
         } else {
             Stop::Finished(self.status)
         }
     }
+}
+
+/// Tells an open chat which approvals this Stop closed, after its commit.
+/// Best-effort: the rows moved first, and the next read finds them.
+pub async fn announce_closed(bus: &afd_bus::Handle, fleet: &Uuid7, stopped: &Stopped) {
+    crate::closed_gates::announce(
+        bus,
+        fleet,
+        &stopped.closed_gates,
+        stopped.pending_approvals,
+        CLOSED_BY,
+    )
+    .await;
 }
 
 /// Sends each marked run's runner the Cancel hint, after the commit that
@@ -183,7 +222,10 @@ mod tests {
             runners: vec![id(1)?],
             runs: vec![id(2)?],
             cancelled: 2,
-            closed: 0,
+            closed_gates: Vec::new(),
+            closed_gate_turns: Vec::new(),
+            pending_approvals: 0,
+            stopped_before: false,
         })
     }
 
@@ -201,6 +243,33 @@ mod tests {
                 approvals: 0,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_waiting_turn_stops_once_by_closing_what_it_asked() -> Outcome {
+        let waiting = decided("waiting", true)?;
+        let closing = Decided {
+            cancelled: 0,
+            closed_gates: vec![id(3)?],
+            closed_gate_turns: vec![Some(id(4)?)],
+            ..decided("waiting", true)?
+        };
+        let again = Decided {
+            stopped_before: true,
+            ..decided("waiting", true)?
+        };
+        assert_eq!(
+            closing.stop(),
+            Stop::Cancelled {
+                running: false,
+                runs: Vec::new(),
+                turns: 0,
+                approvals: 1,
+            }
+        );
+        assert_eq!(again.stop(), Stop::AlreadyCancelled);
+        assert_eq!(waiting.stop(), Stop::Finished("waiting".to_owned()));
         Ok(())
     }
 

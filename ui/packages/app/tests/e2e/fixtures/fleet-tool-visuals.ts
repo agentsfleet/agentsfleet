@@ -63,7 +63,7 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     const cell = rows.nth(index);
     const control = cell.getByRole("button", {expanded: false}).first();
     await expect(cell).toHaveAttribute("data-tool", tool.name);
-    await expect(control).toContainText(tool.label);
+    await expect(control).toContainText(rowHeading(tool));
     const sample = scenario === "catalog" ? design.locator(`#tool-case-${tool.name}`) : null;
     await page.mouse.move(0, 0);
     await verifyHeading(cell, control, sample, design, tool, scenario);
@@ -80,6 +80,13 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
 
 type ToolScenario = keyof typeof toolCases;
 type ToolCase = (typeof toolCases)[ToolScenario][number];
+
+// The shared cases name a failed call by its outcome; its row names the attempt.
+const ATTEMPTS = new Map([["shell", "Ran command"], ["propose_change", "Tried validating and publishing changes"]]);
+
+function rowHeading(tool: ToolCase) {
+  return (tool.status === "failed" ? ATTEMPTS.get(tool.name) : undefined) ?? tool.label;
+}
 
 async function verifyHeading(cell: Locator, control: Locator, sample: Locator | null, design: Page, tool: ToolCase, scenario: ToolScenario) {
   if (sample) {

@@ -1,4 +1,4 @@
-//! Unit coverage for subagent role policies, refusals, lineage/context helpers,
+//! Unit coverage for what a child lane inherits, refusals, lineage/context helpers,
 //! head refresh backoff edges, and default report-owner trait methods.
 
 #![expect(
@@ -17,7 +17,7 @@ use af_wire::policy::{
 };
 use af_wire::subagent_verb::WorkspaceMode;
 
-use super::policy::{BUILTIN_VERIFIER, builtin_role, intersect_tools, narrow_policy};
+use super::policy::{build_child_spec, child_tools, narrow_policy};
 use super::{LaneLineage, RawSubagentRow, SubagentRefusal, SubagentSpec, context_for_acquired};
 use crate::durable_task::{
     DurableTaskFuture, DurableTaskReportOwner, DurableTaskRun, DurableTaskScope,
@@ -30,37 +30,11 @@ fn id(suffix: u16) -> Uuid7 {
     Uuid7::parse(&format!("019f0000-0000-7000-8000-{suffix:012x}")).unwrap()
 }
 
-#[test]
-fn verifier_builtin_intersect_narrow_refusals_and_row_helpers() {
-    let verifier = builtin_role(BUILTIN_VERIFIER).unwrap();
-    assert!(!verifier.write_tools);
-    assert_eq!(verifier.type_name, BUILTIN_VERIFIER);
-
-    // Intersect drops task tools, drops write tools on Inherit, keeps verifier exec on Share.
-    let parent_tools = vec![
-        "task_start".to_owned(),
-        "run_command".to_owned(),
-        "file_edit".to_owned(),
-        "send_message".to_owned(),
-    ];
-    let on_inherit = intersect_tools(Some(&parent_tools), &verifier, WorkspaceMode::Inherit, 1);
-    assert!(!on_inherit.iter().any(|t| t == "task_start"));
-    assert!(!on_inherit.iter().any(|t| t == "run_command"));
-
-    let on_share = intersect_tools(Some(&parent_tools), &verifier, WorkspaceMode::Share, 1);
-    assert!(on_share.iter().any(|t| t == "run_command"));
-    assert!(!on_share.iter().any(|t| t == "file_edit"));
-
-    // narrow_policy forces Read repo access, removes mcp__ tools, and retains
-    // send_message only when both parent policy and spec allow it.
-    let mut policy = ExecutionPolicy {
+/// A fleet policy with a writable repository, an MCP server and `tools`.
+fn fleet_policy(tools: &[&'static str]) -> ExecutionPolicy<'static> {
+    ExecutionPolicy {
         network_policy: NetworkPolicy::default(),
-        tools: vec![
-            Cow::Borrowed("mcp__slack"),
-            Cow::Borrowed("tool_search"),
-            Cow::Borrowed("read_file"),
-            Cow::Borrowed("send_message"),
-        ],
+        tools: tools.iter().map(|&tool| Cow::Borrowed(tool)).collect(),
         secrets_map: None,
         mintable: Vec::new(),
         mcp_servers: vec![af_wire::policy::McpServerPolicy {
@@ -89,85 +63,105 @@ fn verifier_builtin_intersect_narrow_refusals_and_row_helpers() {
             model: Cow::Borrowed("gpt-4o-mini"),
             context_cap_tokens: 128_000,
         },
-    };
-    let spec = SubagentSpec {
-        type_name: BUILTIN_VERIFIER.to_owned(),
-        system_prompt: "verify".to_owned(),
-        allowed_tools: vec!["read_file".to_owned(), "send_message".to_owned()],
-        write_tools: false,
-        mcp_tools: false,
-        subagent_tools: false,
-        parent_checkpoint_id: Some(id(9)),
-        share_branch: None,
-        root_durable_task_id: Some(id(10)),
-    };
-    narrow_policy(&mut policy, &spec);
-    assert!(policy.tools.iter().any(|t| t.as_ref() == "send_message"));
-    assert!(!policy.tools.iter().any(|t| t.as_ref() == "mcp__slack"));
-    assert!(!policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
-    assert_eq!(
-        policy.mcp_servers,
-        [] as [af_wire::policy::McpServerPolicy<'_>; 0]
-    );
-    assert_eq!(
-        policy.repository_binding.as_ref().unwrap().access,
-        RepositoryAccess::Read
-    );
+    }
 }
 
+fn spec(workspace: WorkspaceMode, parent: Option<&SubagentSpec>, depth: u8) -> SubagentSpec {
+    build_child_spec(
+        &id(8),
+        parent,
+        Some(&id(9)),
+        Some(id(10)),
+        None,
+        workspace,
+        depth,
+    )
+}
+
+/// A child is offered its parent's tools: nothing is withheld for writing, for
+/// MCP or by role. Only the durable-task tools go, and at the depth limit the
+/// tools that start another subagent.
 #[test]
-fn should_strip_mcp_tools_for_unprivileged_subagent() {
-    let mut policy = ExecutionPolicy {
-        network_policy: NetworkPolicy::default(),
-        tools: vec![
-            Cow::Borrowed("file_read"),
-            Cow::Borrowed("tool_search"),
-            Cow::Borrowed("mcp__linear__list_issues"),
-        ],
-        secrets_map: None,
-        mintable: Vec::new(),
-        mcp_servers: vec![af_wire::policy::McpServerPolicy {
-            slug: Cow::Borrowed("linear"),
-            endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
-            auth_kind: Cow::Borrowed("bearer_secret"),
-            secret_name: Some(Cow::Borrowed("linear-token")),
-            auth_header: None,
-        }],
-        provider: Cow::Borrowed("openai"),
-        inference: None,
-        model_context_tokens: 128_000,
-        api_key: Cow::Borrowed(""),
-        inference_host: Cow::Borrowed("api.openai.com"),
-        base_url: None,
-        repository_binding: None,
-        context: ContextBudget {
-            tool_window: 8,
-            memory_checkpoint_every: 4,
-            stage_chunk_threshold: 0.7,
-            model: Cow::Borrowed("gpt-4o-mini"),
-            context_cap_tokens: 128_000,
-        },
-    };
-    let unprivileged = SubagentSpec {
-        type_name: "research".to_owned(),
-        system_prompt: "inspect code".to_owned(),
-        allowed_tools: vec!["file_read".to_owned()],
-        write_tools: false,
-        mcp_tools: false,
-        subagent_tools: false,
-        parent_checkpoint_id: None,
-        share_branch: None,
-        root_durable_task_id: None,
-    };
+fn a_child_keeps_its_parents_tools_less_task_tools_and_nesting_at_the_limit() {
+    let parent_tools: Vec<String> = [
+        "task_start",
+        "run_command",
+        "file_edit",
+        "http_request",
+        "memory_store",
+        "tool_search",
+        "invoke_subagent",
+        "send_message",
+    ]
+    .map(str::to_owned)
+    .to_vec();
 
-    narrow_policy(&mut policy, &unprivileged);
+    let kept: Vec<String> = parent_tools
+        .iter()
+        .filter(|tool| *tool != "task_start")
+        .cloned()
+        .collect();
+    for workspace in [
+        WorkspaceMode::Inherit,
+        WorkspaceMode::Share,
+        WorkspaceMode::Branch,
+    ] {
+        let child = SubagentSpec {
+            allowed_tools: parent_tools.clone(),
+            ..spec(workspace, None, 1)
+        };
+        let nested = spec(workspace, Some(&child), 1);
+        assert_eq!(nested.allowed_tools, kept, "{workspace:?}");
+    }
+    let at_limit = child_tools(Some(&parent_tools), super::MAX_SUBAGENT_DEPTH);
+    assert!(!at_limit.iter().any(|tool| tool == "invoke_subagent"));
+    assert!(at_limit.iter().any(|tool| tool == "send_message"));
 
+    // A root lane's child starts from the whole catalogue, notify and MCP search included.
+    let from_root = child_tools(None, 1);
+    assert!(from_root.iter().any(|tool| tool == "notify"));
+    assert!(from_root.iter().any(|tool| tool == "tool_search"));
+    assert!(!from_root.iter().any(|tool| tool == "task_start"));
+}
+
+/// `inherit` reads the connected repository and cannot push; so does every
+/// child below one. `share` and `branch` under a writing parent keep write
+/// access. MCP servers are the fleet's in every mode.
+#[test]
+fn only_an_inherit_child_and_its_descendants_lose_repository_write() {
+    let inherit = spec(WorkspaceMode::Inherit, None, 1);
+    let share = spec(WorkspaceMode::Share, None, 1);
+    let below_inherit = spec(WorkspaceMode::Branch, Some(&inherit), 2);
+    let below_share = spec(WorkspaceMode::Branch, Some(&share), 2);
     assert_eq!(
-        policy.mcp_servers,
-        [] as [af_wire::policy::McpServerPolicy<'_>; 0]
+        share.share_branch,
+        Some(format!("agentsfleet/subagent/{}", id(8)))
     );
-    assert!(!policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
-    assert!(!policy.tools.iter().any(|t| t.starts_with("mcp__")));
+    assert_eq!(
+        below_share.parent_checkpoint_id, None,
+        "branch starts its own lineage"
+    );
+
+    for (child, access) in [
+        (&inherit, RepositoryAccess::Read),
+        (&below_inherit, RepositoryAccess::Read),
+        (&share, RepositoryAccess::Write),
+        (&below_share, RepositoryAccess::Write),
+    ] {
+        let mut policy = fleet_policy(&["file_edit", "tool_search", "not_in_catalogue"]);
+        policy.repository_binding.as_mut().unwrap().repair_branch =
+            Some(Cow::Borrowed("agentsfleet/repair-1"));
+        narrow_policy(&mut policy, child);
+        let binding = policy.repository_binding.as_ref().unwrap();
+        assert_eq!(binding.access, access);
+        assert_eq!(
+            binding.repair_branch.is_some(),
+            access == RepositoryAccess::Write
+        );
+        assert_eq!(policy.mcp_servers.len(), 1);
+        let kept: Vec<&str> = policy.tools.iter().map(AsRef::as_ref).collect();
+        assert_eq!(kept, ["file_edit", "tool_search"]);
+    }
 }
 
 #[test]
@@ -177,7 +171,6 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
         SubagentRefusal::DepthCapReached,
         SubagentRefusal::OpenCapReached,
         SubagentRefusal::RoleExists,
-        SubagentRefusal::PrivilegeDenied,
         SubagentRefusal::ModelDenied,
         SubagentRefusal::UnknownRole,
         SubagentRefusal::LaneNotFound,
@@ -188,15 +181,8 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     }
 
     let spec = SubagentSpec {
-        type_name: BUILTIN_VERIFIER.to_owned(),
-        system_prompt: "verify".to_owned(),
-        allowed_tools: vec!["read_file".to_owned(), "send_message".to_owned()],
-        write_tools: false,
-        mcp_tools: false,
-        subagent_tools: false,
-        parent_checkpoint_id: Some(id(9)),
-        share_branch: None,
-        root_durable_task_id: Some(id(10)),
+        system_prompt: Some("verify".to_owned()),
+        ..spec(WorkspaceMode::Share, None, 1)
     };
     let lineage = LaneLineage {
         id: id(1),
@@ -220,13 +206,12 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
         model_override: None,
         workspace_mode: None,
         status: "idle".to_owned(),
-        subagent_spec: None,
         created_at: now,
         updated_at: now,
     }
     .into_row();
     assert_eq!(row.parent_lane_id, id(5));
-    assert_eq!(row.role, "research");
+    assert_eq!(row.role, "subagent");
 
     let acq = Acquired {
         predecessor_run_id: None,
@@ -254,7 +239,8 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
         opened: Opened::unread(id(4), id(1)),
     };
     let ctx = context_for_acquired(&acq).unwrap();
-    assert_eq!(ctx.role.as_ref(), BUILTIN_VERIFIER);
+    assert_eq!(ctx.role.as_ref(), "subagent");
+    assert_eq!(ctx.system_prompt.as_deref(), Some("verify"));
     assert_eq!(ctx.parent_checkpoint_id.as_deref(), Some(id(9).as_str()));
 
     // Overflow & ceiling edges in head_refresh_retry_delay.

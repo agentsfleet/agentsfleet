@@ -47,6 +47,7 @@ pub(super) struct Context<'a> {
     pub(super) task: Option<af_wire::durable_task::DurableTaskContext<'static>>,
     pub(super) task_source: Option<af_wire::run::TaskSource>,
     pub(super) turn_resume: Option<af_wire::run::TurnResume>,
+    pub(super) checkpoint_turn_id: Option<String>,
     pub(super) finished_calls: Vec<af_wire::run::EarlierCall<'static>>,
     pub(super) expires_at: jiff::Timestamp,
     pub(super) unfinished_tasks: Vec<af_wire::durable_task::DurableTaskInputCandidate>,
@@ -76,6 +77,7 @@ pub(super) fn payload<'a>(
         fencing_token: acquired.fence.as_u64(),
         name: installed.name.as_str().into(),
         turn_resume: context.turn_resume,
+        checkpoint_turn_id: context.checkpoint_turn_id.map(std::borrow::Cow::Owned),
         run_expires_at: context.expires_at,
         event: TurnEnvelope {
             turn_id: acquired.turn_id.as_str().into(),

@@ -111,17 +111,15 @@ pub struct LoginConfig {
     pub api_url: Box<str>,
 }
 
-/// The native PostgreSQL schedule plane: configured per-fleet caps, NATS timer
-/// wake bus, and shared turns ledger.
+/// The native PostgreSQL schedule plane: NATS timer wake bus and shared turns
+/// ledger.
 pub(super) fn schedule_plane(
     database: &Db,
     bus: afd_bus::Handle,
-    caps: afd_cron::ScheduleCaps,
     turns: afd_turns::Turns,
 ) -> afd_http::services::SchedulePlane {
     afd_http::services::SchedulePlane::new(
         afd_cron::Schedules::new(database.clone(), Entropy::new())
-            .with_caps(caps)
             .with_bus(bus)
             .with_activity_notices(turns.notices()),
         afd_cron::Fire::new(turns),

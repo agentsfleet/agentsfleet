@@ -109,15 +109,6 @@ pub(super) const REQUEST: &[Problem] = &[
             "That name belongs to a secret the platform manages for this workspace. Choose another name.",
         ),
     },
-    Problem {
-        code: error_code::SECRET_HOST_TAKEN,
-        status: 409,
-        title: "Host sign-in already held",
-        hint: "Each host has at most one sign-in per workspace. Pass `replaces` with the current holder's name (CLI `--replace <existing-secret-name>`), or disconnect the connected app first.",
-        user_message: Some(
-            "Another sign-in already holds that host. Confirm replacing it, or disconnect the connected app first.",
-        ),
-    },
     // The webhook family carries no dashboard sentence, and that is a fact
     // about who reads it rather than an omission: every one of these is
     // rendered in a PROVIDER's delivery log — GitHub's, Slack's, Svix's — to an
@@ -184,23 +175,6 @@ pub(super) const REQUEST: &[Problem] = &[
         user_message: None,
     },
     Problem {
-        // 409, not 400: the request is well formed and the fleet's current
-        // state refuses it. A status is a property of the CODE, so every route
-        // that raises this one answers 409.
-        code: error_code::SCHEDULE_LIMIT_REACHED,
-        status: 409,
-        title: "Schedule limit reached",
-        hint: "A Fleet has reached its schedule limit. Remove one before creating another.",
-        user_message: None,
-    },
-    Problem {
-        code: error_code::SCHEDULE_CAP_REACHED,
-        status: 409,
-        title: "Fleet schedule cap reached",
-        hint: "A fleet can create at most 16 schedules itself. Remove one of its own schedules before creating another.",
-        user_message: None,
-    },
-    Problem {
         code: error_code::SCHEDULE_NOT_FLEET_OWNED,
         status: 403,
         title: "Schedule not created by the fleet",
@@ -231,8 +205,8 @@ pub(super) const REQUEST: &[Problem] = &[
     Problem {
         code: error_code::SUBAGENT_PRIVILEGE_DENIED,
         status: 403,
-        title: "Subagent privilege escalation denied",
-        hint: "A subagent cannot receive tools, egress, secrets, or a model outside its parent's execution policy. Request a subset of the parent's capabilities.",
+        title: "Subagent model not permitted",
+        hint: "A subagent's model override must be one its parent's model policy permits. Omit `model`, or name a permitted one.",
         user_message: None,
     },
     Problem {

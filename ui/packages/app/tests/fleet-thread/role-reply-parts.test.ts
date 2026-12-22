@@ -22,9 +22,6 @@ function replyRow(): HTMLElement {
   return row;
 }
 
-// The destructive icon beside a failed reply's own words.
-
-
 function messageRoot(of: HTMLElement): HTMLElement {
   const root = of.closest<HTMLElement>('[data-testid="fleet-message"]');
   if (root === null) throw new Error("row outside a message root");
@@ -38,7 +35,7 @@ describe("FleetThread — reply parts", () => {
     expect(screen.getByText("deploy the canary")).toBeTruthy();
     // The reply row exists before any word, holding only the wait state.
     const reply = replyRow();
-    expect(within(reply).getByRole("status", { name: "On it" })).toBeTruthy();
+    expect(within(reply).getByRole("status", { name: "Sending…" })).toBeTruthy();
     expect(within(reply).queryByRole("list", { name: TOOL_CALLS })).toBeNull();
     expect(within(reply).queryByRole("button")).toBeNull();
     // A running reply marks the thread running, and the composer still steers.

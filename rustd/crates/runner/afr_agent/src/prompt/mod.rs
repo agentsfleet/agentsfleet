@@ -85,6 +85,13 @@ impl Prompt {
         let task_context = Tasks::of(run).map(|tasks| tasks.to_string());
         let date = run.event.created_at.to_zoned_datetime(TimeZone::UTC);
 
+        let fresh_sandbox = sandbox
+            && !run.resume_park
+            && run.turn_resume.is_none()
+            && run.durable_task.is_none()
+            && (!run.history.is_empty()
+                || matches!(run.event.event_type, TurnKind::Cron | TurnKind::Webhook));
+
         // Band 1: Stable prefix (immutable identity, role, offered-tool rules, standing memory).
         // Band 2: Dynamic per-run/per-turn tail (environment, integrations, checkouts,
         //         repair branch, overlays, semantic recall hits, current date).
@@ -93,7 +100,11 @@ impl Prompt {
             run.subagent.as_ref().map(subagent_block),
             tool_guidance(&run.policy.tools),
             memory_blocks.render_pinned(),
-            Some(environment(run.policy.network_policy, sandbox)),
+            Some(environment(
+                run.policy.network_policy,
+                sandbox,
+                fresh_sandbox,
+            )),
             integrations_block(run.workspace_capabilities.as_ref(), &run.policy.mcp_servers),
             Workspace::of(&run.policy).map(|workspace| workspace.to_string()),
             RepairContext::of(&run.policy).map(|context| context.to_string()),
@@ -201,14 +212,17 @@ impl fmt::Display for Workspace<'_> {
 }
 
 fn subagent_block(ctx: &af_wire::subagent_verb::SubagentContext<'_>) -> String {
-    format!(
-        "## Subagent role\nRole: {} (type: {}, workspace: {}, parent_lane_id: {})\n\n{}",
+    let mut block = format!(
+        "## Subagent role\nRole: {} (workspace: {}, parent_lane_id: {})",
         ctx.role,
-        ctx.type_name,
         ctx.workspace_mode.as_str(),
         ctx.parent_lane_id,
-        ctx.system_prompt,
-    )
+    );
+    if let Some(system_prompt) = &ctx.system_prompt {
+        block.push_str("\n\n");
+        block.push_str(system_prompt);
+    }
+    block
 }
 
 fn overlays_block(overlays: &[af_wire::subagent_verb::ShareOverlay<'_>]) -> Option<String> {

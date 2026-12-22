@@ -25,6 +25,7 @@ async fn a_fresh_api_durable_task_takes_no_file_permit_and_restores_nothing() ->
 
     let state = owner
         .get()
+        .and_then(State::durable_task)
         .ok_or_else(|| error::config("recovery owner missing"))?;
     assert!(state.history.is_none());
     assert!(state.base.is_none());
@@ -134,6 +135,7 @@ async fn a_fresh_pull_request_retains_its_checkout_as_the_base_before_the_model_
 
     let state = owner
         .get()
+        .and_then(State::durable_task)
         .ok_or_else(|| error::config("recovery owner missing"))?;
     assert!(state.history.is_none(), "a fresh task has no history");
     let base = state
@@ -276,6 +278,7 @@ async fn a_moved_pull_request_head_restores_conversation_only_over_fresh_checkou
 
     let state = owner
         .get()
+        .and_then(State::durable_task)
         .ok_or_else(|| error::config("recovery owner missing"))?;
     let history = state
         .history

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Spinner } from "@agentsfleet/design-system";
 import { MS_PER_SECOND } from "@/lib/utils";
 
-export const QUEUED_PROGRESS_LABEL = "On it";
+export const QUEUED_PROGRESS_LABEL = "Queued";
 
 /** The live label stays accessible while only its visual clock ticks. */
 export function ChatProgressLabel({label, startedAtMs, children}: {label: string; startedAtMs?: number; children?: ReactNode}) {

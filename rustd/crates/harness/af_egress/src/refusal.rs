@@ -24,6 +24,8 @@ pub enum Refusal {
     EgressDenied,
     /// The request set a header that this host's sign-in already sets.
     SignInConflict,
+    /// The host has several sign-ins and the request named none.
+    SignInUnchosen,
     /// A credential is not bound to this host.
     CredentialHostNotAllowed,
     /// A required secret is missing or invalid for this fleet.

@@ -44,8 +44,9 @@ pub struct MintScope {
     pub fleet_id: Uuid7,
     /// The turn the run serves.
     pub turn_id: Box<str>,
-    /// Whether this run belongs to a durable task (its runner stays read-only on GitHub).
-    pub tasked: bool,
+    /// Whether this run stays read-only on GitHub (durable task, `inherit`
+    /// subagent, or any child below one).
+    pub read_only: bool,
     /// How far a repository-scoped token may reach: the approved GitHub scope.
     pub binding: Option<RepositoryBinding>,
     /// The integrations a person approved for the fleet, by name.
@@ -60,7 +61,7 @@ struct MintScopeRow {
     workspace_id: Uuid7,
     fleet_id: Uuid7,
     turn_id: Uuid7,
-    tasked: bool,
+    read_only: bool,
     run_fence: i64,
     live_fence: i64,
     attempt_matches: bool,
@@ -106,8 +107,8 @@ impl Runs {
         if !row.live {
             return Ok(None);
         }
-        let (workspace_id, fleet_id, turn_id, tasked) =
-            (row.workspace_id, row.fleet_id, row.turn_id, row.tasked);
+        let (workspace_id, fleet_id, turn_id, read_only) =
+            (row.workspace_id, row.fleet_id, row.turn_id, row.read_only);
         let approved = Approved::read_on(&mut connection, &fleet_id).await?;
         let revoked = Approved::read_revoked_on(&mut connection, &fleet_id).await?;
         let integrations = approved
@@ -121,7 +122,7 @@ impl Runs {
             workspace_id,
             fleet_id,
             turn_id: turn_id.into(),
-            tasked,
+            read_only,
             integrations,
             revoked,
         }))

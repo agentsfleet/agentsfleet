@@ -53,8 +53,6 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub credentials: super::tuning::CredentialsTuning,
     #[garde(dive)]
-    pub schedules: super::tuning::SchedulesTuning,
-    #[garde(dive)]
     pub memory: Memory,
 }
 

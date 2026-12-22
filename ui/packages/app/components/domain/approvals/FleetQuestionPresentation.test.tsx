@@ -97,11 +97,13 @@ it("preserves all choices, including a different final option, in a multiline qu
   mocks.list.mockResolvedValue(page([{...QUESTION, proposed_action: choices}]));
   const view = render(<Chat messages={[reply("multiline:reply", choices)]} />);
   const gate = await screen.findByRole("region", {name: "Question for you"});
-  expect(gate.querySelector("p")?.textContent).toBe(choices);
-  expect(screen.queryByText("Research: notes", {exact: true})).toBeNull();
+  expect(gate.querySelector("p")?.textContent).toBe(PROMPT);
+  expect(within(gate).getAllByRole("listitem").map(row => row.textContent)).toEqual(["Research: notes", "Research notes"]);
+  expect(screen.getAllByText("Research: notes", {exact: true})).toHaveLength(1);
   view.rerender(<Chat messages={[reply("multiline:reply", different)]} />);
   expect(screen.getByText("Research Notes", {exact: true})).toBeTruthy();
-  expect(gate.querySelector("p")?.textContent).toBe(choices);
+  expect(gate.querySelector("p")?.textContent).toBe(PROMPT);
+  expect(within(gate).getAllByRole("listitem").map(row => row.textContent)).toEqual(["Research: notes", "Research notes"]);
 });
 
 it("restores the recorded assistant text on loss of gate access", async () => {

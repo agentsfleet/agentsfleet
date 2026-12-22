@@ -118,35 +118,6 @@ it("refuses Host header and duplicate custom header names before submitting", as
   expect(create).not.toHaveBeenCalled();
 });
 
-it("prompts to replace when another secret holds the host (UZ-VAULT-007) and retries with replaces", async () => {
-  create
-    .mockResolvedValueOnce({
-      ok: false,
-      status: 409,
-      errorCode: "UZ-VAULT-007",
-      error: "secret 'old-grafana' already signs in to randy.grafana.net; pass replaces: \"old-grafana\" (or --replace old-grafana) to replace it",
-    })
-    .mockResolvedValueOnce({ ok: true, data: { name: "grafana" } });
-
-  renderForm();
-  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "grafana" } });
-  fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "randy.grafana.net" } });
-  fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
-
-  expect(await screen.findByText("Replace old-grafana for randy.grafana.net?")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Replace old-grafana" }));
-
-  await waitFor(() =>
-    expect(create).toHaveBeenNthCalledWith(2, WORKSPACE, {
-      name: "grafana",
-      kind: "custom_secret",
-      data: { token: TOKEN, host: "randy.grafana.net" },
-      replaces: "old-grafana",
-    }),
-  );
-});
-
 it("validates malformed URLs, missing shape fields, header errors, replace mode, and failures", async () => {
   const onCancel = vi.fn();
   render(<AddSecretForm workspaceId={WORKSPACE} onCancel={onCancel} showValueNotice={false} />);
@@ -182,21 +153,12 @@ it("validates malformed URLs, missing shape fields, header errors, replace mode,
   cleanup();
 
   create
-    .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "secret 'old-one' already signs in to api.example.com" })
-    .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "connected app 'github' already signs in to api.github.com" })
     .mockResolvedValueOnce({ ok: false, status: 500, error: "" })
     .mockRejectedValueOnce(new Error("network down"));
   renderForm();
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "new-one" } });
   fireEvent.change(screen.getByLabelText("Sends to"), { target: { value: "api.example.com" } });
   fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
-  expect(await screen.findByText("Replace old-one for api.example.com?")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Keep existing" }));
-  expect(screen.queryByText("Replace old-one for api.example.com?")).toBeNull();
-
-  fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
-  expect(await screen.findByText(/connected app 'github'|could not/i)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Add secret" }));
   expect(await screen.findByText(/Couldn't store the secret/i)).toBeTruthy();
@@ -206,13 +168,9 @@ it("validates malformed URLs, missing shape fields, header errors, replace mode,
   expect(await screen.findByText(/could not be confirmed/)).toBeTruthy();
   cleanup();
 
-  replace
-    .mockResolvedValueOnce({ ok: false, status: 409, errorCode: "UZ-VAULT-007", error: "secret 'other' already signs in to randy.grafana.net" })
-    .mockResolvedValueOnce({ ok: true, data: { name: "grafana" } });
+  replace.mockResolvedValueOnce({ ok: true, data: { name: "grafana" } });
   render(<AddSecretForm workspaceId={WORKSPACE} mode="replace" initialName="grafana" initialHost="randy.grafana.net" />);
   fireEvent.change(screen.getByLabelText("Token"), { target: { value: TOKEN } });
-  fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
-  expect(await screen.findByText(/already signs in|could not/i)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Replace value" }));
   await waitFor(() => expect(replace).toHaveBeenCalledWith(WORKSPACE, "grafana", { token: TOKEN, host: "randy.grafana.net" }));
 });

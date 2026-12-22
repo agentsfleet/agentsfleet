@@ -28,6 +28,7 @@ fn call(call_id: &str) -> ToolTraceCall<'static> {
         name: Cow::Borrowed("apply_patch"),
         arguments: Map::new(),
         status: ToolCallStatus::Succeeded,
+        recovered: false,
         output_head: None,
         output_tail: None,
         output_line_count: None,

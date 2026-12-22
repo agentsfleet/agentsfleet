@@ -115,10 +115,9 @@ impl TimerDispatcher {
         let outcome = match timer.timer_type {
             TimerType::OneShot => self.handler.handle_one_shot(timer).await,
             TimerType::Cron => self.handler.handle_cron(timer).await,
-            TimerType::WaitRecheck
-            | TimerType::ExpiryReaper
-            | TimerType::ApprovalSweep
-            | TimerType::HeadRefreshRetry => self.handler.handle_system(timer).await,
+            TimerType::WaitRecheck | TimerType::ExpiryReaper | TimerType::HeadRefreshRetry => {
+                self.handler.handle_system(timer).await
+            }
         };
         match outcome {
             Ok(outcome) => {

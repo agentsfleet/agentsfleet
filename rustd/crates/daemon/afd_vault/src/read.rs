@@ -13,7 +13,6 @@ use crate::projection::Kind;
 use crate::{Directory, sql};
 
 const CONTEXT_LIST: &str = "list workspace secrets";
-const CONTEXT_HOST_HOLDER: &str = "look up secret holding a host";
 
 /// One credential as the list shows it — every field non-secret by construction.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,59 +88,6 @@ impl Directory {
 
         Ok(rows.into_iter().map(SecretSummary::from).collect())
     }
-
-    /// Finds the name of the `custom_secret` currently holding canonical `host`
-    /// in `workspace`, without decrypting anything.
-    ///
-    /// # Errors
-    /// Reports a datastore failure.
-    pub async fn find_host_holder(&self, workspace: &Uuid7, host: &str) -> Result<Option<String>> {
-        let mut connection = self.database.acquire().await?;
-        let row: Option<KeyNameRow> = sqlx::query_as(sql::SELECT_HOST_HOLDER)
-            .bind(workspace)
-            .bind(host)
-            .fetch_optional(connection.as_mut())
-            .await
-            .map_err(query(CONTEXT_HOST_HOLDER))?;
-        Ok(row.map(|row| row.key_name))
-    }
-
-    /// Finds any `(secret_name, host)` pairs in `workspace` holding any of the
-    /// canonical `hosts`, without decrypting anything.
-    ///
-    /// # Errors
-    /// Reports a datastore failure.
-    pub async fn find_host_holders(
-        &self,
-        workspace: &Uuid7,
-        hosts: &[&str],
-    ) -> Result<Vec<(String, String)>> {
-        if hosts.is_empty() {
-            return Ok(Vec::new());
-        }
-        let mut connection = self.database.acquire().await?;
-        let rows: Vec<HostHolderRow> = sqlx::query_as(sql::SELECT_HOST_HOLDERS)
-            .bind(workspace)
-            .bind(hosts)
-            .fetch_all(connection.as_mut())
-            .await
-            .map_err(query(CONTEXT_HOST_HOLDER))?;
-        Ok(rows
-            .into_iter()
-            .map(|row| (row.key_name, row.meta_host))
-            .collect())
-    }
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct KeyNameRow {
-    key_name: String,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct HostHolderRow {
-    key_name: String,
-    meta_host: String,
 }
 
 #[derive(Debug, sqlx::FromRow)]

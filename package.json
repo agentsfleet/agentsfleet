@@ -10,7 +10,7 @@
   "devDependencies": {
     "@ast-grep/cli": "0.51.3",
     "@types/bun": "^1.5.0",
-    "tsrs": "0.25.0-ts7.1.0-beta",
+    "tsrs": "7.1.0",
     "vercel": "65.16.0",
     "zod": "^4.6.7"
   },
@@ -23,6 +23,6 @@
     "decimal.js": "^10.6.0"
   },
   "patchedDependencies": {
-    "@assistant-ui/react@0.15.43": "patches/@assistant-ui%2Freact@0.15.43.patch"
+    "@assistant-ui/react@0.15.45": "patches/@assistant-ui%2Freact@0.15.45.patch"
   }
 }

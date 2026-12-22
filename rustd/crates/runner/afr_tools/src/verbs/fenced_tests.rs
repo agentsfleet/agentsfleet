@@ -194,7 +194,7 @@ async fn malformed_timer_and_sender_ids_never_leave() {
 async fn a_refusal_reaches_the_model_with_its_code() {
     let verbs = RecordingVerbs::answering(
         Err(Unanswered::Refused(Some(
-            af_core::error_code::SCHEDULE_CAP_REACHED,
+            af_core::error_code::SCHEDULE_NOT_RUNNABLE,
         ))),
         Ok(true),
     );
@@ -209,10 +209,10 @@ async fn a_refusal_reaches_the_model_with_its_code() {
 
     assert_eq!(
         output.error_code,
-        Some(ToolErrorCode::ScheduleCapReached.into())
+        Some(ToolErrorCode::ScheduleNotRunnable.into())
     );
     assert!(!output.yields_turn());
-    assert!(output.text.contains("UZ-SCHED-009"), "{}", output.text);
+    assert!(output.text.contains("UZ-SCHED-011"), "{}", output.text);
 }
 
 #[tokio::test]

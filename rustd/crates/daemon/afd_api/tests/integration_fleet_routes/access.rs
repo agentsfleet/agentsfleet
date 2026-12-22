@@ -1,10 +1,9 @@
-//! What a fleet holds is a person's to give and to take back: an access card
-//! is approved only by a signed-in person, and a revoke on the route ends the
+//! What a fleet holds is its workspace's to give and to take back: whoever
+//! holds the scope approves an access card, and a revoke on the route ends the
 //! grant.
 
 use super::fixture::{Fixture, SESSION};
 use super::{json_body, send};
-use af_core::error_code;
 use af_core::id::Uuid7;
 use afd_api_wire::grant::status;
 use afd_approval::{GrantKind, IntegrationGrants, Requested, Wanted};
@@ -61,37 +60,25 @@ async fn grant_status(f: &Fixture, grant: &Uuid7) -> String {
         .expect("the grant reads")
 }
 
-/// An API key on the approve route is refused with 403, and the grant stays
-/// pending; a signed-in person's approval then lands.
+/// An API key holding `approval:resolve` approves an access card, as its
+/// person's session does: authority is the scope, not the credential.
 #[tokio::test]
-async fn an_api_key_cannot_approve_a_grant() {
+async fn an_api_key_holding_the_scope_approves_a_grant() {
     let f = Fixture::create().await;
     let key = f.router();
     let (_fleet, grant, gate) = asked(&f, &key, &f.token).await;
     let approve = format!("/v1/workspaces/{}/approvals/{gate}/approve", f.workspace);
 
-    for decision in ["approve", "deny"] {
-        let path = format!("/v1/workspaces/{}/approvals/{gate}/{decision}", f.workspace);
-        let refused = send(&key, Method::POST, &path, Some(&f.token), "").await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{decision}");
-        assert_eq!(
-            json_body(refused).await["error_code"],
-            error_code::AUTH_FORBIDDEN.as_str()
-        );
-    }
-    assert_eq!(grant_status(&f, &grant).await, status::PENDING);
-
-    let person = f.signed_in(f.owner.as_str());
-    let approved = send(&person, Method::POST, &approve, Some(SESSION), "").await;
+    let approved = send(&key, Method::POST, &approve, Some(&f.token), "").await;
     assert_eq!(approved.status(), StatusCode::OK);
     assert_eq!(grant_status(&f, &grant).await, status::APPROVED);
     f.cleanup().await;
 }
 
-/// A signed-in person revokes an approved grant on the route: 204, and the
-/// grant is revoked; an API key is refused with 403 and changes nothing.
+/// An API key revokes an approved grant on the route, as a signed-in person
+/// does: 204, and the grant is revoked.
 #[tokio::test]
-async fn a_person_revokes_a_grant_on_the_route() {
+async fn an_api_key_revokes_a_grant_on_the_route() {
     let f = Fixture::create().await;
     let person = f.signed_in(f.owner.as_str());
     let (fleet, grant, gate) = asked(&f, &person, SESSION).await;
@@ -100,11 +87,7 @@ async fn a_person_revokes_a_grant_on_the_route() {
     assert_eq!(approved.status(), StatusCode::OK);
     let revoke = format!("{}/integration-grants/{grant}", f.fleet(fleet.as_str()));
 
-    let refused = send(&f.router(), Method::DELETE, &revoke, Some(&f.token), "").await;
-    assert_eq!(refused.status(), StatusCode::FORBIDDEN);
-    assert_eq!(grant_status(&f, &grant).await, status::APPROVED);
-
-    let revoked = send(&person, Method::DELETE, &revoke, Some(SESSION), "").await;
+    let revoked = send(&f.router(), Method::DELETE, &revoke, Some(&f.token), "").await;
     assert_eq!(revoked.status(), StatusCode::NO_CONTENT);
     assert_eq!(grant_status(&f, &grant).await, status::REVOKED);
     let listed = send(

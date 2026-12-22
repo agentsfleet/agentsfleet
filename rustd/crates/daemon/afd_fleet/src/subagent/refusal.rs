@@ -15,11 +15,9 @@ pub enum SubagentRefusal {
     OpenCapReached,
     /// A custom role with that name is already defined on this conversation tree.
     RoleExists,
-    /// Role or invocation requested tools or capabilities absent from the parent's policy.
-    PrivilegeDenied,
     /// Invocation requested a model outside the parent's permitted model policy.
     ModelDenied,
-    /// Invocation named a `type_name` that is neither built-in nor defined on this root lane.
+    /// Invocation named a `type_name` that is not defined on this root lane.
     UnknownRole,
     /// Target subagent or recipient lane was not found in this conversation tree / workspace.
     LaneNotFound,
@@ -34,7 +32,7 @@ impl SubagentRefusal {
         match self {
             Self::DepthCapReached | Self::OpenCapReached => error_code::SUBAGENT_CAP_REACHED,
             Self::RoleExists => error_code::SUBAGENT_ROLE_EXISTS,
-            Self::PrivilegeDenied | Self::ModelDenied => error_code::SUBAGENT_PRIVILEGE_DENIED,
+            Self::ModelDenied => error_code::SUBAGENT_PRIVILEGE_DENIED,
             Self::UnknownRole => error_code::INVALID_REQUEST,
             Self::LaneNotFound => error_code::RUN_NOT_FOUND,
             Self::LaneCancelled => error_code::RUN_CANCELLED,
@@ -54,14 +52,11 @@ impl SubagentRefusal {
             Self::RoleExists => {
                 "A subagent role with that name is already defined on this conversation"
             }
-            Self::PrivilegeDenied => {
-                "Subagent cannot receive write, MCP, or nested subagent capabilities absent from its parent's policy"
-            }
             Self::ModelDenied => {
                 "Requested subagent model override is outside the parent's permitted model policy"
             }
             Self::UnknownRole => {
-                "Unknown subagent type_name; use research, coder, verifier, or define a custom role first with define_subagent"
+                "Unknown subagent type_name; define the role first with define_subagent, or omit type_name"
             }
             Self::LaneNotFound => {
                 "No subagent or conversation lane matches that identifier in this conversation tree; call manage_subagents(action: \"list\")"

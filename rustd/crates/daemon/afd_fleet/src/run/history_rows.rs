@@ -24,7 +24,7 @@ pub struct FinishedTurn {
     pub actor: String,
     /// The kind the thread recorded when the turn entered.
     pub kind: String,
-    /// How it ended: processed or failed.
+    /// How it ended: processed, failed, on a question or on a timer.
     pub status: String,
     /// The failure a failed turn ended on.
     pub failure_reason: Option<String>,
@@ -79,7 +79,10 @@ impl CallRow {
 /// queued or refused at a gate is no turn.
 pub(super) fn turn(row: FinishedTurn, calls: Vec<CallRow>) -> Option<Turn<'static>> {
     let answer = match row.status.as_str() {
-        status::PROCESSED => row.answer_text.unwrap_or_else(|| ANSWER_NONE.to_owned()),
+        // A question's text and what a run said before it slept are its answer.
+        status::PROCESSED | status::WAITING | status::SLEEPING => {
+            row.answer_text.unwrap_or_else(|| ANSWER_NONE.to_owned())
+        }
         status::FLEET_ERROR => {
             let label = row.failure_reason.as_deref().unwrap_or(status::FLEET_ERROR);
             format!("{ANSWER_FAILED}{label}{ANSWER_FAILED_END}")

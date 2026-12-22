@@ -8,4 +8,3 @@ WHERE fleet_id = $1
   AND fired_at IS NULL
   AND timer_type = ANY($2::text[])
 ORDER BY fire_at ASC, id ASC
-LIMIT $3

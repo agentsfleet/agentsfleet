@@ -16,6 +16,7 @@ import { WebSources } from "../../conversation/summary/RunResources";
 import { httpReceipt, sessionReceipt, scheduleReceipt } from "./presentation/tool-receipts";
 import { subagentOutput } from "./SubagentOutput";
 import { FleetPayloadDisclosure } from "../messages/FleetPayloadDisclosure";
+import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { InlineOutputToggle } from "@/components/domain/shared/chat/InlineOutputToggle";
 import { clipMarked, mayBeClipped, stringArg } from "./presentation/tool-call-text";
 
@@ -80,7 +81,7 @@ export function ToolCallDetails(props: ToolDetailsProps) {
     const onlyServer = resourceList(name) && args && Object.keys(args).length === 1
       && typeof args.server === "string" && !!args.server && !mayBeClipped(args.server) && !args.server.includes("\n");
     return <>
-      {taskText && <p className="whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p>}
+      {taskText && <FleetMarkdown external preserveBreaks>{clipMarked(taskText)}</FleetMarkdown>}
       {body}
       {argsText === undefined || onlyServer ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}
     </>;
@@ -90,7 +91,7 @@ export function ToolCallDetails(props: ToolDetailsProps) {
     {copy}</>} footer={footer}>
       <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label has-[[data-tool-duration]]:pt-lg" : "py-lg leading-[1.65]")}>
         <CallDuration running={state === CELL_STATE.RUNNING} />
-        {taskText ? <p className="font-sans whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p> : null}
+        {taskText ? <FleetMarkdown external preserveBreaks>{clipMarked(taskText)}</FleetMarkdown> : null}
         {web && web.length > 0 ? <div className="font-sans" aria-label="Recorded web sources"><WebSources pages={web} /></div> : null}
         {plan && fullOutput ? null : <ToolCallInputPreview copy={card} />}
         {body}

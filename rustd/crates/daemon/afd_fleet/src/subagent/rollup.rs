@@ -108,17 +108,12 @@ impl Runs {
         };
         let msg_id = self.entropy().uuid7(notice.now)?;
         let actor = format!("subagent:{}", lineage.id);
-        let role = lineage.role_name.as_deref().unwrap_or("subagent");
-        let type_name = lineage
-            .subagent_spec
-            .as_ref()
-            .map_or("research", |spec| spec.0.type_name.as_str());
+        let role = lineage.role_name.as_deref().unwrap_or(super::UNLABELLED);
         let workspace_mode = lineage.workspace_mode.as_deref().unwrap_or("inherit");
         let mut body = serde_json::json!({
             "message": notice.message,
             "child_lane_id": lineage.id.as_str(),
             "role": role,
-            "type_name": type_name,
             "workspace_mode": workspace_mode,
             "status": notice.status,
             "direction": SubagentMessageDirection::ChildToParent.as_str(),

@@ -15,7 +15,7 @@ A tripped gate archives the fleet.
 - create_fleet:        POST   /v1/workspaces/{workspace_id}/fleets     # body: {message, operation_id, model_ref?, name?} — an active fleet and its first turn
 - patch_fleet:         PATCH  /v1/workspaces/{workspace_id}/fleets/{fleet_id}     # body: {name?, status?, model_ref?, http_egress?, package_domains?}
                        #   status "archived" — cancel its work, keep history (irreversible)
-                       #   http_egress / package_domains — a signed-in person only; an API key is refused 403
+                       #   http_egress / package_domains — requires fleet:write
 - list_fleet_triggers: GET    /v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers   # what may wake the fleet
 - remove_fleet_trigger: DELETE /v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers/{trigger_id}
 - delete_fleet:        DELETE /v1/workspaces/{workspace_id}/fleets/{fleet_id}     # hard-purge in any status

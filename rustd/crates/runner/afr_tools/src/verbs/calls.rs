@@ -133,19 +133,13 @@ pub enum SubagentCall<'a> {
         description: &'a str,
         /// System prompt bound to invocations of this role.
         system_prompt: &'a str,
-        /// Request write tool capabilities (intersected with parent policy).
-        write_tools: bool,
-        /// Request MCP tool access (intersected with parent policy).
-        mcp_tools: bool,
-        /// Request nested subagent tools (intersected with parent policy).
-        subagent_tools: bool,
     },
     /// Spawn a cross-turn asynchronous subagent lane beneath the caller.
     Invoke {
         /// The call's number in its run, which keys its idempotent operation.
         call_number: u64,
-        /// Built-in (`research`, `coder`, `verifier`) or custom role name.
-        type_name: &'a str,
+        /// The saved role to start from, if the call named one.
+        type_name: Option<&'a str>,
         /// Short per-invocation worker role label.
         role: &'a str,
         /// Initial prompt queued into the child lane's inbox.

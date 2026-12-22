@@ -1,10 +1,11 @@
-import { clientUser, ev, mockStream, renderThread, postSteerMock, SUBJECT, WS, ZID, FLEET_NAME } from "./harness";
+import { threadElement, clientUser, ev, mockStream, renderThread, postSteerMock, SUBJECT, WS, ZID, FLEET_NAME } from "./harness";
+import { retryOutcomes, useRetryHistory } from "@/components/domain/conversation/thread/useRetryHistory";
 import {FleetThread} from "@/components/domain/conversation/thread/FleetThread";
 import {createElement} from "react";
 import { ACCEPTED, OPERATION_ID, UNAVAILABLE, composerInput, heldRefusal, operationIdOf, send } from "./steer-helpers";
 import {getPendingSends} from "@/lib/streaming/pending-sends";
-import { expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { OUTCOME } from "@/lib/turns/turn-summary";
 import { MS_PER_SECOND } from "@/lib/utils";
 
@@ -204,4 +205,75 @@ it("keeps archived failure history readable without offering replay or a compose
   expect(screen.queryByRole("button", {name: RETRY})).toBeNull();
   expect(screen.queryByRole("textbox", {name: "Message your fleet…"})).toBeNull();
   expect(postSteerMock).not.toHaveBeenCalled();
+});
+
+it("retires only an explicitly retried failure on processed, including after a reload in this tab", async () => {
+  const original = ev({id: "failed-attempt", actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error",
+    custom: {requestJson: JSON.stringify({message: REQUEST})}, outcome: OUTCOME.FAILED});
+  const identical = ev({id: "another-request", actor: ACTOR, role: "user", text: REQUEST, status: "processed", reply: "Other result."});
+  mockStream([original, identical]);
+  postSteerMock.mockResolvedValue(ACCEPTED("accepted-retry"));
+  const view = renderThread();
+  const notice = "Previous attempt stopped — retried and succeeded below";
+  fireEvent.click(screen.getByRole("button", {name: RETRY}));
+  await waitFor(() => expect(postSteerMock).toHaveBeenCalled());
+  const retry = {...identical, id: "accepted-retry"};
+  mockStream([original, identical, {...retry, status: "received"}]);
+  view.rerender(threadElement());
+  expect(screen.queryByText(notice)).toBeNull();
+  expect(screen.getByRole("alert")).toBeTruthy();
+  mockStream([original, identical, retry]);
+  view.rerender(threadElement());
+  expect(await screen.findByText(notice)).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  view.unmount();
+  renderThread();
+  expect(await screen.findByText(notice)).toBeTruthy();
+});
+
+it("leaves one alert and one retry control when the retry also fails", async () => {
+  const original = ev({id: "first-blocked", actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error",
+    custom: {requestJson: JSON.stringify({message: REQUEST})}, outcome: OUTCOME.FAILED});
+  mockStream([original]);
+  postSteerMock.mockResolvedValue(ACCEPTED("second-blocked"));
+  const view = renderThread();
+  fireEvent.click(screen.getByRole("button", {name: RETRY}));
+  await waitFor(() => expect(postSteerMock).toHaveBeenCalled());
+  mockStream([original, {...original, id: "second-blocked"}]);
+  view.rerender(threadElement());
+  expect(await screen.findByText("Previous attempt stopped — retried below")).toBeTruthy();
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(screen.getAllByRole("button", {name: RETRY})).toHaveLength(1);
+});
+
+it("keeps the latest retry failure red until that attempt also succeeds", () => {
+  const first = ev({id: "one", actor: ACTOR, role: "user", text: REQUEST, status: "fleet_error"});
+  const second = {...first, id: "two"};
+  const third = ev({id: "three", actor: ACTOR, role: "user", text: REQUEST, status: "processed"});
+  const chain: [string, string][] = [["one", "two"], ["two", "three"]];
+  for (const other of [{...third, actor: "steer:other"}, {...third, replyRecovering: true}, {...third, status: "cancelled" as const}]) {
+    expect([...retryOutcomes([first, second, other], chain, SUBJECT)]).toEqual([["one", "retried"]]);
+  }
+  expect([...retryOutcomes([first, second, third], chain, SUBJECT)]).toEqual([["two", "succeeded"], ["one", "succeeded"]]);
+  expect(retryOutcomes([first, second, third], chain, null).size).toBe(0);
+});
+
+it("uses only valid retry pairs from this viewer’s fleet and tolerates blocked tab storage", () => {
+  const failed = ev({id: "original", actor: ACTOR, role: "user", status: "fleet_error"});
+  const done = ev({id: "done", actor: ACTOR, role: "user", status: "processed"});
+  const useHistory = () => useRetryHistory(WS, "retry-test", SUBJECT, [failed, done]);
+  const key = JSON.stringify(["fleet-retries", WS, "retry-test", SUBJECT]);
+  for (const invalid of ["{", "null", '[["original"], [1,"done"], null]']) {
+    sessionStorage.setItem(key, invalid);
+    const view = renderHook(useHistory);
+    expect(view.result.current.outcomes.size).toBe(0);
+    view.unmount();
+  }
+  sessionStorage.removeItem(key);
+  const blocked = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {throw new Error("blocked");});
+  try {
+    const view = renderHook(useHistory);
+    act(() => view.result.current.accepted("original", "done"));
+    expect(view.result.current.outcomes.get("original")).toBe("succeeded");
+  } finally {blocked.mockRestore();}
 });

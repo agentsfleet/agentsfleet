@@ -3,9 +3,7 @@
 
 use std::time::Duration;
 
-use af_core::env::MapEnv;
-
-use super::{Checked, configured, tuned, written};
+use super::{Checked, tuned};
 
 #[test]
 fn durable_tasks_values_reach_the_runtime() -> Checked {
@@ -140,24 +138,6 @@ fn credentials_and_connector_values_reach_the_runtime() -> Checked {
         (2, 1, 700)
     );
     assert_eq!(tuning.mail.send_timeout_seconds, 4);
-    Ok(())
-}
-
-#[test]
-fn schedule_caps_reach_the_runtime_operations() -> Checked {
-    let file = written("[schedules]\nmax_fleet_authored_per_fleet=8\nmax_total_per_fleet=32")?;
-    let environment = MapEnv::default();
-    let config = configured(&file, &environment)?;
-    assert_eq!(
-        Some(config.runtime.operations.schedule_caps),
-        afd_cron::ScheduleCaps::new(8, 32)
-    );
-    let empty = written("")?;
-    let defaults = configured(&empty, &environment)?;
-    assert_eq!(
-        defaults.runtime.operations.schedule_caps,
-        afd_cron::ScheduleCaps::default()
-    );
     Ok(())
 }
 

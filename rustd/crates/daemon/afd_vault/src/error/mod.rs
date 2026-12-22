@@ -15,13 +15,6 @@ pub fn still_referenced_sample() -> Error {
     still_referenced()
 }
 
-/// A write refused because another `custom_secret` already holds the host.
-#[cfg(feature = "test-util")]
-#[must_use]
-pub fn host_taken_sample() -> Error {
-    Error::from(ErrorKind::HostTaken)
-}
-
 /// The result every fallible function in this crate returns.
 pub type Result<T, E = Error> = core::result::Result<T, E>;
 
@@ -72,9 +65,6 @@ pub(crate) enum ErrorKind {
 
     #[error("this workspace already holds a secret under that name")]
     NameTaken,
-
-    #[error("another secret in this workspace already signs in to that host")]
-    HostTaken,
 
     #[error("model registry entries still reference this secret")]
     StillReferenced,
@@ -127,7 +117,6 @@ impl Error {
             ErrorKind::DataTooLarge => (error_code::VAULT_DATA_TOO_LARGE, detail::DATA_TOO_LARGE),
             ErrorKind::NotFound => (error_code::SECRET_NOT_FOUND, detail::NOT_FOUND),
             ErrorKind::NameTaken => (error_code::SECRET_NAME_TAKEN, detail::NAME_TAKEN),
-            ErrorKind::HostTaken => (error_code::SECRET_HOST_TAKEN, detail::HOST_TAKEN),
             ErrorKind::StillReferenced => (
                 error_code::SECRET_REFERENCED_BY_MODEL_ENTRIES,
                 detail::STILL_REFERENCED,
@@ -192,13 +181,6 @@ impl Error {
     #[must_use]
     pub const fn is_still_referenced(&self) -> bool {
         matches!(self.inner.kind, ErrorKind::StillReferenced)
-    }
-
-    /// Whether this write failed because another secret already holds the host
-    /// (`uq_secrets_workspace_id_meta_host`, SQLSTATE `23505`).
-    #[must_use]
-    pub const fn is_host_taken(&self) -> bool {
-        matches!(self.inner.kind, ErrorKind::HostTaken)
     }
 
     /// Whether this write failed because the row's stored kind did not match.

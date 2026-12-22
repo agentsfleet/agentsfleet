@@ -10,8 +10,8 @@ import type { WebSource } from "@/lib/api/turns";
 import type { RunResource } from "./recorded-run-resources";
 
 const STATUS_COLOR: Record<RunResource["state"], string> = {
-  Running: "text-info", Done: "text-success", Failed: "text-fleet-failure",
-  Interrupted: "text-warning", Closed: "text-muted-foreground", "Last seen running": "text-muted-foreground",
+  Running: "text-info", Done: "text-success", Failed: "text-(--provider-amber)",
+  Interrupted: "text-(--provider-amber)", Closed: "text-muted-foreground", "Last seen running": "text-muted-foreground",
 };
 
 export function PreviewOutputs({links}: {links: readonly string[]}) {

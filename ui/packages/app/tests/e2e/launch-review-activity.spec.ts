@@ -43,7 +43,7 @@ test("Launch review interleaves eight keyboard disclosures with the answer and r
   await expect(commands).toHaveCount(5);
   const commandLabel = commands.getByText("Ran command", {exact: true}).first();
   await expect(commandLabel).toHaveCSS("color", "rgb(133, 139, 149)");
-  await expect(commandLabel).toHaveCSS("font-weight", "400");
+  await expect(commandLabel).toHaveCSS("font-weight", "600");
   await worked.click();
   await reply.getByRole("button", {name: "Quote reply"}).click();
   const dismiss = page.getByRole("button", {name: "Remove quote"});

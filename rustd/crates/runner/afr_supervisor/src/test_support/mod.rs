@@ -322,6 +322,7 @@ pub(crate) fn with_calls(calls: u64) -> RunOutput {
                 name: "update_plan".into(),
                 arguments: serde_json::Map::new(),
                 status: ToolCallStatus::Succeeded,
+                recovered: false,
                 output_head: Some(CALL_OUTPUT.into()),
                 output_tail: None,
                 output_line_count: Some(1),

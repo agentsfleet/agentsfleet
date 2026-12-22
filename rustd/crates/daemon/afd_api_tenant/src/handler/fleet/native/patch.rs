@@ -1,10 +1,9 @@
 //! A person's change to a fleet: its name, archive, model and network
-//! toggles, under the row's strong tag. Only a signed-in person opens the
-//! network.
+//! toggles, under the row's strong tag.
 
 use super::{access, input, render};
 use crate::{
-    auth::{PersonIdentity, SignedInClass, WorkspaceContext},
+    auth::{PersonIdentity, WorkspaceContext},
     handler::{
         fleet::detail::{FleetPath, parse_fleet_id},
         input::expected,
@@ -26,14 +25,12 @@ use std::sync::Arc;
     description = concat!(
         "Updates the name, the model the next run uses, the network toggles or the lifecycle. ",
         "Send the current `ETag` in `If-Match`. A model change writes one `model_changed` ",
-        "turn. `http_egress` and `package_domains` need a signed-in person; an API key ",
-        "receives 403 and nothing changes. Archiving ends the fleet's live work and is terminal.",
+        "turn. Archiving ends the fleet's live work and is terminal.",
     ),
     params(afd_http::openapi::path::Fleet, ("If-Match" = String, Header, description = "Required current strong resource tag.")),
     request_body = afd_api_wire::fleet::PatchFleetRequest,
     responses((status = 200, body = afd_api_wire::fleet::FleetResponse<'_>, description = "Current fleet", headers(("ETag" = String))),
         (status = 400, description = "Invalid mutation"),
-        (status = 403, description = "An API key changed a network toggle (`UZ-AUTH-001`)"),
         (status = 404, description = "No such fleet in this workspace"),
         (status = 409, description = "The fleet is archived (`UZ-AGT-020`, `current_state: archived`), the model is not one the workspace can use (`UZ-FLEET-005`), or the name is taken (`UZ-AGT-006`)"),
         (status = 412, description = "Stale tag"),
@@ -51,9 +48,6 @@ pub(crate) async fn change<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
     let request = input::patch(&body)?;
-    if request.opens_network() {
-        person.narrow::<SignedInClass>()?;
-    }
     let expected = expected(&headers)?.ok_or_else(|| {
         Refusal::coded(
             af_core::error_code::FLEET_PRECONDITION,

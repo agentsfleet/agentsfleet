@@ -145,8 +145,8 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
 
 it("shows the recorded process outcome and its corresponding status color", () => {
   const states = [
-    ["Running", "Running", "text-info"], ["Done", "Done", "text-success"], ["Failed", "Failed", "text-fleet-failure"],
-    ["Interrupted", "Interrupted", "text-warning"], ["Last seen running", "Was running", "text-muted-foreground"],
+    ["Running", "Running", "text-info"], ["Done", "Done", "text-success"], ["Failed", "Failed", "text-(--provider-amber)"],
+    ["Interrupted", "Interrupted", "text-(--provider-amber)"], ["Last seen running", "Was running", "text-muted-foreground"],
   ] as const;
   render(<RunResources rows={states.map(([state]) => ({key: state, kind: "process", label: "Preview server", state, detail: ""}))} />);
   for (const [, label, tone] of states) {

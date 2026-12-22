@@ -44,7 +44,7 @@ pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
 }
 
 /// Renders the per-run runtime environment without duplicating MCP server listings.
-pub(super) fn environment(network: NetworkPolicy, sandbox: bool) -> String {
+pub(super) fn environment(network: NetworkPolicy, sandbox: bool, fresh_sandbox: bool) -> String {
     let network_line = match (network.http_egress, network.package_manager_domains) {
         (HttpEgress::Public, _) => "Network policy allows public web search.",
         (HttpEgress::Restricted, true) => {
@@ -64,6 +64,12 @@ pub(super) fn environment(network: NetworkPolicy, sandbox: bool) -> String {
              Convert PDFs with `pdftotext` or render pages with `pdftoppm`, \
              and convert Office documents (.docx, .xlsx, .pptx) with `pandoc`.",
         );
+        if fresh_sandbox {
+            block.push_str(
+                "\nA fresh sandbox was mounted for this turn; /workspace starts empty because \
+                 idle sandboxes reset after parking. Store cross-turn state with `memory_write`.",
+            );
+        }
     }
     block
 }

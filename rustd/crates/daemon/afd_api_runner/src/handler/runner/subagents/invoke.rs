@@ -68,7 +68,7 @@ pub(crate) async fn handle<D: RunnerPlane>(
         Err(replayed) => return Ok(replayed),
     };
     let invoke = InvokeSubagent {
-        type_name: &request.type_name,
+        type_name: request.type_name.as_deref(),
         role: &request.role,
         prompt: &prompt,
         model: request.model.as_deref(),
@@ -93,7 +93,6 @@ fn spawned_response(child: SpawnedSubagent) -> Response {
         Json(SubagentInvokeResponse {
             conversation_id: Cow::Owned(child.conversation_id.into()),
             role: Cow::Owned(child.role),
-            type_name: Cow::Owned(child.type_name),
             workspace_mode: child.workspace_mode,
             status: Cow::Owned(child.status),
         }),

@@ -131,7 +131,6 @@ fn build_pending_claim(row: ClaimRow) -> Result<PendingClaim> {
         TimerType::OneShot
         | TimerType::WaitRecheck
         | TimerType::ExpiryReaper
-        | TimerType::ApprovalSweep
         | TimerType::HeadRefreshRetry => (false, ClaimCompletion::StampFired { claimed_fire_at }),
         TimerType::Cron => {
             let (exhausted, next_at) =

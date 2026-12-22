@@ -13,7 +13,7 @@
 )]
 
 use afd_connector::{Connectors, Exchange, Grants, PlatformApp};
-use afd_cron::{Fire, ScheduleCaps, Schedules as CronSchedules};
+use afd_cron::{Fire, Schedules as CronSchedules};
 use afd_ingress::Ingress;
 
 use super::*;
@@ -111,18 +111,6 @@ impl Fleet {
             SecretVault::new(database, kek, Entropy::new()),
             ledger,
         )));
-        self
-    }
-
-    /// Configures per-fleet schedule caps on this live fixture.
-    pub(crate) fn with_schedule_caps(mut self, database: Db, caps: ScheduleCaps) -> Self {
-        let bus = afd_bus::test_util::unreachable();
-        let ledger = afd_turns::Turns::for_tests(database.clone(), bus);
-        self.schedules = SchedulePlane::new(
-            CronSchedules::new(database, Entropy::new()).with_caps(caps),
-            Fire::new(ledger),
-            Entropy::new(),
-        );
         self
     }
 

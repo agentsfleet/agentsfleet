@@ -261,44 +261,51 @@ fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
 
 #[test]
 fn should_list_only_sendable_sign_ins_in_capabilities() {
-    use afd_credential::secrets::Declared;
-    use serde_json::json;
-
-    let declared = Declared::with_parts(
+    let declared = afd_credential::secrets::Declared::with_parts(
         [
             (
                 "grafana",
-                json!({"token": "tok-1", "host": "randy.grafana.net"}),
+                serde_json::json!({"token": "tok-1", "host": "randy.grafana.net"}),
             ),
             (
                 "gh-dup",
-                json!({"token": "tok-dup", "host": "api.github.com"}),
+                serde_json::json!({"token": "tok-dup", "host": "api.github.com"}),
             ),
-            ("mcp-only", json!({"token": "tok-mcp"})),
+            ("mcp-only", serde_json::json!({"token": "tok-mcp"})),
         ],
         [("github", "github")],
     );
-
-    let public_net = crate::policy::Network {
-        http_egress: af_fleet_runtime::config::HttpEgress::Public,
+    let net = |http_egress| crate::policy::Network {
+        http_egress,
         package_domains: false,
     };
-    let caps = super::build_workspace_capabilities(&declared, &[], public_net)
-        .expect("public egress exposes sendable sign-ins");
-    assert_eq!(caps.sign_ins.len(), 2);
-    let first = caps.sign_ins.first().expect("github sign-in");
-    assert_eq!(first.name, "github");
-    assert_eq!(first.hosts, ["api.github.com", "uploads.github.com"]);
-    let second = caps.sign_ins.get(1).expect("grafana sign-in");
-    assert_eq!(second.name, "grafana");
-    assert_eq!(second.hosts, ["randy.grafana.net"]);
-
-    let restricted_net = crate::policy::Network {
-        http_egress: af_fleet_runtime::config::HttpEgress::Restricted,
-        package_domains: false,
-    };
+    let caps = super::build_workspace_capabilities(
+        &declared,
+        &[],
+        net(af_fleet_runtime::config::HttpEgress::Public),
+    )
+    .expect("public egress exposes sendable sign-ins");
+    let mut entries: Vec<(&str, Vec<&str>)> = caps
+        .sign_ins
+        .iter()
+        .map(|s| (s.name.as_ref(), s.hosts.iter().map(AsRef::as_ref).collect()))
+        .collect();
+    entries.sort_by_key(|(name, _)| *name);
+    assert_eq!(
+        entries,
+        [
+            ("gh-dup", vec!["api.github.com"]),
+            ("github", vec!["api.github.com", "uploads.github.com"]),
+            ("grafana", vec!["randy.grafana.net"]),
+        ]
+    );
     assert!(
-        super::build_workspace_capabilities(&declared, &[], restricted_net).is_none(),
+        super::build_workspace_capabilities(
+            &declared,
+            &[],
+            net(af_fleet_runtime::config::HttpEgress::Restricted)
+        )
+        .is_none(),
         "restricted egress hides unreachable sign-in hosts"
     );
 }

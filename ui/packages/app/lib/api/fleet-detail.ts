@@ -3,7 +3,7 @@ import { Instant } from "./decode";
 import { nanosSchema } from "./nanos";
 import { ScheduleSchema } from "./schedule-types";
 
-/** A fleet's network: new fleets start public; only a signed-in person changes it. */
+/** A fleet's network: new fleets start public. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
 /** `afd_api_wire::grant::status`: a deny is stored as revoked. */
 export const GRANT_STATUS = {pending: "pending", approved: "approved", revoked: "revoked"} as const;

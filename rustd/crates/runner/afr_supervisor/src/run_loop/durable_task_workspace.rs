@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 use super::{
     Run,
     quiesce::{QuiesceSource, release},
-    recovery::{State, committed, quiesce_task, recovered_history},
+    recovery::{DurableTaskState, State, committed, quiesce_task, recovered_history},
 };
 use crate::{
     Result, error,
@@ -37,7 +37,9 @@ impl Run<'_> {
         if let Some(moved_head) = task.moved_head()
             && matches!(task.target, DurableTaskTarget::ExistingPr { .. })
         {
-            let mut state = self.native_base(task, sandbox, scope, taken, slot).await?;
+            let mut state = self
+                .native_base_state(task, sandbox, scope, taken, slot)
+                .await?;
             let restored = Restore {
                 plane: &self.lessee.plane,
                 transfers: &self.lessee.recovery.transfers,
@@ -53,7 +55,7 @@ impl Run<'_> {
                 recovered_history(task, &restored.plan, &restored.history)
                     .with_moved_head(moved_head.to_owned()),
             );
-            return Ok(state);
+            return Ok(State::DurableTask(Box::new(state)));
         }
         if task.checkpoint_id.is_some() {
             let landing = Landing {
@@ -71,36 +73,31 @@ impl Run<'_> {
             }
             .run(Some(landing))
             .await?;
-            return Ok(State {
-                turn: None,
+            return Ok(State::DurableTask(Box::new(DurableTaskState {
                 history: Some(recovered_history(task, &restored.plan, &restored.history)),
                 base: Some(restored.plan),
                 base_paths: restored.base_paths,
                 base_walk: None,
                 saved: None,
-            });
+            })));
         }
         if matches!(task.target, DurableTaskTarget::ExistingPr { .. }) {
-            return self.native_base(task, sandbox, scope, taken, slot).await;
+            return self
+                .native_base_state(task, sandbox, scope, taken, slot)
+                .await
+                .map(|state| State::DurableTask(Box::new(state)));
         }
-        Ok(State {
-            turn: None,
-            history: None,
-            base: None,
-            base_paths: Vec::new(),
-            base_walk: None,
-            saved: None,
-        })
+        Ok(State::DurableTask(Box::default()))
     }
 
-    async fn native_base(
+    async fn native_base_state(
         &self,
         task: &DurableTaskContext<'static>,
         sandbox: &dyn Sandbox,
         scope: &Uuid7,
         taken: &Taken,
         slot: Option<&FileSlot<'_>>,
-    ) -> Result<State> {
+    ) -> Result<DurableTaskState> {
         let quiesced = quiesce_task(sandbox, self.lessee.staging.root(), None).await?;
         let captured = Capture {
             plane: &self.lessee.plane,
@@ -144,8 +141,7 @@ impl Run<'_> {
             DurableTaskTarget::ExistingPr { head, .. } => Some(head.clone()),
             DurableTaskTarget::ApiOnly => None,
         });
-        Ok(State {
-            turn: None,
+        Ok(DurableTaskState {
             history: None,
             base: Some(base),
             base_paths,
@@ -163,7 +159,7 @@ impl Run<'_> {
     pub(super) async fn capture_task_quiesce(
         &self,
         sandbox: &dyn Sandbox,
-        state: Option<&State>,
+        state: Option<&DurableTaskState>,
         scope: &Uuid7,
         taken: &Taken,
         task: &DurableTaskContext<'_>,
@@ -211,7 +207,7 @@ impl Run<'_> {
     pub(super) async fn retry_reused_base_capture(
         &self,
         sandbox: &dyn Sandbox,
-        recovery: Option<&State>,
+        recovery: Option<&DurableTaskState>,
         taken: &Taken,
         task: afr_agent::DurableTaskRecovery,
         stop: &CancellationToken,

@@ -40,6 +40,8 @@ use self::harness::{json_body, send, send_with_headers};
 mod fixture;
 #[path = "approval_callback_live/person_link.rs"]
 mod person_link;
+#[path = "approval_callback_live/seed.rs"]
+mod seed;
 
 use self::fixture::Fixture;
 
@@ -55,11 +57,6 @@ const BY_SLACK_WEBHOOK: &str = "slack:webhook";
 /// The instant the router calls now, frozen so a signature is not racing it.
 fn now() -> i64 {
     harness::frozen_unix_seconds()
-}
-
-/// An approver's answer, as Slack posts it.
-fn payload(action: &str, decision: &str) -> String {
-    format!(r#"{{"action_id":"{action}","decision":"{decision}"}}"#)
 }
 
 /// One signed callback at `fleet`'s path, carrying `body`.
@@ -80,7 +77,7 @@ async fn an_approved_callback_resolves_the_gate_and_continues_the_run() {
     let answered = callback(
         &router,
         fixture.fleet.as_str(),
-        &payload(fixture.action.as_str(), "approve"),
+        &fixture.answer(fixture.action.as_str(), "approve"),
     )
     .await;
     let status = answered.status();
@@ -121,7 +118,7 @@ async fn a_redelivered_callback_continues_the_run_exactly_once() {
     let mut fixture = Fixture::create().await;
     fixture.seed().await;
     let router = fixture.router();
-    let body = payload(fixture.action.as_str(), "approve");
+    let body = fixture.answer(fixture.action.as_str(), "approve");
 
     let first = callback(&router, fixture.fleet.as_str(), &body).await;
     assert_eq!(first.status(), StatusCode::OK);
@@ -154,7 +151,7 @@ async fn a_denial_resolves_the_gate_and_resumes_the_run_without_the_access() {
     let answered = callback(
         &router,
         fixture.fleet.as_str(),
-        &payload(fixture.action.as_str(), "deny"),
+        &fixture.answer(fixture.action.as_str(), "deny"),
     )
     .await;
     assert_eq!(answered.status(), StatusCode::OK);
@@ -186,7 +183,7 @@ async fn a_gate_of_another_fleet_is_not_resolvable_through_this_fleets_path() {
     fixture.seed().await;
     let router = fixture.router();
 
-    let body = payload(fixture.other_action.as_str(), "approve");
+    let body = fixture.answer(fixture.other_action.as_str(), "approve");
     let refused = callback(&router, fixture.fleet.as_str(), &body).await;
     let status = refused.status();
     let document = json_body(refused).await;
@@ -214,7 +211,7 @@ async fn both_doors_leave_the_same_row() {
     fixture.seed().await;
     let router = fixture.router();
 
-    let body = payload(fixture.action.as_str(), "approve");
+    let body = fixture.answer(fixture.action.as_str(), "approve");
     let through_slack = callback(&router, fixture.fleet.as_str(), &body).await;
     assert_eq!(through_slack.status(), StatusCode::OK);
 
@@ -275,14 +272,14 @@ async fn a_signed_callback_this_daemon_cannot_read_is_refused_after_it_verifies(
 
     for (label, body) in [
         ("not a document at all", "this is not json".to_owned()),
-        ("no action named", payload("", "approve")),
+        ("no action named", fixture.answer("", "approve")),
         (
             "a decision nobody can make",
-            payload(fixture.action.as_str(), "timed_out"),
+            fixture.answer(fixture.action.as_str(), "timed_out"),
         ),
         (
             "a decision that is not one",
-            payload(fixture.action.as_str(), "maybe"),
+            fixture.answer(fixture.action.as_str(), "maybe"),
         ),
     ] {
         let answered = callback(&router, fixture.fleet.as_str(), &body).await;
@@ -324,7 +321,7 @@ async fn an_approval_for_an_archived_fleet_is_refused_and_the_gate_stays_pending
     let refused = callback(
         &router,
         fixture.fleet.as_str(),
-        &payload(fixture.action.as_str(), "approve"),
+        &fixture.answer(fixture.action.as_str(), "approve"),
     )
     .await;
     let status = refused.status();

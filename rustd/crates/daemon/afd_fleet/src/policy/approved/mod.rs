@@ -77,8 +77,8 @@ impl Approved {
             .map_err(query(CONTEXT_APPROVED))
     }
 
-    /// Every service or secret name explicitly revoked on `fleet`, read on the
-    /// caller's connection.
+    /// Every service or secret name explicitly revoked or awaiting human
+    /// re-approval (`pending`) on `fleet`, read on the caller's connection.
     ///
     /// # Errors
     /// Reports a statement that would not run.
@@ -89,6 +89,7 @@ impl Approved {
         let rows: Vec<String> = sqlx::query_scalar(SELECT_REVOKED_GRANTS)
             .bind(fleet)
             .bind(status::REVOKED)
+            .bind(status::PENDING)
             .fetch_all(connection)
             .await
             .map_err(query(CONTEXT_APPROVED))?;

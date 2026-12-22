@@ -164,7 +164,7 @@ function compareRows(rendered: Measurements, samples: Measurements, theme: strin
     const shape = {opacity: "1", filter: "none", clipped: false, center: 0, edge: 0};
     expect.soft(observed, label).toMatchObject({
       expanded, overflow: false,
-      icon: {...shape, width: 18, height: 18, angle: 0},
+      icon: {...shape, width: 16, height: 16, angle: 0},
       chevron: {...shape, width: 12, height: 12, angle: expanded ? 180 : 0},
     });
     expect.soft(observed, label).toEqual(expected);

@@ -238,6 +238,7 @@ fn access_call_trace(fence: u64, number: u64, arguments: &Value, output: &str) -
         name: "request_access".into(),
         arguments: arguments.as_object().expect("access arguments").clone(),
         status: ToolCallStatus::Succeeded,
+        recovered: false,
         output_head: (!output.is_empty()).then_some(output.into()),
         output_tail: None,
         output_line_count: Some(u64::try_from(output.lines().count()).expect("output lines")),

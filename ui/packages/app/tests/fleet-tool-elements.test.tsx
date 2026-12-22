@@ -24,7 +24,7 @@ it("keeps commands, reads, edits and a new tool readable inside one reply", () =
   expect(screen.getByText("Release report recorded")).toBeTruthy();
   expect(container.textContent).not.toMatch(/not supported|unsupported/i);
   const failed = container.querySelector('[data-tool="run_command"]');
-  expect(failed?.getAttribute("data-state")).toBe("failed");
+  expect(failed?.getAttribute("data-state")).toBe("recovered");
   expect(failed?.textContent).toContain("exit 2");
 });
 
@@ -79,7 +79,7 @@ it("keeps an unfinished command unconfirmed while its output is still arriving",
 
 it.each([
   {outputHead: "Process running with session ID 12", exitCode: undefined, state: "settled"},
-  {outputHead: "Process failed", exitCode: 1, state: "failed"},
+  {outputHead: "Process failed", exitCode: 1, state: "recovered"},
 ])("keeps a successful tool call distinct from the command outcome: $state", ({outputHead, exitCode, state}) => {
   const {container} = renderTools([{name: "run_command", args: {cmd: "build"}, status: TOOL_CALL_STATUS.SUCCEEDED, outputHead, exitCode}]);
   expect(container.querySelector('[data-tool="run_command"]')?.getAttribute("data-state")).toBe(state);
@@ -158,8 +158,8 @@ it("keeps a failed progress-post receipt beside the fleet's completed reply", ()
   const {container} = renderTools([{name: "message", args: {text: "Checks complete"}, status: TOOL_CALL_STATUS.FAILED,
     outputHead: "[UZ-RUN-019] message_no_channel"}]);
   const cell = container.querySelector('[data-tool="message"]')!;
-  expect(cell.getAttribute("data-state")).toBe("failed");
-  expect(cell.textContent).toContain("Failed: posting progress");
+  expect(cell.getAttribute("data-state")).toBe("recovered");
+  expect(cell.textContent).toContain("Tried posting progress");
   expect(cell.textContent).toContain("[UZ-RUN-019] message_no_channel");
   expect(screen.getByText("Recorded results.")).toBeTruthy();
 });
@@ -171,9 +171,9 @@ it("distinguishes a successful PTY poll from the process outcome", () => {
     {name: "manage_process", args: {session_id: 8, chars: "y"}, outputHead: "Finished", exitCode: 0},
   ]);
   const cells = Array.from(container.querySelectorAll("li[data-tool]"));
-  expect(cells.map(cell => cell.getAttribute("data-state"))).toEqual(["settled", "failed", "succeeded"]);
+  expect(cells.map(cell => cell.getAttribute("data-state"))).toEqual(["settled", "recovered", "succeeded"]);
   expect(cells.map(cell => cell.querySelector("[data-command-outcome]")?.textContent)).toEqual([
-    "Process running when recorded · session 7", "Failed (exit 9)", "exit 0",
+    "Process running when recorded · session 7", "Recovered (exit 9)", "exit 0",
   ]);
   expect(cells[1]?.textContent).toContain("Read session output session 7");
   expect(cells[2]?.textContent).toContain("Sent session input session 8");

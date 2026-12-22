@@ -142,7 +142,7 @@ If Slack cannot return the thread, the worker posts again.
 - An app posting as a real user can wake a fleet. The daemon drops its own replies and skips mentions when it lacks the bot user ID.
 - The model sees outside content in alerts. Approved grants, the repair-branch write rule and the fleet's network policy still limit the run.
 - Repeated app mentions can start paid runs until the workspace runs out of credit.
-- The daemon accepts approval clicks only when `connector.person_links` links the Slack user to a current workspace member.
+- The daemon accepts approval clicks only when `connector.person_links` links the Slack user to a current workspace member. A click whose payload names no Slack team or no Slack user is refused.
 
 ## Related pages
 

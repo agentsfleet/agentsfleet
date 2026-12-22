@@ -29,8 +29,6 @@ pub struct SubagentRow {
     pub parent_lane_id: Uuid7,
     /// Per-invocation role label.
     pub role: String,
-    /// Built-in or custom role definition name.
-    pub type_name: String,
     /// Workspace isolation mode.
     pub workspace_mode: WorkspaceMode,
     /// Current lane status (`idle`, `running`, `completed`, `failed`, `cancelled`).

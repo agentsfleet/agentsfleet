@@ -15,8 +15,8 @@ import { presentErrorString } from "@/lib/errors";
 import { EVENTS } from "@/lib/analytics/events";
 import { captureProductEvent } from "@/lib/analytics/posthog";
 import {
-  buildFormSchema, buildPayload, parseHostConflict, SECRET_FORM_MODE, SHAPE_OPTIONS,
-  type FormValues, type HostConflict, type SecretFormMode,
+  buildFormSchema, buildPayload, SECRET_FORM_MODE, SHAPE_OPTIONS,
+  type FormValues, type SecretFormMode,
 } from "./secret-form-schema";
 
 export { SECRET_FORM_MODE };
@@ -37,7 +37,7 @@ const STORE_ACTION = "store the secret";
 const ADD_SECRET_LABEL = "Add secret";
 
 export default function AddSecretForm(props: Props) {
-  const { form, pending, apiError, hostConflict, onSubmit, onConfirmReplace, clearConflict } = useSecretForm(props);
+  const { form, pending, apiError, onSubmit } = useSecretForm(props);
   const shape = form.watch("shape");
   const submitLabel = props.mode === SECRET_FORM_MODE.REPLACE ? "Replace value" : ADD_SECRET_LABEL;
   return (
@@ -45,21 +45,12 @@ export default function AddSecretForm(props: Props) {
       <form className="ph-no-capture ph-no-record" onSubmit={(e) => { void form.handleSubmit(onSubmit)(e); }}>
         <div className="space-y-xl">
           <SecretNameField form={form} readOnly={props.mode === SECRET_FORM_MODE.REPLACE} />
-          <ShapePicker form={form} disabled={pending} onChange={clearConflict} />
-          <HostField form={form} onChange={clearConflict} />
+          <ShapePicker form={form} disabled={pending} />
+          <HostField form={form} />
           {shape === SIGN_IN_SHAPE.token ? <TokenField form={form} /> : null}
           {shape === SIGN_IN_SHAPE.basic ? <BasicFields form={form} /> : null}
           {shape === SIGN_IN_SHAPE.headers ? <HeaderFields form={form} /> : null}
           {props.showValueNotice !== false ? <p className="text-eyebrow text-text-dim">Secret values are hidden after saving.</p> : null}
-          {hostConflict ? (
-            <div role="alert" className="space-y-md rounded-md border border-border p-lg">
-              <p className="text-body-sm">Replace {hostConflict.holder} for {hostConflict.host}?</p>
-              <div className="flex gap-md">
-                <Button type="button" size="sm" disabled={pending} onClick={() => onConfirmReplace(hostConflict)}>Replace {hostConflict.holder}</Button>
-                <Button type="button" variant="outline" size="sm" disabled={pending} onClick={clearConflict}>Keep existing</Button>
-              </div>
-            </div>
-          ) : null}
           {apiError ? <p className="text-body-sm text-destructive">{apiError}</p> : null}
         </div>
         <DialogFooter>
@@ -78,7 +69,6 @@ type SecretForm = ReturnType<typeof useSecretForm>["form"];
 function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_SHAPE.token, initialHost = "", onDone, onPendingChange, mode = SECRET_FORM_MODE.CREATE }: Props) {
   const router = useRouter();
   const [apiError, setApiError] = useState<string | null>(null);
-  const [hostConflict, setHostConflict] = useState<HostConflict | null>(null);
   const [pending, setPending] = useState(false);
   const defaults: FormValues = {
     name: initialName, shape: initialShape, host: initialHost,
@@ -86,18 +76,15 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
   };
   const form = useForm<FormValues>({ resolver: zodResolver(buildFormSchema(mode)), defaultValues: defaults });
 
-  const submitPayload = (name: string, data: Record<string, unknown>, replaces?: string): void => {
+  const submitPayload = (name: string, data: Record<string, unknown>): void => {
     setApiError(null);
-    setHostConflict(null);
     setPending(true);
     onPendingChange?.(true);
     void (async () => {
       try {
-        const result = await saveSecret(mode, workspaceId, name, data, replaces);
+        const result = await saveSecret(mode, workspaceId, name, data);
         if (!result.ok) {
-          const conflict = parseHostConflict(mode, result, name, data);
-          if (conflict) setHostConflict(conflict);
-          else setApiError(presentErrorString({ errorCode: result.errorCode, message: result.error, action: STORE_ACTION }));
+          setApiError(presentErrorString({ errorCode: result.errorCode, message: result.error, action: STORE_ACTION }));
           return;
         }
         if (mode === SECRET_FORM_MODE.CREATE) captureProductEvent(EVENTS.secret_added, { secret_name: name });
@@ -116,9 +103,7 @@ function useSecretForm({ workspaceId, initialName = "", initialShape = SIGN_IN_S
   const onSubmit = (values: FormValues): void => {
     submitPayload(mode === SECRET_FORM_MODE.REPLACE ? initialName : values.name.trim(), buildPayload(values));
   };
-  const onConfirmReplace = (conflict: HostConflict): void => submitPayload(conflict.name, conflict.data, conflict.holder);
-  const clearConflict = (): void => setHostConflict(null);
-  return { form, pending, apiError, hostConflict, onSubmit, onConfirmReplace, clearConflict };
+  return { form, pending, apiError, onSubmit };
 }
 
 function saveSecret(
@@ -126,11 +111,10 @@ function saveSecret(
   workspaceId: string,
   name: string,
   data: Record<string, unknown>,
-  replaces?: string,
 ) {
   return mode === SECRET_FORM_MODE.REPLACE
     ? replaceSecretAction(workspaceId, name, data)
-    : createSecretAction(workspaceId, { name, kind: SECRET_KIND.custom_secret, data, ...(replaces ? { replaces } : {}) });
+    : createSecretAction(workspaceId, { name, kind: SECRET_KIND.custom_secret, data });
 }
 
 function SecretNameField({ form, readOnly }: { form: SecretForm; readOnly: boolean }) {
@@ -146,14 +130,14 @@ function SecretNameField({ form, readOnly }: { form: SecretForm; readOnly: boole
   );
 }
 
-function ShapePicker({ form, disabled, onChange }: { form: SecretForm; disabled: boolean; onChange: () => void }) {
+function ShapePicker({ form, disabled }: { form: SecretForm; disabled: boolean }) {
   return (
     <FormField control={form.control} name="shape" render={({ field }) => (
       <FormItem>
         <FormLabel>Sign-in type</FormLabel>
         <FormControl>
           <RadioGroup aria-label="Sign-in type" className="flex flex-wrap gap-sm" value={field.value} disabled={disabled}
-            onValueChange={(next) => { field.onChange(next); onChange(); }}>
+            onValueChange={field.onChange}>
             {SHAPE_OPTIONS.map((option) => {
               const active = field.value === option.value;
               const itemId = `secret-shape-${option.value}`;
@@ -174,14 +158,14 @@ function ShapePicker({ form, disabled, onChange }: { form: SecretForm; disabled:
   );
 }
 
-function HostField({ form, onChange }: { form: SecretForm; onChange: () => void }) {
+function HostField({ form }: { form: SecretForm }) {
   return (
     <FormField control={form.control} name="host" render={({ field }) => (
       <FormItem>
         <FormLabel>Sends to</FormLabel>
         <FormControl>
           <Input placeholder="api.example.com" className="font-mono" spellCheck={false} autoComplete="off"
-            {...field} onChange={(e) => { field.onChange(e); onChange(); }} />
+            {...field} />
         </FormControl>
         <p className="text-eyebrow leading-eyebrow text-text-dim">Leave blank if this secret is only used by an MCP server.</p>
         <FormMessage />

@@ -69,7 +69,7 @@ it("puts the native upstream error status and recorded failure in one footer", (
   const [cell] = cells();
   if (!cell) throw new Error("Missing HTTP tool cell");
   fireEvent.click(within(cell).getByRole("button"));
-  expect(cell.querySelector("[data-command-outcome]")?.textContent).toBe("Failed HTTP 403");
+  expect(cell.querySelector("[data-command-outcome]")?.textContent).toBe("Recovered HTTP 403");
   expect(cell.textContent).toContain("Denied");
   expect(cell.textContent).not.toContain("upstream_status");
 });
@@ -116,5 +116,5 @@ it("keeps the requested direction visible when a task input fails", () => {
   fireEvent.click(within(cell).getByRole("button"));
   expect(within(cell).getByText(text)).toBeTruthy();
   expect(cell.textContent).toContain("Task paused");
-  expect(cell.querySelector("[data-command-outcome]")?.textContent).toContain("Failed");
+  expect(cell.querySelector("[data-command-outcome]")?.textContent).toContain("Recovered");
 });

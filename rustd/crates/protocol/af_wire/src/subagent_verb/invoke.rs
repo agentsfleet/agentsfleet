@@ -26,10 +26,11 @@ pub struct SubagentInvokeRequest<'a> {
     /// Tool call number within the fenced run.
     #[garde(skip)]
     pub call_number: u64,
-    /// Built-in (`research`, `coder`, `verifier`) or defined custom role name.
-    #[serde(borrow)]
-    #[garde(length(bytes, min = 1, max = SUBAGENT_NAME_MAX_BYTES), custom(nul_free))]
-    pub type_name: Cow<'a, str>,
+    /// The saved role to start from, as `define_subagent` named it; none
+    /// starts the child from the prompt alone.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    #[garde(inner(length(bytes, min = 1, max = SUBAGENT_NAME_MAX_BYTES), custom(nul_free)))]
+    pub type_name: Option<Cow<'a, str>>,
     /// Distinct short per-invocation worker label.
     #[serde(borrow)]
     #[garde(length(bytes, min = 1, max = SUBAGENT_ROLE_MAX_BYTES), custom(nul_free))]
@@ -58,9 +59,6 @@ pub struct SubagentInvokeResponse<'a> {
     /// Per-invocation role label.
     #[serde(borrow)]
     pub role: Cow<'a, str>,
-    /// Resolved built-in or custom role name.
-    #[serde(borrow)]
-    pub type_name: Cow<'a, str>,
     /// Applied workspace isolation mode.
     pub workspace_mode: WorkspaceMode,
     /// Initial lifecycle state of the child lane.

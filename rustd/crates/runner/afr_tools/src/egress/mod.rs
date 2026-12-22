@@ -44,7 +44,9 @@ pub(crate) type SharedTransport = Arc<dyn Transport>;
 impl From<Refusal> for ToolErrorCode {
     fn from(refusal: Refusal) -> Self {
         match refusal {
-            Refusal::InvalidUrl | Refusal::InvalidHeader => Self::InvalidArguments,
+            Refusal::InvalidUrl | Refusal::InvalidHeader | Refusal::SignInUnchosen => {
+                Self::InvalidArguments
+            }
             Refusal::HttpsRequired => Self::HttpsRequired,
             Refusal::MethodNotAllowed => Self::MethodNotAllowed,
             Refusal::HostNotAllowed => Self::HostNotAllowed,
@@ -91,6 +93,7 @@ impl Outbound for Egressed<'_, '_> {
                 body: request.body,
                 sign_in: match request.sign_in {
                     OutboundSignInChoice::Automatic => SignInChoice::Automatic,
+                    OutboundSignInChoice::Named(name) => SignInChoice::Named(name),
                     OutboundSignInChoice::Never => SignInChoice::Never,
                 },
             };
@@ -192,7 +195,7 @@ async fn get_chain(
     run: &Run<'_>,
     draft: Draft,
 ) -> Result<(Inbound, Option<String>), Refused> {
-    let initial_sign_in = draft.sign_in;
+    let initial_sign_in = draft.sign_in.clone();
     let headers = draft.headers.clone();
     let mut outbound = run
         .egress

@@ -258,10 +258,9 @@ impl Runs {
             warn_unknown_reply(report.run, settled.reply_provider.as_deref());
         }
         let mut settled = settled;
-        let question_expires_at = self
+        let question_raised = self
             .maybe_raise_question(&mut transaction, report, &mut settled)
             .await?;
-        let question_raised = question_expires_at.is_some();
         let subagent_rollup = self
             .rollup_reported_subagent(&mut transaction, report, settled.model_nanos)
             .await?;
@@ -286,19 +285,8 @@ impl Runs {
             }
             None => None,
         };
-        if let Some(fire_at) = question_expires_at {
-            // Strict leaf lock: arm after `stage_after_run` so `loops.timers(approval_sweep)`
-            // is never held across any `loops.threads` write.
-            afd_cron::TimerStore::ensure_system_timer_on(
-                &mut transaction,
-                self.entropy(),
-                afd_cron::TimerType::ApprovalSweep,
-                fire_at,
-            )
-            .await?;
-        }
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
-        self.finish_after_commit(report, question_raised, subagent_rollup.as_ref(), staged)
+        self.finish_after_commit(report, subagent_rollup.as_ref(), staged)
             .await;
         Ok(Committed::Settled {
             accepted_park: settled.accepted_park,

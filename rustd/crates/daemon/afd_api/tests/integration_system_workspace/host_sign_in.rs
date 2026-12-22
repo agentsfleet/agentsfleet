@@ -1,19 +1,18 @@
-//! Host uniqueness (`UZ-VAULT-007`), atomic `replaces`, connected-app host
-//! conflicts, and fail-closed `Unplaceable` vault rows.
+//! Several sign-ins on one host, beside one another and beside a connected
+//! app, and fail-closed `Unplaceable` vault rows.
 
-use af_core::error_code;
 use afd_auth::scope::{Scope, ScopeSet};
-use afd_db::test_util::{FleetSeed, GrantSeed, InstallSeed, mint_id};
+use afd_db::test_util::{InstallSeed, mint_id};
 use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::harness::{self, json_body, send};
 
-use super::{Fixture, code};
+use super::Fixture;
 
 #[tokio::test]
-async fn integration_custom_secret_host_uniqueness_and_validation() {
+async fn integration_two_custom_secrets_sign_in_to_one_host() {
     let f = Fixture::create().await;
     let router = f.router(ScopeSet::from_scopes(&Scope::ALL), true);
     let secrets = format!("/v1/workspaces/{}/secrets", f.tenant_ws);
@@ -37,7 +36,7 @@ async fn integration_custom_secret_host_uniqueness_and_validation() {
     assert_eq!(row.get("host"), Some(&json!("grafana.example.com")));
     assert_eq!(row.get("shape"), Some(&json!("token")));
 
-    let conflict = send(
+    let second = send(
         &router,
         Method::POST,
         &secrets,
@@ -45,110 +44,39 @@ async fn integration_custom_secret_host_uniqueness_and_validation() {
         r#"{"name":"grafana-b","kind":"custom_secret","data":{"token":"tok-b","host":"grafana.example.com"}}"#,
     )
     .await;
-    assert_eq!(conflict.status(), StatusCode::CONFLICT);
-    let doc = json_body(conflict).await;
-    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
-    assert_eq!(doc.get("current_state"), Some(&json!("host_held")));
-    assert!(
-        doc.get("detail")
-            .and_then(Value::as_str)
-            .is_some_and(|d| d.contains("grafana-a"))
+    assert_eq!(second.status(), StatusCode::CREATED);
+
+    let listed = json_body(send(&router, Method::GET, &secrets, Some(&f.token), "").await).await;
+    let hosts: Vec<&Value> = listed
+        .get("secrets")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row.get("host"))
+        .collect();
+    assert_eq!(hosts, [&json!("grafana.example.com"); 2]);
+
+    // The field that swapped one holder for another is gone with the rule.
+    let replacing = send(
+        &router,
+        Method::POST,
+        &secrets,
+        Some(&f.token),
+        r#"{"name":"grafana-c","kind":"custom_secret","replaces":"grafana-a","data":{"token":"tok-c","host":"grafana.example.com"}}"#,
+    )
+    .await;
+    assert_eq!(replacing.status(), StatusCode::BAD_REQUEST);
+    let replacing_body = json_body(replacing).await;
+    assert_eq!(
+        replacing_body.get("error_code").and_then(Value::as_str),
+        Some(af_core::error_code::INVALID_REQUEST.as_str()),
+        "{replacing_body}"
     );
-
-    let same = send(
-        &router,
-        Method::POST,
-        &secrets,
-        Some(&f.token),
-        r#"{"name":"grafana-a","kind":"custom_secret","replaces":"grafana-a","data":{"token":"tok-b","host":"grafana.example.com"}}"#,
-    )
-    .await;
-    assert_eq!(same.status(), StatusCode::BAD_REQUEST);
-    let wrong = send(
-        &router,
-        Method::POST,
-        &secrets,
-        Some(&f.token),
-        r#"{"name":"grafana-b","kind":"custom_secret","replaces":"ghost","data":{"token":"tok-b","host":"grafana.example.com"}}"#,
-    )
-    .await;
-    assert_eq!(wrong.status(), StatusCode::CONFLICT);
     f.cleanup().await;
 }
 
 #[tokio::test]
-async fn integration_custom_secret_replaces_migrates_mcp_and_revoked_grants() {
-    let f = Fixture::create().await;
-    let router = f.router(ScopeSet::from_scopes(&Scope::ALL), true);
-    let secrets = format!("/v1/workspaces/{}/secrets", f.tenant_ws);
-
-    let created = send(
-        &router,
-        Method::POST,
-        &secrets,
-        Some(&f.token),
-        r#"{"name":"grafana-a","kind":"custom_secret","data":{"token":"tok-a","host":"grafana.example.com"}}"#,
-    )
-    .await;
-    assert_eq!(created.status(), StatusCode::CREATED);
-
-    let fleet_id = mint_id();
-    let mcp_id = mint_id();
-    let mut conn = f.database.acquire().await.expect("conn");
-    FleetSeed::new(&fleet_id, &f.tenant_ws, &f.tenant, "active")
-        .name("grafana-watcher")
-        .insert(&mut *conn)
-        .await
-        .expect("fleet");
-    GrantSeed::new(&fleet_id, "grafana-a", "secret", "revoked")
-        .insert(&mut *conn)
-        .await
-        .expect("revoked grant");
-    sqlx::query(
-        "INSERT INTO connector.mcp_servers \
-         (id, workspace_id, name, display_name, endpoint_url, auth_kind, secret_name, enabled, probe_status, resource_version, created_at, updated_at) \
-         VALUES ($1, $2, 'graf', 'Grafana', 'https://grafana.example.com/mcp', 'bearer_secret', 'grafana-a', true, '{\"tool_count\":0}'::jsonb, 1, now(), now())",
-    )
-    .bind(&mcp_id)
-    .bind(&f.tenant_ws)
-    .execute(&mut *conn)
-    .await
-    .expect("mcp");
-    drop(conn);
-
-    let replaced = send(
-        &router,
-        Method::POST,
-        &secrets,
-        Some(&f.token),
-        r#"{"name":"grafana-b","kind":"custom_secret","replaces":"grafana-a","data":{"token":"tok-b","host":"grafana.example.com"}}"#,
-    )
-    .await;
-    assert_eq!(replaced.status(), StatusCode::CREATED);
-
-    let mut conn = f.database.acquire().await.expect("conn");
-    let mcp_secret: String =
-        sqlx::query_scalar("SELECT secret_name FROM connector.mcp_servers WHERE id = $1")
-            .bind(&mcp_id)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("mcp secret");
-    assert_eq!(mcp_secret, "grafana-b");
-    let revoked_carried: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM connector.integration_grants \
-         WHERE fleet_id = $1 AND service = 'grafana-b' AND status = 'revoked'",
-    )
-    .bind(&fleet_id)
-    .fetch_one(&mut *conn)
-    .await
-    .expect("revoked count");
-    assert_eq!(revoked_carried, 1);
-    drop(conn);
-    f.cleanup().await;
-}
-
-#[tokio::test]
-async fn integration_connected_app_host_conflict_and_unplaceable_rows() {
+async fn integration_a_secret_beside_a_connected_app_and_unplaceable_rows() {
     let f = Fixture::create().await;
     let router = f.router(ScopeSet::from_scopes(&Scope::ALL), true);
     let secrets = format!("/v1/workspaces/{}/secrets", f.tenant_ws);
@@ -172,7 +100,7 @@ async fn integration_connected_app_host_conflict_and_unplaceable_rows() {
         .await
         .expect("linear install");
 
-    let linear_conflict = send(
+    let beside = send(
         &router,
         Method::POST,
         &secrets,
@@ -180,11 +108,7 @@ async fn integration_connected_app_host_conflict_and_unplaceable_rows() {
         r#"{"name":"my-linear","kind":"custom_secret","data":{"token":"t","host":"api.linear.app"}}"#,
     )
     .await;
-    assert_eq!(linear_conflict.status(), StatusCode::CONFLICT);
-    assert_eq!(
-        code(&json_body(linear_conflict).await),
-        Some(error_code::SECRET_HOST_TAKEN.as_str())
-    );
+    assert_eq!(beside.status(), StatusCode::CREATED);
 
     let created = send(
         &router,

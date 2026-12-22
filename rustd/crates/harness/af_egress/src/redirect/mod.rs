@@ -189,7 +189,7 @@ impl Chain {
             url: self.current.to_string(),
             headers: self.headers.clone(),
             body: None,
-            sign_in: self.sign_in,
+            sign_in: self.sign_in.clone(),
         })
     }
 }

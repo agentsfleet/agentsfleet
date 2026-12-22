@@ -70,9 +70,6 @@ bytes.workspace = true
 # run overlapped (`future::join`).
 futures-util.workspace = true
 af_context.workspace = true
-# A turn checkpoint's root holds the loop's `DriveState`, read through its
-# own type so the answers and steps proved here follow guffbolt's fields.
-guffbolt.workspace = true
 # A fleet's trigger rows, which its run adds, lists and removes.
 afd_ingress.workspace = true
 # Durable PostgreSQL timers cancelled on terminal task transitions and scheduled on retries.

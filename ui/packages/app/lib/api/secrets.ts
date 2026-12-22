@@ -45,7 +45,6 @@ export interface CreateSecretBody {
   name: string;
   kind: SecretKind;
   data: Record<string, unknown>;
-  replaces?: string;
 }
 
 export async function listSecrets(

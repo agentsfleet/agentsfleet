@@ -46,24 +46,30 @@ async function visitFleet(page: Page, route: string, name: string) {
 }
 
 async function openCase(page: Page, route: string, name: string) {
-  const fleet = fleets.find(item => item.sections.some(section => section.cases.includes(route)));
-  if (!fleet) throw new Error(`No fleet for ${route}`);
-  const home = fleet.sections[0]!.cases[0]!;
-  const transcript = await visitFleet(page, home, fleet.name);
-  if (route === home) return {content: transcript, fleetName: fleet.name, embedded: false};
-  const index = fleet.sections.findIndex(section => section.cases.includes(route));
-  await transcript.locator(`[data-example-group="${index}"] > summary`).press("Enter");
+  const section = fleets.flatMap(fleet => fleet.sections).find(group => group.cases.includes(route));
+  if (!section) throw new Error("No section for " + route);
+  const tool = receipts.some(receipt => receipt.route === route) || route === "linkwarden-tools";
+  const states = section.name === "Chat states";
+  const home = tool ? audit.route : states ? "chat-outcomes" : "linkwarden-restore";
+  const fleetName = tool ? "Tool walkthrough" : states ? "Chat outcomes" : "Restore and verify";
+  const transcript = await visitFleet(page, home, fleetName);
+  if (route === home) return {content: transcript, fleetName, embedded: false};
+  if (route === "linkwarden-tools") {
+    await page.getByRole("link", {name: "Tool catalog"}).click();
+    return {content: page.locator("#transcript"), fleetName, embedded: false};
+  }
+  if (!tool) await transcript.locator(".fleet-example-group > summary").filter({hasText: section.name}).press("Enter");
   const content = transcript.locator(`[data-embedded-case="${route}"]`);
   await expect(content.getByRole("heading", {name, exact: true})).toBeVisible();
   await expect(page).toHaveURL(prototype + "#" + home);
   expect(page.context().pages()).toHaveLength(1);
-  return {content, fleetName: fleet.name, embedded: true};
+  return {content, fleetName, embedded: true};
 }
 
 test("each named case belongs to exactly one fleet in the compact sidebar", async ({page}) => {
   await page.goto(prototype);
   const list = await openList(page);
-  await expect(list.getByRole("link")).toHaveText([...fleets.map(fleet => fleet.name), audit.name]);
+  await expect(list.getByRole("link")).toHaveText(["Restore and verify", "Chat outcomes", "Tool walkthrough"]);
   const routes = fleets.flatMap(fleet => fleet.sections.flatMap(section => section.cases));
   const expected = [...stories.map(story => story.route), ...receipts.map(({route}) => route), ...checks.map(({route}) => route)];
   expect(routes.sort()).toEqual(expected.sort());
@@ -76,10 +82,13 @@ test("the MCP discovery and connector examples each have a named receipt", async
   await openCase(page, "mcp-scout", "MCP tools");
   const transcript = page.locator("#transcript");
   await transcript.locator('details[data-tool="tool_search"] > summary').press("Enter");
-  const discovered = await transcript.getByRole("list", {name: "Discovered tools"}).getByRole("listitem").allTextContents();
-  const calls = await transcript.locator('details[data-tool^="mcp__"]').evaluateAll(rows =>
-    rows.map(row => row.getAttribute("data-tool") ?? ""));
-  expect([...new Set([...calls, ...discovered])].sort()).toEqual(configuredToolCases.map(tool => tool.name).sort());
+  // The two lists are snapshots, so they are read again until the drawer and every receipt have rendered.
+  await expect(async () => {
+    const discovered = await transcript.getByRole("list", {name: "Discovered tools"}).getByRole("listitem").allTextContents();
+    const calls = await transcript.locator('details[data-tool^="mcp__"]').evaluateAll(rows =>
+      rows.map(row => row.getAttribute("data-tool") ?? ""));
+    expect([...new Set([...calls, ...discovered])].sort()).toEqual(configuredToolCases.map(tool => tool.name).sort());
+  }).toPass({timeout: 5_000});
 });
 
 test("workspace search opens a named fleet by its recorded tool identifier", async ({page}) => {
@@ -89,7 +98,7 @@ test("workspace search opens a named fleet by its recorded tool identifier", asy
   await query.fill("file_read");
   await query.press("Enter");
   await expect(page).toHaveURL(prototype + "#tool-file_read");
-  await expect(page.locator("#page-title")).toHaveText("Release watch");
+  await expect(page.locator("#page-title")).toHaveText("Tool walkthrough");
   await expect(page.locator("#transcript")).toContainText("CAUSE.md");
 });
 
@@ -100,7 +109,7 @@ test("stopping work and leaving a draft only affect the selected example", async
   await draft.fill("Keep the failed test output.");
   await page.goto(prototype + "#chat-queued");
   await expect(draft).toHaveValue("");
-  await expect(page.locator("#review-current")).toContainText("Waiting to start");
+  await expect(page.locator("#review-current")).toContainText("Queued");
   await page.goto(prototype + "#chat-active");
   await expect(draft).toHaveValue("Keep the failed test output.");
   await expect(page.locator("#review-current")).toContainText("Run stopped.");
@@ -108,13 +117,10 @@ test("stopping work and leaving a draft only affect the selected example", async
 
 test("a release tool audit opens every saved receipt in a single fleet transcript", async ({page}) => {
   test.setTimeout(90_000);
-  const transcript = await visitFleet(page, audit.route, audit.name);
-  await expect(transcript.getByText(audit.goal, {exact: true})).toBeVisible();
-  await expect(transcript.locator("[data-embedded-case]")).toHaveCount(0);
-  for (const stage of audit.stages) {
-    await transcript.locator(".fleet-example-group > summary").filter({hasText: stage.name}).press("Enter");
-    await expect(transcript.getByText(stage.request, {exact: true})).toBeVisible();
-  }
+  const transcript = await visitFleet(page, audit.route, "Tool walkthrough");
+  await expect(transcript.locator(".audit-chapter h2")).toHaveText(audit.stages.map(stage => stage.name));
+  await expect(transcript.locator(".audit-turn")).toHaveCount(receipts.length);
+  await expect(transcript.locator(".audit-turn .formatted-message p")).toHaveText(receipts.map(() => /\S+/));
   const embedded = await transcript.locator("[data-embedded-case]").evaluateAll(nodes =>
     nodes.map(node => node.getAttribute("data-embedded-case") ?? ""));
   expect(embedded.sort()).toEqual(receipts.map(receipt => receipt.route).sort());
@@ -167,7 +173,7 @@ for (const {route, name, expected: evidence} of stories) {
         await content.getByText("Show 400 earlier messages", {exact: true}).press("Enter");
         await expect(content.locator(".review-history-turn")).toHaveCount(400);
       }
-      await expect(content).toContainText(evidence);
+      await expect(content).toContainText(route === "chat-queued" ? "Queued" : route === "chat-running" ? "Working" : evidence);
     }
   });
 }
@@ -208,7 +214,7 @@ for (const [index, scenario] of receipts.entries()) {
       if (tool.status) {
         // An acknowledged asynchronous command can still have an open session.
         const state = "expectedState" in tool ? tool.expectedState ?? tool.status : tool.status;
-        await expect(receipt).toHaveAttribute("data-state", state);
+        await expect(receipt).toHaveAttribute("data-state", state === "failed" ? "recovered" : state);
       }
       const disclose = receipt.getByRole("button", {expanded: false}).first();
       await disclose.press("Enter");

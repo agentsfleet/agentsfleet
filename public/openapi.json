@@ -3328,7 +3328,7 @@
           "Integration Grants"
         ],
         "summary": "Ask for a host, secret or integration",
-        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration, the workspace's connection approves the card and answers 201 with state `approved`. That holds on a turn no fleet started, for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`, and a daemon-managed integration that posts without a runner credential `UZ-AGT-030`.",
+        "description": "Asks for `name` for the assigned fleet: a workspace secret or a connected integration. An alternative `host` asks for a DNS hostname for web access. `github` names its `scope`. A request the fleet's approved grant already covers answers 200 with no card. For a connected integration or saved secret, the workspace's connection approves the card and answers 201 with state `approved` for a grant no person revoked. The run then ends waiting and resumes with the access. Any other raises a card carrying the run's turn and answers 201 with state `raised`; the run then ends waiting for a person's answer. A card already open for the name answers 200. A retry the connection completes answers 201 `approved` again. A name the workspace lacks answers `UZ-AGT-022`, an integration it has not connected `UZ-AGT-023`, and a daemon-managed integration that posts without a runner credential `UZ-AGT-030`.",
         "operationId": "runner_request_access",
         "parameters": [
           {
@@ -13123,7 +13123,7 @@
           "Webhooks"
         ],
         "summary": "Resolve a fleet approval gate",
-        "description": "Approves or rejects a fleet's pending request through an email link or Slack action. The body requires a valid signature using the fleet's webhook secret.",
+        "description": "Approves or rejects a fleet's pending request from a Slack interactive action. The body requires a valid signature using the deployment's approval signing secret and must name a Slack team and user linked to a workspace member.",
         "operationId": "approval_webhook",
         "parameters": [
           {
@@ -13168,6 +13168,16 @@
           },
           "401": {
             "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13897,7 +13907,7 @@
           "Approvals"
         ],
         "summary": "Approve, reject or answer a pending request",
-        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request past its deadline still takes a decision. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Approve and deny need a signed-in person; an API key receives 403 and nothing changes.",
+        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request past its deadline still takes a decision. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Requires `approval:resolve`.",
         "operationId": "approve_workspace_approval",
         "parameters": [
           {
@@ -15085,7 +15095,7 @@
           "Fleets"
         ],
         "summary": "Change a fleet's name, model, network or lifecycle",
-        "description": "Updates the name, the model the next run uses, the network toggles or the lifecycle. Send the current `ETag` in `If-Match`. A model change writes one `model_changed` turn. `http_egress` and `package_domains` need a signed-in person; an API key receives 403 and nothing changes. Archiving ends the fleet's live work and is terminal.",
+        "description": "Updates the name, the model the next run uses, the network toggles or the lifecycle. Send the current `ETag` in `If-Match`. A model change writes one `model_changed` turn. Archiving ends the fleet's live work and is terminal.",
         "operationId": "patch_fleet",
         "parameters": [
           {
@@ -15559,7 +15569,7 @@
           "Fleets"
         ],
         "summary": "Control fleet work or edit its completion statements",
-        "description": "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
+        "description": "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. A stale generation receives 412 `UZ-DT-013`.",
         "operationId": "patch_fleet_durable_task",
         "parameters": [
           {
@@ -15868,7 +15878,7 @@
           "Integration Grants"
         ],
         "summary": "Revoke an integration grant",
-        "description": "Revokes a grant. A live run keeps what it was issued; the fleet's next run and its next token mint do not hold it. Requires a signed-in person; an API key receives 403.",
+        "description": "Revokes a grant. A live run keeps what it was issued; the fleet's next run and its next token mint do not hold it. Requires `grant:write`.",
         "operationId": "revoke_integration_grant",
         "parameters": [
           {
@@ -16679,7 +16689,7 @@
           "Schedules"
         ],
         "summary": "List hosted schedules",
-        "description": "Lists the fleet's hosted schedules, limited by its schedule cap. Missing fleets and fleets in other workspaces return an empty list.",
+        "description": "Lists every hosted schedule and armed one-shot timer of the fleet. Missing fleets and fleets in other workspaces return an empty list.",
         "operationId": "list_fleet_schedules",
         "parameters": [
           {
@@ -18085,7 +18095,7 @@
           "Fleets"
         ],
         "summary": "Stop a fleet turn",
-        "description": "Stops a turn with `{\"status\":\"cancelled\"}`. A queued turn is cancelled and never runs. A running turn is cancelled with every turn its run serves. The runner ends the run within one renewal interval. Its usage is billed, and it gets no answer. A waiting turn's open approval closes. Repeating the call answers the same state. A turn that already finished answers 409 and keeps its answer. Requires `fleet:write`.",
+        "description": "Stops a turn with `{\"status\":\"cancelled\"}`. A queued turn is cancelled and never runs. A running turn is cancelled with every turn its run serves. The runner ends the run within one renewal interval. Its usage is billed, and it gets no answer. A turn waiting on a person keeps its status, and its open question closes. Repeating the call answers the same state. A turn that already finished answers 409 and keeps its answer. Requires `fleet:write`.",
         "operationId": "stop_fleet_turn",
         "parameters": [
           {
@@ -19566,7 +19576,7 @@
           "Secrets"
         ],
         "summary": "Store a workspace secret",
-        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. A host already held by another `custom_secret` or connected app returns 409 `UZ-VAULT-007` unless `replaces` names the existing `custom_secret`. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
+        "description": "Creates an encrypted secret with an explicit `kind`; values are never returned. Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return `UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\nAn existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets may sign in to one host; a fleet names the one a request uses. The name `encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
         "operationId": "store_workspace_secret",
         "parameters": [
           {
@@ -19704,7 +19714,7 @@
           "Secrets"
         ],
         "summary": "Replace a secret's stored body",
-        "description": "Replaces the entire secret with the JSON object in `data` while keeping its stored `kind`. Omitted fields are removed. A missing name returns `UZ-VAULT-003` without creating it. A host held by another secret or connector returns 409 `UZ-VAULT-007`. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and keeps its value.",
+        "description": "Replaces the entire secret with the JSON object in `data` while keeping its stored `kind`. Omitted fields are removed. A missing name returns `UZ-VAULT-003` without creating it. The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and keeps its value.",
         "operationId": "replace_workspace_secret",
         "parameters": [
           {
@@ -26189,7 +26199,7 @@
           },
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
-            "description": "Where the fleet's HTTP tools may reach: `restricted` to the hosts of its\napproved access, or `public`. A new fleet is `restricted`."
+            "description": "Where the fleet's HTTP tools may reach: `public` for any public host, or\n`restricted` to the package registries `package_domains` allows. A new\nfleet is `public`."
           },
           "id": {
             "type": "string",
@@ -26289,7 +26299,7 @@
           },
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
-            "description": "Where the fleet's HTTP tools may reach: `restricted` to the hosts of its\napproved access, or `public`. A new fleet is `restricted`."
+            "description": "Where the fleet's HTTP tools may reach: `public` for any public host, or\n`restricted` to the package registries `package_domains` allows. A new\nfleet is `public`."
           },
           "id": {
             "type": "string",
@@ -28446,11 +28456,11 @@
       },
       "PatchFleetRequest": {
         "type": "object",
-        "description": "`PATCH` a fleet under its required resource tag. An omitted field keeps its\nvalue; an explicit `null` is refused. Only a signed-in person may change\n`http_egress` or `package_domains`.",
+        "description": "`PATCH` a fleet under its required resource tag. An omitted field keeps its\nvalue; an explicit `null` is refused.",
         "properties": {
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
-            "description": "`public` lets the fleet's HTTP tools reach any public host;\n`restricted` keeps them to the hosts of its approved access."
+            "description": "`public` lets the fleet's HTTP tools reach any public host;\n`restricted` keeps them to the package registries `package_domains`\nallows."
           },
           "model_ref": {
             "type": "string",
@@ -29180,6 +29190,14 @@
           "owner"
         ],
         "properties": {
+          "checkpoint_turn_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Daemon-resolved root turn whose ordinary checkpoint this run saves and restores\n(`loops.root_asking_turn` across chained question continuations). Absent when\nequal to `event.turn_id` or on older frames. Beta: this field may change shape before it is stable.",
+            "x-stability": "beta"
+          },
           "compaction": {
             "oneOf": [
               {
@@ -30837,13 +30855,6 @@
           "name": {
             "type": "string",
             "description": "Secret name: 1 to 64 lowercase letters, digits, or `-`."
-          },
-          "replaces": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Optional existing `custom_secret` holding the same canonical host to\ndelete and replace atomically in one transaction."
           }
         },
         "additionalProperties": false
@@ -30905,9 +30916,7 @@
           "lane_id",
           "parent_lane_id",
           "role",
-          "type_name",
-          "workspace_mode",
-          "system_prompt"
+          "workspace_mode"
         ],
         "properties": {
           "lane_id": {
@@ -30937,12 +30946,11 @@
             "description": "Dedicated branch name when `workspace_mode` is `share`."
           },
           "system_prompt": {
-            "type": "string",
-            "description": "System prompt instructions bound to this subagent role."
-          },
-          "type_name": {
-            "type": "string",
-            "description": "Resolved built-in (`research`, `coder`, `verifier`) or custom role type name."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The prompt of the saved role this subagent was started from, if any."
           },
           "workspace_mode": {
             "$ref": "#/components/schemas/WorkspaceMode",
@@ -30978,10 +30986,6 @@
             "description": "Monotonic run fencing token.",
             "minimum": 0
           },
-          "mcp_tools": {
-            "type": "boolean",
-            "description": "Request MCP tool access (strictly intersected with parent policy)."
-          },
           "name": {
             "type": "string",
             "description": "Unique role name within the root conversation."
@@ -30990,17 +30994,9 @@
             "type": "string",
             "description": "Caller-supplied `UUIDv7` operation identifier for idempotent retries."
           },
-          "subagent_tools": {
-            "type": "boolean",
-            "description": "Request nested subagent tools (strictly intersected with parent policy)."
-          },
           "system_prompt": {
             "type": "string",
             "description": "System prompt bound to invocations of this role."
-          },
-          "write_tools": {
-            "type": "boolean",
-            "description": "Request write tools (strictly intersected with parent policy)."
           }
         },
         "additionalProperties": false
@@ -31010,16 +31006,9 @@
         "description": "`201 Created` response from `POST /v1/runners/me/runs/{run_id}/subagent_roles`.",
         "required": [
           "role_id",
-          "name",
-          "write_tools",
-          "mcp_tools",
-          "subagent_tools"
+          "name"
         ],
         "properties": {
-          "mcp_tools": {
-            "type": "boolean",
-            "description": "Effective MCP capability flag."
-          },
           "name": {
             "type": "string",
             "description": "Registered role name."
@@ -31027,14 +31016,6 @@
           "role_id": {
             "type": "string",
             "description": "Stored role definition `UUIDv7`."
-          },
-          "subagent_tools": {
-            "type": "boolean",
-            "description": "Effective nested subagent capability flag."
-          },
-          "write_tools": {
-            "type": "boolean",
-            "description": "Effective write capability flag."
           }
         }
       },
@@ -31045,7 +31026,6 @@
           "fencing_token",
           "operation_id",
           "call_number",
-          "type_name",
           "role",
           "prompt"
         ],
@@ -31082,8 +31062,11 @@
             "description": "Distinct short per-invocation worker label."
           },
           "type_name": {
-            "type": "string",
-            "description": "Built-in (`research`, `coder`, `verifier`) or defined custom role name."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The saved role to start from, as `define_subagent` named it; none\nstarts the child from the prompt alone."
           },
           "workspace": {
             "$ref": "#/components/schemas/WorkspaceMode",
@@ -31098,7 +31081,6 @@
         "required": [
           "conversation_id",
           "role",
-          "type_name",
           "workspace_mode",
           "status"
         ],
@@ -31114,10 +31096,6 @@
           "status": {
             "type": "string",
             "description": "Initial lifecycle state of the child lane."
-          },
-          "type_name": {
-            "type": "string",
-            "description": "Resolved built-in or custom role name."
           },
           "workspace_mode": {
             "$ref": "#/components/schemas/WorkspaceMode",
@@ -31237,7 +31215,6 @@
           "conversation_id",
           "parent_lane_id",
           "role",
-          "type_name",
           "workspace_mode",
           "status",
           "created_at",
@@ -31271,10 +31248,6 @@
           "status": {
             "type": "string",
             "description": "Current lifecycle state (`idle`, `running`, `completed`, `failed`, `cancelled`)."
-          },
-          "type_name": {
-            "type": "string",
-            "description": "Built-in or custom role definition name."
           },
           "updated_at": {
             "type": "string",
@@ -32016,6 +31989,10 @@
               "null"
             ],
             "description": "The output's last lines, at most 5 lines and 1024 bytes. Absent when\nthe head already holds the whole output."
+          },
+          "recovered": {
+            "type": "boolean",
+            "description": "True when this call failed and a later succeeding call in the same run\nmade the step good (or it was a read-only lookup superseded by progress)."
           },
           "sources": {
             "type": "array",

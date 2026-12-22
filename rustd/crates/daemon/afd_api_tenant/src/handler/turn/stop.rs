@@ -51,9 +51,10 @@ const KIND_FLEET: &str = "fleet";
     description = concat!(
         "Stops a turn with `{\"status\":\"cancelled\"}`. A queued turn is cancelled and never ",
         "runs. A running turn is cancelled with every turn its run serves. The runner ends the ",
-        "run within one renewal interval. Its usage is billed, and it gets no answer. A waiting ",
-        "turn's open approval closes. Repeating the call answers the same state. A turn that ",
-        "already finished answers 409 and keeps its answer. Requires `fleet:write`.",
+        "run within one renewal interval. Its usage is billed, and it gets no answer. A turn ",
+        "waiting on a person keeps its status, and its open question closes. ",
+        "Repeating the call answers the same state. A turn that already finished answers 409 ",
+        "and keeps its answer. Requires `fleet:write`.",
     ),
     params(afd_http::openapi::path::Turn),
     request_body = TurnPatch,
@@ -81,6 +82,9 @@ pub(crate) async fn fleet<D: TenantPlane>(
         .stop(&owned.workspace, &fleet, &turn)
         .await
         .map_err(Refusal::at(EVENT_STOP))?;
+    if let Some(stopped) = &stopped {
+        afd_turns::view::stop::announce_closed(services.runner_commands(), &fleet, stopped).await;
+    }
     let runs = decide(stopped, &turn)?;
     afd_turns::view::stop::announce(services.runner_commands(), runs).await;
     let event = services
@@ -157,7 +161,12 @@ mod tests {
     }
 
     fn stopped(stop: Stop) -> Stopped {
-        Stopped { sequence: 4, stop }
+        Stopped {
+            sequence: 4,
+            stop,
+            closed_gates: Vec::new(),
+            pending_approvals: 0,
+        }
     }
 
     /// The status a refused decision answers with, or none for a Stop.

@@ -107,6 +107,9 @@ export function toReplyMessage(base: ThreadMessageLike, turn: FleetTurn, request
       custom: {
         ...base.metadata?.custom,
         requestActor,
+        sharedMemoryDenied: turn.status === AGENTSFLEET_TURN_STATUS.PROCESSED && turn.tools?.some(tool =>
+          INTERNAL_MEMORY_TOOLS.has(tool.name) && tool.status === TOOL_CALL_STATUS.FAILED &&
+          tool.outputHead?.startsWith("[shared_memory_not_granted]")),
         awaitingActivity: turn.awaitingActivity,
         observedStart: turn.observedStart,
         durableTaskActivity: turn.durableTaskActivity,

@@ -199,7 +199,7 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
         &fixtures,
         &task_standing,
         &guard,
-        "coder",
+        None,
         "Rollup Child",
         WorkspaceMode::Share,
         tree.now,

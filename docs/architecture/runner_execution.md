@@ -119,12 +119,12 @@ If the model calls a tool outside the policy, the call fails and the run continu
 
 | Tool | Runs in | Notes |
 |---|---|---|
-| `http_request` | Supervisor, through the run's egress guard | Sign-ins attach automatically by destination host (`token`, `basic`, or custom `headers`); cross-origin redirects never gain a sign-in |
+| `http_request` | Supervisor, through the run's egress guard | A host's one sign-in attaches automatically (`token`, `basic`, or custom `headers`); a host with several needs `secret` to name one; cross-origin redirects never gain a sign-in |
 | `web_fetch` | Supervisor or daemon | Hosts named in the run policy are read locally. A public fleet sends other HTTPS pages to Parallel Extract. |
 | `notify` | Daemon, through a fenced run verb (`POST /v1/runners/me/runs/{run_id}/notifications`) | Offered only when the workspace holds a `pushover` connection and the system workspace holds `app-pushover`; neither key reaches the runner or model; claimed once per turn under `run::effect`; not gated by `http_egress` |
 | `web_search` | Daemon, through a fenced run verb | Every model uses the same function tool. A public fleet searches through Parallel Fast first, with Exa as fallback. |
 | `memory_store`, `memory_recall`, `memory_list`, `memory_forget` | Supervisor | Only an explicit `core` category is pinned into later prompts |
-| `request_access` | Supervisor, through a fenced run verb | A new request pauses the asking turn. An existing pending request or an already approved grant lets the turn continue. |
+| `request_access` | Supervisor, through a fenced run verb | A name the run already holds is answered in the runner, with no request. A new request pauses the asking turn. An existing pending request or an already approved grant lets the turn continue. |
 | `ask_user` | Supervisor | Ends the run waiting on a question; a checkpoint is saved first |
 | `trigger_add`, `trigger_list`, `trigger_remove` | Supervisor, through fenced run verbs | Needs a connected provider and a signing secret ([wakes on](user_flow.md#wakes-on)) |
 | `task_start`, `task_input`, `task_control` | Supervisor, through task verbs | Only on a task-capable runner; automated events can also start a task |
@@ -132,7 +132,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `message`, `fleet_activity`, `fleet_steer` | Supervisor, through runner verbs | Post to the turn's thread, read the workspace's fleets, or message another fleet |
 | `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Needs nothing |
-| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8, strict parent privilege intersection |
+| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8. A child is offered its parent's tools, less the durable-task tools |
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
@@ -370,7 +370,7 @@ At startup the runner creates and removes a test table. If that check fails, the
 
 The lock prevents a second runner from deleting another runner's tables.
 
-Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Only a signed-in person can change them, so an API key receives `403`.
+Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Changing them needs `fleet:write`.
 
 When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless a person enables **Packages** (`package_domains`) to allow package registries.
 

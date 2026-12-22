@@ -120,18 +120,19 @@ test("the Linkwarden scenarios share a fleet and survive history navigation", as
   await expect(page).toHaveURL(review("linkwarden-retry"));
   await page.reload();
   await expect(page.locator("#restore-model-error .retry-action")).toBeFocused();
-  await openFleet("Review recorded tools");
-  await expect(page).toHaveURL(review("linkwarden-tools"));
+  await openFleet("Tool walkthrough");
+  await expect(page).toHaveURL(review("tool-audit"));
+  await page.goto(review("linkwarden-tools"));
+  await expect(links.locator("a[aria-current=page]")).toHaveText("Tool walkthrough");
   await page.reload();
   await expect(page.locator("#tool-reference > summary")).toBeFocused();
   await expect(page.locator('#tool-reference details[id^="tool-case-"]')).toHaveCount(catalogToolCases.length);
   await openFleet("Restore and verify");
   await expect(page.locator("#restore-task-details > summary")).toBeFocused();
-  await openFleet("Connect workspace tools");
-  await expect(page).toHaveURL(review("mcp-scout"));
-  await expect(page.locator("#page-title")).toHaveText("Connect workspace tools");
+  await page.goto(review("mcp-scout"));
+  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
   await expect(page.getByText("With MCP tools · Sample conversation")).toBeVisible();
-  await expect(links.locator("a[aria-current=page]")).toHaveText("Connect workspace tools");
+  await expect(links.locator("a[aria-current=page]")).toHaveText("Restore and verify");
   await expect(page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Conversation"})).toHaveAttribute("aria-current", "page");
 });
 
@@ -231,7 +232,7 @@ test("Pushover explains how to receive alerts before and after connecting", asyn
 test("the Linkwarden conversation keeps each grouped command and the full recovery log inline", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
-  const commands = chat.getByRole("group", {name: "Worked · 3 commands"});
+  const commands = chat.getByRole("group", {name: "Worked · 3 steps"});
   await expect(commands.locator(':scope > summary [data-icon="warning"]')).toHaveCount(0);
   await commands.locator(":scope > summary").click();
   await expect(commands.getByRole("listitem")).toHaveCount(3);
@@ -239,7 +240,8 @@ test("the Linkwarden conversation keeps each grouped command and the full recove
   const checkout = commands.locator("#checkout-call");
   const recovered = commands.locator("#test-call");
   const retry = commands.locator("#retry-call");
-  await expect(recovered.locator("summary")).toContainText("Ran command (exit 1)");
+  await expect(recovered.locator("summary")).toContainText("Ran command");
+  await expect(recovered.locator("summary .row-state")).toHaveText("Exit 1 (recovered)");
   await expect(recovered).toHaveAttribute("data-state", "Recovered");
   for (const call of [checkout, recovered, retry]) {
     await expect(call.locator(".inline-chat-detail .tool-output")).toBeHidden();

@@ -127,7 +127,7 @@ impl RunService {
             workspace_id: scope.workspace_id.clone(),
             fleet_id: scope.fleet_id.clone(),
             turn_id: Box::from(""),
-            tasked: true,
+            read_only: true,
             binding: Some(binding),
             integrations,
             revoked: std::collections::BTreeSet::new(),
@@ -214,7 +214,7 @@ impl RunService {
                     .ok_or(crate::durable_task::DurableTaskRefusal::InvalidTarget)?,
             );
         } else if purpose == Purpose::Runner
-            && scope.tasked
+            && scope.read_only
             && self
                 .broker
                 .connectors()

@@ -83,6 +83,12 @@ async fn run(outcome: Outcome) -> Checked {
     install(&mut rig, &model, &server, outcome, root.path())?;
     rig.run(&run).await?;
     assert_outcome(&mut rig, &model, outcome, root.path());
+    if matches!(outcome, Outcome::Restored) {
+        // O-05(a): an ordinary turn-recovery continuation parks its sandbox
+        // instead of destroying it like a durable task; only the retired warm
+        // park was destroyed prior to shutdown.
+        assert_eq!(rig.destroyed.load(Ordering::SeqCst), 1);
+    }
     rig.lessee.parks.shutdown().await;
     assert_eq!(rig.prepared.load(Ordering::SeqCst), 2);
     assert_eq!(rig.destroyed.load(Ordering::SeqCst), 2);
@@ -194,6 +200,10 @@ fn assert_outcome(rig: &mut Rig, model: &ObservingModel, outcome: Outcome, root:
         assert_eq!(
             report.get("outcome").and_then(Value::as_str),
             Some("processed")
+        );
+        assert!(
+            report.get("parked_until").is_some_and(Value::is_string),
+            "ordinary turn-recovery continuation must park its sandbox for the next turn: {report}"
         );
         assert_eq!(model.calls.load(Ordering::SeqCst), 1);
     } else {

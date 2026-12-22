@@ -123,8 +123,6 @@ pub enum ToolErrorCode {
     ImageInputUnavailable,
     /// A browser session could not be reached.
     BrowserUnavailable,
-    /// The fleet already holds as many schedules as it may create itself.
-    ScheduleCapReached,
     /// The schedule is a person's, so the fleet may read it and not change it.
     ScheduleNotFleetOwned,
     /// The schedule is paused or being removed, or a schedule started this
@@ -173,7 +171,6 @@ impl ToolErrorCode {
             Self::NotAnImage => code::NOT_AN_IMAGE.as_str(),
             Self::ImageInputUnavailable => code::IMAGE_INPUT_UNAVAILABLE.as_str(),
             Self::BrowserUnavailable => code::BROWSER_UNAVAILABLE.as_str(),
-            Self::ScheduleCapReached => "schedule_cap_reached",
             Self::ScheduleNotFleetOwned => "schedule_not_fleet_owned",
             Self::ScheduleNotRunnable => "schedule_not_runnable",
             Self::MessageNoChannel => "message_no_channel",

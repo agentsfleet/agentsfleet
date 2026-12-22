@@ -149,7 +149,6 @@ export const secretAddEffectFromFlags = (
           name,
           kind: resolved.kind,
           data,
-          ...(resolved.replaces ? { replaces: resolved.replaces } : {}),
         },
         token,
       })

@@ -332,3 +332,40 @@ async fn test_history_read_carries_a_failed_turn() {
     assert_eq!(turns, [("run the suite".to_owned(), failed)]);
     fixtures.cleanup().await;
 }
+
+// Value: protects=the brief a fleet was given, when the turn that took it ended
+// on a question or an armed timer; fails_when=the statement's status predicate
+// drops either; why_new=every row seeded here ended processed, failed or
+// unfinished; seam=`SELECT_FINISHED_BEFORE` on a live thread, which the unit
+// suite's fake stands in for.
+#[tokio::test]
+async fn test_history_read_carries_a_turn_that_asked_or_slept() {
+    let fixtures = Fixtures::create().await;
+    let database = &fixtures.database;
+    let threads = Threads::seed(database).await;
+    let fleet = threads.fleet.clone();
+    let rows = [
+        ("ship the banner", status::WAITING, Some("orange or teal?")),
+        ("remind me at nine", status::SLEEPING, Some("timer armed")),
+        ("never mind", status::CANCELLED, None),
+    ];
+    for (offset, row) in (1..).zip(rows) {
+        threads
+            .event(database, &fleet, &mint_id(), seeded_at(offset), row)
+            .await;
+    }
+
+    // The read's own event, which has no row yet.
+    let turns = threads
+        .turns_at(database, &fleet, &mint_id(), seeded_at(4))
+        .await;
+
+    assert_eq!(
+        turns,
+        [
+            ("ship the banner".to_owned(), "orange or teal?".to_owned()),
+            ("remind me at nine".to_owned(), "timer armed".to_owned()),
+        ]
+    );
+    fixtures.cleanup().await;
+}

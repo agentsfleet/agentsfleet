@@ -79,10 +79,6 @@ async fn timers_spawn_retries_boot_arms_when_db_is_offline() {
     report.joined.sort_unstable();
     assert_eq!(
         report.joined,
-        vec![
-            "cron:timers",
-            "cron:timers:boot-approval-sweep",
-            "cron:timers:boot-expiry-reaper",
-        ]
+        vec!["cron:timers", "cron:timers:boot-expiry-reaper",]
     );
 }

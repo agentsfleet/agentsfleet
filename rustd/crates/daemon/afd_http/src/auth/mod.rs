@@ -22,10 +22,7 @@ pub use self::identity::RunnerIdentity;
 pub use self::ownership::{
     Acting, DETAIL_NOT_YOURS, Owned, Owner, WorkspaceContext, authorize_workspace, own,
 };
-pub use self::person::{
-    AnyClass, ClassPolicy, DETAIL_SIGNED_IN_REQUIRED, PersonIdentity, Proven, SignedInClass,
-    SignedInPerson,
-};
+pub use self::person::PersonIdentity;
 pub use self::request::{
     AuthenticationResult, BearerAuthentication, RequestAuthentication, bearer_header,
 };

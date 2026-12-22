@@ -70,7 +70,7 @@ const DETAIL_FLEET_ARCHIVED: &str = "The fleet is archived, so its approvals tak
 /// The refusal a payload naming no gate of this fleet's earns.
 const DETAIL_NOT_FOUND: &str = "No pending approval matches this action for this fleet.";
 
-/// The refusal an unlinked Slack user clicking Approve earns (`M269_002` §3).
+/// The refusal an unlinked Slack user clicking Approve earns.
 const DETAIL_UNLINKED_APPROVER: &str =
     "Slack user is not linked to a workspace member authorized to resolve approvals.";
 
@@ -81,9 +81,9 @@ struct SlackEntityRef {
 
 /// The payload Slack posts, reduced to the fields this route reads.
 ///
-/// Unknown fields are ignored rather than refused. When Slack user/team
-/// identity fields are present, the approver must match `connector.person_links`
-/// before the gate is resolved (`M269_002` §3).
+/// Unknown fields are ignored rather than refused. The payload must name the
+/// Slack team and user who pressed the button, and that pair must match
+/// `connector.person_links` before the gate is resolved.
 #[derive(Debug, Deserialize)]
 struct Answer {
     /// The gate this answers.
@@ -101,18 +101,29 @@ struct Answer {
 }
 
 impl Answer {
-    fn slack_identity(&self) -> Option<(Option<&str>, Option<&str>)> {
+    /// The Slack team and user who pressed the button, when the payload names both.
+    fn slack_identity(&self) -> Option<(&str, &str)> {
         let team = self
             .team_id
             .as_deref()
-            .or_else(|| self.team.as_ref().map(|t| t.id.as_str()))
-            .filter(|s| !s.is_empty());
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.team
+                    .as_ref()
+                    .map(|t| t.id.as_str())
+                    .filter(|s| !s.is_empty())
+            })?;
         let user = self
             .user_id
             .as_deref()
-            .or_else(|| self.user.as_ref().map(|u| u.id.as_str()))
-            .filter(|s| !s.is_empty());
-        (team.is_some() || user.is_some()).then_some((team, user))
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.user
+                    .as_ref()
+                    .map(|u| u.id.as_str())
+                    .filter(|s| !s.is_empty())
+            })?;
+        Some((team, user))
     }
 }
 
@@ -120,7 +131,9 @@ impl Answer {
 ///
 /// # Errors
 /// The wall's refusals, `UZ-WH-002` for a body this route cannot read as an
-/// answer, and `UZ-APPROVAL-002` for a payload naming no gate of this fleet's.
+/// answer, `UZ-AUTH-001` when the Slack team or user is missing or not linked
+/// to a workspace member, and `UZ-APPROVAL-002` for a payload naming no gate of
+/// this fleet's.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
     path = "/v1/webhooks/{fleet_id}/approval",
@@ -128,8 +141,9 @@ impl Answer {
     operation_id = "approval_webhook",
     summary = "Resolve a fleet approval gate",
     description = concat!(
-        "Approves or rejects a fleet's pending request through an email link or Slack ",
-        "action. The body requires a valid signature using the fleet's webhook secret.",
+        "Approves or rejects a fleet's pending request from a Slack interactive action. ",
+        "The body requires a valid signature using the deployment's approval signing secret ",
+        "and must name a Slack team and user linked to a workspace member.",
     ),
     request_body(content = serde_json::Value, description = afd_http::openapi::DELIVERY),
     params(
@@ -139,6 +153,7 @@ impl Answer {
         (status = 200, description = afd_http::openapi::OK, body = Resolved<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 401, description = afd_http::openapi::UNVERIFIED),
+        (status = 403, description = afd_http::openapi::FORBIDDEN),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
         (status = 429, description = afd_http::openapi::TOO_MANY_REQUESTS),
@@ -181,35 +196,34 @@ pub(crate) async fn receive<D: IngressPlane>(
         }
     };
 
-    if let Some((team, user)) = answer.slack_identity() {
-        let (Some(team_id), Some(user_id)) = (team, user) else {
-            return Err(Refusal::coded(
-                error_code::AUTH_FORBIDDEN,
-                DETAIL_UNLINKED_APPROVER,
-            ));
-        };
-        let Some(workspace) = services
-            .ingress()
-            .fleet_workspace(&fleet)
-            .await
-            .map_err(Refusal::at(EVENT_RESOLVE))?
-        else {
-            return Err(Refusal::coded(
-                error_code::APPROVAL_NOT_FOUND,
-                DETAIL_NOT_FOUND,
-            ));
-        };
-        let allowed = services
-            .ingress()
-            .slack_person_allowed(&workspace, team_id, user_id)
-            .await
-            .map_err(Refusal::at(EVENT_RESOLVE))?;
-        if !allowed {
-            return Err(Refusal::coded(
-                error_code::AUTH_FORBIDDEN,
-                DETAIL_UNLINKED_APPROVER,
-            ));
-        }
+    // A payload that does not say who pressed the button answers for nobody.
+    let Some((team_id, user_id)) = answer.slack_identity() else {
+        return Err(Refusal::coded(
+            error_code::AUTH_FORBIDDEN,
+            DETAIL_UNLINKED_APPROVER,
+        ));
+    };
+    let Some(workspace) = services
+        .ingress()
+        .fleet_workspace(&fleet)
+        .await
+        .map_err(Refusal::at(EVENT_RESOLVE))?
+    else {
+        return Err(Refusal::coded(
+            error_code::APPROVAL_NOT_FOUND,
+            DETAIL_NOT_FOUND,
+        ));
+    };
+    let allowed = services
+        .ingress()
+        .slack_person_allowed(&workspace, team_id, user_id)
+        .await
+        .map_err(Refusal::at(EVENT_RESOLVE))?;
+    if !allowed {
+        return Err(Refusal::coded(
+            error_code::AUTH_FORBIDDEN,
+            DETAIL_UNLINKED_APPROVER,
+        ));
     }
 
     let resolution = services

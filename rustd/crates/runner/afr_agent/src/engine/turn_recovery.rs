@@ -203,9 +203,9 @@ fn scope(run: &RunPayload<'_>, workspace: TurnWorkspace) -> Result<TurnScope> {
     let scope = TurnScope {
         workspace_id: CheckpointOperationId(run.event.workspace_id.to_string()),
         fleet_id: CheckpointOperationId(run.event.fleet_id.to_string()),
-        // An answer's run resumes, and goes on saving, the asking turn's
-        // checkpoint.
-        turn_id: CheckpointOperationId(run.event.checkpoint_turn_id().into_owned()),
+        // An answer's run resumes, and goes on saving, the root asking turn's
+        // checkpoint (`loops.root_asking_turn` across chained continuations).
+        turn_id: CheckpointOperationId(run.checkpoint_turn_id().into_owned()),
         workspace,
     };
     scope.validate()?;

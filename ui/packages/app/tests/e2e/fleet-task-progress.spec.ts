@@ -85,13 +85,13 @@ test("task replies stack mobile status labels and expose the question card", asy
   const reference = await page.context().newPage();
   await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-question", import.meta.url).href);
   const sample = reference.getByRole("region", {name: "Question for you"});
-  for (const [theme, purple] of [["dark", "rgb(194, 182, 255)"], ["light", "rgb(102, 82, 154)"]] as const) {
+  for (const [theme, amber] of [["dark", "rgb(223, 182, 152)"], ["light", "rgb(134, 81, 46)"]] as const) {
     for (const surface of [page, reference]) {
       await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     }
     for (const heading of [question.getByRole("heading"), sample.locator(".inline-chat-label")]) {
-      await expect(heading).toHaveCSS("color", purple);
-      await expect(heading.locator("svg")).toHaveCSS("color", purple);
+      await expect(heading).toHaveCSS("color", amber);
+      await expect(heading.locator("svg")).toHaveCSS("color", amber);
     }
     await expect(question).toHaveCSS("border-top-color", await sample.evaluate(node => getComputedStyle(node).borderTopColor));
     await expect(question).toHaveCSS("background-color", await sample.evaluate(node => getComputedStyle(node).backgroundColor));
@@ -105,8 +105,14 @@ async function verifyTaskControls(page: Page, first: Locator, isMobile: boolean)
   await expect(first).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(first.getByTestId("task-run-title")).toHaveText("lint-fixer");
   await expect(first.getByTestId("task-run-state")).toHaveText("In progress");
-  const title = await first.getByTestId("task-run-title").boundingBox();
-  const state = await first.getByTestId("task-run-state").boundingBox();
+  // Both boxes are read in one frame: the thread may still be scrolling to its end.
+  const {title, state} = await first.evaluate(node => {
+    const box = (id: string) => {
+      const rect = node.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+      return rect ? {x: rect.x, y: rect.y, height: rect.height} : undefined;
+    };
+    return {title: box("task-run-title"), state: box("task-run-state")};
+  });
   if (!title || !state) throw new Error("Missing task title or status");
   if (isMobile) {
     expect(state.y).toBeGreaterThanOrEqual(title.y + title.height);

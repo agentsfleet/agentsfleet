@@ -17,6 +17,7 @@ CREATE TABLE loops.active_turns (
     reply_provider                  TEXT,
     reply_address                   TEXT,
     resumes_turn_id                 UUID,
+    root_turn_id                    UUID,
     run_fence                       BIGINT,
     input_run_id                    UUID,
     input_fence                     BIGINT,

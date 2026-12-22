@@ -6,7 +6,7 @@ use af_core::error_code;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_vault::{Kind, SecretBody, SecretName};
 use http::{Method, StatusCode};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::harness::{self, json_body, send};
 
@@ -139,11 +139,11 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
         Some(error_code::SECRET_NOT_FOUND.as_str())
     );
 
-    // PUT host conflict between two existing custom_secrets must not suggest `replaces:`.
+    // A secret may move onto a host another secret, or a connected app, signs in to.
     let secrets = format!("/v1/workspaces/{}/secrets", f.tenant_ws);
     for (name, host) in [
-        ("svc-a", "a.put-conflict.test"),
-        ("svc-b", "b.put-conflict.test"),
+        ("svc-a", "a.shared-host.test"),
+        ("svc-b", "b.shared-host.test"),
     ] {
         let res = send(
             &admin,
@@ -156,61 +156,23 @@ async fn integration_put_secret_preserves_404_precedence_and_gives_put_accurate_
         .await;
         assert_eq!(res.status(), StatusCode::CREATED);
     }
-    let conflict = send(
-        &admin,
-        Method::PUT,
-        &format!("{secrets}/svc-b"),
-        Some(&f.token),
-        r#"{"data":{"token":"t2","host":"a.put-conflict.test"}}"#,
-    )
-    .await;
-    assert_eq!(conflict.status(), StatusCode::CONFLICT);
-    let doc = json_body(conflict).await;
-    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
-    let detail = doc
-        .get("detail")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    assert!(
-        detail.contains("svc-a"),
-        "detail `{detail}` must name holder"
-    );
-    assert!(
-        !detail.contains("replaces:"),
-        "PUT 409 detail must not instruct passing replaces: `{detail}`"
-    );
-
-    // PUT on existing custom_secret targeting a connected app's host returns 409 naming the app.
-    let put_connected = send(
-        &admin,
-        Method::PUT,
-        &format!("{secrets}/svc-b"),
-        Some(&f.token),
-        r#"{"data":{"token":"t2","host":"api.github.com"}}"#,
-    )
-    .await;
-    assert_eq!(put_connected.status(), StatusCode::CONFLICT);
-    let doc = json_body(put_connected).await;
-    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
+    for host in ["a.shared-host.test", "api.github.com"] {
+        let moved = send(
+            &admin,
+            Method::PUT,
+            &format!("{secrets}/svc-b"),
+            Some(&f.token),
+            &json!({"data": {"token": "t2", "host": host}}).to_string(),
+        )
+        .await;
+        assert_eq!(moved.status(), StatusCode::OK, "{host}");
+    }
 
     assert_connector_and_delete_fences(&f, &admin, &secrets).await;
     f.cleanup().await;
 }
 
 async fn assert_connector_and_delete_fences(f: &Fixture, admin: &axum::Router, secrets: &str) {
-    // POST with replaces targeting an unheld host answers 409 "retry without replaces".
-    let missed_replace = send(
-        admin,
-        Method::POST,
-        secrets,
-        Some(&f.token),
-        r#"{"name":"svc-c","kind":"custom_secret","data":{"token":"t","host":"unheld.example.test"},"replaces":"nobody"}"#,
-    )
-    .await;
-    assert_eq!(missed_replace.status(), StatusCode::CONFLICT);
-    let doc = json_body(missed_replace).await;
-    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
-
     // Empty PUT body returns 400.
     let empty_put = send(
         admin,
@@ -221,38 +183,6 @@ async fn assert_connector_and_delete_fences(f: &Fixture, admin: &axum::Router, s
     )
     .await;
     assert_eq!(empty_put.status(), StatusCode::BAD_REQUEST);
-
-    // When a connector is NOT connected (Linear), POST and PUT for its host succeed,
-    // and then connecting Linear refuses with 409 naming the holding secret.
-    let post_linear = send(
-        admin,
-        Method::POST,
-        secrets,
-        Some(&f.token),
-        r#"{"name":"lin-tok","kind":"custom_secret","data":{"token":"t1","host":"api.linear.app"}}"#,
-    )
-    .await;
-    assert_eq!(post_linear.status(), StatusCode::CREATED);
-    let put_linear = send(
-        admin,
-        Method::PUT,
-        &format!("{secrets}/lin-tok"),
-        Some(&f.token),
-        r#"{"data":{"token":"t2","host":"api.linear.app"}}"#,
-    )
-    .await;
-    assert_eq!(put_linear.status(), StatusCode::OK);
-    let connect_linear = send(
-        admin,
-        Method::POST,
-        &format!("/v1/workspaces/{}/connectors/linear/connect", f.tenant_ws),
-        Some(&f.token),
-        "",
-    )
-    .await;
-    assert_eq!(connect_linear.status(), StatusCode::CONFLICT);
-    let doc = json_body(connect_linear).await;
-    assert_eq!(code(&doc), Some(error_code::SECRET_HOST_TAKEN.as_str()));
 
     // DELETE in system workspace without platform-key:admin returns 403.
     let tenant_only = f.router(

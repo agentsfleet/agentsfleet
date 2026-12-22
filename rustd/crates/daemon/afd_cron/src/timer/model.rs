@@ -18,8 +18,6 @@ pub enum TimerType {
     WaitRecheck,
     /// Multi-replica runner heartbeat expiry reaper.
     ExpiryReaper,
-    /// Periodic expired approval-gate sweeper.
-    ApprovalSweep,
     /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.
     HeadRefreshRetry,
 }
@@ -33,7 +31,6 @@ impl TimerType {
             Self::Cron => timer_type::CRON,
             Self::WaitRecheck => timer_type::WAIT_RECHECK,
             Self::ExpiryReaper => timer_type::EXPIRY_REAPER,
-            Self::ApprovalSweep => timer_type::APPROVAL_SWEEP,
             Self::HeadRefreshRetry => timer_type::HEAD_REFRESH_RETRY,
         }
     }
@@ -46,7 +43,6 @@ impl TimerType {
             timer_type::CRON => Some(Self::Cron),
             timer_type::WAIT_RECHECK => Some(Self::WaitRecheck),
             timer_type::EXPIRY_REAPER => Some(Self::ExpiryReaper),
-            timer_type::APPROVAL_SWEEP => Some(Self::ApprovalSweep),
             timer_type::HEAD_REFRESH_RETRY => Some(Self::HeadRefreshRetry),
             _ => None,
         }
@@ -60,7 +56,6 @@ impl TimerType {
             Self::Cron => MetricTimerType::Cron,
             Self::WaitRecheck => MetricTimerType::WaitRecheck,
             Self::ExpiryReaper => MetricTimerType::ExpiryReaper,
-            Self::ApprovalSweep => MetricTimerType::ApprovalSweep,
             Self::HeadRefreshRetry => MetricTimerType::HeadRefreshRetry,
         }
     }

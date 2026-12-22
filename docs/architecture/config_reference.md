@@ -289,15 +289,6 @@ See [API resources](./api_resources.md#shared-wire-rules) for retry errors.
 | `slack.thread_read_timeout_ms` | 1,500 | Reading Slack threads times out |
 | `mail.send_timeout_seconds` | 10 | Invite emails time out |
 
-#### `[schedules]`
-
-PostgreSQL (`loops.timers`) and `TimerDispatcher` run all scheduled wakes without idle polling (`MIN(fire_at)` sleep, indefinite when empty, `100 ms` `af.timers.wake` debounce, `64` rows per batch). Operators tune only the per-fleet schedule caps below.
-
-| Key | Default | Change it when… |
-|---|---|---|
-| `max_fleet_authored_per_fleet` | 16 | A fleet needs more or fewer self-authored schedules (bounded by 100) |
-| `max_total_per_fleet` | 64 | A fleet needs more or fewer total schedules across API and fleet authors (bounded by 100) |
-
 #### `[outbound.retries]`
 
 | Key | Default | Change it when… |
@@ -500,7 +491,6 @@ For an invalid file, `agentsfleetd` reports `UZ-STARTUP-001` and names `AGENTSFL
 | daemon | `max_udp_payload_bytes` outside 1,200 to 65,507; a control buffer under 12 MiB; a data buffer under 64 MiB | the network path and the largest frame |
 | daemon | `lock_max_attempts` over 1,000, or attempts × `lock_retry_interval_ms` over 300,000 | a migration wait must end |
 | daemon | `[outbound.retries]` over 10 attempts or a backoff over 30,000 ms | retries delay the answers queued behind them |
-| daemon | `[schedules]` caps of 0, over 100, or `max_fleet_authored_per_fleet` above `max_total_per_fleet` | schedule pages hold at most 100 rows |
 | daemon | `[auth]` lifetimes over one day or provider calls over 60 seconds | each would weaken sign-in |
 | daemon | `installation_token_ttl_minutes` over 60 | GitHub's own ceiling |
 | runner | `min_command_output_wait_ms` above `max_command_output_wait_ms` or `[egress] connect_timeout_seconds` above `request_timeout_seconds` | the minimum must fit within the maximum |

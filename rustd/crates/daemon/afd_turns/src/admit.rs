@@ -87,6 +87,15 @@ impl CancelledTimers {
     }
 }
 
+/// The questions a person's new message closed, announced once it commits.
+#[derive(Debug, Default)]
+pub(crate) struct ClosedQuestions {
+    /// Each closed gate, and the turn that asked it.
+    pub(crate) gates: Vec<(Uuid7, Uuid7)>,
+    /// How many of the fleet's approvals still wait.
+    pub(crate) pending_approvals: i64,
+}
+
 /// What the ledger answered for one turn.
 #[derive(Debug)]
 pub(crate) struct Ledger {
@@ -96,6 +105,8 @@ pub(crate) struct Ledger {
     pub(crate) inserted: bool,
     /// Armed timers cancelled atomically in the same statement.
     pub(crate) cancelled_timers: CancelledTimers,
+    /// Questions closed atomically in the same statement.
+    pub(crate) closed_questions: ClosedQuestions,
 }
 
 impl Turns {
@@ -220,6 +231,14 @@ impl Turns {
         }
         self.wake(&ledger.stored.fleet).await;
         ledger.cancelled_timers.log(&ledger.stored.fleet);
+        crate::closed_gates::announce(
+            &self.bus,
+            &ledger.stored.fleet,
+            &ledger.closed_questions.gates,
+            ledger.closed_questions.pending_approvals,
+            crate::stage::insert::CLOSED_BY,
+        )
+        .await;
         metrics::admitted(if ledger.inserted {
             IncomingTurnOutcome::Accepted
         } else {

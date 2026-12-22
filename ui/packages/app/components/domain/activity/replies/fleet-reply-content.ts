@@ -1,3 +1,4 @@
+import type { ToolOverrides } from "../tools/presentation/tool-call-activity";
 import type { MessageState } from "@assistant-ui/react";
 import type { readReasoningSpan } from "../messages/fleetMessageReaders";
 import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
@@ -9,6 +10,7 @@ export type ReplyContext = {
   content: MessageState["content"];
   wallMs?: number | null;
   turnStatus?: unknown;
+  overrides?: ToolOverrides;
   failedCommandId?: string;
   held?: boolean;
 };
@@ -27,7 +29,7 @@ export function readDefaultReplyContent(part: unknown): DefaultReplyContent {
     label: fields.title?.trim() || fields.filename?.trim() || "Activity details", href: fields.url ?? null};
 }
 
-export const RUN_STARTED = "Run started";
+export const RUN_STARTED = "Working";
 
 /** Reasoning stays first even when a later span resumes after partial prose. */
 export function replyThinking(content: MessageState["content"]) {
@@ -37,6 +39,7 @@ export function replyThinking(content: MessageState["content"]) {
 
 /** Only an observed admission or start has a precise transitional label. */
 export function startActivity(status: unknown) {
-  if (status === AGENTSFLEET_TURN_STATUS.QUEUED) return "Waiting to start";
+  if (status === AGENTSFLEET_TURN_STATUS.OPTIMISTIC) return "Sending…";
+  if (status === AGENTSFLEET_TURN_STATUS.QUEUED) return "Queued";
   if (status === AGENTSFLEET_TURN_STATUS.RECEIVED) return RUN_STARTED;
 }

@@ -18,7 +18,7 @@ pub enum HttpEgress {
 /// admitted under the `Packages` egress preset.
 ///
 /// Each entry is an exact host; subdomains and redirects require their own entry.
-pub const PACKAGE_MANAGER_DOMAINS: [&str; 51] = [
+pub const PACKAGE_MANAGER_DOMAINS: [&str; 50] = [
     // JavaScript / TypeScript / Node
     "registry.npmjs.org",
     "registry.yarnpkg.com",
@@ -63,7 +63,6 @@ pub const PACKAGE_MANAGER_DOMAINS: [&str; 51] = [
     // GitHub, GitHub Container Registry, Docker Hub, and mise runtime toolchains
     "github.com",
     "api.github.com",
-    "githubusercontent.com",
     "raw.githubusercontent.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",

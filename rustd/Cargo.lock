@@ -641,7 +641,6 @@ version = "0.400.0"
 dependencies = [
  "af_core",
  "af_crypto",
- "af_egress",
  "af_fleet_runtime",
  "af_observability",
  "af_validate",
@@ -701,7 +700,6 @@ dependencies = [
  "af_wire",
  "afd_api_wire",
  "afd_bus",
- "afd_cron",
  "afd_db",
  "afd_state",
  "afd_turns",
@@ -926,7 +924,6 @@ dependencies = [
  "const_format",
  "futures-util",
  "garde",
- "guffbolt",
  "hex",
  "http",
  "infer",

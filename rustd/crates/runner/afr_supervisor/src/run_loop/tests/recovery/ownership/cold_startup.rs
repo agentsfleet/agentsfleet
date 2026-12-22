@@ -150,7 +150,10 @@ async fn test_cold_startup_verifies_oid_keeps_walk_and_skips_virgin_renew() -> R
     let state = owner
         .get()
         .ok_or_else(|| error::config("recovery state missing"))?;
-    assert!(state.base_walk.is_some());
+    let task_state = state
+        .durable_task()
+        .ok_or_else(|| error::config("durable task state missing"))?;
+    assert!(task_state.base_walk.is_some());
 
     assert_first_save_walks_only_edited(
         &run,

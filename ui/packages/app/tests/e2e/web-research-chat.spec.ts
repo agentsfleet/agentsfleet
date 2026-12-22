@@ -20,10 +20,10 @@ test("a customer can follow a research question, both actions, and the cited ans
   await expect(actions.getByRole("button", {name: /Searched the web/})).toContainText(RESEARCH.query);
   await expect(actions.getByRole("button", {name: /Read page/})).toContainText(first.url);
   await page.mouse.move(0, 0);
-  for (const [theme, caption] of [["light", "rgb(102, 112, 123)"], ["dark", "rgb(133, 139, 149)"]] as const) {
+  for (const [theme, heading, caption] of [["light", "rgb(73, 83, 97)", "rgb(102, 112, 123)"], ["dark", "rgb(194, 199, 208)", "rgb(133, 139, 149)"]] as const) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
-    await expect(group).toHaveCSS("color", caption);
-    await expect(group).toHaveCSS("font-weight", "400");
+    await expect(group).toHaveCSS("color", heading);
+    await expect(group).toHaveCSS("font-weight", "550");
     await expect(actions.getByText(RESEARCH.query, {exact: true})).toHaveCSS("color", caption);
     await expect(actions.getByText(first.url, {exact: true})).toHaveCSS("color", caption);
     await expect(answer.getByText(RESEARCH.answer, {exact: true})).not.toHaveCSS("color", caption);

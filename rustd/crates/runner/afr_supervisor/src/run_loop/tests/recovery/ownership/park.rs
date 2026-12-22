@@ -38,14 +38,7 @@ fn ending(fixture: &Fixture) -> Result<Ending> {
 
 fn kept(fixture: &Fixture, sandbox: Box<dyn Sandbox>) -> Result<Kept> {
     Ok(Kept {
-        recovery: Some(State {
-            history: None,
-            turn: None,
-            base: None,
-            base_paths: Vec::new(),
-            base_walk: None,
-            saved: None,
-        }),
+        recovery: Some(State::DurableTask(Box::default())),
         sandbox,
         key: ParkKey {
             fleet: Uuid7::parse(&fixture.run.event.fleet_id)?,

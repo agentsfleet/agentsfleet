@@ -6,9 +6,6 @@ pub const FLEET_IN_WORKSPACE: &str = include_str!("fleet_in_workspace.sql");
 /// Takes the fleet's writer turn among its schedule writers, scoped to workspace.
 pub const LOCK_FLEET_IN_WORKSPACE: &str = include_str!("lock_fleet_in_workspace.sql");
 
-/// Counts total and fleet-authored schedules under a locked fleet row.
-pub const COUNT_FOR_FLEET: &str = include_str!("count_for_fleet.sql");
-
 /// One schedule of this fleet's, joined with its active `loops.timers.fire_at`.
 pub const SELECT_ONE: &str = include_str!("select_one.sql");
 

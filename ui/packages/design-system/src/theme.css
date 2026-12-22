@@ -150,6 +150,7 @@
   --color-text-dim: var(--text-dim);
 
   --font-weight-title: var(--fw-title, 600);
+  --font-weight-activity-group: var(--fw-activity-group, 550);
   --font-weight-control: var(--fw-control, 600);
   --text-composer: var(--fs-composer, var(--fs-conversation));
   --leading-composer: var(--lh-composer, var(--lh-conversation));

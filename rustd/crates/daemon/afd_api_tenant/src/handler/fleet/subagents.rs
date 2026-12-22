@@ -65,7 +65,6 @@ fn summary_of(row: SubagentRow) -> SubagentSummary<'static> {
         conversation_id: Cow::Owned(row.conversation_id.into()),
         parent_lane_id: Cow::Owned(row.parent_lane_id.into()),
         role: Cow::Owned(row.role),
-        type_name: Cow::Owned(row.type_name),
         workspace_mode: row.workspace_mode,
         status: Cow::Owned(row.status),
         model_override: row.model_override.map(Cow::Owned),

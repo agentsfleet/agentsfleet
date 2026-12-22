@@ -38,7 +38,8 @@ pub const SUBAGENT_OPERATION_ID_MAX_BYTES: usize = 64;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkspaceMode {
-    /// Read-only clone of the parent's latest committed checkpoint (or repo head).
+    /// A clone of the parent's latest committed checkpoint (or repo head) whose
+    /// changes are discarded, with read-only access to the connected repository.
     #[default]
     Inherit,
     /// Isolated clone on `agentsfleet/subagent/<child_id>` whose diff overlay hands
@@ -108,14 +109,11 @@ pub struct SubagentContext<'a> {
     /// Per-invocation role label.
     #[serde(borrow)]
     pub role: Cow<'a, str>,
-    /// Resolved built-in (`research`, `coder`, `verifier`) or custom role type name.
-    #[serde(borrow)]
-    pub type_name: Cow<'a, str>,
     /// Workspace isolation mode for this subagent.
     pub workspace_mode: WorkspaceMode,
-    /// System prompt instructions bound to this subagent role.
-    #[serde(borrow)]
-    pub system_prompt: Cow<'a, str>,
+    /// The prompt of the saved role this subagent was started from, if any.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<Cow<'a, str>>,
     /// Optional parent checkpoint identifier captured at spawn time (`inherit`/`share`).
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub parent_checkpoint_id: Option<Cow<'a, str>>,

@@ -79,7 +79,6 @@ fn claimed_timer(
 
 async fn verify_store_and_handler_edges(database: &afd_db::Db, bus: &afd_bus::Handle) {
     let schedule_store = Schedules::new(database.clone(), Entropy::new());
-    assert!(schedule_store.caps().max_total_per_fleet > 0);
     let _ = schedule_store.entropy().uuid7(clock::now()).expect("uuid");
 
     let timer_store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());

@@ -12,8 +12,6 @@ use af_core::clock;
 use af_wire::durable_task::DurableTaskState;
 use af_wire::runner::{NetworkPolicy, SandboxTier};
 use afd_api_wire::admin::RunnerAdminAction;
-use afd_api_wire::approval::GateStatus;
-use afd_approval::{Filter, Inbox};
 use afd_bus::{Command, Received, Subject};
 use afd_cron::timer::claim::claim_batch;
 use afd_db::test_util::mint_id;
@@ -38,11 +36,11 @@ use crate::requests::enrolment;
 use crate::seed::{MODEL, POSTURE, PROVIDER};
 
 /// Dimension 4.2 — a durable task has no wall clock, so a month-old task keeps
-/// running and is never swept; overdue approval gates sweep cleanly, and
+/// running and is never swept, and
 /// revoked runners whose runs lapsed delete cleanly (HTTP 204 equivalent) once
 /// billed (`M266_001` §4).
 #[tokio::test]
-async fn integration_old_tasks_stay_runnable_approval_gates_and_runner_delete() {
+async fn integration_old_tasks_stay_runnable_and_runner_delete() {
     exercise(async |case| Box::pin(verify_sweeps_and_runner_delete(case)).await).await;
 }
 
@@ -56,10 +54,7 @@ async fn verify_sweeps_and_runner_delete(case: &Case) {
     age_task(case, &task_id).await;
     assert_task_still_running(db, &task_id).await;
 
-    // 2. Seed an overdue approval gate and sweep it cleanly to `timed_out` with `resolved_at`.
-    verify_approval_gate_sweep(case).await;
-
-    // 3. Revoke a runner holding a lapsed active run; verify reaper meters & deletes cleanly.
+    // 2. Revoke a runner holding a lapsed active run; verify reaper meters & deletes cleanly.
     verify_lapsed_run_billing_and_runner_delete(case).await;
 
     fixture.model.finish().await.expect("model cleanup");
@@ -103,64 +98,6 @@ async fn assert_task_still_running(db: &afd_db::Db, task_id: &af_core::id::Uuid7
             .expect("aged task row");
     assert_eq!(status, DurableTaskState::Running.as_str());
     assert!(!terminal, "age alone never ends a task");
-}
-
-async fn verify_approval_gate_sweep(case: &Case) {
-    let db = &case.held.fixtures.database;
-    let gate_id = mint_id();
-    let action_id = mint_id();
-    {
-        let mut conn = db.acquire().await.expect("conn");
-        sqlx::query(
-            "INSERT INTO fleet.approvals \
-             (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
-              summary, evidence, impact, expires_at, status, detail, \
-              connection_consent, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, 'shell', 'run', 'tool_action', 'echo hi', '{}'::jsonb, \
-                     'workspace', now() - interval '10 seconds', 'pending', '', false, now(), now())",
-        )
-        .bind(&gate_id)
-        .bind(&case.scope.fleet_id)
-        .bind(&case.scope.workspace_id)
-        .bind(&action_id)
-        .execute(&mut *conn)
-        .await
-        .expect("seed expired approval gate")
-    };
-    let inbox = Inbox::new(
-        db.clone(),
-        case.held.fixtures.bus().clone(),
-        case.turns.clone(),
-    );
-    let swept_gates = inbox.sweep_expired().await.expect("approval sweep");
-    assert_eq!(swept_gates, 1, "overdue approval gate swept once");
-    let (status, resolved): (String, bool) = {
-        let mut conn = db.acquire().await.expect("conn");
-        sqlx::query_as("SELECT status, resolved_at IS NOT NULL FROM fleet.approvals WHERE id = $1")
-            .bind(&gate_id)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("swept gate row")
-    };
-    assert_eq!(status, GateStatus::TimedOut.as_str());
-    assert!(resolved, "swept gate must stamp resolved_at");
-    let timed_out_page = inbox
-        .page(
-            &case.scope.workspace_id,
-            Filter {
-                status: Some(GateStatus::TimedOut),
-                fleet_id: Some(&case.scope.fleet_id),
-                gate_type: None,
-            },
-            None,
-            20,
-        )
-        .await
-        .expect("read timed_out gate page");
-    assert!(
-        timed_out_page.iter().any(|row| row.gate_id == gate_id),
-        "swept gate remains readable under TimedOut filter"
-    );
 }
 
 async fn verify_lapsed_run_billing_and_runner_delete(case: &Case) {

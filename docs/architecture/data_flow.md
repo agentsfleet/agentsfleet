@@ -158,8 +158,7 @@ PostgreSQL (`loops.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock
 
 - A person creates a schedule through the API or command line (`source` is `api`).
   A fleet creates its own schedules through runner schedule verbs (`source` is `fleet`) and can edit only its own.
-- `[schedules]` defaults to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet.
-  Neither cap can exceed 100.
+- A fleet holds as many schedules as it is given; nothing caps them per fleet.
 - Each runner write must prove the run still owns the lane.
   A stale run gets `UZ-RUN-005` and changes nothing.
 
@@ -242,7 +241,9 @@ A person's answer or the connection's approval creates a new `question_answer` t
 The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
 The original turn stays closed.
 
-Opening a pending gate arms an `approval_sweep` timer in `loops.timers` for card expiry to mark overdue cards `timed_out` with `resolved_at` stamped. Unswept overdue rows also match the `timed_out` filter ([access](user_flow.md#access)).
+Nothing expires a gate. Past its deadline an unanswered gate reads `timed_out` and stays answerable ([access](user_flow.md#access)).
+
+A person's new chat message or a Stop of the asking turn closes an open question as `archived` and tells open chats with `gate_resolved`. An access card stays open: its grant is a person's to decide.
 
 Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A 30-second `wait_recheck` timer commits its claim before calling GitHub outside any transaction (`CNX`).
 

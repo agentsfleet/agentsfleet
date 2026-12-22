@@ -22,9 +22,7 @@ use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
 
 pub(in crate::run) use self::select::hosted_mcp_allowed;
-use self::select::{
-    build_mcp_policies, build_workspace_capabilities, collect_credential_names, mcp_secret_names,
-};
+use self::select::{build_mcp_policies, build_workspace_capabilities, collect_credential_names};
 
 struct PreparedDelivery {
     approved: Approved,
@@ -159,14 +157,9 @@ impl RunService {
         acquired: &Acquired,
         network: Network,
     ) -> Result<PreparedDelivery> {
-        let load_mcp = acquired
-            .subagent_spec
-            .as_ref()
-            .is_none_or(|spec| spec.mcp_tools);
         let (approved, revoked, enabled_mcp, vault_entries) =
-            self.read_grants_and_mcp(acquired, load_mcp).await?;
+            self.read_grants_and_mcp(acquired).await?;
         let hosted_mcp = hosted_mcp_allowed(&enabled_mcp);
-        let mcp_secret_names = mcp_secret_names(&enabled_mcp);
         let credential_names = collect_credential_names(
             &approved,
             &revoked,
@@ -174,7 +167,7 @@ impl RunService {
             &vault_entries,
             self.broker.connectors(),
         );
-        let mut declared = afd_credential::secrets::declared_with_mcp(
+        let declared = afd_credential::secrets::declared_with_mcp(
             &self.vault,
             &acquired.workspace_id,
             &credential_names,
@@ -182,7 +175,6 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
-        declared.omit_hosts_claimed_by_connections(&mcp_secret_names);
         let approved =
             approved.with_workspace_defaults(&revoked, &declared, self.broker.connectors());
         let capabilities = build_workspace_capabilities(&declared, &enabled_mcp, network);
@@ -233,7 +225,6 @@ impl RunService {
     async fn read_grants_and_mcp(
         &self,
         acquired: &Acquired,
-        load_mcp: bool,
     ) -> Result<(
         Approved,
         BTreeSet<String>,
@@ -243,25 +234,22 @@ impl RunService {
         let mut connection = self.runs.pool().acquire().await?;
         let approved = Approved::read_on(&mut connection, &acquired.fleet_id).await?;
         let revoked = Approved::read_revoked_on(&mut connection, &acquired.fleet_id).await?;
-        let mut enabled_mcp = if load_mcp {
-            afd_connector::mcp::McpServers::list_enabled_on(&mut connection, &acquired.workspace_id)
-                .await
-                .map_err(crate::error::query("list enabled workspace mcp servers"))?
-        } else {
-            Vec::new()
-        };
+        let mut enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
+            &mut connection,
+            &acquired.workspace_id,
+        )
+        .await
+        .map_err(crate::error::query("list enabled workspace mcp servers"))?;
         drop(connection);
-        if load_mcp {
-            select::filter_enabled_mcp(
-                &mut enabled_mcp,
-                &revoked,
-                self.runs.workspace_mcp.is_some(),
-            );
-            if let Some(directory) = &self.runs.workspace_mcp {
-                enabled_mcp = directory
-                    .prepare_enabled(&acquired.workspace_id, enabled_mcp)
-                    .await;
-            }
+        select::filter_enabled_mcp(
+            &mut enabled_mcp,
+            &revoked,
+            self.runs.workspace_mcp.is_some(),
+        );
+        if let Some(directory) = &self.runs.workspace_mcp {
+            enabled_mcp = directory
+                .prepare_enabled(&acquired.workspace_id, enabled_mcp)
+                .await;
         }
         let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())
             .list(&acquired.workspace_id)

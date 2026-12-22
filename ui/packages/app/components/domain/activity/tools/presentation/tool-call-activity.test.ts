@@ -2,7 +2,7 @@ import type { MessageState } from "@assistant-ui/react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { describe, expect, it } from "vitest";
 import { CELL_STATE } from "../copy/tool-call-copy";
-import { receiptActivity, recordedToolState, toolActivity, toolGroupActivity } from "./tool-call-activity";
+import { receiptActivity, recordedToolState, toolActivity, toolGroupActivity, turnToolStates } from "./tool-call-activity";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
 
 const GITHUB = "https://api.github.com/repos/agentsfleet/linkwarden";
@@ -147,7 +147,7 @@ describe("recorded tool activity", () => {
     const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
     const content = [probe, retry];
     expect(toolGroupActivity(content, [0, 1], false, 2300)).toMatchObject({
-      state: CELL_STATE.SETTLED, label: "Worked for 2s · 2 commands", recoveredCalls: new Set(["probe"]),
+      state: CELL_STATE.SUCCEEDED, label: "Worked for 2s · 2 steps", recoveredCalls: new Set(["probe"]),
     });
     expect(toolGroupActivity(content, [0], false).state).toBe(CELL_STATE.FAILED);
     expect(toolGroupActivity([retry, probe], [0, 1], false).label).toBe("1 of 2 commands failed");
@@ -166,12 +166,55 @@ describe("recorded tool activity", () => {
     const probe = {...part(TOOL_NAME.SHELL), result: {status: SUCCESS, exitCode: 1}};
     const read = part(TOOL_NAME.FILE_READ, SUCCESS);
     const content = [part(TOOL_NAME.RUN_COMMAND, SUCCESS), probe, read];
-    expect(toolGroupActivity(content, [0, 1, 2], false).label).toBe("Worked · 1 tool, 2 commands");
+    expect(toolGroupActivity(content, [0, 1, 2], false).label).toBe("Worked · 3 steps");
     expect(toolGroupActivity(content, [0, 1, 2], false, null, probe.toolCallId).state).toBe(CELL_STATE.FAILED);
     expect(toolGroupActivity([probe, read], [0, 1], false).state).toBe(CELL_STATE.FAILED);
   });
 
-  it.each([TOOL_NAME.REQUEST_ACCESS, TOOL_NAME.HTTP_REQUEST, "mcp__server__read", "notify", TOOL_NAME.FILE_WRITE, TOOL_NAME.SHELL])(
+  it.each([
+    ["a lookup that found nothing, once any later step works", [TOOL_NAME.FILE_READ, {path: "watch-log.md"}], [TOOL_NAME.FILE_WRITE, {path: "watch-log.md"}]],
+    ["a command refused for its arguments, once a command runs", [TOOL_NAME.RUN_COMMAND, {commandLine: "ls"}], [TOOL_NAME.RUN_COMMAND, {command_line: "ls"}]],
+    ["a write, once the same file is written", [TOOL_NAME.FILE_EDIT, {path: "a.ts"}], [TOOL_NAME.FILE_WRITE, {path: "/workspace/a.ts"}]],
+    ["a page read, once another page is read", [TOOL_NAME.WEB_FETCH, {url: "https://a.test"}], [TOOL_NAME.WEB_FETCH, {url: "https://b.test"}]],
+    ["a GET, once another GET answers", [TOOL_NAME.HTTP_REQUEST, {url: "https://a.test"}], [TOOL_NAME.HTTP_REQUEST, {url: "https://b.test", method: "GET"}]],
+    ["a POST, once the same request succeeds", [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}], [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}]],
+    ["a trigger, once one of its kind is added", [TOOL_NAME.TRIGGER_ADD, {kind: "mention", channel: "#ops"}], [TOOL_NAME.TRIGGER_ADD, {kind: "mention", channel: "C042"}]],
+    ["a connected tool, once it answers", ["mcp__posthog__exec", {}], ["mcp__posthog__exec", {}]],
+  ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("recovers %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
+    const failed = {...part(failedName, CELL_STATE.FAILED), toolCallId: "failed", args: failedArgs};
+    const later = {...part(laterName, SUCCESS), toolCallId: "later", args: laterArgs};
+    const group = toolGroupActivity([failed, later], [0, 1], false);
+    expect(group.label).toMatch(/^Worked · /);
+    expect(group).toMatchObject({state: CELL_STATE.SUCCEEDED, recoveredCalls: new Set(["failed"])});
+    expect(toolGroupActivity([later, failed], [0, 1], false).state).toBe(CELL_STATE.FAILED);
+    const retrying = toolGroupActivity([failed, {...later, result: undefined}], [0, 1], true);
+    expect(retrying.state).toBe(RUNNING);
+  });
+
+  it.each([
+    ["a write of another file", [TOOL_NAME.FILE_WRITE, {path: "a.ts"}], [TOOL_NAME.FILE_WRITE, {path: "b.ts"}]],
+    ["a read of the file that was not written", [TOOL_NAME.FILE_WRITE, {path: "a.ts"}], [TOOL_NAME.FILE_READ, {path: "a.ts"}]],
+    ["a GET after a refused POST", [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`, method: "POST"}], [TOOL_NAME.HTTP_REQUEST, {url: `${GITHUB}/pulls`}]],
+    ["a trigger of another kind", [TOOL_NAME.TRIGGER_ADD, {kind: "mention"}], [TOOL_NAME.TRIGGER_ADD, {kind: "github"}]],
+    ["access to another service", [TOOL_NAME.REQUEST_ACCESS, {name: "slack"}], [TOOL_NAME.REQUEST_ACCESS, {name: "github"}]],
+    ["a list of the schedules after one was refused", [TOOL_NAME.SCHEDULE, {action: "create"}], [TOOL_NAME.SCHEDULE, {action: "list"}]],
+    ["input to another process", [TOOL_NAME.MANAGE_PROCESS, {session_id: 7}], [TOOL_NAME.MANAGE_PROCESS, {session_id: 8}]],
+    ["a status after a refused push", [TOOL_NAME.GIT, {args: ["push"]}], [TOOL_NAME.GIT, {args: ["status"]}]],
+  ] satisfies [string, [string, ToolArgs], [string, ToolArgs]][])("keeps a failure red when the later success was %s", (_case, [failedName, failedArgs], [laterName, laterArgs]) => {
+    const failed = {...part(failedName, CELL_STATE.FAILED), toolCallId: "failed", args: failedArgs};
+    const later = {...part(laterName), toolCallId: "later", args: laterArgs, result: {status: SUCCESS, exitCode: 0}};
+    const group = toolGroupActivity([failed, later], [0, 1], false);
+    expect(group.state).toBe(CELL_STATE.FAILED);
+    expect(group.recoveredCalls).toBeUndefined();
+  });
+
+  it("names a recovered call as tried, never as done", () => {
+    const failed = {status: CELL_STATE.FAILED};
+    expect(receiptActivity(TOOL_NAME.FILE_READ, {path: "a.ts"}, CELL_STATE.RECOVERED, failed).label).toBe("Tried reading file");
+    expect(receiptActivity(TOOL_NAME.SHELL, {command: "ls"}, CELL_STATE.RECOVERED, {...failed, exitCode: 2}).label).toBe("Ran command");
+  });
+
+  it.each([TOOL_NAME.REQUEST_ACCESS, TOOL_NAME.HTTP_REQUEST, "mcp__server__read", "notify", TOOL_NAME.FILE_WRITE])(
     "keeps a %s tool error red after a successful command", name => {
       const failure = part(name, CELL_STATE.FAILED);
       const retry = part(TOOL_NAME.RUN_COMMAND, SUCCESS);
@@ -242,4 +285,40 @@ it("retains an unknown command outcome in the collapsed work group", () => {
 
 it("honors a nonzero process exit even when the tool returned its output successfully", () => {
   expect(recordedToolState(TOOL_NAME.SHELL, {status: SUCCESS, exitCode: 9}, false)).toBe(CELL_STATE.FAILED);
+});
+
+it.each(["file_read", "git", "run_command", "web_fetch", "http_request", "mcp__docs__lookup", "memory_recall"])(
+  "recognizes a later %s success outside the original group without hiding the final blocker", name => {
+    const failed = {...part(name, CELL_STATE.FAILED), toolCallId: "earlier"};
+    const success = {...part(name, SUCCESS), toolCallId: "later"};
+    const blocked = {...part("propose_change", CELL_STATE.FAILED), toolCallId: "blocked"};
+    const content = [failed, {type: "text", text: "Checking again."}, success, blocked] satisfies MessageState["content"];
+    const overrides = turnToolStates(content, "fleet_error");
+    expect(toolGroupActivity(content, [0], false, null, undefined, overrides)).toMatchObject({
+      label: "Worked · 1 step", recoveredCalls: new Set(["earlier"]),
+    });
+    expect(toolGroupActivity(content, [2, 3], false, null, undefined, overrides).state).toBe(CELL_STATE.FAILED);
+    expect(turnToolStates([success, failed], "fleet_error").has("earlier")).toBe(false);
+    expect(turnToolStates([failed], "cancelled").get("earlier")).toBe(CELL_STATE.ATTENTION);
+  },
+);
+
+it.each([
+  ["file_read", "ENOENT: /private", "File not found"],
+  ["http_request", "HTTP 401 Unauthorized", "HTTP 401"],
+  ["mcp__mail__send", "Invalid parameter recipient", "Invalid parameter"],
+  ["git", "private detail", "Recovered"],
+])("limits %s recovered notes to safe explanations", (name, outputHead, note) => {
+  const outcome = {status: CELL_STATE.FAILED, outputHead};
+  expect(receiptActivity(name, {}, CELL_STATE.RECOVERED, outcome).note).toBe(note);
+});
+
+it("keeps policy refusals amber and distinguishes a pending outcome from recovery", () => {
+  const result = {status: CELL_STATE.FAILED, outputHead: "[shared_memory_not_granted] private"};
+  const content = [{...part("mcp__memory__put"), result}];
+  const overrides = turnToolStates(content, "processed");
+  expect(toolGroupActivity(content, [0], false, null, undefined, overrides).state).toBe(CELL_STATE.ATTENTION);
+  expect(receiptActivity("mcp__memory__put", {}, CELL_STATE.ATTENTION, result).note).toBe("Shared memory access not granted");
+  expect(receiptActivity("shell", {}, CELL_STATE.ATTENTION, {exitCode: 2}).note).toBe("Exit 2");
+  expect(receiptActivity("file_write", {}, CELL_STATE.ATTENTION, undefined).note).toBe("Needs attention");
 });

@@ -56,8 +56,8 @@ pub(super) const BETA_FIELDS: &[(&str, &[&str])] = &[
     // fire. `source` grew a third value with the fleet as an author, and both
     // are read by that same new runner.
     ("View", &["source", "once"]),
-    // The memory window and upload descriptors travel in native assignments and may still change shape.
-    ("RunPayload", &["memory", "uploads"]),
+    // The memory window, upload descriptors, and root checkpoint owner travel in native assignments and may still change shape.
+    ("RunPayload", &["memory", "uploads", "checkpoint_turn_id"]),
     ("Turn", &["uploads"]),
     (
         "RunUpload",

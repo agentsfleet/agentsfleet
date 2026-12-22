@@ -9,7 +9,7 @@ test("The tool examples fleet filters the original tool examples without losing 
   await expect(page.locator("#tool-reference")).toHaveCount(0);
   await page.getByRole("main").getByRole("link", {name: "Tool examples", exact: true}).click();
   await expect(page).toHaveURL(review("linkwarden-tools"));
-  await expect(page.locator("#page-title")).toHaveText("Review recorded tools");
+  await expect(page.locator("#page-title")).toHaveText("Tool walkthrough");
   const reference = page.locator("#tool-reference");
   const search = reference.getByRole("searchbox", {name: "Search tool examples"});
   await expect(search).toBeInViewport();

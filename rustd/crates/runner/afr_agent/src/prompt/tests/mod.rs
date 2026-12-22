@@ -131,6 +131,24 @@ fn attached_files_prompt_names_converters_when_sandbox_is_on() {
     }
 }
 
+// Value: protects=scheduled or idle-resumed turns running in a fresh unparked
+// sandbox are explicitly told /workspace starts empty; fails_when=fresh_sandbox
+// notice is omitted on cold cron/history turns or leaked onto warm parked turns;
+// why_new=prior environment tests only covered empty-history first chat turns;
+// seam=Prompt::new on Cron and resumed-park sandbox payloads.
+#[test]
+fn fresh_sandbox_notice_appears_on_cold_cron_and_not_when_park_resumed() {
+    let marker = "A fresh sandbox was mounted for this turn; /workspace starts empty";
+    let mut cold_cron = offering(GIT.name());
+    cold_cron.event.event_type = af_wire::turn::TurnKind::Cron;
+    cold_cron.resume_park = false;
+    assert!(prompt(&cold_cron).instructions.contains(marker));
+
+    let mut warm_cron = cold_cron;
+    warm_cron.resume_park = true;
+    assert!(!prompt(&warm_cron).instructions.contains(marker));
+}
+
 #[test]
 fn should_ask_the_whole_request_when_it_carries_no_message_string() {
     for request in [

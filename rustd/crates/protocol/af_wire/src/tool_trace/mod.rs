@@ -74,6 +74,11 @@ pub struct ToolTraceCall<'a> {
     /// How the call ended.
     #[garde(skip)]
     pub status: ToolCallStatus,
+    /// True when this call failed and a later succeeding call in the same run
+    /// made the step good (or it was a read-only lookup superseded by progress).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[garde(skip)]
+    pub recovered: bool,
     /// The output's first lines, at most 5 lines and 1024 bytes. Absent when
     /// the call returned nothing.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
@@ -265,11 +270,13 @@ pub(crate) use source::{requested_source, source_scope};
 mod call_id;
 mod change;
 mod nul;
+mod recovery;
 mod rules;
 
 pub use self::call_id::{CALL_ID_SEPARATOR, fenced_call_id, parse_fenced_call_id};
 pub use self::change::{FileChange, changes_fit, changes_free_of_nul};
 pub use self::nul::{fields_free_of_nul, free_of_nul};
+pub use self::recovery::classify_recovered;
 
 #[cfg(test)]
 mod tests;

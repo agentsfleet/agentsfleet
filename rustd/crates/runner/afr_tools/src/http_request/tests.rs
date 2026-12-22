@@ -230,6 +230,55 @@ async fn should_answer_a_status_outside_2xx_as_failed_with_where_a_redirect_poin
     );
 }
 
+/// A host two secrets reach is signed in only by the one `secret` names: with
+/// none named nothing is sent, and the refusal lists both.
+#[tokio::test]
+async fn a_host_with_two_secrets_sends_the_one_the_request_names() {
+    let mut fixture = RunFixture::new();
+    if let Some(secrets) = fixture
+        .policy
+        .secrets_map
+        .as_mut()
+        .and_then(Value::as_object_mut)
+    {
+        secrets.insert(
+            "grafana-staging".to_owned(),
+            json!({"token": "glsa_staging_token", "host": GRAFANA}),
+        );
+    }
+    let (transport, sent) = replying(200, ANSWERED);
+    let tool = sending(&HTTP_REQUEST, transport);
+    let run = fixture.run();
+    let url = format!("https://{GRAFANA}/api/search");
+
+    let unchosen = call(&tool, &run, json!({"url": url})).await;
+    assert_eq!(
+        unchosen.error_code,
+        Some(ToolErrorCode::InvalidArguments.into())
+    );
+    assert!(
+        unchosen.text.contains("grafana, grafana-staging"),
+        "{}",
+        unchosen.text
+    );
+    assert_eq!(sent.try_iter().count(), 0);
+
+    let named = call(
+        &tool,
+        &run,
+        json!({"url": url, "secret": "grafana-staging"}),
+    )
+    .await;
+    assert_eq!(named.error_code, None, "{}", named.text);
+    let request = sent.try_iter().next();
+    assert_eq!(
+        request
+            .as_ref()
+            .and_then(|request| request.header("authorization")),
+        Some("Bearer glsa_staging_token")
+    );
+}
+
 #[tokio::test]
 async fn should_refuse_arguments_the_schema_does_not_name() {
     let (output, sent) =

@@ -4,6 +4,8 @@
   Accounts and navigation: accountView, workspaceFleets, toggleMenu
   Conversation and Summary: assistantMeta, journeyFor, summaryTask, summaryWebSources
   Tools and examples: chatToolCall, chatToolDetail, catalogToolExamples
+  Tool walkthrough: #tool-audit or ?tool=web_search#tool-audit
+  Chat outcomes: #chat-outcomes, #chat-attention, #chat-expired, #chat-approval, #chat-retry
   Sample states before the hash: ?fleet-history=sample&credits=exhausted
   Assets: ../ui/packages/app/public (Guffy and Orbit), ../ui/packages/website/public/illustrations (Manrope).
   Use rg -n -M 180 for lookups to skip the inline icon dictionary.
@@ -574,7 +576,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   min-height: 38px; max-width: 100%; padding: 0 var(--s1) 0 var(--s3);
 }
 .connection-flap > span { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
-.connection-flap > span > i { width: 16px; height: 16px; color: var(--warning); }
+.connection-flap > span > i { width: 16px; height: 16px; color: var(--amber); }
 .connection-flap .text-button { min-height: 36px; color: var(--accent); }
 .connection-flap .text-button[aria-disabled=true] { color: var(--muted); cursor: default; }
 .connection-flap .text-button:focus-visible { outline-offset: -2px; }
@@ -610,7 +612,8 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary .summary-row > .overflow-label { flex: 1; min-width: 0; }
 .summary .summary-row > :is(i, .row-state, .diff-stat) { flex: none; margin: 0; }
 .summary .summary-row > .row-state { color: var(--muted); font-size: var(--fs-meta); line-height: var(--lh-meta); white-space: nowrap; }
-.summary .summary-row > .attention, .summary .attention { color: var(--warning); }
+.summary .summary-row > .attention, .summary .attention { color: var(--amber); }
+.summary .summary-label.failure { color: var(--error); }
 @media (prefers-reduced-motion:reduce) {
   .summary .row-state[data-chat-loading="true"] { color: var(--secondary); }
 }
@@ -781,7 +784,7 @@ button.completion-question:hover { text-decoration: underline; }
 .inline-task-details { margin-block: var(--s4); }
 .inline-task-details .summary-label { margin: 0; }
 .inline-task-details .row-state { margin-left: auto; }
-.inline-task-details .attention { color: var(--warning); }
+.inline-task-details .attention { color: var(--amber); }
 .model-failure > p { margin: 0; }
 .model-failure-details { margin-block: var(--s1) var(--s4); color: var(--muted); }
 .model-failure-details summary { cursor: pointer; }
@@ -797,9 +800,9 @@ button.completion-question:hover { text-decoration: underline; }
 .tool-example-row[data-state="Failed"], .work-group > summary:has(> i[data-icon="warning"]) { --error: var(--fleet-failure); }
 .tool-example-row .row-state.failed, .tool-example-row[data-state="Failed"] .tool-action > span:first-child,
 .work-group > summary:has(> i[data-icon="warning"]) > .overflow-label, .summary .row-state[data-activity="Failed"] { color: var(--fleet-failure); }
-.summary .row-state[data-activity="Blocked"] { color: var(--warning); flex: none; }
+.summary .row-state[data-activity="Blocked"] { color: var(--amber); flex: none; }
 .tool-example-row[open] .row-state:not(.failed,.interrupted) { display: none; }
-.conversation .tool-example-row > summary { line-height: 20px; font-weight: 400; }
+.conversation .tool-example-row > summary { font: 400 var(--fs-reading)/var(--lh-reading) Manrope, sans-serif; }
 .tool-example-row .tool-input { margin-block: var(--s2) 0; color: var(--secondary); }
 .conversation .tool-example-row .tool-input summary {
   cursor: pointer; padding: var(--s2); color: var(--secondary); font: 500 13px/20px Manrope, sans-serif;
@@ -866,7 +869,7 @@ button.completion-question:hover { text-decoration: underline; }
 .task-journey #task-status { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
 .task-journey [data-state="done"] > summary .row-state, .helper-done { color: var(--success); }
 .task-journey [data-state="running"] > summary .row-state, .helper-running { color: var(--info); }
-.task-journey [data-state="blocked"] > summary .row-state { color: var(--warning); }
+.task-journey [data-state="blocked"] > summary .row-state { color: var(--amber); }
 .task-journey .summary-task-details { padding: 0; }
 .task-journey #completion-unavailable { padding-block-end: var(--s3); }
 .task-journey .task-disclosure { border-top: 1px solid var(--soft-line); }
@@ -911,7 +914,7 @@ button.completion-question:hover { text-decoration: underline; }
 .recorded-run .recorded-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); border-top: 1px solid var(--soft-line); color: var(--muted); }
 .recorded-run .recorded-footer a { display: inline-flex; align-items: center; gap: var(--s1); }
 .recorded-run .recorded-footer i { width: 16px; height: 16px; }
-.recorded-run .summary-row .recorded-task-status { color: var(--warning); }
+.recorded-run .summary-row .recorded-task-status { color: var(--amber); }
 .recorded-run .summary-row > i[data-icon="stack"] { color: var(--info); }
 .recorded-run .summary-detail p { margin-bottom: var(--s2); }
 .conversation .chat-disclosure { display: flex; align-items: center; gap: var(--s2); min-height: 36px; color: var(--activity-caption); list-style: none; cursor: pointer; }
@@ -1012,7 +1015,7 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .tool-example-row .tool-target { color: inherit; }
 .tool-example-group > summary > .overflow-label { flex: 1; }
 .conversation .tool-example-row > summary > i:first-child,
-.conversation .tool-example-group > summary > i:first-child,
+.conversation .tool-example-group > summary > i:first-child { width: 16px; height: 16px; flex: none; }
 .conversation :is(.model-failure, .inline-chat-label) > i:first-child { width: 18px; height: 18px; flex: none; }
 .conversation i[data-icon="shield-check"] { color: var(--secondary); }
 .work-group > summary > i[data-icon="warning"] { color: var(--error); }
@@ -1028,12 +1031,12 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .component-review summary { cursor: pointer; font-weight: 600; }
 .component-review dd { margin: 0 0 var(--s3); color: var(--secondary); }
 .work-group > summary > i[data-icon="check-circle-fill"] { color: var(--success); }
-.tool-example-row .row-state.interrupted, .tool-example-row[data-state="Interrupted"] .chat-log footer { color: var(--warning); }
+.tool-example-row .row-state.interrupted, .tool-example-row[data-state="Interrupted"] .chat-log footer { color: var(--amber); }
 .tool-example-row .row-state.running, .tool-example-row[data-state="Running"] .chat-log footer { color: var(--info); }
 .tool-example-row[data-state="Failed"] > summary > i:first-child { color: var(--error); }
 .summary .attention + details > summary > i:first-child,
 .tool-example-row[data-state="Interrupted"] .tool-action > span:first-child,
-.tool-example-row[data-state="Interrupted"] > summary > i:first-child { color: var(--warning); }
+.tool-example-row[data-state="Interrupted"] > summary > i:first-child { color: var(--amber); }
 .tool-example-row[data-state="Running"] > summary > i:first-child { color: var(--info); }
 .captured-work { color: var(--activity-caption); }
 .captured-work i { color: var(--success); }
@@ -1607,7 +1610,7 @@ body:not(.expanded) .rail .change-list { display: none; }
 @keyframes account-rise { from { opacity: 0; transform: translateY(4px); } }
 #account-menu button[aria-current=page] { color: var(--accent); background: var(--raised); }
 .account-resources { margin: 4px -4px; padding: 4px; border-block: 1px solid var(--line); }
-.rail .credit-link { display: none; position: relative; width: 40px; height: 40px; place-items: center; border-radius: 50%; color: var(--aurora); }
+.rail .credit-link { display: none; position: relative; width: 40px; height: 40px; place-items: center; border-radius: 50%; color: var(--muted); }
 .expanded .rail .rail-bottom { flex-direction: row; gap: 4px; }
 .expanded .rail .avatar-button { flex: 1; }
 .expanded .rail .credit-link { display: grid; }
@@ -1644,7 +1647,7 @@ body:not(.expanded) .rail .change-list { display: none; }
 }
 @keyframes fleet-selection-ring { from { opacity: .85; transform: scale(.75); } to { opacity: 0; transform: scale(1.9); } }
 .fleet-light:is([data-state=waiting],[data-state=running]) { background: var(--info); }
-.fleet-light[data-state=blocked] { background: var(--warning); box-shadow: 0 0 0 4px color-mix(in srgb,var(--warning) 12%,transparent); }
+.fleet-light[data-state=blocked] { background: var(--amber); box-shadow: 0 0 0 4px color-mix(in srgb,var(--amber) 12%,transparent); }
 .fleet-light:is([data-state=paused],[data-state=cancelled]), #archived-fleets .fleet-light { background: var(--muted); box-shadow: none; }
 #account-toggle { border-radius: 12px; }
 #account-toggle .avatar { font-weight: 750; }
@@ -1770,7 +1773,7 @@ i svg[fill="none"] { fill: none; }
 }
 #summary-toggle { color: var(--secondary); border: 1px solid var(--mist); }
 #summary-toggle[aria-expanded=true], #summary-toggle:hover { color: var(--aurora); background: var(--glow); }
-#summary-toggle.needs-reply::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--warning); }
+#summary-toggle.needs-reply::after { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); }
 body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-toggle.needs-reply::after { background: var(--orchid); }
 .surface:has(.workspace) .star-map, .surface:has(.workspace) #heading-new-fleet { display: none; }
 .workspace:has(> [hidden]#fleet-summary) { grid-template-columns: minmax(0,1fr); padding-right: 0; }
@@ -1792,7 +1795,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .progress-track { display: flex; gap: 4px; margin-top: 3px; }
 .progress-track span { height: 5px; flex: 1; border-radius: 4px; background: var(--aurora); transform-origin: left; }
 .plan-snapshot:not([data-state=done]) .progress-track span:last-child { background: var(--mist); }
-.plan-snapshot[data-state=blocked] .progress-track span:last-child { background: var(--warning); }
+.plan-snapshot[data-state=blocked] .progress-track span:last-child { background: var(--amber); }
 .plan-snapshot .question-jump {
   justify-content: start; min-height: 40px; padding-inline: 12px; margin-top: 16px;
   color: var(--orchid); background: color-mix(in srgb,var(--orchid) 10%,transparent);
@@ -1986,7 +1989,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .summary-stack .plan-snapshot { margin: 0 20px; }
 .workspace .summary-stack .summary { margin: 0; width: 100%; max-height: none; padding: 20px; border-color: transparent; border-radius: 0; box-shadow: none; overflow: visible; }
 .workspace .summary-stack .summary:has(.restore-summary-task) { padding-block-start: calc(var(--s2) - 1px); }
-.summary-stack .plan-snapshot[data-state="blocked"] button:first-child { color: var(--warning); }
+.summary-stack .plan-snapshot[data-state="blocked"] button:first-child { color: var(--amber); }
 .summary-stack [data-action=open-plan]:hover span { text-decoration: underline; text-underline-offset: 4px; }
 .return-to-chat { display: none; }
 #restore-journey .journey-start { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 16px; border-bottom: 1px solid var(--horizon-line); padding-block: 12px; }
@@ -2267,7 +2270,7 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
 .review-live-cue small { display: block; color: var(--muted); font-size: var(--fs-meta); }
 .review-live-cue[data-tone="active"] { color: var(--info); }
 .review-live-cue[data-tone="question"], .summary .summary-label.question,
-.summary .summary-label.question + button > i:first-child { color: var(--orchid); }
+.summary .summary-label.question + button > i:first-child { color: var(--amber); }
 /* Start at the visible part of the shared sweep for this short transition. */
 .review-run-start { --chat-loading-base: var(--info); --chat-loading-delay: -.8s; color: var(--info); }
 .review-thought > summary { display: flex; align-items: center; gap: var(--s2); min-height: 36px; cursor: pointer; font-size: var(--fs-control); line-height: var(--lh-control); color: var(--muted); }
@@ -2311,6 +2314,88 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
   .fleet-example-group > summary, .example-history > summary, .play-fleet-example,
   .review-turn-summary .summary-row, .review-thought > summary, .review-plan > summary, .review-failure summary, .review-failure .retry-action,
   .review-history-tools button { min-height: 44px; }
+}
+/* Conversation hierarchy, shared by the tool catalog and the sample turns. */
+.expanded #find-fleet kbd {
+  border: 0; border-radius: 4px; padding: 1px 6px;
+  font: 500 12px/16px system-ui, sans-serif; letter-spacing: .02em;
+  background: color-mix(in srgb, var(--muted) 12%, transparent); color: var(--secondary);
+}
+.formatted-message { font: 400 var(--fs-reading)/var(--lh-reading) Manrope, sans-serif; overflow-wrap: anywhere; }
+.formatted-message strong { font-weight: 750; color: var(--text); }
+.formatted-message em { color: var(--secondary); font-style: italic; }
+.formatted-message :not(pre) > code {
+  font: 500 .95em/1.4 "Commit Mono", monospace; color: var(--orchid);
+  background: color-mix(in srgb, var(--orchid) 11%, transparent);
+  border-radius: 4px; padding: 1px 4px; box-decoration-break: clone;
+}
+.formatted-message li > :is(ul,ol) { margin-block-start: var(--s2); }
+.formatted-message li::marker { color: var(--secondary); font-weight: 600; }
+.formatted-message ul { list-style-type: disc; }
+.tool-plan li { align-items: flex-start; font: 500 var(--fs-reading)/var(--lh-reading) Manrope, sans-serif; }
+.tool-plan li i { display: grid; place-items: center; margin-top: calc((var(--lh-reading) - 16px) / 2); }
+.tool-plan .plan-pending { margin-top: calc((var(--lh-reading) - 12px) / 2); }
+.tool-plan [data-step-state="completed"] { color: var(--muted); }
+.conversation .tool-example-row .tool-action > [data-chat-loading] { font-weight: 600; }
+.conversation .tool-example-row:is([data-command],[data-tool^="file_"],[data-tool="git"],[data-tool="http_request"],[data-tool="ls"],[data-tool="grep"],[data-tool="find"]) .tool-target {
+  font: 400 12px/var(--lh-reading) "Commit Mono", monospace; color: var(--secondary);
+}
+.conversation .tool-example-row[data-state="Recovered"] .row-state,
+.conversation .stopped-turn { color: var(--amber); }
+.conversation .tool-example-group > summary > i[data-icon="check-circle"] { color: var(--success); }
+.conversation .tool-example-group > summary { color: var(--secondary); font-weight: 550; }
+#restore-write-request:has(.approval-actions) .inline-chat-label,
+#restore-write-request:has(.approval-actions) .inline-chat-label i { color: var(--amber); }
+.conversation .journey-question { --orchid: var(--amber); }
+.outcome-card h3 + p { margin-block: var(--s2); }
+/* Warm, low-saturation amber is local to chat. Failure and brand colors stay independent. */
+.workspace { --amber: #dfb698; }
+[data-theme="light"] .workspace { --amber: #86512e; }
+.conversation .tool-example-row[data-state="Recovered"] .tool-action > span:first-child { color: var(--secondary); }
+.conversation .tool-example-row[data-state="Recovered"][open] .row-state { display: inline; }
+.outcome-jumps .summary-row { gap: var(--s2); }
+.outcome-jumps time { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--fs-meta); }
+.outcome-jumps button:focus-visible { outline: 2px solid var(--accent); }
+.outcome-turn { scroll-margin-block-start: var(--s4); }
+.outcome-turn + .outcome-turn { margin-top: var(--s8); }
+.outcome-turn:focus-visible { outline: 2px solid var(--accent); outline-offset: var(--s1); }
+.outcome-note { display: flex; align-items: center; gap: var(--s2); color: var(--amber); margin-block: var(--s3); }
+.outcome-note i { flex: none; width: 16px; height: 16px; }
+.outcome-note.previous { color: var(--muted); }
+.outcome-card { padding: var(--s3) var(--s4); border: 1px solid color-mix(in srgb, var(--amber) 30%, transparent);
+  background: color-mix(in srgb, var(--amber) 5%, transparent); border-radius: var(--radius-sm); }
+.outcome-card .outcome-note { margin: 0; font-weight: 700; }
+.outcome-card .text-button { display: inline-flex; align-items: center; gap: var(--s2); color: var(--accent); min-height: 36px; }
+.outcome-card .text-button i { width: 16px; height: 16px; }
+.conversation .model-failure { color: var(--fleet-failure); font-weight: 600; }
+@media (max-width:680px) {
+  .outcome-jumps .summary-row, .outcome-card .text-button { min-height: 44px; }
+}
+.audit-chapter .day-marker { text-align: center; font-size: var(--fs-meta); font-weight: 600; }
+.audit-turn { scroll-margin-block-start: var(--s5); margin-bottom: var(--s8); min-width: 0; }
+.audit-turn .message-meta { margin-bottom: var(--s1); }
+.audit-turn .audit-label { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 30px; }
+.audit-label code { font: 400 12px/1.5 "Commit Mono",monospace; color: var(--orchid); overflow-wrap: anywhere; }
+.audit-label button { color: var(--aurora); font-size: var(--fs-meta); min-height: 36px; }
+.audit-label button:disabled { opacity: .55; }
+.audit-turn .audit-call { list-style: none; margin: 0 0 var(--s3); padding: 0; border-block: 1px solid var(--soft-line); }
+.audit-call .tool-example-row > summary { min-height: 38px; }
+.audit-turn .reply-citation { display: inline-flex; gap: var(--s1); align-items: center; }
+.audit-turn .reply-citation i { width: 14px; height: 14px; }
+.audit-count { margin: var(--s2) 0; color: var(--secondary); }
+.audit-links small { margin-inline-start: auto; font-variant-numeric: tabular-nums; color: var(--muted); }
+.audit-links .summary-row { align-items: center; }
+.audit-links .summary-row i { margin-inline-start: 0; }
+.audit-search-jump { color: var(--aurora); }
+#audit-matches { max-height: 24vh; overflow: auto; }
+#audit-matches .summary-row { text-align: start; white-space: normal; overflow-wrap: anywhere; }
+#audit-search { min-width: 0; width: 100%; }
+#search-progress { min-height: 70px; padding-block: var(--s2); color: var(--info); }
+#search-progress .reply-progress { color: inherit; }
+.conversation .tool-example-row[data-state="Attention"] :is(.row-state,footer),
+.conversation .tool-example-row[data-state="Attention"] > summary > i:first-child { color: var(--amber); }
+@media (max-width:680px) {
+  .audit-label button, .audit-call .tool-example-row > summary { min-height: 44px; }
 }
 </style>
   <link rel="stylesheet" href="../ui/packages/app/public/orbit.css">
@@ -2409,8 +2494,8 @@ body:has(#restore-jump.needs-reply, #review-current .journey-question) #summary-
     <div class="rail-bottom"><button class="avatar-button" id="account-toggle" aria-label="Kishore, workspace and account menu" title="Account" aria-expanded="false" aria-controls="account-menu"><span class="avatar">K</span><span class="nav-label">Kishore</span></button>
       <button type="button" class="credit-link" data-view="usage" aria-label="Usage · Credits $5.00">
         <svg width="32" height="32" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true">
-          <circle cx="16" cy="16" r="15" fill="none" stroke="currentColor" stroke-width="2" opacity=".75"/>
-          <rect height="10" width="10" rx="2" x="11" y="11" transform="rotate(45 16 16)"/>
+          <circle cx="16" cy="16" r="15.25" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".8"/>
+          <rect width="7" height="7" rx="1.25" x="12.5" y="12.5" opacity=".8" transform="rotate(45 16 16)"/>
         </svg>
       </button>
     </div>
@@ -4330,6 +4415,7 @@ function lineIcon(shapes) {
   return `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${shapes}</svg>`;
 }
 Object.assign(window.FLEET_ICONS, {
+  'check-circle': lineIcon('<circle cx="12" cy="12" r="9.5"/><path d="m7.5 12 3 3 6-6" stroke-width="2.4"/>'),
   'platform-model': lineIcon('<path d="M12 2v5m0 10v5M2 12h5m10 0h5M5 5l3.5 3.5m7 7L19 19M5 19l3.5-3.5m7-7L19 5"/><circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/>'),
   'openai-model': lineIcon('<path d="M12 2 21 7v10l-9 5-9-5V7zM3 7l9 5 9-5m-9 5v10M7.5 4.5l9 5v5"/>'),
   'anthropic-model': lineIcon('<path d="m2.5 19 6-14 6 14M5 14h7m2-9 7 14"/>'),
@@ -4378,7 +4464,7 @@ const appState = {
   taskStates: {scheduled:'waiting', conversation:'blocked', 'linkwarden-restore':'waiting', 'linkwarden-question':'blocked'},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
   rejectNextCheckSave: new URLSearchParams(location.search).get('task-save') === 'refused',
-  restoreDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable', restoreWriteDecision: null,
+  restoreDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable', restoreWriteDecision: null, outcomeDecision: null,
   inputs: {}, messages: {}, removed: {},
   network: {'curious-otter': {public:true, packages:false}, 'nosy-magpie': {public:true, packages:false}},
   statements: {},
@@ -4399,16 +4485,27 @@ const verificationFixtures = JSON.parse($('#fleet-verification-fixtures').textCo
 const fleetNames = {};
 let archiveMode = false;
 const fleetByScenario = new Map();
-const workspaceFleets = verificationFixtures.scenarios.map(({name, sections}) => {
-  const [view] = sections[0].cases;
-  const fleet = {view, name, address:view.replaceAll('_','-'), sections};
-  for (const section of sections) for (const route of section.cases) fleetByScenario.set(route, fleet);
-  return fleet;
-});
+// Keep every fixture addressable without duplicating receipts in the sidebar.
 const toolAudit = verificationFixtures.audit;
-const auditFleet = {view:toolAudit.route, name:toolAudit.name, address:toolAudit.route, sections:toolAudit.sections};
-workspaceFleets.push(auditFleet);
-fleetByScenario.set(auditFleet.view, auditFleet);
+const restoreFleet = {view:'linkwarden-restore', name:'Restore and verify', sections:[]};
+const outcomesFleet = {view:'chat-outcomes', name:'Chat outcomes', sections:[]};
+const walkthroughFleet = {view:toolAudit.route, name:'Tool walkthrough', sections:[]};
+const workspaceFleets = [restoreFleet, outcomesFleet, walkthroughFleet];
+for (const fleet of workspaceFleets) {
+  fleet.address = fleet.view;
+  fleetByScenario.set(fleet.view, fleet);
+}
+const auditCases = new Set(toolAudit.sections.flatMap(section => section.cases));
+for (const source of verificationFixtures.scenarios) {
+  for (const {name, cases} of source.sections) {
+    const stories = cases.filter(route => !auditCases.has(route) && route !== 'linkwarden-tools');
+    const fleet = name === 'Chat states' ? outcomesFleet : restoreFleet;
+    if (stories.length) fleet.sections.push({name, cases:stories});
+    for (const route of cases) {
+      fleetByScenario.set(route, auditCases.has(route) || route === 'linkwarden-tools' ? walkthroughFleet : fleet);
+    }
+  }
+}
 const landingTargets = new Map();
 const statusFleets = new Map();
 function registerScenario(view, name, target) {
@@ -4425,6 +4522,23 @@ function fleetTitle(view) {
   return scenarioFleet(view)?.name ?? fleetNames[view];
 }
 registerScenario(toolAudit.route, toolAudit.name);
+registerScenario('chat-outcomes', 'Chat outcomes');
+const outcomeTurns = {
+  'chat-outcomes': ['Tool recovery', '11:42', 'check-circle'],
+  'chat-attention': ['Question', '11:45', 'chat-circle-text'],
+  'chat-expired': ['Expired question', '11:52', 'clock'],
+  'chat-approval': ['Write access', '11:54', 'key'],
+  'chat-retry': ['Retry', '11:57', 'arrow-clockwise'],
+};
+function jumpToOutcome(id) {
+  const turn = document.getElementById(id);
+  if (!turn) return;
+  const detail = $('.audit-call details',turn);
+  if (detail) detail.open = true;
+  (detail?.querySelector('summary') || turn).focus({preventScroll:true});
+  const port = restoreScrollPort();
+  port.scrollTop += turn.getBoundingClientRect().top - port.getBoundingClientRect().top - 16;
+}
 function isRestoreTask(view) {
   return view === 'linkwarden-restore' || view === 'linkwarden-question';
 }
@@ -4730,7 +4844,7 @@ function draftChoice(choice) {
   input.setRangeText(before + choice + after, start, end, 'end');
   input.dispatchEvent(new Event('input',{bubbles:true}));
   $('#composer-status').hidden = true;
-  if ($('#review-current')) input.focus({preventScroll:true});
+  if ($('#review-current') || appState.view === 'chat-outcomes') input.focus({preventScroll:true});
   else showQuestion();
 }
 
@@ -4874,7 +4988,7 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'vault-key',connections:'app-grid',review:'check-circle',empty:'new-flight','cli-sign-in':'key',terminal:'shell'})[view] || 'fleet-layers';
   const recordedRun=view==='guffbolt-review';
   const secondaryFleetView=recordedRun;
-  const hasTaskStatus=verificationFleets.has(view) || isRestoreTask(view) || recordedRun || evidenceViews.has(view) || statusFleets.has(view) || receiptFleets.has(view) || view==='linkwarden-tools' || view==='linkwarden-retry';
+  const hasTaskStatus=view === toolAudit.route || view === 'chat-outcomes' || verificationFleets.has(view) || isRestoreTask(view) || recordedRun || evidenceViews.has(view) || statusFleets.has(view) || receiptFleets.has(view) || view==='linkwarden-tools' || view==='linkwarden-retry';
   const webChat=view==='curious-otter'||view==='nosy-magpie';
   $('#fleet-more').hidden=!isChat||appLoading||secondaryFleetView; $('#header-state').hidden=!isChat||appLoading||webChat||hasTaskStatus; $('#run-cost').hidden=!isChat||appLoading||webChat||hasTaskStatus;
   $('.review-caption').textContent=recordedRun?'Recorded app-dev':'Sample data';
@@ -4914,7 +5028,8 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
   for (const item of $('#fleet-menu').children) item.hidden = !canRename && item.dataset.action !== 'delete';
   syncMemoryAccess(view);
   syncFleetList();
-  const reviewView = account ? view.replace('-loading', '') : appLoading ? 'app-loading' : isChat ? 'conversation' : view;
+  const reviewView = account ? view.replace('-loading', '') : appLoading ? 'app-loading'
+    : isChat ? 'conversation' : view;
   $$('.review-links [data-view]').forEach(el=>{
     const selected=el.dataset.view===reviewView;
     el.classList.toggle('active',selected);
@@ -4935,6 +5050,8 @@ function showView(view, focus=false, route=view===appState.view ? (appState.rout
     syncRestoreJump();
     scheduleRestoreProgress();
   }
+  if (view === 'chat-outcomes' && !archived && (phoneLayout.matches || route !== view)) jumpToOutcome(route);
+  if (view === toolAudit.route && !archived) bindWalkthrough();
   if (phoneLayout.matches && evidenceViews.has(view)) $('#main').scrollTop = $('#main').scrollHeight;
   if (statusFleets.has(view) && !archived) openStatusFleet(view);
   if(view!=='terminal' && focus) $('#main').focus({preventScroll:true});
@@ -5222,13 +5339,13 @@ function reviewEvidenceConversation(view) {
       payload:{message:'Re-check the title regression on PR #49 and report the result.', pull_request:49, check:'title-regression'},
     })}
     <article class="assistant-turn" data-reply-text="The check returned a response. The task remains blocked because its completion or recovery evidence could not be verified.">${assistantMeta(view, '4:15 PM')}
-      ${toolExampleGroup('Failed: starting background task · 3 tools', 'warning', [
+      ${toolExampleGroup('Waiting for access · 3 steps', 'key', [
         chatToolCall('review-http', 'http_request', {
           target:'GET api.github.com/repos/agentsfleet/linkwarden/check-runs/1524609148932', duration:'16ms',
           output:['Content-Type: application/json; charset=utf-8', '{', '  "name": "title-regression",', '  "status": "completed"', '}'], result:'HTTP 200',
         }),
         chatToolCall('review-task', 'task_start', {
-          label:'Failed: starting background task', input:{title:'PR #49: write CAUSE.md'}, duration:'102ms', state:'Failed', output:['The task could not verify its target against the current repository access.'], result:'Failed',
+          label:'Background task', input:{title:'PR #49: write CAUSE.md'}, duration:'102ms', state:'Attention', summary:'Needs access', output:['The task could not verify its target against the current repository access.'], result:'Needs access',
         }),
         chatToolCall('review-request', 'request_access', {
           input:{scope:{repositories:['agentsfleet/linkwarden'], access:'write'}}, duration:'264ms',
@@ -5276,8 +5393,69 @@ function browserConversation(view) {
       ${actions()}
     </article>${localMessages(view)}`;
 }
+// The same request at different points in its history. Only an explicit retry links attempts.
+function outcomeConversation(view) {
+  const request = userTurn('Check the title fix for Linkwarden and tell me what changed.', 'You · 11:42');
+  const start = request + `<article class="assistant-turn">${assistantMeta(view, '11:42')}`;
+  const checks = toolExampleGroup('Worked for 8s · 6 steps', 'check-circle', [
+    chatToolCall('title-file', 'file_read', {input:{path:'src/title.ts'}, label:'Read file', state:'Recovered', summary:'File not found', output:['No file at src/title.ts']}),
+    chatToolCall('title-location', 'find', {input:{pattern:'title.ts'}, label:'Found file', output:['src/lib/title.ts']}),
+    chatToolCall('title-read', 'file_read', {input:{path:'src/lib/title.ts'}, label:'Read file', output:['return title.trim()']}),
+    chatToolCall('title-http', 'http_request', {input:{url:'https://api.example.test/checks'}, label:'Requested', state:'Recovered', summary:'HTTP 401', output:['Authentication required']}),
+    chatToolCall('title-git', 'git', {input:{args:['diff','--','src/lib/title.ts']}, label:'Compared', output:['+ return title.trim()']}),
+    chatToolCall('title-test', 'run_command', {input:{command:'pnpm test -- title'}, label:'Ran', state:'Recovered', summary:'Exit 1 (recovered)', output:['Worker unavailable'], result:'Exit 1'}),
+  ]);
+  const verification = toolExampleGroup('Worked for 4s · 4 steps', 'check-circle', [
+    chatToolCall('title-check', 'run_command', {input:{command:'pnpm test -- title --runInBand'}, label:'Ran', output:['2 tests passed'], result:'Exit 0'}),
+    chatToolCall('title-search', 'mcp__notion__search', {input:{text:'Title fix'}, state:'Recovered', summary:'Retried · invalid parameter', output:['Expected query']}),
+    chatToolCall('title-retry', 'mcp__notion__search', {input:{query:'Title fix'}, output:['Release notes']}),
+    chatToolCall('title-notes', 'web_fetch', {target:'Release notes', input:{url:'https://example.test/releases'}, label:'Read', output:['Saved titles retain punctuation.']}),
+  ]);
+  const recovered = start + checks + '<p>I’ll rerun the title tests with one worker.</p>' + verification + `
+    <div class="formatted-message">
+      <p><strong>Both title tests passed.</strong> The fix in <code>src/lib/title.ts</code> preserves punctuation and trims <em>only the outer spaces</em>.</p>
+      <ol>
+        <li><strong>What changed</strong>
+          <ul><li><code>title.trim()</code> removes leading and trailing spaces.</li>
+          <li>Saved titles keep their punctuation, including the question mark in <code>What’s new?</code></li></ul>
+        </li>
+        <li><strong>Verification</strong> ran locally with <code>--runInBand</code>. I couldn’t read the remote checks.</li>
+      </ol>
+    </div>${actions()}</article>`;
+  const question = `${userTurn('Look for the team’s release notes before you draft the update.', 'You · 11:44')}
+    <article class="assistant-turn">${assistantMeta(view,'11:44')}
+      <p class="outcome-note">${icon('shield-check')}Shared memory access wasn’t granted. I used the local notes.</p>
+      <p class="outcome-note">${icon('clock')}You stopped this turn.</p></article>
+    ${userTurn('Continue with the local notes. Ask me about the wording.', 'You · 11:45')}
+    <article class="assistant-turn">${assistantMeta(view,'11:45')}
+      <section class="outcome-card">
+        <h3 class="outcome-note">${icon('chat-circle-text')}Waiting for your reply</h3>
+        <p>Which format should I use for the release notes?</p>
+        <button class="text-button" data-action="draft-choice" data-reply="Write a short summary.">Short summary</button>
+        <button class="text-button" data-action="draft-choice" data-reply="Use a checklist.">Checklist</button>
+      </section></article>`;
+  const expired = `${userTurn('Before you publish, confirm the rule for saved titles.', 'You · 11:52')}
+    <article class="assistant-turn">${assistantMeta(view,'11:52')}
+      <section class="outcome-card">
+        <h3 class="outcome-note">${icon('clock')}Question expired — reply to continue</h3>
+        <p>${esc(restoreQuestion)}</p>
+        <button class="text-button" data-action="reply-to-expired">${icon('chat-circle-text')}Reply in chat</button>
+      </section></article>`;
+  const approval = `${userTurn('Keep the punctuation. Prepare the fix for review.', 'You · 11:54')}
+    <article class="assistant-turn">${assistantMeta(view,'11:54')}
+      <section id="restore-write-request" class="outcome-card" tabindex="-1">${restoreApprovalBody(appState.outcomeDecision)}</section>
+    </article>`;
+  const turns = {'chat-outcomes':recovered, 'chat-attention':question, 'chat-expired':expired,
+    'chat-approval':approval, 'chat-retry':modelTimeoutExample(view)};
+  return Object.entries(turns).map(([id, content]) =>
+    `<section class="outcome-turn" id="${id}" tabindex="-1" aria-label="${outcomeTurns[id][0]}">${content}</section>`).join('');
+}
+function previousAttempt() {
+  return `<p class="outcome-note previous" role="status">${icon('arrow-clockwise')}Previous attempt stopped — retried and succeeded below</p>`;
+}
 function conversation(view) {
-  if (view === toolAudit.route) return userTurn(esc(toolAudit.goal), 'You · 11:42') + localMessages(view);
+  if (view === 'chat-outcomes') return outcomeConversation(view) + localMessages(view);
+  if (view === toolAudit.route) return walkthrough() + localMessages(view);
   if (verificationFleets.has(view)) return verificationConversation(view);
   if (evidenceViews.has(view)) return reviewEvidenceConversation(view);
   if(view==='mcp-scout') return mcpConversation();
@@ -5311,7 +5489,7 @@ function localMessage(view, message) {
 function localMessages(view) {return (appState.messages[view]||[]).map(message=>localMessage(view,message)).join('');}
 function previewReplyBody(reply) {
   if(reply.status==='stopped')return '<p class="inline-status stopped-turn">Stopped.</p>';
-  if(!reply.text)return replyProgress('Working');
+  if(!reply.text)return replyProgress('Sending…');
   return `<p class="preview-reply-text">${esc(reply.text)}</p>${reply.status==='settled'?actions():'<small data-chat-loading="true">Writing…</small>'}`;
 }
 const releasePullRequest = 'https://github.com/agentsfleet/platform-images/pull/58';
@@ -5587,6 +5765,7 @@ function networkSummary(view) {
     </section>`;
 }
 function summary(view) {
+  if (view === toolAudit.route) return walkthroughSummary();
   if (verificationFleets.has(view)) return verificationSummary(view);
   if (evidenceViews.has(view)) return reviewEvidenceSummary(view);
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
@@ -5596,6 +5775,14 @@ function summary(view) {
   if (view === 'linkwarden-question') return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">
     ${summarySection('Durable tasks', `<button class="summary-row restore-summary-task" type="button" data-action="view-restore-task">${icon('stack')}${esc(linkwardenTask.title)}${restoreSummaryStatus(view)}${icon('caret-right')}</button>`)}</aside></div>`;
   if(view==='linkwarden-restore') return linkwardenSummary(view);
+  if (view === 'chat-outcomes') {
+    const steps = ['Compare the restored workspace','Run the title tests','Report the results'].map(step => ({step, status:'completed'}));
+    const jumps = Object.entries(outcomeTurns).map(([id, [label, time, glyph]]) =>
+      `<button class="summary-row" data-outcome="${id}">${icon(glyph)}${label}<time>${time}</time></button>`).join('');
+    return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">
+      ${summarySection('In this chat',`<div class="outcome-jumps">${jumps}</div>`)}
+      ${summarySection('Plan',planList(steps))}${networkSummary(view)}</aside></div>`;
+  }
   if (statusFleets.has(view) || receiptFleets.has(view) || view === 'linkwarden-tools' || view === 'linkwarden-retry')
     return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">${fleetList('Wakes on', [], 'Messages only')}${networkSummary(view)}</aside></div>`;
   if(view==='curious-otter'||view==='nosy-magpie'){
@@ -5820,8 +6007,8 @@ function reviewTurnBody() {
   const {state, answer, clarified} = conversationReview;
   const partial = answer ? `<div class="review-answer"><p>${esc(answer)}</p></div>` : '';
   const body = {
-    queued: () => reviewLiveCue('Waiting to start'),
-    running: () => reviewLiveCue('Run started', {motion:'start'}),
+    queued: () => reviewLiveCue('Queued'),
+    running: () => reviewLiveCue('Working', {motion:'start'}),
     thinking: () => reviewThoughtCue(0),
     resumed: () => reviewLiveCue('Live updates restored', {target:'Waiting for the next update'}),
     context: () => reviewLiveCue('Compacting conversation context', {motion:'working', target:'Summarizing earlier messages.'}),
@@ -5872,9 +6059,9 @@ function reviewSummarySections() {
     reconnect: ['warning-circle', 'Reconnect live updates', 'review-connection-notice'],
   }[state];
   const step = {
-    queued: 'Waiting to start',
+    queued: 'Queued',
     context: 'Compacting conversation context',
-    running: 'Run started',
+    running: 'Working',
     thinking: 'Thinking',
     resumed: 'Last confirmed: workspace compared',
     active: 'Re-run the title regression',
@@ -5891,7 +6078,7 @@ function reviewSummarySections() {
     : `<button type="button" class="summary-row" data-review-target="review-run-plan">
       ${icon(state === 'settled' ? 'check-circle' : 'list-bullets')}<span class="review-turn-summary">
         <span class="review-current-step">${step}</span><small class="review-progress-count">${reviewStepCount()}</small></span>${icon('caret-right')}</button>`;
-  return `${attention ? summarySection('Needs attention', `<button type="button" class="summary-row" data-review-target="${attention[2]}">${icon(attention[0])}<span>${attention[1]}</span>${icon('caret-right')}</button>`, state === 'question' ? 'question' : 'attention') : ''}
+  return `${attention ? summarySection('Needs attention', `<button type="button" class="summary-row" data-review-target="${attention[2]}">${icon(attention[0])}<span>${attention[1]}</span>${icon('caret-right')}</button>`, state === 'question' ? 'question' : state === 'reconnect' ? 'attention' : 'failure') : ''}
     ${summarySection(state === 'settled' ? 'Result' : 'Progress', progress)}`;
 }
 function reviewConnectionNotice() {
@@ -6015,7 +6202,14 @@ function applyConversationReview(state, announcement = '') {
     $('.review-progress-count',plan).textContent = nextPlan.content.querySelector('.review-progress-count').textContent;
     $('ol',plan).replaceWith(nextPlan.content.querySelector('ol'));
   }
-  if (state === 'settled') current.dataset.replyText = reviewAnswer();
+  if (state === 'settled') {
+    current.dataset.replyText = reviewAnswer();
+    const retry = $('#review-prior-turns > :last-child[data-retried] .review-failure');
+    if (retry) {
+      retry.outerHTML = previousAttempt();
+      icons($('#review-prior-turns'));
+    }
+  }
   else delete current.dataset.replyText;
   $('#review-summary-top').innerHTML = reviewSummarySections();
   $('#review-connection').innerHTML = reviewConnectionNotice();
@@ -6033,10 +6227,10 @@ function playConversationReview(resume = false) {
   stopConversationPlayback();
   if (!resume) {
     conversationReview.answer = '';
-    applyConversationReview('queued', 'Waiting to start.');
+    applyConversationReview('queued', 'Queued.');
   }
   const receipt = [
-    ['running','Run started.', 1200],
+    ['running','Working.', 1200],
     ['thinking','', 480],
     ['active','Re-running the title regression.', 520],
     ['writing','', 1800],
@@ -6118,7 +6312,7 @@ function loadConversationReviewHistory() {
   firstVisible.scrollIntoView({block:'start',behavior:'instant'});
   $('#action-announcement').textContent = '40 earlier turns loaded.';
 }
-function submitConversationReview(text, files = []) {
+function submitConversationReview(text, files = [], retry = false) {
   const answering = conversationReview.state === 'question';
   const choice = answering && /^(?:my preference is (?:to )?)?(keep|preserve|retain|strip|remove|omit)(?: (?:the )?punctuation)?[.!]?$/i.exec(text.trim())?.[1]?.toLowerCase();
   if (choice) conversationReview.punctuation = ['strip','remove','omit'].includes(choice) ? 'strip' : 'keep';
@@ -6139,6 +6333,7 @@ function submitConversationReview(text, files = []) {
   }
   $$('button',previous).forEach(button => button.remove());
   previous.removeAttribute('id');
+  if (retry) previous.dataset.retried = '';
   $('#review-prior-turns').append(request.firstElementChild, previous);
   conversationReview.request = text;
   request.innerHTML = userTurn(esc(text), 'You · Preview', files);
@@ -6322,7 +6517,7 @@ function inlineChatLog(id, title, glyph, lines, status, notice = '', command = '
         <header>${icon(glyph)}<span>${esc(title)}</span>${copyToolText(id + '-lines', remaining > 0 ? 'Copy output preview' : 'Copy output')}</header>
         <div class="receipt-body">
           ${duration ? `<p class="log-meta">Duration ${esc(duration)}</p>` : ''}
-          ${taskText ? `<p class="log-meta">${esc(taskText)}</p>` : ''}
+          ${taskText ? `<p class="log-meta formatted-message">${esc(taskText)}</p>` : ''}
           ${changes ? `<div class="receipt-lines"><code>${esc(changes.path)} ${changeCounts(changes)}</code></div>` : ''}
           <div class="receipt-lines" id="${id}-lines">
             ${rows(lines.slice(0, previewLines))}
@@ -6560,7 +6755,7 @@ function compactToolResult(id, tool, input, lines) {
   const noun = tool === 'list_mcp_resources' ? 'resource' : tool === 'list_mcp_resource_templates' ? 'template' : '';
   const count = noun ? `<small>${lines.length} ${noun}${lines.length === 1 ? '' : 's'}</small>` : '';
   return `<div class="compact-tool">
-    ${tool === 'task_input' ? `<p>${esc(input.text)}</p>` : ''}
+    ${tool === 'task_input' ? `<p class="formatted-message">${esc(input.text)}</p>` : ''}
     <div class="compact-tool-output">
       <div><div id="${id}-lines">${lines.map(line => `<p>${esc(line)}</p>`).join('')}</div>${count}</div>
       ${copyToolText(id + '-lines', 'Copy output')}
@@ -6615,22 +6810,22 @@ function linkwardenCommands() {
   const checkout = 'git status --short --branch && git log --oneline -2 && git remote -v';
   const failed = 'pnpm test -- title-regression';
   const retry = 'pnpm test -- title-regression --runInBand';
-  return toolExampleGroup('Worked · 3 commands', 'terminal-window', [
+  return toolExampleGroup('Worked · 3 steps', 'terminal-window', [
     chatToolCall('checkout-call', 'shell', {input: {command: checkout}, output: [
       '## dev...origin/dev', '154a1b86 Merge pull request #5', '7ebd5e89 test: verify the pinned title regression',
       'origin  https://github.com/agentsfleet/linkwarden.git (fetch)', 'origin  https://github.com/agentsfleet/linkwarden.git (push)',
     ], result: 'Exit 0'}),
-    chatToolCall('test-call', 'shell', {input: {command: failed}, state: 'Recovered', label: 'Ran command (exit 1)', summary: '',
+    chatToolCall('test-call', 'shell', {input: {command: failed}, state: 'Recovered', label: 'Ran command', summary: 'Exit 1 (recovered)',
       output: ['FAIL  title regression', 'Expected the saved title to round-trip unchanged.', '1 test failed'], result: 'Exit 1'}),
     chatToolCall('retry-call', 'shell', {input: {command: retry}, result: 'Exit 0',
       output: ['PASS  title regression', '1 test passed']}),
   ]);
 }
 
-function restoreApprovalBody() {
-  if (appState.restoreWriteDecision) {
-    const approved = appState.restoreWriteDecision === 'approved';
-    return `<p class="inline-chat-label">${icon(approved ? 'check-circle' : 'x')}GitHub write access ${appState.restoreWriteDecision}</p>`;
+function restoreApprovalBody(decision = appState.restoreWriteDecision) {
+  if (decision) {
+    const approved = decision === 'approved';
+    return `<p class="inline-chat-label">${icon(approved ? 'check-circle' : 'x')}GitHub write access ${decision}</p>`;
   }
   return `<p class="inline-chat-label">${icon('key')}Allow GitHub write access?</p>
     <p class="request-purpose">The fleet needs to push the fix for PR&nbsp;#11 to <code>agentsfleet/linkwarden</code>.</p>
@@ -6638,12 +6833,14 @@ function restoreApprovalBody() {
 }
 
 function modelTimeoutExample(view) {
-  return `${userTurn(restoreFailedPrompt, 'You · 1:12 AM')}
-    <article class="assistant-turn" id="restore-model-error">${assistantMeta(view,'1:12 AM')}
+  const time = view === 'chat-outcomes' ? '11:57' : '1:12 AM';
+  return `${userTurn(restoreFailedPrompt, 'You · ' + time)}
+    <article class="assistant-turn" id="restore-model-error">${assistantMeta(view,time)}
+      ${appState.messages[view]?.some(({reply}) => reply?.retry && reply.status === 'settled') ? previousAttempt() : `
       <div class="retry-note model-failure" role="alert">${icon('warning')}<p>The model timed out.</p>
         <button class="text-button retry-action" data-action="retry-model-reply" type="button" ${turnRuns(view) ? 'disabled' : ''}>${icon('arrow-clockwise')}Try again</button>
       </div>
-      <details class="model-failure-details"><summary>View details</summary><p>The provider timed out while the fleet was waiting for a response.</p></details>
+      <details class="model-failure-details"><summary>View details</summary><p>The provider timed out while the fleet was waiting for a response.</p></details>`}
     </article>`;
 }
 
@@ -6739,7 +6936,7 @@ function linkwardenToolEvidence(view) {
     chatToolCall('restore-task-call', 'task_input', {target: exampleTaskTitle, input: {durable_task_id: exampleTaskId, text: restoreSteer},
       output: ['The task reads the guidance at its next step.'], result: 'Input accepted'}),
     chatToolCall('restore-plan-update', 'update_plan', {input: {plan: restorePlanAfterCheck}, result: 'Plan updated'}),
-    chatToolCall('restore-publish-call', 'propose_change', {target: 'Linkwarden PR #11', state: 'Failed',
+    chatToolCall('restore-publish-call', 'propose_change', {target: 'Linkwarden PR #11', label: 'Checked changes', state: 'Attention', summary: 'Branch changed',
       output: ['The pull request head changed during validation.'], result: 'Publication refused'}),
   ]);
   const compared = 'The restored workspace matched all 128 saved entries.';
@@ -6804,12 +7001,12 @@ function linkwardenLiveCommands() {
     ['package', 'cd linkwarden && (npm i -g yarn@4.12.0 …)'],
     ['connection', 'timeout 15 curl -sI https://registry.npmjs.org/ …'],
   ];
-  return toolExampleGroup('Command failed · 2 tools, 9 commands', 'warning', [
+  return toolExampleGroup('Worked · 11 steps', 'terminal-window', [
     chatToolCall('live-task-start', 'task_start', {label: 'Background task', state: 'Unconfirmed', result: 'Outcome unavailable', notice: notShown}),
     chatToolCall('live-git-status', 'command', {command: 'cd linkwarden && git status --short && git branch --show-current …', result: 'Completed', notice: notShown}),
     chatToolCall('live-http', 'http_request', {label: 'HTTP request', state: 'Unconfirmed', result: 'Outcome unavailable', notice: notShown}),
     chatToolCall('live-git-show', 'command', {command: 'cd linkwarden && git show --stat HEAD | head -20; grep -rn "title…',
-      state: 'Failed', result: 'Failed', notice: notShown}),
+      state: 'Recovered', summary: 'Retried', result: 'Earlier command stopped', notice: notShown}),
     ...completed.map(([id, command]) => chatToolCall('live-' + id, 'command', {command, result: 'Completed', notice: notShown})),
     chatToolCall('live-registry-probe', 'command', {command: probe, output: ['000', 'rc=6', '1.5.0'], result: 'Exit 0'}),
   ]);
@@ -7447,7 +7644,7 @@ const catalogHelpers = {
   interrupt_agent: 'Subagent 1 · Interrupt requested · Previously done',
   close_agent: 'Subagent 1 · Close requested · Previously done',
 };
-function catalogExampleRow([name, , input, output, result]) {
+function catalogExampleRow([name, , input, output, result], walkthrough = false) {
   const command = name === 'shell' || name === 'run_command';
   const target = {
     file_read: input.path, file_edit: input.path, file_write: input.path, image: input.path, ls: input.path,
@@ -7457,6 +7654,7 @@ function catalogExampleRow([name, , input, output, result]) {
   }[name] ?? input.schedule_id;
   const infer = command || ['http_request', 'update_plan', 'manage_process', 'ask_user', 'find', 'grep'].includes(name);
   return chatToolCall('tool-case-' + name, name, {
+    screenshot: walkthrough === true && name === 'screenshot' ? exampleDomainScreenshot : undefined,
     input, output, target: infer ? undefined : target || '', duration: command ? '' : '264ms', result, summary: '',
     state: name === 'run_command' ? 'Recorded' : '', changes: catalogChanges[name], helper: catalogHelpers[name],
     resource: name === 'mcp__docs__lookup' ? 'docs · lookup' : '',
@@ -7507,16 +7705,184 @@ function registerReceipt(view, receipt) {
 for (const receipt of [...verificationFixtures.catalog, ...verificationFixtures.additional, ...verificationFixtures.configured]) registerReceipt('tool-' + receipt.name, receipt);
 for (const receipt of verificationFixtures.restore) registerReceipt(receipt.caseId, receipt);
 verificationFixtures.preferences.forEach((receipt, index) => registerReceipt('preference-' + (index + 1), receipt));
+// Each entry is an answer to the recorded prompt, separate from the saved output.
+// The renderer still uses the case's original arguments, tool identity and result.
+const walkthroughAnswers = {
+  'restore-access': 'The fleet already held write access to agentsfleet/linkwarden for this run.',
+  'restore-network': 'The registry lookup returned no HTTP response. Bun reported version 1.5.0.',
+  'restore-failure': 'The saved title changed when the test read it back. The next run checked the same case again.',
+  'restore-interrupt': 'The diff check stopped before it recorded any file totals.',
+  'restore-session': 'The test continued in session 67. There was no exit code yet.',
+  'restore-result': 'Session 67 finished with one passing test.',
+  'restore-change': 'The saved change adds two lines to CAUSE.md.',
+  'restore-schedule': 'A check for the pull request remained scheduled every 30 minutes.',
+  'restore-trigger': 'A completed check on pull request #11 could still wake this fleet.',
+  'restore-publish': 'The branch changed during validation. The runner kept the changes local.',
+  git: 'Only CAUSE.md has local changes.',
+  ls: 'The checkout contains CAUSE.md, README.md and a tests directory.',
+  find: 'I found two Markdown files, CAUSE.md and README.md.',
+  grep: 'The first line of CAUSE.md contains “Title regression”.',
+  file_read: 'The report says the saved title changes when the app reads it back.',
+  file_write: 'I recorded the title regression and its symptom in CAUSE.md.',
+  file_edit: 'The heading now reads “Title check”.',
+  apply_patch: 'I removed obsolete.md from the review checkout.',
+  update_plan: 'The digests match. The title check is running, and reviewing the changes comes next.',
+  ask_user: 'Should I rerun the check on the new head?',
+  shell: 'This checkout uses Bun 1.5.0.',
+  run_command: 'The command was still running when the session opened. Its session number is 67.',
+  manage_process: 'The title regression passed. The runner reported one passing test.',
+  propose_change: 'Validation passed and the runner published the changes to the existing pull request.',
+  web_search: 'I found IANA’s guide to example domains. It explains which names are reserved for documentation.',
+  web_fetch: 'You can use example.com in documentation without registering it.',
+  browser_open: 'The page links to “IANA-managed Reserved Domains”.',
+  browser: 'I followed the link to the list of reserved domains.',
+  screenshot: 'The browser captured the reserved domains page. The sample image is in the tool details.',
+  image: 'The title-check.png receipt has no saved preview. I can’t verify the image from this record.',
+  request_access: 'The request covers read and write access to agentsfleet/linkwarden.',
+  http_request: 'GitHub returned HTTP 200. Pull request #11 is open and has not been merged.',
+  tool_search: 'The docs connector offers a lookup by guide title.',
+  list_mcp_resources: 'The docs server lists a resource called Review guide.',
+  list_mcp_resource_templates: 'The server accepts a guide slug in docs://review/{slug}.',
+  read_mcp_resource: 'The guide asks reviewers to compare the recorded check result with the changed files.',
+  mcp__docs__lookup: 'The guide is available at docs://review/guide.',
+  mcp__linear__list_issues: 'Two issues remain open. LWR-42 covers punctuation and LWR-51 covers restoring the workspace.',
+  mcp__linear__get_issue: 'LWR-42 asks us to verify punctuation in restored titles.',
+  mcp__notion__search: 'I found the Release handoff page in Notion.',
+  mcp__sentry__list_projects: 'The connected account lists the Engineering project.',
+  fleet_activity: 'Release watch is reviewing check results.',
+  fleet_steer: 'I asked Release watch for its latest result.',
+  message: 'I posted an update that the title check is running.',
+  notify: 'I sent a notification that the title check passed.',
+  spawn_agent: 'Reviewer 1 started comparing the file digests.',
+  send_input: 'Reviewer 1 accepted the request to include untracked files.',
+  followup_task: 'The reviewer accepted the follow-up to summarize any differences.',
+  wait_agent: 'The digests match, including the untracked files.',
+  list_agents: 'Reviewer 1 is done. No other reviewer appears in the list.',
+  interrupt_agent: 'The reviewer had already finished when the interrupt arrived.',
+  close_agent: 'The close request reached a reviewer that had finished its work.',
+  define_subagent: 'The title reviewer is ready to check saved titles.',
+  invoke_subagent: 'The title reviewer started the comparison.',
+  send_message: 'The reviewer received the note about punctuation.',
+  manage_subagents: 'One title reviewer is active.',
+  delegate: 'The helper found that both saved titles match.',
+  spawn: 'A helper started checking punctuation.',
+  task_start: 'The title check is queued for the next available runner.',
+  task_input: 'The next attempt will include untracked files.',
+  task_control: 'I requested a pause. The runner has yet to confirm it.',
+  schedule: 'The reminder is set for December 5 at 12:30 PM in Kolkata.',
+  current_time: 'The runner reported 07:00 UTC on December 5, 2026.',
+  sleep: 'One second elapsed before the next check.',
+  cron_add: 'The recurring check will run every 30 minutes in the Asia/Kolkata time zone.',
+  cron_list: 'One recurring check watches Linkwarden pull request #11 every 30 minutes.',
+  cron_update: 'I paused the recurring check for the review.',
+  cron_run: 'A single run is queued.',
+  cron_runs: 'The latest check completed at 12:30 PM in Kolkata.',
+  cron_remove: 'I removed the test schedule.',
+  trigger_add: 'Pull request events in agentsfleet/linkwarden can now wake this fleet.',
+  trigger_list: 'The active subscription listens for pull request events in agentsfleet/linkwarden.',
+  trigger_remove: 'I removed the test subscription for pull request events.',
+};
+const auditChapters = ['Workspace & files','Web & integrations','Team & tasks','Schedules & triggers','Preferences'];
+function walkthroughTurn(route) {
+  const item = receiptFleets.get(route);
+  const answer = item.reply || walkthroughAnswers[item.caseId || item.name];
+  const search = route === 'tool-web_search';
+  const result = item.reply ? '' : `<ul class="audit-call work-content" aria-label="Tool activity">${receiptRow(item, true)}</ul>`;
+  const source = search ? `<a class="reply-citation" href="${exampleDomainPages[0].url}" target="_blank" rel="noopener noreferrer">IANA · Example Domains ${icon('arrow-up-right')}</a>` : '';
+  return `<section class="audit-turn" data-embedded-case="${route}" id="audit-${route}" tabindex="-1">
+    <h3 class="sr-only">${esc(item.fleetName)}</h3>
+    ${userTurn(esc(item.prompt),'You')}
+    <article class="assistant-turn" data-reply-text="${esc(answer)}">
+      ${assistantMeta(toolAudit.route,'')}
+      ${item.reply ? '' : `<div class="audit-label"><code>${esc(item.name)}</code>${search ? '<button type="button" data-action="replay-search">Replay search</button>' : ''}</div>`}
+      ${search ? '<div id="search-progress" role="status" hidden></div>' : ''}
+      <div class="audit-result">${result}<div class="formatted-message"><p>${esc(answer)}</p>${source}</div>${actions()}</div>
+    </article></section>`;
+}
+function walkthrough() {
+  return toolAudit.sections.map(({name, request, cases}, group) =>
+    `<section class="audit-chapter" data-example-group="${group}" aria-label="${esc(name)}">
+      <h2 class="day-marker">${esc(name)}</h2><p class="sr-only">${esc(request)}</p>
+      ${cases.map(walkthroughTurn).join('')}</section>`).join('');
+}
+function walkthroughSummary() {
+  const routes = toolAudit.sections.flatMap(section => section.cases);
+  const names = new Set(routes.map(route => receiptFleets.get(route)).filter(item => !item.reply).map(item => item.name));
+  const links = toolAudit.sections.map(({cases}, i) =>
+    `<button class="summary-row" data-outcome="audit-${cases[0]}">${auditChapters[i]}<small>${cases.length}</small>${icon('caret-right')}</button>`).join('');
+  return `<div class="summary-stack"><aside class="summary" aria-label="Fleet summary">
+    ${summarySection('Tool examples', `<p class="audit-count">${names.size} tools · ${routes.length} sample turns</p>
+      <label class="search">${icon('magnifying-glass')}<input type="search" id="audit-search" placeholder="Find a tool" aria-label="Find a tool in this chat"></label>
+      <div id="audit-matches" aria-live="polite"></div>
+      <button class="summary-row audit-search-jump" data-outcome="audit-tool-web_search">${icon('globe')}Web search${icon('caret-right')}</button>`)}
+    ${summarySection('In this chat', `<div class="audit-links">${links}</div>`)}
+    ${summarySection('Reference', '<a class="summary-row" href="#linkwarden-tools">Tool catalog' + icon('caret-right') + '</a>')}
+    </aside></div>`;
+}
+function bindWalkthrough() {
+  const field = $('#audit-search');
+  const matches = $('#audit-matches');
+  const rows = $$('.audit-turn');
+  const normalized = value => value.toLowerCase().replaceAll(/[_ -]+/g,' ').trim();
+  field.oninput = () => {
+    const query = normalized(field.value);
+    const found = rows.filter(row => {
+      const name = $('.audit-label code',row)?.textContent || 'preferences';
+      const text = normalized(name + ' ' + $('h3',row).textContent);
+      return query.split(' ').every(word => text.includes(word));
+    });
+    matches.innerHTML = !query ? '' : found.map(row =>
+      `<button class="summary-row" data-outcome="${row.id}">${esc($('h3',row).textContent)}</button>`).join('') || '<p>No matching tools</p>';
+  };
+  field.onkeydown = event => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    $('button',matches)?.click();
+  };
+  const tool = new URLSearchParams(location.search).get('tool');
+  const match = tool && rows.find(row => row.dataset.embeddedCase === 'tool-' + tool);
+  if (match) jumpToOutcome(match.id);
+  else if (phoneLayout.matches) restoreScrollPort().scrollTop = 0;
+}
+async function replaySearch(button) {
+  const progress = $('#search-progress');
+  const result = progress.nextElementSibling;
+  button.disabled = true;
+  result.hidden = true;
+  progress.hidden = false;
+  // Timings illustrate the sample only. Live labels follow observed events.
+  for (const [label, ms] of [['Sending…',1100],['Queued',1200],['Working',1000],
+    ['Thinking · 1s',1100],['Searching the web · IANA example domains',1800]]) {
+    if (!progress.isConnected) return;
+    progress.innerHTML = replyProgress(label);
+    await new Promise(resolve => setTimeout(resolve, ms));
+  }
+  progress.hidden = true;
+  progress.replaceChildren();
+  result.hidden = false;
+  button.disabled = false;
+}
+
+function receiptRow(receipt, walkthrough = false) {
+  const catalog = catalogRows.get(receipt.name);
+  if (catalog && !receipt.caseId) return catalogExampleRow(catalog, walkthrough);
+  const recovery = receipt.caseId === 'restore-failure';
+  const blocked = receipt.caseId === 'restore-publish';
+  const state = recovery ? 'Recovered' : blocked ? 'Attention' : receipt.status === 'interrupted' ? 'Interrupted'
+    : receipt.name === 'run_command' && receipt.exitCode === undefined ? 'Recorded' : 'Succeeded';
+  return chatToolCall(receipt.caseId || 'tool-case-' + receipt.name, receipt.name, {
+    label: recovery ? 'Ran command' : blocked ? 'Checked changes' : receipt.label,
+    summary: recovery ? 'Exit 1 (recovered)' : blocked ? 'Branch changed' : undefined,
+    input:receipt.arguments, output:receipt.output, changes:receipt.changes?.[0], state,
+    result:blocked ? 'Changes kept locally' : receipt.exitCode === undefined ? '' : 'Exit ' + receipt.exitCode,
+  });
+}
 function receiptConversation(view) {
   const receipt = receiptFleets.get(view);
   const prompt = userTurn(esc(receipt.prompt), 'You · 11:43');
   const header = assistantMeta(view,'11:44');
   if (receipt.reply) return prompt + `<article class="assistant-turn">${header}<p>${esc(receipt.reply)}</p></article>`;
-  const catalog = catalogRows.get(receipt.name);
-  const row = catalog && !receipt.caseId ? catalogExampleRow(catalog)
-    : chatToolCall('tool-case-' + receipt.name, receipt.name, {label:receipt.label, input:receipt.arguments,
-      output:receipt.output, changes:receipt.changes?.[0], result:receipt.exitCode === undefined ? '' : 'Exit ' + receipt.exitCode,
-      state:receipt.name === 'run_command' && receipt.exitCode === undefined ? 'Recorded' : ({failed:'Failed', interrupted:'Interrupted'})[receipt.status] || 'Succeeded'});
+  const row = receiptRow(receipt);
   return prompt + `<article class="assistant-turn">${header}${toolExampleGroup('Tool activity', 'terminal-window', [row], true)}</article>`;
 }
 
@@ -7602,7 +7968,7 @@ function toolReferenceGroups() {
     ])
     + toolExampleGroup('Command outcome examples', 'terminal-window', [
       chatToolCall('tool-running', 'shell', {label: 'Running command', input: {command: 'bun run test'}, current:true, state: 'Running', output: ['Starting tests…'], result: 'Running'}),
-      chatToolCall('tool-failed', 'shell', {input: {command: 'bun run test'}, state: 'Failed', output: ['1 test failed'], result: 'Exit 1'}),
+      chatToolCall('tool-failed', 'shell', {input: {command: 'bun run test'}, state: 'Attention', label:'Ran command', summary:'Exit 1', output: ['1 test failed'], result: 'Exit 1'}),
       chatToolCall('tool-interrupted', 'shell', {input: {command: 'bun run test'}, state: 'Interrupted', output: ['Running title regression…'],
         notice: 'Only partial output was saved.', result: 'Interrupted'}),
       chatToolCall('tool-unknown', 'shell', {label: 'Command', state: 'Unconfirmed', result: 'Outcome unavailable', notice: 'No output was recorded.'}),
@@ -7701,6 +8067,14 @@ function syncPreviewReply(view, reply) {
     text.textContent = reply.text;
     return;
   }
+  if (reply.retry && reply.status === 'settled') {
+    const previous = $('#restore-model-error .model-failure');
+    if (previous) {
+      $('#restore-model-error .model-failure-details').remove();
+      previous.outerHTML = previousAttempt();
+      icons($('#restore-model-error'));
+    }
+  }
   body.innerHTML=previewReplyBody(reply);
   icons(body);
   syncPreviewControls(view);
@@ -7727,8 +8101,9 @@ function runPreviewReply(view, message) {
   const reply=message.reply;
   const first = view.startsWith('fleet-') && reply.id===0;
   const greeting = /^(?:hello|hi|hey)[!.?]*$/i.test(message.text);
-  const restore = view==='linkwarden-retry' && message.text===restoreFailedPrompt;
-  const response = first ? PREVIEW_REPLIES.first : greeting ? PREVIEW_REPLIES.greeting : restore ? PREVIEW_REPLIES.restore : PREVIEW_REPLIES.checklist;
+  const restore = reply.retry || (view === 'linkwarden-retry' && message.text === restoreFailedPrompt);
+  const response = view === 'chat-outcomes' && reply.retry ? 'I found the cause. The parser strips punctuation before saving the title, so the test loses the final question mark.'
+    : first ? PREVIEW_REPLIES.first : greeting ? PREVIEW_REPLIES.greeting : restore ? PREVIEW_REPLIES.restore : PREVIEW_REPLIES.checklist;
   const words = response.split(' ');
   let count=0;
   function reveal() {
@@ -7763,11 +8138,12 @@ function appendPreviewTurn(view, entry) {
 function retryModelReply(view) {
   if (turnRuns(view)) return;
   const messages=appState.messages[view] ||= [];
-  const entry={text:restoreFailedPrompt,files:[],reply:{id:messages.length,text:'',status:'running'}};
+  const entry={text:restoreFailedPrompt,files:[],reply:{retry:true,id:messages.length,text:'',status:'running'}};
   messages.push(entry);
   appendPreviewTurn(view,entry);
   $('#message').focus({preventScroll:true});
-  anchorPreviewPrompt();
+  if (view === 'chat-outcomes') jumpToOutcome('chat-retry');
+  else anchorPreviewPrompt();
   runPreviewReply(view,entry);
 }
 function sendMessage() {
@@ -7956,10 +8332,15 @@ document.addEventListener('click', e=>{
     }
     return;
   }
+  if (b.dataset.outcome) {
+    jumpToOutcome(b.dataset.outcome);
+    return;
+  }
   if (b.dataset.restoreDecision) {
-    appState.restoreWriteDecision = b.dataset.restoreDecision;
+    if (appState.view === 'chat-outcomes') appState.outcomeDecision = b.dataset.restoreDecision;
+    else appState.restoreWriteDecision = b.dataset.restoreDecision;
     const request = $('#restore-write-request');
-    request.innerHTML = restoreApprovalBody();
+    request.innerHTML = restoreApprovalBody(b.dataset.restoreDecision);
     const access = $('#restore-access');
     if (access) { access.outerHTML = restoreAccessRow(); icons($('#restore-access')); }
     icons(request);
@@ -8032,7 +8413,7 @@ document.addEventListener('click', e=>{
       reviewAnchor('review-current',false);
       break;
     case 'retry-conversation-review':
-      submitConversationReview(conversationReview.request);
+      submitConversationReview(conversationReview.request, [], true);
       break;
     case 'review-provider-example':
       selectConversationReview('provider-interruption');
@@ -8072,6 +8453,8 @@ document.addEventListener('click', e=>{
       break;
     }
     case 'review-answer':showQuestion();break;
+    case 'replay-search':replaySearch(b);break;
+    case 'reply-to-expired':$('#message').focus();break;
     case 'draft-choice':draftChoice(b.dataset.reply);break;
     case 'earlier-messages': {
       const first = $('.conversation');
@@ -8587,7 +8970,7 @@ function applySidebarViewport() {
   syncSummaryToggle();
   setSidebarExpanded(!phoneLayout.matches && (sidebarPreference ?? wideSidebar.matches));
 }
-if (/Mac|iPhone|iPad/.test(navigator.platform)) $('#find-fleet kbd').textContent = '⌘ K';
+if (/Mac|iPhone|iPad/.test(navigator.platform)) $('#find-fleet kbd').textContent = '⌘K';
 phoneLayout.addEventListener('change', applySidebarViewport);
 wideSidebar.addEventListener('change', applySidebarViewport);
 applySidebarViewport();
@@ -8598,6 +8981,10 @@ function openLinkedView() {
   const view = !requested || requested === 'conversation-review' ? 'linkwarden-restore'
     : requested === 'guffbolt-tools' ? 'linkwarden-tools'
     : requested === 'linkwarden-live' ? 'guffbolt-review' : requested;
+  if (Object.hasOwn(outcomeTurns, view) && view !== 'chat-outcomes') {
+    showView('chat-outcomes',false,view);
+    return;
+  }
   if (['app-loading-tiles', 'app-loading-full', 'guffy-loading'].includes(view)) { showView('app-loading'); return; }
   if (cliAuthorizationViews.has(view)) { showView('cli-sign-in', false, view); $('#cli-authorization-title').focus({preventScroll:true}); return; }
   if (view === 'orbit') { showView('terminal', true, 'orbit'); return; }

@@ -136,6 +136,10 @@ impl Schedules {
             .await
             .map_err(error::query(CONTEXT_WRITE))?
         else {
+            if crate::timer::TimerStore::cancel_bare_on(&mut tx, fleet, schedule).await? {
+                tx.commit().await.map_err(error::query(CONTEXT_WRITE))?;
+                return Ok(Ok(true));
+            }
             return Ok(Ok(false));
         };
         let announcement = Receipt {

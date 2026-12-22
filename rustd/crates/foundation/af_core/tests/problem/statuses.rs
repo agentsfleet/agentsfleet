@@ -50,8 +50,6 @@ fn durable_task_preconditions_are_distinct_from_lifecycle_and_allowance_refusals
         (error_code::DURABLE_TASK_LIMIT_EXHAUSTED, 429),
         (error_code::DURABLE_TASK_PRECONDITION_FAILED, 412),
         (error_code::FLEET_PRECONDITION, 428),
-        (error_code::SCHEDULE_CAP_REACHED, 409),
-        (error_code::SCHEDULE_LIMIT_REACHED, 409),
         (error_code::SUBAGENT_CAP_REACHED, 400),
         (error_code::SUBAGENT_ROLE_EXISTS, 409),
         (error_code::SUBAGENT_PRIVILEGE_DENIED, 403),

@@ -97,9 +97,6 @@ impl Unanswered {
     pub fn tool_code(self) -> ToolErrorCode {
         match self {
             Self::Unreachable => ToolErrorCode::AgentsfleetdUnreachable,
-            Self::Refused(Some(code)) if code == error_code::SCHEDULE_CAP_REACHED => {
-                ToolErrorCode::ScheduleCapReached
-            }
             Self::Refused(Some(code)) if code == error_code::SCHEDULE_NOT_FLEET_OWNED => {
                 ToolErrorCode::ScheduleNotFleetOwned
             }

@@ -102,10 +102,10 @@ describe("FleetThread — tool cells", () => {
     const [ok, bad, cut, unsaid, live] = cells();
     if (!ok || !bad || !cut || !unsaid || !live) throw new Error("Missing tool rows");
     expect(bulletOf(ok).getAttribute("class")).toContain("text-inherit");
-    expect(bulletOf(bad).getAttribute("class")).toContain(FAILURE);
+    expect(bulletOf(bad).getAttribute("class")).toContain("text-(--provider-amber)");
     // A failure says so in words, never by colour alone.
-    expect(headerOf(bad)).toContain("Failed: making request GET https://x/ Failed");
-    expect(bulletOf(cut).getAttribute("class")).toContain("text-warning");
+    expect(headerOf(bad)).toContain("Tried making request GET https://x/ Needs attention");
+    expect(bulletOf(cut).getAttribute("class")).toContain("text-(--provider-amber)");
     expect(headerOf(cut)).toContain("Interrupted");
     // An older runner's call settled without saying how: no colour claims success.
     expect(bulletOf(unsaid).getAttribute("class")).not.toContain(SUCCESS);
@@ -114,6 +114,15 @@ describe("FleetThread — tool cells", () => {
     expect(bulletOf(live).getAttribute("class")).toContain("text-info");
     expect(bulletOf(ok).getAttribute("data-tool-shimmer")).toBeNull();
   });
+
+  it.each([["cancelled", "Needs attention"], ["processed", "Recovered"]] as const)(
+    "keeps a shell rejection with no exit amber on %s", (status, label) => {
+      renderCalls([call({name: TOOL_NAME.SHELL, status: FAILED, exitCode: undefined, outputHead: "Denied"})], status);
+      const terminal = document.querySelector('[data-slot="terminal-block"] [data-command-outcome]');
+      expect(terminal?.textContent).toBe(label);
+      expect(terminal?.className).toContain("text-(--provider-amber)");
+    },
+  );
 
   it("test_tool_cell_previews_three_rows", () => {
     const eight = Array.from({ length: 8 }, (_, index) => `line ${index + 1}`).join("\n");
@@ -174,9 +183,9 @@ describe("FleetThread — tool cells", () => {
     ]);
     const [ran, shell] = cells();
     if (!ran || !shell) throw new Error("Missing tool rows");
-    const group = screen.getByRole("button", {name: /^Tool activity: Worked.* · 2 commands$/});
+    const group = screen.getByRole("button", {name: /^Tool activity: Worked.* · 2 steps$/});
     expect(group.querySelector(`.${FAILURE}`)).toBeNull();
-    expect(headerOf(ran)).toBe("Ran command (exit 2) Recovered");
+    expect(headerOf(ran)).toBe("Ran command Exit 2 (recovered) Recovered");
     expect(bulletOf(ran).classList.contains("text-(--provider-amber)")).toBe(true);
     expect(within(ran).getByText("exit 2", { exact: true }).closest("[data-command-outcome]")?.className).toContain("text-(--provider-amber)");
     expect(ran.textContent).toContain("echo two");
@@ -194,6 +203,15 @@ describe("FleetThread — tool cells", () => {
     ], RECEIVED);
     expect(screen.getByRole("button", {name: "Tool activity: Check the logs actual.log"})).toBeTruthy();
     expect(cells()[1]?.dataset.state).toBe("recovered");
+  });
+
+  it("keeps the unresolved HTTP failure red and labels its recorded error", () => {
+    renderCalls([call({name: TOOL_NAME.HTTP_REQUEST, status: FAILED, args: {url: "https://example.com"},
+      outputHead: "HTTP 503 Service unavailable"})], "fleet_error");
+    const row = cells()[0]!;
+    expect(bulletOf(row).classList.contains(FAILURE)).toBe(true);
+    expect(within(row).getByRole("heading", {name: "Error"})).toBeTruthy();
+    expect(row.textContent).toContain("HTTP 503");
   });
 
   it("keeps a failed turn's last nonzero command red when the fleet only read diagnostics afterward", () => {
@@ -304,7 +322,7 @@ describe("FleetThread — tool cells", () => {
     // Pin test: the reloaded turn reads exactly as it did live.
     expect(toolRegion()).toEqual(liveCells);
     expect(liveCells).toHaveLength(3);
-    expect(liveCells[1]).toContain("Failed: making request POST https://x/ Failed");
+    expect(liveCells[1]).toContain("Tried making request POST https://x/ Recovered");
     expect(liveCells[1]).toContain("Recorded input");
     expect(liveCells[1]).not.toContain('"method"');
     fireEvent.click(within(cells()[1]!).getByRole("button", {name: "Recorded input"}));
@@ -349,7 +367,7 @@ describe("FleetThread — tool cells", () => {
     expect(edit!.querySelector("[data-changed-file]")).toBeNull();
     expect(edit!.textContent).not.toMatch(/\+\d+ −\d+/);
     expect(edit!.textContent).toContain("└old_text not found");
-    expect(headerOf(edit!)).toContain("Failed");
+    expect(headerOf(edit!)).toContain("Recovered");
   });
 
   it("test_tool_output_is_literal_text", () => {

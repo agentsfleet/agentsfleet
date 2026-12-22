@@ -5,7 +5,8 @@ WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
 )
 SELECT l.workspace_id, l.fleet_id, l.turn_id,
-       l.durable_task_id IS NOT NULL AS tasked,
+       (l.durable_task_id IS NOT NULL
+        OR COALESCE((a.subagent_spec ->> 'read_only')::boolean, false)) AS read_only,
        l.fencing_token AS run_fence,
        COALESCE(a.fencing_token, l.fencing_token) AS live_fence,
        (a.active_run_id IS NULL OR a.active_run_id = l.id) AS attempt_matches,

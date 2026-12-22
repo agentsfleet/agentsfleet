@@ -143,12 +143,11 @@ impl TimerStore {
     ///
     /// # Errors
     /// Propagates datastore or row-decoding failures.
-    pub async fn list_for_fleet(&self, fleet_id: &Uuid7, limit: i64) -> Result<Vec<Timer>> {
+    pub async fn list_for_fleet(&self, fleet_id: &Uuid7) -> Result<Vec<Timer>> {
         let mut conn = self.database.acquire().await?;
         let rows: Vec<TimerRow> = sqlx::query_as(queries::LIST_FLEET_TIMERS)
             .bind(fleet_id)
             .bind(TimerType::USER_VISIBLE)
-            .bind(limit.clamp(1, 100))
             .fetch_all(&mut *conn)
             .await
             .map_err(query(CONTEXT_LIST))?;
@@ -203,6 +202,26 @@ impl TimerStore {
             .map_err(query(CONTEXT_CANCEL))?;
         tx.commit().await.map_err(query(CONTEXT_CANCEL))?;
         Ok(Ok(cancelled.is_some()))
+    }
+
+    /// Cancels an active user-visible bare timer (`schedule_id IS NULL`) on the
+    /// caller's transaction. Returns `true` when a row was cancelled.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn cancel_bare_on(
+        conn: &mut PgConnection,
+        fleet_id: &Uuid7,
+        timer_id: &Uuid7,
+    ) -> Result<bool> {
+        let cancelled: Option<Uuid7> = sqlx::query_scalar(queries::CANCEL_BARE_FLEET_TIMER)
+            .bind(timer_id)
+            .bind(fleet_id)
+            .bind(TimerType::USER_VISIBLE)
+            .fetch_optional(conn)
+            .await
+            .map_err(query(CONTEXT_CANCEL))?;
+        Ok(cancelled.is_some())
     }
 
     /// Cancels all active timers linked to `schedule_id` on the caller's transaction.

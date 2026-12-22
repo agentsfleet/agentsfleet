@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use af_core::{clock, test_util::trace::Capture};
 use af_crypto::{entropy::Entropy, secret::Kek};
-use afd_approval::Inbox;
 use afd_bus::wake::Wake;
 use afd_credential::credential::{Broker, Vendors, platform::Platform};
 use afd_cron::{ClaimedTimer, TimerHandler as _, TimerOutcome, TimerType, TurnTimerHandler};
@@ -74,7 +73,7 @@ fn offline_handler() -> DaemonTimerHandler {
     let gateway = Gateway::new(GatewayDependencies {
         recovery: RecoverySettings::default(),
         runners: runners.clone(),
-        database: database.clone(),
+        database,
         runs: run_service,
         bus: bus.clone(),
         stream_limit: afd_sse::StreamLimit::new(usize::MAX),
@@ -85,11 +84,10 @@ fn offline_handler() -> DaemonTimerHandler {
         frames: FrameCeilings::default(),
     });
     DaemonTimerHandler {
-        turns: TurnTimerHandler::new(turns.clone()),
+        turns: TurnTimerHandler::new(turns),
         runners,
         runs,
         durable_tasks,
-        approvals: Inbox::new(database, bus.clone(), turns),
         gateway,
         bus,
     }
@@ -122,7 +120,6 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
     let handler = offline_handler();
     for kind in [
         TimerType::ExpiryReaper,
-        TimerType::ApprovalSweep,
         TimerType::HeadRefreshRetry,
         TimerType::WaitRecheck,
     ] {
@@ -256,7 +253,7 @@ mod integration_timers {
             Ok(TimerOutcome::Fired)
         }
         async fn handle_system(&self, timer: &ClaimedTimer) -> afd_cron::Result<TimerOutcome> {
-            if timer.timer_type == TimerType::ApprovalSweep {
+            if timer.timer_type == TimerType::ExpiryReaper {
                 self.0.fetch_add(1, Ordering::SeqCst);
             }
             Ok(TimerOutcome::Fired)
@@ -308,9 +305,9 @@ mod integration_timers {
         super::super::arm_or_retry_at_boot(
             &mut supervisor,
             &store,
-            TimerType::ApprovalSweep,
+            TimerType::ExpiryReaper,
             clock::now(),
-            "cron:timers:boot-approval-sweep",
+            "cron:timers:boot-expiry-reaper",
         )
         .await;
         migrate_private(&handle).await;
@@ -336,10 +333,10 @@ mod integration_timers {
         handle.cleanup().await;
 
         assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
-        assert_eq!(claimed.expect("claim armed approval_sweep timer"), 1);
+        assert_eq!(claimed.expect("claim armed expiry_reaper timer"), 1);
         assert_eq!(seen.load(Ordering::SeqCst), 1);
         let recovered = capture.only("timer_boot_arm_recovered");
-        assert_eq!(recovered.field("timer_type"), Some("approval_sweep"));
+        assert_eq!(recovered.field("timer_type"), Some("expiry_reaper"));
         assert!(recovered.field("attempt").is_some());
     }
 }

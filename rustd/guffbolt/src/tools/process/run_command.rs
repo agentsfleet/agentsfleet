@@ -142,16 +142,20 @@ impl Handler for RunCommand<'_> {
             .promote_background(id, process, initial_bytes, notification_timeout);
 
         let initial_text = collected.text(budget);
-        let daemon_tag = if arguments.daemon {
-            " (daemon=true)"
+        let status_line = if arguments.daemon {
+            format!(
+                "Process running in background with process_id {} (daemon=true). \
+                 Proceed immediately with your next tool calls — daemons suppress stall alerts \
+                 and only emit a ProcessEvent if they exit.",
+                id.get()
+            )
         } else {
-            ""
+            format!(
+                "Process running in background with process_id {}. \
+                 Wait for ProcessEvent notifications instead of polling manage_process(status).",
+                id.get()
+            )
         };
-        let status_line = format!(
-            "Process running in background with process_id {}{daemon_tag}. \
-             Wait for ProcessEvent notifications instead of polling manage_process(status).",
-            id.get()
-        );
         ToolOutput::succeeded(output::with_line(initial_text, &status_line))
     }
 }

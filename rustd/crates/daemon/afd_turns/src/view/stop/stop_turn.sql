@@ -1,10 +1,12 @@
 -- Stop: ends one turn of a fleet's lane in one statement. Unsettled rows in `loops.active_turns`
 -- are atomically moved into `loops.done_turns` with cancelled status, their live attempt is
--- marked for cancellation, and open approvals close with them. Already settled rows in
--- `loops.done_turns` are reported without mutation.
+-- marked for cancellation, and open approvals close with them. A turn that settled `waiting`
+-- keeps its row in `loops.done_turns` and has its open question closed. Every other settled
+-- row is reported without mutation.
 --
 -- $1 workspace · $2 fleet · $3 turn · $4 cancelled status · $5 active attempt status ·
--- $6 closed approval status · $7 resolver · $8 detail
+-- $6 closed approval status · $7 resolver · $8 detail · $9 waiting status ·
+-- $10 question approval type
 WITH target_row AS MATERIALIZED (
   SELECT row_id FROM (
     SELECT t.thread_id AS row_id FROM loops.active_turns t
@@ -98,14 +100,25 @@ WITH target_row AS MATERIALIZED (
   SET status = $6, resolved_at = clock_timestamp(),
       resolution = jsonb_build_object('by', $7::text, 'by_name', NULL),
       detail = $8, updated_at = now()
-  FROM archived c
-  WHERE g.fleet_id = $2 AND g.workspace_id = $1 AND g.turn_id = c.id AND g.resolved_at IS NULL
-  RETURNING g.id
+  WHERE g.fleet_id = $2 AND g.workspace_id = $1 AND g.resolved_at IS NULL
+    AND (g.turn_id IN (SELECT id FROM archived)
+         OR (g.approval_type = $10
+             AND g.turn_id = (SELECT t.id FROM target t WHERE t.settled AND t.status = $9)))
+  RETURNING g.id, g.turn_id
 )
 SELECT t.sequence, t.status, t.settled,
        EXISTS (SELECT 1 FROM run) AS running,
        COALESCE((SELECT array_agg(m.runner_id ORDER BY m.id) FROM marked m), '{}') AS runners,
        COALESCE((SELECT array_agg(m.id ORDER BY m.id) FROM marked m), '{}') AS runs,
        (SELECT count(*) FROM archived) AS cancelled,
-       (SELECT count(*) FROM closed) AS closed
+       COALESCE((SELECT array_agg(c.id ORDER BY c.id) FROM closed c), '{}') AS closed_gates,
+       COALESCE((SELECT array_agg(c.turn_id ORDER BY c.id) FROM closed c), '{}') AS closed_gate_turns,
+       (SELECT count(*) FROM fleet.approvals g
+         WHERE g.fleet_id = $2 AND g.resolved_at IS NULL
+           AND g.id NOT IN (SELECT id FROM closed)) AS pending_approvals,
+       t.settled AND EXISTS (
+         SELECT 1 FROM fleet.approvals g
+         WHERE g.fleet_id = $2 AND g.turn_id = t.id AND g.status = $6
+           AND g.resolution ->> 'by' = $7
+       ) AS stopped_before
 FROM target t

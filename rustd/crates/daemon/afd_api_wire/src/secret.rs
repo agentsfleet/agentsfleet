@@ -29,10 +29,6 @@ pub struct StoreSecretRequest<'a> {
     #[cfg_attr(feature = "openapi", schema(value_type = Object))]
     #[serde(borrow)]
     pub data: &'a RawValue,
-    /// Optional existing `custom_secret` holding the same canonical host to
-    /// delete and replace atomically in one transaction.
-    #[serde(default, borrow)]
-    pub replaces: Option<Cow<'a, str>>,
 }
 
 /// `PUT /v1/workspaces/{workspace_id}/secrets/{name}` — replace the body.
@@ -221,20 +217,19 @@ mod tests {
     }
 
     #[test]
-    fn a_create_body_requires_kind_and_accepts_optional_replaces() {
+    fn a_create_body_requires_kind() {
         serde_json::from_str::<StoreSecretRequest<'_>>(
             r#"{"name":"stripe","data":{"token":"tok"}}"#,
         )
         .expect_err("kind is required");
 
         let request: StoreSecretRequest<'_> = serde_json::from_str(
-            r#"{"name":"stripe-new","kind":"custom_secret","data":{"host":"api.stripe.com","token":"tok"},"replaces":"stripe-old"}"#,
+            r#"{"name":"stripe-new","kind":"custom_secret","data":{"host":"api.stripe.com","token":"tok"}}"#,
         )
         .expect("the request parses");
 
         assert_eq!(request.name, "stripe-new");
         assert_eq!(request.kind, "custom_secret");
-        assert_eq!(request.replaces.as_deref(), Some("stripe-old"));
         assert_eq!(
             request.data.get(),
             r#"{"host":"api.stripe.com","token":"tok"}"#

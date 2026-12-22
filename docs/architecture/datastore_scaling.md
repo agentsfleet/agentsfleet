@@ -93,7 +93,7 @@ Replicas can accept more than the limit between samples.
 ### Timers and scheduled wakes
 
 `loops.timers` stores one-shot agent timers, native recurring crons and system sweeps inside Postgres, with no external scheduler service.
-The system sweeps are `wait_recheck`, `expiry_reaper`, `approval_sweep` and `head_refresh_retry`.
+The system sweeps are `wait_recheck`, `expiry_reaper` and `head_refresh_retry`.
 
 `TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows and sleeps until that exact instant. When no timer is active, it sleeps indefinitely with zero idle SQL queries.
 

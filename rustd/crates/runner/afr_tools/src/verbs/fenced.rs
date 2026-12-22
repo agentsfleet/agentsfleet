@@ -206,9 +206,6 @@ impl SubagentBackend for Fenced<'_, '_> {
                     name: &name,
                     description: &description,
                     system_prompt: &system_prompt,
-                    write_tools: request.write_tools,
-                    mcp_tools: request.mcp_tools,
-                    subagent_tools: request.subagent_tools,
                 })
                 .await
                 .map_err(refusal)

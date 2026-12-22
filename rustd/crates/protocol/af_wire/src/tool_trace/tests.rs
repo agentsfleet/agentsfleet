@@ -22,6 +22,7 @@ fn call(call_id: &str) -> ToolTraceCall<'static> {
         name: Cow::Borrowed("file_read"),
         arguments,
         status: ToolCallStatus::Succeeded,
+        recovered: false,
         output_head: Some(Cow::Borrowed("# agentsfleet")),
         output_tail: Some(Cow::Borrowed("MIT")),
         output_line_count: Some(214),

@@ -22,8 +22,7 @@ use crate::harness::{self, Fleet};
 use crate::integration_workspace_approvals::SUBJECT;
 
 /// The bearer a signed-in person's browser session presents. A router built
-/// `with_dashboard_holding` the fixture's subject accepts it as that person, and
-/// only a signed-in person may approve or deny; the fixture's API key may not.
+/// `with_dashboard_holding` the fixture's subject accepts it as that person.
 pub(crate) const SESSION: &str = "fixture.header.payload";
 
 /// The seeded gates' expiry: 2100-01-01, far past any run, so no test seeding

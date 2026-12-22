@@ -6,7 +6,8 @@ import { PersonLabel } from "@/components/domain/shared/identity/PersonLabel";
 
 const SUBJECT = "user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu";
 const SHORTENED = "user_3HizL…kKCu";
-const SWEEPER = "system:approval_gate_sweeper";
+const CONNECTION = "connection:github";
+const CONNECTION_LABEL = "Workspace connection (github)";
 
 afterEach(cleanup);
 
@@ -32,11 +33,11 @@ describe("PersonLabel — the name arrives with the row", () => {
     expect(screen.getByText(SHORTENED)).toBeTruthy();
   });
 
-  // The sweeper is not a person and has no user row to join to. Its label is
+  // A connection is not a person and has no user row to join to. Its label is
   // decided here, not by the absence of a name.
   it("names the daemon's own sentinel rather than shortening it", () => {
-    render(<PersonLabel actor={SWEEPER} name="" />);
-    expect(screen.getByText("Auto-swept")).toBeTruthy();
+    render(<PersonLabel actor={CONNECTION} name="" />);
+    expect(screen.getByText(CONNECTION_LABEL)).toBeTruthy();
   });
 
   it("names an unrecognised sentinel generically", () => {
@@ -47,8 +48,8 @@ describe("PersonLabel — the name arrives with the row", () => {
   // A sentinel is what the daemon calls itself. A name joined against one
   // would be a bug in the join, and the sentinel still wins.
   it("prefers the sentinel over any name a join produced for it", () => {
-    render(<PersonLabel actor={SWEEPER} name="Ada Lovelace" />);
-    expect(screen.getByText("Auto-swept")).toBeTruthy();
+    render(<PersonLabel actor={CONNECTION} name="Ada Lovelace" />);
+    expect(screen.getByText(CONNECTION_LABEL)).toBeTruthy();
     expect(screen.queryByText("Ada Lovelace")).toBeNull();
   });
 

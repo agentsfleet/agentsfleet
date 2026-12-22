@@ -41,8 +41,7 @@ const SECRET_FIELD: &str = "webhook_secret";
 const ASKED_FOR: &str = "sentry";
 
 /// The bearer a signed-in person's browser session presents, which the
-/// dashboard half answers with: only a signed-in person approves an access
-/// card on the dashboard's route, and an API key is refused there.
+/// dashboard half answers with.
 pub(super) const SESSION: &str = "fixture.header.payload";
 
 /// The event type a continuation is written under.
@@ -50,6 +49,9 @@ const EVENT_CONTINUATION: &str = "continuation";
 
 /// What every fixture person's subject starts with.
 const SUBJECT_PREFIX: &str = "user_live_approval_callback_";
+
+/// The Slack user the fixture's person is linked as.
+pub(super) const SLACK_MEMBER: &str = "U0MEMBER01";
 
 /// Two fleets, two pending access cards, and a deployment holding a signing
 /// secret.
@@ -72,6 +74,9 @@ pub(super) struct Fixture {
     pub(super) fleet: Uuid7,
     pub(super) other_fleet: Uuid7,
     pub(super) user: Uuid7,
+    /// The Slack team [`Self::seed`] links the fixture's person in. Minted per
+    /// fixture: an install's account is unique across the deployment.
+    pub(super) slack_team: String,
     /// Each fleet's card and the action a callback names it by. The store mints
     /// them when [`Self::seed`] raises the cards; until then they name nothing.
     pub(super) gate: Uuid7,
@@ -98,6 +103,7 @@ impl Fixture {
             fleet: mint_id(),
             other_fleet: mint_id(),
             user: mint_id(),
+            slack_team: format!("T{}", mint_id().as_str().replace('-', "").to_uppercase()),
             gate: mint_id(),
             other_gate: mint_id(),
             action: mint_id(),
@@ -128,6 +134,7 @@ impl Fixture {
         self.seed_tenant().await;
         self.seed_gates().await;
         self.seal_signing_secret().await;
+        self.link_slack_member().await;
     }
 
     /// The tenant, both workspaces, the person, and both fleets.

@@ -42,10 +42,12 @@ pub const RESPONSE_MAX_BYTES: usize = 1024 * 1024;
 pub type OutboundFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, Refused>> + Send + 'a>>;
 
 /// Whether a request may have the host's bound sign-in attached at send time.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInChoice {
     /// Attach the sign-in bound to the request's host, if any.
     Automatic,
+    /// Attach the sign-in of this name, for a host that has more than one.
+    Named(String),
     /// Never attach a sign-in.
     Never,
 }

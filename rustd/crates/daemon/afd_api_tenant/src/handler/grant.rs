@@ -3,7 +3,7 @@
 //! Two verbs, list and revoke. There is no create on this path: a grant is
 //! requested by the fleet's own run with `request_access`, and a person
 //! approves it once on the card that request raises, so no caller of this
-//! surface ever names a grant into being. Only a signed-in person revokes one.
+//! surface ever names a grant into being.
 //!
 //! # Reading a grant and revoking one are separate capabilities
 //!
@@ -35,7 +35,7 @@ use axum::response::{IntoResponse as _, Response};
 use http::StatusCode;
 use serde::Deserialize;
 
-use crate::auth::{SignedInPerson, WorkspaceContext};
+use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::handler::fleet::detail::{FleetPath, parse_fleet_id};
 use crate::services::{FleetGrants as _, TenantPlane};
@@ -118,8 +118,7 @@ pub(crate) async fn list<D: TenantPlane>(
 ///
 /// A 204 and no body. What the revoke leaves behind is a row, not an absence —
 /// the grant keeps its `approved_at`, so the history still records that
-/// somebody once said yes. Only a signed-in person revokes: an API key earns
-/// 403 and nothing changes.
+/// somebody once said yes.
 #[cfg_attr(feature = "openapi", utoipa::path(
     delete,
     path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/integration-grants/{grant_id}",
@@ -128,8 +127,7 @@ pub(crate) async fn list<D: TenantPlane>(
     summary = "Revoke an integration grant",
     description = concat!(
         "Revokes a grant. A live run keeps what it was issued; the fleet's next run and ",
-        "its next token mint do not hold it. Requires a signed-in person; an API key ",
-        "receives 403.",
+        "its next token mint do not hold it. Requires `grant:write`.",
     ),
     params(
         afd_http::openapi::path::Grant,
@@ -137,7 +135,6 @@ pub(crate) async fn list<D: TenantPlane>(
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
-        (status = 403, description = "An API key revoked a grant (`UZ-AUTH-001`)"),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         afd_http::openapi::GuardedFailures,
     ),
@@ -145,7 +142,7 @@ pub(crate) async fn list<D: TenantPlane>(
 pub(crate) async fn revoke<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
-    person: SignedInPerson,
+    person: PersonIdentity,
     Path(GrantPath { fleet_id, grant_id }): Path<GrantPath>,
 ) -> Result<Response, Refusal> {
     let fleet = parse_fleet_id(&fleet_id)?;
@@ -198,7 +195,7 @@ async fn report_revoked<D: TenantPlane>(
     workspace: &Uuid7,
     fleet: &Uuid7,
     grant: &Uuid7,
-    person: &SignedInPerson,
+    person: &PersonIdentity,
 ) {
     let held = services.grants().page(workspace, fleet).await;
     let kind = held

@@ -1,5 +1,5 @@
-//! A fleet is shared from its first message, and only a signed-in person
-//! opens its network.
+//! A fleet is shared from its first message, and `fleet:write` changes its
+//! network.
 
 use super::fixture::{FIRST_MESSAGE, Fixture, SESSION};
 use super::{json_body, mint, send, send_with_headers};
@@ -105,42 +105,17 @@ async fn a_person_opens_a_fleets_network() {
     f.cleanup().await;
 }
 
-/// An API key changes a fleet's name, but never its network: 403, and the
-/// fleet is unchanged.
+/// An API key narrows and widens a fleet's network, as a signed-in person does.
 #[tokio::test]
-async fn an_api_key_cannot_open_a_fleets_network() {
+async fn an_api_key_changes_a_fleets_network() {
     let f = Fixture::create().await;
     let key = f.router();
     let (fleet, etag) = created(&f.create_fleet(&key, &f.token).await);
 
-    for body in [
-        json!({"http_egress": "restricted"}),
-        json!({"package_domains": true}),
-        json!({"name": "renamed-by-key", "http_egress": "restricted"}),
-    ] {
-        let refused = patch(&f, &key, &f.token, &fleet, &etag, &body).await;
-        assert_eq!(refused.status(), StatusCode::FORBIDDEN, "{body}");
-        assert_eq!(
-            json_body(refused).await["error_code"],
-            error_code::AUTH_FORBIDDEN.as_str()
-        );
-    }
-    assert_eq!(network(&f, &fleet).await, ("public".to_owned(), false));
-
-    let renamed = patch(
-        &f,
-        &key,
-        &f.token,
-        &fleet,
-        &etag,
-        &json!({"name": "renamed"}),
-    )
-    .await;
-    assert_eq!(
-        renamed.status(),
-        StatusCode::OK,
-        "a name is not the network"
-    );
+    let body = json!({"http_egress": "restricted", "package_domains": true});
+    let updated = patch(&f, &key, &f.token, &fleet, &etag, &body).await;
+    assert_eq!(updated.status(), StatusCode::OK);
+    assert_eq!(network(&f, &fleet).await, ("restricted".to_owned(), true));
     f.cleanup().await;
 }
 

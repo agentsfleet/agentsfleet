@@ -20,13 +20,6 @@ pub(super) fn read(
             .validate()
             .map_err(|report| invalid(format!("telemetry: {report}")))?,
         tuning: super::tuning::Tuning::from(&**settings),
-        schedule_caps: settings.schedules.caps().ok_or_else(|| {
-            invalid(
-                "schedules: max_fleet_authored_per_fleet must not exceed max_total_per_fleet \
-                 (both between 1 and 100)"
-                    .to_owned(),
-            )
-        })?,
         hybrid_memory: settings.memory.hybrid.clone(),
     })
 }

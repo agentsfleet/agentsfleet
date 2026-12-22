@@ -140,7 +140,6 @@ export type SubagentSummary = {
   conversation_id: string;
   parent_lane_id: string;
   role: string;
-  type_name: string;
   workspace_mode: string;
   status: string;
   model_override?: string | null;

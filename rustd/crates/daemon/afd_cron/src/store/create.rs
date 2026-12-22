@@ -1,4 +1,4 @@
-//! Atomic schedule creation: locks fleet writer turn, enforces caps, writes
+//! Atomic schedule creation: locks fleet writer turn, writes
 //! `fleet.schedules` + `loops.timers` in one transaction, then wakes NATS.
 
 use af_core::id::Uuid7;
@@ -8,8 +8,8 @@ use jiff::Timestamp;
 use sqlx::PgConnection;
 
 use super::history::{Fact, Receipt};
-use super::{CONTEXT_WRITE, NewSchedule, Refused, ScheduleCaps, Schedules};
-use crate::{Result, Schedule, Source, error, sql};
+use super::{CONTEXT_WRITE, NewSchedule, Refused, Schedules};
+use crate::{Result, Schedule, error, sql};
 
 impl Schedules {
     /// Creates a native schedule and arms its PostgreSQL timer in one transaction.
@@ -65,9 +65,6 @@ impl Schedules {
         {
             return Ok(Err(Refused::Unheld));
         }
-        if let Some(refused) = check_caps(&mut tx, new.fleet, new.source, self.caps).await? {
-            return Ok(Err(refused));
-        }
 
         let Some(mut created) = insert_row(&mut tx, workspace, &new, &schedule_id).await? else {
             return Ok(Err(Refused::NoSuchFleet));
@@ -120,26 +117,6 @@ async fn check_earlier(
         return Ok(Some(Err(Refused::Unheld)));
     }
     Ok(Some(Ok(row)))
-}
-
-async fn check_caps(
-    tx: &mut PgConnection,
-    fleet: &Uuid7,
-    source: Source,
-    caps: ScheduleCaps,
-) -> Result<Option<Refused>> {
-    let (total, fleet_authored): (i64, i64) = sqlx::query_as(sql::COUNT_FOR_FLEET)
-        .bind(fleet)
-        .fetch_one(tx)
-        .await
-        .map_err(error::query(CONTEXT_WRITE))?;
-    if source == Source::Fleet && fleet_authored >= i64::from(caps.max_fleet_authored_per_fleet) {
-        return Ok(Some(Refused::FleetCapReached));
-    }
-    if total >= i64::from(caps.max_total_per_fleet) {
-        return Ok(Some(Refused::TooMany));
-    }
-    Ok(None)
 }
 
 async fn insert_row(

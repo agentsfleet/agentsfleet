@@ -210,19 +210,6 @@ const REFUSED: &[(&str, &str)] = &[
         "[connectors.mail]\nsend_timeout_seconds=0",
         "send_timeout_seconds",
     ),
-    (
-        "[schedules]\nmax_fleet_authored_per_fleet=0",
-        "max_fleet_authored_per_fleet",
-    ),
-    ("[schedules]\nmax_total_per_fleet=0", "max_total_per_fleet"),
-    (
-        "[schedules]\nmax_total_per_fleet=101",
-        "max_total_per_fleet",
-    ),
-    (
-        "[schedules]\nmax_fleet_authored_per_fleet=20\nmax_total_per_fleet=10",
-        "max_fleet_authored_per_fleet",
-    ),
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),
 ];
 

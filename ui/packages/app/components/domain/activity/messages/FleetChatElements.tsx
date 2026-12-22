@@ -37,7 +37,7 @@ function ReplyElement({data}: {data: FleetChatElementData["reply-turn"]}) {
 function OperatorElement({data}: {data: FleetChatElementData["operator-turn"]}) {
   const sender = useNameSender()(data.actor);
   return <FleetMessageRow sender={data.fleetSender ? `@${data.fleetSender}` : sender.label} tone={ROW_TONE.OPERATOR} messageRole="user"
-    dimmed={data.optimistic} annotation={data.optimistic ? <span data-chat-loading="true">Sending…</span> : null} showSender={sender.shown} createdAt={data.createdAt}>
+    dimmed={data.optimistic} showSender={sender.shown} createdAt={data.createdAt}>
     <MessageUploadAttachments uploads={data.uploads} />
     {data.text.trim() ? <FleetMarkdown expandable preserveBreaks>{data.text}</FleetMarkdown> : data.uploads.length ? null : <p className="text-muted-foreground">Content preview unavailable.</p>}
   </FleetMessageRow>;

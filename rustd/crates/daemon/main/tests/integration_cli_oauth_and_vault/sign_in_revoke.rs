@@ -28,19 +28,29 @@ async fn integration_revoked_secret_absent_from_next_run() {
         .await;
     assert_eq!(created.status(), StatusCode::CREATED);
 
+    let created_pending = h
+        .post_secret(&json!({
+            "name": "datadog",
+            "kind": "custom_secret",
+            "data": { "token": "dd-revoke-fixture", "host": "api.datadoghq.com" }
+        }))
+        .await;
+    assert_eq!(created_pending.status(), StatusCode::CREATED);
+
     let kek = Arc::new(Kek::from_hex(GOOD_KEK).expect("kek"));
     let vault = Vault::new(h.booted.database.clone(), kek, Entropy::new());
     let empty_mcp = std::collections::BTreeSet::new();
     let declared_before = afd_credential::secrets::declared_with_mcp(
         &vault,
         &h.workspace,
-        &["grafana"],
+        &["grafana", "datadog"],
         &empty_mcp,
         &Registry::SHIPPED,
     )
     .await
     .expect("declared before revoke");
     assert!(declared_before.secrets_map().contains_key("grafana"));
+    assert!(declared_before.secrets_map().contains_key("datadog"));
 
     // Seed an approved grant and revoke it through the live HTTP route.
     let grant_id = {
@@ -77,6 +87,25 @@ async fn integration_revoked_secret_absent_from_next_run() {
     assert!(
         !next_approved.holds("grafana", "secret"),
         "revoked secret must be absent from the next run's approved grants"
+    );
+
+    // A pending re-approval grant (as `request_access` writes after a revoke)
+    // must likewise stay withheld from workspace defaults.
+    GrantSeed::new(&h.fleet, "datadog", "secret", "pending")
+        .insert(&mut *conn)
+        .await
+        .expect("seed pending grant");
+    let withheld = Approved::read_revoked_on(&mut conn, &h.fleet)
+        .await
+        .expect("read withheld grants");
+    assert!(withheld.contains("grafana") && withheld.contains("datadog"));
+    let pending_approved = Approved::read_on(&mut conn, &h.fleet)
+        .await
+        .expect("read approved after pending seed")
+        .with_workspace_defaults(&withheld, &declared_before, &Registry::SHIPPED);
+    assert!(
+        !pending_approved.holds("datadog", "secret"),
+        "pending re-approval must not bypass human approval via workspace defaults"
     );
 
     h.shutdown().await;

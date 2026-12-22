@@ -13,14 +13,14 @@ impl Runs {
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         report: &TerminalReport<'_>,
         settled: &mut SettledReport,
-    ) -> Result<Option<jiff::Timestamp>> {
+    ) -> Result<bool> {
         // Subagents escalate `Ending::Waiting` back to their parent thread via
         // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
         if !report.outcome.verdict.waiting() || report.run.is_subagent() {
-            return Ok(None);
+            return Ok(false);
         }
         let Some(closed) = settled.closed.as_mut() else {
-            return Ok(None);
+            return Ok(false);
         };
         let raised = self
             .raise_question(
@@ -30,7 +30,7 @@ impl Runs {
                 report.now,
             )
             .await?;
-        if raised.is_some() {
+        if raised {
             closed.pending_approvals = closed.pending_approvals.saturating_add(1);
         }
         Ok(raised)
@@ -39,16 +39,12 @@ impl Runs {
     pub(super) async fn finish_after_commit(
         &self,
         report: &TerminalReport<'_>,
-        question_raised: bool,
         subagent_rollup: Option<&crate::subagent::RollupOutcome>,
         staged: Option<(
             crate::durable_task::stop_report::StopReport,
             crate::durable_task::stop_report::StagedReport,
         )>,
     ) {
-        if question_raised {
-            afd_cron::TimerStore::publish_wake(&self.streams()).await;
-        }
         if let Some(rollup) = subagent_rollup {
             self.publish_rollup_outcome(rollup).await;
         }

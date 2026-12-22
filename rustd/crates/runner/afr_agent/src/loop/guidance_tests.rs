@@ -111,9 +111,8 @@ async fn a_subagent_with_narrowed_tools_receives_only_narrowed_guidance() {
         lane_id: "019f0000-0000-7000-8000-000000000010".into(),
         parent_lane_id: "019f0000-0000-7000-8000-000000000001".into(),
         role: "Inspector".into(),
-        type_name: "research".into(),
         workspace_mode: af_wire::subagent_verb::WorkspaceMode::Inherit,
-        system_prompt: "Inspect the working directory read-only.".into(),
+        system_prompt: Some("Inspect the working directory read-only.".into()),
         parent_checkpoint_id: None,
         share_branch: None,
     });

@@ -121,7 +121,6 @@ The daemon updates `questions` and `goal_digest` and increases the generation by
 Decisions prepared against the old generation can no longer finish the task.
 
 A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-FLEET-003`.
-Using an API key for this edit returns HTTP 403.
 
 ### How a task runs
 

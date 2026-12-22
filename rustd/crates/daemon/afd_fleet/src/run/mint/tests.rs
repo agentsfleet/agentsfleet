@@ -175,7 +175,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
         workspace_id: test_dead::id(2),
         fleet_id: test_dead::id(1),
         turn_id: "1767225600000-1".into(),
-        tasked: false,
+        read_only: false,
         binding: None,
         integrations: Vec::new(),
         revoked: std::collections::BTreeSet::new(),
@@ -202,5 +202,56 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
     assert!(
         !reason.is_empty() && !reason.contains("[UZ-") && !reason.contains("rt_"),
         "the code is the line's `error_code`, and no token rides the reason: {reason}"
+    );
+}
+
+/// An `inherit` subagent run (`read_only = true`) narrows a fleet's write
+/// repository binding to read-only before minting a GitHub installation token.
+#[cfg(feature = "test-util")]
+#[tokio::test]
+async fn read_only_subagent_mint_narrows_write_binding_to_read() {
+    use af_fleet_runtime::config::{Access, RepositoryBinding};
+
+    use super::Purpose;
+    use crate::run::scope::MintScope;
+    use crate::run::test_dead;
+
+    let write_binding =
+        RepositoryBinding::parse(r#"{"repositories":["org/app"],"access":"write"}"#)
+            .expect("valid write binding");
+    let plane = test_dead::plane();
+
+    let mut subagent_scope = MintScope {
+        workspace_id: test_dead::id(2),
+        fleet_id: test_dead::id(1),
+        turn_id: "1767225600000-2".into(),
+        read_only: true,
+        binding: Some(write_binding.clone()),
+        integrations: vec!["github".to_owned()],
+        revoked: std::collections::BTreeSet::new(),
+    };
+    plane
+        .narrow_mint_binding(&mut subagent_scope, "github", Purpose::Runner, None)
+        .expect("narrowing succeeds");
+    assert_eq!(
+        subagent_scope
+            .binding
+            .as_ref()
+            .map(RepositoryBinding::access),
+        Some(Access::Read),
+        "read-only subagent must mint read-only GitHub tokens"
+    );
+
+    let mut parent_scope = MintScope {
+        read_only: false,
+        binding: Some(write_binding),
+        ..subagent_scope
+    };
+    plane
+        .narrow_mint_binding(&mut parent_scope, "github", Purpose::Runner, None)
+        .expect("parent keeps write");
+    assert_eq!(
+        parent_scope.binding.as_ref().map(RepositoryBinding::access),
+        Some(Access::Write)
     );
 }

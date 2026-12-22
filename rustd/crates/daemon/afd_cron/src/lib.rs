@@ -32,9 +32,7 @@ pub mod validate;
 pub use self::error::{Error, Result};
 pub use self::fire::{ACTOR_PREFIX, Fire, Fired, schedule_actor};
 pub use self::model::{DesiredStatus, Schedule, Source};
-pub use self::store::{
-    Change, EditRequest, FireTarget, NewSchedule, Refused, ScheduleCaps, Schedules,
-};
+pub use self::store::{Change, EditRequest, FireTarget, NewSchedule, Refused, Schedules};
 pub use self::timer::{
     CancelCondition, ClaimedTimer, NewTimer, Timer, TimerDispatcher, TimerHandler, TimerOutcome,
     TimerStore, TimerType, TurnTimerHandler, mark_fired_before_wake,

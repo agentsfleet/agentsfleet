@@ -47,9 +47,6 @@ pub const SECRET_NAME_TAKEN: ErrorCode = ErrorCode::declare("UZ-VAULT-005");
 /// The secret name is reserved by the platform (`encryption-checkpoint`, or a connector grant key).
 pub const SECRET_NAME_RESERVED: ErrorCode = ErrorCode::declare("UZ-VAULT-006");
 
-/// Another sign-in or connected app already holds this canonical host in the workspace (409).
-pub const SECRET_HOST_TAKEN: ErrorCode = ErrorCode::declare("UZ-VAULT-007");
-
 /// The path named a fleet this daemon has no row for.
 ///
 /// Answered before any secret is resolved, and it is the ONE refusal on this
@@ -129,16 +126,6 @@ pub const APPROVAL_ALREADY_RESOLVED: ErrorCode = ErrorCode::declare("UZ-APPROVAL
 /// code two meanings.
 pub const SCHEDULE_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-SCHED-002");
 
-/// This fleet already holds as many schedules as it may.
-pub const SCHEDULE_LIMIT_REACHED: ErrorCode = ErrorCode::declare("UZ-SCHED-003");
-
-/// The fleet already holds as many schedules as it may create itself.
-///
-/// A 409 beside [`SCHEDULE_LIMIT_REACHED`], and a separate code because the
-/// remedy differs: the fleet removes one of its own, where a full fleet needs
-/// a person to remove one of theirs.
-pub const SCHEDULE_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SCHED-009");
-
 /// The fleet asked to change or delete a schedule a person made.
 ///
 /// A 403: the schedule is the fleet's to read and not to rewrite. A fleet that
@@ -160,8 +147,8 @@ pub const SUBAGENT_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-001"
 /// A custom subagent role with the requested name is already defined on this lane.
 pub const SUBAGENT_ROLE_EXISTS: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-002");
 
-/// A subagent role or invocation requested tools, capabilities, or a model
-/// outside its parent's execution policy.
+/// A subagent invocation requested a model override
+/// outside its parent's model policy.
 pub const SUBAGENT_PRIVILEGE_DENIED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-003");
 
 /// A workspace in this tenant already uses the requested name.

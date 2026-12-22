@@ -38,22 +38,22 @@ pub const MAX_LIST_SUBAGENTS: i64 = 256;
 /// Maximum pending `share` overlays attached to one parent wakeup payload.
 pub const MAX_SHARE_OVERLAYS: i64 = 32;
 
+/// What a child lane with no stored label is called.
+pub(crate) const UNLABELLED: &str = "subagent";
+
 /// Immutable spawn-time subagent specification persisted in `loops.threads.subagent_spec`.
 /// Contains only fields absent from `loops.threads` columns (`SQL-ONEFACT`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentSpec {
-    /// Built-in (`research`, `coder`, `verifier`) or custom role name.
-    pub type_name: String,
-    /// System prompt bound to invocations of this subagent.
-    pub system_prompt: String,
-    /// Strictly intersected tool allowlist permitted for this child.
+    /// The prompt of the saved role this child was started from, when it named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_prompt: Option<String>,
+    /// The tools this child may be offered: its parent's, less the durable-task
+    /// tools and, at the depth limit, the tools that start another subagent.
     pub allowed_tools: Vec<String>,
-    /// Effective write capability flag after parent policy + workspace intersection.
-    pub write_tools: bool,
-    /// Effective MCP tool capability flag after parent policy intersection.
-    pub mcp_tools: bool,
-    /// Effective nested subagent capability flag after parent policy + depth intersection.
-    pub subagent_tools: bool,
+    /// Whether this child reads the connected repository without pushing: an
+    /// `inherit` child, and every child below one.
+    pub read_only: bool,
     /// Parent checkpoint captured at spawn time (`inherit`/`share`), if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_checkpoint_id: Option<Uuid7>,
@@ -114,7 +114,6 @@ pub(crate) struct RawSubagentRow {
     pub(crate) model_override: Option<String>,
     pub(crate) workspace_mode: Option<String>,
     pub(crate) status: String,
-    pub(crate) subagent_spec: Option<sqlx::types::Json<SubagentSpec>>,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     pub(crate) created_at: Timestamp,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
@@ -123,9 +122,6 @@ pub(crate) struct RawSubagentRow {
 
 impl RawSubagentRow {
     pub(crate) fn into_row(self) -> SubagentRow {
-        let type_name = self
-            .subagent_spec
-            .map_or_else(|| "research".to_owned(), |spec| spec.0.type_name);
         let workspace_mode = self
             .workspace_mode
             .as_deref()
@@ -137,8 +133,7 @@ impl RawSubagentRow {
                 .parent_thread_id
                 .unwrap_or_else(|| conversation_id.clone()),
             conversation_id,
-            role: self.role_name.unwrap_or_else(|| type_name.clone()),
-            type_name,
+            role: self.role_name.unwrap_or_else(|| UNLABELLED.to_owned()),
             workspace_mode,
             status: self.status,
             model_override: self.model_override,
@@ -169,11 +164,10 @@ pub(crate) fn context_for_acquired(
         role: acquired
             .role_name
             .clone()
-            .unwrap_or_else(|| spec.type_name.clone())
+            .unwrap_or_else(|| UNLABELLED.to_owned())
             .into(),
-        type_name: spec.type_name.clone().into(),
         workspace_mode,
-        system_prompt: spec.system_prompt.clone().into(),
+        system_prompt: spec.system_prompt.clone().map(Into::into),
         parent_checkpoint_id: spec
             .parent_checkpoint_id
             .as_ref()

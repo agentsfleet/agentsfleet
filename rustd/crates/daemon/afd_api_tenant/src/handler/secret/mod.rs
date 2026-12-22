@@ -9,7 +9,7 @@ use std::sync::Arc;
 #[cfg(feature = "openapi")]
 use afd_api_wire::secret::StoreSecretRequest;
 use afd_api_wire::secret::{ReplaceSecretRequest, SecretsResponse, StoredSecretResponse};
-use afd_vault::{ReplaceHost, SecretBody, SecretName};
+use afd_vault::{SecretBody, SecretName};
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
@@ -22,17 +22,12 @@ use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceFleets as _, WorkspaceSecrets as _};
 
 mod delete;
-mod host;
 mod support;
 
 #[cfg(feature = "openapi")]
 pub(crate) use self::delete::__path_remove;
 pub(crate) use self::delete::remove;
 
-use host::{
-    check_connected_app_host, check_put_connected_app_host, host_conflict_refusal, parse_replaces,
-    peek_custom_secret_host, put_host_conflict_refusal,
-};
 use support::{
     check_stored_kind_writable, check_system_model_name, parse_writable_kind, read_body,
     read_store_body, require_system_scope, summary, writable_create, writable_name,
@@ -46,8 +41,6 @@ pub(super) const EVENT_DELETE: &str = "secret_delete_failed";
 
 /// Conflict state for a secret still referenced by model registry entries.
 pub(crate) const STATE_REFERENCED: &str = "referenced";
-/// Conflict state for a sign-in host already claimed by another secret or connector.
-pub(crate) const STATE_HOST_HELD: &str = "host_held";
 
 /// Refusal sentence for unreadable JSON.
 pub const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
@@ -75,10 +68,9 @@ pub(crate) type StoredSecret = StoredSecretResponse<'static>;
         "Creates an encrypted secret with an explicit `kind`; values are never returned. ",
         "Send a nonempty JSON object in `data`, up to 4 KiB. Invalid shapes return ",
         "`UZ-VAULT-001`; oversized values return `UZ-VAULT-002`.\n\n",
-        "An existing name returns 409 `UZ-VAULT-005` without changing it. A host already ",
-        "held by another `custom_secret` or connected app returns 409 `UZ-VAULT-007` unless ",
-        "`replaces` names the existing `custom_secret`. The name `encryption-checkpoint` is ",
-        "platform-managed and returns 403 `UZ-VAULT-006`.",
+        "An existing name returns 409 `UZ-VAULT-005` without changing it. Several secrets ",
+        "may sign in to one host; a fleet names the one a request uses. The name ",
+        "`encryption-checkpoint` is platform-managed and returns 403 `UZ-VAULT-006`.",
     ),
     request_body = StoreSecretRequest<'_>,
     params(
@@ -113,18 +105,11 @@ pub(crate) async fn store<D: TenantPlane>(
     )?;
     let secret = SecretBody::parse(request.data, kind).map_err(Refusal::at(EVENT_STORE))?;
     check_system_model_name(is_system, "store", &name, &secret)?;
-    let replaces = parse_replaces(request.replaces.as_deref(), &name, &secret, EVENT_STORE)?;
-    if let Some(host) = secret.host() {
-        check_connected_app_host(services.as_ref(), &owned.workspace, host, EVENT_STORE).await?;
-    }
-    write_created(
-        services.as_ref(),
-        &owned.workspace,
-        &name,
-        &secret,
-        replaces.as_ref(),
-    )
-    .await?;
+    services
+        .secrets()
+        .store(&owned.workspace, &name, &secret, services.now())
+        .await
+        .map_err(Refusal::at(EVENT_STORE))?;
 
     Ok((
         StatusCode::CREATED,
@@ -132,58 +117,6 @@ pub(crate) async fn store<D: TenantPlane>(
             name: Cow::Owned(name.into_string()),
         }),
     ))
-}
-
-async fn write_created<D: TenantPlane>(
-    services: &D,
-    workspace: &af_core::id::Uuid7,
-    name: &SecretName,
-    secret: &SecretBody,
-    replaces: Option<&SecretName>,
-) -> Result<(), Refusal> {
-    write_created_with(
-        services.secrets(),
-        services.now(),
-        workspace,
-        name,
-        secret,
-        replaces,
-    )
-    .await
-}
-
-pub(super) async fn write_created_with<S: crate::services::WorkspaceSecrets>(
-    secrets: &S,
-    now: jiff::Timestamp,
-    workspace: &af_core::id::Uuid7,
-    name: &SecretName,
-    secret: &SecretBody,
-    replaces: Option<&SecretName>,
-) -> Result<(), Refusal> {
-    if let (Some(old_name), Some(host)) = (replaces, secret.host()) {
-        match secrets
-            .store_replacing(workspace, name, secret, old_name, host, now)
-            .await
-        {
-            Ok(ReplaceHost::Replaced) => Ok(()),
-            Ok(ReplaceHost::NotHeld) => {
-                Err(host_conflict_refusal(secrets, workspace, host, EVENT_STORE).await)
-            }
-            Err(fault) if fault.is_host_taken() => {
-                Err(host_conflict_refusal(secrets, workspace, host, EVENT_STORE).await)
-            }
-            Err(fault) => Err(Refusal::at(EVENT_STORE)(fault)),
-        }
-    } else {
-        match secrets.store(workspace, name, secret, now).await {
-            Ok(()) => Ok(()),
-            Err(fault) if fault.is_host_taken() => {
-                let host = secret.host().unwrap_or_default();
-                Err(host_conflict_refusal(secrets, workspace, host, EVENT_STORE).await)
-            }
-            Err(fault) => Err(Refusal::at(EVENT_STORE)(fault)),
-        }
-    }
 }
 
 /// `GET /v1/workspaces/{workspace_id}/secrets` — the descriptors, never a value.
@@ -255,7 +188,7 @@ pub(crate) async fn list<D: TenantPlane>(
     description = concat!(
         "Replaces the entire secret with the JSON object in `data` while keeping its stored ",
         "`kind`. Omitted fields are removed. A missing name returns `UZ-VAULT-003` without ",
-        "creating it. A host held by another secret or connector returns 409 `UZ-VAULT-007`. ",
+        "creating it. ",
         "The workspace's `encryption-checkpoint` returns 403 `UZ-VAULT-006` and keeps its value.",
     ),
     request_body = ReplaceSecretRequest<'_>,
@@ -286,12 +219,6 @@ pub(crate) async fn replace<D: TenantPlane>(
     }
     let request = read_body::<ReplaceSecretRequest<'_>>(&body)?;
     SecretBody::check_object_bounds(request.data).map_err(Refusal::at(EVENT_REPLACE))?;
-    let peeked_host = (!is_system)
-        .then(|| peek_custom_secret_host(request.data))
-        .flatten();
-    if let Some(host) = peeked_host.as_deref() {
-        check_put_connected_app_host(services.as_ref(), &owned.workspace, &name, host).await?;
-    }
     let name_for_check = name.clone();
     let raw_data = request.data;
     let outcome = services
@@ -310,16 +237,6 @@ pub(crate) async fn replace<D: TenantPlane>(
         })
         .into_response()),
         Ok(Err(refused)) => Err(refused),
-        Err(fault) if fault.is_host_taken() => {
-            let host = peeked_host.as_deref().unwrap_or_default();
-            Err(put_host_conflict_refusal(
-                services.secrets(),
-                &owned.workspace,
-                host,
-                EVENT_REPLACE,
-            )
-            .await)
-        }
         Err(fault) => Err(Refusal::at(EVENT_REPLACE)(fault)),
     }
 }

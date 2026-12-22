@@ -281,7 +281,7 @@ test("the MCP prototype retries a failed probe and preserves a stale settings dr
 
 test("the MCP prototype explains workspace access and shows recorded tools in chat", async ({ page }) => {
   await page.goto(review("mcp-scout"));
-  await expect(page.locator("#page-title")).toHaveText("Connect workspace tools");
+  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
   await expect(page.getByText("With MCP tools · Sample conversation")).toBeVisible();
   const access = page.getByRole("region", { name: "Can access", exact: true });
   await expect(access).toContainText("Linear");

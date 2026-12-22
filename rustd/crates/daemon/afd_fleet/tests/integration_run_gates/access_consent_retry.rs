@@ -188,24 +188,14 @@ async fn lose_the_answer_turn(fixtures: &Fixtures, live: &Live, action: &Uuid7) 
         .expect_err("zero-backlog ledger refuses continuation after RESOLVE_GATE commits");
 }
 
-// Value: protects=a transient approve_by_connection failure after grants.request
-// committed the card and ApprovalSweep row still publishes Subject::TimersWake;
-// fails_when=early `?` return skips publish_wake and leaves an idle dispatcher
-// unwoken; seam=RunService::request_access with failing Inbox over Postgres + NATS.
+/// A connection's consent that cannot be recorded is reported to the run, so
+/// the run asks again instead of ending on an approval nobody holds.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn connection_consent_error_still_publishes_timer_wake() {
+async fn a_connection_consent_that_cannot_be_recorded_is_reported() {
     let fixtures = Fixtures::create().await;
     let live = connected_priya(&fixtures).await;
     let (run1_id, fence1) = run_identity(&live.payload);
-    let namespace = format!("consent-wake-{}", afd_db::test_util::mint_id());
-    let bus = afd_bus::test_util::lane_in(&namespace)
-        .await
-        .expect("isolated NATS namespace");
-    let mut wake = bus
-        .subscribe(&afd_bus::Subject::TimersWake)
-        .await
-        .expect("subscribe timers wake");
-    let plane = broken_approvals_plane(&fixtures, bus);
+    let plane = broken_approvals_plane(&fixtures, fixtures.bus().clone());
     let valid = github_write_request(fence1);
     let err = plane
         .request_access(&live.ready.runner, run1_id, &valid, fixtures.enrolled_at())
@@ -213,14 +203,6 @@ async fn connection_consent_error_still_publishes_timer_wake() {
         .expect_err("unreachable inbox must fail approve_by_connection");
     assert_eq!(err.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
     assert!(err.is_datastore_unavailable(), "datastore err: {err}");
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(2), wake.recv())
-        .await
-        .expect("timer wake must arrive within 2s despite approve_by_connection error")
-        .expect("valid wake frame");
-    assert!(
-        matches!(frame, afd_bus::Received::Message(ref msg) if msg.subject == afd_bus::Subject::TimersWake),
-        "expected TimersWake message, got {frame:?}"
-    );
     fixtures.cleanup().await;
 }
 

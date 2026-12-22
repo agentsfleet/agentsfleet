@@ -162,3 +162,38 @@ async fn api_only_publication_is_sealed_atomic_replayable_and_readable_without_f
     assert_sealed(&case, &root, &descriptor).await?;
     read_and_adopt(&case, &store, &root, &descriptor).await
 }
+
+#[tokio::test]
+async fn runner_private_root_with_stopped_daemons_round_trips_through_live_checkpoint_store()
+-> Checked {
+    let case = Case::new().await?;
+    let scope = TurnScope {
+        workspace_id: CheckpointOperationId(case.acquired.workspace_id.as_str().to_owned()),
+        fleet_id: CheckpointOperationId(case.acquired.fleet_id.as_str().to_owned()),
+        turn_id: CheckpointOperationId(case.acquired.turn_id.as_str().to_owned()),
+        workspace: TurnWorkspace::ApiOnly,
+    };
+    let long_command = format!("python3 -m http.server --comment {}", "x".repeat(5_000));
+    let private_root = TurnPrivateRoot {
+        history: json!({
+            "format": af_wire::run::TURN_CHECKPOINT_FORMAT,
+            "scope": scope,
+            "model": crate::seed::MODEL,
+            "provider": crate::seed::PROVIDER,
+            "root": {
+                "messages": [{"User": "launch daemon"}],
+                "stopped_daemons": [{"id": "bg-1", "command": long_command}],
+                "future_runner_field": {"v": 1},
+                "folds": [],
+                "task_source": {"turn_id": scope.turn_id, "bytes": 13}
+            }
+        })
+        .to_string(),
+    };
+    let store = super::turn_store(&case)?;
+    let descriptor = publish(&case, &store, &private_root).await?;
+    assert_sealed(&case, &private_root, &descriptor).await?;
+    read_and_adopt(&case, &store, &private_root, &descriptor).await?;
+    case.fixtures.cleanup().await;
+    Ok(())
+}

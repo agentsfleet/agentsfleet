@@ -13,12 +13,14 @@ use crate::Result;
 use crate::error::recovery_invalid;
 use crate::harness::shared::CAPS;
 
+/// Running `daemon = true` background process recorded in runner-private root
+/// state so a resumed run knows it stopped when the sandbox migrated.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StoppedDaemon {
     #[garde(skip)]
     pub(crate) process_id: u64,
-    #[garde(length(bytes, min = 1, max = 4096))]
+    #[garde(skip)]
     pub(crate) command_line: String,
 }
 

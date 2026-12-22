@@ -16,6 +16,7 @@ import {
   CONNECTION_STATUS,
   useFleetTurnStream,
 } from "../stream/useFleetTurnStream";
+import { RetryHistory, useRetryHistory } from "./useRetryHistory";
 import { useFleetThreadEntries } from "./useFleetThreadEntries";
 import { FileAttachmentAdapter } from "@/lib/api/message-files";
 import type { TurnRow } from "@/lib/api/turns";
@@ -91,7 +92,7 @@ export function FleetThread(props: FleetThreadProps) {
 }
 
 function OwnedFleetThread(props: FleetThreadProps) {
-  const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed} = useThreadRuntime(props);
+  const {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed, retries} = useThreadRuntime(props);
   const turnStop = useTurnStop(props.workspaceId, props.fleetId, stream.turns, stream.reconcileRows);
   const {connectionStatus} = stream;
   const durableTaskSubject = stream.connectionStatus === CONNECTION_STATUS.REVOKED ? null : subject;
@@ -99,7 +100,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
   const work = useMemo(() => <DurableTaskPanel lists={props.lists} approvalsInChat workspaceId={props.workspaceId} fleetId={props.fleetId}
     subject={durableTaskSubject} revision={stream.durableTasksSeq} turns={workTurns} sources={props.sources} readOnly={props.archived} />, [props.lists, props.sources, props.workspaceId, props.fleetId, durableTaskSubject, stream.durableTasksSeq, workTurns, props.archived]);
   return (
-    <AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
+    <RetryHistory value={retries.outcomes}><AssistantRuntimeProvider runtime={runtime} config={FLEET_CHAT_CONFIG}>
       <FleetScopeProvider workspaceId={props.workspaceId} fleetId={props.fleetId}>
         <SenderLabelProvider senderLabel={props.senderLabel}>
           <SenderNamesProvider names={names}>
@@ -115,7 +116,7 @@ function OwnedFleetThread(props: FleetThreadProps) {
           </SenderNamesProvider>
         </SenderLabelProvider>
       </FleetScopeProvider>
-    </AssistantRuntimeProvider>
+    </AssistantRuntimeProvider></RetryHistory>
   );
 }
 
@@ -140,7 +141,9 @@ function useThreadRuntime(props: FleetThreadProps) {
   const ledger = useFleetPendingSends({ subject, workspaceId, fleetId });
   const openFleet = useOpenFleet(workspaceId, fleetId);
   // Stable registry methods keep delivery independent of streamed frames.
+  const retries = useRetryHistory(workspaceId, fleetId, subject, stream.turns);
   const delivery = useMessageDelivery({
+    retryAccepted: retries.accepted,
     workspaceId,
     fleetId,
     fleetName: senderLabel, openFleet,
@@ -178,5 +181,5 @@ function useThreadRuntime(props: FleetThreadProps) {
     runtimeRef.current = runtime;
     return () => { runtimeRef.current = null; };
   }, [runtime]);
-  return {stream, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed: history.failed};
+  return {stream, retries, names, ledger, delivery, runtime, subject, files, bindQuestion, answeringQuestion, historyFailed: history.failed};
 }

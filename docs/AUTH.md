@@ -107,8 +107,6 @@ The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_he
 
 Every path ends in one `Principal` (`rustd/crates/daemon/afd_auth/src/principal.rs`): a `Person` for signed-in sessions and API keys, or a `Runner` for `agt_r`. Most handlers take a `PersonIdentity` and never learn which credential class was used.
 
-The few that require a signed-in human take `SignedInPerson` (`SignedInClass` in `rustd/crates/daemon/afd_http/src/auth/person.rs`), which refuses API keys with `403`.
-
 ---
 
 ## Auth model in one screen
@@ -456,22 +454,18 @@ too.
 ### One person, two credential classes
 
 **The rule.** Who the person is decides what they reach and what they may do.
-Reach, scopes and role are the same for a signed-in OIDC session (dashboard or CLI) and a Clerk user API key (`ak_`). How the person signed in decides three things only:
+Reach, scopes and role are the same for a signed-in OIDC session (dashboard or CLI) and a Clerk user API key (`ak_`). How the person signed in decides two things only:
 
 1. **A narrowing the credential carries.** A session can be scoped to one
    workspace (`workspace_scope`). It is then refused every other workspace,
    even one its person is a member of (`a_session_ceiling_wins_over_membership`).
-2. **A closed list of proof-strength exceptions**, each a `ClassPolicy` in
-   `rustd/crates/daemon/afd_http/src/auth/person.rs`.
-3. **The label on a record**, so a reader can tell which credential acted.
+2. **The label on a record**, so a reader can tell which credential acted.
 
-| Policy | Guards | Signed-in session (dashboard / CLI) | API key (`ak_`) | Why |
-|---|---|---|---|---|
-| `AnyClass` | every person route `SignedInClass` does not guard | yes | yes | the rule itself |
-| `SignedInClass` | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
+No route asks which credential a person used. Scopes and membership decide every
+action, approving an access card included.
 
-`every_policy_admits_exactly_the_documented_classes`
-(`rustd/crates/daemon/afd_api/tests/person_policy.rs`) pins this table.
+`an_api_key_holding_the_scope_approves_a_grant`
+(`rustd/crates/daemon/afd_api/tests/integration_fleet_routes/access.rs`) pins it.
 
 **The labels.** A fleet's origin is `dashboard` for a signed-in session and `api` for an API key
 (`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/native/create.rs`). A
@@ -480,8 +474,8 @@ steering message records its author's credential
 and `GET /v1/users/me` reports the caller's (`session_token` or `tenant_api_key`,
 `rustd/crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs`).
 
-**Nothing else branches on the class.** Only `afd_auth`, the policies and the
-three label sites name a `PersonCredential` variant.
+**Nothing else branches on the class.** Only `afd_auth` and the three label sites
+name a `PersonCredential` variant.
 `only_the_named_sites_branch_on_the_credential_class`
 (`rustd/crates/e2e/af_e2e/tests/layers/credential_class.rs`) fails with the
 path of any new site.
@@ -1046,21 +1040,21 @@ A fleet has no setup document. It holds only the credentials a person or the wor
 When a run needs one, the fleet calls `request_access` with the credential's name, and for GitHub the repositories and read or write.
 The daemon checks that the workspace holds that secret or has connected that integration, then raises an approval card ([connectors](architecture/user_flow.md#access)).
 
-A connected integration needs no person on a turn no fleet started, for a grant no person revoked.
+A connected integration or saved secret needs no person, for a grant no person revoked.
 The workspace's connection approves it in the same request, because connecting it was the consent.
 The card records `connection:<name>` as its resolver.
 
-Secrets, web hosts, a revoked grant and a turn another fleet started wait on a card.
-A signed-in person approves that card once; an API key cannot.
+A grant a person revoked waits on a card.
+Whoever holds `approval:resolve` approves that card once, with a session or an API key.
 
-The routes use ordinary `Guard::Bearer` and `PersonIdentity`, and the card's approval route refuses a caller that is not a person.
+The routes use ordinary `Guard::Bearer` and `PersonIdentity`.
 There is no upload or import route.
 
 | Action | Required scope | Additional boundary |
 |---|---|---|
 | Create a fleet or send it a message | `fleet:write` | Current membership |
-| Approve or deny an access card | the approvals route's scope | A signed-in person; the workspace's connection approves a connected integration's card |
-| List or revoke a fleet's grants | `grant:read`, `grant:write` | Revoking needs a signed-in person |
+| Approve or deny an access card | `approval:resolve` | Current membership; the workspace's connection approves a connected integration's card |
+| List or revoke a fleet's grants | `grant:read`, `grant:write` | Current membership |
 
 The route scopes live in `afd_http/src/route/{workspace,fleet}.rs`.
 A run's secret values resolve at run time inside `agentsfleetd` from the fleet's approved grants, and ride the runner run envelope described above.
@@ -1423,9 +1417,11 @@ Vendor exchanges and ownership probes run deadline-armed ([`architecture/connect
 
   There is no registry entry, no connect/callback round-trip, and no platform app bag to protect. The operator adds the key as a workspace secret with `agentsfleet secrets create <name> --host <host> --data='{"token":"…"}'` (or `{username, password}` or `{headers}`).
 
-  Every `custom_secret` uses one of those three sign-in shapes plus an optional canonical `host`. Each workspace allows at most one sign-in per host. On a plain `http_request` to that host, the runner's egress guard attaches the sign-in headers automatically.
+  Every `custom_secret` uses one of those three sign-in shapes plus an optional canonical `host`. A workspace may hold several sign-ins per host, such as two accounts or a saved token beside a connected app.
 
-  The model never sees, names, writes, or places a credential. A host-less `custom_secret` works only for an enabled remote HTTPS MCP server that references it.
+  On a plain `http_request` to a host with one sign-in, the runner's egress guard attaches its headers automatically. For a host with several, the request names one in `secret`; otherwise the guard sends nothing and lists the names.
+
+  The model never sees, writes, or places a credential value. A host-less `custom_secret` works only for an enabled remote HTTPS MCP server that references it.
 
   Saving a secret signs in every workspace fleet unless revoked for that fleet. Revocation takes effect from the fleet's next run, while a live run keeps what it was issued. It never touches the connect/callback surface.
 

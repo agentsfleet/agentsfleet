@@ -21,8 +21,9 @@ use jiff::Timestamp;
 use serde_json::json;
 
 use super::{
-    CALL_CUT, CallRow, EVENT_HISTORY_CUT, EVENT_HISTORY_UNAVAILABLE, FRAME_ENVELOPE_BYTES,
-    FinishedTurn, HISTORY_PAGE_TURNS, Thread, carries_history, fit_frame, turn, turns_before,
+    CALL_CUT, CallRow, EVENT_HISTORY_CUT, EVENT_HISTORY_UNAVAILABLE, FINISHED,
+    FRAME_ENVELOPE_BYTES, FinishedTurn, HISTORY_PAGE_TURNS, Thread, carries_history, fit_frame,
+    turn, turns_before,
 };
 
 /// The workspace, fleet and event every read here names.
@@ -137,7 +138,7 @@ impl Thread for Fake {
         let rows = self.rows.as_ref().ok_or_else(crate::Error::run_not_found)?;
         let mut before: Vec<FinishedTurn> = rows
             .iter()
-            .filter(|row| [status::PROCESSED, status::FLEET_ERROR].contains(&row.status.as_str()))
+            .filter(|row| FINISHED.contains(&row.status.as_str()))
             .filter(|row| (row.created_at, &row.turn_id) < (at.created_at, &at.turn_id))
             .filter(|row| after_sequence.is_none_or(|seq| row.sequence > seq))
             .cloned()
@@ -231,6 +232,47 @@ async fn test_history_keeps_finished_turns_only() {
             (1, "first", "one"),
             (2, "second", ANSWER_NONE),
             (3, "third", "[the run failed: timeout_kill]"),
+        ]
+    );
+}
+
+// Value: protects=the request a chat's next message is about, when the run that
+// took it ended on a question or a timer; fails_when=either status leaves
+// `FINISHED` or `turn` answers it with nothing; why_new=no test here ended a
+// turn any way but processed or failed; seam=`turns_before`, the read every
+// chat run's history comes from.
+#[tokio::test]
+async fn a_turn_that_asked_or_slept_is_carried_with_what_it_said() {
+    let thread = Fake::new(Some(vec![
+        row(
+            1,
+            status::WAITING,
+            "ship the banner",
+            Some("orange or teal?"),
+        ),
+        row(2, status::PROCESSED, "teal", Some("done")),
+        row(
+            3,
+            status::SLEEPING,
+            "remind me at nine",
+            Some("timer armed"),
+        ),
+        row(4, status::SLEEPING, "and at ten", None),
+    ]));
+
+    let turns = turns_for(&thread, TurnKind::Chat).await;
+
+    let read: Vec<(&str, &str)> = turns
+        .iter()
+        .map(|turn| (turn.message.as_ref(), turn.answer.as_ref()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("ship the banner", "orange or teal?"),
+            ("teal", "done"),
+            ("remind me at nine", "timer armed"),
+            ("and at ten", ANSWER_NONE),
         ]
     );
 }
