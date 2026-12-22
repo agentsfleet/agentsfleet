@@ -1,5 +1,7 @@
 //! Commit acceptance, then publish a bounded best-effort notification.
 
+use std::borrow::Cow;
+
 use af_core::clock;
 use af_core::error_code::{self, Coded as _, Logged};
 use af_core::id::Uuid7;
@@ -87,6 +89,15 @@ impl CancelledTimers {
     }
 }
 
+/// The questions a person's new message closed, announced once it commits.
+#[derive(Debug, Default)]
+pub(crate) struct ClosedQuestions {
+    /// Each closed gate, and the turn that asked it.
+    pub(crate) gates: Vec<(Uuid7, Uuid7)>,
+    /// How many of the fleet's approvals still wait.
+    pub(crate) pending_approvals: i64,
+}
+
 /// What the ledger answered for one turn.
 #[derive(Debug)]
 pub(crate) struct Ledger {
@@ -96,6 +107,8 @@ pub(crate) struct Ledger {
     pub(crate) inserted: bool,
     /// Armed timers cancelled atomically in the same statement.
     pub(crate) cancelled_timers: CancelledTimers,
+    /// Questions closed atomically in the same statement.
+    pub(crate) closed_questions: ClosedQuestions,
 }
 
 impl Turns {
@@ -220,6 +233,8 @@ impl Turns {
         }
         self.wake(&ledger.stored.fleet).await;
         ledger.cancelled_timers.log(&ledger.stored.fleet);
+        self.announce_closed(&ledger.stored.fleet, &ledger.closed_questions)
+            .await;
         metrics::admitted(if ledger.inserted {
             IncomingTurnOutcome::Accepted
         } else {
@@ -233,6 +248,24 @@ impl Turns {
         Admitted {
             replayed,
             stored: ledger.stored,
+        }
+    }
+
+    /// Tells an open chat which questions this message closed, best-effort: the
+    /// rows committed first, and the next read finds them.
+    async fn announce_closed(&self, fleet: &Uuid7, closed: &ClosedQuestions) {
+        let subject = afd_bus::Subject::ThreadItems(fleet.clone());
+        for (gate, turn) in &closed.gates {
+            let frame = afd_api_wire::tail::TailFrame::GateResolved {
+                gate_id: Cow::Borrowed(gate.as_str()),
+                turn_id: Some(Cow::Borrowed(turn.as_str())),
+                status: Cow::Borrowed(afd_api_wire::approval::status::ARCHIVED),
+                resolved_by: Cow::Borrowed(crate::stage::insert::CLOSED_BY),
+                pending_approvals: closed.pending_approvals,
+                counters: None,
+            };
+            let publication = self.bus.publish_frame(&subject, &frame).await;
+            afd_bus::observe_notification(&subject, publication);
         }
     }
 

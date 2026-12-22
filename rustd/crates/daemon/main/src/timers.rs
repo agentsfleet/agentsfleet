@@ -5,7 +5,6 @@ use std::time::Duration;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_crypto::entropy::Entropy;
-use afd_approval::Inbox;
 use afd_cron::{
     ClaimedTimer, TimerDispatcher, TimerHandler, TimerOutcome, TimerStore, TimerType,
     TurnTimerHandler,
@@ -39,7 +38,6 @@ struct DaemonTimerHandler {
     runners: Runners,
     runs: Runs,
     durable_tasks: DurableTasks,
-    approvals: Inbox,
     gateway: Gateway,
     bus: afd_bus::Handle,
 }
@@ -81,22 +79,6 @@ impl DaemonTimerHandler {
         match earliest_connection_expiry(&self.runners, &self.runs).await {
             ExpiryProbe::Next(next_expiry) => next_system_outcome(now, next_expiry, had_error),
             ExpiryProbe::Failed => {
-                TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
-            }
-        }
-    }
-
-    async fn handle_approval_sweep(&self) -> TimerOutcome {
-        let mut had_error = false;
-        if let Err(error) = self.approvals.sweep_expired().await {
-            had_error = true;
-            warn_timer_err("timer_approval_sweep_failed", &error);
-        }
-        let now = af_core::clock::now();
-        match self.approvals.next_expiring_gate().await {
-            Ok(next_expiry) => next_system_outcome(now, next_expiry, had_error),
-            Err(error) => {
-                warn_timer_err("timer_approval_next_expiry_failed", &error);
                 TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
             }
         }
@@ -196,7 +178,6 @@ impl TimerHandler for DaemonTimerHandler {
     async fn handle_system(&self, timer: &ClaimedTimer) -> afd_cron::Result<TimerOutcome> {
         match timer.timer_type {
             TimerType::ExpiryReaper => Ok(self.handle_expiry_reaper().await),
-            TimerType::ApprovalSweep => Ok(self.handle_approval_sweep().await),
             TimerType::WaitRecheck => match self.durable_tasks.recheck_wait(timer).await {
                 Ok(outcome) => Ok(outcome),
                 Err(error) => {
@@ -220,7 +201,7 @@ impl TimerHandler for DaemonTimerHandler {
 }
 
 /// Starts [`TimerDispatcher`] under `supervisor`, subscribed to `af.timers.wake`,
-/// and arms on-demand system timers only when live heartbeats or pending gates exist.
+/// and arms the on-demand expiry reaper only when live heartbeats exist.
 ///
 /// # Errors
 /// Fails boot if the NATS wake subscription cannot open.
@@ -239,7 +220,6 @@ pub(crate) async fn spawn(
         runners: plane.runners().clone(),
         runs: plane.runs().runs.clone(),
         durable_tasks: plane.durable_tasks().clone(),
-        approvals: plane.approvals().clone(),
         gateway: plane.runner_streams().clone(),
         bus: bus.clone(),
     });
@@ -261,29 +241,15 @@ async fn arm_initial_system_timers(
         ExpiryProbe::Next(next_expiry) => next_expiry,
         ExpiryProbe::Failed => Some(retry_at),
     };
-    let approval_target = match plane.approvals().next_expiring_gate().await {
-        Ok(next_expiry) => next_expiry,
-        Err(error) => {
-            warn_timer_err("timer_approval_next_expiry_failed", &error);
-            Some(retry_at)
-        }
-    };
-    let boot_arms = [
-        (
+    if let Some(at) = expiry_target {
+        arm_or_retry_at_boot(
+            supervisor,
+            store,
             TimerType::ExpiryReaper,
-            expiry_target,
+            at,
             "cron:timers:boot-expiry-reaper",
-        ),
-        (
-            TimerType::ApprovalSweep,
-            approval_target,
-            "cron:timers:boot-approval-sweep",
-        ),
-    ];
-    for (timer_type, target, task_name) in boot_arms {
-        if let Some(at) = target {
-            arm_or_retry_at_boot(supervisor, store, timer_type, at, task_name).await;
-        }
+        )
+        .await;
     }
 }
 

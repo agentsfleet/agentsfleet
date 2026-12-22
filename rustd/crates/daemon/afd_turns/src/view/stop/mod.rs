@@ -59,7 +59,7 @@ pub struct Marked {
 /// What one Stop decided.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stop {
-    /// This Stop cancelled the turn.
+    /// This Stop cancelled the turn, or closed what a waiting turn asked.
     Cancelled {
         /// Whether a live run served the turn, so a runner ends it.
         running: bool,
@@ -70,7 +70,7 @@ pub enum Stop {
         /// How many open approvals it closed, the waiting turn's.
         approvals: i64,
     },
-    /// The turn was already cancelled, so nothing changed.
+    /// An earlier Stop already ended the turn, so nothing changed.
     AlreadyCancelled,
     /// The turn finished before Stop reached it; its stored status.
     Finished(String),
@@ -96,6 +96,7 @@ struct Decided {
     runs: Vec<Uuid7>,
     cancelled: i64,
     closed: i64,
+    stopped_before: bool,
 }
 
 /// Stops `turn` of `thread` in `workspace`, inside the caller's transaction:
@@ -118,6 +119,7 @@ pub async fn stop_on(
         .bind(afd_api_wire::approval::status::ARCHIVED)
         .bind(CLOSED_BY)
         .bind(CLOSED_DETAIL)
+        .bind(af_core::turn::status::WAITING)
         .fetch_optional(connection)
         .await?;
     Ok(decided.map(|decided| Stopped {
@@ -142,7 +144,15 @@ impl Decided {
                 approvals: self.closed,
             };
         }
-        if self.status == af_core::turn::status::CANCELLED {
+        if self.closed > 0 {
+            return Stop::Cancelled {
+                running: false,
+                runs: Vec::new(),
+                turns: self.cancelled,
+                approvals: self.closed,
+            };
+        }
+        if self.stopped_before || self.status == af_core::turn::status::CANCELLED {
             Stop::AlreadyCancelled
         } else {
             Stop::Finished(self.status)
@@ -184,6 +194,7 @@ mod tests {
             runs: vec![id(2)?],
             cancelled: 2,
             closed: 0,
+            stopped_before: false,
         })
     }
 
@@ -201,6 +212,32 @@ mod tests {
                 approvals: 0,
             }
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_waiting_turn_stops_once_by_closing_what_it_asked() -> Outcome {
+        let waiting = decided("waiting", true)?;
+        let closing = Decided {
+            cancelled: 0,
+            closed: 1,
+            ..decided("waiting", true)?
+        };
+        let again = Decided {
+            stopped_before: true,
+            ..decided("waiting", true)?
+        };
+        assert_eq!(
+            closing.stop(),
+            Stop::Cancelled {
+                running: false,
+                runs: Vec::new(),
+                turns: 0,
+                approvals: 1,
+            }
+        );
+        assert_eq!(again.stop(), Stop::AlreadyCancelled);
+        assert_eq!(waiting.stop(), Stop::Finished("waiting".to_owned()));
         Ok(())
     }
 

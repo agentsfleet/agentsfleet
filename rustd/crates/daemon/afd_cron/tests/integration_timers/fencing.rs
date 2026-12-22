@@ -65,12 +65,10 @@ async fn integration_concurrent_arm_during_sweep_is_not_clobbered() {
     let far_future = af_core::clock::after(now, Duration::from_secs(3600));
     let rearm_at = af_core::clock::after(now, Duration::from_secs(45));
 
-    for (kind, outcome) in [
-        (TimerType::ExpiryReaper, afd_cron::TimerOutcome::Fired),
-        (
-            TimerType::ApprovalSweep,
-            afd_cron::TimerOutcome::RescheduleAt(far_future),
-        ),
+    let kind = TimerType::ExpiryReaper;
+    for outcome in [
+        afd_cron::TimerOutcome::Fired,
+        afd_cron::TimerOutcome::RescheduleAt(far_future),
     ] {
         store
             .ensure_system_timer(kind, now)

@@ -51,9 +51,10 @@ const KIND_FLEET: &str = "fleet";
     description = concat!(
         "Stops a turn with `{\"status\":\"cancelled\"}`. A queued turn is cancelled and never ",
         "runs. A running turn is cancelled with every turn its run serves. The runner ends the ",
-        "run within one renewal interval. Its usage is billed, and it gets no answer. A waiting ",
-        "turn's open approval closes. Repeating the call answers the same state. A turn that ",
-        "already finished answers 409 and keeps its answer. Requires `fleet:write`.",
+        "run within one renewal interval. Its usage is billed, and it gets no answer. A turn ",
+        "waiting on a person keeps its status, and its open question or access request closes. ",
+        "Repeating the call answers the same state. A turn that already finished answers 409 ",
+        "and keeps its answer. Requires `fleet:write`.",
     ),
     params(afd_http::openapi::path::Turn),
     request_body = TurnPatch,

@@ -14,8 +14,6 @@ pub mod timer_type {
     pub const WAIT_RECHECK: &str = "wait_recheck";
     /// Multi-replica runner heartbeat expiry reaper.
     pub const EXPIRY_REAPER: &str = "expiry_reaper";
-    /// Periodic expired approval-gate sweeper.
-    pub const APPROVAL_SWEEP: &str = "approval_sweep";
     /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.
     pub const HEAD_REFRESH_RETRY: &str = "head_refresh_retry";
 }

@@ -60,12 +60,13 @@ const EVENT_REQUESTED: &str = "grant_requested";
 /// A request found a card already open and raised none.
 const EVENT_SUPPRESSED: &str = "grant_request_suppressed";
 
-/// How long a grant card stands before the sweeper may take it.
+/// How long a grant card waits before a read reports it `timed_out`. The card
+/// stays open and answerable after it.
 ///
 /// Thirty days: the card asks for a STANDING authorisation that a person may
 /// not read for days, and the run waits on it as it waits on a question. A
-/// span the statement adds to the database clock, so the card's deadline is
-/// stamped by the same clock the sweeper later reads it against.
+/// span the statement adds to the database clock, which every read compares it
+/// against.
 ///
 /// Kept: `fleet.approvals.expires_at` is `NOT NULL` and read back as a timestamp.
 pub const GRANT_DECISION_WINDOW: Duration = DAY.saturating_mul(GRANT_DECISION_DAYS);

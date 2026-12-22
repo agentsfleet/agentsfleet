@@ -30,8 +30,6 @@ pub enum Producer {
     /// A person's answer to a run's question, keyed by the question gate's
     /// action. Its runs resume the asking turn's checkpoint.
     QuestionAnswer,
-    /// A system timeout receipt written when an unanswered approval gate expires.
-    GateExpired,
     /// Native task continuation, keyed by its task/generation/wake identity.
     DurableTaskContinuation,
     /// Native task stop report queued for the fleet's chat, keyed `<task id>:<generation>`.
@@ -56,7 +54,6 @@ impl Producer {
             Self::ScheduleFire => "schedule_fire",
             Self::TimerFire => "timer_fire",
             Self::QuestionAnswer => "question_answer",
-            Self::GateExpired => "gate_expired",
             Self::DurableTaskContinuation => "durable_task_continuation",
             Self::DurableTaskReport => "durable_task_report",
             Self::SlackMention => "slack_mention",

@@ -1,4 +1,4 @@
--- Re-arms a claimed system timer (`expiry_reaper`, `approval_sweep`, or bounded
+-- Re-arms a claimed system timer (`expiry_reaper` or bounded
 -- `head_refresh_retry` backoff) only while the caller still owns the claim hold
 -- (`fire_at = $4 AND fired_count = $5`). Concurrent `ensure_system_timer` bumps
 -- `fired_count`, and peer reclaims advance `fire_at`, fencing stale replicas.

@@ -9,9 +9,8 @@
 use afd_fleet::run::{Committed, Terminal, Verdict};
 
 use crate::report_commit::report;
-use crate::report_seed::{Held, held, held_in};
+use crate::report_seed::{Held, held};
 use crate::rows::Row;
-use crate::support::Fixtures;
 
 /// The question the run asked.
 const QUESTION: &str = "Ship it?";
@@ -72,41 +71,6 @@ async fn an_ask_user_ending_writes_a_question_gate() {
             afd_api_wire::approval::status::PENDING.to_owned(),
             QUESTION.to_owned(),
         )]
-    );
-    held.fixtures.cleanup().await;
-}
-
-/// Raising a question gate atomically arms `approval_sweep` in the report's
-/// own transaction (`ISO-2` private database so no sibling row can satisfy it).
-#[tokio::test]
-async fn raising_a_question_gate_atomically_arms_approval_sweep() {
-    let held = held_in(Fixtures::create_isolated().await).await;
-    let before: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM loops.timers WHERE workspace_id IS NULL \
-         AND timer_type = 'approval_sweep' AND cancelled_at IS NULL AND fired_at IS NULL",
-    )
-    .fetch_one(&mut *held.fixtures.database.acquire().await.expect("database"))
-    .await
-    .expect("count before");
-    assert_eq!(before, 0, "private database starts with no armed sweep");
-
-    commit_waiting_question(&held).await;
-    let (gate_expires, timer_fire_at): (jiff_sqlx::Timestamp, Option<jiff_sqlx::Timestamp>) =
-        sqlx::query_as(
-            "SELECT g.expires_at, \
-                    (SELECT fire_at FROM loops.timers WHERE workspace_id IS NULL \
-                      AND timer_type = 'approval_sweep' AND cancelled_at IS NULL AND fired_at IS NULL) \
-               FROM fleet.approvals g WHERE g.fleet_id = $1 AND g.turn_id = $2",
-        )
-        .bind(&held.fleet)
-        .bind(&held.turn_id)
-        .fetch_one(&mut *held.fixtures.database.acquire().await.expect("database"))
-        .await
-        .expect("reading question gate and armed sweep");
-    assert_eq!(
-        timer_fire_at.map(jiff_sqlx::Timestamp::to_jiff),
-        Some(gate_expires.to_jiff()),
-        "raising a question gate must atomically arm approval_sweep at gate.expires_at"
     );
     held.fixtures.cleanup().await;
 }

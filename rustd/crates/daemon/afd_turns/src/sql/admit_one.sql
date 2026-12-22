@@ -11,7 +11,8 @@
 -- $18 `cancel_condition` spelling for `any` · $19 `cancel_condition` spelling for `sender` ·
 -- $20 optional target lane id (defaults to inherited task lane, else `$2` fleet chat lane) ·
 -- $21 durable task ready status · $22 durable task blocked status ·
--- $23 continuation turn kind spelling.
+-- $23 continuation turn kind spelling · $24 whether a person sent this message ·
+-- $25 question approval type · $26 closed approval status · $27 resolver · $28 detail.
 
 -- 1. When inheriting from an earlier turn (`$14`), read its reply destination and any
 --    durable-task ownership on this fleet so continuations land on the asking task's lane.
@@ -227,8 +228,26 @@ cancelled_timers AS (
           )
       )
     RETURNING t.cancel_condition
+),
+-- 9. A person's new message moves the conversation on, so a question still open on this lane
+--    closes with it. The turn that asked stays in history, so the fleet still reads what it asked.
+closed_questions AS (
+    UPDATE fleet.approvals g
+    SET status = $26, resolved_at = statement_timestamp(),
+        resolution = jsonb_build_object('by', $27::text, 'by_name', NULL),
+        detail = $28, updated_at = now()
+    WHERE $24
+      AND EXISTS (SELECT 1 FROM new_message WHERE inserted)
+      AND (SELECT count(*) FROM ready_lane) >= 0
+      AND g.fleet_id = $2 AND g.workspace_id = $3
+      AND g.approval_type = $25 AND g.resolved_at IS NULL
+      AND EXISTS (
+          SELECT 1 FROM loops.done_turns d
+          WHERE d.id = g.turn_id AND d.thread_id = (SELECT target_lane_id FROM fleet_row)
+      )
+    RETURNING g.id, g.turn_id
 )
--- 9. Exactly one answer row, whatever happened above.
+-- 10. Exactly one answer row, whatever happened above.
 SELECT EXISTS (SELECT 1 FROM fleet_row) AS fleet_found,
        (SELECT status FROM fleet_row) AS status,
        (SELECT valid FROM uploads_check) AS uploads_valid,
@@ -240,7 +259,15 @@ SELECT EXISTS (SELECT 1 FROM fleet_row) AS fleet_found,
        (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $18)::bigint
            AS cancelled_any_count,
        (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $19)::bigint
-           AS cancelled_sender_count
+           AS cancelled_sender_count,
+       COALESCE((SELECT array_agg(q.id ORDER BY q.id) FROM closed_questions q), '{}') AS closed_gates,
+       COALESCE((SELECT array_agg(q.turn_id ORDER BY q.id) FROM closed_questions q), '{}')
+           AS closed_gate_turns,
+       CASE WHEN EXISTS (SELECT 1 FROM closed_questions)
+            THEN (SELECT count(*) FROM fleet.approvals g
+                   WHERE g.fleet_id = $2 AND g.resolved_at IS NULL
+                     AND g.id NOT IN (SELECT id FROM closed_questions))
+            ELSE 0 END::bigint AS pending_approvals
 FROM (SELECT) AS one
 LEFT JOIN new_message n ON true
 LEFT JOIN already_sent s ON true

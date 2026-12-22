@@ -53,22 +53,6 @@ pub(super) const NO_FILTER: &str = "";
 
 const CONTEXT_PAGE: &str = "gate.inbox.page";
 const CONTEXT_ONE: &str = "gate.inbox.one";
-const CONTEXT_SWEEP: &str = "gate.inbox.sweep_expired";
-const CONTEXT_NEXT_EXPIRY: &str = "gate.inbox.next_expiring_gate";
-const SWEEP_BATCH_LIMIT: i64 = 64;
-const SWEEP_RESOLVER: &str = "system:approval_sweep";
-const SWEEP_DETAIL: &str = "approval gate expired";
-const SWEEP_ANSWER_TEXT: &str = "Approval request timed out without a response.";
-
-#[derive(sqlx::FromRow)]
-struct SweptGate {
-    gate_id: Uuid7,
-    workspace_id: Uuid7,
-    fleet_id: Uuid7,
-    turn_id: Option<Uuid7>,
-    action_id: Uuid7,
-    pending_approvals: i64,
-}
 
 /// The operator's queue over one workspace's gates.
 #[derive(Debug, Clone)]
@@ -159,81 +143,5 @@ impl Inbox {
             .map_err(error::query(CONTEXT_ONE))?;
 
         Ok(row.map(GateRow::from))
-    }
-
-    /// Transitions a bounded batch of overdue unanswered approval gates to `timed_out`
-    /// with `resolved_at` stamped so expired cards stop blocking grant requests (`M266_001` §4).
-    ///
-    /// # Errors
-    /// Reports a datastore that would not answer.
-    pub async fn sweep_expired(&self) -> Result<usize> {
-        let mut connection = self.database.acquire().await?;
-        let swept: Vec<SweptGate> = sqlx::query_as(sql::SWEEP_EXPIRED_GATES)
-            .bind(SWEEP_BATCH_LIMIT)
-            .bind(GateStatus::TimedOut.as_str())
-            .bind(SWEEP_RESOLVER)
-            .bind(SWEEP_DETAIL)
-            .bind(GateStatus::Pending.as_str())
-            .fetch_all(&mut *connection)
-            .await
-            .map_err(error::query(CONTEXT_SWEEP))?;
-        let count = swept.len();
-        if count > 0 {
-            tracing::info!(event = "approval_gates_expired_swept", count);
-        }
-        for gate in swept {
-            if let Some(turn_id) = gate.turn_id.as_ref() {
-                let actor = format!("continuation:{turn_id}");
-                let request_json = serde_json::json!(af_wire::turn::QuestionAnswer {
-                    message: std::borrow::Cow::Borrowed(SWEEP_ANSWER_TEXT),
-                    asked_turn_id: std::borrow::Cow::Borrowed(turn_id.as_str()),
-                })
-                .to_string();
-                let digest = af_core::etag::sha256_hex(request_json.as_bytes());
-                let _recorded: Option<Uuid7> = sqlx::query_scalar(sql::RECORD_EXPIRED_TURN)
-                    .bind(&gate.fleet_id)
-                    .bind(&gate.workspace_id)
-                    .bind(turn_id)
-                    .bind(afd_turns::Producer::GateExpired.as_str())
-                    .bind(gate.action_id.as_str())
-                    .bind(&digest)
-                    .bind(&actor)
-                    .bind(af_wire::turn::TurnKind::Continuation.as_str())
-                    .bind(af_core::turn::status::RECORDED)
-                    .bind(&request_json)
-                    .bind(SWEEP_ANSWER_TEXT)
-                    .fetch_optional(&mut *connection)
-                    .await
-                    .map_err(error::query(CONTEXT_SWEEP))?;
-            }
-            let counters =
-                afd_turns::view::fleet_counters_best_effort_on(&mut connection, &gate.fleet_id)
-                    .await;
-            self.announce(announce::Answer {
-                fleet_id: &gate.fleet_id,
-                gate_id: gate.gate_id.as_str(),
-                turn_id: gate.turn_id.as_ref().map(Uuid7::as_str),
-                status: GateStatus::TimedOut.as_str(),
-                resolved_by: SWEEP_RESOLVER,
-                pending_approvals: gate.pending_approvals,
-                counters,
-            })
-            .await;
-        }
-        Ok(count)
-    }
-
-    /// Returns the earliest `expires_at` among currently unanswered gates, or `None`
-    /// when no pending gate exists (allowing `cron:timers` to sleep indefinitely).
-    ///
-    /// # Errors
-    /// Reports a datastore that would not answer.
-    pub async fn next_expiring_gate(&self) -> Result<Option<jiff::Timestamp>> {
-        let mut connection = self.database.acquire().await?;
-        let next: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(sql::NEXT_EXPIRING_GATE)
-            .fetch_one(&mut *connection)
-            .await
-            .map_err(error::query(CONTEXT_NEXT_EXPIRY))?;
-        Ok(next.map(jiff_sqlx::Timestamp::to_jiff))
     }
 }

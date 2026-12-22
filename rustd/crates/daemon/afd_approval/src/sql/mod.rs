@@ -130,12 +130,3 @@ pub(crate) const RESOLVE_GATE: &str = include_str!("resolve_gate.sql");
 /// `resolved_by`, only so the decode is total.
 /// `$1` action, `$2` fleet filter (empty disables).
 pub(crate) const SELECT_GATE_BY_ACTION: &str = include_str!("select_gate_by_action.sql");
-
-/// Expires a bounded batch of overdue unanswered gates (`M266_001` §4).
-pub(crate) const SWEEP_EXPIRED_GATES: &str = include_str!("sweep_expired_gates.sql");
-
-/// Records a history-only timeout receipt in `loops.done_turns` for an expired gate.
-pub(crate) const RECORD_EXPIRED_TURN: &str = include_str!("record_expired_turn.sql");
-
-/// Earliest `expires_at` among unanswered approval gates (`None` when none pending).
-pub(crate) const NEXT_EXPIRING_GATE: &str = include_str!("next_expiring_gate.sql");

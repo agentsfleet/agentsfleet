@@ -27,6 +27,9 @@ fn open() -> Answer {
         created_at: None,
         cancelled_any_count: 0,
         cancelled_sender_count: 0,
+        closed_gates: Vec::new(),
+        closed_gate_turns: Vec::new(),
+        pending_approvals: 0,
     }
 }
 

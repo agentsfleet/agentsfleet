@@ -7,7 +7,7 @@ use af_core::id::Uuid7;
 use afd_state::FleetStatus;
 
 use crate::Repeated;
-use crate::admit::{CancelledTimers, Ledger};
+use crate::admit::{CancelledTimers, ClosedQuestions, Ledger};
 use crate::error::{ErrorKind, Result, query};
 
 /// Context a malformed answer row carries.
@@ -31,6 +31,11 @@ pub(crate) struct Answer {
     pub(crate) created_at: Option<jiff_sqlx::Timestamp>,
     pub(crate) cancelled_any_count: i64,
     pub(crate) cancelled_sender_count: i64,
+    /// Questions this message closed, and the turn that asked each.
+    pub(crate) closed_gates: Vec<Uuid7>,
+    pub(crate) closed_gate_turns: Vec<Uuid7>,
+    /// The fleet's approvals still open after them.
+    pub(crate) pending_approvals: i64,
 }
 
 /// What the caller bound: the status a runnable turn needs, and the
@@ -85,6 +90,7 @@ pub(crate) fn decide(answer: &Answer, bound: Bound) -> Result<Ledger> {
             stored,
             inserted: false,
             cancelled_timers: CancelledTimers::default(),
+            closed_questions: ClosedQuestions::default(),
         });
     }
     if let Some(required) = bound.runnable {
@@ -107,6 +113,15 @@ pub(crate) fn decide(answer: &Answer, bound: Bound) -> Result<Ledger> {
                 answer.cancelled_any_count,
                 answer.cancelled_sender_count,
             ),
+            closed_questions: ClosedQuestions {
+                gates: answer
+                    .closed_gates
+                    .iter()
+                    .cloned()
+                    .zip(answer.closed_gate_turns.iter().cloned())
+                    .collect(),
+                pending_approvals: answer.pending_approvals,
+            },
         })
         .ok_or_else(|| query(CONTEXT)(sqlx::Error::RowNotFound))
 }

@@ -11,6 +11,17 @@ use crate::{IncomingTurn, Turns, sql};
 
 const CONTEXT_ADMIT: &str = "admit one message";
 
+/// What a question closed by a new message records as its resolver.
+pub(crate) const CLOSED_BY: &str = "new_message";
+
+/// What that question records as its detail.
+const CLOSED_DETAIL: &str = "A new message was sent instead of an answer";
+
+/// Whether a person typed this turn: a chat message no fleet sent.
+fn from_a_person(turn: &IncomingTurn<'_>) -> bool {
+    turn.event_type == af_wire::turn::TurnKind::Chat && !crate::view::is_fleet_actor(turn.actor)
+}
+
 /// What a new key is checked against beside the fleet's own row.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Gates<'a> {
@@ -64,6 +75,11 @@ impl Turns {
             .bind(af_wire::durable_task::DurableTaskState::Ready.as_str())
             .bind(af_wire::durable_task::DurableTaskState::Blocked.as_str())
             .bind(af_wire::turn::TurnKind::Continuation.as_str())
+            .bind(from_a_person(turn))
+            .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)
+            .bind(afd_api_wire::approval::status::ARCHIVED)
+            .bind(CLOSED_BY)
+            .bind(CLOSED_DETAIL)
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_ADMIT))?;

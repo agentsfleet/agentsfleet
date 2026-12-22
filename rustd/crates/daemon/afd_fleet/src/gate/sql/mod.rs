@@ -3,12 +3,11 @@
 //! A gate is PENDING while `resolved_at` is NULL — the schema's one marker
 //! (`afd_db/schema/20261108122600_fleet_approvals.sql`) — and every
 //! instant on it is the database's: the row is stamped `now()`, and its
-//! deadline is `clock_timestamp()` plus the caller's window, enforced by the
-//! `ApprovalSweep` system timer. The resolve is the tenant plane's.
+//! deadline is `clock_timestamp()` plus the caller's window. Nothing expires a
+//! gate at its deadline; a read then reports it `timed_out`. The resolve is
+//! the tenant plane's.
 
-/// Raise one approval gate, in the `pending` state a human answers out of,
-/// and return its database-stamped `expires_at` so the caller can arm the
-/// `ApprovalSweep` system timer inside the same transaction.
+/// Raise one approval gate, in the `pending` state a human answers out of.
 ///
 /// `detail` is a literal `''` rather than a bind because a pending gate has no
 /// resolution note — the resolve's job, and it is the tenant plane's, not this

@@ -45,8 +45,6 @@ closed_set! {
         WaitRecheck => "wait_recheck",
         /// Multi-replica runner heartbeat expiry reaper.
         ExpiryReaper => "expiry_reaper",
-        /// Periodic expired approval-gate sweeper.
-        ApprovalSweep => "approval_sweep",
         /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.
         HeadRefreshRetry => "head_refresh_retry"
     }

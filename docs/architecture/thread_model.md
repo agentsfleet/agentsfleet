@@ -117,7 +117,7 @@ Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`,
 ### loops.timers
 
 One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_loops_timers.sql`).
-`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `expiry_reaper`, `approval_sweep`, `head_refresh_retry`).
+`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `expiry_reaper`, `head_refresh_retry`).
 
 `TimerDispatcher` uses `idx_timers_due` to find up to 64 timers with `fire_at <= statement_timestamp()`.
 It claims them with `FOR UPDATE SKIP LOCKED` so other workers skip those rows.

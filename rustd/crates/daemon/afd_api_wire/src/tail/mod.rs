@@ -201,16 +201,16 @@ pub enum TailFrame<'a> {
         #[serde(flatten)]
         counters: Option<FleetCounters>,
     },
-    /// A human answered, or the window closed with no answer.
+    /// A person answered, or the question closed without an answer.
     GateResolved {
         /// The gate's row identifier.
         gate_id: Cow<'a, str>,
         /// The turn the gate held, or `null` for a gate that held no run —
         /// a standing grant raised at install time parks no turn.
         turn_id: Option<Cow<'a, str>>,
-        /// Where the gate now stands: approved, denied, timed out.
+        /// Where the gate now stands: approved, denied, answered, archived.
         status: Cow<'a, str>,
-        /// Who answered — a person, or the sweeper.
+        /// Who answered, or what closed it.
         resolved_by: Cow<'a, str>,
         /// How many approvals still wait on the fleet.
         pending_approvals: i64,

@@ -2,7 +2,7 @@
 //!
 //! Split from `gate_lane.rs` (RULE FLL) along the seam `gate_lane_read.rs`
 //! already draws: that file builds the lane, this one writes the gates a test
-//! answers or sweeps, and the read file checks what happened to them. A second
+//! answers, and the read file checks what happened to them. A second
 //! `impl Lane` block, so callers reach these exactly as before —
 //! `lane.seed_gate(...)`.
 
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use afd_api_wire::approval::GATE_TYPE_QUESTION;
 use afd_approval::KIND_INTEGRATION_GRANT;
-use afd_db::test_util::{SEEDED_TURN, TurnSeed};
+use afd_db::test_util::{SEEDED_TURN, TurnFacts, TurnSeed};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
@@ -22,14 +22,14 @@ const WINDOW: Duration = Duration::from_hours(1);
 
 /// Where a fixture gate's deadline sits against the database's clock.
 ///
-/// The sweeper reads `now()`, so a deadline written as a fixed instant would be
+/// Every read compares it with `now()`, so a deadline written as a fixed instant would be
 /// in the past or the future depending on the day the suite runs. Each seeder
 /// places it relative to the clock that will judge it instead.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Window {
-    /// The deadline is ahead: the gate waits, and a sweep leaves it.
+    /// The deadline is ahead: the gate reads `pending`.
     Open,
-    /// The deadline has passed: a sweep takes the gate.
+    /// The deadline has passed: the gate reads `timed_out` and stays answerable.
     Lapsed,
 }
 
@@ -108,6 +108,45 @@ impl Lane {
         id
     }
 
+    /// A question a run ended on: its turn settled `waiting`, as the run's
+    /// report leaves it. Returns the question's action and the turn.
+    pub(crate) async fn waiting_question(&self) -> (Uuid7, Uuid7) {
+        let turn = mint();
+        TurnSeed::new(
+            &self.fleet,
+            &self.workspace,
+            &turn,
+            TurnFacts {
+                status: af_core::turn::status::WAITING,
+                ..SEEDED_TURN
+            },
+        )
+        .insert(&mut *self.connection().await)
+        .await
+        .expect("the waiting turn must insert");
+        let action = self.seed_question(Window::Open).await;
+        self.gate_turn(&action, Some(&turn)).await;
+        (action, turn)
+    }
+
+    /// Admits one chat message from `actor`, as the message routes do.
+    pub(crate) async fn send(&self, actor: &str) -> afd_turns::Admitted {
+        afd_turns::Turns::for_tests(self.pool.clone(), self.bus.clone())
+            .admit(afd_turns::IncomingTurn {
+                producer: afd_turns::Producer::Steer,
+                key: afd_turns::Key::Unrepeatable,
+                fleet: &self.fleet,
+                workspace: &self.workspace,
+                actor,
+                event_type: af_wire::turn::TurnKind::Chat,
+                request_json: r#"{"message":"Do something else"}"#,
+                reply: afd_turns::Reply::None,
+                sender_id: None,
+            })
+            .await
+            .expect("the message is admitted")
+    }
+
     /// Points `action`'s gate at `turn`.
     pub(crate) async fn gate_turn(&self, action: &Uuid7, turn: Option<&Uuid7>) {
         sqlx::query("UPDATE fleet.approvals SET turn_id = $2 WHERE action_id = $1")
@@ -160,8 +199,8 @@ impl Lane {
     /// Inserts one pending gate row of `gate_type` on a fresh turn: what every
     /// seeder above writes through.
     ///
-    /// The deadline is `now()` plus or minus [`WINDOW`], on the clock the
-    /// sweeper reads; the raised-at instant is the caller's, because only the
+    /// The deadline is `now()` plus or minus [`WINDOW`], on the clock every
+    /// read compares it with; the raised-at instant is the caller's, because only the
     /// page and cursor tests read it and they need to choose it.
     async fn seed_row(
         &self,

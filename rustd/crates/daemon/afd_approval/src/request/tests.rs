@@ -31,7 +31,6 @@ fn asked(
         asked,
         raised: raised.map(id).transpose()?,
         action: raised.map(|_| id(ACTION)).transpose()?,
-        raised_expires_at: None,
         open: open.map(id).transpose()?,
         open_action: None,
         resolved_gate: None,

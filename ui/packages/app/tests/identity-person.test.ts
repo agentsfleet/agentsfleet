@@ -6,13 +6,9 @@ import {
 } from "@/lib/identity/person";
 
 const SUBJECT = "user_3HizL5hdEfQ9Gy4e6Qsuq9nkKCu";
-const SWEEPER = "system:approval_gate_sweeper";
+const CONNECTION = "connection:github";
 
 describe("systemLabel", () => {
-  it("names the sweeper as the closure nobody chose", () => {
-    expect(systemLabel(SWEEPER)).toBe("Auto-swept");
-  });
-
   // A sentinel this build has no arm for still reads as the daemon rather than
   // as a person, because that much is true from the prefix alone.
   it("falls back to System for an unknown sentinel", () => {
@@ -58,6 +54,6 @@ describe("fallbackPersonLabel", () => {
   });
 
   it("prefers the sentinel's own words", () => {
-    expect(fallbackPersonLabel(SWEEPER)).toBe("Auto-swept");
+    expect(fallbackPersonLabel(CONNECTION)).toBe("Workspace connection (github)");
   });
 });

@@ -74,7 +74,7 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 - **Verify:**
   - Checkpoint save/restore integrity across turns and across runner restarts. Files written before pause hold real computed data and read back cleanly after resume.
   - Zero duplicate side effects on retry (`run::effect` `OncePerTurn` idempotency on `message`, `schedule`, and optional `notify`).
-  - Waiting turns show **Waiting** (never "Completed.") while paused. Expired gates resolve cleanly via a recorded receipt and `gate_resolved` tail frame.
+  - Waiting turns show **Waiting** (never "Completed.") while paused. A question past its deadline reads `timed_out` and stays answerable; a new message or a Stop closes it with a `gate_resolved` tail frame.
   - Accurate token, runtime, and cost billing in PostgreSQL and the Billing UI. Start balance minus end balance matches recorded turn costs.
   - Clean completion summary grounded in tool receipts.
 
