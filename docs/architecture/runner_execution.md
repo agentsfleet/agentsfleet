@@ -370,7 +370,7 @@ At startup the runner creates and removes a test table. If that check fails, the
 
 The lock prevents a second runner from deleting another runner's tables.
 
-Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Only a signed-in person can change them, so an API key receives `403`.
+Within the runner's policy, two fleet settings control HTTP tools (`http_egress` and `package_domains`). New fleets start on **Allow all** (`http_egress = public`, `package_domains = false`). Changing them needs `fleet:write`.
 
 When `http_egress` is `restricted`, the runner blocks outbound HTTP tools unless a person enables **Packages** (`package_domains`) to allow package registries.
 

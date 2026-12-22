@@ -190,8 +190,6 @@ impl FleetRoute {
             | Self::Triggers
             | Self::Subagents => Scopes::Always(FLEET_READ),
             Self::Grants => Scopes::Always(GRANT_READ),
-            // A revoke also needs a signed-in person, which its handler's
-            // extractor asks.
             Self::Grant => Scopes::Always(GRANT_WRITE),
         }
     }

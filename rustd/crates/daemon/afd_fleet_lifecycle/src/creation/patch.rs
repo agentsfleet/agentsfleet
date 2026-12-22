@@ -1,8 +1,5 @@
 //! A person's change to a fleet: its name, archive, model and network
 //! toggles, each under the row's strong tag.
-//!
-//! Whether the caller may open the network is the route's to decide: only a
-//! signed-in person may change `http_egress` or `package_domains`.
 
 use af_core::id::Uuid7;
 use af_fleet_runtime::{FleetName, config::HttpEgress};

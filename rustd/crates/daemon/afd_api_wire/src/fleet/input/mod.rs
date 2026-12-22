@@ -57,8 +57,7 @@ pub struct CreateFleetMultipart {
 }
 
 /// `PATCH` a fleet under its required resource tag. An omitted field keeps its
-/// value; an explicit `null` is refused. Only a signed-in person may change
-/// `http_egress` or `package_domains`.
+/// value; an explicit `null` is refused.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Deserialize, garde::Validate)]
 #[serde(deny_unknown_fields)]
@@ -96,8 +95,7 @@ pub struct PatchFleetRequest {
 }
 
 impl PatchFleetRequest {
-    /// Whether the patch changes a network toggle, which only a signed-in
-    /// person may do.
+    /// Whether the patch changes a network toggle.
     #[must_use]
     pub const fn opens_network(&self) -> bool {
         self.http_egress.is_some() || self.package_domains.is_some()

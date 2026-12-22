@@ -73,8 +73,7 @@ async fn a_question_edit_bumps_the_generation() {
 
 // Value: protects=an edit under a generation the task has moved past changes
 // nothing; fails_when=a stale edit overwrites a newer goal; seam=
-// `DurableTasks::edit_statements` over live Postgres; no_claim=the API key's
-// refusal, which the route answers before this verb.
+// `DurableTasks::edit_statements` over live Postgres.
 #[tokio::test]
 async fn a_stale_question_edit_changes_nothing() {
     exercise(async |case| {

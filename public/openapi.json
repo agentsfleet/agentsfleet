@@ -13897,7 +13897,7 @@
           "Approvals"
         ],
         "summary": "Approve, reject or answer a pending request",
-        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request past its deadline still takes a decision. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Approve and deny need a signed-in person; an API key receives 403 and nothing changes.",
+        "description": "Approves or rejects a pending request, or answers a question with `answer` and a body of `{\"answer\":\"…\"}`. A request past its deadline still takes a decision. If two callers resolve it, the first result wins. A repeat of the standing decision receives 200 with the same result; any other caller receives 409 with the existing result and resolver. A request whose fleet is archived receives 409. Requires `approval:resolve`.",
         "operationId": "approve_workspace_approval",
         "parameters": [
           {
@@ -15085,7 +15085,7 @@
           "Fleets"
         ],
         "summary": "Change a fleet's name, model, network or lifecycle",
-        "description": "Updates the name, the model the next run uses, the network toggles or the lifecycle. Send the current `ETag` in `If-Match`. A model change writes one `model_changed` turn. `http_egress` and `package_domains` need a signed-in person; an API key receives 403 and nothing changes. Archiving ends the fleet's live work and is terminal.",
+        "description": "Updates the name, the model the next run uses, the network toggles or the lifecycle. Send the current `ETag` in `If-Match`. A model change writes one `model_changed` turn. Archiving ends the fleet's live work and is terminal.",
         "operationId": "patch_fleet",
         "parameters": [
           {
@@ -15559,7 +15559,7 @@
           "Fleets"
         ],
         "summary": "Control fleet work or edit its completion statements",
-        "description": "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
+        "description": "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. A stale generation receives 412 `UZ-DT-013`.",
         "operationId": "patch_fleet_durable_task",
         "parameters": [
           {
@@ -15868,7 +15868,7 @@
           "Integration Grants"
         ],
         "summary": "Revoke an integration grant",
-        "description": "Revokes a grant. A live run keeps what it was issued; the fleet's next run and its next token mint do not hold it. Requires a signed-in person; an API key receives 403.",
+        "description": "Revokes a grant. A live run keeps what it was issued; the fleet's next run and its next token mint do not hold it. Requires `grant:write`.",
         "operationId": "revoke_integration_grant",
         "parameters": [
           {
@@ -16679,7 +16679,7 @@
           "Schedules"
         ],
         "summary": "List hosted schedules",
-        "description": "Lists the fleet's hosted schedules, limited by its schedule cap. Missing fleets and fleets in other workspaces return an empty list.",
+        "description": "Lists every hosted schedule and armed one-shot timer of the fleet. Missing fleets and fleets in other workspaces return an empty list.",
         "operationId": "list_fleet_schedules",
         "parameters": [
           {
@@ -28446,7 +28446,7 @@
       },
       "PatchFleetRequest": {
         "type": "object",
-        "description": "`PATCH` a fleet under its required resource tag. An omitted field keeps its\nvalue; an explicit `null` is refused. Only a signed-in person may change\n`http_egress` or `package_domains`.",
+        "description": "`PATCH` a fleet under its required resource tag. An omitted field keeps its\nvalue; an explicit `null` is refused.",
         "properties": {
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",

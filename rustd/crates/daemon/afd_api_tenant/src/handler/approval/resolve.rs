@@ -2,16 +2,9 @@
 //!
 //! Split from [`super`] because it is the half that WRITES. The two reads
 //! beside it render rows; this one takes a person's answer, and carries the
-//! rules that answer has to meet — which decision the path spells, who may
-//! approve or deny, how long a note may be, and what the second answerer is
-//! told.
-//!
-//! # Only a signed-in person approves or denies
-//!
-//! An access card hands the fleet a credential, so its approval must come
-//! from a person, never from an API key the fleet's own tools could be handed.
-//! A deny is held to the same rule so the two answers cannot be told apart by
-//! who may give them. A question's answer is unchanged.
+//! rules that answer has to meet — which decision the path spells, how long a
+//! note may be, and what the second answerer is told. Who may answer is the
+//! route's `approval:resolve` scope, whichever credential carries it.
 
 use garde::Validate as _;
 use std::borrow::Cow;
@@ -28,7 +21,7 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 
 use super::{DETAIL_ALREADY_RESOLVED, DETAIL_NOT_FOUND, EVENT_RESOLVE, ResolvePath, read_gate};
-use crate::auth::{PersonIdentity, SignedInClass, WorkspaceContext};
+use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::{Refusal, grant::stored_kind};
 use crate::services::{TenantPlane, WorkspaceApprovals as _};
 
@@ -67,8 +60,8 @@ const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
         "deadline still takes a decision. If two callers resolve it, the first ",
         "result wins. A repeat of the standing decision receives 200 with the ",
         "same result; any other caller receives 409 with the existing result ",
-        "and resolver. A request whose fleet is archived receives 409. Approve and ",
-        "deny need a signed-in person; an API key receives 403 and nothing changes.",
+        "and resolver. A request whose fleet is archived receives 409. Requires ",
+        "`approval:resolve`.",
     ),
     request_body = ResolveApprovalRequest<'_>,
     params(
@@ -77,7 +70,6 @@ const DETAIL_MALFORMED_JSON: &str = "Request body is not valid JSON";
     responses(
         (status = 200, description = afd_http::openapi::OK, body = ResolvedResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
-        (status = 403, description = "An API key approved or denied (`UZ-AUTH-001`)"),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
         (status = 413, description = afd_http::openapi::PAYLOAD_TOO_LARGE),
@@ -92,9 +84,6 @@ pub(crate) async fn resolve<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let outcome = parse_decision(&decision)?;
-    if outcome != Decision::Answered {
-        person.narrow::<SignedInClass>()?;
-    }
     let detail = read_detail(&body, outcome)?;
 
     // The read is the workspace scoping AND the source of the action id the

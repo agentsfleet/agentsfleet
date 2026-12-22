@@ -137,8 +137,6 @@ impl WorkspaceRoute {
 
     /// Viewing the inbox and deciding a gate are separate capabilities on
     /// purpose: reading what is waiting is not the authority to resolve it.
-    /// Approving or denying also needs a signed-in person, which the handler
-    /// asks of the decision the path names.
     ///
     /// Onboarding carries none — its object is the caller's own workspace
     /// state, and ownership is the check that matters.

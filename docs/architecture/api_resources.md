@@ -46,9 +46,6 @@ An API key acts as its creator (see “One person, three credentials” in `docs
 Fleet reads need `fleet:read`, writes need `fleet:write`, and deleting a fleet needs `fleet:admin`.
 Schedules use `schedule:read` and `schedule:write`. Grants use `grant:read` and `grant:write`.
 
-Sign in to approve or deny an access card, revoke a grant, open a fleet's network or edit a task's statements.
-If you use an API key for any of these actions, the daemon returns `403 UZ-AUTH-001` without making changes (`afd_http/src/auth/person.rs`).
-
 ### Example: creating a fleet
 
 The example omits authorization headers. The body names no model, so the fleet takes the workspace's selected model.
@@ -149,7 +146,7 @@ If no model is available, the daemon returns `409 UZ-FLEET-005` and saves nothin
 [Data flow](./data_flow.md) explains how to recover after an interrupted request.
 
 `POST W/approvals/{gate_id}/{decision}` accepts `approve`, `deny` or `answer`.
-Only a signed-in person can approve or deny a request.
+Approving or denying needs `approval:resolve`.
 The workspace also exposes `W/secrets`, `W/turns` and `W/turns/stream`.
 
 `PATCH F` needs `If-Match` and at least one field of `{status: "archived", name, model_ref, http_egress, package_domains}`.
@@ -174,10 +171,10 @@ Omitting the key creates a new message on every request.
 `PATCH F/schedules/{id}` requires `If-Match` and returns `400` for an `override` body.
 After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
-`DELETE F/integration-grants/{id}` requires a signed-in person.
+`DELETE F/integration-grants/{id}` revokes a grant.
 A live run [keeps the access it already has](./user_flow.md#access).
 
-Only a signed-in person can edit task statements through `PATCH F/durable_tasks/{id}`.
+`PATCH F/durable_tasks/{id}` edits task statements.
 Each edit increases the generation by 1.
 A stale tag returns `412 UZ-DT-013`.
 
@@ -218,7 +215,6 @@ Find the error registry in `rustd/crates/foundation/af_core/src/error_code/` and
 
 A missing `If-Match` returns `428 UZ-FLEET-003`.
 A stale tag on a fleet edit returns `412 UZ-FLEET-002`.
-Using an API key for an action that requires a person returns `403 UZ-AUTH-001`.
 
 ## Limits
 

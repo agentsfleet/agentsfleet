@@ -1,6 +1,5 @@
 //! Conditional controls and a person's statement edit reach the same native
-//! owner as run-bound task work. Only a signed-in person edits a task's
-//! statements; a control is unchanged.
+//! owner as run-bound task work.
 
 use std::sync::Arc;
 
@@ -20,9 +19,7 @@ use super::{
     read,
 };
 use crate::{
-    auth::{PersonIdentity, SignedInClass, WorkspaceContext},
-    handler::fleet::detail::parse_fleet_id,
-    services::TenantPlane,
+    auth::WorkspaceContext, handler::fleet::detail::parse_fleet_id, services::TenantPlane,
 };
 
 const EVENT: &str = "fleet_task_control_failed";
@@ -43,7 +40,7 @@ const SENTENCES: Sentences = Sentences::new(
     patch, path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}",
     tag = afd_http::openapi::tag::FLEETS, operation_id = "patch_fleet_durable_task",
     summary = "Control fleet work or edit its completion statements",
-    description = "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
+    description = "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. A stale generation receives 412 `UZ-DT-013`.",
     params(afd_http::openapi::path::Fleet,
         ("durable_task_id" = String, Path, description = "Durable task UUIDv7."),
         ("If-Match" = String, Header, description = "Required current strong resource tag.")),
@@ -60,7 +57,6 @@ const SENTENCES: Sentences = Sentences::new(
 pub(crate) async fn change<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
-    person: PersonIdentity,
     Path(DurableTaskPath {
         fleet_id,
         durable_task_id,
@@ -78,9 +74,6 @@ pub(crate) async fn change<D: TenantPlane>(
     let request = garde::Unvalidated::new(request)
         .validate()
         .map_err(|report| Refusal::malformed(SENTENCES.pick(&report)))?;
-    if matches!(*request, PatchDurableTaskRequest::Statements { .. }) {
-        person.narrow::<SignedInClass>()?;
-    }
     let tag = expected(&headers)?
         .ok_or_else(|| Refusal::coded(af_core::error_code::FLEET_PRECONDITION, REQUIRED))?;
     let saved = match request.into_inner() {

@@ -11,8 +11,6 @@ mod credential_header_text;
 mod header_limit;
 #[path = "in_flight_ceiling.rs"]
 mod in_flight_ceiling;
-#[path = "person_policy.rs"]
-mod person_policy;
 #[path = "problem_json_envelope.rs"]
 mod problem_json_envelope;
 #[path = "protocol_negotiation.rs"]

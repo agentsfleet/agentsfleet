@@ -38,7 +38,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Grants | `connector.integration_grants` | Auto-approved on first request for connected workspace integrations and stored secrets; explicit per-fleet revoke requires human re-approval ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
 | Schedules | `fleet.schedules` and `loops.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
-| Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start on **Allow all** (`public`). Only a signed-in person can switch to **Restrict** or **Packages**. See [network access](runner_execution.md#network-egress). |
+| Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start on **Allow all** (`public`). A person or an API key with `fleet:write` can switch to **Restrict** or **Packages**. See [network access](runner_execution.md#network-egress). |
 
 ## Why it exists
 
@@ -101,7 +101,7 @@ A person sees one card in **Summary** with the new scope in `requested_scope`.
 
 The card stays usable during a refresh. The turn enters `waiting`, so later messages can still run.
 
-Only a signed-in person can decide through the API. An API key receives HTTP 403.
+Deciding through the API needs `approval:resolve`.
 For Slack callbacks, the daemon verifies the signature.
 
 - **Approve** copies `requested_scope` into `scope`.

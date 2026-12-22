@@ -41,8 +41,7 @@ const SECRET_FIELD: &str = "webhook_secret";
 const ASKED_FOR: &str = "sentry";
 
 /// The bearer a signed-in person's browser session presents, which the
-/// dashboard half answers with: only a signed-in person approves an access
-/// card on the dashboard's route, and an API key is refused there.
+/// dashboard half answers with.
 pub(super) const SESSION: &str = "fixture.header.payload";
 
 /// The event type a continuation is written under.

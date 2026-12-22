@@ -35,8 +35,7 @@ use serde_json::Value;
 
 use self::harness::{Fleet, OWNED_WORKSPACE};
 
-/// A signed-in person's browser session: an approve or a deny needs a person,
-/// so the suite signs in as one.
+/// A signed-in person's browser session.
 const SESSION: &str = "fixture.header.payload";
 
 /// The subject the fixture credential resolves to.
