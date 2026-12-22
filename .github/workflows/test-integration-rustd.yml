@@ -130,7 +130,7 @@ jobs:
       # change what executes here with no commit in this repository.
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
       # Only `daemon` (`afd_db` catalogue seeder) and `e2e` (CLI harness) invoke Bun.
@@ -298,7 +298,7 @@ jobs:
             cargo-integration-v3-${{ runner.os }}-
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+      - uses: taiki-e/install-action@17db32337b3715288dea8304bf85edea507ed2df # v2.91.4
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
       - name: Install the toolbox builder
