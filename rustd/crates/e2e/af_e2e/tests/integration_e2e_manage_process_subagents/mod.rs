@@ -109,7 +109,6 @@ fn root_turn_script(asked: &Asked) -> Vec<Chunk> {
                 "sub1",
                 "invoke_subagent",
                 json!({
-                    "type_name": "coder",
                     "role": ROLE_A,
                     "prompt": "Refactor module_a.txt to refactored-by-A.",
                     "workspace": "share"
@@ -119,7 +118,6 @@ fn root_turn_script(asked: &Asked) -> Vec<Chunk> {
                 "sub2",
                 "invoke_subagent",
                 json!({
-                    "type_name": "coder",
                     "role": ROLE_B,
                     "prompt": "Refactor module_b.txt to refactored-by-B.",
                     "workspace": "share"

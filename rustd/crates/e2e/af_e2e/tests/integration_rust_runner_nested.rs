@@ -69,7 +69,6 @@ fn triager(asked: &Asked) -> Vec<Chunk> {
                 "s1",
                 INVOKE_SUBAGENT,
                 json!({
-                    "type_name": "research",
                     "role": "Script Reader",
                     "prompt": SCRIPT_TASK,
                     "workspace": "inherit"
@@ -79,7 +78,6 @@ fn triager(asked: &Asked) -> Vec<Chunk> {
                 "s2",
                 INVOKE_SUBAGENT,
                 json!({
-                    "type_name": "research",
                     "role": "Suite Reader",
                     "prompt": SUITE_TASK,
                     "workspace": "inherit"
