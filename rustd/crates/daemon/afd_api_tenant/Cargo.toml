@@ -39,7 +39,6 @@ afd_billing.workspace = true
 # The tenant's provider selection: the row the Models page reads and writes.
 afd_credential.workspace = true
 af_core.workspace = true
-af_egress.workspace = true
 # A garde report answered with the route's own sentence (`Sentences`), and the
 # shared `?limit` bound.
 af_validate.workspace = true
