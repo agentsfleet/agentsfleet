@@ -26189,7 +26189,7 @@
           },
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
-            "description": "Where the fleet's HTTP tools may reach: `restricted` to the hosts of its\napproved access, or `public`. A new fleet is `restricted`."
+            "description": "Where the fleet's HTTP tools may reach: `public` for any public host, or\n`restricted` to the package registries `package_domains` allows. A new\nfleet is `public`."
           },
           "id": {
             "type": "string",
@@ -26289,7 +26289,7 @@
           },
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
-            "description": "Where the fleet's HTTP tools may reach: `restricted` to the hosts of its\napproved access, or `public`. A new fleet is `restricted`."
+            "description": "Where the fleet's HTTP tools may reach: `public` for any public host, or\n`restricted` to the package registries `package_domains` allows. A new\nfleet is `public`."
           },
           "id": {
             "type": "string",
@@ -28450,7 +28450,7 @@
         "properties": {
           "http_egress": {
             "$ref": "#/components/schemas/HttpEgress",
-            "description": "`public` lets the fleet's HTTP tools reach any public host;\n`restricted` keeps them to the hosts of its approved access."
+            "description": "`public` lets the fleet's HTTP tools reach any public host;\n`restricted` keeps them to the package registries `package_domains`\nallows."
           },
           "model_ref": {
             "type": "string",

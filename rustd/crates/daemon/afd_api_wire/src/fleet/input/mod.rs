@@ -82,7 +82,8 @@ pub struct PatchFleetRequest {
     #[garde(inner(length(chars, min = 1, max = TEXT_MAX_CHARS), custom(nul_free)))]
     pub model_ref: Option<String>,
     /// `public` lets the fleet's HTTP tools reach any public host;
-    /// `restricted` keeps them to the hosts of its approved access.
+    /// `restricted` keeps them to the package registries `package_domains`
+    /// allows.
     #[serde(default, deserialize_with = "crate::present")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     #[garde(skip)]

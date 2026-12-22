@@ -7,8 +7,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HttpEgress {
-    /// Only the hosts of the fleet's approved secrets, its approved GitHub
-    /// grant and, when the fleet allows them, the package registries.
+    /// Only the package registries, and only when the fleet allows them; its
+    /// HTTP tools are refused every other host. The sandbox's own network
+    /// follows the runner's policy instead.
     Restricted,
     /// Public destinations, while retaining address, credential and request
     /// restrictions. A new fleet starts here.

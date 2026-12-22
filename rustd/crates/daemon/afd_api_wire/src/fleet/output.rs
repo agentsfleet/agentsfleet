@@ -18,8 +18,9 @@ pub struct FleetResponse<'a, S = Value> {
     /// The workspace model the fleet's runs use; copy one from
     /// `GET /v1/workspaces/{workspace_id}/models`.
     pub model_ref: String,
-    /// Where the fleet's HTTP tools may reach: `restricted` to the hosts of its
-    /// approved access, or `public`. A new fleet is `restricted`.
+    /// Where the fleet's HTTP tools may reach: `public` for any public host, or
+    /// `restricted` to the package registries `package_domains` allows. A new
+    /// fleet is `public`.
     pub http_egress: af_wire::policy::HttpEgress,
     /// Whether its HTTP tools may also reach the package registries. A new
     /// fleet may not.
