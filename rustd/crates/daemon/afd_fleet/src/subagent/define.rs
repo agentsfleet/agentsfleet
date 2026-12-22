@@ -10,7 +10,6 @@ use crate::run::Standing;
 use crate::run::store::Runs;
 use crate::run::write_fence::WriteFence;
 
-use super::policy::{ParentCapabilities, is_builtin_role};
 use super::{LaneLineage, SubagentRefusal, sql};
 
 const CONTEXT_DEFINE: &str = "define subagent role";
@@ -27,12 +26,6 @@ pub struct NewSubagentRole<'a> {
     pub description: &'a str,
     /// System prompt bound to invocations of this role.
     pub system_prompt: &'a str,
-    /// Requested file/shell write access.
-    pub write_tools: bool,
-    /// Requested MCP tool access.
-    pub mcp_tools: bool,
-    /// Requested nested subagent access.
-    pub subagent_tools: bool,
 }
 
 /// Stored custom subagent role returned to the caller.
@@ -42,22 +35,14 @@ pub struct DefinedRole {
     pub role_id: Uuid7,
     /// Registered role name.
     pub name: String,
-    /// Effective write capability.
-    pub write_tools: bool,
-    /// Effective MCP capability.
-    pub mcp_tools: bool,
-    /// Effective nested subagent capability.
-    pub subagent_tools: bool,
 }
 
 impl Runs {
     /// Registers a reusable custom subagent role scoped to the caller's root
-    /// conversation lane, enforcing strict parent-privilege intersection and
-    /// write fencing.
+    /// conversation lane, under the run's write fence.
     ///
     /// # Errors
     /// Refuses stale fences (`409`), duplicate role names (`409 UZ-SUBAGENT-002`),
-    /// capability escalations beyond the parent's policy (`403 UZ-SUBAGENT-003`),
     /// and datastore errors.
     pub async fn define_subagent_role(
         &self,
@@ -67,9 +52,6 @@ impl Runs {
         _now: Timestamp,
     ) -> Result<DefinedRole> {
         let name = role.name.trim();
-        if is_builtin_role(name) {
-            return Err(SubagentRefusal::RoleExists.into());
-        }
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_DEFINE))?;
         let Some(lineage): Option<LaneLineage> = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
@@ -96,19 +78,12 @@ impl Runs {
         if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
             return Err(stale_fence());
         }
-        let parent_caps =
-            ParentCapabilities::from_spec(lineage.subagent_spec.as_ref().map(|json| &json.0));
-        parent_caps.ensure_allows(role.write_tools, role.mcp_tools, role.subagent_tools)?;
-
         let inserted = sqlx::query_scalar::<_, Uuid7>(sql::INSERT_ROLE)
             .bind(role.role_id)
             .bind(&lineage.root_thread_id)
             .bind(name)
             .bind(role.description.trim())
             .bind(role.system_prompt.trim())
-            .bind(role.write_tools)
-            .bind(role.mcp_tools)
-            .bind(role.subagent_tools)
             .fetch_one(&mut *tx)
             .await;
         let role_id = match inserted {
@@ -122,9 +97,6 @@ impl Runs {
         Ok(DefinedRole {
             role_id,
             name: name.to_owned(),
-            write_tools: role.write_tools,
-            mcp_tools: role.mcp_tools,
-            subagent_tools: role.subagent_tools,
         })
     }
 }

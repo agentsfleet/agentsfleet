@@ -248,9 +248,8 @@ async fn subagent_workspace_prepare_and_capture_overlay_cover_all_modes() -> Res
             parent_lane_id: "019f0000-0000-7000-8000-000000000000".into(),
             lane_id: "019f0000-0000-7000-8000-000000000099".into(),
             role: "worker".into(),
-            type_name: "self".into(),
             workspace_mode: mode,
-            system_prompt: "Run checks.".into(),
+            system_prompt: Some("Run checks.".into()),
             parent_checkpoint_id: None,
             share_branch: None,
         });

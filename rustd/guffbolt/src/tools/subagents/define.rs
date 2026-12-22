@@ -26,16 +26,6 @@ pub struct DefineSubagentArguments {
     pub description: String,
     /// System prompt instructions bound to invocations of this role.
     pub system_prompt: String,
-    /// Request write tools (`file_write`, `file_edit`, `apply_patch`, `run_command`);
-    /// always intersected with the parent's policy.
-    #[serde(default)]
-    pub write_tools: bool,
-    /// Request MCP tool access; always intersected with the parent's policy.
-    #[serde(default)]
-    pub mcp_tools: bool,
-    /// Request permission for this role to spawn nested subagents (bounded by depth cap).
-    #[serde(default)]
-    pub subagent_tools: bool,
 }
 
 backed! {
@@ -45,14 +35,14 @@ backed! {
 
 impl Handler for DefineSubagent<'_> {
     const NAME: &'static str = "define_subagent";
-    const DESCRIPTION: &'static str = "Define a reusable custom subagent role that can be invoked \
-        with `invoke_subagent`. Requested capabilities (`write_tools`, `mcp_tools`, \
-        `subagent_tools`) are strictly intersected with the parent's execution policy.";
-    const GUIDANCE: &'static str = "Use built-in types (`research`, `coder`, `verifier`) when \
-        sufficient; call define_subagent only when you need a reusable custom role prompt or \
-        capability profile. Never escalate capabilities beyond your own policy.";
+    const DESCRIPTION: &'static str = "Save a reusable subagent role: a name and the prompt \
+        every subagent started from it receives. Start one with `invoke_subagent` and \
+        `type_name`.";
+    const GUIDANCE: &'static str = "Call define_subagent only when several subagents need the \
+        same standing instructions; for one subagent, put the instructions in its \
+        `invoke_subagent` prompt.";
     const EXAMPLES: &'static [&'static str] = &[
-        r#"{"name":"sql_auditor","description":"Audits SQL schema migrations","system_prompt":"Review migrations for lock safety and missing indexes.","write_tools":false}"#,
+        r#"{"name":"sql_auditor","description":"Audits SQL schema migrations","system_prompt":"Review migrations for lock safety and missing indexes."}"#,
     ];
     type Arguments = DefineSubagentArguments;
 
@@ -79,9 +69,6 @@ impl Handler for DefineSubagent<'_> {
             name,
             description,
             system_prompt,
-            write_tools: arguments.write_tools,
-            mcp_tools: arguments.mcp_tools,
-            subagent_tools: arguments.subagent_tools,
         };
         answered(self.backend.define(context.call_ref, request).await)
     }

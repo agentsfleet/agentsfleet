@@ -10,9 +10,6 @@ CREATE TABLE loops.subagent_roles (
     name            TEXT NOT NULL,
     description     TEXT NOT NULL,
     system_prompt   TEXT NOT NULL,
-    write_tools     BOOLEAN NOT NULL,
-    mcp_tools       BOOLEAN NOT NULL,
-    subagent_tools  BOOLEAN NOT NULL,
     created_at      TIMESTAMPTZ(3) NOT NULL,
     updated_at      TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_subagent_roles_root_name UNIQUE (root_thread_id, name)

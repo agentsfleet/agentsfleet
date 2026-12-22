@@ -112,8 +112,8 @@ Run after [setup-environment](../setup-environment/SKILL.md) has primed the targ
 
 Run live in `$WORKSPACE` and verify both web UI activity traces and backend receipts:
 
-1. **G.1 Fan-out / fan-in subagents:** Spawn 3+ parallel subagents (`research`, `verifier`, custom role) from one parent fleet and synthesize findings. Confirm the parent waits cleanly without busy-polling, child lanes stop cleanly, outputs stream in UI, and costs roll up accurately.
-2. **G.2 Security isolation on non-MCP subagents:** Keep a hosted Model Context Protocol (MCP) server and host-bound `custom_secret` active in `$WORKSPACE`. Spawn a `research` subagent and inspect its run policy and tool receipts. Confirm zero MCP tools, zero hosted OAuth tokens, and zero secret exfiltration.
+1. **G.1 Fan-out / fan-in subagents:** Spawn 3+ parallel subagents (two from the task prompt alone, one from a saved role) from one parent fleet and synthesize findings. Confirm the parent waits cleanly without busy-polling, child lanes stop cleanly, outputs stream in UI, and costs roll up accurately.
+2. **G.2 Subagent workspace isolation:** Keep a connected repository, a hosted Model Context Protocol (MCP) server and a host-bound `custom_secret` active in `$WORKSPACE`. Spawn an `inherit` subagent and confirm it reaches the same MCP tools as its parent, cannot push to the repository, and leaves no file change in the parent's workspace. Spawn a `share` subagent and confirm its diff hands back on settle. Confirm no secret value appears in any tool receipt.
 3. **G.3 Background tasks & process management:** Start `daemon=true` and background commands inside a run, inspect live logs, and send input. Verify mid-run checkpoint save succeeds with an active daemon (zero crashes). Kill a runaway process, cancel a parent run mid-flight, and confirm clean microVM and child reaping.
 
 ---

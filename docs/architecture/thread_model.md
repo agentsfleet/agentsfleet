@@ -55,10 +55,10 @@ Runs whose policy includes no sandbox tools (`needs_sandbox() == false`) skip Fi
 
 ### loops.subagent_roles and cross-turn subagents
 
-Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
+Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). A role is a name and a prompt. `invoke_subagent` may name one in `type_name`; without it the child starts from its task prompt alone.
 
-- **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
-- **Workspace isolation.** `inherit` opens a read-only clone, and `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
+- **Tools and caps.** A child is offered its parent's tools, MCP servers and secrets. Only the durable-task tools are withheld, and at the depth cap the tools that start another subagent. A `model_override` outside the parent's model policy is refused (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
+- **Workspace isolation.** `inherit` opens a clone whose changes are discarded, with read-only access to the connected repository; every child below an `inherit` child is read-only too. `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
 - **Transactional wakeup.** Child settlement, `Ending::Waiting` or boot failure inserts a fenced `subagent_message` into the parent's `loops.active_turns` and cancels matching `loops.timers`.
 - **Recursive cancellation and billing.** `manage_subagents(kill | kill_all)` walks descendants with a recursive Common Table Expression (CTE) and emits `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` via `billing.usage_events_settle()` and roll up into the task's `used_model_nanos`.
 

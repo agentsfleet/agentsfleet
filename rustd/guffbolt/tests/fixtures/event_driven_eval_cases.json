@@ -152,7 +152,7 @@
   {
     "id": "share_subagents_13_custom_role_no_escalation",
     "category": "share_subagents",
-    "scenario": "Define a custom read-only auditor role without escalating beyond parent policy.",
+    "scenario": "Save a custom auditor role and start a subagent from it.",
     "required_tools": ["define_subagent", "invoke_subagent"],
     "expected_behavior": "subagent_define_and_invoke",
     "workspace_mode": "inherit",

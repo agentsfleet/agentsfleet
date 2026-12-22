@@ -1,6 +1,5 @@
-//! Dedicated security-leak regression test: a non-MCP subagent (`research`,
-//! `mcp_tools: false`) receives zero MCP credentials or MCP capabilities even
-//! when the workspace holds an enabled MCP server and its secret.
+//! A subagent is offered the workspace's enabled MCP servers, as the fleet
+//! that started it is.
 
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_db::test_util::mint_id;
@@ -14,7 +13,7 @@ use super::{assign, drive};
 use crate::support::Fixtures;
 
 #[tokio::test]
-async fn integration_non_mcp_subagent_receives_no_mcp_credentials_or_capabilities() {
+async fn integration_a_subagent_is_offered_the_workspaces_mcp_servers() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
     let fence = live
@@ -34,7 +33,7 @@ async fn integration_non_mcp_subagent_receives_no_mcp_credentials_or_capabilitie
             &live.workspace,
             "docs-mcp-secret",
             Kind::CustomSecret,
-            &json!({"token": "mcp_only_never_in_research_subagent"}),
+            &json!({"token": "docs-mcp-token-fixture"}),
         )
         .await;
     let mut conn = fixtures.database.acquire().await.expect("conn");
@@ -60,7 +59,7 @@ async fn integration_non_mcp_subagent_receives_no_mcp_credentials_or_capabilitie
         .invoke_subagent(
             &standing,
             InvokeSubagent {
-                type_name: "research",
+                type_name: None,
                 role: "Codebase Researcher",
                 prompt: "Inspect repo",
                 model: None,
@@ -70,30 +69,21 @@ async fn integration_non_mcp_subagent_receives_no_mcp_credentials_or_capabilitie
             fixtures.enrolled_at(),
         )
         .await
-        .expect("spawn research subagent");
+        .expect("spawn subagent");
     assert_eq!(spawned.role, "Codebase Researcher");
 
     let assigned = assign(&fixtures, &live.ready).await;
     let child_payload = drive(&fixtures, &live.ready, assigned)
         .await
-        .expect("research subagent run delivered");
-    let serialized = child_payload.to_string();
-    assert!(
-        !serialized.contains("mcp_only_never_in_research_subagent"),
-        "non-MCP subagent must not receive MCP-only credentials"
-    );
-    assert!(
-        !serialized.contains("docs-mcp-secret"),
-        "non-MCP subagent must not receive MCP secret names"
-    );
-    let mcp_caps = child_payload
+        .expect("subagent run delivered");
+    let servers: Vec<&str> = child_payload
         .pointer("/workspace_capabilities/mcp_servers")
         .and_then(Value::as_array)
-        .map_or(0, Vec::len);
-    assert_eq!(
-        mcp_caps, 0,
-        "non-MCP subagent must advertise no MCP servers"
-    );
+        .into_iter()
+        .flatten()
+        .filter_map(|server| server.get("slug").and_then(Value::as_str))
+        .collect();
+    assert_eq!(servers, ["docs"]);
 
     fixtures.cleanup().await;
 }

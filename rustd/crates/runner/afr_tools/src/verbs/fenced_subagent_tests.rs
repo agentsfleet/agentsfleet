@@ -28,12 +28,9 @@ enum SeenSubagent {
         name: String,
         description: String,
         system_prompt: String,
-        write_tools: bool,
-        mcp_tools: bool,
-        subagent_tools: bool,
     },
     Invoke {
-        type_name: String,
+        type_name: Option<String>,
         role: String,
         prompt: String,
         model: Option<String>,
@@ -87,17 +84,11 @@ impl RunVerbs for SubagentStub {
                 name,
                 description,
                 system_prompt,
-                write_tools,
-                mcp_tools,
-                subagent_tools,
                 ..
             } => SeenSubagent::Define {
                 name: name.to_owned(),
                 description: description.to_owned(),
                 system_prompt: system_prompt.to_owned(),
-                write_tools,
-                mcp_tools,
-                subagent_tools,
             },
             SubagentCall::Invoke {
                 type_name,
@@ -107,7 +98,7 @@ impl RunVerbs for SubagentStub {
                 workspace,
                 ..
             } => SeenSubagent::Invoke {
-                type_name: type_name.to_owned(),
+                type_name: type_name.map(str::to_owned),
                 role: role.to_owned(),
                 prompt: prompt.to_owned(),
                 model: model.map(str::to_owned),
@@ -167,9 +158,6 @@ async fn fenced_subagent_backend_forwards_define_invoke_send_and_list() {
                 name: "auditor",
                 description: "checks code",
                 system_prompt: "be thorough",
-                write_tools: true,
-                mcp_tools: false,
-                subagent_tools: true,
             },
         )
         .await;
@@ -184,7 +172,7 @@ async fn fenced_subagent_backend_forwards_define_invoke_send_and_list() {
             .invoke(
                 &call,
                 InvokeSubagentRequest {
-                    type_name: "auditor",
+                    type_name: Some("auditor"),
                     role: "Reviewer",
                     prompt: "audit crate",
                     model: Some("fast"),

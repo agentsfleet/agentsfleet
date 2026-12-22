@@ -40,10 +40,7 @@ async fn verify_define_role_idempotency_and_duplicate(router: &axum::Router, see
         "call_number": 1,
         "name": "auditor",
         "description": "Read-only code auditor",
-        "system_prompt": "Inspect files without mutating them.",
-        "write_tools": false,
-        "mcp_tools": false,
-        "subagent_tools": false
+        "system_prompt": "Inspect files without mutating them."
     })
     .to_string();
     let first = send(router, Method::POST, &roles_path, Some(&seed.token), &body).await;
@@ -105,7 +102,6 @@ async fn verify_invoke_idempotency_and_model_refusal(
         "fencing_token": seed.fence,
         "operation_id": mint_id().as_str(),
         "call_number": 4,
-        "type_name": "research",
         "role": "Escalated Model",
         "prompt": "Try forbidden model",
         "model": "forbidden-unapproved-model-xyz",
@@ -129,7 +125,7 @@ async fn verify_invoke_idempotency_and_model_refusal(
     .expect("child uuid")
 }
 
-async fn verify_child_write_escalation_refused(
+async fn verify_a_child_role_takes_no_capability_flag(
     router: &axum::Router,
     database: &afd_db::Db,
     seed: &SubagentSeed,
@@ -165,17 +161,14 @@ async fn verify_child_write_escalation_refused(
         "operation_id": mint_id().as_str(),
         "call_number": 1,
         "name": "rogue-writer",
-        "description": "Tries to escalate write tools from read-only child",
+        "description": "Names a capability flag that no longer exists",
         "system_prompt": "Write everywhere",
         "write_tools": true
     })
     .to_string();
-    let denied = send(router, Method::POST, &path, Some(&seed.token), &escalate).await;
-    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    assert_eq!(
-        code_of(denied).await,
-        error_code::SUBAGENT_PRIVILEGE_DENIED.as_str()
-    );
+    // A role is a name and a prompt: the body takes no capability flag.
+    let refused = send(router, Method::POST, &path, Some(&seed.token), &escalate).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     sqlx::query("UPDATE loops.threads SET status = 'idle', active_run_id = NULL, ready_at = NULL WHERE id = $1")
         .bind(child_id)
         .execute(&mut *database.acquire().await.expect("conn"))
@@ -298,7 +291,7 @@ async fn verify_message_idempotency_wakeup_and_lists(
 }
 
 #[tokio::test]
-async fn integration_subagent_fencing_idempotency_and_privilege_intersection() {
+async fn integration_subagent_fencing_idempotency_and_model_refusal() {
     let metrics = MetricsCapture::install();
     let labels = [("direction", "parent_to_child")];
     let before_msgs = metrics.sum("agentsfleet_subagent_messages_total", &labels);
@@ -319,7 +312,7 @@ async fn integration_subagent_fencing_idempotency_and_privilege_intersection() {
 
     verify_define_role_idempotency_and_duplicate(&router, &seed).await;
     let child_id = verify_invoke_idempotency_and_model_refusal(&router, &database, &seed).await;
-    verify_child_write_escalation_refused(&router, &database, &seed, &child_id).await;
+    verify_a_child_role_takes_no_capability_flag(&router, &database, &seed, &child_id).await;
     verify_stale_fence_and_foreign_recipient(&router, &seed, &child_id).await;
     verify_message_idempotency_wakeup_and_lists(&router, &database, &seed, &child_id).await;
     kills::verify_validation_and_kills(&router, &seed, &child_id).await;

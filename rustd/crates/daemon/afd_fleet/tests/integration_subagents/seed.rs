@@ -187,7 +187,7 @@ pub(super) async fn invoke_child(
     fixtures: &Fixtures,
     standing: &Standing,
     guard: &WriteFence,
-    type_name: &str,
+    type_name: Option<&str>,
     role: &str,
     workspace: WorkspaceMode,
     now: jiff::Timestamp,

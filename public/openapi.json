@@ -30906,9 +30906,7 @@
           "lane_id",
           "parent_lane_id",
           "role",
-          "type_name",
-          "workspace_mode",
-          "system_prompt"
+          "workspace_mode"
         ],
         "properties": {
           "lane_id": {
@@ -30938,12 +30936,11 @@
             "description": "Dedicated branch name when `workspace_mode` is `share`."
           },
           "system_prompt": {
-            "type": "string",
-            "description": "System prompt instructions bound to this subagent role."
-          },
-          "type_name": {
-            "type": "string",
-            "description": "Resolved built-in (`research`, `coder`, `verifier`) or custom role type name."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The prompt of the saved role this subagent was started from, if any."
           },
           "workspace_mode": {
             "$ref": "#/components/schemas/WorkspaceMode",
@@ -30979,10 +30976,6 @@
             "description": "Monotonic run fencing token.",
             "minimum": 0
           },
-          "mcp_tools": {
-            "type": "boolean",
-            "description": "Request MCP tool access (strictly intersected with parent policy)."
-          },
           "name": {
             "type": "string",
             "description": "Unique role name within the root conversation."
@@ -30991,17 +30984,9 @@
             "type": "string",
             "description": "Caller-supplied `UUIDv7` operation identifier for idempotent retries."
           },
-          "subagent_tools": {
-            "type": "boolean",
-            "description": "Request nested subagent tools (strictly intersected with parent policy)."
-          },
           "system_prompt": {
             "type": "string",
             "description": "System prompt bound to invocations of this role."
-          },
-          "write_tools": {
-            "type": "boolean",
-            "description": "Request write tools (strictly intersected with parent policy)."
           }
         },
         "additionalProperties": false
@@ -31011,16 +30996,9 @@
         "description": "`201 Created` response from `POST /v1/runners/me/runs/{run_id}/subagent_roles`.",
         "required": [
           "role_id",
-          "name",
-          "write_tools",
-          "mcp_tools",
-          "subagent_tools"
+          "name"
         ],
         "properties": {
-          "mcp_tools": {
-            "type": "boolean",
-            "description": "Effective MCP capability flag."
-          },
           "name": {
             "type": "string",
             "description": "Registered role name."
@@ -31028,14 +31006,6 @@
           "role_id": {
             "type": "string",
             "description": "Stored role definition `UUIDv7`."
-          },
-          "subagent_tools": {
-            "type": "boolean",
-            "description": "Effective nested subagent capability flag."
-          },
-          "write_tools": {
-            "type": "boolean",
-            "description": "Effective write capability flag."
           }
         }
       },
@@ -31046,7 +31016,6 @@
           "fencing_token",
           "operation_id",
           "call_number",
-          "type_name",
           "role",
           "prompt"
         ],
@@ -31083,8 +31052,11 @@
             "description": "Distinct short per-invocation worker label."
           },
           "type_name": {
-            "type": "string",
-            "description": "Built-in (`research`, `coder`, `verifier`) or defined custom role name."
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The saved role to start from, as `define_subagent` named it; none\nstarts the child from the prompt alone."
           },
           "workspace": {
             "$ref": "#/components/schemas/WorkspaceMode",
@@ -31099,7 +31071,6 @@
         "required": [
           "conversation_id",
           "role",
-          "type_name",
           "workspace_mode",
           "status"
         ],
@@ -31115,10 +31086,6 @@
           "status": {
             "type": "string",
             "description": "Initial lifecycle state of the child lane."
-          },
-          "type_name": {
-            "type": "string",
-            "description": "Resolved built-in or custom role name."
           },
           "workspace_mode": {
             "$ref": "#/components/schemas/WorkspaceMode",
@@ -31238,7 +31205,6 @@
           "conversation_id",
           "parent_lane_id",
           "role",
-          "type_name",
           "workspace_mode",
           "status",
           "created_at",
@@ -31272,10 +31238,6 @@
           "status": {
             "type": "string",
             "description": "Current lifecycle state (`idle`, `running`, `completed`, `failed`, `cancelled`)."
-          },
-          "type_name": {
-            "type": "string",
-            "description": "Built-in or custom role definition name."
           },
           "updated_at": {
             "type": "string",

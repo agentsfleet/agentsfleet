@@ -19,9 +19,6 @@ pub struct SubagentSummary<'a> {
     /// Per-invocation role label.
     #[serde(borrow)]
     pub role: Cow<'a, str>,
-    /// Built-in or custom role definition name.
-    #[serde(borrow)]
-    pub type_name: Cow<'a, str>,
     /// Workspace isolation mode.
     pub workspace_mode: WorkspaceMode,
     /// Current lifecycle state (`idle`, `running`, `completed`, `failed`, `cancelled`).

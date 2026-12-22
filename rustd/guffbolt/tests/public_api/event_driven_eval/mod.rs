@@ -52,7 +52,7 @@ fn audit_tool_instructions(tools: &Tools<ContextTool<'_>>, case: &EvalCase) -> b
             "send_message" => combined.contains("never guess or fabricate"),
             "manage_subagents" => combined.contains("do not poll"),
             "schedule" => combined.contains("instead of sleeping in a shell loop"),
-            "define_subagent" => combined.contains("intersected"),
+            "define_subagent" => combined.contains("invoke_subagent"),
             _ => true,
         };
         if !positive {
@@ -133,8 +133,18 @@ async fn run_subagent_behavior(case: &EvalCase, tools: &Tools<ContextTool<'_>>) 
     match case.expected_behavior.as_str() {
         "subagent_invoke_and_wait" => {
             let ws = case.workspace_mode.as_deref().unwrap_or("share");
-            let a = dispatch(tools, "invoke_subagent", json!({"type_name": "coder", "role": "Worker A", "prompt": "edit A", "workspace": ws})).await;
-            let b = dispatch(tools, "invoke_subagent", json!({"type_name": "coder", "role": "Worker B", "prompt": "edit B", "workspace": ws})).await;
+            let a = dispatch(
+                tools,
+                "invoke_subagent",
+                json!({"role": "Worker A", "prompt": "edit A", "workspace": ws}),
+            )
+            .await;
+            let b = dispatch(
+                tools,
+                "invoke_subagent",
+                json!({"role": "Worker B", "prompt": "edit B", "workspace": ws}),
+            )
+            .await;
             (
                 a.error_code.is_none()
                     && a.text.contains("conversation_id")
@@ -145,7 +155,7 @@ async fn run_subagent_behavior(case: &EvalCase, tools: &Tools<ContextTool<'_>>) 
         }
         "subagent_define_and_invoke" => {
             let name = format!("auditor_{}", case.id);
-            let def = dispatch(tools, "define_subagent", json!({"name": name, "description": "Read-only schema auditor", "system_prompt": "Inspect migrations without mutating files.", "write_tools": false})).await;
+            let def = dispatch(tools, "define_subagent", json!({"name": name, "description": "Schema auditor", "system_prompt": "Inspect migrations without mutating files."})).await;
             let inv = dispatch(tools, "invoke_subagent", json!({"type_name": name, "role": "Schema Check", "prompt": "audit", "workspace": "inherit"})).await;
             (def.error_code.is_none() && inv.error_code.is_none(), true)
         }
@@ -154,7 +164,7 @@ async fn run_subagent_behavior(case: &EvalCase, tools: &Tools<ContextTool<'_>>) 
             let inv = dispatch(
                 tools,
                 "invoke_subagent",
-                json!({"type_name": "coder", "role": "Editor", "prompt": "edit", "workspace": ws}),
+                json!({"role": "Editor", "prompt": "edit", "workspace": ws}),
             )
             .await;
             let Some(cid) = extract_conversation_id(&inv.text) else {
@@ -172,7 +182,7 @@ async fn run_subagent_behavior(case: &EvalCase, tools: &Tools<ContextTool<'_>>) 
             let inv = dispatch(
                 tools,
                 "invoke_subagent",
-                json!({"type_name": "research", "role": "Scout", "prompt": "scan"}),
+                json!({"role": "Scout", "prompt": "scan"}),
             )
             .await;
             let Some(cid) = extract_conversation_id(&inv.text) else {

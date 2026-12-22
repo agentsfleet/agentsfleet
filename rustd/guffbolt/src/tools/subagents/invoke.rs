@@ -21,8 +21,9 @@ const DETAIL_MODEL: &str = "model must be 1 to 128 non-empty characters with no 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InvokeSubagentArguments {
-    /// Built-in type (`research`, `coder`, `verifier`) or a custom role from `define_subagent`.
-    pub type_name: String,
+    /// A role saved with `define_subagent`, whose prompt this subagent also receives.
+    #[serde(default)]
+    pub type_name: Option<String>,
     /// Distinct short label for this worker instance (e.g. `API Reviewer`).
     pub role: String,
     /// Complete task instructions including what the subagent should return.
@@ -30,8 +31,9 @@ pub struct InvokeSubagentArguments {
     /// Optional model override permitted by the parent's policy.
     #[serde(default)]
     pub model: Option<String>,
-    /// Workspace isolation mode: `inherit` (read-only clone), `share` (branch with diff handback
-    /// on settle), or `branch` (independent branch and checkpoint lineage).
+    /// Workspace isolation mode: `inherit` (a clone whose changes are discarded, with read-only
+    /// repository access), `share` (branch with diff handback on settle), or `branch`
+    /// (independent branch and checkpoint lineage).
     #[serde(default)]
     pub workspace: SubagentWorkspaceMode,
 }
@@ -46,22 +48,24 @@ impl Handler for InvokeSubagent<'_> {
     const DESCRIPTION: &'static str = "Launch an asynchronous subagent on its own isolated lane \
         and return its `conversation_id` immediately. The subagent pushes a message back when it \
         settles or blocks, so you do not need to poll. Use `workspace: \"share\"` for isolated \
-        edits whose diff hands back on settle, `inherit` for read-only work, or `branch` for an \
-        independent lineage.";
+        edits whose diff hands back on settle, `inherit` for work that changes nothing, or \
+        `branch` for an independent lineage.";
     const GUIDANCE: &'static str = "After calling invoke_subagent, end your step to wait for the \
         child's pushed message instead of polling manage_subagents(action: \"list\"). Record the \
         exact conversation_id returned by invoke_subagent and never fabricate a conversation_id \
         that did not appear in a tool result. If a cap is reached, call manage_subagents(action: \
         \"list\") to inspect active children before retrying.";
     const EXAMPLES: &'static [&'static str] = &[
-        r#"{"type_name":"research","role":"Schema Auditor","prompt":"List every table referencing orders.","workspace":"inherit"}"#,
-        r#"{"type_name":"coder","role":"Parser Fix","prompt":"Fix the edge case in src/parser.rs and run tests.","workspace":"share"}"#,
+        r#"{"role":"Schema Auditor","prompt":"List every table referencing orders.","workspace":"inherit"}"#,
+        r#"{"role":"Parser Fix","prompt":"Fix the edge case in src/parser.rs and run tests.","workspace":"share"}"#,
     ];
     type Arguments = InvokeSubagentArguments;
 
     async fn run(&self, arguments: InvokeSubagentArguments, context: Context<'_>) -> ToolOutput {
-        let type_name = arguments.type_name.trim();
-        if type_name.is_empty() || type_name.len() > MAX_NAME_LEN || type_name.contains('\0') {
+        let type_name = arguments.type_name.as_deref().map(str::trim);
+        if type_name
+            .is_some_and(|name| name.is_empty() || name.len() > MAX_NAME_LEN || name.contains('\0'))
+        {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_TYPE_NAME);
         }
         let role = arguments.role.trim();

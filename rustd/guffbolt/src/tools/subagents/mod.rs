@@ -74,19 +74,13 @@ pub struct DefineSubagentRequest<'a> {
     pub description: &'a str,
     /// System prompt instructions bound to invocations of this role.
     pub system_prompt: &'a str,
-    /// Whether this role requests file/command write capabilities (intersected with parent policy).
-    pub write_tools: bool,
-    /// Whether this role requests MCP tool access (intersected with parent policy).
-    pub mcp_tools: bool,
-    /// Whether this role may invoke nested subagents (bounded by depth cap and parent policy).
-    pub subagent_tools: bool,
 }
 
 /// Request to launch an asynchronous subagent lane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvokeSubagentRequest<'a> {
-    /// Built-in (`research`, `coder`, `verifier`) or previously defined custom role name.
-    pub type_name: &'a str,
+    /// The saved role to start from, as `define_subagent` named it, if any.
+    pub type_name: Option<&'a str>,
     /// Short per-invocation label identifying this worker (e.g. `Auth Refactor`).
     pub role: &'a str,
     /// Clear task prompt including what to return.

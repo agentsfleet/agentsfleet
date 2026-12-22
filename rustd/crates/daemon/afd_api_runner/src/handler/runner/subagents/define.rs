@@ -73,9 +73,6 @@ pub(crate) async fn handle<D: RunnerPlane>(
         name: &request.name,
         description: &description,
         system_prompt: &system_prompt,
-        write_tools: request.write_tools,
-        mcp_tools: request.mcp_tools,
-        subagent_tools: request.subagent_tools,
     };
     let answered = services
         .runs()
@@ -97,9 +94,6 @@ fn created_response(role: DefinedRole) -> Response {
         Json(SubagentDefineResponse {
             role_id: Cow::Owned(role.role_id.into()),
             name: Cow::Owned(role.name),
-            write_tools: role.write_tools,
-            mcp_tools: role.mcp_tools,
-            subagent_tools: role.subagent_tools,
         }),
     )
         .into_response()

@@ -205,8 +205,8 @@ pub(super) const REQUEST: &[Problem] = &[
     Problem {
         code: error_code::SUBAGENT_PRIVILEGE_DENIED,
         status: 403,
-        title: "Subagent privilege escalation denied",
-        hint: "A subagent cannot receive tools, egress, secrets, or a model outside its parent's execution policy. Request a subset of the parent's capabilities.",
+        title: "Subagent model not permitted",
+        hint: "A subagent's model override must be one its parent's model policy permits. Omit `model`, or name a permitted one.",
         user_message: None,
     },
     Problem {

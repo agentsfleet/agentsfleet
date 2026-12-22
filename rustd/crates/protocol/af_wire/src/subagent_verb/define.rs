@@ -38,18 +38,6 @@ pub struct SubagentDefineRequest<'a> {
     #[serde(borrow)]
     #[garde(length(bytes, min = 1, max = SUBAGENT_SYSTEM_PROMPT_MAX_BYTES), custom(nul_free))]
     pub system_prompt: Cow<'a, str>,
-    /// Request write tools (strictly intersected with parent policy).
-    #[serde(default)]
-    #[garde(skip)]
-    pub write_tools: bool,
-    /// Request MCP tool access (strictly intersected with parent policy).
-    #[serde(default)]
-    #[garde(skip)]
-    pub mcp_tools: bool,
-    /// Request nested subagent tools (strictly intersected with parent policy).
-    #[serde(default)]
-    #[garde(skip)]
-    pub subagent_tools: bool,
 }
 
 /// `201 Created` response from `POST /v1/runners/me/runs/{run_id}/subagent_roles`.
@@ -62,10 +50,4 @@ pub struct SubagentDefineResponse<'a> {
     /// Registered role name.
     #[serde(borrow)]
     pub name: Cow<'a, str>,
-    /// Effective write capability flag.
-    pub write_tools: bool,
-    /// Effective MCP capability flag.
-    pub mcp_tools: bool,
-    /// Effective nested subagent capability flag.
-    pub subagent_tools: bool,
 }

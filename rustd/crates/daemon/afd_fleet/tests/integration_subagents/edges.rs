@@ -64,7 +64,7 @@ async fn verify_roles_and_spawn_children(
         .invoke_subagent(
             &tree.parent_standing,
             InvokeSubagent {
-                type_name: "no_such_role",
+                type_name: Some("no_such_role"),
                 role: "Ghost",
                 prompt: "noop",
                 model: None,
@@ -77,36 +77,12 @@ async fn verify_roles_and_spawn_children(
         .expect_err("unknown role must fail");
     assert_eq!(unknown_err.code(), error_code::INVALID_REQUEST);
 
-    let builtin_id = mint_id();
-    let builtin_err = fixtures
-        .runs()
-        .define_subagent_role(
-            &tree.parent_standing,
-            NewSubagentRole {
-                role_id: &builtin_id,
-                name: "research",
-                description: "dup builtin",
-                system_prompt: "nope",
-                write_tools: false,
-                mcp_tools: false,
-                subagent_tools: false,
-            },
-            guard,
-            tree.now,
-        )
-        .await
-        .expect_err("builtin role name refused");
-    assert_eq!(builtin_err.code(), error_code::SUBAGENT_ROLE_EXISTS);
-
     let role_id = mint_id();
     let custom_role = NewSubagentRole {
         role_id: &role_id,
         name: "custom_writer",
         description: "Writes patches",
         system_prompt: "Edit safely.",
-        write_tools: true,
-        mcp_tools: false,
-        subagent_tools: false,
     };
     let stale_def = fixtures
         .runs()
@@ -124,7 +100,7 @@ async fn verify_roles_and_spawn_children(
         fixtures,
         &tree.parent_standing,
         guard,
-        "custom_writer",
+        Some("custom_writer"),
         "Writer A",
         WorkspaceMode::Share,
         tree.now,
@@ -137,7 +113,7 @@ async fn verify_roles_and_spawn_children(
         fixtures,
         &tree.parent_standing,
         guard,
-        "research",
+        None,
         "Reader B",
         WorkspaceMode::Inherit,
         tree.now,
@@ -158,25 +134,6 @@ async fn verify_messages_and_failed_report(
     a: &(Uuid7, Uuid7, Uuid7, u64, Standing),
     b: &(Uuid7, Uuid7, u64, Standing),
 ) {
-    let guard_b = WriteFence::new(tree.runner_id.clone(), b.1.clone(), b.2);
-    let priv_err = fixtures
-        .runs()
-        .invoke_subagent(
-            &b.3,
-            InvokeSubagent {
-                type_name: "coder",
-                role: "Escalator",
-                prompt: "nope",
-                model: None,
-                workspace: WorkspaceMode::Share,
-            },
-            &guard_b,
-            tree.now,
-        )
-        .await
-        .expect_err("read-only child cannot spawn writer");
-    assert_eq!(priv_err.code(), error_code::SUBAGENT_PRIVILEGE_DENIED);
-
     let guard_a = WriteFence::new(tree.runner_id.clone(), a.1.clone(), a.3);
     let to_parent = fixtures
         .runs()

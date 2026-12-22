@@ -21,7 +21,7 @@ async fn subagent_tools_refuse_invalid_fields_without_calling_the_backend() {
     let backend = StubSubagents::default();
     let tools = tools(&backend);
     let define = json!({"name": "example", "description": "Reviews output", "system_prompt": "Check the result"});
-    let invoke = json!({"type_name": "research", "role": "Scout", "prompt": "Read the example"});
+    let invoke = json!({"role": "Scout", "prompt": "Read the example"});
     let message = json!({"recipient": "test-conversation", "message": "check progress"});
     let fields = [
         ("define_subagent", &define, "name", json!("   ")),
@@ -86,7 +86,7 @@ async fn manage_subagents_refuses_invalid_kill_targets_and_kill_all_clears_live_
         let launched = dispatch(
             &tools,
             "invoke_subagent",
-            json!({"type_name": "research", "role": role, "prompt": "Read the example"}),
+            json!({"role": role, "prompt": "Read the example"}),
         )
         .await;
         assert_eq!(launched.error_code, None);

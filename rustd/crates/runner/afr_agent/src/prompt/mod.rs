@@ -212,14 +212,17 @@ impl fmt::Display for Workspace<'_> {
 }
 
 fn subagent_block(ctx: &af_wire::subagent_verb::SubagentContext<'_>) -> String {
-    format!(
-        "## Subagent role\nRole: {} (type: {}, workspace: {}, parent_lane_id: {})\n\n{}",
+    let mut block = format!(
+        "## Subagent role\nRole: {} (workspace: {}, parent_lane_id: {})",
         ctx.role,
-        ctx.type_name,
         ctx.workspace_mode.as_str(),
         ctx.parent_lane_id,
-        ctx.system_prompt,
-    )
+    );
+    if let Some(system_prompt) = &ctx.system_prompt {
+        block.push_str("\n\n");
+        block.push_str(system_prompt);
+    }
+    block
 }
 
 fn overlays_block(overlays: &[af_wire::subagent_verb::ShareOverlay<'_>]) -> Option<String> {

@@ -34,9 +34,6 @@ impl ControlPlane {
                 name,
                 description,
                 system_prompt,
-                write_tools,
-                mcp_tools,
-                subagent_tools,
             } => {
                 let operation_id = minted()?;
                 let body = SubagentDefineRequest {
@@ -46,9 +43,6 @@ impl ControlPlane {
                     name: Cow::Borrowed(name),
                     description: Cow::Borrowed(description),
                     system_prompt: Cow::Borrowed(system_prompt),
-                    write_tools,
-                    mcp_tools,
-                    subagent_tools,
                 };
                 let path = run_path(run_id, paths::RUN_SUBAGENT_ROLES_SUFFIX);
                 self.once(Verb::SubagentDefine, path, &body).await
@@ -66,7 +60,7 @@ impl ControlPlane {
                     fencing_token,
                     operation_id: Cow::Borrowed(operation_id.as_str()),
                     call_number,
-                    type_name: Cow::Borrowed(type_name),
+                    type_name: type_name.map(Cow::Borrowed),
                     role: Cow::Borrowed(role),
                     prompt: Cow::Borrowed(prompt),
                     model: model.map(Cow::Borrowed),

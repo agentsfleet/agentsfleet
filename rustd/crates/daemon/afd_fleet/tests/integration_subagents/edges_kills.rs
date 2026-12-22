@@ -104,7 +104,7 @@ pub(super) async fn verify_kills_orphan_gc_and_cancelled_refusals(
             .invoke_subagent(
                 &tree.parent_standing,
                 InvokeSubagent {
-                    type_name: "research",
+                    type_name: None,
                     role: "After Cancel",
                     prompt: "nope",
                     model: None,
@@ -173,7 +173,7 @@ pub(super) async fn verify_missing_parent_and_self_message(
     stale_guard: &WriteFence,
 ) {
     let invoke_req = InvokeSubagent {
-        type_name: "research",
+        type_name: None,
         role: "Stale Probe",
         prompt: "noop",
         model: None,
@@ -232,9 +232,6 @@ async fn assert_missing_lane_refusals(
         name: "ghost_role",
         description: "never inserted",
         system_prompt: "noop",
-        write_tools: false,
-        mcp_tools: false,
-        subagent_tools: false,
     };
     assert_eq!(
         fixtures

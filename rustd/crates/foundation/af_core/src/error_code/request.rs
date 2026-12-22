@@ -147,8 +147,8 @@ pub const SUBAGENT_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-001"
 /// A custom subagent role with the requested name is already defined on this lane.
 pub const SUBAGENT_ROLE_EXISTS: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-002");
 
-/// A subagent role or invocation requested tools, capabilities, or a model
-/// outside its parent's execution policy.
+/// A subagent invocation requested a model override
+/// outside its parent's model policy.
 pub const SUBAGENT_PRIVILEGE_DENIED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-003");
 
 /// A workspace in this tenant already uses the requested name.

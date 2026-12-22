@@ -114,9 +114,8 @@ async fn test_every_request_keys_the_cache_by_the_fleet() {
         lane_id: "019f0000-0000-7000-8000-000000000010".into(),
         parent_lane_id: "019f0000-0000-7000-8000-000000000001".into(),
         role: "Researcher".into(),
-        type_name: "research".into(),
         workspace_mode: af_wire::subagent_verb::WorkspaceMode::Inherit,
-        system_prompt: "Read the build log.".into(),
+        system_prompt: Some("Read the build log.".into()),
         parent_checkpoint_id: None,
         share_branch: None,
     });

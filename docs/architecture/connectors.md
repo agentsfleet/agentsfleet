@@ -64,7 +64,7 @@ When you enable at least one server, the following steps apply.
 3. `guffbolt::Tools::hold` keeps discovered tools (`mcp__<slug>__<tool>`) out of the initial prompt. When the model calls `tool_search`, it gets matching tool definitions on its next step.
 4. If a server is unreachable, the runner logs `mcp_server_connect_failed` and continues the run. The runner masks declared static secrets and run tokens in each tool result before the model sees it.
 
-Subagents with `mcp_tools: false` receive no `mcp_servers`, `tool_search` or `mcp__*` tools.
+A subagent is offered the workspace's MCP servers, as the fleet that started it is.
 
 ## How it behaves
 

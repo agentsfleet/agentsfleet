@@ -17,7 +17,7 @@ use crate::run::Standing;
 use crate::run::store::Runs;
 use crate::run::write_fence::WriteFence;
 
-use super::policy::{ParentCapabilities, RoleProfile, build_child_spec, resolve_profile};
+use super::policy::{build_child_spec, saved_prompt};
 use super::{
     LaneLineage, MAX_OPEN_SUBAGENTS, MAX_SUBAGENT_DEPTH, SubagentRefusal, SubagentSpec, sql,
 };
@@ -27,8 +27,8 @@ const CONTEXT_SPAWN: &str = "invoke subagent";
 /// Validated input for `invoke_subagent`.
 #[derive(Debug, Clone, Copy)]
 pub struct InvokeSubagent<'a> {
-    /// Built-in (`research`, `coder`, `verifier`) or custom role name.
-    pub type_name: &'a str,
+    /// The saved role to start from, when the caller named one.
+    pub type_name: Option<&'a str>,
     /// Per-invocation instance label.
     pub role: &'a str,
     /// Initial task prompt queued into the child's `loops.active_turns`.
@@ -46,8 +46,6 @@ pub struct SpawnedSubagent {
     pub conversation_id: Uuid7,
     /// Per-invocation role label.
     pub role: String,
-    /// Resolved built-in or custom role name.
-    pub type_name: String,
     /// Applied workspace isolation mode.
     pub workspace_mode: WorkspaceMode,
     /// Initial lane status (`idle`).
@@ -103,23 +101,20 @@ impl Runs {
         // to preserve the global `loops.threads -> loops.runs` lock DAG.
         let parent_locked =
             lock_parent_and_check_caps(&mut tx, &lineage, guard, ws_label, depth_label).await?;
-        let profile = resolve_profile(&mut tx, &lineage.root_thread_id, request.type_name).await?;
-        validate_privileges(
-            &mut tx,
-            standing,
-            request,
-            &parent_locked,
-            &profile,
-            (ws_label, depth_label),
-        )
-        .await?;
+        let system_prompt = match request.type_name {
+            Some(type_name) => {
+                Some(saved_prompt(&mut tx, &lineage.root_thread_id, type_name).await?)
+            }
+            None => None,
+        };
+        validate_model(&mut tx, standing, request, (ws_label, depth_label)).await?;
         let (child_id, turn_id) = (self.entropy().uuid7(now)?, self.entropy().uuid7(now)?);
         let spec = build_child_spec(
             &child_id,
             parent_locked.subagent_spec.as_ref().map(|json| &json.0),
             parent_locked.head_checkpoint_id.as_ref(),
             lineage.root_durable_task_id(),
-            &profile,
+            system_prompt,
             request.workspace,
             next_depth,
         );
@@ -138,7 +133,6 @@ impl Runs {
         Ok(SpawnedSubagent {
             conversation_id: inserted.thread_id,
             role: request.role.to_owned(),
-            type_name: spec.type_name,
             workspace_mode: request.workspace,
             status: status.to_owned(),
         })
@@ -235,27 +229,13 @@ async fn ensure_open_subagent_cap(
     Ok(())
 }
 
-async fn validate_privileges(
+/// Refuses a model override the parent's model policy does not permit.
+async fn validate_model(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     standing: &Standing,
     request: InvokeSubagent<'_>,
-    parent_locked: &LockedLaneRow,
-    profile: &RoleProfile,
     (ws_label, depth_label): (SubagentWorkspaceMode, SubagentDepth),
 ) -> Result<()> {
-    let parent_spec = parent_locked.subagent_spec.as_ref().map(|json| &json.0);
-    let parent_caps = ParentCapabilities::from_spec(parent_spec);
-    let requested_write = profile.write_tools && request.workspace != WorkspaceMode::Inherit;
-    if let Err(refused) =
-        parent_caps.ensure_allows(requested_write, profile.mcp_tools, profile.subagent_tools)
-    {
-        producers::fleet::subagent::invoked(
-            ws_label,
-            depth_label,
-            SubagentInvokeOutcome::PrivilegeDenied,
-        );
-        return Err(refused.into());
-    }
     if let Some(model_override) = request.model {
         let allowed: bool = sqlx::query_scalar(sql::CHECK_MODEL_ALLOWED)
             .bind(&standing.tenant_id)
@@ -289,7 +269,6 @@ async fn insert_child_row(
         "message": request.prompt,
         "sender_lane_id": standing.lane_id.as_str(),
         "role": request.role,
-        "type_name": spec.type_name,
         "workspace_mode": request.workspace.as_str(),
     });
     sqlx::query_as(sql::INSERT_CHILD_LANE)
