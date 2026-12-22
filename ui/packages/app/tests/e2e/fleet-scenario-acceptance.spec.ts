@@ -82,10 +82,13 @@ test("the MCP discovery and connector examples each have a named receipt", async
   await openCase(page, "mcp-scout", "MCP tools");
   const transcript = page.locator("#transcript");
   await transcript.locator('details[data-tool="tool_search"] > summary').press("Enter");
-  const discovered = await transcript.getByRole("list", {name: "Discovered tools"}).getByRole("listitem").allTextContents();
-  const calls = await transcript.locator('details[data-tool^="mcp__"]').evaluateAll(rows =>
-    rows.map(row => row.getAttribute("data-tool") ?? ""));
-  expect([...new Set([...calls, ...discovered])].sort()).toEqual(configuredToolCases.map(tool => tool.name).sort());
+  // The two lists are snapshots, so they are read again until the drawer and every receipt have rendered.
+  await expect(async () => {
+    const discovered = await transcript.getByRole("list", {name: "Discovered tools"}).getByRole("listitem").allTextContents();
+    const calls = await transcript.locator('details[data-tool^="mcp__"]').evaluateAll(rows =>
+      rows.map(row => row.getAttribute("data-tool") ?? ""));
+    expect([...new Set([...calls, ...discovered])].sort()).toEqual(configuredToolCases.map(tool => tool.name).sort());
+  }).toPass({timeout: 5_000});
 });
 
 test("workspace search opens a named fleet by its recorded tool identifier", async ({page}) => {
