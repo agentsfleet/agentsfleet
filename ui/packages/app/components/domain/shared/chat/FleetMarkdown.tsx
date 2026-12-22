@@ -29,8 +29,8 @@ const PRESERVE_BREAKS_PLUGINS = [remarkGfm, remarkBreaks];
 
 const COMPONENTS = {
   p: ({ children }) => <p className="leading-conversation">{children}</p>,
-  ul: ({ children }) => <ul className="list-disc space-y-xs ps-[1.5em]">{children}</ul>,
-  ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-xs ps-[1.5em]">{children}</ol>,
+  ul: ({ children }) => <ul className="list-disc space-y-md ps-[1.4em]">{children}</ul>,
+  ol: ({ children, start }) => <ol start={start} className="list-decimal space-y-md ps-[1.4em]">{children}</ol>,
   li: ({ children }) => <li className="space-y-xs leading-conversation">{children}</li>,
   strong: ({ children }) => <strong className="font-bold text-foreground">{children}</strong>,
   em: ({ children }) => <em className="italic">{children}</em>,

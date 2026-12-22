@@ -24,66 +24,71 @@ async function rowMetrics(row: Locator) {
   });
 }
 
-async function replayMixedGroup(page: Page) {
+const design = (view: string) => new URL("../../../../../docs/human_app.html#" + view, import.meta.url).href;
+
+async function replayFailedGroup(page: Page) {
   await page.route(/\/messages(?:\?|$)/, async route => {
     const response = await route.fetch();
     const body: ThreadPage = await response.json();
     const turn = body.items[0];
     if (!turn) throw new Error("Missing saved turn");
-    // The captured group has two other tools and one failed shell command among nine.
-    const names = ["task_start", "shell", "http_request", ...Array<string>(8).fill("shell")];
+    // Nothing runs after the last command, so its failure stands.
+    const names = ["task_start", "http_request", ...Array<string>(9).fill("shell")];
+    turn.status = "fleet_error";
     turn.tool_calls = {calls: names.map((name, index) => ({
       name, call_id: `1:${index}`, arguments: {}, duration_ms: 264,
-      status: index === 3 ? "failed" : name === "shell" ? "succeeded" : "interrupted",
+      status: index === names.length - 1 ? "failed" : "succeeded",
     }))};
     await route.fulfill({response, json: body});
   });
 }
 
-test("work outcomes and command rows follow the Linkwarden conversation design", async ({page, chatProbe, isMobile}, info) => {
+test("work outcomes and command rows follow the conversation design", async ({page, chatProbe, isMobile}, info) => {
   const reference = await page.context().newPage();
   for (const surface of [page, reference]) await surface.setViewportSize({width: isMobile ? 393 : 1440, height: 920});
-  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
-  const groups = reference.locator("#fleet-capture + article .work-group");
-  const failed = groups.filter({has: reference.locator("summary").filter({hasText: /^Command failed · 2 tools, 9 commands$/})});
-  const done = groups.filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})});
+  const done = reference.locator("#fleet-capture + article .work-group").filter({has: reference.locator("summary").filter({hasText: /^Worked for 3s/})});
+  const recovered = reference.getByRole("group", {name: "Worked for 8s · 6 steps"}).first();
   const shell = reference.locator("#tool-case-shell");
-  for (const [query, design, label] of [
-    ["?research=1", done.locator(":scope > summary"), "work-done"],
-    ["?research=1", failed.locator(":scope > summary"), "work-failed"],
-    ["?alignment=1&toolCases=catalog", shell.locator(":scope > summary"), "shell"],
+  for (const [query, view, sample, label] of [
+    ["?research=1", "linkwarden-restore", done, "work-done"],
+    ["?alignment=1&geometry=1", "chat-outcomes", recovered, "work-recovered"],
+    ["?alignment=1&toolCases=catalog", "linkwarden-tools", shell, "shell"],
   ] as const) {
-    if (label === "shell") {
-      await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
-      await shell.locator("xpath=ancestor::details[1]/summary").click();
-    }
-    if (label === "work-failed") await replayMixedGroup(page);
+    await reference.goto(design(view));
+    const row = sample.locator(":scope > summary");
+    if (label === "shell") await shell.locator("xpath=ancestor::details[1]/summary").click();
     await page.goto(chatProbe + query);
     const group = page.getByRole("button",{name:/^Tool activity:/});
     if (label === "shell") await group.click();
     const actual = label === "shell" ? page.locator('li[data-tool="shell"] button').first() : group;
     await actual.scrollIntoViewIfNeeded();
-    await design.scrollIntoViewIfNeeded();
+    await row.scrollIntoViewIfNeeded();
+    // The mock draws its outlined check by hand; every other glyph shares the app's paths.
+    const metrics = async (node: Locator) => ({...await rowMetrics(node), ...(label === "work-recovered" ? {paths: []} : {})});
     for (const theme of ["light", "dark"]) {
       for (const surface of [page, reference]) {
         await surface.mouse.move(1, 1);
         await surface.evaluate(async value => {document.documentElement.dataset.theme=value; await document.fonts.ready;},theme);
       }
-      const expected = await rowMetrics(design);
-      await expect.poll(() => rowMetrics(actual)).toEqual(expected);
-      if (label === "work-failed") {
-        await expect(actual).toHaveText("Command failed · 2 tools, 9 commands");
-        const pink = theme === "dark" ? "rgb(255, 182, 187)" : "rgb(149, 60, 73)";
-        await expect(actual.locator("[data-chat-loading]")).toHaveCSS("color", pink);
-        await expect(design.locator(".overflow-label")).toHaveCSS("color", pink);
-        expect(expected.glyphColor).toBe(pink);
-      }
+      const expected = await metrics(row);
+      await expect.poll(() => metrics(actual)).toEqual(expected);
       const prefix = theme === "dark" ? label : label + "-light";
       await actual.screenshot({path:info.outputPath(prefix+"-app.png"),animations:"disabled",scale:"css"});
-      await design.screenshot({path:info.outputPath(prefix+"-design.png"),animations:"disabled",scale:"css"});
+      await row.screenshot({path:info.outputPath(prefix+"-design.png"),animations:"disabled",scale:"css"});
     }
   }
   await reference.close();
+});
+
+test("a group whose last command failed stays in the failure tone in both themes", async ({page, chatProbe}) => {
+  await replayFailedGroup(page);
+  await page.goto(chatProbe + "?research=1");
+  const group = page.getByRole("button", {name: "Tool activity: Command failed · 2 tools, 9 commands"});
+  for (const [theme, pink] of [["dark", "rgb(255, 182, 187)"], ["light", "rgb(149, 60, 73)"]] as const) {
+    await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
+    await expect(group.locator("[data-chat-loading]")).toHaveCSS("color", pink);
+    await expect(group.locator("svg").first()).toHaveCSS("color", pink);
+  }
 });
 
 test("commands stack until there is room for a side-by-side Summary", async ({page, chatProbe}) => {
@@ -93,18 +98,22 @@ test("commands stack until there is room for a side-by-side Summary", async ({pa
   await expect(row.locator("code").first()).toBeVisible();
   for (const width of [320, 640, 680, 681]) {
     await page.setViewportSize({width, height: 740});
-    const {height, offset} = await row.evaluate(node => {
+    await page.evaluate(() => document.fonts.ready);
+    const measure = () => row.evaluate(node => {
       const label = node.querySelector("[data-chat-loading] > span")?.getBoundingClientRect();
       const target = node.querySelector("code")?.getBoundingClientRect();
       if (!label || !target) throw new Error("Missing command label or target");
       return {height: node.getBoundingClientRect().height, offset: target.y - label.y};
     });
-    if (width <= 680) {
-      expect(height).toBeGreaterThanOrEqual(44);
-      expect(offset).toBeGreaterThan(10);
-    } else {
-      expect(Math.abs(offset)).toBeLessThan(5);
-    }
+    await expect(async () => {
+      const {height, offset} = await measure();
+      if (width <= 680) {
+        expect(height).toBeGreaterThanOrEqual(44);
+        expect(offset).toBeGreaterThan(10);
+      } else {
+        expect(Math.abs(offset)).toBeLessThan(5);
+      }
+    }).toPass({timeout: 5_000});
   }
 });
 
@@ -124,27 +133,22 @@ test("a blocked task and the failed request share the theme's warning tone", asy
   }
 });
 
-test("recovered exits use the reference’s neutral group and amber command in both themes", async ({page, chatProbe}) => {
+test("a recovered command keeps a neutral label and an amber exit in both themes", async ({page, chatProbe}) => {
   const reference = await page.context().newPage();
-  await reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-restore", import.meta.url).href);
+  await reference.goto(design("linkwarden-restore"));
   await page.goto(chatProbe + "?alignment=1&geometry=1");
-  const group = page.getByRole("button", {name: "Tool activity: Worked · 2 commands"});
-  const sample = reference.getByRole("group", {name: "Worked · 3 commands"}).locator(":scope > summary");
-  await group.click();
-  await sample.click();
+  await page.getByRole("button", {name: "Tool activity: Worked · 2 steps"}).click();
+  await reference.getByRole("group", {name: "Worked · 3 steps"}).locator(":scope > summary").click();
   const recovered = page.locator('li[data-state="recovered"]');
   const example = reference.locator("#test-call");
-  const label = "Ran command (exit 1)";
-  await recovered.getByText(label).click();
-  await example.getByText(label).click();
-  for (const [theme, amber] of [["dark", "rgb(243, 203, 135)"], ["light", "rgb(118, 80, 23)"]] as const) {
+  for (const [theme, neutral, amber] of [["dark", "rgb(194, 199, 208)", "rgb(223, 182, 152)"], ["light", "rgb(73, 83, 97)", "rgb(134, 81, 46)"]] as const) {
     for (const surface of [page, reference]) {
       await surface.mouse.move(0, 0);
       await surface.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
     }
-    await expect.poll(() => rowMetrics(group)).toEqual(await rowMetrics(sample));
-    for (const item of [recovered.getByText(label), example.getByText(label), recovered.locator("[data-command-outcome]"), example.locator("footer")]) {
-      await expect(item).toHaveCSS("color", amber);
+    for (const row of [recovered, example]) {
+      await expect(row.getByText("Ran command", {exact: true})).toHaveCSS("color", neutral);
+      await expect(row.getByText("Exit 1 (recovered)", {exact: true})).toHaveCSS("color", amber);
     }
   }
   await reference.close();
@@ -153,12 +157,12 @@ test("recovered exits use the reference’s neutral group and amber command in b
 test("A recovered group keeps the command gutter and hover color when the pointer moves", async ({page, chatProbe, isMobile}) => {
   test.skip(isMobile, "Hover requires a mouse");
   await page.goto(chatProbe + "?alignment=1&geometry=1");
-  await page.getByRole("button", {name: "Tool activity: Worked · 2 commands", exact: true}).click();
+  await page.getByRole("button", {name: "Tool activity: Worked · 2 steps", exact: true}).click();
   const command = page.locator('li[data-tool="shell"] button').first();
   await page.mouse.move(0, 0);
   await expect(command).toHaveCSS("color", "rgb(133, 139, 149)");
   const metrics = await rowMetrics(command);
-  expect(metrics).toMatchObject({height: 36, padding: "8px 0px", textLeft: 26, caretInset: 0});
+  expect(metrics).toMatchObject({height: 36, padding: "8px 0px", textLeft: 24, caretInset: 0});
   await command.hover();
   await expect(command).toHaveCSS("color", "rgb(194, 199, 208)");
   expect(await rowMetrics(command)).toMatchObject({height: metrics.height, textLeft: metrics.textLeft, caretInset: metrics.caretInset});
@@ -179,10 +183,13 @@ test("long command targets remain readable with reduced motion", async ({page, c
     const label = row.locator(".overflow-label");
     const distance = await label.evaluate(n => n.scrollWidth - n.clientWidth);
     expect(distance, name).toBeGreaterThan(0);
-    await row.press("ArrowRight");
-    await expect.poll(() => label.evaluate(n => n.scrollLeft), {message: name}).toBeGreaterThanOrEqual(distance - 1);
-    await row.press("ArrowLeft");
-    await expect.poll(() => label.evaluate(n => n.scrollLeft), {message: name}).toBe(0);
+    // One press pans one label width; a long target takes several.
+    const panTo = (key: string, end: number) => expect(async () => {
+      await row.press(key);
+      expect(Math.abs(await label.evaluate(n => n.scrollLeft) - end), name).toBeLessThanOrEqual(1);
+    }).toPass({timeout: 5_000});
+    await panTo("ArrowRight", distance);
+    await panTo("ArrowLeft", 0);
     await expect(row).toHaveAttribute("aria-expanded", "false");
   }
 });

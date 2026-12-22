@@ -160,7 +160,8 @@ test("the model timeout can retry the original text and preserves the draft", as
   await expect(timeout.getByRole("button", {name: "Try again"})).toBeDisabled();
   await page.clock.runFor(2_000);
   await expect(chat.getByText(/The title regression reproduces on PR #11/)).toBeVisible();
-  await expect(timeout.getByRole("button", {name: "Try again"})).toBeEnabled();
+  await expect(timeout).toHaveCount(0);
+  await expect(chat.getByRole("status").filter({hasText: "Previous attempt stopped — retried and succeeded below"})).toBeVisible();
   await expect(input).toHaveValue("Keep this draft");
 });
 
@@ -179,9 +180,9 @@ test("the public search conversation keeps the page read and the other search re
   await expect(steps.nth(0).locator("summary")).toContainText("Searched the web IANA example domains documentation");
   await expect(steps.nth(1).locator("summary")).toHaveText(`Read page ${firstPage}`);
   await page.mouse.move(0, 0);
-  for (const [theme, caption] of [["light", "rgb(102, 112, 123)"], ["dark", "rgb(133, 139, 149)"]] as const) {
+  for (const [theme, heading, caption] of [["light", "rgb(73, 83, 97)", "rgb(102, 112, 123)"], ["dark", "rgb(194, 199, 208)", "rgb(133, 139, 149)"]] as const) {
     await page.evaluate(value => {document.documentElement.dataset.theme = value;}, theme);
-    await expect(chat.getByText("Searched the web and read a page", {exact: true})).toHaveCSS("color", caption);
+    await expect(chat.getByText("Searched the web and read a page", {exact: true})).toHaveCSS("color", heading);
     await expect(steps.nth(1).locator("summary")).toHaveCSS("font-weight", "400");
     await expect(steps.nth(1).getByText(firstPage, {exact: true})).toHaveCSS("color", caption);
     await expect(chat.getByRole("link", {name: "Example Domains", exact: true})).not.toHaveCSS("color", caption);

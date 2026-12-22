@@ -181,7 +181,7 @@ code, pre, kbd { font-family: var(--ff-mono); }
   box-decoration-break: clone;
 }
 .fleet-markdown em { font-style: italic; font-synthesis: style; }
-.fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-xs); }
+.fleet-markdown li > :is(ul, ol) { margin-block-start: var(--sp-md); }
 .fleet-markdown li > ul { list-style-type: circle; }
 #fleet-approvals[aria-label="Question for you"] > h2 { color: var(--provider-amber); }
 .fleet-thread-log [aria-label="Question for you"] {

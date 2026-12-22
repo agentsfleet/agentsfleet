@@ -71,7 +71,7 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
   return activity;
 }
 
-type GroupActivity = ToolActivity & {recoveredCalls?: ReadonlySet<string>};
+export type GroupActivity = ToolActivity & {recoveredCalls?: ReadonlySet<string>};
 
 // Only bounded, recognized diagnostics can appear outside the raw output panel.
 function receiptNote(outcome: ToolResult | undefined, recovered: boolean) {

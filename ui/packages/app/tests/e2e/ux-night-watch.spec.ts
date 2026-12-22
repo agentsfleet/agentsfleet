@@ -31,7 +31,7 @@ test("an addressed preview opens the new turn and quotes its streamed reply", as
   const reply = page.locator("[data-preview-reply]");
   await expect(page).toHaveURL(/#linkwarden-restore$/);
   await expect(page.getByText("Hello", {exact: true})).toBeInViewport();
-  await expect(reply.getByRole("status", {name: "Working"})).toBeVisible();
+  await expect(reply.getByRole("status", {name: "Sending…"})).toBeVisible();
   await page.clock.runFor(2_000);
   const answer = "Hello! What would you like me to check on the release?";
   await expect(reply.getByText(answer, {exact: true})).toBeVisible();
@@ -49,7 +49,7 @@ test("stopping a waiting or streaming preview keeps the stopped result and compo
     await input.fill("Hello");
     await input.press("Enter");
     const reply = page.locator("[data-preview-reply]").last();
-    if (waiting) await expect(reply.getByRole("status", {name: "Working"})).toBeVisible();
+    if (waiting) await expect(reply.getByRole("status", {name: "Sending…"})).toBeVisible();
     else {
       await page.clock.runFor(550);
       await expect(reply.locator(".preview-reply-text")).toBeVisible();

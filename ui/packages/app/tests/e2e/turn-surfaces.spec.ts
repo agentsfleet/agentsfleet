@@ -191,9 +191,11 @@ test("expanded plan and shell use their recorded panel and step geometry", async
       const bounds = await edges(row), frame = await edges(panel), heading = await edges(control);
       return [frame.x - bounds.x, bounds.x + bounds.width - frame.x - frame.width, frame.y - heading.y - heading.height];
     };
-    const appInsets = await panelInsets(row,panel,row.locator("[data-command-heading]").locator(".."));
-    const referenceInsets = await panelInsets(sample,design,sample.locator(":scope > summary"));
-    expect(appInsets).toEqual(referenceInsets);
+    // Both disclosures animate open, so compare once their frames settle.
+    await expect(async () => {
+      const appInsets = await panelInsets(row,panel,row.locator("[data-command-heading]").locator(".."));
+      expect(appInsets).toEqual(await panelInsets(sample,design,sample.locator(":scope > summary")));
+    }).toPass({timeout: 5_000});
     for (const mode of ["dark","light"]) {
       await theme([page,ref],mode);
       await compare(panel,design,palette);
