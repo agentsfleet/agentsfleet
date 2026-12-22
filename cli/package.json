@@ -49,6 +49,6 @@
     "bun-types": "^1.5.0",
     "oxlint": "^1.94.0",
     "playwright": "^1.65.1",
-    "tsrs": "0.25.0-ts7.1.0-beta"
+    "tsrs": "7.1.0"
   }
 }
