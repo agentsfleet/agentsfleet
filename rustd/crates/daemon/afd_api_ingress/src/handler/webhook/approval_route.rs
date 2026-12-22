@@ -81,9 +81,9 @@ struct SlackEntityRef {
 
 /// The payload Slack posts, reduced to the fields this route reads.
 ///
-/// Unknown fields are ignored rather than refused. When Slack user/team
-/// identity fields are present, the approver must match `connector.person_links`
-/// before the gate is resolved (`M269_002` §3).
+/// Unknown fields are ignored rather than refused. The payload must name the
+/// Slack team and user who pressed the button, and that pair must match
+/// `connector.person_links` before the gate is resolved (`M269_002` §3).
 #[derive(Debug, Deserialize)]
 struct Answer {
     /// The gate this answers.
@@ -101,18 +101,19 @@ struct Answer {
 }
 
 impl Answer {
-    fn slack_identity(&self) -> Option<(Option<&str>, Option<&str>)> {
+    /// The Slack team and user who pressed the button, when the payload names both.
+    fn slack_identity(&self) -> Option<(&str, &str)> {
         let team = self
             .team_id
             .as_deref()
             .or_else(|| self.team.as_ref().map(|t| t.id.as_str()))
-            .filter(|s| !s.is_empty());
+            .filter(|s| !s.is_empty())?;
         let user = self
             .user_id
             .as_deref()
             .or_else(|| self.user.as_ref().map(|u| u.id.as_str()))
-            .filter(|s| !s.is_empty());
-        (team.is_some() || user.is_some()).then_some((team, user))
+            .filter(|s| !s.is_empty())?;
+        Some((team, user))
     }
 }
 
@@ -181,35 +182,34 @@ pub(crate) async fn receive<D: IngressPlane>(
         }
     };
 
-    if let Some((team, user)) = answer.slack_identity() {
-        let (Some(team_id), Some(user_id)) = (team, user) else {
-            return Err(Refusal::coded(
-                error_code::AUTH_FORBIDDEN,
-                DETAIL_UNLINKED_APPROVER,
-            ));
-        };
-        let Some(workspace) = services
-            .ingress()
-            .fleet_workspace(&fleet)
-            .await
-            .map_err(Refusal::at(EVENT_RESOLVE))?
-        else {
-            return Err(Refusal::coded(
-                error_code::APPROVAL_NOT_FOUND,
-                DETAIL_NOT_FOUND,
-            ));
-        };
-        let allowed = services
-            .ingress()
-            .slack_person_allowed(&workspace, team_id, user_id)
-            .await
-            .map_err(Refusal::at(EVENT_RESOLVE))?;
-        if !allowed {
-            return Err(Refusal::coded(
-                error_code::AUTH_FORBIDDEN,
-                DETAIL_UNLINKED_APPROVER,
-            ));
-        }
+    // A payload that does not say who pressed the button answers for nobody.
+    let Some((team_id, user_id)) = answer.slack_identity() else {
+        return Err(Refusal::coded(
+            error_code::AUTH_FORBIDDEN,
+            DETAIL_UNLINKED_APPROVER,
+        ));
+    };
+    let Some(workspace) = services
+        .ingress()
+        .fleet_workspace(&fleet)
+        .await
+        .map_err(Refusal::at(EVENT_RESOLVE))?
+    else {
+        return Err(Refusal::coded(
+            error_code::APPROVAL_NOT_FOUND,
+            DETAIL_NOT_FOUND,
+        ));
+    };
+    let allowed = services
+        .ingress()
+        .slack_person_allowed(&workspace, team_id, user_id)
+        .await
+        .map_err(Refusal::at(EVENT_RESOLVE))?;
+    if !allowed {
+        return Err(Refusal::coded(
+            error_code::AUTH_FORBIDDEN,
+            DETAIL_UNLINKED_APPROVER,
+        ));
     }
 
     let resolution = services

@@ -50,6 +50,9 @@ const EVENT_CONTINUATION: &str = "continuation";
 /// What every fixture person's subject starts with.
 const SUBJECT_PREFIX: &str = "user_live_approval_callback_";
 
+/// The Slack user the fixture's person is linked as.
+pub(super) const SLACK_MEMBER: &str = "U0MEMBER01";
+
 /// Two fleets, two pending access cards, and a deployment holding a signing
 /// secret.
 pub(super) struct Fixture {
@@ -71,6 +74,9 @@ pub(super) struct Fixture {
     pub(super) fleet: Uuid7,
     pub(super) other_fleet: Uuid7,
     pub(super) user: Uuid7,
+    /// The Slack team [`Self::seed`] links the fixture's person in. Minted per
+    /// fixture: an install's account is unique across the deployment.
+    pub(super) slack_team: String,
     /// Each fleet's card and the action a callback names it by. The store mints
     /// them when [`Self::seed`] raises the cards; until then they name nothing.
     pub(super) gate: Uuid7,
@@ -97,6 +103,7 @@ impl Fixture {
             fleet: mint_id(),
             other_fleet: mint_id(),
             user: mint_id(),
+            slack_team: format!("T{}", mint_id().as_str().replace('-', "").to_uppercase()),
             gate: mint_id(),
             other_gate: mint_id(),
             action: mint_id(),
@@ -127,6 +134,47 @@ impl Fixture {
         self.seed_tenant().await;
         self.seed_gates().await;
         self.seal_signing_secret().await;
+        self.link_slack_member().await;
+    }
+
+    /// Links the fixture's person as [`SLACK_MEMBER`] of [`Self::slack_team`],
+    /// the pair a callback must name to resolve a card.
+    async fn link_slack_member(&self) {
+        let install = mint_id();
+        let mut connection = self.database.acquire().await.expect("an API connection");
+        sqlx::query(
+            "INSERT INTO connector.installs (id, provider, external_account_id, workspace_id, created_at, updated_at) \
+             VALUES ($1, 'slack', $2, $3, NOW(), NOW())",
+        )
+        .bind(&install)
+        .bind(&self.slack_team)
+        .bind(&self.workspace)
+        .execute(&mut *connection)
+        .await
+        .expect("the Slack install seeds");
+        sqlx::query(
+            "INSERT INTO connector.person_links (workspace_id, install_id, team_id, external_user_id, user_id, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, NOW(), NOW())",
+        )
+        .bind(&self.workspace)
+        .bind(&install)
+        .bind(&self.slack_team)
+        .bind(SLACK_MEMBER)
+        .bind(&self.user)
+        .execute(&mut *connection)
+        .await
+        .expect("the person link seeds");
+    }
+
+    /// An approver's answer as Slack posts it, pressed by the linked member.
+    pub(super) fn answer(&self, action: &str, decision: &str) -> String {
+        serde_json::json!({
+            "action_id": action,
+            "decision": decision,
+            "team": {"id": self.slack_team},
+            "user": {"id": SLACK_MEMBER},
+        })
+        .to_string()
     }
 
     /// The tenant, both workspaces, the person, and both fleets.
